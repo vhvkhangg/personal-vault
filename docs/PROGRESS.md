@@ -11,7 +11,7 @@ Single place for project state. Update at every step boundary; history lives in 
   15-minute lock, login API). Code + privacy review: 2 rounds, no blocker or important
   left. Spec `docs/modules/users.md`, plan `docs/plans/2-1-login.md`.
 - Phase 2, slice 2 **Privacy mode**: spec written in `docs/modules/users.md` (Slice 2);
-  waiting for the owner's approval and answers. Next: plan → tests first.
+  approved by the owner; plan in `docs/plans/2-2-privacy-mode.md`. Next: tests first.
 
 ## Owner actions
 - [ ] Optional now: create the account and sign in (README → "First run on a machine").
