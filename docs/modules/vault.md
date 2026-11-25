@@ -240,8 +240,9 @@ Phase 3; migration 0005 approved after the fact.
 Tag names are written with the first letter of every word in capitals; the rest of
 each word stays as typed (owner, 2026-11-25): "cổ trang" → "Cổ Trang", "HE" stays "HE",
 "1v1" stays "1v1". Group names stay as typed. Names are compared with the dedup rules
-(`shared.text`), so "1V1" and "1v1" are one tag. Tags are shared by every kind. Adding or removing a tag on an entry is an entry
-write (`save_with_stamp`). Sync fields for groups and tags come with Phase 5.
+(`shared.text`), so "1V1" and "1v1" are one tag. Tags are shared by every kind.
+Adding or removing a tag on an entry is an entry write (`save_with_stamp`). Sync fields
+for groups and tags come with Phase 5.
 
 ### Privacy
 Tags are the owner's own words and can say something private on their own (a trope
@@ -257,26 +258,29 @@ used only on PRIVATE stories). So:
   entry has answers like an unknown id. Consequence: in PUBLIC mode a record can only be
   tagged with tags that some visible record already has; new or private-only tags are
   used in PRIVATE mode.
-- Admin (PRIVATE-only) shows everything.
+- Group and tag management (create, rename, delete, name checks) sees every row, so a
+  duplicate error could reveal a private-only tag: those services refuse to run outside
+  PRIVATE mode. Admin, the only caller, is PRIVATE-only and shows everything.
 
 ### Use cases (services)
 `create_group`, `update_group`, `delete_group` (refused while it has tags),
 `create_tag`, `rename_tag`, `delete_tag`, `tag_entry(entry_id, tag_id, *, mode, now)`,
 `untag_entry(...)`. In a single-choice group, `tag_entry` replaces the entry's current
 tag of that group. A group cannot be switched to single choice while an entry has
-two or more of its tags (the owner removes the extra tags first). Admin saves and deletes call these services (`save_model` /
-`delete_model`), so admin never writes models directly.
+two or more of its tags (the owner removes the extra tags first). Admin saves and
+deletes call these services (`save_model` / `delete_model`), so admin never writes
+models directly.
 
 ### Reads and API
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/tags` | Groups in order, each with its tags visible in this mode and their counts |
-| GET | `/api/entries?tags=<id>&tags=<id>` | Entries that have **all** the given tags (AND), visible in this mode; at most 20 ids (422 above) |
+| GET | `/api/entries?tags=<id>&tags=<id>` | Entries with **all** the given tags (AND), visible in this mode; ≤ 20 ids, else 422 |
 | GET | `/api/entries/{id}/tags` | The entry's tags (404 if hidden or missing) |
 
 ### Seed data
-A migration adds the starting groups and tags (it only inserts, never changes or
-deletes; owner approved 2026-11-25): Kết thúc (single choice: HE, BE, OE), Cặp đôi
+A migration adds the starting groups and tags (forward only inserts and skips what
+exists; reverse removes only seeded rows no entry uses; owner approved 2026-11-25): Kết thúc (single choice: HE, BE, OE), Cặp đôi
 (1v1), Bối cảnh (Cổ Trang, Hiện Đại), Thể loại (no tags yet), Khác. The seeded rows
 have fixed ids, so both machines create the same rows and sync sees one "HE", not two.
 `TagGroup` and `Tag` `__str__` return the id (the admin history log stores it); admin

@@ -198,7 +198,9 @@ def entry_models() -> list[type[Model]]:
 
 def test_entry_models_show_only_their_id() -> None:
     # Admin logs, messages and dropdowns use str(obj): titles must never get there.
-    models = entry_models()
+    # Tags and groups too: their names can be private (docs/modules/vault.md → Slice 5).
+    models = [*entry_models(), django_apps.get_model("vault", "Tag"),
+              django_apps.get_model("vault", "TagGroup")]  # fmt: skip
     assert Entry in models
     for model in models:
         instance = model()

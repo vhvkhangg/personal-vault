@@ -15,7 +15,7 @@ from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
 from apps.vault.api import dedup_router, tags_router
 from apps.vault.api import router as entries_router
-from apps.vault.selectors import EntryNotFound
+from apps.vault.selectors import EntryNotFound, TagNotFound
 
 api = NinjaAPI(
     title="Personal Vault API",
@@ -42,8 +42,9 @@ NOT_FOUND = {"detail": "Not found."}
 
 
 @api.exception_handler(EntryNotFound)
-def entry_not_found(request: HttpRequest, exc: EntryNotFound) -> HttpResponse:
-    # Hidden and missing entries get the same answer (docs/privacy.md).
+@api.exception_handler(TagNotFound)
+def not_found(request: HttpRequest, exc: Exception) -> HttpResponse:
+    # Hidden and missing records get the same answer (docs/privacy.md).
     return api.create_response(request, NOT_FOUND, status=404)
 
 

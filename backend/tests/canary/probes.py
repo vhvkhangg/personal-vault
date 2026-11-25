@@ -13,6 +13,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 ID = "{id}"  # replaced by every PRIVATE id, every PUBLIC id and an id that matches nothing
+# The seeded "Cổ Trang" tag (fixed id, migration vault 0007); the factory tags notes with it.
+SHARED_TAG_ID = "01a21261-aef7-76da-9745-152c72905837"
 NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
 
 
@@ -38,6 +40,11 @@ PROBES = [
     Probe(
         endpoint=("GET", "/api/entries"), path=f"/api/entries?tags={ID}", returns_data=True
     ),  # tag filter: every id goes through it, including the PRIVATE-only tag's id
+    Probe(
+        endpoint=("GET", "/api/entries"),
+        path=f"/api/entries?tags={SHARED_TAG_ID}&tags={ID}",
+        returns_data=True,
+    ),  # AND filter: the seeded "Cổ Trang" (PUBLIC and PRIVATE notes have it) plus each id
     Probe(endpoint=("GET", "/api/tags"), path="/api/tags", returns_data=True),
     Probe(
         endpoint=("GET", "/api/entries/{entry_id}/tags"),

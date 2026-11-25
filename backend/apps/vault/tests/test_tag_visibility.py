@@ -1,5 +1,6 @@
 """What PUBLIC mode may see of tags (docs/modules/vault.md → Slice 5 → Privacy)."""
 
+import contextlib
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from hypothesis import strategies as st
 
 from apps.vault import services
 from apps.vault.models import Entry, Tag
-from apps.vault.selectors import TagNotFound, list_entries, list_tag_groups, visible
+from apps.vault.selectors import TagNotFound, get_tag, list_entries, list_tag_groups, visible
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -32,8 +33,8 @@ def tagged(kind: str, *names: str, nsfw: bool = False, override: Sensitivity | N
 
 @pytest.fixture
 def secret_tag() -> Tag:
-    group = services.create_group(name="Riêng")
-    return services.create_tag(group.pk, name="Bí Mật CANARY-PRIVATE")
+    group = services.create_group(mode=PRIVATE, name="Riêng")
+    return services.create_tag(group.pk, mode=PRIVATE, name="Bí Mật CANARY-PRIVATE")
 
 
 @pytest.mark.django_db
@@ -50,14 +51,13 @@ def test_public_mode_lists_only_tags_of_visible_entries(secret_tag: Tag) -> None
 
 @pytest.mark.django_db
 def test_public_mode_cannot_use_a_tag_it_cannot_see(secret_tag: Tag) -> None:
-    hidden_only = tagged(PRIVATE_KIND, secret_tag.name)
+    tagged(PRIVATE_KIND, secret_tag.name)
     shown = make_entry(kind=PUBLIC_KIND)
     with pytest.raises(TagNotFound) as private_tag:
         services.tag_entry(shown.pk, secret_tag.pk, mode=PUBLIC, now=T0)
     with pytest.raises(TagNotFound) as unknown_tag:
         services.tag_entry(shown.pk, new_id(), mode=PUBLIC, now=T0)
     assert str(private_tag.value) == str(unknown_tag.value)
-    assert hidden_only is not None
     services.tag_entry(shown.pk, secret_tag.pk, mode=PRIVATE, now=T0)  # PRIVATE mode may
 
 
@@ -109,6 +109,12 @@ def test_public_counts_ignore_hidden_entries(
     for kind, names, nsfw, override in specs:
         tagged(kind, *names, nsfw=nsfw, override=override)
     public = counts(PUBLIC)
+    listed = {t.id for g in list_tag_groups(mode=PUBLIC) for t in g.tags}
+    usable = set()
+    for tag in Tag.objects.all():
+        with contextlib.suppress(TagNotFound):
+            usable.add(get_tag(tag.pk, mode=PUBLIC).pk)
+    assert usable == listed  # one rule: PUBLIC may use exactly the tags it may list
     hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
     hidden.delete()
     without_hidden = {name: n for name, n in counts(PRIVATE).items() if n > 0}

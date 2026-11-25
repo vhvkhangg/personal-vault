@@ -1,5 +1,6 @@
 """Tag groups, tags and tagging (docs/modules/vault.md → Slice 5)."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -16,11 +17,11 @@ PRIVATE = PrivacyMode.PRIVATE
 
 
 def group(name: str = "Nhóm thử", *, single_choice: bool = False) -> TagGroup:
-    return services.create_group(name=name, single_choice=single_choice)
+    return services.create_group(mode=PRIVATE, name=name, single_choice=single_choice)
 
 
 def tag(name: str, *, in_group: TagGroup | None = None) -> Tag:
-    return services.create_tag((in_group or group()).pk, name=name)
+    return services.create_tag((in_group or group()).pk, mode=PRIVATE, name=name)
 
 
 @pytest.mark.django_db
@@ -106,9 +107,9 @@ def test_group_with_tags_cannot_be_deleted() -> None:
     g = group()
     t = tag("Sủng", in_group=g)
     with pytest.raises(services.GroupNotEmpty):
-        services.delete_group(g.pk)
-    services.delete_tag(t.pk, now=T0)
-    services.delete_group(g.pk)
+        services.delete_group(g.pk, mode=PRIVATE)
+    services.delete_tag(t.pk, mode=PRIVATE, now=T0)
+    services.delete_group(g.pk, mode=PRIVATE)
     assert not TagGroup.objects.filter(pk=g.pk).exists()
 
 
@@ -119,7 +120,7 @@ def test_deleting_a_tag_untags_entries_and_stamps_them() -> None:
     services.tag_entry(entry.pk, t.pk, mode=PRIVATE, now=T0)
     entry.refresh_from_db()
     rev_after_tagging = entry.rev
-    services.delete_tag(t.pk, now=T0)
+    services.delete_tag(t.pk, mode=PRIVATE, now=T0)
     entry.refresh_from_db()
     assert entry.rev != rev_after_tagging
     assert not EntryTag.objects.filter(entry=entry).exists()
@@ -142,11 +143,13 @@ def test_group_cannot_become_single_choice_while_an_entry_has_two_of_its_tags() 
     for t in Tag.objects.filter(group=setting):
         services.tag_entry(entry.pk, t.pk, mode=PRIVATE, now=T0)
     with pytest.raises(services.GroupHasMultiTagEntries):
-        services.update_group(setting.pk, name=setting.name, single_choice=True, position=0)
+        services.update_group(
+            setting.pk, mode=PRIVATE, name=setting.name, single_choice=True, position=0
+        )
     old_town = Tag.objects.get(group=setting, name="Cổ Trang")
     services.untag_entry(entry.pk, old_town.pk, mode=PRIVATE, now=T0)
     assert services.update_group(
-        setting.pk, name=setting.name, single_choice=True, position=0
+        setting.pk, mode=PRIVATE, name=setting.name, single_choice=True, position=0
     ).single_choice
 
 
@@ -154,3 +157,25 @@ def test_group_cannot_become_single_choice_while_an_entry_has_two_of_its_tags() 
 def test_seed_ids_are_fixed_so_both_machines_agree() -> None:
     assert str(TagGroup.objects.get(name="Kết thúc").pk) == "01a21261-aef7-76da-9745-1523f11a7015"
     assert str(Tag.objects.get(name="HE").pk) == "01a21261-aef7-76da-9745-1528787655e6"
+
+
+@pytest.mark.django_db
+def test_group_and_tag_management_refuses_public_mode() -> None:
+    # A duplicate-name error would reveal a private-only tag, so these never run in PUBLIC.
+    g = group()
+    t = tag("Sủng", in_group=g)
+    calls: list[Callable[[], object]] = [
+        lambda: services.clean_group_name("X", mode=PUBLIC),
+        lambda: services.clean_tag_name(g.pk, "X", mode=PUBLIC),
+        lambda: services.group_has_multi_tag_entries(g.pk, mode=PUBLIC),
+        lambda: services.create_group(mode=PUBLIC, name="X"),
+        lambda: services.update_group(g.pk, mode=PUBLIC, name="X", single_choice=False, position=0),
+        lambda: services.delete_group(g.pk, mode=PUBLIC),
+        lambda: services.create_tag(g.pk, mode=PUBLIC, name="X"),
+        lambda: services.rename_tag(t.pk, mode=PUBLIC, name="X"),
+        lambda: services.delete_tag(t.pk, mode=PUBLIC, now=T0),
+    ]
+    for call in calls:
+        with pytest.raises(services.PrivateModeRequired):
+            call()
+    assert Tag.objects.filter(pk=t.pk, name="Sủng").exists()

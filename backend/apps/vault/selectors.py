@@ -13,7 +13,7 @@ from uuid import UUID
 from django.db.models import Count, Model, OuterRef, Q, QuerySet, Subquery
 
 from apps.vault import adapters
-from apps.vault.models import Entry, EntryName, Tag, TagGroup
+from apps.vault.models import Entry, EntryName, EntryTag, Tag, TagGroup
 from apps.vault.sensitivity import public_entries, with_sensitivity
 from shared.privacy import PrivacyMode
 from shared.text import has_cjk, normalize_name
@@ -194,18 +194,28 @@ class TagGroupView:
     tags: list[TagView]
 
 
-def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
-    """Every group, in order, with its tags and counts over visible entries.
+def _visible_tags(*, mode: PrivacyMode) -> QuerySet[Tag]:
+    """The one place that decides which tags a mode may see.
 
-    In PUBLIC mode a tag no visible entry has is left out: its name alone could say
-    something private (derived-data rule, docs/privacy.md).
+    PRIVATE: every tag. PUBLIC: only tags a visible entry has, because a tag's name
+    alone could say something private (derived-data rule, docs/privacy.md).
     """
+    if mode is PrivacyMode.PRIVATE:
+        return Tag.objects.all()
     visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
-    tags = Tag.objects.annotate(
-        visible_count=Count("entry_tags", filter=Q(entry_tags__entry__in=visible_ids))
-    ).order_by("name")
-    if mode is not PrivacyMode.PRIVATE:
-        tags = tags.filter(visible_count__gt=0)
+    return Tag.objects.filter(
+        pk__in=EntryTag.objects.filter(entry__in=visible_ids).values("tag_id")
+    )
+
+
+def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
+    """Every group, in order, with the tags the mode may see and their visible counts."""
+    visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
+    tags = (
+        _visible_tags(mode=mode)
+        .annotate(visible_count=Count("entry_tags", filter=Q(entry_tags__entry__in=visible_ids)))
+        .order_by("name")
+    )
     by_group: dict[UUID, list[TagView]] = {}
     for tag in tags:
         by_group.setdefault(tag.group_id, []).append(TagView(tag.id, tag.name, tag.visible_count))
@@ -223,14 +233,13 @@ def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[Tag]:
 class TagNotFound(VaultError):
     """No tag with this id is visible in this mode (hidden and missing look alike)."""
 
+    def __init__(self) -> None:
+        super().__init__("Tag not found.")
+
 
 def get_tag(tag_id: UUID, *, mode: PrivacyMode) -> Tag:
-    """A tag the mode may see: in PUBLIC mode only a tag that a visible entry has (the
-    same rule as `list_tag_groups`), so its name or existence never leaks."""
-    tags = Tag.objects.select_related("group").filter(pk=tag_id)
-    if mode is not PrivacyMode.PRIVATE:
-        tags = tags.filter(entry_tags__entry__in=visible(Entry.objects.all(), mode=mode))
-    tag = tags.first()
+    """A tag the mode may see (`_visible_tags`), so its name or existence never leaks."""
+    tag = _visible_tags(mode=mode).select_related("group").filter(pk=tag_id).first()
     if tag is None:
         raise TagNotFound
     return tag

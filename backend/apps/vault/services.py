@@ -27,7 +27,7 @@ from apps.vault.models import (
     Tag,
     TagGroup,
 )
-from apps.vault.selectors import TagNotFound, VaultError, get_entry, get_name, get_tag
+from apps.vault.selectors import VaultError, get_entry, get_name, get_tag
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -161,9 +161,10 @@ def set_primary_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entr
 
 
 # --- tags (docs/modules/vault.md → Slice 5) -------------------------------------------
-# Group and tag management (create/rename/delete and the name checks) reads every row:
-# it is a PRIVATE-mode tool (admin). An endpoint that exposes it must take the mode and
-# answer a hidden duplicate with the fixed private-entry message.
+# Group and tag management (create/rename/delete and the name checks) reads every row,
+# so a duplicate error would reveal a private-only tag: these functions refuse to run
+# outside PRIVATE mode (`_require_private`). A PUBLIC-mode endpoint for them would need
+# the fixed private-entry message for hidden duplicates first (docs/privacy.md).
 
 
 class InvalidTagName(VaultError, ValueError):
@@ -186,6 +187,15 @@ class GroupHasMultiTagEntries(VaultError):
     """A group cannot become single-choice while an entry has several of its tags."""
 
 
+class PrivateModeRequired(VaultError):
+    """Tag and group management works only in PRIVATE mode."""
+
+
+def _require_private(mode: PrivacyMode) -> None:
+    if mode is not PrivacyMode.PRIVATE:
+        raise PrivateModeRequired
+
+
 def _checked(name: str) -> tuple[str, str]:
     """(cleaned, normalized) or InvalidTagName."""
     cleaned = " ".join(unicodedata.normalize("NFC", name).split())
@@ -196,8 +206,9 @@ def _checked(name: str) -> tuple[str, str]:
     return cleaned, normalized
 
 
-def clean_group_name(name: str, *, exclude_id: UUID | None = None) -> str:
+def clean_group_name(name: str, *, mode: PrivacyMode, exclude_id: UUID | None = None) -> str:
     """The group name as stored; raises if invalid or taken (admin forms use this too)."""
+    _require_private(mode)
     cleaned, normalized = _checked(name)
     taken = TagGroup.objects.filter(normalized=normalized)
     if exclude_id is not None:
@@ -207,8 +218,11 @@ def clean_group_name(name: str, *, exclude_id: UUID | None = None) -> str:
     return cleaned
 
 
-def clean_tag_name(group_id: UUID, name: str, *, exclude_id: UUID | None = None) -> str:
+def clean_tag_name(
+    group_id: UUID, name: str, *, mode: PrivacyMode, exclude_id: UUID | None = None
+) -> str:
     """The tag name as stored (word capitals); raises if invalid or taken in the group."""
+    _require_private(mode)
     cleaned, normalized = _checked(capitalize_words(name))
     taken = Tag.objects.filter(group_id=group_id, normalized=normalized)
     if exclude_id is not None:
@@ -218,8 +232,9 @@ def clean_tag_name(group_id: UUID, name: str, *, exclude_id: UUID | None = None)
     return cleaned
 
 
-def group_has_multi_tag_entries(group_id: UUID) -> bool:
-    """Does any entry have two or more tags of this group? (all entries: PRIVATE tool)"""
+def group_has_multi_tag_entries(group_id: UUID, *, mode: PrivacyMode) -> bool:
+    """Does any entry have two or more tags of this group? (counts every entry)"""
+    _require_private(mode)
     return (
         EntryTag.objects.filter(tag__group_id=group_id)
         .values("entry_id")
@@ -230,9 +245,9 @@ def group_has_multi_tag_entries(group_id: UUID) -> bool:
 
 
 def create_group(
-    *, name: str, single_choice: bool = False, position: int | None = None
+    *, mode: PrivacyMode, name: str, single_choice: bool = False, position: int | None = None
 ) -> TagGroup:
-    cleaned = clean_group_name(name)
+    cleaned = clean_group_name(name, mode=mode)
     if position is None:
         position = TagGroup.objects.count()
     try:
@@ -248,13 +263,17 @@ def create_group(
 
 
 @transaction.atomic
-def update_group(group_id: UUID, *, name: str, single_choice: bool, position: int) -> TagGroup:
+def update_group(
+    group_id: UUID, *, mode: PrivacyMode, name: str, single_choice: bool, position: int
+) -> TagGroup:
+    _require_private(mode)
     group = TagGroup.objects.filter(pk=group_id).first()
     if group is None:
         raise GroupNotFound
-    if single_choice and not group.single_choice and group_has_multi_tag_entries(group_id):
+    turning_on = single_choice and not group.single_choice
+    if turning_on and group_has_multi_tag_entries(group_id, mode=mode):
         raise GroupHasMultiTagEntries
-    group.name = clean_group_name(name, exclude_id=group_id)
+    group.name = clean_group_name(name, mode=mode, exclude_id=group_id)
     group.normalized = normalize_name(group.name)
     group.single_choice = single_choice
     group.position = position
@@ -267,16 +286,18 @@ def update_group(group_id: UUID, *, name: str, single_choice: bool, position: in
 
 
 @transaction.atomic
-def delete_group(group_id: UUID) -> None:
+def delete_group(group_id: UUID, *, mode: PrivacyMode) -> None:
+    _require_private(mode)
     if Tag.objects.filter(group_id=group_id).exists():
         raise GroupNotEmpty
     TagGroup.objects.filter(pk=group_id).delete()
 
 
-def create_tag(group_id: UUID, *, name: str) -> Tag:
+def create_tag(group_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
+    _require_private(mode)
     if not TagGroup.objects.filter(pk=group_id).exists():
         raise GroupNotFound
-    cleaned = clean_tag_name(group_id, name)
+    cleaned = clean_tag_name(group_id, name, mode=mode)
     try:
         with transaction.atomic():
             return Tag.objects.create(
@@ -286,11 +307,10 @@ def create_tag(group_id: UUID, *, name: str) -> Tag:
         raise DuplicateTagName from None
 
 
-def rename_tag(tag_id: UUID, *, name: str) -> Tag:
-    tag = Tag.objects.filter(pk=tag_id).first()
-    if tag is None:
-        raise TagNotFound
-    tag.name = clean_tag_name(tag.group_id, name, exclude_id=tag_id)
+def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
+    _require_private(mode)
+    tag = get_tag(tag_id, mode=mode)
+    tag.name = clean_tag_name(tag.group_id, name, mode=mode, exclude_id=tag_id)
     tag.normalized = normalize_name(tag.name)
     try:
         with transaction.atomic():
@@ -301,8 +321,9 @@ def rename_tag(tag_id: UUID, *, name: str) -> Tag:
 
 
 @transaction.atomic
-def delete_tag(tag_id: UUID, *, now: datetime) -> None:
+def delete_tag(tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
     """Delete a tag; every entry that had it is untagged and stamped (sync)."""
+    _require_private(mode)
     entry_ids = list(EntryTag.objects.filter(tag_id=tag_id).values_list("entry_id", flat=True))
     Tag.objects.filter(pk=tag_id).delete()
     for entry in Entry.objects.filter(pk__in=entry_ids):

@@ -16,6 +16,7 @@ from django.http import HttpRequest
 from apps.vault import services
 from apps.vault.models import Tag, TagGroup
 from shared.clock import SystemClock
+from shared.privacy import PrivacyMode, request_mode
 
 _clock = SystemClock()
 
@@ -57,18 +58,24 @@ class TagGroupForm(GroupFormBase):
         model = TagGroup
         fields = ["name", "single_choice", "position"]
 
+    mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
+
     def clean_name(self) -> str:
         try:
-            return services.clean_group_name(self.cleaned_data["name"], exclude_id=self.instance.pk)
+            return services.clean_group_name(
+                self.cleaned_data["name"], mode=self.mode, exclude_id=self.instance.pk
+            )
         except (services.DuplicateTagName, services.InvalidTagName) as error:
             raise _service_error(error) from None
 
     def clean_single_choice(self) -> bool:
         single_choice: bool = self.cleaned_data["single_choice"]
+        # Same condition as services.update_group: only when switching it on.
         if (
             single_choice
-            and self.instance.pk
-            and services.group_has_multi_tag_entries(self.instance.pk)
+            and not self.instance._state.adding
+            and not self.instance.single_choice
+            and services.group_has_multi_tag_entries(self.instance.pk, mode=self.mode)
         ):
             raise forms.ValidationError(
                 "Có mục đang mang nhiều tag của nhóm này; bỏ bớt tag trước khi bật."
@@ -82,6 +89,8 @@ class TagForm(TagFormBase):
         fields = ["group", "name"]
         field_classes = {"group": GroupChoiceField}
 
+    mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
+
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean() or {}
         # On edit the group is read-only, so it is not in the form data.
@@ -89,29 +98,43 @@ class TagForm(TagFormBase):
         if group is not None and "name" in cleaned:
             try:
                 cleaned["name"] = services.clean_tag_name(
-                    group.pk, cleaned["name"], exclude_id=self.instance.pk
+                    group.pk, cleaned["name"], mode=self.mode, exclude_id=self.instance.pk
                 )
             except (services.DuplicateTagName, services.InvalidTagName) as error:
                 self.add_error("name", _service_error(error))
         return cleaned
 
 
+def _form_with_mode(form: Any, request: HttpRequest) -> Any:
+    # The services need the request's mode; get_form builds a new class per request,
+    # so setting it there never leaks into another request.
+    form.mode = request_mode(request)
+    return form
+
+
 @admin.register(TagGroup)
 class TagGroupAdmin(GroupAdminBase):
     form = TagGroupForm
+
+    def get_form(
+        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
+    ) -> Any:
+        return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
+
     list_display = ["name", "single_choice", "position"]
 
     def save_model(self, request: HttpRequest, obj: TagGroup, form: Any, change: bool) -> None:
         data = form.cleaned_data
         if change:
             saved = services.update_group(
-                obj.pk, name=data["name"], single_choice=data["single_choice"],
-                position=data["position"],
+                obj.pk, mode=request_mode(request), name=data["name"],
+                single_choice=data["single_choice"], position=data["position"],
             )  # fmt: skip
         else:
             saved = services.create_group(
-                name=data["name"], single_choice=data["single_choice"], position=data["position"]
-            )
+                mode=request_mode(request), name=data["name"],
+                single_choice=data["single_choice"], position=data["position"],
+            )  # fmt: skip
         obj.pk, obj.name, obj.normalized = saved.pk, saved.name, saved.normalized
 
     def has_delete_permission(self, request: HttpRequest, obj: TagGroup | None = None) -> bool:
@@ -119,18 +142,24 @@ class TagGroupAdmin(GroupAdminBase):
         return obj is None or not obj.tags.exists()
 
     def delete_model(self, request: HttpRequest, obj: TagGroup) -> None:
-        services.delete_group(obj.pk)
+        services.delete_group(obj.pk, mode=request_mode(request))
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[TagGroup]) -> None:
         # Django's bulk delete asks has_delete_permission per selected group first, so a
         # group with tags never reaches here; the service still refuses it if one does.
         for group in queryset:
-            services.delete_group(group.pk)
+            services.delete_group(group.pk, mode=request_mode(request))
 
 
 @admin.register(Tag)
 class TagAdmin(TagAdminBase):
     form = TagForm
+
+    def get_form(
+        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
+    ) -> Any:
+        return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
+
     list_display = ["name", "group_name"]
     list_filter = [("group", GroupFilter)]
     list_select_related = ["group"]
@@ -148,14 +177,16 @@ class TagAdmin(TagAdminBase):
     def save_model(self, request: HttpRequest, obj: Tag, form: Any, change: bool) -> None:
         data = form.cleaned_data
         if change:
-            saved = services.rename_tag(obj.pk, name=data["name"])
+            saved = services.rename_tag(obj.pk, mode=request_mode(request), name=data["name"])
         else:
-            saved = services.create_tag(data["group"].pk, name=data["name"])
+            saved = services.create_tag(
+                data["group"].pk, mode=request_mode(request), name=data["name"]
+            )
         obj.pk, obj.name, obj.normalized = saved.pk, saved.name, saved.normalized
 
     def delete_model(self, request: HttpRequest, obj: Tag) -> None:
-        services.delete_tag(obj.pk, now=_clock.now())
+        services.delete_tag(obj.pk, mode=request_mode(request), now=_clock.now())
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
         for tag in queryset:
-            services.delete_tag(tag.pk, now=_clock.now())
+            services.delete_tag(tag.pk, mode=request_mode(request), now=_clock.now())
