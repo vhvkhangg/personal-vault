@@ -392,11 +392,15 @@ def _search_ranked_ids(
     return sorted(keys, key=keys.__getitem__)
 
 
-def _load_in_order(entry_ids: list[UUID]) -> list[Entry]:
-    """The kept entries (at most a cap's worth), with the fields `EntryOut` reads."""
-    loaded = _with_primary_name(with_sensitivity(Entry.objects.filter(pk__in=entry_ids)))
-    by_id = {entry.pk: entry for entry in loaded}
-    return [by_id[entry_id] for entry_id in entry_ids]
+def _load_in_order(entry_ids: list[UUID], *, mode: PrivacyMode) -> list[Entry]:
+    """The kept entries (at most a cap's worth), with the fields `EntryOut` reads.
+
+    Filtered again: ranking and loading are two statements in autocommit, and an entry
+    made PRIVATE, trashed or purged in between (another tab, sync) must simply drop out.
+    """
+    entries = visible(Entry.objects.filter(pk__in=entry_ids), mode=mode)
+    by_id = {entry.pk: entry for entry in _with_primary_name(with_sensitivity(entries))}
+    return [by_id[entry_id] for entry_id in entry_ids if entry_id in by_id]
 
 
 def _module_of(entry: Entry) -> str:
@@ -415,7 +419,7 @@ def search_global(text: str, *, mode: PrivacyMode, tag_ids: Sequence[UUID]) -> G
     best result (docs/modules/vault.md → Slice 7)."""
     ranked = _search_ranked_ids(text, mode=mode, tag_ids=tag_ids, module=None)
     by_module: dict[str, list[Entry]] = {}
-    for entry in _load_in_order(ranked[:GLOBAL_SEARCH_MAX]):
+    for entry in _load_in_order(ranked[:GLOBAL_SEARCH_MAX], mode=mode):
         by_module.setdefault(_module_of(entry), []).append(entry)
     groups = [SearchGroup(m, _module_label(m), items) for m, items in by_module.items()]
     return GlobalResults(groups=groups, more=len(ranked) > GLOBAL_SEARCH_MAX)
@@ -434,7 +438,7 @@ def search_module(
     ranked = _search_ranked_ids(text, mode=mode, tag_ids=tag_ids, module=module)
     kept = ranked[:MODULE_SEARCH_MAX]
     return SearchPage(
-        items=_load_in_order(kept[offset : offset + limit]),
+        items=_load_in_order(kept[offset : offset + limit], mode=mode),
         count=len(kept),
         more=len(ranked) > MODULE_SEARCH_MAX,
     )

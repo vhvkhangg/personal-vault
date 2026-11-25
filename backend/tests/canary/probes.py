@@ -118,8 +118,7 @@ PROBES = [
         returns_data=True,
     ),
     # Queries PUBLIC and PRIVATE notes both match: words with the shared tag, an
-    # unfinished last word, and CJK by substring. (The trigram path is probed by the
-    # PRIVATE four-character alias as a query: no three characters are shared.)
+    # unfinished last word, and CJK by substring (short: instr; three or more: trigram).
     *(
         Probe(
             endpoint=("POST", "/api/search"),
@@ -131,6 +130,7 @@ PROBES = [
             '{"text": "synthetic note", "tags": ["' + SHARED_TAG_ID + '"]}',
             '{"text": "synthetic no"}',
             '{"text": "花园"}',
+            '{"text": "花园日"}',
             '{"text": "synthetic body"}',
         )
     ),

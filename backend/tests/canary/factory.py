@@ -89,7 +89,13 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=False, kind=JOINED_KIND, body="shown body")
     # PRIVATE: one per resolution path.
     _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True)
-    _note(fixtures, private=True, kind=PUBLIC_KIND, sensitivity_override=Sensitivity.PRIVATE)
+    _note(  # shares three characters with the PUBLIC "花园日记" (trigram path competes)
+        fixtures,
+        private=True,
+        kind=PUBLIC_KIND,
+        sensitivity_override=Sensitivity.PRIVATE,
+        alias="花园日落",
+    )
     _note(fixtures, private=True, kind=PRIVATE_KIND, alias="秘密")  # 2 characters
     _note(fixtures, private=True, kind=CONDITIONAL_KIND, rating=2)
     _note(fixtures, private=True, kind=UNKNOWN_KIND, alias="秘密花园")  # 4 characters

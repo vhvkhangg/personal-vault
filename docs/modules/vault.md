@@ -425,9 +425,10 @@ slice; no separate trash for child records.
 
 ### Index (one search document per entry)
 Two FTS5 tables, `vault_search_words` (`unicode61`, diacritics kept) and
-`vault_search_trigram` (`trigram`), plus a plain table mapping each entry to the rowid
-of its FTS rows (so updates and deletes never scan the FTS tables), one row per entry: `names` (all its names,
-normalized), `other` (tag names and module text, normalized) and `entry_id` (unindexed).
+`vault_search_trigram` (`trigram`), one row per entry: `names` (all its names,
+normalized), `other` (tag names and module text, normalized) and `entry_id`
+(unindexed). A plain table maps each entry to the rowid of its FTS rows, so updates and
+deletes never scan the FTS tables.
 The rows hold no sensitivity: every search reads them only as candidate ids and filters
 those through `visible`, so a sensitivity change, a trash move or a restore needs no
 re-flagging. A database trigger removes an entry's rows when the entry is purged, as for
@@ -518,3 +519,5 @@ global results grouped by module, 50 in all; module search at most 100, 20 per p
 default (final page size with the UI); `more` flag at the cap; header suggestions as you
 type (5 results and "Xem tất cả") with the UI in Phase 9; all words must match, last word
 may be unfinished; ranking as above; trash not searched; tag names searched.
+Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal` instead of
+the architecture test first named in the test list.

@@ -62,6 +62,9 @@ external system.
 - Add the app to the import-linter layer contract in `pyproject.toml`.
 - If the module adds endpoints, make sure its PRIVATE test data includes
   `CANARY-PRIVATE` so the canary scan covers it.
+- If it registers a search source (`vault.search_sources`), the source reads only the
+  entry's own records, and a test shows that a PRIVATE linked record's name (a credit,
+  a relation) does not find the PUBLIC entry in PUBLIC mode.
 
 ## 4. Continue as a normal slice
 

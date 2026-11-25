@@ -11,6 +11,7 @@ from apps.vault.models import Entry, Tag
 from apps.vault.selectors import search_global, search_module, visible
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND
 from apps.vault.tests.search_helpers import OTHER_MODULE_KIND, T0, named
+from shared.ids import new_id
 from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
@@ -49,9 +50,24 @@ def test_public_counts_and_more_ignore_private_entries() -> None:
     assert (page.count, page.more) == (1, False)
 
 
+@pytest.mark.django_db
+def test_an_entry_hidden_or_purged_after_ranking_drops_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Ranking and loading are two statements: whatever changed in between is filtered
+    # again (made PRIVATE: dropped; purged: dropped, never a 500).
+    shown = named("Hoa rơi")
+    hidden = named("Hoa rơi CANARY-PRIVATE", kind=PRIVATE_KIND)
+    ranked = [hidden.pk, shown.pk, new_id()]
+    monkeypatch.setattr(selectors, "_search_ranked_ids", lambda *args, **kwargs: ranked)
+    assert global_ids("hoa", mode=PUBLIC) == [shown.pk]
+    page = search_module("hoa", mode=PUBLIC, module="test", tag_ids=[], limit=10)
+    assert [e.pk for e in page.items] == [shown.pk]
+
+
 # --- property: PUBLIC answers are the answers as if hidden entries did not exist ------
 
-WORDS = ["hoa", "rơi", "trăng", "hoa rơi", "trăng hoa rơi"]
+WORDS = ["hoa", "rơi", "trăng", "hoa rơi", "trăng hoa rơi", "花园日记", "花园日落"]
 entry_specs = st.lists(
     st.tuples(
         st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, OTHER_MODULE_KIND]),
@@ -79,7 +95,7 @@ def answers(query: str, *, mode: PrivacyMode, tag_ids: list[UUID]) -> tuple[obje
 )
 @given(
     specs=entry_specs,
-    query=st.sampled_from(["hoa", "rơi", "hoa rơi", "trăng h"]),
+    query=st.sampled_from(["hoa", "rơi", "hoa rơi", "trăng h", "花园", "花园日"]),
     with_tag=st.booleans(),
 )
 def test_public_results_equal_results_without_hidden_entries(

@@ -70,11 +70,12 @@ SEARCH_DOCUMENT = "vault_search_document"
 
 def replace_document(entry_id_hex: str, *, names: str, other: str) -> None:
     with connection.cursor() as cursor:
+        # One statement finds or creates the rowid, so no other write can slip in between.
         cursor.execute(
-            f"INSERT OR IGNORE INTO {SEARCH_DOCUMENT} (entry_id) VALUES (%s)",  # noqa: S608 - fixed table
+            f"INSERT INTO {SEARCH_DOCUMENT} (entry_id) VALUES (%s) "  # noqa: S608 - fixed table
+            "ON CONFLICT(entry_id) DO UPDATE SET entry_id = excluded.entry_id RETURNING id",
             [entry_id_hex],
         )
-        cursor.execute(f"SELECT id FROM {SEARCH_DOCUMENT} WHERE entry_id = %s", [entry_id_hex])  # noqa: S608
         rowid = cursor.fetchone()[0]
         for table in (SEARCH_WORDS, SEARCH_TRIGRAM):
             cursor.execute(f"DELETE FROM {table} WHERE rowid = %s", [rowid])  # noqa: S608 - fixed table names

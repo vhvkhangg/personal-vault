@@ -49,6 +49,8 @@ def all_index_rows() -> list[tuple[str, ...]]:
         for table in ("vault_search_words", "vault_search_trigram"):
             cursor.execute(f"SELECT entry_id, names, other FROM {table} ORDER BY entry_id")  # noqa: S608 - fixed names
             rows += [(table, *map(str, row)) for row in cursor.fetchall()]
+        cursor.execute("SELECT entry_id FROM vault_search_document ORDER BY entry_id")
+        rows += [("vault_search_document", str(row[0])) for row in cursor.fetchall()]
         return rows
 
 
