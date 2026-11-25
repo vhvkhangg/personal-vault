@@ -1,0 +1,76 @@
+# Roadmap
+
+Phases come from [PROJECT-BRIEF.md §14](PROJECT-BRIEF.md); this file splits them into
+slices. Each slice ends with something usable (at least through Django admin). Current
+position: [PROGRESS.md](PROGRESS.md). Slices of later phases are a first cut and are
+refined when the phase starts.
+
+## Phase 1 — repo, harness, docs, skeleton
+Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `check.py` and CI.
+
+## Phase 2 — foundation (`users`, `vault`)
+1. **Login**: username + password (Argon2), session cookie settings, failed-login limit,
+   admin login works.
+2. **Privacy mode**: PIN set/verify (hashed, attempt limit), session flag, 10-minute
+   auto-lock, lock endpoint; `PrivacyMode` helper (unknown → PUBLIC).
+3. **Entry core**: `Entry` fields (kind, sensitivity override, nsfw, rating, favourite,
+   timestamps, rev), effective sensitivity resolution, shared visibility filter,
+   property tests.
+4. **Canary harness**: canary test data helpers and the endpoint scan in
+   `backend/tests/`, running against every registered endpoint.
+5. **Names and dedup**: `EntryName`, normalisation, exact match, FTS5 fuzzy match,
+   PUBLIC-mode "already exists in a private entry".
+6. **Tags**: `Tag`, `EntryTag`, tag groups, tag filter in selectors.
+7. **Trash**: soft delete, restore, hard delete from trash.
+8. **Search**: FTS5 index maintained by services, search selector.
+9. **Reference data**: countries, languages, currencies with a seed command.
+
+## Phase 3 — fiction and film
+1. `Work` base contract (shared fields and rules).
+2. `fiction`: model, services, selectors, API, admin.
+3. `film`: same on `Work`, with episodes, seasons, director and cast (Person links come
+   in Phase 4; until then free text or deferred, decided in the spec).
+4. `portability` export: one markdown file per type, PUBLIC only by default.
+
+## Phase 4 — people and accounts
+1. `Person` (including "me", PRIVATE) and `Relationship`.
+2. `Account` with platforms (seeded list, owner can add), identity rules, names.
+3. Follow decision log (decision, short history, reason, where seen).
+4. Quick check: paste an ID or name → decision badge or a prefilled "Add".
+5. Link fiction/film creators and cast to `Person`.
+
+## Phase 5 — sync and backup
+1. Outbox written by every service; `rev` per write.
+2. Bundle format and encryption (age passphrase, keyring).
+3. Push and pull through the Drive folder; applied-bundle tracking.
+4. Apply with conflict queue; conflict resolution in admin.
+5. Daily encrypted backup with retention; restore command; restore test.
+6. Real run between the two machines.
+
+## Phase 6 — finance
+1. Wallets, currencies, categories.
+2. Ledger entries (income, expense, transfer with exchange rate); balance = opening
+   balance + posted entries.
+3. Monthly report.
+
+## Phase 7 — remaining modules and import
+`feed` (RSS/Atom) · `location` · `media` (metadata, PRIVATE media encryption) ·
+`knowledge` · `collection` · `portability` import (CSV/JSON templates and structured
+`.md`, preview → dedup → write).
+
+## Phase 8 — Reader and RAG
+1. Shared markdown parser (markdown-it-py, nh3) and vault indexer.
+2. `reader`: tree, wikilinks, callouts, tables, mermaid, KaTeX, TOC, backlinks, hover
+   preview, search.
+3. `assistant` indexing: chunks with sensitivity, embeddings in SQLite, BM25 + vector.
+4. Deterministic lookups (first chapter appearance, character info).
+5. Answer job with progress, citations that open the Reader at the heading.
+6. Evaluation set (20–30 Vietnamese questions) and model choice.
+
+## Phase 9 — UI
+React + Vite + TypeScript + Tailwind + shadcn/ui: shell and privacy-mode control, poster
+cards and filters, quick dedup box, Reader, conflict screen, dashboard with charts,
+Playwright flows.
+
+## Phase 10 — extensions
+`journal`, `music`, `shopping`, `software`, `vocabulary`.

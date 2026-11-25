@@ -1,0 +1,43 @@
+# Glossary (Vietnamese ↔ English)
+
+Code, comments and docs use the English term. Add a row when a new domain term appears.
+
+| Tiếng Việt | English (code) | Meaning |
+|:---|:---|:---|
+| Mục dữ liệu | Entry | A main record (story, film, account…) sharing id, tags, sensitivity, trash |
+| Mức nhạy cảm | Sensitivity (`PUBLIC` / `PRIVATE`) | Whether a record may be shown in PUBLIC mode |
+| Chế độ riêng tư | Privacy mode (`PrivacyMode`) | Display mode of the app; PRIVATE is unlocked by the PIN |
+| Mức mặc định | Default sensitivity | The module's sensitivity when a record has no override |
+| Thùng rác | Trash | Soft-deleted entries that can be restored |
+| Kiểm trùng | Dedup check | Checking whether a name or id already exists |
+| Bí danh | Alias | An extra name of an entry; stored as a name |
+| Tên đã chuẩn hóa | Normalized name | NFC, case-folded, punctuation removed |
+| Truyện | Fiction (`fiction.Fiction`) | Novel, comic, manhua, manhwa, webtoon… |
+| Phim | Film (`film.Film`) | Movie, series, anime… |
+| Tác phẩm | Work | Shared base contract of Fiction and Film |
+| Tiến độ | Progress | Free-text reading/watching progress ("15.5", "Extra 2") |
+| Trạng thái phát hành | Release status | Ongoing, completed… |
+| Người | Person | A real person, creator or the owner ("me") |
+| Tài khoản | Account | A social-media account on a platform |
+| Nền tảng | Platform | Douyin, TikTok, YouTube… |
+| Sổ follow | Follow log | History of follow decisions for accounts |
+| Quyết định follow | Follow decision | Followed / Not following / Considering / Unfollowed |
+| Mối quan hệ | Relationship | A link between two persons |
+| Ví | Wallet | A finance account holding one currency |
+| Bút toán | Ledger entry | One posted income, expense or transfer |
+| Danh mục | Category | Finance category |
+| Tỷ giá | Exchange rate | Rate recorded on a cross-currency transfer |
+| Nguồn tin | Feed | An RSS/Atom source |
+| Địa điểm | Location | A place with address and coordinates |
+| Ghi chú | Note (`knowledge`) | A tagged markdown note |
+| Bộ sưu tập | Collection | Ordered list of mixed entries |
+| Nhật ký | Journal entry | A dated journal post; several per day allowed |
+| Gói thay đổi | Change bundle | Encrypted file of changes used for sync |
+| Hộp thư đi | Outbox | Changes waiting to be bundled and pushed |
+| Xung đột | Conflict | A change that cannot be applied automatically |
+| Bản sao lưu | Backup | Encrypted daily copy of the database |
+| Khôi phục | Restore | Recreating the database from a backup |
+| Chuỗi đánh dấu | Canary (`CANARY-PRIVATE`) | Marker in PRIVATE test data to detect leaks |
+| Lát cắt | Slice | A small feature done end to end, spec to commit |
+| Trích dẫn | Citation | A link from a RAG answer to its source heading |
+| Chưa canon | Non-canon | Ideaverse notes from `IDEAS`/`SANDBOX` |

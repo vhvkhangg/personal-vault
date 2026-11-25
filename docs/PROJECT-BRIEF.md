@@ -457,16 +457,7 @@ Mỗi phase được chia thành slice trong `docs/roadmap.md`.
 
 ## 17. Thuật ngữ
 
-Phase 1 chuyển sang `docs/glossary.md`.
-
-| Thuật ngữ | Nghĩa |
-|:---|:---|
-| Entry | Mục dữ liệu chính (truyện, phim, tài khoản…), dùng chung ID, tag, mức nhạy cảm, thùng rác |
-| Chế độ PUBLIC/PRIVATE | Chế độ hiển thị của app; PRIVATE mở bằng PIN |
-| Slice | Một phần tính năng nhỏ, làm trọn từ spec tới commit |
-| Change bundle | Gói thay đổi đã mã hóa, dùng để đồng bộ hai máy |
-| Canary | Chuỗi đánh dấu trong dữ liệu test PRIVATE, dùng để phát hiện rò rỉ |
-| Sổ follow | Ghi lại quyết định follow hay không follow một tài khoản |
+Đã chuyển sang [glossary.md](glossary.md).
 
 ---
 

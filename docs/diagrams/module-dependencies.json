@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Personal Vault — module dependencies",
+    "locale": "en",
+    "output": "docs/diagrams/module-dependencies.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    { "id": "config", "type": "backend", "label": "config", "sublabel": "settings · urls · API root", "pos": [330, 40], "size": [200, 64] },
+    { "id": "users", "type": "security", "label": "users", "sublabel": "login · PIN · privacy mode", "pos": [40, 200], "size": [190, 64] },
+    { "id": "features", "type": "backend", "label": "Feature apps", "sublabel": "fiction · film · people · finance · …", "pos": [330, 200], "size": [200, 64] },
+    { "id": "cross", "type": "backend", "label": "Cross-cutting apps", "sublabel": "portability · sync · assistant · reader", "pos": [700, 200], "size": [220, 64] },
+    { "id": "vault", "type": "database", "label": "vault", "sublabel": "Entry · tags · names · search · trash", "pos": [330, 380], "size": [200, 64] },
+    { "id": "shared", "type": "backend", "label": "shared", "sublabel": "ids · text · crypto · clock", "pos": [330, 540], "size": [200, 64] }
+  ],
+  "connections": [
+    { "id": "mount-users", "from": "config", "to": "users", "label": "mounts" },
+    { "id": "mount-features", "from": "config", "to": "features", "label": "mounts" },
+    { "id": "mount-cross", "from": "config", "to": "cross", "label": "mounts" },
+    { "id": "register", "from": "features", "to": "cross", "label": "register handlers", "variant": "dashed" },
+    { "id": "features-vault", "from": "features", "to": "vault", "label": "services · selectors", "variant": "emphasis" },
+    { "id": "cross-vault", "from": "cross", "to": "vault", "label": "services · selectors", "variant": "emphasis" },
+    { "id": "vault-shared", "from": "vault", "to": "shared", "label": "pure helpers" },
+    { "id": "users-shared", "from": "users", "to": "shared", "label": "pure helpers" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Import rules", "items": ["Another app may import only services and selectors, never models", "vault and shared never import feature apps"] },
+    { "dot": "emerald", "title": "Registries", "items": ["Cross-cutting apps never import feature apps", "Feature apps register exporters, sync serialisers and RAG sources in AppConfig.ready()"] },
+    { "dot": "rose", "title": "Inside every app", "items": ["api → services / selectors → models", "External systems only through adapters.py"] }
+  ]
+}
