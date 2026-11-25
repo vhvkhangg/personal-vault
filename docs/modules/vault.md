@@ -303,3 +303,101 @@ Decisions (owner, 2026-11-25): private-only tags hidden in PUBLIC mode; seed dat
 above (no "NP"); Kết thúc single choice; AND filter; tags shared by every kind; delete
 rules as above; tag names in word capitals; groups with no visible tag hidden in PUBLIC
 mode; a tag no visible entry has is usable only in PRIVATE mode.
+
+---
+
+## Slice 6 — Trash
+
+### What the owner gets
+- Deleting an entry moves it to the trash (Thùng rác). It disappears from every list,
+  detail, count and tag list, and can be restored with its names and tags.
+- Dedup still checks the trash: adding a name that a trashed entry has says so, so the
+  owner restores it instead of entering it twice.
+- The trash lists deleted entries, newest deletion first. From there an entry is restored
+  or deleted for good (Xóa vĩnh viễn), one at a time or all at once (Dọn thùng rác).
+- Trash endpoints in the API now (they work for every kind); module write endpoints
+  stay in Phase 3. The UI comes in Phase 9.
+
+### Data — new field on `Entry`
+| Field | Type | Notes |
+|:---|:---|:---|
+| `deleted_at` | datetime, null, indexed | Set when moved to trash; null = live |
+
+Additive nullable column: a plain schema migration, no data migration. Child records
+(names, tags, module children) stay attached while the entry is in the trash.
+
+### One filter, two scopes
+`visible(qs, *, mode)` keeps its name and gains the rule "not in trash", so every existing
+selector (entries, names, dedup, tags, counts) drops trashed entries with no change of its
+own, and every later module gets it for free. A new `in_trash(qs, *, mode)` applies the
+same sensitivity filter to trashed entries only; it is the trash selectors' only source.
+`visible_children` follows `visible`. Sync, backup and indexing keep reading every row
+through the internal scope (slice 7, docs/privacy.md).
+
+Consequences:
+- A trashed entry gives 404 at `/api/entries/{id}` and its sub-paths, in both modes.
+- A trashed entry is read-only: every write service resolves ids through `get_entry`,
+  which no longer finds it. Restore first, then edit.
+- Tag counts, the PUBLIC tag and group lists, and the tag filter ignore trashed entries.
+- Dedup is the one reader of both scopes: live matches as today, plus trashed matches
+  visible in the mode, returned with `in_trash: true` (id and name, so the UI can offer
+  Restore). A trashed PRIVATE match in PUBLIC mode gives the existing fixed private
+  message, exactly as a live one does.
+
+### Use cases (services)
+| Service | Resolves the id through | Effect |
+|:---|:---|:---|
+| `trash_entry(entry_id, *, mode, now)` | `get_entry` (live, mode-aware) | `deleted_at = now`, stamped |
+| `restore_entry(entry_id, *, mode, now)` | `get_trashed_entry` (trash, mode-aware) | `deleted_at = null`, stamped |
+| `purge_entry(entry_id, *, mode)` | `get_trashed_entry` | Hard delete; children cascade, the FTS trigger cleans the name index |
+| `empty_trash(*, mode)` | `in_trash` | Purges every trashed entry this mode can see |
+
+Only a trashed entry can be purged; a live one gives 404. In PUBLIC mode a hidden
+entry, live or trashed, gives the same 404 as a missing one, and `empty_trash` leaves
+PRIVATE trashed entries untouched without saying they exist. The sync tombstone for a
+purge is written by the outbox in Phase 5 (docs/sync-backup.md); until then services
+stay the only delete path, so adding it touches one place.
+
+### Reads and API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/trash` | Trashed entries visible in this mode, newest deletion first, paginated |
+| POST | `/api/entries/{id}/trash` | Move to trash (404 if hidden, missing or already trashed) |
+| POST | `/api/trash/{id}/restore` | Restore (404 if hidden, missing or not trashed) |
+| DELETE | `/api/trash/{id}` | Delete for good (404 likewise); 204 |
+| POST | `/api/trash/empty` | Delete for good every trashed entry visible in this mode; 204, no count |
+
+Trash items use `EntryOut` plus `deleted_at`. All writes need the session and CSRF, like
+every API call (config/api.py).
+
+### Privacy
+- The trash list is filtered like every list: PUBLIC mode sees only PUBLIC trashed
+  entries, and its count and pagination count only those.
+- Moving a PRIVATE entry to the trash never makes it visible anywhere, and restoring
+  it brings back exactly its old sensitivity (the field is untouched).
+- `empty_trash` answers 204 with no count, so PUBLIC mode cannot learn how many PRIVATE
+  entries are in the trash.
+
+### Canary
+- The factory trashes one PUBLIC and one PRIVATE note (both with names and tags); the
+  scan checks `/api/trash` never shows the PRIVATE one, and the differential check
+  confirms trashed PRIVATE entries change no PUBLIC answer.
+- Write probes (trash, restore, purge, empty) are new to the scan: each runs inside a
+  savepoint that is rolled back, so the fixtures stay the same for the next probe. A
+  hidden id must answer exactly like an unknown id.
+
+### Tests (written first)
+Trash hides an entry from lists, detail, names and tag counts; dedup finds trashed
+matches marked `in_trash`, and a PRIVATE one only as the fixed message; restore brings it
+back with names, tags and sensitivity unchanged; a trashed entry cannot be edited;
+purge only from the trash, cascades children and clears the name index; empty trash in
+PUBLIC mode leaves PRIVATE trashed entries; hidden id → 404 for every service and
+endpoint; migration forward and backward; hypothesis property: for any mix of live and
+trashed entries, `visible` ∪ `in_trash` in a mode equals the mode's sensitivity filter,
+and the two never overlap.
+
+### Deferred
+- Trash for child records on their own (an episode, a name): they are edited or removed
+  through their entry, not trashed (YAGNI until a module needs it).
+- Automatic emptying after a number of days: not planned; the owner empties the trash
+  by hand. Purge is the only way data leaves the trash.
