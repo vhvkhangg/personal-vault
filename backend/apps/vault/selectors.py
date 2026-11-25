@@ -37,7 +37,7 @@ def _allowed[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[
     aggregates on the result are filtered too.
     """
     if not issubclass(queryset.model, Entry):
-        raise TypeError("visible() is for entries; use visible_children() for child records")
+        raise TypeError("visible()/in_trash() are for entries; use visible_children() for children")
     if mode is PrivacyMode.PRIVATE:
         return queryset
     return queryset.filter(pk__in=public_entries().values("pk"))

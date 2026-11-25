@@ -100,10 +100,13 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=True, kind=UNKNOWN_KIND, sensitivity_override=Sensitivity.PUBLIC)
     _note(fixtures, private=True, kind=CONDITIONAL_KIND)  # rating unknown
     _note(fixtures, private=True, kind=JOINED_KIND)  # child condition not met
-    # One PUBLIC and one PRIVATE note go to the trash, with their names and tags.
+    # Trashed notes, with their names and tags: one PUBLIC, and PRIVATE ones by module
+    # default, NSFW and an unmet child condition.
     to_trash = [
         _note(fixtures, private=False, kind=PUBLIC_KIND),
         _note(fixtures, private=True, kind=PRIVATE_KIND),
+        _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
+        _note(fixtures, private=True, kind=JOINED_KIND),
     ]
     _tag_notes(fixtures)
     for note in to_trash:

@@ -21,12 +21,15 @@ from django.urls import URLResolver, get_resolver
 
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
+from apps.vault.models import Entry, EntryName, EntryTag, Tag, TagGroup
 from config.api import api
 from tests.canary.factory import CANARY, Fixtures
 from tests.canary.probes import ID, NAME, Probe
+from tests.canary.testapp.models import CanaryLine
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "public")
+WRITE_LEAK = "PUBLIC write changed a PRIVATE record"
 # Django pages under /api/ that are not API operations (the schema lists those).
 NON_OPERATION_API_PAGES = {"api/", "api/docs", "api/openapi.json"}
 
@@ -104,6 +107,38 @@ def send(client: Client, probe: Probe, path: str, body: str | None) -> Any:  # t
     return response
 
 
+def _private_rows(fixtures: Fixtures) -> list[list[tuple[Any, ...]]]:
+    """The PRIVATE fixture rows a write could change: entries (trash state and revision),
+    names, tag links, tags, groups and module child rows."""
+    ids = fixtures.private_ids
+    return [
+        list(model.objects.filter(pk__in=ids).order_by("pk").values_list(*fields))
+        for model, fields in (
+            (Entry, ("pk", "deleted_at", "rev")),
+            (EntryName, ("pk", "text", "is_primary")),
+            (EntryTag, ("pk", "tag_id")),
+            (Tag, ("pk", "name")),
+            (TagGroup, ("pk", "name", "single_choice")),
+            (CanaryLine, ("pk", "text")),
+        )
+    ]
+
+
+def _send_watching(
+    client: Client, probe: Probe, path: str, body: str | None, fixtures: Fixtures
+) -> tuple[Any, bool]:
+    """Like `send`, and for a write also whether it changed any PRIVATE row: a PUBLIC-mode
+    write must leave PRIVATE data alone, and the rollback would otherwise hide it."""
+    if not probe.mutates:
+        return _request(client, probe, path, body), False
+    with transaction.atomic():
+        before = _private_rows(fixtures)
+        response = _request(client, probe, path, body)
+        changed = _private_rows(fixtures) != before
+        transaction.set_rollback(True)
+    return response, changed
+
+
 def _request(client: Client, probe: Probe, path: str, body: str | None) -> Any:
     method = probe.endpoint[0].lower()
     if method == "get":
@@ -140,11 +175,14 @@ def scan_public(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> l
         for probe in probes:
             answers = {}
             for path, body in requests(probe, fixtures):
-                response = send(set_state(state, owner), probe, path, body)
+                client = set_state(state, owner)
+                response, damaged = _send_watching(client, probe, path, body, fixtures)
                 answers[path] = (response.status_code, response.content)
                 label = f"{probe.endpoint[0]} {path}"
                 text = _text(response)
                 leaks += [Leak(state, label, f"contains {s!r}") for s in secrets if s in text]
+                if damaged:
+                    leaks.append(Leak(state, label, WRITE_LEAK))
             if ID in probe.path:
                 missing = answers[probe.path.replace(ID, str(fixtures.missing_id))]
                 leaks += [

@@ -1,12 +1,18 @@
 """Trash over HTTP (docs/modules/vault.md → Slice 6 → Reads and API)."""
 
+from datetime import UTC, datetime
+
 import pytest
 from django.test import Client
 
+from apps.vault import services
 from apps.vault.models import Entry
 from apps.vault.tests.factories import PRIVATE_KIND, make_entry
 from shared.ids import new_id
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client
+
+T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -44,15 +50,18 @@ def test_purge_and_empty_answer_204(client_public: Client) -> None:
 
 @pytest.mark.django_db
 def test_hidden_entries_answer_like_missing_ones(client_public: Client) -> None:
-    hidden = make_entry(kind=PRIVATE_KIND)
+    live_hidden = make_entry(kind=PRIVATE_KIND)
+    trashed_hidden = make_entry(kind=PRIVATE_KIND)
+    services.trash_entry(trashed_hidden.pk, mode=PrivacyMode.PRIVATE, now=T0)
     missing = new_id()
-    for path, method in (
-        ("/api/entries/{}/trash", "post"),
-        ("/api/trash/{}/restore", "post"),
-        ("/api/trash/{}", "delete"),
+    for path, method, hidden in (
+        ("/api/entries/{}/trash", "post", live_hidden),
+        ("/api/trash/{}/restore", "post", trashed_hidden),
+        ("/api/trash/{}", "delete", trashed_hidden),
     ):
         send = getattr(client_public, method)
         hidden_answer = send(path.format(hidden.pk))
         missing_answer = send(path.format(missing))
         assert hidden_answer.status_code == missing_answer.status_code == 404, path
         assert hidden_answer.json() == missing_answer.json(), path
+    assert Entry.objects.filter(pk=trashed_hidden.pk, deleted_at__isnull=False).exists()

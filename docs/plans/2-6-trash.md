@@ -23,8 +23,9 @@ vanish from every other read; PUBLIC mode sees only PUBLIC trashed entries.
 `apps/vault/tests/test_trash.py` (services, read-only while trashed, purge cascade and
 name index, empty trash by mode), `test_trash_visibility.py` (hidden ids → 404, lists,
 counts, tags, dedup `in_trash`, property test that the two scopes split the mode's
-entries), API tests, migration round trip, canary check that write probes leave the
-fixtures unchanged.
+entries), API tests, migration round trip; canary: write probes leave the fixtures
+unchanged, a PUBLIC write that changes PRIVATE rows is a leak, and a leaky write
+endpoint proves the scan catches it.
 
 ## Risks
 - Changing `visible` touches every selector at once: the existing suites must stay green

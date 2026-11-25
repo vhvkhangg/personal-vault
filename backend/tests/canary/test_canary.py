@@ -13,8 +13,16 @@ from apps.users import services as user_services
 from apps.vault.models import Entry
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
-from tests.canary.scan import endpoints, positive_control, scan_public, snapshot_public
-from tests.helpers import make_owner_client
+from tests.canary.scan import (
+    WRITE_LEAK,
+    endpoints,
+    positive_control,
+    requests,
+    scan_public,
+    send,
+    snapshot_public,
+)
+from tests.helpers import make_owner_client, unlock
 
 REAL_PROBES = [probe for probe in PROBES if not probe.leaky]
 LEAKY_PROBES = [probe for probe in PROBES if probe.leaky]
@@ -81,7 +89,10 @@ def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: F
     writes = [probe for probe in REAL_PROBES if probe.mutates]
     assert writes, "the trash probes are writes"
     scan_public(writes, fixtures, owner)
-    positive_control(writes, fixtures, owner)
+    unlock(owner)  # PRIVATE mode: purge and empty really delete PRIVATE rows here
+    for probe in writes:
+        for path, body in requests(probe, fixtures):
+            send(owner, probe, path, body)
     assert state() == before
 
 
@@ -100,6 +111,8 @@ def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> Non
     # The route hidden from the schema was really requested, not only listed.
     assert any(leak.request.startswith("GET /api/canary-leaky/hidden/") for leak in leaks)
     assert "PRIVATE id answers differently from an unknown id" in reasons
+    # A write that damages PRIVATE rows is caught although its answer is a bare 204.
+    assert any(leak.reason == WRITE_LEAK and "empty-trash" in leak.request for leak in leaks)
 
 
 def test_routes_hidden_from_the_schema_are_still_listed() -> None:

@@ -112,7 +112,8 @@ def list_trash(request: HttpRequest) -> QuerySet[Entry]:
 
 @trash_router.post("/empty", response={204: None}, summary="Empty the trash (this mode)")
 def empty_trash(request: HttpRequest) -> Status[None]:
-    # Registered before "/{entry_id}", which would otherwise match "empty".
+    # Registered before "/{entry_id}": the other way round, "/trash/empty" matched that
+    # route and answered 405 (seen in test_trash_api).
     # No count in the answer: PUBLIC mode must not learn how many PRIVATE entries remain.
     services.empty_trash(mode=request_mode(request))
     return Status(204, None)

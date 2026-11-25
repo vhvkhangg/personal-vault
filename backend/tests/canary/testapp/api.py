@@ -7,10 +7,11 @@ from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest
-from ninja import Router, Schema
+from ninja import Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.pagination import LimitOffsetPagination, paginate
 
+from apps.vault.models import Entry
 from apps.vault.selectors import visible, visible_children
 from shared.privacy import request_mode
 from tests.canary.testapp.models import CanaryLine, CanaryNote
@@ -74,3 +75,11 @@ def leaky_get_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
     if note is None:
         raise HttpError(404, "Not found.")
     return note
+
+
+@leaky_router.post("/empty-trash", response={204: None})
+def leaky_empty_trash(request: HttpRequest) -> Status[None]:
+    # WRONG ON PURPOSE: empties the whole trash, PRIVATE entries too, and still answers a
+    # bare 204. The scan must flag the change to PRIVATE rows despite the rollback.
+    Entry.objects.filter(deleted_at__isnull=False).delete()
+    return Status(204, None)

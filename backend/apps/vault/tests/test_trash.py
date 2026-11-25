@@ -68,12 +68,13 @@ def test_trashing_stamps_the_entry() -> None:
 
 @pytest.mark.django_db
 def test_restore_brings_back_names_tags_and_sensitivity() -> None:
-    entry = named_and_tagged(override=Sensitivity.PRIVATE)
+    entry = named_and_tagged("Truyện thử CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     trash(entry.pk)
     restored = services.restore_entry(entry.pk, mode=PRIVATE, now=T0)
     assert restored.deleted_at is None
     assert restored.sensitivity_override == Sensitivity.PRIVATE
-    assert [n.text for n in list_names(entry.pk, mode=PRIVATE)] == ["Truyện thử"]
+    names = [n.text for n in list_names(entry.pk, mode=PRIVATE)]
+    assert names == ["Truyện thử CANARY-PRIVATE"]
     assert EntryTag.objects.filter(entry=entry).count() == 1
 
 

@@ -17,7 +17,14 @@ from apps.vault.selectors import (
     visible,
 )
 from apps.vault.sensitivity import public_entries
-from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
+from apps.vault.tests.factories import (
+    CONDITIONAL_KIND,
+    JOINED_KIND,
+    PRIVATE_KIND,
+    PUBLIC_KIND,
+    UNKNOWN_KIND,
+    make_entry,
+)
 from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
@@ -102,7 +109,10 @@ def test_live_dedup_matches_are_not_marked() -> None:
 # --- property: the two scopes split exactly what the mode may see ---------------------
 
 entry_specs = st.lists(
-    st.tuples(st.sampled_from([PUBLIC_KIND, PRIVATE_KIND]), st.booleans()),  # kind, trashed
+    st.tuples(  # kind, trashed
+        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, JOINED_KIND, UNKNOWN_KIND]),
+        st.booleans(),
+    ),
     max_size=10,
 )
 

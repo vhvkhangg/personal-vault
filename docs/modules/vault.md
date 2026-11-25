@@ -34,7 +34,6 @@ endpoint is scanned automatically.
 | `created_at`, `updated_at` | exist | From now on set by services through the clock adapter |
 
 `Sensitivity` (`PUBLIC`, `PRIVATE`) joins `PrivacyMode` in `shared/privacy.py`.
-Trash (`deleted_at`) comes in slice 6.
 
 ### Kinds registry (Registry pattern)
 `vault.kinds.register(kind, *, public_by_default)` is called by each module in its
