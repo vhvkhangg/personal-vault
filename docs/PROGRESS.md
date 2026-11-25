@@ -4,8 +4,9 @@ Single place for project state. Update at every step boundary; history lives in 
 
 ## Now
 - Phase 0 (analysis and decisions): **done** on 2026-11-24.
-- Phase 1, step 2 in progress: repo initialised; waiting for the owner to create the
-  GitHub repo before the first push.
+- Phase 1: steps 1, 3, 4, 5 done and committed locally; `/check` green (9/9).
+- Waiting for the owner to create the private GitHub repo `personal-vault` (step 2 push).
+- Next: step 6 independent review, then first push and CI.
 
 ## Phase 1 — repo, harness, docs, runnable skeleton
 Each step: ask before installing anything; commit after each green step.
@@ -13,15 +14,15 @@ Owner approved on 2026-11-25: uv 0.13.7, Python 3.14.10, Git 2.56.1, global long
 owner-created GitHub repo + HTTPS push, Archify v3.2.0 copied into `.claude/skills/`,
 Context7 as remote HTTP MCP without key, CI on push to `main`.
 1. [x] Tools installed and recorded in `docs/tech-stack.md`.
-2. [ ] `git init`, `.gitignore`, `.gitattributes`, brief moved to `docs/` (done);
+2. [~] `git init`, `.gitignore`, `.gitattributes`, brief moved to `docs/` (done);
        owner creates the private GitHub repo `personal-vault`; first push.
-3. [ ] Harness: `.claude/settings.json` (permissions, hooks), `.claude/rules/`,
+3. [x] Harness: `.claude/settings.json` (permissions, hooks), `.claude/rules/`,
        `.claude/skills/`, `.claude/agents/`, `.claude/hooks/` per brief §11.1–11.2.
        Install Archify and Context7.
-4. [ ] Docs: architecture, data-model, privacy, sync-backup, workflow, adding-a-module,
+4. [x] Docs: architecture, data-model, privacy, sync-backup, workflow, adding-a-module,
        roadmap (phases split into slices), glossary, ADRs for brief §10.1 decisions 1–7,
        first Archify diagrams (system context, module dependencies).
-5. [ ] Skeleton: Django project (`backend/config`), custom user model in `users`,
+5. [x] Skeleton: Django project (`backend/config`), custom user model in `users`,
        `vault.Entry` base with UUIDv7, `scripts/check.py`, GitHub Actions CI.
        Fill the Commands section of `CLAUDE.md`.
 6. [ ] Independent review of the whole Phase 1 output; `/check` and CI green; commit, push.

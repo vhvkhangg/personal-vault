@@ -46,14 +46,21 @@ Agents (`.claude/agents/`, read-only): `code-reviewer`, `privacy-reviewer`.
 - Use `pathlib`, UTF-8 everywhere, Unicode NFC for Vietnamese text. Keep repo paths short
   (Windows path-length limits broke the previous repo's checkout).
 - App data (DB, media cache, keys) lives in `%LOCALAPPDATA%\PersonalVault`, never in the repo.
+  Development uses `%LOCALAPPDATA%\PersonalVault-dev`; tests use a temp dir.
 - Ideaverse vault: path from `IDEAVERSE_PATH` in `.env` (default
   `%USERPROFILE%\Downloads\Ideaverse`). Read-only for the app and for you.
 - The laptop has no GPU; the desktop has an RTX 2070 (8 GB). RAG must work on both.
 
 ## Commands
-Filled in during Phase 1. `uv run python scripts/check.py` is the single gate before
-reporting anything as done (format, lint, types, import contracts, migrations, tests,
-coverage, dependency audit).
+`uv run python scripts/check.py` is the single gate before reporting anything as done
+(format, lint, types, import contracts, migrations, Django checks, tests, coverage,
+dependency audit). Prints only failures. `--fast` for quick loops, `--only <step>`.
+- Install / update the environment: `uv sync`
+- Run one test file: `uv run pytest backend/apps/vault/tests/test_entry.py`
+- Django commands (dev settings, dev data dir): `uv run python backend/manage.py <cmd>`
+  (e.g. `makemigrations <app>`, `migrate`, `createsuperuser`, `shell`)
+- Run for real (owner): `scripts\start.cmd` → `http://127.0.0.1:8765/admin/`
+- Settings: `config.settings.prod` (real use), `dev` (default for manage.py), `test`.
 
 ## Hard rules
 1. Privacy (`docs/privacy.md`, `.claude/rules/privacy.md`): every read goes through the

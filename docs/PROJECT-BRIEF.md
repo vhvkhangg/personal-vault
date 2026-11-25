@@ -297,7 +297,7 @@ personal-vault/
 ├─ .claude/   settings.json · rules/ · skills/ · agents/ · hooks/
 ├─ backend/
 │  ├─ manage.py
-│  ├─ config/    settings/{base,dev,test}.py · urls.py · api.py · wsgi.py
+│  ├─ config/    settings/{base,prod,dev,test}.py · urls.py · api.py · wsgi.py
 │  ├─ shared/    hàm thuần không có model: id, chuẩn hóa chữ, mã hóa, đồng hồ
 │  ├─ tests/     test xuyên module: quét canary riêng tư, kiểm kiến trúc
 │  └─ apps/

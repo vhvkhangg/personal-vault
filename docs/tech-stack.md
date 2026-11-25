@@ -16,6 +16,35 @@ patch exists (`CLAUDE.md` → Versions). Update through `/version-check`.
 
 Verified on 2026-11-25: Python 3.14 `uuid.uuid7()` returns version-7 UUIDs.
 
+## Python dependencies (pinned in `pyproject.toml`, locked in `uv.lock`)
+
+Checked on PyPI 2026-11-25. All support Python 3.14.
+
+| Package | Version | Why / notes |
+|:---|:---|:---|
+| django | 6.1.3 | Auth (Argon2), sessions, CSRF, migrations, admin. Supports Python 3.12–3.15 |
+| django-ninja | 1.8.0 | API with automatic OpenAPI |
+| argon2-cffi | 25.1.0 | Argon2 password hashing |
+| waitress | 3.0.2 | WSGI server for Windows, bound to 127.0.0.1 |
+| whitenoise | 6.12.0 | Serves static files (`WHITENOISE_USE_FINDERS`, no collectstatic) |
+| ruff (dev) | 0.17.4 | Format + lint incl. `S` and `T20`. 0.17.5/0.17.6 were < 2 weeks old |
+| mypy (dev) | 2.4.1 | Strict type checking |
+| django-stubs (dev) | 6.1.2 | Django types for mypy |
+| import-linter (dev) | 2.16 | Layer contracts. 2.17 was < 2 weeks old |
+| pip-audit (dev) | 2.10.1 | Audits `uv export` requirements with hashes |
+| pytest (dev) | 9.2.0 | Test runner |
+| pytest-django (dev) | 4.14.0 | Django integration |
+| pytest-cov (dev) | 7.1.0 | Branch coverage |
+| hypothesis (dev) | 6.170.15 | Property tests. 6.170.16/17 were < 2 weeks old |
+
+## CI
+
+| Item | Version | Notes |
+|:---|:---|:---|
+| GitHub runner | `windows-latest` | Same OS as both machines |
+| actions/checkout | v7.0.1 (pinned SHA) | Released 2026-07-20 |
+| astral-sh/setup-uv | v10.3.3 (pinned SHA) | v10.4.0 was < 2 weeks old |
+
 ## Claude Code add-ons
 
 | Add-on | Version | Source checked | Date | Why / notes |

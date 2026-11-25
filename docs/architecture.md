@@ -80,7 +80,9 @@ flowchart BT
 
 ## Settings
 
-- `config/settings/base.py` holds everything shared; `dev.py` and `test.py` only
-  override. Secrets and machine paths come from `.env` (`.env.example` lists the keys).
-- App data dir: `%LOCALAPPDATA%\PersonalVault` (database, media cache). The test settings
-  use a temporary directory so tests never touch real data.
+- `config/settings/base.py` holds everything shared and has no side effects; `prod.py`
+  (real use), `dev.py` (default for `manage.py`) and `test.py` set the data dir, secret key
+  and database. Secrets and machine paths come from `.env` (`.env.example` lists the keys).
+- Data dirs: `%LOCALAPPDATA%\PersonalVault` (prod: database, media cache, signing key),
+  `%LOCALAPPDATA%\PersonalVault-dev` (dev), a temporary dir (test). Development and tests
+  never touch real data.

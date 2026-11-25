@@ -1,0 +1,111 @@
+[project]
+name = "personal-vault"
+version = "0.1.0"
+description = "Single-user, local-first personal vault"
+readme = "README.md"
+requires-python = ">=3.14,<3.15"
+# Versions: docs/tech-stack.md (checked against PyPI, two-week rule).
+dependencies = [
+    "django==6.1.3",
+    "django-ninja==1.8.0",
+    "argon2-cffi==25.1.0",
+    "waitress==3.0.2",
+    "whitenoise==6.12.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.4",
+    "mypy==2.4.1",
+    "django-stubs==6.1.2",
+    "import-linter==2.16",
+    "pip-audit==2.10.1",
+    "pytest==9.2.0",
+    "pytest-django==4.14.0",
+    "pytest-cov==7.1.0",
+    "hypothesis==6.170.15",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.13.7"
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+src = ["backend", "scripts", ".claude/hooks"]
+# Generated migrations are reviewed with /migration-review, not linted.
+extend-exclude = [".claude/skills", "**/migrations/*"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "C4", "SIM", "RUF",
+    "S",    # bandit security checks
+    "T20",  # no print()
+    "DJ",   # Django
+    "PT",   # pytest style
+    "PTH",  # pathlib over os.path
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["config", "apps", "shared"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106", "S603"]
+"scripts/check.py" = ["S603", "S607", "T201"]
+".claude/hooks/*.py" = ["S603", "S607"]
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.14"
+strict = true
+mypy_path = "backend"
+explicit_package_bases = true
+plugins = ["mypy_django_plugin.main"]
+exclude = ["/migrations/", "^\\.claude/skills/"]
+
+[tool.django-stubs]
+django_settings_module = "config.settings.test"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+pythonpath = ["backend"]
+testpaths = ["backend", ".claude/hooks/tests"]
+addopts = ["-q", "--strict-markers", "-p", "no:cacheprovider"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+source = ["backend"]
+omit = ["*/migrations/*", "*/tests/*", "backend/manage.py", "backend/config/wsgi.py"]
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
+
+# ---------------------------------------------------------------- import-linter
+# Layers inside each app (ADR-0005). A new app is added to `containers`.
+[tool.importlinter]
+root_packages = ["config", "apps", "shared"]
+
+[[tool.importlinter.contracts]]
+name = "App layers: api/admin -> schemas -> services -> selectors -> adapters -> models"
+type = "layers"
+containers = ["apps.users", "apps.vault"]
+# Parentheses mark a layer optional: an app creates only the files it needs.
+layers = ["(api) | (admin)", "(schemas)", "(services)", "(selectors)", "(adapters)", "models"]
+
+[[tool.importlinter.contracts]]
+name = "shared holds pure helpers and imports no app or config code"
+type = "forbidden"
+source_modules = ["shared"]
+forbidden_modules = ["apps", "config"]
+
+[[tool.importlinter.contracts]]
+name = "apps never import config"
+type = "forbidden"
+source_modules = ["apps"]
+forbidden_modules = ["config"]
