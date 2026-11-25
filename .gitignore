@@ -47,3 +47,6 @@ CLAUDE.local.md
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Archify working folders (final diagrams live in docs/diagrams/)
+.archify/

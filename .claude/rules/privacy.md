@@ -35,6 +35,11 @@ dashboard, aggregate count, thumbnail, export, RAG answer or citation, or link.
 - Logs carry IDs only. Never log titles, names, content, PIN, passphrase or tokens.
 - Error messages and exceptions shown to the user never include PRIVATE field values.
 
+## External services used by Claude
+- Context7 and web searches receive only library names, versions and generic technical
+  topics. Never paste code that contains owner data, record contents, paths under the
+  app data dir, or anything from Ideaverse.
+
 ## Tests (see `testing.md`)
 - Any new endpoint, search path, export or RAG source must be covered by the canary
   test (`CANARY-PRIVATE` in every PRIVATE test record, then assert no PUBLIC-mode

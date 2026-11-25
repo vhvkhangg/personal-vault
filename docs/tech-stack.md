@@ -15,3 +15,10 @@ patch exists (`CLAUDE.md` → Versions). Update through `/version-check`.
 | Node.js | 22.19.0 (already installed) | — | 2026-11-25 | Only for Archify now; UI phase pins the LTS |
 
 Verified on 2026-11-25: Python 3.14 `uuid.uuid7()` returns version-7 UUIDs.
+
+## Claude Code add-ons
+
+| Add-on | Version | Source checked | Date | Why / notes |
+|:---|:---|:---|:---|:---|
+| Archify skill | v3.2.0 (MIT) | GitHub tags `tt-a1i/archify` | 2026-11-25 | Interactive diagrams. v3.3.x was < 2 weeks old. Copied from the tag's `archify/` folder into `.claude/skills/archify/` with `LICENSE` and `THIRD_PARTY_NOTICES.md`; the 15 rendered `examples/*.html` files (12 MB, not referenced) were dropped. Update check off via `ARCHIFY_UPDATE_CHECK_DISABLED=1` in `.claude/settings.json`. Needs Node ≥ 18 |
+| Context7 MCP | remote, unpinned | `upstash/context7` README | 2026-11-25 | `.mcp.json`, `https://mcp.context7.com/mcp`, no API key. Sends only library names and topics |
