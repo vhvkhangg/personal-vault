@@ -206,6 +206,9 @@ diacritics); exact and similar matching in Vietnamese, English, Chinese (2- and 
 queries) and a Korean name; one primary name per entry; FTS rows follow add/remove/
 entry delete; PUBLIC-mode answers for hidden matches; canary over dedup and names.
 
+Migration 0005 rebuilds the name index from `vault_entryname` (a data migration on
+derived rows only; owner approved after the fact, 2026-11-25).
+
 ### Deferred
 Index rows are added only by `add_name` and removed by a trigger. A future path that
 inserts or renames names elsewhere (sync apply in Phase 5, an edit API) must index
