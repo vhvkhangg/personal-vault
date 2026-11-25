@@ -4,6 +4,8 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
+from django.contrib.sessions.backends.base import UpdateError
+from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client
 
 from apps.users import selectors, services
@@ -149,8 +151,59 @@ def test_new_api_login_starts_public(owner_client: Client) -> None:
 def test_logout_ends_private(owner_client: Client) -> None:
     unlock(owner_client)
     owner_client.post("/api/auth/logout")
-    owner_client.force_login(selectors.get_account())  # type: ignore[arg-type]
+    assert selectors.UNLOCKED_AT_KEY not in owner_client.session
+    assert selectors.LAST_ACTION_KEY not in owner_client.session
+
+
+@pytest.mark.django_db
+def test_lock_gives_a_new_session_so_a_request_in_flight_cannot_reopen(
+    owner_client: Client,
+) -> None:
+    unlock(owner_client)
+    stale = SessionStore(session_key=owner_client.session.session_key)
+    stale.load()  # a slow request that loaded the session before the lock
+    stale[selectors.LAST_ACTION_KEY] = services.clock.now().isoformat()
+    owner_client.post("/privacy/lock/")
+    with pytest.raises(UpdateError):
+        stale.save()  # its late save fails instead of restoring the unlocked keys
     assert status(owner_client) == "PUBLIC"
+
+
+@pytest.mark.django_db
+def test_status_polling_is_passive_even_without_the_header(
+    owner_client: Client, clock: FakeClock
+) -> None:
+    unlock(owner_client)
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(minutes=1)
+    owner_client.get("/api/privacy/status")  # no header
+    clock.current += timedelta(minutes=2)
+    assert status(owner_client) == "PUBLIC"
+
+
+@pytest.mark.django_db
+def test_idle_tabs_moving_to_the_pin_page_do_not_keep_private_open(
+    owner_client: Client, clock: FakeClock
+) -> None:
+    unlock(owner_client)
+    for _ in range(3):  # two tabs taking turns going idle
+        clock.current += selectors.IDLE_TIMEOUT / 2
+        assert owner_client.get("/privacy/unlock/?next=/admin/").status_code == 200
+    assert status(owner_client) == "PUBLIC"
+
+
+@pytest.mark.django_db
+def test_new_privacy_endpoints_need_csrf(clock: FakeClock) -> None:
+    account = make_account()
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=clock.now())
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(account)
+    assert client.post("/privacy/unlock/", {"pin": PIN}).status_code == 403
+    assert client.post("/privacy/lock/").status_code == 403
+    assert client.post("/privacy/pin/", {}).status_code == 403
+    body = json.dumps({"pin": PIN})
+    unlock_api = client.post("/api/privacy/unlock", data=body, content_type="application/json")
+    assert unlock_api.status_code == 403
+    assert client.post("/api/privacy/lock").status_code == 403
 
 
 # --- API ---------------------------------------------------------------------------
@@ -192,7 +245,10 @@ def test_pages_turn_off_browser_autocomplete(owner_client: Client) -> None:
     for page in ("/privacy/unlock/", "/privacy/pin/"):
         response = owner_client.get(page)
         assert response.status_code == 200
-        assert 'autocomplete="off"' in response.content.decode()
+        html = response.content.decode()
+        assert 'autocomplete="off"' in html
+        assert 'autocomplete="one-time-code"' in html  # PIN fields: never saved by browsers
+        assert "location.replace" not in html  # no idle guard on the PIN pages
 
 
 @pytest.mark.django_db
@@ -216,6 +272,7 @@ def test_privacy_pages_need_a_login() -> None:
 def test_logged_in_responses_are_not_cached(owner_client: Client) -> None:
     response = owner_client.get("/privacy/unlock/")
     assert "no-store" in response["Cache-Control"]
+    assert "no-store" in owner_client.get("/admin/")["Cache-Control"]  # the gate's redirect
     unlock(owner_client)
     assert "no-store" in owner_client.get("/admin/")["Cache-Control"]
 
@@ -225,3 +282,5 @@ def test_admin_header_has_the_lock_button(owner_client: Client) -> None:
     unlock(owner_client)
     page = owner_client.get("/admin/").content.decode()
     assert 'action="/privacy/lock/"' in page
+    assert "location.replace" in page  # the idle guard runs on admin pages
+    assert "<title>Personal Vault</title>" in page

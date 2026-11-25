@@ -17,12 +17,17 @@ from apps.users import selectors, services
 from shared.privacy import PrivacyMode
 
 PASSIVE_HEADER = "X-PV-Passive"
-# Polling endpoints that must never keep PRIVATE open.
-PASSIVE_PATHS = frozenset({"/api/privacy/status"})
 
 
 def _is_passive(request: HttpRequest) -> bool:
-    return request.headers.get(PASSIVE_HEADER) == "1" or request.path in PASSIVE_PATHS
+    """Requests that are not a user action and must never keep PRIVATE open: polling
+    (status, or anything sending the header) and the PIN page shown by the idle guard,
+    which would otherwise let two idle tabs keep each other alive."""
+    if request.headers.get(PASSIVE_HEADER) == "1":
+        return True
+    if request.path == reverse("api:privacy_status"):
+        return True
+    return request.method == "GET" and request.path == reverse("privacy-unlock")
 
 
 def _admin_gate(request: HttpRequest, mode: PrivacyMode) -> HttpResponse | None:
@@ -45,7 +50,9 @@ class PrivacyModeMiddleware:
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         now = services.clock.now()
-        mode = selectors.privacy_mode(request.session, now=now)
+        mode = PrivacyMode.PUBLIC
+        if request.user.is_authenticated:  # e.g. a session whose password hash went stale
+            mode = selectors.privacy_mode(request.session, now=now)
         if mode is PrivacyMode.PRIVATE:
             if not _is_passive(request):
                 services.touch(request.session, now=now)

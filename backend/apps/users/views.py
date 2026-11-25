@@ -42,7 +42,11 @@ def unlock_view(request: HttpRequest) -> HttpResponse:
             form.add_error("pin", PIN_REJECTED)
         else:
             return redirect(next_url)
-    return render(request, "users/unlock.html", {"form": form, "next": next_url})
+    return render(
+        request,
+        "users/unlock.html",
+        {"form": form, "next": next_url, "hide_idle_guard": True},
+    )
 
 
 @login_required
@@ -61,11 +65,11 @@ def set_pin_view(request: HttpRequest) -> HttpResponse:
             form.add_error("password", "Mật khẩu không đúng.")
         else:
             return redirect("privacy-unlock")
-    return render(request, "users/set_pin.html", {"form": form})
+    return render(request, "users/set_pin.html", {"form": form, "hide_idle_guard": True})
 
 
 @require_POST
 @login_required
 def lock_view(request: HttpRequest) -> HttpResponse:
-    services.lock(request.session)
+    services.lock_now(request.session)
     return redirect("privacy-unlock")

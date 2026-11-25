@@ -79,5 +79,5 @@ def privacy_unlock(request: HttpRequest, payload: UnlockIn) -> Status[ErrorOut |
 
 @privacy_router.post("/lock", response={204: None}, summary="Back to PUBLIC now")
 def privacy_lock(request: HttpRequest) -> Status[None]:
-    services.lock(request.session)
+    services.lock_now(request.session)
     return Status(204, None)

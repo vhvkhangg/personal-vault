@@ -6,9 +6,11 @@ from typing import Any
 
 from django import forms
 
-# No browser autofill or suggestions: they could show a PIN or name to an onlooker.
-SECRET_ATTRS = {"autocomplete": "off"}
-PIN_ATTRS = {**SECRET_ATTRS, "inputmode": "numeric", "maxlength": "6"}
+# Browsers ignore autocomplete="off" on password fields and offer to save them; then
+# anyone in PUBLIC mode would get the PIN suggested. "one-time-code" is never saved.
+PIN_ATTRS = {"autocomplete": "one-time-code", "inputmode": "numeric", "maxlength": "6"}
+# "new-password" stops the browser from filling in the saved account password here.
+PASSWORD_ATTRS = {"autocomplete": "new-password"}
 
 
 class UnlockForm(forms.Form):
@@ -17,7 +19,9 @@ class UnlockForm(forms.Form):
 
 class SetPinForm(forms.Form):
     password = forms.CharField(
-        label="Mật khẩu tài khoản", widget=forms.PasswordInput(attrs=SECRET_ATTRS)
+        label="Mật khẩu tài khoản",
+        strip=False,  # like Django's login form: spaces can be part of a password
+        widget=forms.PasswordInput(attrs=PASSWORD_ATTRS),
     )
     new_pin = forms.CharField(label="PIN mới", widget=forms.PasswordInput(attrs=PIN_ATTRS))
     confirm_pin = forms.CharField(

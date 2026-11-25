@@ -61,6 +61,24 @@ def test_invalid_or_trivial_pins_are_rejected(pin: str) -> None:
         services.set_pin(password=OWNER_PASSWORD, new_pin=pin, now=T0)
 
 
+@pytest.mark.django_db
+def test_password_with_spaces_works_on_the_set_pin_page(client: object) -> None:
+    from django.contrib.auth import get_user_model
+    from django.test import Client
+
+    account = get_user_model().objects.create_superuser(
+        username="owner", password=" spaced password "
+    )
+    web = Client()
+    web.force_login(account)
+    response = web.post(
+        "/privacy/pin/",
+        {"password": " spaced password ", "new_pin": PIN, "confirm_pin": PIN},
+    )
+    assert response.status_code == 302
+    assert selectors.account_has_pin()
+
+
 # --- unlocking and locking -----------------------------------------------------
 
 

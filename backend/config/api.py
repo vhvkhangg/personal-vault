@@ -17,6 +17,7 @@ from apps.users.api import router as auth_router
 api = NinjaAPI(
     title="Personal Vault API",
     version="0.1.0",
+    urls_namespace="api",  # stable names for reverse(), independent of the version
     auth=django_auth,
     docs_decorator=staff_member_required,
 )

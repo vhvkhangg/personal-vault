@@ -3,27 +3,41 @@
 Overrides Django's admin/base_site.html (apps.users is listed before django.contrib.admin).
 - Fixed page title: browser history stores titles, and admin titles contain record names.
 - "Khóa" button: ends PRIVATE mode at once.
-- Idle reload: after 10 minutes without input the page reloads; the server has ended
-  PRIVATE by then, so the PIN page replaces whatever was on screen.
+- Idle guard: after 10 minutes without input the tab moves to the PIN page (a passive
+  request, so idle tabs cannot keep PRIVATE alive). It checks often instead of trusting
+  one long timer (hidden tabs and sleep delay timers) and leaves pages restored from the
+  back/forward cache. Typing pings the server at most once a minute, so the server's idle
+  timer follows real clicks and keypresses.
 {% endcomment %}
 
 {% block title %}Personal Vault{% endblock %}
 
 {% block extrahead %}
 {{ block.super }}
-{% if user.is_authenticated %}
+{% if user.is_authenticated and not hide_idle_guard %}
 <script>
   (function () {
     var idleMs = 10 * 60 * 1000 + 5000;
-    var timer;
-    function arm() {
-      clearTimeout(timer);
-      timer = setTimeout(function () { window.location.reload(); }, idleMs);
+    var pingEveryMs = 60 * 1000;
+    var lastInput = Date.now();
+    var lastPing = Date.now();
+    var pinPage = "{% url 'privacy-unlock' %}?next=" + encodeURIComponent(window.location.pathname);
+    function leave() { window.location.replace(pinPage); }
+    function check() { if (Date.now() - lastInput >= idleMs) { leave(); } }
+    function onInput() {
+      lastInput = Date.now();
+      if (lastInput - lastPing > pingEveryMs) {
+        lastPing = lastInput;
+        fetch("{% url 'api:me' %}", { credentials: "same-origin" });
+      }
     }
     ["mousedown", "keydown", "wheel", "touchstart"].forEach(function (name) {
-      window.addEventListener(name, arm, { passive: true });
+      window.addEventListener(name, onInput, { passive: true });
     });
-    arm();
+    setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", function (event) { if (event.persisted) { leave(); } });
   })();
 </script>
 {% endif %}
@@ -44,5 +58,3 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 / <a href="{% url 'privacy-set-pin' %}">Đổi PIN</a> /
 {{ block.super }}
 {% endblock %}
-
-{% block nav-global %}{% endblock %}

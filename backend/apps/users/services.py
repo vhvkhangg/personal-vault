@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from itertools import pairwise
 
 from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.sessions.backends.base import SessionBase
 from django.db import transaction
 
 from apps.users.models import User
@@ -178,9 +179,11 @@ def unlock(session: Session, *, pin: str, now: datetime) -> None:
     account = get_account()
     if account is None or not account.pin_hash:
         raise PinNotSet
+    # Hash first, lock second: a locked PIN must take as long as a wrong one.
+    pin_matches = check_password(pin, account.pin_hash)
     if _is_locked(account, PIN_LIMIT, now):
         raise PinRejected
-    if not check_password(pin, account.pin_hash):
+    if not pin_matches:
         _record_failure(PIN_LIMIT, now)
         raise PinRejected
     try:
@@ -198,8 +201,19 @@ def touch(session: Session, *, now: datetime) -> None:
 
 
 def lock(session: Session) -> None:
-    """Back to PUBLIC: on the lock button, on login, and when PRIVATE has expired."""
+    """Back to PUBLIC: on login and when PRIVATE has expired."""
     removed = session.pop(UNLOCKED_AT_KEY, None)
     session.pop(LAST_ACTION_KEY, None)
     if removed is not None:
         privacy_logger.info("privacy locked")
+
+
+def lock_now(session: SessionBase) -> None:
+    """The lock button: back to PUBLIC, and give the session a new key.
+
+    Django saves the whole session at the end of each request, so a request still in
+    flight (another tab) could write the unlocked keys back. With a new key the old
+    session row is gone, and that late save fails instead of reopening PRIVATE.
+    """
+    lock(session)
+    session.cycle_key()

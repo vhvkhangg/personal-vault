@@ -110,8 +110,8 @@ PRIVATE-mode tool, browser-side rules). This section is how `users` builds them.
   the right PIN switches to **PRIVATE** and opens admin.
 - PRIVATE ends when the owner presses **Khóa** (a button in the admin header), after
   **10 minutes** without a click or keypress, when the app restarts, and on logout or a
-  new login. An idle admin page reloads itself after 10 minutes, so it does not stay on
-  screen; it then shows the PIN page.
+  new login. An idle admin tab moves to the PIN page after 10 minutes (also after sleep
+  or when restored with Back), so a PRIVATE page does not stay on screen.
 - After **5 wrong PINs in a row**, the PIN is locked for **15 minutes** (login is not
   affected).
 
@@ -133,8 +133,12 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 - stores the result on the request; code reads it through `users.selectors.request_mode`,
   which returns PUBLIC if the middleware did not run (unknown → PUBLIC);
 - clears the keys when the mode is not PRIVATE (expired or from an old process);
-- refreshes `last_action` for PRIVATE requests unless the request is **passive**
-  (header `X-PV-Passive: 1`, used by polling such as sync status or job progress);
+- treats a request without a logged-in user as PUBLIC;
+- refreshes `last_action` for PRIVATE requests unless the request is **passive**: header
+  `X-PV-Passive: 1` (polling such as sync status or job progress), the status API, or
+  a GET of the PIN page (where idle tabs go, so they cannot keep each other alive).
+  Typing in an admin form pings the server at most once a minute, so the server's
+  timer follows real keypresses;
 - redirects every `/admin/` page except login/logout to the PIN page when the mode is
   PUBLIC (after the next page is checked to be a local `/admin/` path);
 - adds `Cache-Control: no-store` to every response for a logged-in user.
@@ -146,11 +150,15 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
   limit as login (shared limiter, so the rule exists once); on success sets both keys.
 - `lock(session)`: removes both keys. Also called on every login (a `user_logged_in`
   receiver only wires it; the rule lives in the service).
+- `lock_now(session)`: the Khóa button and lock API: `lock` plus a new session key, so a
+  request still in flight in another tab cannot write the unlocked keys back.
+- The PIN hash is checked before the lock state, so a locked PIN answers as slowly as a
+  wrong one.
 
 ### Pages and API
 | Kind | Path | Purpose |
 |:---|:---|:---|
-| Page | `/privacy/unlock/` | PIN form (`autocomplete="off"`, numeric keypad); POST unlocks and returns to admin |
+| Page | `/privacy/unlock/` | PIN form (`autocomplete="one-time-code"`, so browsers never save it; numeric keypad); POST unlocks and returns to admin |
 | Page | `/privacy/pin/` | Set or change the PIN (account password + new PIN twice) |
 | Page | `/privacy/lock/` | POST only; locks and shows the PIN page. Linked as **Khóa** in the admin header |
 | API | `GET /api/privacy/status` | `{mode}`; passive, never refreshes the timer |
@@ -170,6 +178,11 @@ Pages extend the admin look; Vietnamese text. All need a logged-in session and C
 - `Cache-Control: no-store` on logged-in responses.
 - Hypothesis property test: for any session contents and times, the mode is PRIVATE
   only when every condition above holds.
+
+### Carried over to slice 3
+- The PIN page URL carries `next=<admin path>`, which can hold a record UUID (allowed:
+  UUIDs only). The canary scan's "no PRIVATE UUID in headers" check must allow-list the
+  admin gate's redirect.
 
 ### Carried over from the slice 1 review
 - Every login clears the privacy keys (see `lock`); tested on both login paths.
