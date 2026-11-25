@@ -425,7 +425,8 @@ slice; no separate trash for child records.
 
 ### Index (one search document per entry)
 Two FTS5 tables, `vault_search_words` (`unicode61`, diacritics kept) and
-`vault_search_trigram` (`trigram`), one row per entry: `names` (all its names,
+`vault_search_trigram` (`trigram`), plus a plain table mapping each entry to the rowid
+of its FTS rows (so updates and deletes never scan the FTS tables), one row per entry: `names` (all its names,
 normalized), `other` (tag names and module text, normalized) and `entry_id` (unindexed).
 The rows hold no sensitivity: every search reads them only as candidate ids and filters
 those through `visible`, so a sensitivity change, a trash move or a restore needs no
@@ -445,13 +446,15 @@ names (slice 4).
 
 ### Search sources (Registry pattern)
 `vault.search_sources.register(kind, source)`: a source takes an entry and returns its
-extra text. The vault's own sources (names, tag names) apply to every kind. Adding a
+extra text, read only from that entry's own records, never from linked entries (the
+document has no sensitivity of its own; derived-data rule). The vault's own sources (names, tag names) apply to every kind. Adding a
 module's text is one `register` call in its `AppConfig.ready()`.
 
 ### Internal read scope (privacy.md → Sync, backup and indexing)
 `vault.internal` holds the reads that must see every row (PRIVATE and trashed): the
-indexer uses it now, sync and backup later. An import-linter contract forbids every
-`api`, `admin` and `schemas` module from importing it, so no endpoint can reach it.
+indexer uses it now, sync and backup later. An import-linter allow-list lets only
+`vault.indexing` and `vault.services` import it; selectors, endpoints and every other app
+are refused, so nothing it reads can reach a response.
 
 ### Matching and ranking
 - Words: every word of the query must appear (AND); the last word may be unfinished
@@ -501,8 +504,8 @@ The positive control finds the PRIVATE notes in PRIVATE mode.
 ### Tests (written first)
 Index follows every entry write, tag rename and purge; trashed entries are not found;
 AND and prefix matching, CJK substring; ranking tiers; module and tag filters; global
-grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild command equals incremental indexing; import-linter contract that `api`,
-`admin`, `schemas` and `config` never import `vault.internal`; hypothesis property: PUBLIC
+grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild command equals incremental indexing; import-linter allow-list for
+`vault.internal`; hypothesis property: PUBLIC
 results for any query equal the results after deleting every hidden entry.
 
 ### Deferred

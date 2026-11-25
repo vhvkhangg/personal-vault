@@ -51,9 +51,9 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
     Every update service of every module saves through this, so no update can skip the
     sync revision (docs/sync-backup.md) or the search index, and the returned entry
     carries a current `pv_effective_public` flag; the outbox hooks in here in Phase 5.
-    Create services insert with a fresh `rev` (field default), call
-    `indexing.index_entry` once, and return the row through the module's selector, which
-    adds the flag.
+    Create services insert with a fresh `rev` (field default), index the new entry once
+    (Phase 3 adds a `services.index_entry` entry point for other apps), and return the row
+    through the module's selector, which adds the flag.
     """
     entry.updated_at = now
     entry.rev = new_id()

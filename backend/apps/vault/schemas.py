@@ -10,6 +10,7 @@ from apps.vault.sensitivity import annotated_sensitivity
 from shared.privacy import Sensitivity
 
 MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
+MODULE_PAGE_DEFAULT = 20  # owner: fits a 4- or 5-column grid; final size with the UI
 
 
 class EntryOut(Schema):
@@ -99,8 +100,9 @@ class SearchIn(Schema):
 
 
 class ModuleSearchIn(SearchIn):
-    module: str = Field(max_length=100)  # app label, e.g. "fiction"
-    limit: int = Field(20, ge=1, le=MODULE_SEARCH_MAX)
+    # An app label, e.g. "fiction"; lowercase like every kind, so matching is exact.
+    module: str = Field(max_length=100, pattern=r"^[a-z][a-z0-9_]*$")
+    limit: int = Field(MODULE_PAGE_DEFAULT, ge=1, le=MODULE_SEARCH_MAX)
     offset: int = Field(0, ge=0, le=MODULE_SEARCH_MAX)
 
 

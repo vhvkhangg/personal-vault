@@ -59,25 +59,34 @@ def substring_match(normalized_query: str) -> RawSQL:
 # --- search documents (docs/modules/vault.md → Slice 7) -------------------------------
 # One row per entry in each table: `names`, `other` and the entry id as 32-character hex.
 # The same rules as for names hold: matches are unranked and uncut SQL, and the caller
-# filters them by visibility before ranking.
+# filters them by visibility before ranking. `vault_search_document` maps each entry to
+# the FTS rowid of its rows, so replacing or deleting a document is a rowid lookup, never
+# a scan of the FTS tables (FTS5 cannot look up by an unindexed column).
 
 SEARCH_WORDS = "vault_search_words"
 SEARCH_TRIGRAM = "vault_search_trigram"
+SEARCH_DOCUMENT = "vault_search_document"
 
 
 def replace_document(entry_id_hex: str, *, names: str, other: str) -> None:
     with connection.cursor() as cursor:
+        cursor.execute(
+            f"INSERT OR IGNORE INTO {SEARCH_DOCUMENT} (entry_id) VALUES (%s)",  # noqa: S608 - fixed table
+            [entry_id_hex],
+        )
+        cursor.execute(f"SELECT id FROM {SEARCH_DOCUMENT} WHERE entry_id = %s", [entry_id_hex])  # noqa: S608
+        rowid = cursor.fetchone()[0]
         for table in (SEARCH_WORDS, SEARCH_TRIGRAM):
-            cursor.execute(f"DELETE FROM {table} WHERE entry_id = %s", [entry_id_hex])  # noqa: S608 - fixed table names
+            cursor.execute(f"DELETE FROM {table} WHERE rowid = %s", [rowid])  # noqa: S608 - fixed table names
             cursor.execute(
-                f"INSERT INTO {table} (names, other, entry_id) VALUES (%s, %s, %s)",  # noqa: S608 - fixed table names
-                [names, other, entry_id_hex],
+                f"INSERT INTO {table} (rowid, names, other, entry_id) VALUES (%s, %s, %s, %s)",  # noqa: S608 - fixed table names
+                [rowid, names, other, entry_id_hex],
             )
 
 
 def clear_documents() -> None:
     with connection.cursor() as cursor:
-        for table in (SEARCH_WORDS, SEARCH_TRIGRAM):
+        for table in (SEARCH_WORDS, SEARCH_TRIGRAM, SEARCH_DOCUMENT):
             cursor.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
 
 

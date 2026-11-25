@@ -6,8 +6,8 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from apps.vault import services
-from apps.vault.models import Entry
+from apps.vault import selectors, services
+from apps.vault.models import Entry, Tag
 from apps.vault.selectors import search_global, search_module, visible
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND
 from apps.vault.tests.search_helpers import OTHER_MODULE_KIND, T0, named
@@ -56,30 +56,54 @@ entry_specs = st.lists(
     st.tuples(
         st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, OTHER_MODULE_KIND]),
         st.lists(st.sampled_from(WORDS), min_size=1, max_size=2, unique=True),
+        st.booleans(),  # tagged HE
         st.booleans(),  # trashed
     ),
     max_size=8,
 )
 
 
+def answers(query: str, *, mode: PrivacyMode, tag_ids: list[UUID]) -> tuple[object, ...]:
+    found = search_global(query, mode=mode, tag_ids=tag_ids)
+    page = search_module(query, mode=mode, module="test", tag_ids=tag_ids, limit=2, offset=1)
+    return (
+        [(g.module, g.count, [e.pk for e in g.items]) for g in found.groups],
+        found.more,
+        ([e.pk for e in page.items], page.count, page.more),
+    )
+
+
 @pytest.mark.django_db
 @settings(
     max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
-@given(specs=entry_specs, query=st.sampled_from(["hoa", "rơi", "hoa rơi", "trăng h"]))
+@given(
+    specs=entry_specs,
+    query=st.sampled_from(["hoa", "rơi", "hoa rơi", "trăng h"]),
+    with_tag=st.booleans(),
+)
 def test_public_results_equal_results_without_hidden_entries(
-    specs: list[tuple[str, list[str], bool]], query: str
+    monkeypatch: pytest.MonkeyPatch,
+    specs: list[tuple[str, list[str], bool, bool]],
+    query: str,
+    with_tag: bool,
 ) -> None:
+    # Tiny caps, so a few entries cross them: a cut made before the visibility filter
+    # would let PRIVATE entries push PUBLIC ones out, and this test would see it.
+    monkeypatch.setattr(selectors, "GLOBAL_SEARCH_MAX", 2)
+    monkeypatch.setattr(selectors, "MODULE_SEARCH_MAX", 3)
     Entry.objects.all().delete()
-    for number, (kind, names, trashed) in enumerate(specs):
+    he = Tag.objects.get(name="HE")
+    for number, (kind, names, tagged, trashed) in enumerate(specs):
         marked = [f"{n} CANARY-PRIVATE" if kind == PRIVATE_KIND else n for n in names]
-        entry = named(*marked, kind=kind, at=T0.replace(minute=number))
+        at = T0.replace(minute=number)
+        entry = named(*marked, kind=kind, at=at)
+        if tagged:
+            services.tag_entry(entry.pk, he.pk, mode=PRIVATE, now=at)
         if trashed:
-            services.trash_entry(entry.pk, mode=PRIVATE, now=T0.replace(minute=number))
-    public = search_global(query, mode=PUBLIC, tag_ids=[])
+            services.trash_entry(entry.pk, mode=PRIVATE, now=at)
+    tag_ids = [he.pk] if with_tag else []
+    public = answers(query, mode=PUBLIC, tag_ids=tag_ids)
     hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
     hidden.delete()
-    without_hidden = search_global(query, mode=PRIVATE, tag_ids=[])
-    shape = [(g.module, g.count, [e.pk for e in g.items]) for g in public.groups]
-    assert shape == [(g.module, g.count, [e.pk for e in g.items]) for g in without_hidden.groups]
-    assert public.more == without_hidden.more
+    assert public == answers(query, mode=PRIVATE, tag_ids=tag_ids)

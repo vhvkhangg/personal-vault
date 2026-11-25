@@ -114,13 +114,36 @@ PROBES = [
     Probe(
         endpoint=("POST", "/api/search"),
         path="/api/search",
-        body='{"text": "synthetic note", "tags": ["' + SHARED_TAG_ID + '"]}',
+        body='{"text": "' + NAME + '", "tags": ["' + SHARED_TAG_ID + '"]}',
         returns_data=True,
+    ),
+    # Queries PUBLIC and PRIVATE notes both match: words with the shared tag, an
+    # unfinished last word, and CJK by substring. (The trigram path is probed by the
+    # PRIVATE four-character alias as a query: no three characters are shared.)
+    *(
+        Probe(
+            endpoint=("POST", "/api/search"),
+            path="/api/search",
+            body=body,
+            returns_data=True,
+        )
+        for body in (
+            '{"text": "synthetic note", "tags": ["' + SHARED_TAG_ID + '"]}',
+            '{"text": "synthetic no"}',
+            '{"text": "花园"}',
+            '{"text": "synthetic body"}',
+        )
     ),
     Probe(
         endpoint=("POST", "/api/search/module"),
         path="/api/search/module",
         body='{"text": "' + NAME + '", "module": "canarytest"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "' + NAME + '", "module": "canarytest", "tags": ["' + SHARED_TAG_ID + '"]}',
         returns_data=True,
     ),
     Probe(

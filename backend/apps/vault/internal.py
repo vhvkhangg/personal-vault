@@ -1,9 +1,9 @@
 """Reads that see every row, PRIVATE and trashed (docs/privacy.md → Sync, backup and
 indexing).
 
-Only the indexer uses it now; sync and backup will (Phase 5). No `api`, `admin` or
-`schemas` module may import it (import-linter contract in pyproject.toml), so nothing
-here can reach an endpoint. Everything else reads through `selectors`.
+Only `vault.indexing` and `vault.services` may import it (an allow-list contract in
+pyproject.toml); sync and backup join the list in Phase 5. Selectors, endpoints and
+every other app read through `selectors`, so nothing here reaches a response.
 """
 
 from __future__ import annotations
