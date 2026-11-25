@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from ninja import Schema
@@ -25,6 +26,10 @@ class EntryOut(Schema):
     @staticmethod
     def resolve_name(entry: Entry) -> str:
         return getattr(entry, PRIMARY_NAME, None) or ""
+
+
+class TrashItemOut(EntryOut):
+    deleted_at: datetime
 
 
 class ErrorOut(Schema):
@@ -56,6 +61,7 @@ class NameMatchOut(Schema):
     kind: str
     name: str
     language: str
+    in_trash: bool
 
 
 class DedupOut(Schema):

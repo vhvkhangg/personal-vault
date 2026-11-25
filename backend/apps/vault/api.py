@@ -1,4 +1,7 @@
-"""Entries, names and dedup API (docs/modules/vault.md). Writes come with Phase 3."""
+"""Entries, names, dedup, tags and trash API (docs/modules/vault.md).
+
+Module writes come with Phase 3; trash writes are here because they work for every kind.
+"""
 
 # No `from __future__ import annotations`: ninja builds query-parameter models from the
 # real types (Python 3.14 already evaluates annotations lazily).
@@ -6,10 +9,10 @@ from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest
-from ninja import Query, Router
+from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.vault import selectors
+from apps.vault import selectors, services
 from apps.vault.models import Entry, EntryName, Tag
 from apps.vault.schemas import (
     DedupIn,
@@ -21,8 +24,12 @@ from apps.vault.schemas import (
     NameOut,
     TagGroupOut,
     TagOut,
+    TrashItemOut,
 )
+from shared.clock import SystemClock
 from shared.privacy import request_mode
+
+_clock = SystemClock()
 
 router = Router(tags=["entries"])
 MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
@@ -85,3 +92,40 @@ def list_tag_groups(request: HttpRequest) -> list[TagGroupOut]:
         )
         for group in selectors.list_tag_groups(mode=request_mode(request))
     ]
+
+
+@router.post(
+    "/{entry_id}/trash", response={200: TrashItemOut, 404: ErrorOut}, summary="Move to trash"
+)
+def trash_entry(request: HttpRequest, entry_id: UUID) -> Entry:
+    return services.trash_entry(entry_id, mode=request_mode(request), now=_clock.now())
+
+
+trash_router = Router(tags=["trash"])
+
+
+@trash_router.get("", response=list[TrashItemOut], summary="Trashed entries in this mode")
+@paginate(LimitOffsetPagination)
+def list_trash(request: HttpRequest) -> QuerySet[Entry]:
+    return selectors.list_trash(mode=request_mode(request))
+
+
+@trash_router.post("/empty", response={204: None}, summary="Empty the trash (this mode)")
+def empty_trash(request: HttpRequest) -> Status[None]:
+    # Registered before "/{entry_id}", which would otherwise match "empty".
+    # No count in the answer: PUBLIC mode must not learn how many PRIVATE entries remain.
+    services.empty_trash(mode=request_mode(request))
+    return Status(204, None)
+
+
+@trash_router.post(
+    "/{entry_id}/restore", response={200: EntryOut, 404: ErrorOut}, summary="Restore"
+)
+def restore_entry(request: HttpRequest, entry_id: UUID) -> Entry:
+    return services.restore_entry(entry_id, mode=request_mode(request), now=_clock.now())
+
+
+@trash_router.delete("/{entry_id}", response={204: None, 404: ErrorOut}, summary="Delete for good")
+def purge_entry(request: HttpRequest, entry_id: UUID) -> Status[None]:
+    services.purge_entry(entry_id, mode=request_mode(request))
+    return Status(204, None)

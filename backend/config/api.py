@@ -13,7 +13,7 @@ from ninja.security import django_auth
 
 from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
-from apps.vault.api import dedup_router, tags_router
+from apps.vault.api import dedup_router, tags_router, trash_router
 from apps.vault.api import router as entries_router
 from apps.vault.selectors import EntryNotFound, TagNotFound
 
@@ -35,6 +35,7 @@ api.add_router("/privacy/", privacy_router)
 api.add_router("/entries", entries_router)
 api.add_router("/dedup", dedup_router)
 api.add_router("/tags", tags_router)
+api.add_router("/trash", trash_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md).

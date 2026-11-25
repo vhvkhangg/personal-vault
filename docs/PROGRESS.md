@@ -27,8 +27,9 @@ Single place for project state. Update at every step boundary; history lives in 
   names, fixed-id seed, single-choice groups, AND filter, PUBLIC mode hides private-only
   tags and empty groups, tag management PRIVATE-only). Code + privacy review: 3 rounds
   each; round 3 clean. Spec `docs/modules/vault.md`, plan `docs/plans/2-5-tags.md`.
-- Phase 2, slice 6 **Trash**: spec written (`docs/modules/vault.md` → Slice 6). Next:
-  owner approves the spec, then the plan.
+- Phase 2, slice 6 **Trash**: spec approved; plan `docs/plans/2-6-trash.md`; implemented
+  (`deleted_at`, live/trash scopes, trash services and API, canary write probes). Next:
+  code + privacy review.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
   speed, and the Dependabot alerts on `fast-uri` in the Archify skill's lockfile.

@@ -29,7 +29,7 @@ erDiagram
 
 Fields and rules: [modules/vault.md](modules/vault.md) (slice 3). In short: `id`
 (UUIDv7), `kind`, `sensitivity_override`, `nsfw`, `rating` (1–10), `favorite`, `rev`
-(UUIDv7 per write), `created_at`, `updated_at`. Trash (`deleted_at`) arrives in slice 6.
+(UUIDv7 per write), `created_at`, `updated_at`, `deleted_at` (set while in the trash).
 Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 
 ## Shared tables planned for Phase 2

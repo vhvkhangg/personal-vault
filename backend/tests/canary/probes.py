@@ -30,6 +30,9 @@ class Probe:
     # the reason in a comment next to the probe. Everything else must stay identical.
     differential_ignore: tuple[str, ...] = ()
     leaky: bool = False  # deliberately wrong; only the self-test uses it
+    # A write: each request runs in a savepoint that is rolled back, so every probe sees
+    # the same fixtures.
+    mutates: bool = False
 
 
 PROBES = [
@@ -46,6 +49,33 @@ PROBES = [
         returns_data=True,
     ),  # AND filter: the seeded "Cổ Trang" (PUBLIC and PRIVATE notes have it) plus each id
     Probe(endpoint=("GET", "/api/tags"), path="/api/tags", returns_data=True),
+    # Trash: the list, and every write on every id (live, trashed, child, unknown).
+    Probe(endpoint=("GET", "/api/trash"), path="/api/trash", returns_data=True),
+    Probe(
+        endpoint=("POST", "/api/entries/{entry_id}/trash"),
+        path=f"/api/entries/{ID}/trash",
+        returns_data=True,
+        mutates=True,
+        differential_ignore=("deleted_at",),  # the time of this request, not data
+    ),
+    Probe(
+        endpoint=("POST", "/api/trash/{entry_id}/restore"),
+        path=f"/api/trash/{ID}/restore",
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/trash/{entry_id}"),
+        path=f"/api/trash/{ID}",
+        returns_data=False,  # 204 or 404, never a body
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/trash/empty"),
+        path="/api/trash/empty",
+        returns_data=False,  # 204, never a body or a count
+        mutates=True,
+    ),
     Probe(
         endpoint=("GET", "/api/entries/{entry_id}/tags"),
         path=f"/api/entries/{ID}/tags",

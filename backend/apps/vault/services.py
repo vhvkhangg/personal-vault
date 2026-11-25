@@ -27,7 +27,14 @@ from apps.vault.models import (
     Tag,
     TagGroup,
 )
-from apps.vault.selectors import VaultError, get_entry, get_name, get_tag
+from apps.vault.selectors import (
+    VaultError,
+    get_entry,
+    get_name,
+    get_tag,
+    get_trashed_entry,
+    in_trash,
+)
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -86,6 +93,40 @@ def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: date
     entry.favorite = favorite
     save_with_stamp(entry, now=now, fields=["favorite"])
     return entry
+
+
+# --- trash (docs/modules/vault.md → Slice 6) ------------------------------------------
+# Purge is the only hard delete of an entry. The sync tombstone is recorded here when the
+# outbox arrives (Phase 5), so no other code may delete entries.
+
+
+@transaction.atomic
+def trash_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
+    entry = get_entry(entry_id, mode=mode)  # live only: trashing twice is "not found"
+    entry.deleted_at = now
+    save_with_stamp(entry, now=now, fields=["deleted_at"])
+    return entry
+
+
+@transaction.atomic
+def restore_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
+    entry = get_trashed_entry(entry_id, mode=mode)
+    entry.deleted_at = None
+    save_with_stamp(entry, now=now, fields=["deleted_at"])
+    return entry
+
+
+@transaction.atomic
+def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
+    """Delete a trashed entry for good, with its child records (cascade)."""
+    get_trashed_entry(entry_id, mode=mode).delete()
+
+
+@transaction.atomic
+def empty_trash(*, mode: PrivacyMode) -> None:
+    """Purge every trashed entry this mode can see; returns nothing, so PUBLIC mode never
+    learns how many PRIVATE entries stay behind."""
+    in_trash(Entry.objects.all(), mode=mode).delete()
 
 
 # --- names (docs/modules/vault.md → Slice 4) ------------------------------------------

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
+from django.db import transaction
 from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
@@ -95,6 +96,15 @@ def requests(probe: Probe, fixtures: Fixtures) -> list[tuple[str, str | None]]:
 
 
 def send(client: Client, probe: Probe, path: str, body: str | None) -> Any:  # test response
+    if not probe.mutates:
+        return _request(client, probe, path, body)
+    with transaction.atomic():  # a savepoint inside the test's transaction
+        response = _request(client, probe, path, body)
+        transaction.set_rollback(True)
+    return response
+
+
+def _request(client: Client, probe: Probe, path: str, body: str | None) -> Any:
     method = probe.endpoint[0].lower()
     if method == "get":
         return client.get(path)

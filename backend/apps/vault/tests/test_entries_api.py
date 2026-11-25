@@ -90,7 +90,7 @@ def test_dedup_endpoint_answers_exact_and_similar(client_public: Client) -> None
     body = dedup(client_public, "đấu phá thương khung!")
     assert body["exact"] == [
         {"entry_id": str(entry.pk), "kind": PUBLIC_KIND, "name": "Đấu Phá Thương Khung",
-         "language": "vi"}
+         "language": "vi", "in_trash": False}
     ]  # fmt: skip
     assert body["private_exact"] is False
     assert body["message"] is None

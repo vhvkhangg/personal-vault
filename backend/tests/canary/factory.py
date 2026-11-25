@@ -11,7 +11,7 @@ from uuid import UUID
 
 from apps.vault.models import NameLanguage, Tag
 from apps.vault.sensitivity import effective_sensitivity
-from apps.vault.services import add_name, create_group, create_tag, tag_entry
+from apps.vault.services import add_name, create_group, create_tag, tag_entry, trash_entry
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -100,7 +100,14 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=True, kind=UNKNOWN_KIND, sensitivity_override=Sensitivity.PUBLIC)
     _note(fixtures, private=True, kind=CONDITIONAL_KIND)  # rating unknown
     _note(fixtures, private=True, kind=JOINED_KIND)  # child condition not met
+    # One PUBLIC and one PRIVATE note go to the trash, with their names and tags.
+    to_trash = [
+        _note(fixtures, private=False, kind=PUBLIC_KIND),
+        _note(fixtures, private=True, kind=PRIVATE_KIND),
+    ]
     _tag_notes(fixtures)
+    for note in to_trash:
+        trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
 
 

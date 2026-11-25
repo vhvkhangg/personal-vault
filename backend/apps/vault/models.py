@@ -1,7 +1,7 @@
 """The shared base table of every main record (ADR-0004, docs/modules/vault.md).
 
 Child models inherit `Entry` (multi-table inheritance) and their create service sets
-`kind`. Trash (`deleted_at`) arrives in slice 6.
+`kind`. `deleted_at` marks an entry in the trash (slice 6).
 """
 
 from django.db import models
@@ -30,6 +30,8 @@ class Entry(models.Model):
     rev = models.UUIDField(default=new_id, editable=False)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     updated_at = models.DateTimeField(default=timezone.now)
+    # null = live; set = in the trash (docs/modules/vault.md → Slice 6).
+    deleted_at = models.DateTimeField(null=True, blank=True, db_index=True, editable=False)
 
     class Meta:
         verbose_name = "entry"

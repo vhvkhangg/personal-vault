@@ -10,6 +10,7 @@ from django.test import Client
 
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
+from apps.vault.models import Entry
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
 from tests.canary.scan import endpoints, positive_control, scan_public, snapshot_public
@@ -69,6 +70,19 @@ def test_public_responses_ignore_private_data(owner: Client, fixtures: Fixtures)
     without_private = snapshot_public(data_probes, fixtures, owner)
     changed = [path for path in with_private if with_private[path] != without_private[path]]
     assert changed == []
+
+
+@pytest.mark.django_db
+def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: Fixtures) -> None:
+    def state() -> list[tuple[object, ...]]:
+        return list(Entry.objects.order_by("pk").values_list("pk", "deleted_at", "rev"))
+
+    before = state()
+    writes = [probe for probe in REAL_PROBES if probe.mutates]
+    assert writes, "the trash probes are writes"
+    scan_public(writes, fixtures, owner)
+    positive_control(writes, fixtures, owner)
+    assert state() == before
 
 
 @pytest.mark.django_db

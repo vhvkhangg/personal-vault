@@ -30,8 +30,8 @@ class EntryNotFound(VaultError):
         super().__init__("Entry not found.")
 
 
-def visible[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
-    """Keep only rows of `Entry` or of a child model that this mode may see.
+def _allowed[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
+    """Rows of `Entry` or a child model whose sensitivity this mode may see, live or not.
 
     Filters by entry id (child rows share their entry's id), so counts, pagination and
     aggregates on the result are filtered too.
@@ -43,13 +43,30 @@ def visible[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M
     return queryset.filter(pk__in=public_entries().values("pk"))
 
 
+def visible[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
+    """Live entries (not in the trash) this mode may see: what every reader starts from."""
+    return _allowed(queryset, mode=mode).filter(deleted_at__isnull=True)
+
+
+def in_trash[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
+    """Entries in the trash this mode may see: the same sensitivity rule as `visible`."""
+    return _allowed(queryset, mode=mode).filter(deleted_at__isnull=False)
+
+
+def _allowed_children[M: Model](
+    queryset: QuerySet[M], *, mode: PrivacyMode, owner: str
+) -> QuerySet[M]:
+    if mode is PrivacyMode.PRIVATE:
+        return queryset
+    return queryset.filter(**{f"{owner}__in": public_entries().values("pk")})
+
+
 def visible_children[M: Model](
     queryset: QuerySet[M], *, mode: PrivacyMode, owner: str = "entry"
 ) -> QuerySet[M]:
     """Keep only child records (not entries themselves) whose owner entry is visible."""
-    if mode is PrivacyMode.PRIVATE:
-        return queryset
-    return queryset.filter(**{f"{owner}__in": public_entries().values("pk")})
+    live = queryset.filter(**{f"{owner}__deleted_at__isnull": True})
+    return _allowed_children(live, mode=mode, owner=owner)
 
 
 PRIMARY_NAME = "pv_primary_name"  # annotation read by `schemas.EntryOut`
@@ -79,6 +96,24 @@ def get_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
     return entry
 
 
+# --- trash (docs/modules/vault.md → Slice 6) ------------------------------------------
+
+
+def list_trash(*, mode: PrivacyMode) -> QuerySet[Entry]:
+    """Trashed entries visible in `mode`, newest deletion first."""
+    entries = in_trash(Entry.objects.order_by("-deleted_at", "-id"), mode=mode)
+    return _with_primary_name(with_sensitivity(entries))
+
+
+def get_trashed_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
+    """A trashed entry; a live, hidden or missing one raises the same EntryNotFound."""
+    entries = in_trash(Entry.objects.filter(pk=entry_id), mode=mode)
+    entry = _with_primary_name(with_sensitivity(entries)).first()
+    if entry is None:
+        raise EntryNotFound
+    return entry
+
+
 # --- names and dedup (docs/modules/vault.md → Slice 4) -------------------------------
 
 PRIVATE_EXACT_MESSAGE = "Đã có trong mục riêng tư"
@@ -92,6 +127,7 @@ class NameMatch:
     kind: str
     name: str
     language: str
+    in_trash: bool  # the owner may restore it instead of entering it again
 
 
 @dataclass(frozen=True)
@@ -112,7 +148,10 @@ class Duplicates:
 
 
 def _match(name: EntryName) -> NameMatch:
-    return NameMatch(name.entry_id, name.entry.kind, name.text, name.language)
+    entry = name.entry
+    return NameMatch(
+        name.entry_id, entry.kind, name.text, name.language, entry.deleted_at is not None
+    )
 
 
 def _rank_key(query: str, name: EntryName) -> tuple[int, int, str]:
@@ -125,8 +164,14 @@ def _rank_key(query: str, name: EntryName) -> tuple[int, int, str]:
     return closeness, abs(len(name.normalized) - len(query)), name.id.hex
 
 
+def _dedup_scope(names: QuerySet[EntryName], *, mode: PrivacyMode) -> QuerySet[EntryName]:
+    # Dedup reads live and trashed entries alike (owner, slice 6), with the same
+    # sensitivity rule; only sensitivity, never the trash, makes a match "hidden".
+    return _allowed_children(names, mode=mode, owner="entry")
+
+
 def _has_hidden(names: QuerySet[EntryName], *, mode: PrivacyMode) -> bool:
-    return names.exclude(pk__in=visible_children(names, mode=mode).values("pk")).exists()
+    return names.exclude(pk__in=_dedup_scope(names, mode=mode).values("pk")).exists()
 
 
 def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplicates:
@@ -144,12 +189,12 @@ def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplic
     scoped = every_kind.filter(entry__kind=kind) if kind is not None else every_kind
 
     exact_any = every_kind.filter(normalized=query)
-    exact = list(visible_children(scoped.filter(normalized=query), mode=mode).order_by("id"))
+    exact = list(_dedup_scope(scoped.filter(normalized=query), mode=mode).order_by("id"))
 
     found = adapters.substring_match(query) if has_cjk(query) else adapters.words_match(query)
     # An entry matched exactly is never a similar match, in the lists or in the flag.
     similar_any = every_kind.filter(id__in=found).exclude(entry__in=exact_any.values("entry"))
-    candidates = visible_children(scoped.filter(id__in=found).exclude(normalized=query), mode=mode)
+    candidates = _dedup_scope(scoped.filter(id__in=found).exclude(normalized=query), mode=mode)
     # One line per entry, best name first, and never an entry already matched exactly.
     seen = {name.entry_id for name in exact}
     similar: list[EntryName] = []
