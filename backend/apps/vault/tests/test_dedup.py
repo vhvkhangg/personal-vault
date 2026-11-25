@@ -1,7 +1,6 @@
 """Dedup check (docs/modules/vault.md → Slice 4)."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import suppress
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -211,7 +210,9 @@ WORDS = ["đại", "lục", "tiên", "hiệp", "ma", "đạo", "斗罗", "大陆
 name_texts = st.lists(st.sampled_from(WORDS), min_size=1, max_size=3).map(" ".join)
 entry_specs = st.lists(
     st.tuples(
-        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND]), name_texts, st.booleans()
+        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND]),
+        st.lists(name_texts, min_size=1, max_size=2, unique=True),  # exact + similar
+        st.booleans(),
     ),
     max_size=12,
 )
@@ -223,11 +224,17 @@ entry_specs = st.lists(
 )
 @given(specs=entry_specs, query=name_texts, scoped=st.booleans())
 def test_public_answer_ignores_hidden_entries(
-    specs: list[tuple[str, str, bool]], query: str, scoped: bool
+    specs: list[tuple[str, list[str], bool]], query: str, scoped: bool
 ) -> None:
     Entry.objects.all().delete()
-    for kind, text, nsfw in specs:
-        named(text, kind=kind, nsfw=nsfw)
+    for kind, texts, nsfw in specs:
+        entry_id = named(texts[0], kind=kind, nsfw=nsfw)
+        for extra in texts[1:]:
+            with suppress(services.DuplicateName):  # same name after normalisation
+                services.add_name(
+                    entry_id, mode=PRIVATE, text=extra, language=NameLanguage.VI,
+                    primary=False, now=T0,
+                )  # fmt: skip
     scope: str | None = PUBLIC_KIND if scoped else None
     public = find_duplicates(query, mode=PUBLIC, kind=scope)
     everything = find_duplicates(query, mode=PRIVATE, kind=None)
@@ -260,18 +267,9 @@ def test_an_entry_appears_once_and_not_again_after_an_exact_match() -> None:
 
 def all_similar(query: str) -> list[NameMatch]:
     """Every entry with a similar name in PRIVATE mode, uncapped (test oracle)."""
-    with patch_max_similar(10_000):
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(selectors, "MAX_SIMILAR", 10_000)
         return find_duplicates(query, mode=PRIVATE, kind=None).similar
-
-
-@contextmanager
-def patch_max_similar(value: int) -> Iterator[None]:
-    saved = selectors.MAX_SIMILAR
-    selectors.MAX_SIMILAR = value
-    try:
-        yield
-    finally:
-        selectors.MAX_SIMILAR = saved
 
 
 @pytest.mark.django_db

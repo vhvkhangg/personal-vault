@@ -19,8 +19,12 @@ Single place for project state. Update at every step boundary; history lives in 
   every endpoint). Code + privacy review: 3 rounds each; round-3 findings (registry
   allow-list of safe conditions, no schema-hidden API routes) fixed without a 4th round.
   Spec `docs/modules/vault.md`, plan `docs/plans/2-3-entry-core.md`.
-- Phase 2, slice 4 **Names and dedup**: spec written in `docs/modules/vault.md`
-  (Slice 4); approved; plan `docs/plans/2-4-names-dedup.md`. Next: tests first.
+- Phase 2, slice 4 **Names and dedup**: **done** on 2026-11-25 (entry names, one primary,
+  normalisation, exact + similar dedup with FTS5, PUBLIC-mode private flags, canary over
+  dedup). Code + privacy review: 3 rounds each; round 3 clean. Spec
+  `docs/modules/vault.md`, plan `docs/plans/2-4-names-dedup.md`.
+- Next: Phase 2, slice 5 **Tags** (`docs/roadmap.md`): extend `docs/modules/vault.md` →
+  owner approval → plan → tests first.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
