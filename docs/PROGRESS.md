@@ -7,8 +7,8 @@ Single place for project state. Update at every step boundary; history lives in 
 - Phase 1 (repo, harness, docs, skeleton): **done** on 2026-11-25. `/check` green
   locally and CI green on `windows-latest` (commit `197da32`). Three review rounds; the
   owner approved the 10 privacy-design additions now in `docs/privacy.md`.
-- Phase 2, slice 1 **Login**: spec written in `docs/modules/users.md`; waiting for the
-  owner's approval and answers to the batched questions. Next: plan in `docs/plans/`.
+- Phase 2, slice 1 **Login**: spec approved (single account), plan in `docs/plans/2-1-login.md`;
+  next: tests first, then implement.
 
 ## Owner actions
 - [ ] First real run when Phase 2 login is done: README → "First run on a machine".

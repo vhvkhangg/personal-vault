@@ -17,35 +17,43 @@ are never synced (each machine has its own login and PIN).
 ## Slice 1 — Login
 
 ### What the owner gets
+- **Exactly one account** per machine (owner decision 2026-11-25), created once with
+  `createsuperuser` (README → First run). The database refuses a second account; admin
+  hides "add user" and "delete user", so the owner cannot lock themself out by accident.
 - Sign in at `http://127.0.0.1:8765/admin/` with username and password (Django admin
   login page, the only UI until Phase 9).
-- After **5 failed attempts in a row** for a username, that username is locked for
+- After **5 failed attempts in a row** (any username typed), login is locked for
   **15 minutes**; the login page shows the generic "wrong username or password" message
   (it never says whether the username exists or is locked).
 - A JSON login API for the future React UI: log in, log out, "who am I".
 
 ### Models
-| Model | Inherits | Fields | Notes |
+| Model | Inherits | New fields | Notes |
 |:---|:---|:---|:---|
-| `User` | `AbstractUser` (exists) | unchanged | UUIDv7 pk (ADR-0002) |
-| `LoginThrottle` | `models.Model` | `id` UUIDv7 pk; `key` text, unique (case-folded username); `failures` int ≥ 0; `locked_until` datetime, null | Machine-local, never synced, not an Entry. `__str__` returns the id |
+| `User` | `AbstractUser` (exists) | `is_owner` bool, default true, not editable; `failed_logins` small int ≥ 0, default 0; `locked_until` datetime, null | UUIDv7 pk (ADR-0002). Constraints: `is_owner` is true and unique → at most one row. Machine-local, never synced |
+
+The lock state lives on the single account row: with one account there is nothing else
+to count against, so no separate throttle table is needed.
 
 ### Use cases (services)
-- `check_not_locked(*, username, now)`: raise `LoginLocked` if the key is locked and
-  `locked_until > now`.
-- `record_failed_login(*, username, now)`: increment `failures`; at 5, set
-  `locked_until = now + 15 min` and reset `failures` to 0. Atomic (one row update).
-- `record_successful_login(*, username)`: delete the throttle row.
+- `check_not_locked(*, now)`: raise `LoginLocked` if `locked_until > now`.
+- `record_failed_login(*, now)`: add one to `failed_logins`; at 5, set
+  `locked_until = now + 15 min` and reset the count. One transaction.
+- `record_successful_login()`: reset `failed_logins` and `locked_until`.
 
-The username is case-folded and NFC-normalised before use, so `Owner` and `owner` share
-one counter. Time comes from the clock adapter (`shared`), so tests can move time.
+Each is a no-op when no account exists yet (nobody can log in then anyway). Time comes
+from the clock adapter in `shared`, so tests can move time.
+
+Creating the account and changing its password stay with Django (`createsuperuser`,
+admin "change password"); these tables are not synced, so the sync-outbox rule does not
+apply to them.
 
 ### How login goes through the limit (Adapter pattern)
-A custom authentication backend `users.auth.ThrottledModelBackend` wraps Django's
+A custom authentication backend `apps.users.auth.ThrottledModelBackend` wraps Django's
 `ModelBackend`: it calls `check_not_locked`, then the normal password check, then
 `record_failed_login` or `record_successful_login`. Because Django admin and the API
-both call `authenticate()`, both are limited in one place. A locked username fails even
-with the right password until the lock ends.
+both call `authenticate()`, both are limited in one place. While locked, even the right
+password fails until the lock ends.
 
 ### API (django-ninja, router `/api/auth/`)
 | Method | Path | Auth | Purpose |
@@ -70,15 +78,15 @@ logged.
 known, never the username or password.
 
 ### Tests (written first)
-- Fifth wrong password locks the username; sixth attempt with the **right** password
-  still fails; after 15 minutes (fake clock) the right password works and the counter
-  is gone.
-- Success resets the counter; case and Unicode variants of the username share a counter.
+- A second account cannot be created (database constraint); admin offers no add/delete.
+- Fifth wrong attempt locks login; a sixth attempt with the **right** password still
+  fails; after 15 minutes (moved clock) the right password works and the count is reset.
+- Wrong usernames count too; success resets the count.
 - Admin login page and API login both go through the limit.
-- API: wrong password and locked username return the same 401 body; login without CSRF
+- API: wrong password and locked login return the same 401 body; login without CSRF
   token is rejected; logout ends the session; `/me` needs login.
 - Anonymous-operations test updated to allow only `health`, `auth/csrf`, `auth/login`.
-- Migration forward/backward; `LoginThrottle.__str__` is the id.
+- Migration forward/backward.
 
 ### Out of scope (later slices)
 PIN, privacy mode, admin gating and `Cache-Control: no-store` (slice 2); password change
@@ -89,5 +97,6 @@ UI (Django admin already has one); two-factor login (not needed for a local-only
 ## Slice 2 — Privacy mode
 Specified when slice 1 is done (design already fixed in [privacy.md](../privacy.md)).
 
-## Open questions (slice 1)
-Asked in chat, ranked, each with a default; answers are folded into the text above.
+## Decisions (slice 1, owner, 2026-11-25)
+Single account; 5 failures → 15-minute lock with a generic message; login lasts 14 days;
+passwords ≥ 12 characters; login API built now; no new dependency (no django-axes).
