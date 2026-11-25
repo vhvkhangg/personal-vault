@@ -10,9 +10,8 @@ Single place for project state. Update at every step boundary; history lives in 
 - Phase 2, slice 1 **Login**: **done** on 2026-11-25 (single account, 5 failures →
   15-minute lock, login API). Code + privacy review: 2 rounds, no blocker or important
   left. Spec `docs/modules/users.md`, plan `docs/plans/2-1-login.md`.
-- Next: Phase 2, slice 2 **Privacy mode** — write its section in `docs/modules/users.md`
-  (design is fixed in `docs/privacy.md`; carry-overs listed under Slice 2) → owner
-  approval → plan → tests first.
+- Phase 2, slice 2 **Privacy mode**: spec written in `docs/modules/users.md` (Slice 2);
+  waiting for the owner's approval and answers. Next: plan → tests first.
 
 ## Owner actions
 - [ ] Optional now: create the account and sign in (README → "First run on a machine").

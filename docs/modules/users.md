@@ -99,12 +99,86 @@ UI (Django admin already has one); two-factor login (not needed for a local-only
 ---
 
 ## Slice 2 — Privacy mode
-Specified when slice 1 is done (design already fixed in [privacy.md](../privacy.md)).
-Carried over from the slice 1 review:
-- Every login (admin and API) clears the privacy keys, because Django's `login()` keeps
-  session data on re-login; test that both paths leave PUBLIC.
+
+The rules are fixed in [privacy.md](../privacy.md) (mode of a request, admin as a
+PRIVATE-mode tool, browser-side rules). This section is how `users` builds them.
+
+### What the owner gets
+- Set a **6-digit PIN** once, on a small page that asks for the account password
+  (also used to change the PIN).
+- After login the app is in **PUBLIC** mode. Opening admin asks for the PIN first;
+  the right PIN switches to **PRIVATE** and opens admin.
+- PRIVATE ends when the owner presses **Khóa** (a button in the admin header), after
+  **10 minutes** without a click or keypress, when the app restarts, and on logout or a
+  new login. An idle admin page reloads itself after 10 minutes, so it does not stay on
+  screen; it then shows the PIN page.
+- After **5 wrong PINs in a row**, the PIN is locked for **15 minutes** (login is not
+  affected).
+
+### Data
+| Where | Fields | Notes |
+|:---|:---|:---|
+| `User` (new fields) | `pin_hash` text, blank; `failed_pins` small int; `pin_locked_until` datetime, null | Argon2 hash via Django's `make_password`. Machine-local |
+| Session | `privacy_unlocked_at`, `privacy_last_action` (ISO UTC timestamps) | Nothing else; no profiles or epochs |
+
+`PrivacyMode` (`PUBLIC`, `PRIVATE`) lives in `shared/privacy.py`, so `vault` and every
+module can use it without importing `users`.
+
+### How the mode is decided (one function)
+`users.selectors.privacy_mode(session, *, now)` returns PRIVATE only if all hold:
+both keys are present and parse; `unlocked_at` is later than the time this app process
+started; `now - last_action` is under 10 minutes. Anything else → PUBLIC.
+
+A middleware (`PrivacyModeMiddleware`) runs it once per request and:
+- stores the result on the request; code reads it through `users.selectors.request_mode`,
+  which returns PUBLIC if the middleware did not run (unknown → PUBLIC);
+- clears the keys when the mode is not PRIVATE (expired or from an old process);
+- refreshes `last_action` for PRIVATE requests unless the request is **passive**
+  (header `X-PV-Passive: 1`, used by polling such as sync status or job progress);
+- redirects every `/admin/` page except login/logout to the PIN page when the mode is
+  PUBLIC (after the next page is checked to be a local `/admin/` path);
+- adds `Cache-Control: no-store` to every response for a logged-in user.
+
+### Use cases (services)
+- `set_pin(*, password, new_pin)`: checks the account password; PIN must be exactly 6
+  digits and not trivial (all one digit, or 6 digits in a row up or down).
+- `unlock(session, *, pin, now)`: checks the PIN with the same 5-tries / 15-minute
+  limit as login (shared limiter, so the rule exists once); on success sets both keys.
+- `lock(session)`: removes both keys. Also called on every login (a `user_logged_in`
+  receiver only wires it; the rule lives in the service).
+
+### Pages and API
+| Kind | Path | Purpose |
+|:---|:---|:---|
+| Page | `/privacy/unlock/` | PIN form (`autocomplete="off"`, numeric keypad); POST unlocks and returns to admin |
+| Page | `/privacy/pin/` | Set or change the PIN (account password + new PIN twice) |
+| Page | `/privacy/lock/` | POST only; locks and shows the PIN page. Linked as **Khóa** in the admin header |
+| API | `GET /api/privacy/status` | `{mode}`; passive, never refreshes the timer |
+| API | `POST /api/privacy/unlock` | Body `{pin}`; 204, or 401 with one message for wrong or locked PIN |
+| API | `POST /api/privacy/lock` | 204 |
+
+Pages extend the admin look; Vietnamese text. All need a logged-in session and CSRF.
+
+### Tests (written first)
+- Mode: PUBLIC by default; PRIVATE after the right PIN; back to PUBLIC after 10 minutes
+  without activity, after `lock`, after logout, after a new login (admin and API),
+  and when `unlocked_at` predates the process start; malformed or missing keys → PUBLIC.
+- Passive requests do not extend PRIVATE; normal requests do.
+- PIN: wrong 5 times → locked 15 minutes even with the right PIN; same 401 body; PIN
+  never logged; trivial and non-6-digit PINs rejected; setting needs the password.
+- Admin: PUBLIC → redirect to the PIN page; PRIVATE → admin opens; login page still open.
+- `Cache-Control: no-store` on logged-in responses.
+- Hypothesis property test: for any session contents and times, the mode is PRIVATE
+  only when every condition above holds.
+
+### Carried over from the slice 1 review
+- Every login clears the privacy keys (see `lock`); tested on both login paths.
 - `users.selectors.get_account()` takes no `mode` (machine-local, no vault data); the
   planned "selectors take `mode`" architecture test exempts `users` with that reason.
+
+### Out of scope
+Keyboard shortcut and page blanking in the React UI (Phase 9); the visibility filter
+that uses the mode (slice 3).
 
 ## Decisions (slice 1, owner, 2026-11-25)
 Single account; 5 failures → 15-minute lock with a generic message; login lasts 14 days;
