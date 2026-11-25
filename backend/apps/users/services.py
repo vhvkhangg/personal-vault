@@ -24,6 +24,7 @@ from django.db import transaction
 from apps.users.models import User
 from apps.users.selectors import LAST_ACTION_KEY, UNLOCKED_AT_KEY, get_account
 from shared.clock import Clock, SystemClock
+from shared.privacy import PrivacyMode
 
 # The one clock for login, PIN and privacy mode; tests replace it with a fake.
 clock: Clock = SystemClock()
@@ -54,6 +55,10 @@ class InvalidPin(ValueError):
 
 class PinNotSet(Exception):
     """No PIN has been set yet."""
+
+
+class PinChangeNeedsPrivate(Exception):
+    """An existing PIN can only be changed in PRIVATE mode."""
 
 
 class PinRejected(Exception):
@@ -150,13 +155,20 @@ def _validate_pin(pin: str) -> None:
         raise InvalidPin
 
 
-def set_pin(*, password: str, new_pin: str, now: datetime) -> None:
-    """Set or change the PIN. The password check uses the login limit, so this page
-    cannot be used to guess the password."""
+def set_pin(*, password: str, new_pin: str, now: datetime, mode: PrivacyMode) -> None:
+    """Set the first PIN (password only), or change it (PRIVATE mode and password).
+
+    Changing needs PRIVATE mode, i.e. the current PIN: otherwise anyone at a logged-in
+    screen who knows (or whose browser fills in) the password could replace the PIN.
+    The password check uses the login limit, so this cannot be used to guess it.
+    A forgotten PIN is cleared by the owner with `manage.py reset_pin` (README).
+    """
     _validate_pin(new_pin)
     account = get_account()
     if account is None:
         raise WrongPassword
+    if account.pin_hash and mode is not PrivacyMode.PRIVATE:
+        raise PinChangeNeedsPrivate
     try:
         check_not_locked(now=now)
         if not account.check_password(password):
@@ -169,6 +181,16 @@ def set_pin(*, password: str, new_pin: str, now: datetime) -> None:
         pin_hash=make_password(new_pin), failed_pins=0, pin_locked_until=None
     )
     privacy_logger.info("pin set (account %s)", account.pk)
+
+
+def reset_pin() -> bool:
+    """Forget the PIN (owner, from a terminal). Returns False if there was none."""
+    account = get_account()
+    if account is None or not account.pin_hash:
+        return False
+    User.objects.filter(pk=account.pk).update(pin_hash="", failed_pins=0, pin_locked_until=None)
+    privacy_logger.warning("pin reset from the command line (account %s)", account.pk)
+    return True
 
 
 # --- privacy mode ------------------------------------------------------------------

@@ -11,7 +11,15 @@ Single place for project state. Update at every step boundary; history lives in 
   15-minute lock, login API). Code + privacy review: 2 rounds, no blocker or important
   left. Spec `docs/modules/users.md`, plan `docs/plans/2-1-login.md`.
 - Phase 2, slice 2 **Privacy mode**: spec written in `docs/modules/users.md` (Slice 2);
-  approved by the owner; plan in `docs/plans/2-2-privacy-mode.md`. Next: tests first.
+  approved; plan `docs/plans/2-2-privacy-mode.md`. Implemented, committed locally, NOT
+  pushed. Review round 1 fixed. Owner tightened PIN change: needs PRIVATE; forgotten PIN →
+  `manage.py reset_pin` (done, tested). Privacy review round 2 left 2 important findings
+  to fix next: (a) add `<link rel="icon" href="data:,">` in admin/base_site.html (outside
+  the idle-guard block) so favicon requests do not refresh the timer, and treat 404s as
+  passive; (b) idle guard: on focus/visibilitychange fetch status (passive header) and
+  leave if not PRIVATE, so Khóa clears other tabs. Nits: ignore untrusted/repeat keys,
+  trailing ping in check(). Then: update spec Slice 2 (PIN change rule, reset_pin),
+  README "Forgot the PIN", `/check`, push, CI.
 
 ## Owner actions
 - [ ] Optional now: create the account and sign in (README → "First run on a machine").

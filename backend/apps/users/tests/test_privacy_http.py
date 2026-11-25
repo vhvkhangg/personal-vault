@@ -10,6 +10,7 @@ from django.test import Client
 
 from apps.users import selectors, services
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
+from shared.privacy import PrivacyMode
 
 PIN = "271828"
 
@@ -32,7 +33,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 @pytest.fixture
 def owner_client(clock: FakeClock) -> Client:
     account = make_account()
-    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=clock.now())
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=clock.now(), mode=PrivacyMode.PUBLIC)
     client = Client()
     client.force_login(account)
     return client
@@ -194,7 +195,7 @@ def test_idle_tabs_moving_to_the_pin_page_do_not_keep_private_open(
 @pytest.mark.django_db
 def test_new_privacy_endpoints_need_csrf(clock: FakeClock) -> None:
     account = make_account()
-    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=clock.now())
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=clock.now(), mode=PrivacyMode.PUBLIC)
     client = Client(enforce_csrf_checks=True)
     client.force_login(account)
     assert client.post("/privacy/unlock/", {"pin": PIN}).status_code == 403
@@ -242,6 +243,7 @@ def test_api_wrong_and_locked_pin_look_the_same(owner_client: Client) -> None:
 
 @pytest.mark.django_db
 def test_pages_turn_off_browser_autocomplete(owner_client: Client) -> None:
+    unlock(owner_client)  # the set-PIN page needs PRIVATE once a PIN exists
     for page in ("/privacy/unlock/", "/privacy/pin/"):
         response = owner_client.get(page)
         assert response.status_code == 200
@@ -252,11 +254,26 @@ def test_pages_turn_off_browser_autocomplete(owner_client: Client) -> None:
 
 
 @pytest.mark.django_db
+def test_set_pin_page_in_public_mode_asks_for_the_current_pin(owner_client: Client) -> None:
+    response = owner_client.get("/privacy/pin/")
+    assert response.status_code == 302
+    assert response["Location"].startswith("/privacy/unlock/")
+    posted = owner_client.post(
+        "/privacy/pin/", {"password": OWNER_PASSWORD, "new_pin": "582047", "confirm_pin": "582047"}
+    )
+    assert posted.status_code == 302
+    owner_client.post("/privacy/unlock/", {"pin": "582047", "next": "/admin/"})
+    assert status(owner_client) == "PUBLIC"  # the PIN was not changed
+
+
+@pytest.mark.django_db
 def test_set_pin_page_changes_the_pin(owner_client: Client) -> None:
+    unlock(owner_client)
     response = owner_client.post(
         "/privacy/pin/", {"password": OWNER_PASSWORD, "new_pin": "582047", "confirm_pin": "582047"}
     )
     assert response.status_code == 302
+    owner_client.post("/privacy/lock/")
     owner_client.post("/privacy/unlock/", {"pin": "582047", "next": "/admin/"})
     assert status(owner_client) == "PRIVATE"
 

@@ -2,8 +2,11 @@
 
 import logging
 from datetime import UTC, datetime, timedelta
+from io import StringIO
 
 import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
 
 from apps.users import selectors, services
 from apps.users.tests.factories import OWNER_PASSWORD, make_account
@@ -21,7 +24,7 @@ def mode(session: dict[str, object], now: datetime = T0) -> PrivacyMode:
 @pytest.fixture
 def account_with_pin() -> None:
     make_account()
-    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0)
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0, mode=PrivacyMode.PUBLIC)
 
 
 # --- setting the PIN -------------------------------------------------------------
@@ -30,7 +33,7 @@ def account_with_pin() -> None:
 @pytest.mark.django_db
 def test_set_pin_stores_only_a_hash() -> None:
     make_account()
-    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0)
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0, mode=PrivacyMode.PUBLIC)
     account = selectors.get_account()
     assert account is not None
     assert account.pin_hash
@@ -42,11 +45,13 @@ def test_set_pin_needs_the_password_and_counts_towards_the_login_limit() -> None
     make_account()
     for _ in range(services.MAX_FAILED_LOGINS):
         with pytest.raises(services.WrongPassword):
-            services.set_pin(password="not-the-password", new_pin=PIN, now=T0)
+            services.set_pin(
+                password="not-the-password", new_pin=PIN, now=T0, mode=PrivacyMode.PUBLIC
+            )
     with pytest.raises(services.LoginLocked):
         services.check_not_locked(now=T0)
     with pytest.raises(services.WrongPassword):  # locked: even the right password fails
-        services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0)
+        services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0, mode=PrivacyMode.PUBLIC)
 
 
 @pytest.mark.django_db
@@ -58,7 +63,7 @@ def test_set_pin_needs_the_password_and_counts_towards_the_login_limit() -> None
 def test_invalid_or_trivial_pins_are_rejected(pin: str) -> None:
     make_account()
     with pytest.raises(services.InvalidPin):
-        services.set_pin(password=OWNER_PASSWORD, new_pin=pin, now=T0)
+        services.set_pin(password=OWNER_PASSWORD, new_pin=pin, now=T0, mode=PrivacyMode.PUBLIC)
 
 
 @pytest.mark.django_db
@@ -76,6 +81,36 @@ def test_password_with_spaces_works_on_the_set_pin_page(client: object) -> None:
         {"password": " spaced password ", "new_pin": PIN, "confirm_pin": PIN},
     )
     assert response.status_code == 302
+    assert selectors.account_has_pin()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_changing_an_existing_pin_needs_private_mode() -> None:
+    with pytest.raises(services.PinChangeNeedsPrivate):
+        services.set_pin(password=OWNER_PASSWORD, new_pin="582047", now=T0, mode=PrivacyMode.PUBLIC)
+    services.set_pin(password=OWNER_PASSWORD, new_pin="582047", now=T0, mode=PrivacyMode.PRIVATE)
+    session: dict[str, object] = {}
+    services.unlock(session, pin="582047", now=T0)
+    assert mode(session) is PrivacyMode.PRIVATE
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_reset_pin_command_forgets_the_pin() -> None:
+    call_command("reset_pin", "--yes", stdout=StringIO())
+    assert not selectors.account_has_pin()
+    # The first PIN can then be set again with the password alone.
+    services.set_pin(password=OWNER_PASSWORD, new_pin="582047", now=T0, mode=PrivacyMode.PUBLIC)
+    assert selectors.account_has_pin()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_reset_pin_command_asks_for_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("builtins.input", lambda _prompt: "no")
+    with pytest.raises(CommandError):
+        call_command("reset_pin", stdout=StringIO())
     assert selectors.account_has_pin()
 
 
