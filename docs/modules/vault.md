@@ -154,7 +154,7 @@ stay (owner: no accent-free search). No simplified ↔ traditional Chinese conve
 - **Similar** (FTS5, kept in step with `EntryName` by the services in the same
   transaction):
   - words (`unicode61`, diacritics kept) for Vietnamese and Latin-script names: names
-    sharing words with the query, ranked by BM25;
+    sharing words with the query;
   - `trigram` for Chinese, Japanese and Korean: names containing the query (or
     contained in it); a query shorter than 3 characters uses a plain substring match,
     because trigram needs 3.
@@ -205,6 +205,11 @@ Normalisation (property tests: idempotent, case- and punctuation-insensitive, ke
 diacritics); exact and similar matching in Vietnamese, English, Chinese (2- and 3+-char
 queries) and a Korean name; one primary name per entry; FTS rows follow add/remove/
 entry delete; PUBLIC-mode answers for hidden matches; canary over dedup and names.
+
+### Deferred
+Index rows are added only by `add_name` and removed by a trigger. A future path that
+inserts or renames names elsewhere (sync apply in Phase 5, an edit API) must index
+through the same function or add INSERT/UPDATE triggers in the same change.
 
 ## Open questions (slice 4)
 Asked in chat, ranked, each with a default; answers are folded in above.

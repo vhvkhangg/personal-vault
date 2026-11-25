@@ -73,7 +73,7 @@ class EntryName(models.Model):
     """A name of an entry: the main one, other languages, aliases (docs/modules/vault.md).
 
     A child record: it follows its entry's sensitivity. `normalized` is what matching
-    uses; the FTS5 tables are kept in step by `vault.services`.
+    uses; `vault.services` adds a name's FTS5 rows and a database trigger removes them.
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)

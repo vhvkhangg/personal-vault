@@ -1,5 +1,7 @@
 """Dedup check (docs/modules/vault.md → Slice 4)."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -8,11 +10,12 @@ from django.db import connection
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from apps.vault import services
+from apps.vault import selectors, services
 from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import (
     PRIVATE_EXACT_MESSAGE,
     PRIVATE_SIMILAR_MESSAGE,
+    NameMatch,
     find_duplicates,
     visible,
 )
@@ -30,9 +33,17 @@ PUBLIC = PrivacyMode.PUBLIC
 PRIVATE = PrivacyMode.PRIVATE
 
 
-def named(text: str, *, kind: str = PUBLIC_KIND, language: NameLanguage = NameLanguage.VI) -> UUID:
-    entry = make_entry(kind=kind)
+def named(
+    text: str, *, kind: str = PUBLIC_KIND, language: NameLanguage = NameLanguage.VI,
+    nsfw: bool = False,
+) -> UUID:  # fmt: skip
+    entry = make_entry(kind=kind, nsfw=nsfw)
     services.add_name(entry.pk, mode=PRIVATE, text=text, language=language, primary=False, now=T0)
+    if kind != PUBLIC_KIND or nsfw:  # every PRIVATE test record carries the canary
+        services.add_name(
+            entry.pk, mode=PRIVATE, text="CANARY-PRIVATE", language=NameLanguage.EN,
+            primary=False, now=T0,
+        )  # fmt: skip
     return entry.pk
 
 
@@ -199,7 +210,9 @@ def test_empty_or_punctuation_only_query_matches_nothing() -> None:
 WORDS = ["đại", "lục", "tiên", "hiệp", "ma", "đạo", "斗罗", "大陆", "秘密"]
 name_texts = st.lists(st.sampled_from(WORDS), min_size=1, max_size=3).map(" ".join)
 entry_specs = st.lists(
-    st.tuples(st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND]), name_texts),
+    st.tuples(
+        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND]), name_texts, st.booleans()
+    ),
     max_size=12,
 )
 
@@ -210,24 +223,26 @@ entry_specs = st.lists(
 )
 @given(specs=entry_specs, query=name_texts, scoped=st.booleans())
 def test_public_answer_ignores_hidden_entries(
-    specs: list[tuple[str, str]], query: str, scoped: bool
+    specs: list[tuple[str, str, bool]], query: str, scoped: bool
 ) -> None:
     Entry.objects.all().delete()
-    for kind, text in specs:
-        named(text, kind=kind)
+    for kind, text, nsfw in specs:
+        named(text, kind=kind, nsfw=nsfw)
     scope: str | None = PUBLIC_KIND if scoped else None
     public = find_duplicates(query, mode=PUBLIC, kind=scope)
     everything = find_duplicates(query, mode=PRIVATE, kind=None)
+    # Every similar candidate, not only the top 5, for the flag oracle.
+    everything_similar = all_similar(query)
     hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
     hidden_ids = set(hidden.values_list("pk", flat=True))
     hidden.delete()
     without_hidden = find_duplicates(query, mode=PRIVATE, kind=scope)
     assert public.exact == without_hidden.exact
     assert public.similar == without_hidden.similar
-    if public.private_exact:
-        assert any(m.entry_id in hidden_ids for m in everything.exact)
-    if public.private_similar:
-        assert hidden_ids
+    hidden_exact = {m.entry_id for m in everything.exact} & hidden_ids
+    hidden_similar = {m.entry_id for m in everything_similar} & hidden_ids
+    assert public.private_exact == (not public.exact and bool(hidden_exact))
+    assert public.private_similar == (not public.similar and bool(hidden_similar - hidden_exact))
 
 
 @pytest.mark.django_db
@@ -241,3 +256,31 @@ def test_an_entry_appears_once_and_not_again_after_an_exact_match() -> None:
     result = find_duplicates("Tiên hiệp", mode=PRIVATE, kind=None)
     assert [m.entry_id for m in result.exact] == [entry.pk]
     assert [m.entry_id for m in result.similar] == [other]
+
+
+def all_similar(query: str) -> list[NameMatch]:
+    """Every entry with a similar name in PRIVATE mode, uncapped (test oracle)."""
+    with patch_max_similar(10_000):
+        return find_duplicates(query, mode=PRIVATE, kind=None).similar
+
+
+@contextmanager
+def patch_max_similar(value: int) -> Iterator[None]:
+    saved = selectors.MAX_SIMILAR
+    selectors.MAX_SIMILAR = value
+    try:
+        yield
+    finally:
+        selectors.MAX_SIMILAR = saved
+
+
+@pytest.mark.django_db
+def test_exact_matched_private_entry_does_not_also_count_as_similar() -> None:
+    hidden = make_entry(kind=PRIVATE_KIND)
+    for text in ("Tên riêng CANARY-PRIVATE", "Tên khác"):
+        services.add_name(
+            hidden.pk, mode=PRIVATE, text=text, language=NameLanguage.VI, primary=False, now=T0
+        )
+    result = find_duplicates("Tên riêng CANARY-PRIVATE", mode=PUBLIC, kind=None)
+    assert result.private_exact is True
+    assert result.private_similar is False

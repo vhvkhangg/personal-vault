@@ -139,8 +139,9 @@ def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplic
     exact_any = every_kind.filter(normalized=query)
     exact = list(visible_children(scoped.filter(normalized=query), mode=mode).order_by("id"))
 
-    found = adapters.match_substring(query) if has_cjk(query) else adapters.match_words(query)
-    similar_any = every_kind.filter(id__in=found).exclude(normalized=query)
+    found = adapters.substring_match(query) if has_cjk(query) else adapters.words_match(query)
+    # An entry matched exactly is never a similar match, in the lists or in the flag.
+    similar_any = every_kind.filter(id__in=found).exclude(entry__in=exact_any.values("entry"))
     candidates = visible_children(scoped.filter(id__in=found).exclude(normalized=query), mode=mode)
     # One line per entry, best name first, and never an entry already matched exactly.
     seen = {name.entry_id for name in exact}
