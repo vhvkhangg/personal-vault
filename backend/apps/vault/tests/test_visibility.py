@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 from django.contrib.contenttypes.models import ContentType
-from django.db.models import Q
+from django.db.models import Exists, Q
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -15,6 +15,7 @@ from apps.vault.selectors import visible
 from apps.vault.sensitivity import annotated_sensitivity, effective_sensitivity, with_sensitivity
 from apps.vault.tests.factories import (
     CONDITIONAL_KIND,
+    JOINED_KIND,
     PRIVATE_KIND,
     PUBLIC_KIND,
     UNKNOWN_KIND,
@@ -106,7 +107,9 @@ def test_counts_are_filtered_too() -> None:
 entry_specs = st.lists(
     st.fixed_dictionaries(
         {
-            "kind": st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, UNKNOWN_KIND]),
+            "kind": st.sampled_from(
+                [PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, JOINED_KIND, UNKNOWN_KIND]
+            ),
             "override": st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
             "nsfw": st.booleans(),
             "rating": st.one_of(st.none(), st.integers(min_value=1, max_value=10)),
@@ -155,9 +158,9 @@ def test_registry_refuses_values_that_are_not_true_false_or_a_condition() -> Non
 
 def test_registry_refuses_negated_conditions() -> None:
     # ~Q(...) also matches NULL / missing child rows, which would make unknowns PUBLIC.
-    with pytest.raises(ValueError, match="negation"):
+    with pytest.raises(ValueError, match="plain lookups"):
         kinds.register("test.negated", public_by_default=~Q(rating=1))
-    with pytest.raises(ValueError, match="negation"):
+    with pytest.raises(ValueError, match="plain lookups"):
         kinds.register("test.nested", public_by_default=Q(nsfw=False) & ~Q(rating=1))
 
 
@@ -168,8 +171,22 @@ def test_registering_the_same_rule_twice_is_harmless() -> None:
 
 
 def test_registry_refuses_null_tests_and_malformed_kinds() -> None:
-    with pytest.raises(ValueError, match="__isnull"):
-        kinds.register("test.nullable", public_by_default=Q(rating__isnull=True))
-    for bad_kind in ("", "nodot", "Test.Upper", "a.b.c"):
+    for condition in (
+        Q(rating__isnull=True),
+        Q(rating=None),
+        Q(Exists(Entry.objects.none())),
+        Q(rating=1) ^ Q(nsfw=False),
+        Q(pk__in=Entry.objects.exclude(nsfw=True)),
+    ):
+        with pytest.raises(ValueError, match="plain lookups"):
+            kinds.register("test.unsafe", public_by_default=condition)
+    for bad_kind in ("", "nodot", "Test.Upper", "a.b.c", "app.model\n"):
         with pytest.raises(ValueError, match="app_label"):
             kinds.register(bad_kind, public_by_default=True)
+
+
+@pytest.mark.django_db
+def test_joined_condition_without_a_child_row_is_private() -> None:
+    entry = make_entry(kind=JOINED_KIND)  # a bare entry: no child row to join
+    assert public_ids() == set()
+    assert effective_sensitivity(entry) is Sensitivity.PRIVATE

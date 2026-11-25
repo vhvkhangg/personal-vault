@@ -18,12 +18,16 @@ from shared.privacy import Sensitivity
 PUBLIC_KIND = "test.public_kind"
 PRIVATE_KIND = "test.private_kind"
 CONDITIONAL_KIND = "test.conditional_kind"  # PUBLIC by default only when rating >= 5
+# PUBLIC by default only when the (test-app) child row says so: covers entries that have
+# no child row at all, where the LEFT JOIN gives NULL.
+JOINED_KIND = "test.joined_kind"
 UNKNOWN_KIND = "test.unregistered_kind"
 
 TEST_KINDS: dict[str, bool | Q] = {
     PUBLIC_KIND: True,
     PRIVATE_KIND: False,
     CONDITIONAL_KIND: Q(rating__gte=5),
+    JOINED_KIND: Q(canarynote__body__startswith="shown"),
 }
 
 

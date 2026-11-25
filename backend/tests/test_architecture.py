@@ -204,3 +204,14 @@ def test_entry_models_show_only_their_id() -> None:
         instance = model()
         # Unsaved child types have no pk yet (it is the parent link); their `id` is set.
         assert str(instance) == str(getattr(instance, "id", None)), model.__name__
+
+
+def test_api_routes_are_never_hidden_from_the_schema() -> None:
+    # The canary scan lists API operations from the OpenAPI schema; a hidden route
+    # (include_in_schema=False) could share a path with a listed one and escape it.
+    hidden = [
+        path.relative_to(APPS_DIR).as_posix()
+        for path in APPS_DIR.glob("*/api.py")
+        if "include_in_schema" in path.read_text(encoding="utf-8")
+    ]
+    assert hidden == []

@@ -26,9 +26,11 @@ class InvalidRating(VaultError, ValueError):
 def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> None:
     """Save the changed `fields` plus a new `updated_at` and `rev`.
 
-    Every write service of every module saves through this (create services too), so
-    no write can skip the sync revision (docs/sync-backup.md) and the returned entry
-    always carries a current `pv_effective_public` flag; the outbox hooks in here in Phase 5.
+    Every update service of every module saves through this, so no update can skip the
+    sync revision (docs/sync-backup.md) and the returned entry carries a current
+    `pv_effective_public` flag; the outbox hooks in here in Phase 5. Create services
+    insert with a fresh `rev` (field default) and return the row through the module's
+    selector, which adds the flag.
     """
     entry.updated_at = now
     entry.rev = new_id()

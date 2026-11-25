@@ -9,8 +9,9 @@ only; ADR-0005):
     register(Account.entry_kind(), public_by_default=Q(account__audience="public"))
 
 A condition (`Q`) is written from `Entry` and must positively select the PUBLIC rows:
-negation and `__isnull` lookups are refused, because they match NULL and missing child
-rows, which would make unknown values PUBLIC. A kind that is not registered is PRIVATE
+only AND/OR of plain lookups is accepted — negation, XOR, `__isnull`, `=None` and
+expressions are refused, because they can match NULL and missing child rows, which
+would make unknown values PUBLIC. A kind that is not registered is PRIVATE
 (docs/privacy.md → fail-closed).
 """
 
@@ -18,33 +19,47 @@ from __future__ import annotations
 
 import re
 
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
 # kind → True (PUBLIC), False (PRIVATE) or a condition that selects the PUBLIC rows.
 REGISTRY: dict[str, bool | Q] = {}
 
 
-KIND_FORMAT = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")  # "<app_label>.<model>"
+KIND_FORMAT = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")  # "<app_label>.<model>"
 
 
-def _matches_unknowns(condition: object) -> bool:
-    """True if any part of the condition is negated or tests for NULL."""
-    if getattr(condition, "negated", False):
-        return True
-    if isinstance(condition, tuple) and len(condition) == 2:
-        lookup, _value = condition
-        return isinstance(lookup, str) and lookup.endswith("__isnull")
-    children = getattr(condition, "children", None) or []
-    return any(_matches_unknowns(child) for child in children)
+def _is_positive(node: object) -> bool:
+    """Accept only shapes known to select rows positively (fail closed on the rest):
+    AND/OR of plain `field__lookup=value` pairs. Refused: negation, XOR, NULL tests
+    (`__isnull`, `=None`), and querysets or expressions as values or children (they can
+    hide a negation, e.g. `pk__in=Child.objects.exclude(...)` or `~Exists(...)`)."""
+    if isinstance(node, Q):
+        return (
+            not node.negated
+            and node.connector in (Q.AND, Q.OR)
+            and all(_is_positive(child) for child in node.children)
+        )
+    if isinstance(node, tuple) and len(node) == 2 and isinstance(node[0], str):
+        lookup, value = node
+        return (
+            not lookup.endswith("__isnull")
+            and value is not None
+            and not isinstance(value, QuerySet)
+            and not hasattr(value, "resolve_expression")
+        )
+    return False
 
 
 def register(kind: str, *, public_by_default: bool | Q) -> None:
-    if not KIND_FORMAT.match(kind):
+    if not KIND_FORMAT.fullmatch(kind):
         raise ValueError(f"kind {kind!r} must look like '<app_label>.<model>'")
     if not (type(public_by_default) is bool or isinstance(public_by_default, Q)):
         raise TypeError(f"public_by_default for {kind!r} must be True, False or a Q")
-    if isinstance(public_by_default, Q) and _matches_unknowns(public_by_default):
-        raise ValueError(f"the condition for {kind!r} must not use negation or __isnull")
+    if isinstance(public_by_default, Q) and not _is_positive(public_by_default):
+        raise ValueError(
+            f"the condition for {kind!r} must be AND/OR of plain lookups "
+            "(no negation, XOR, __isnull, =None, querysets or expressions)"
+        )
     if kind in REGISTRY:
         if REGISTRY[kind] == public_by_default:
             return  # AppConfig.ready() ran again with the same rule

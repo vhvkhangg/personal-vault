@@ -14,8 +14,14 @@ Single place for project state. Update at every step boundary; history lives in 
   with 10-minute idle lock, admin only in PRIVATE, Khóa button, `reset_pin`). Code review
   1 round + privacy review 3 rounds; no blocker or important left. Spec
   `docs/modules/users.md`, plan `docs/plans/2-2-privacy-mode.md`.
-- Phase 2, slice 3 **Entry core and canary harness**: spec written in
-  `docs/modules/vault.md`; approved; plan `docs/plans/2-3-entry-core.md`. Next: tests first.
+- Phase 2, slice 3 **Entry core and canary harness**: **done** on 2026-11-25 (Entry
+  fields, kinds registry, one visibility filter, read-only entries API, canary scan over
+  every endpoint). Code + privacy review: 3 rounds each; round-3 findings (registry
+  allow-list of safe conditions, no schema-hidden API routes) fixed without a 4th round.
+  Spec `docs/modules/vault.md`, plan `docs/plans/2-3-entry-core.md`.
+- Next: Phase 2, slice 4 **Names and dedup** (`docs/roadmap.md`): extend
+  `docs/modules/vault.md` → owner approval → plan → tests first. The canary probes
+  support POST bodies with `{name}` for the dedup endpoint.
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the

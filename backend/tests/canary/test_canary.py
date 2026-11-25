@@ -83,6 +83,8 @@ def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> Non
     leaks = scan_public(LEAKY_PROBES, fixtures, owner)
     reasons = {leak.reason for leak in leaks}
     assert any(CANARY in reason for reason in reasons)
+    # The route hidden from the schema was really requested, not only listed.
+    assert any(leak.request.startswith("GET /api/canary-leaky/hidden/") for leak in leaks)
     assert "PRIVATE id answers differently from an unknown id" in reasons
 
 
