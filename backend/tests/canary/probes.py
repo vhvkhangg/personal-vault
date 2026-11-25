@@ -153,6 +153,12 @@ PROBES = [
         returns_data=True,
     ),
     Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "花园日", "module": "canarytest"}',
+        returns_data=True,
+    ),
+    Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",
         returns_data=True,

@@ -505,9 +505,10 @@ The positive control finds the PRIVATE notes in PRIVATE mode.
 ### Tests (written first)
 Index follows every entry write, tag rename and purge; trashed entries are not found;
 AND and prefix matching, CJK substring; ranking tiers; module and tag filters; global
-grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild command equals incremental indexing; import-linter allow-list for
-`vault.internal`; hypothesis property: PUBLIC
-results for any query equal the results after deleting every hidden entry.
+grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild
+command equals incremental indexing; import-linter allow-list for `vault.internal`;
+hypothesis property: PUBLIC results for any query equal the results after deleting
+every hidden entry.
 
 ### Deferred
 - Snippets with the matched words highlighted (with the UI, Phase 9).
@@ -519,5 +520,4 @@ global results grouped by module, 50 in all; module search at most 100, 20 per p
 default (final page size with the UI); `more` flag at the cap; header suggestions as you
 type (5 results and "Xem tất cả") with the UI in Phase 9; all words must match, last word
 may be unfinished; ranking as above; trash not searched; tag names searched.
-Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal` instead of
-the architecture test first named in the test list.
+Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal`.
