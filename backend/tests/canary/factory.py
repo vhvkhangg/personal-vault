@@ -9,9 +9,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from apps.vault.models import NameLanguage
 from apps.vault.sensitivity import effective_sensitivity
+from apps.vault.services import add_name
+from shared.clock import SystemClock
 from shared.ids import new_id
-from shared.privacy import Sensitivity
+from shared.privacy import PrivacyMode, Sensitivity
 from tests.canary.testapp.apps import (
     CONDITIONAL_KIND,
     JOINED_KIND,
@@ -40,10 +43,20 @@ def _note(
         title=f"synthetic note{marker}", body=f"{body}{marker}", **entry_fields
     )
     line = CanaryLine.objects.create(entry=note, text=f"synthetic line{marker}")
+    # Names go through the vault service, like every module's create path will.
+    name = add_name(
+        note.pk,
+        mode=PrivacyMode.PRIVATE,
+        text=note.title,
+        language=NameLanguage.EN,
+        primary=True,
+        now=SystemClock().now(),
+    )
     expected = Sensitivity.PRIVATE if private else Sensitivity.PUBLIC
     # Guard the fixture itself: the canary must sit exactly on the PRIVATE records.
     assert effective_sensitivity(note) is expected, entry_fields
-    (fixtures.private_ids if private else fixtures.public_ids).extend([note.pk, line.pk])
+    ids = [note.pk, line.pk, name.pk]
+    (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
     if private:
         fixtures.private_names.append(note.title)
     return note

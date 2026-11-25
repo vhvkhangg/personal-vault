@@ -1,0 +1,103 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+
+from apps.vault import services
+from apps.vault.models import EntryName, NameLanguage
+from apps.vault.selectors import EntryNotFound, list_names
+from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
+from shared.privacy import PrivacyMode
+
+T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+PUBLIC = PrivacyMode.PUBLIC
+PRIVATE = PrivacyMode.PRIVATE
+
+
+def add(entry_id: UUID, text: str, *, primary: bool = False, mode: PrivacyMode = PRIVATE,
+        language: NameLanguage = NameLanguage.VI) -> EntryName:  # fmt: skip
+    return services.add_name(
+        entry_id, mode=mode, text=text, language=language, primary=primary, now=T0
+    )
+
+
+@pytest.mark.django_db
+def test_first_name_becomes_primary_and_is_stored_normalised() -> None:
+    entry = make_entry()
+    name = add(entry.pk, "  Đấu Phá Thương Khung! ")
+    assert name.is_primary
+    assert name.text == "Đấu Phá Thương Khung!"
+    assert name.normalized == "đấu phá thương khung"
+
+
+@pytest.mark.django_db
+def test_only_one_primary_name() -> None:
+    entry = make_entry()
+    first = add(entry.pk, "Tên một")
+    second = add(entry.pk, "Tên hai", primary=True)
+    first.refresh_from_db()
+    assert second.is_primary
+    assert not first.is_primary
+    services.set_primary_name(first.pk, mode=PRIVATE, now=T0)
+    second.refresh_from_db()
+    first.refresh_from_db()
+    assert first.is_primary
+    assert not second.is_primary
+
+
+@pytest.mark.django_db
+def test_same_name_twice_on_one_entry_is_refused() -> None:
+    entry = make_entry()
+    add(entry.pk, "Tên một")
+    with pytest.raises(services.DuplicateName):
+        add(entry.pk, "TÊN MỘT!")
+
+
+@pytest.mark.django_db
+def test_empty_name_is_refused() -> None:
+    entry = make_entry()
+    with pytest.raises(services.InvalidName):
+        add(entry.pk, " !!! ")
+
+
+@pytest.mark.django_db
+def test_removing_the_primary_name_promotes_another() -> None:
+    entry = make_entry()
+    first = add(entry.pk, "Tên một")
+    second = add(entry.pk, "Tên hai")
+    services.remove_name(first.pk, mode=PRIVATE, now=T0)
+    second.refresh_from_db()
+    assert second.is_primary
+    assert [n.pk for n in list_names(entry.pk, mode=PRIVATE)] == [second.pk]
+
+
+@pytest.mark.django_db
+def test_name_change_is_an_entry_write() -> None:
+    entry = make_entry()
+    old_rev = entry.rev
+    add(entry.pk, "Tên một")
+    entry.refresh_from_db()
+    assert entry.rev != old_rev
+    assert entry.updated_at == T0
+
+
+@pytest.mark.django_db
+def test_hidden_entry_names_are_untouchable_in_public_mode() -> None:
+    hidden = make_entry(kind=PRIVATE_KIND)
+    name = add(hidden.pk, "Bí mật")
+    with pytest.raises(EntryNotFound):
+        add(hidden.pk, "Khác", mode=PUBLIC)
+    with pytest.raises(EntryNotFound):
+        services.remove_name(name.pk, mode=PUBLIC, now=T0)
+    with pytest.raises(EntryNotFound):
+        services.set_primary_name(name.pk, mode=PUBLIC, now=T0)
+    with pytest.raises(EntryNotFound):
+        list_names(hidden.pk, mode=PUBLIC)
+    assert EntryName.objects.filter(pk=name.pk).exists()
+
+
+@pytest.mark.django_db
+def test_public_entry_names_are_listed_in_public_mode() -> None:
+    entry = make_entry(kind=PUBLIC_KIND)
+    add(entry.pk, "Công khai")
+    assert [n.text for n in list_names(entry.pk, mode=PUBLIC)] == ["Công khai"]

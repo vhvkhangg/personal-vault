@@ -24,6 +24,8 @@ class Probe:
     # (positive control), otherwise the scan proves nothing for it.
     returns_data: bool
     body: str | None = None  # JSON for unsafe methods; may contain NAME
+    # Why the "same answer with and without PRIVATE rows" check does not apply, if so.
+    differential_exempt: str | None = None
     leaky: bool = False  # deliberately wrong; only the self-test uses it
 
 
@@ -31,6 +33,19 @@ PROBES = [
     Probe(endpoint=("GET", "/api/entries"), path="/api/entries", returns_data=True),
     Probe(
         endpoint=("GET", "/api/entries/{entry_id}"), path=f"/api/entries/{ID}", returns_data=True
+    ),
+    Probe(
+        endpoint=("GET", "/api/entries/{entry_id}/names"),
+        path=f"/api/entries/{ID}/names",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '"}',
+        returns_data=True,
+        differential_exempt="by design (brief §4.3) PUBLIC mode says a private entry has "
+        "the name (private_exact/private_similar), without any id, name or count",
     ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),

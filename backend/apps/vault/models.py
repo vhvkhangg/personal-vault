@@ -55,3 +55,45 @@ class Entry(models.Model):
     def entry_kind(cls) -> str:
         """The `kind` value for rows of this (child) model."""
         return f"{cls._meta.app_label}.{cls._meta.model_name}"
+
+
+class NameLanguage(models.TextChoices):
+    VI = "vi", "Tiếng Việt"
+    ZH = "zh", "Tiếng Trung"
+    EN = "en", "Tiếng Anh"
+    JA = "ja", "Tiếng Nhật"
+    KO = "ko", "Tiếng Hàn"
+    OTHER = "other", "Khác"
+
+
+NAME_MAX_LENGTH = 500
+
+
+class EntryName(models.Model):
+    """A name of an entry: the main one, other languages, aliases (docs/modules/vault.md).
+
+    A child record: it follows its entry's sensitivity. `normalized` is what matching
+    uses; the FTS5 tables are kept in step by `vault.services`.
+    """
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="names")
+    text = models.CharField(max_length=NAME_MAX_LENGTH)
+    language = models.CharField(max_length=5, choices=NameLanguage.choices)
+    normalized = models.CharField(max_length=NAME_MAX_LENGTH, db_index=True, editable=False)
+    is_primary = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry"],
+                condition=models.Q(is_primary=True),
+                name="vault_entryname_one_primary",
+            ),
+            models.UniqueConstraint(
+                fields=["entry", "normalized"], name="vault_entryname_unique_per_entry"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)
