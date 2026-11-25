@@ -19,7 +19,8 @@ are never synced (each machine has its own login and PIN).
 ### What the owner gets
 - **Exactly one account** per machine (owner decision 2026-11-25), created once with
   `createsuperuser` (README → First run). The database refuses a second account; admin
-  hides "add user" and "delete user", so the owner cannot lock themself out by accident.
+  hides "add user" and "delete user" and shows the active/staff/superuser flags
+  read-only, so the owner cannot lock themself out by accident.
 - Sign in at `http://127.0.0.1:8765/admin/` with username and password (Django admin
   login page, the only UI until Phase 9).
 - After **5 failed attempts in a row** (any username typed), login is locked for
@@ -38,10 +39,13 @@ to count against, so no separate throttle table is needed.
 ### Use cases (services)
 - `check_not_locked(*, now)`: raise `LoginLocked` if `locked_until > now`.
 - `record_failed_login(*, now)`: add one to `failed_logins`; at 5, set
-  `locked_until = now + 15 min` and reset the count. One transaction.
-- `record_successful_login()`: reset `failed_logins` and `locked_until`.
+  `locked_until = now + 15 min` and reset the count. Does nothing while locked.
+- `record_successful_login(*, now)`: reset `failed_logins` and `locked_until`; raise
+  `LoginLocked` if login got locked meanwhile.
 
-Each is a no-op when no account exists yet (nobody can log in then anyway). Time comes
+Both record functions re-check the lock inside one transaction (`BEGIN IMMEDIATE`, set
+in settings), so an attempt still checking its password when the lock lands can neither
+log in nor restart the count. Each is a no-op when no account exists yet. Time comes
 from the clock adapter in `shared`, so tests can move time.
 
 Creating the account and changing its password stay with Django (`createsuperuser`,

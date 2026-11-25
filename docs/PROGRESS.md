@@ -7,11 +7,16 @@ Single place for project state. Update at every step boundary; history lives in 
 - Phase 1 (repo, harness, docs, skeleton): **done** on 2026-11-25. `/check` green
   locally and CI green on `windows-latest` (commit `197da32`). Three review rounds; the
   owner approved the 10 privacy-design additions now in `docs/privacy.md`.
-- Phase 2, slice 1 **Login**: spec approved (single account), plan in `docs/plans/2-1-login.md`;
-  next: tests first, then implement.
+- Phase 2, slice 1 **Login**: **done** on 2026-11-25 (single account, 5 failures →
+  15-minute lock, login API). Code + privacy review: 2 rounds, no blocker or important
+  left. Spec `docs/modules/users.md`, plan `docs/plans/2-1-login.md`.
+- Next: Phase 2, slice 2 **Privacy mode** — write its section in `docs/modules/users.md`
+  (design is fixed in `docs/privacy.md`; carry-overs listed under Slice 2) → owner
+  approval → plan → tests first.
 
 ## Owner actions
-- [ ] First real run when Phase 2 login is done: README → "First run on a machine".
+- [ ] Optional now: create the account and sign in (README → "First run on a machine").
+      Admin shows no vault data yet; admin gating by PIN arrives in slice 2.
 
 ## Phase 1 — repo, harness, docs, runnable skeleton (done)
 1. [x] Tools installed and recorded in `docs/tech-stack.md`.

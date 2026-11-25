@@ -5,9 +5,11 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from asgiref.sync import async_to_sync
 from django.contrib.auth import aauthenticate, authenticate, get_user_model
+from django.db import connection
 from django.test import RequestFactory
 
 from apps.users import services
+from apps.users.auth import ThrottledModelBackend
 from apps.users.selectors import get_account
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
 
@@ -133,8 +135,27 @@ def test_logs_never_contain_usernames_or_passwords(caplog: pytest.LogCaptureFixt
         assert secret not in text
 
 
+class FakeClock:
+    def __init__(self, now: datetime) -> None:
+        self.current = now
+
+    def now(self) -> datetime:
+        return self.current
+
+
 @pytest.mark.django_db
-def test_locked_login_opens_again_after_the_lock() -> None:
+def test_login_opens_exactly_when_the_lock_ends(monkeypatch: pytest.MonkeyPatch) -> None:
     make_account()
-    fail(services.MAX_FAILED_LOGINS, now=T0 - services.LOCK_DURATION - timedelta(minutes=1))
+    clock = FakeClock(T0)
+    monkeypatch.setattr(ThrottledModelBackend, "clock", clock)
+    for _ in range(services.MAX_FAILED_LOGINS):
+        login(OWNER_USERNAME, "wrong-pw")
+    clock.current = T0 + services.LOCK_DURATION - timedelta(seconds=1)
+    assert login(OWNER_USERNAME, OWNER_PASSWORD) is None
+    clock.current = T0 + services.LOCK_DURATION
     assert login(OWNER_USERNAME, OWNER_PASSWORD) is not None
+
+
+def test_transactions_hold_the_write_lock_from_the_start() -> None:
+    # The race protection in services relies on BEGIN IMMEDIATE; keep the setting.
+    assert connection.settings_dict["OPTIONS"]["transaction_mode"] == "IMMEDIATE"
