@@ -105,12 +105,12 @@ def build_fixtures() -> Fixtures:
 
 
 def _tag_notes(fixtures: Fixtures) -> None:
-    """A tag only PRIVATE notes use (its name carries the canary), and a seeded tag that
-    PUBLIC and PRIVATE notes share (its PUBLIC count must ignore the PRIVATE ones)."""
-    group = create_group(mode=PrivacyMode.PRIVATE, name="Canary group")
+    """A group and tag only PRIVATE notes use (both names carry the canary), and a seeded
+    tag that PUBLIC and PRIVATE notes share (its PUBLIC count must ignore the PRIVATE ones)."""
+    group = create_group(mode=PrivacyMode.PRIVATE, name=f"Group {CANARY}")
     secret = create_tag(group.pk, mode=PrivacyMode.PRIVATE, name=f"Secret {CANARY}")
     shared = Tag.objects.get(name="Cổ Trang")
-    fixtures.private_ids.append(secret.pk)
+    fixtures.private_ids.extend([group.pk, secret.pk])
     fixtures.public_ids.append(shared.pk)
     now = SystemClock().now()
     for note in CanaryNote.objects.filter(pk__in=fixtures.private_ids):

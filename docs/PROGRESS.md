@@ -23,13 +23,14 @@ Single place for project state. Update at every step boundary; history lives in 
   normalisation, exact + similar dedup with FTS5, PUBLIC-mode private flags, canary over
   dedup). Code + privacy review: 3 rounds each; round 3 clean. Spec
   `docs/modules/vault.md`, plan `docs/plans/2-4-names-dedup.md`.
-- Phase 2, slice 5 **Tags**: implemented; code + privacy review 3 rounds each, round 3
-  clean (fixed seed ids, one tag-visibility rule, PRIVATE-only tag management). Next:
-  owner decides (1) hide tag groups with no visible tag in PUBLIC mode, (2) keep the
-  strict "a tag no visible entry has counts as PRIVATE" rule; apply, then close the
-  slice. Spec `docs/modules/vault.md`, plan `docs/plans/2-5-tags.md`.
+- Phase 2, slice 5 **Tags**: **done** on 2026-11-25 (tag groups, word-capital tag
+  names, fixed-id seed, single-choice groups, AND filter, PUBLIC mode hides private-only
+  tags and empty groups, tag management PRIVATE-only). Code + privacy review: 3 rounds
+  each; round 3 clean. Spec `docs/modules/vault.md`, plan `docs/plans/2-5-tags.md`.
+- Next: Phase 2, slice 6 **Trash** — write the spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
-  Phases 5, 8 and 10 (`docs/workflow.md`).
+  Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
+  speed, and the Dependabot alerts on `fast-uri` in the Archify skill's lockfile.
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the

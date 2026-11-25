@@ -70,9 +70,18 @@ def test_public_mode_cannot_use_a_tag_it_cannot_see(secret_tag: Tag) -> None:
 
 
 @pytest.mark.django_db
-def test_groups_are_always_listed_in_order() -> None:
-    names = [g.name for g in list_tag_groups(mode=PUBLIC)]
+def test_private_mode_lists_every_group_in_order() -> None:
+    names = [g.name for g in list_tag_groups(mode=PRIVATE)]
     assert names[:5] == ["Kết thúc", "Cặp đôi", "Bối cảnh", "Thể loại", "Khác"]
+
+
+@pytest.mark.django_db
+def test_public_mode_lists_only_groups_with_a_visible_tag(secret_tag: Tag) -> None:
+    tagged(PUBLIC_KIND, "Cổ Trang")
+    tagged(PUBLIC_KIND, "HE")
+    tagged(PRIVATE_KIND, "1v1", secret_tag.name)
+    names = [g.name for g in list_tag_groups(mode=PUBLIC)]
+    assert names == ["Kết thúc", "Bối cảnh"]  # in order; no empty or private-only group
 
 
 @pytest.mark.django_db

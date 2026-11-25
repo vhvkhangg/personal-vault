@@ -212,7 +212,11 @@ def _visible_tags(*, mode: PrivacyMode) -> QuerySet[Tag]:
 
 
 def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
-    """Every group, in order, with the tags the mode may see and their visible counts."""
+    """Groups in order, with the tags the mode may see and their visible counts.
+
+    PRIVATE lists every group. PUBLIC lists only groups with a tag it may see: a group
+    name can be private too (owner, 2026-11-25).
+    """
     visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
     tags = (
         _visible_tags(mode=mode)
@@ -222,9 +226,12 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
     by_group: dict[UUID, list[TagView]] = {}
     for tag in tags:
         by_group.setdefault(tag.group_id, []).append(TagView(tag.id, tag.name, tag.visible_count))
+    groups = TagGroup.objects.all()
+    if mode is not PrivacyMode.PRIVATE:
+        groups = groups.filter(pk__in={tag.group_id for tag in tags})
     return [
         TagGroupView(group.id, group.name, group.single_choice, by_group.get(group.id, []))
-        for group in TagGroup.objects.all()
+        for group in groups
     ]
 
 

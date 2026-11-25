@@ -248,9 +248,10 @@ for groups and tags come with Phase 5.
 Tags are the owner's own words and can say something private on their own (a trope
 used only on PRIVATE stories). So:
 - In PUBLIC mode a tag is listed only if at least one visible entry has it, and its
-  count counts visible entries only (derived-data rule in docs/privacy.md). Groups are
-  always listed (they are structure, like "Kết thúc"); a group with no visible tag shows
-  empty.
+  count counts visible entries only (derived-data rule in docs/privacy.md). A group is
+  listed only if it has such a tag, since its name can be private too. A group's name
+  still shows when any of its tags is on a visible entry, so the owner keeps PUBLIC
+  tags out of groups meant for PRIVATE entries. PRIVATE mode lists every group.
 - Filtering by a tag that only hidden entries use returns the same empty page as an
   unknown tag id. Tag ids travel in the query string (UUIDs only, never names).
 - An entry's tags are read through its entry (hidden entry → 404).
@@ -274,7 +275,7 @@ models directly.
 ### Reads and API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/tags` | Groups in order, each with its tags visible in this mode and their counts |
+| GET | `/api/tags` | Groups in order (PUBLIC: only those with a visible tag), each with its visible tags and counts |
 | GET | `/api/entries?tags=<id>&tags=<id>` | Entries with **all** the given tags (AND), visible in this mode; ≤ 20 ids, else 422 |
 | GET | `/api/entries/{id}/tags` | The entry's tags (404 if hidden or missing) |
 
@@ -300,4 +301,5 @@ property: the PUBLIC tag counts equal the counts after deleting hidden entries.
 
 Decisions (owner, 2026-11-25): private-only tags hidden in PUBLIC mode; seed data as
 above (no "NP"); Kết thúc single choice; AND filter; tags shared by every kind; delete
-rules as above; tag names in word capitals.
+rules as above; tag names in word capitals; groups with no visible tag hidden in PUBLIC
+mode; a tag no visible entry has is usable only in PRIVATE mode.

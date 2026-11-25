@@ -60,7 +60,7 @@ def test_tag_list_in_public_mode_has_groups_and_visible_counts(client_public: Cl
         "single_choice": True,
         "tags": [{"id": str(tag_id("HE")), "name": "HE", "count": 1}],
     }
-    assert next(g for g in groups if g["name"] == "Cặp đôi")["tags"] == []
+    assert [g["name"] for g in groups] == ["Kết thúc"]  # groups without a visible tag hidden
 
 
 @pytest.mark.django_db
