@@ -41,18 +41,31 @@ HTTP_LAYER_FILES = {"api.py", "schemas.py"}
 ORM_BYPASS_ATTRS = {"objects", "_default_manager", "_base_manager", "raw", "cursor"}
 
 
+# Shortcuts that query a model directly (`get_object_or_404(Model, ...)`).
+ORM_BYPASS_NAMES = {"get_object_or_404", "get_list_or_404", "connection", "connections"}
+
+
 def orm_bypasses(source: str) -> list[str]:
-    """Return attribute accesses in HTTP-layer code that skip selectors."""
-    return sorted(
-        node.attr
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Attribute) and node.attr in ORM_BYPASS_ATTRS
-    )
+    """Return ORM accesses in HTTP-layer code that skip selectors."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr in ORM_BYPASS_ATTRS:
+            found.append(node.attr)
+        elif isinstance(node, ast.Name) and node.id in ORM_BYPASS_NAMES:
+            found.append(node.id)
+        elif isinstance(node, ast.alias) and node.name in ORM_BYPASS_NAMES:
+            found.append(f"import {node.name}")
+    return sorted(found)
 
 
 def test_orm_bypass_checker_flags_direct_queries() -> None:
-    source = "Fiction.objects.get(pk=1)\nconnection.cursor()\nselectors.get_fiction(mode=m)\n"
-    assert orm_bypasses(source) == ["cursor", "objects"]
+    source = (
+        "from django.shortcuts import get_object_or_404\n"
+        "Fiction.objects.get(pk=1)\n"
+        "get_object_or_404(Fiction, pk=1)\n"
+        "selectors.get_fiction(mode=m)\n"
+    )
+    assert orm_bypasses(source) == ["get_object_or_404", "import get_object_or_404", "objects"]
 
 
 def test_http_layer_reads_only_through_selectors() -> None:

@@ -131,6 +131,8 @@ def test_shell_access_to_env_is_denied(guard: Guard, command: str) -> None:
         "git push origin --delete main",
         "git push --mirror",
         "git reset --hard HEAD~1",
+        "git push origin :main",
+        "git push --prune origin 'refs/heads/*:refs/heads/*'",
     ],
 )
 def test_history_rewrites_are_denied(guard: Guard, command: str) -> None:
@@ -144,6 +146,8 @@ def test_history_rewrites_are_denied(guard: Guard, command: str) -> None:
         "DJANGO_SETTINGS_MODULE=config.settings.prod uv run python backend/manage.py shell",
         "cmd /c scripts\\start.cmd",
         "uv run waitress-serve config.wsgi:application",
+        'uv run python -c "import config.wsgi"',
+        ".\\scripts\\start",
     ],
 )
 def test_running_against_real_data_is_denied(guard: Guard, command: str) -> None:
@@ -157,7 +161,7 @@ def test_running_against_real_data_is_denied(guard: Guard, command: str) -> None
         "rm -f ~/Downloads/Ideaverse/x.md",
         "Remove-Item -Recurse $env:LOCALAPPDATA\\PersonalVault",
         "del %LOCALAPPDATA%\\PersonalVault\\vault.sqlite3",
-        "uv run python -c \"open(r'C:/x/PersonalVault/a', 'w')\"",
+        "uv run python -c \"open(r'%LOCALAPPDATA%/PersonalVault/a', 'w')\"",
     ],
 )
 def test_shell_writes_to_protected_dirs_are_denied(guard: Guard, command: str) -> None:
@@ -186,10 +190,61 @@ def test_shell_reads_of_real_data_ask(guard: Guard) -> None:
         "ls ~/Downloads/Ideaverse 2>/dev/null",
         "Get-ChildItem $env:LOCALAPPDATA\\PersonalVault-dev",
         "uv run python backend/manage.py migrate",
+        "uv run python backend/manage.py makemigrations",
+        "uv run pytest",
+        "git add scripts/start.cmd",
+        "git diff -- scripts/start.cmd",
+        "rg config.settings.prod docs",
+        "git add backend/apps/reader/ideaverse.py",
+        "mkdir backend/apps/reader/tests/fixtures/ideaverse",
+        "git -C ../Ideaverse log --oneline -5",
     ],
 )
 def test_ordinary_commands_are_allowed(guard: Guard, command: str) -> None:
     assert guard("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "env: read PV_DATA_DIR from DOTENV",
+        "guard: deny git push --force variants",
+        "reader: list Ideaverse folders; tidy | sort",
+        "docs: data lives in %LOCALAPPDATA%\\PersonalVault",
+        "harness: never run start.cmd or config.settings.prod",
+    ],
+)
+def test_commit_messages_are_not_inspected(guard: Guard, message: str) -> None:
+    message = message.replace("DOTENV", ".env")
+    assert guard("Bash", {"command": f'git add -A && git commit -m "{message}"'}) is None
+    heredoc = f"git commit -q -F - <<'EOF'\n{message}\nEOF\ngit log --oneline -1"
+    assert guard("Bash", {"command": heredoc}) is None
+
+
+def test_git_writes_into_ideaverse_and_secrets_are_denied(guard: Guard) -> None:
+    assert guard("Bash", {"command": "git -C ../Ideaverse commit -am x"}) == "deny"
+    assert guard("Bash", {"command": "git add -f .env"}) == "deny"
+
+
+def test_glob_with_an_absolute_pattern_is_checked(guard: Guard) -> None:
+    pattern = f"{guard.data.as_posix()}/**"
+    assert guard("Glob", {"pattern": pattern}) == "ask"
+    assert guard("Grep", {"pattern": "PersonalVault", "path": str(PROJECT)}) is None
+
+
+def test_settings_route_every_guarded_tool_to_the_hook() -> None:
+    sys.path.insert(0, str(HOOK.parent))
+    import guard_paths
+
+    settings = json.loads((PROJECT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    matchers = [
+        entry["matcher"]
+        for entry in settings["hooks"]["PreToolUse"]
+        if any("guard_paths" in hook["command"] for hook in entry["hooks"])
+    ]
+    routed = {tool for matcher in matchers for tool in matcher.split("|")}
+    guarded = guard_paths.FILE_WRITE_TOOLS | guard_paths.FILE_READ_TOOLS | guard_paths.SHELL_TOOLS
+    assert guarded <= routed
 
 
 def test_invalid_payload_fails_closed(guard: Guard) -> None:

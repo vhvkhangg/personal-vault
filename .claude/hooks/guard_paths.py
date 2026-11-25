@@ -29,17 +29,20 @@ FILE_WRITE_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 FILE_READ_TOOLS = {"Read", "Grep", "Glob"}
 SHELL_TOOLS = {"Bash", "PowerShell"}
 
-# A shell command that names Ideaverse is blocked only when it also looks like a write;
-# reading Ideaverse is allowed.
+# A shell segment that names a protected dir is blocked only when it also looks like a
+# write; reading Ideaverse is allowed. Git is handled separately (see check_command).
 WRITE_HINTS = re.compile(
     r"(?<![\w-])(rm|rmdir|mv|cp|tee|touch|mkdir|chmod|truncate|dd|ln|install|unzip|tar"
     r"|del|erase|rd|ri|sc|ni|mi|cpi|ac|clc|rni|move|copy|ren|xcopy|robocopy)\s"
     r"|sed\s+-i|>>?"
     r"|\b(set-content|add-content|out-file|remove-item|move-item|copy-item|new-item"
     r"|rename-item|clear-content)\b"
-    r"|\b(open|write_text|write_bytes|unlink|rmtree|remove|rename|replace)\s*\("
-    r"|\bgit\b.*\b(commit|push|reset|checkout|switch|add|rm|mv|clean|stash|restore"
-    r"|apply|merge|rebase|pull|init|tag)\b",
+    r"|\b(open|write_text|write_bytes|unlink|rmtree|remove|rename|replace)\s*\(",
+    re.IGNORECASE,
+)
+GIT_WRITES = re.compile(
+    r"\b(commit|push|reset|checkout|switch|add|rm|mv|clean|stash|restore|apply|merge"
+    r"|rebase|pull|init|tag)\b",
     re.IGNORECASE,
 )
 # Redirections to the null device or between streams are not writes.
@@ -47,16 +50,36 @@ HARMLESS_REDIRECTS = re.compile(r"\d?>>?\s*(/dev/null|\$null|nul\b)|\d>&\d", re.
 ENV_FILE = re.compile(r"(^|[\s/\\'\"=:(])\.env(\.(?!example\b)[\w-]+)?(?![\w.-])")
 # Rewrites and deletions of shared history need the owner (hard rule 6).
 HISTORY_REWRITE = re.compile(
-    r"\bgit\b[^|;&]*\bpush\b[^|;&]*(\s--force\b|\s--force-with-lease\b|\s-[a-z]*[fd][a-z]*\b"
-    r"|\s--delete\b|\s--mirror\b|\s\+\S)"
-    r"|\bgit\b[^|;&]*\breset\b[^|;&]*\s--hard\b",
+    r"\bpush\b.*(\s--force\b|\s--force-with-lease\b|\s-[a-z]*[fd][a-z]*\b|\s--delete\b"
+    r"|\s--mirror\b|\s--prune\b|\s\+\S|\s:\S)"
+    r"|\breset\b.*\s--hard\b",
     re.IGNORECASE,
 )
-REAL_DATA_RUN = re.compile(r"config\.settings\.prod|start\.cmd|waitress-serve", re.IGNORECASE)
-# Bare names catch relative and unusual spellings ("../Ideaverse"). `personalvault-dev`
-# (the dev data dir) and the repo name `personal-vault` do not match.
-BARE_IDEAVERSE = re.compile(r"ideaverse", re.IGNORECASE)
-BARE_DATA_DIR = re.compile(r"personalvault(?![\w-])", re.IGNORECASE)
+# Ways to start the app against the real data (wsgi defaults to dev, but be safe).
+REAL_DATA_RUN = re.compile(
+    r"config\.settings\.prod|config\.wsgi|waitress|scripts[\\/]+start\b", re.IGNORECASE
+)
+# Commands that only read or print text: naming the prod settings there is harmless.
+TEXT_ONLY_COMMANDS = {
+    "cat", "type", "less", "more", "head", "tail", "grep", "rg", "findstr", "ls", "dir",
+    "wc", "echo", "printf", "find", "get-content", "gc", "select-string", "sls",
+    "get-childitem", "gci",
+}  # fmt: skip
+SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]")
+ENV_ASSIGNMENT = re.compile(r"^(\w+=\S*\s+)+")
+GIT_LOCATION = re.compile(r"\s(?:-C|--git-dir|--work-tree)(?:=|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+GIT_QUOTED_MESSAGE = re.compile(
+    r"(\bgit\b[^\n]*?\bcommit\b[^\n]*?\s(?:-m|--message)(?:=|\s+))"
+    r"(\"(?:[^\"\\]|\\.)+\"|'[^']+')"  # non-empty, so the '' left behind never re-matches
+)
+GIT_MESSAGE = re.compile(r"(\s(?:-m|--message)(?:=|\s+))(\"(?:[^\"\\]|\\.)*\"|'[^']*'|\S+)")
+# A heredoc fed to git (commit message): keep the first line, drop the body.
+GIT_HEREDOC = re.compile(
+    r"(\bgit\b[^\n]*<<-?\s*['\"]?(\w+)['\"]?[^\n]*)\n.*?\n\2[ \t]*(?=\n|$)", re.DOTALL
+)
+# Relative spellings of the protected dirs that the exact-path check cannot see.
+RELATIVE_IDEAVERSE = re.compile(r"(\.\./)+ideaverse(?![\w-])|downloads/ideaverse(?![\w-])")
+RELATIVE_DATA_DIR = re.compile(r"appdata/local/personalvault(?![\w-])")
 HARNESS_FILES = (".claude/hooks/", ".claude/settings.json", ".claude/settings.local.json")
 HARNESS_EXACT = (".mcp.json",)
 
@@ -71,15 +94,20 @@ def protected_dirs() -> tuple[str, str]:
     return normalise(str(env.ideaverse_path())), normalise(str(env.prod_data_dir()))
 
 
-def normalise(raw: str, base: Path = PROJECT_DIR) -> str:
-    """Absolute, lower-case, forward slashes; Git Bash `/c/...` → `c:/...`; `..` resolved."""
+def absolute(raw: str, base: Path = PROJECT_DIR) -> str:
+    """Absolute path with forward slashes; Git Bash `/c/...` → `c:/...`; `..` resolved."""
     text = os.path.expanduser(os.path.expandvars(raw.strip().strip("'\"")))
     text = text.replace("\\", "/")
     match = re.match(r"^/([a-zA-Z])/(.*)$", text)
     if match:
         text = f"{match.group(1)}:/{match.group(2)}"
     full = os.path.normpath(os.path.join(str(base), text))
-    return full.replace("\\", "/").lower().rstrip("/")
+    return full.replace("\\", "/").rstrip("/")
+
+
+def normalise(raw: str, base: Path = PROJECT_DIR) -> str:
+    """Like `absolute`, lower-cased for comparisons (Windows paths ignore case)."""
+    return absolute(raw, base).lower()
 
 
 def is_under(path: str, directory: str) -> bool:
@@ -112,7 +140,9 @@ def check_file_write(raw_path: str) -> Decision:
     relative = path[len(project) + 1 :] if is_under(path, project) else ""
     if relative.startswith(HARNESS_FILES) or relative in HARNESS_EXACT:
         return "ask", "This changes Claude's own guard rails (hooks, settings or MCP servers)."
-    if relative and _is_committed_migration(relative):
+    # git pathspecs are case-sensitive, so ask git with the original spelling.
+    original = absolute(raw_path)[len(project) + 1 :] if relative else ""
+    if original and _is_committed_migration(original):
         return "ask", "This migration is already committed; editing it can break other machines."
     return None
 
@@ -142,27 +172,76 @@ def _expand_shell_text(command: str) -> str:
     return re.sub(r"(^|[\s'\"=(])/([a-z])/", r"\1\2:/", text)
 
 
-def _mentions(text: str, directory: str, bare: re.Pattern[str]) -> bool:
-    exact = re.compile(re.escape(directory) + r"(?![\w.-])")
-    return bool(exact.search(text) or bare.search(text))
+def _mentions_ideaverse(text: str, ideaverse: str) -> bool:
+    exact = re.compile(re.escape(ideaverse) + r"(?![\w.-])")
+    return bool(exact.search(text) or RELATIVE_IDEAVERSE.search(text))
 
 
-def check_command(command: str) -> Decision:
-    if ENV_FILE.search(command):
-        return "deny", "Shell access to `.env` is forbidden; it holds secrets."
-    if HISTORY_REWRITE.search(command):
+def _mentions_data_dir(text: str, data_dir: str) -> bool:
+    exact = re.compile(re.escape(data_dir) + r"(?![\w.-])")
+    return bool(exact.search(text) or RELATIVE_DATA_DIR.search(text))
+
+
+def _first_word(segment: str) -> str:
+    words = ENV_ASSIGNMENT.sub("", segment).split()
+    if not words:
+        return ""
+    name = words[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return name.removesuffix(".exe")
+
+
+def check_git(segment: str, ideaverse: str, data_dir: str) -> Decision:
+    """Git writes only inside its own work tree, so only `-C`/`--git-dir` targets matter.
+
+    Commit messages are ignored: they are text, and naturally name guarded topics.
+    """
+    text = GIT_MESSAGE.sub(r"\1''", segment)
+    if ENV_FILE.search(text):
+        return "deny", "Git access to `.env` is forbidden; it holds secrets."
+    if HISTORY_REWRITE.search(text):
         return "deny", "Force-push, remote deletion and `reset --hard` need the owner."
-    if REAL_DATA_RUN.search(command):
+    for target in GIT_LOCATION.findall(text):
+        where = normalise(target)
+        spelled = target.strip("'\"").replace("\\", "/").lower()
+        in_ideaverse = is_under(where, ideaverse) or RELATIVE_IDEAVERSE.search(spelled)
+        if in_ideaverse and GIT_WRITES.search(text):
+            return "deny", "This git command writes to the Ideaverse vault, which is forbidden."
+        if is_under(where, data_dir):
+            return "ask", "This git command touches the real app data dir."
+    return None
+
+
+def check_segment(segment: str, ideaverse: str, data_dir: str) -> Decision:
+    first = _first_word(segment)
+    if first == "git":
+        return check_git(segment, ideaverse, data_dir)
+    if ENV_FILE.search(segment):
+        return "deny", "Shell access to `.env` is forbidden; it holds secrets."
+    if first not in TEXT_ONLY_COMMANDS and REAL_DATA_RUN.search(segment):
         return "deny", "Running against the real data is the owner's job (scripts\\start.cmd)."
-    text = _expand_shell_text(command)
-    looks_like_write = bool(WRITE_HINTS.search(HARMLESS_REDIRECTS.sub(" ", command)))
-    ideaverse, data_dir = protected_dirs()
-    if _mentions(text, ideaverse, BARE_IDEAVERSE) and looks_like_write:
+    text = _expand_shell_text(segment)
+    looks_like_write = bool(WRITE_HINTS.search(HARMLESS_REDIRECTS.sub(" ", segment)))
+    if looks_like_write and _mentions_ideaverse(text, ideaverse):
         return "deny", "This command seems to write to the Ideaverse vault, which is forbidden."
-    if _mentions(text, data_dir, BARE_DATA_DIR):
+    if _mentions_data_dir(text, data_dir):
         if looks_like_write:
             return "deny", "This command seems to write to the real app data dir."
         return "ask", "This command reads the owner's real data, which would leave the machine."
+    return None
+
+
+def check_command(command: str) -> Decision:
+    ideaverse, data_dir = protected_dirs()
+    # Drop commit-message text before splitting, so `;` or `|` inside a message does not
+    # create fake segments.
+    text = GIT_HEREDOC.sub(r"\1", command)
+    previous = None
+    while previous != text:
+        previous, text = text, GIT_QUOTED_MESSAGE.sub(r"\1''", text, count=1)
+    for segment in SEGMENT_SPLIT.split(text):
+        decision = check_segment(segment.strip(), ideaverse, data_dir)
+        if decision:
+            return decision
     return None
 
 
@@ -174,8 +253,15 @@ def decide(payload: dict[str, object]) -> Decision:
         raw = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
         return check_file_write(str(raw)) if raw else None
     if tool in FILE_READ_TOOLS:
-        raw = tool_input.get("file_path") or tool_input.get("path") or ""
-        return check_file_read(str(raw)) if raw else None
+        # Glob's `pattern` and Grep's `glob` can carry an absolute path too (Grep's
+        # `pattern` is a regex, not a path).
+        keys = ["file_path", "path", "glob"] + (["pattern"] if tool == "Glob" else [])
+        for key in keys:
+            raw = tool_input.get(key)
+            decision = check_file_read(str(raw)) if raw else None
+            if decision:
+                return decision
+        return None
     if tool in SHELL_TOOLS:
         return check_command(str(tool_input.get("command", "")))
     return None

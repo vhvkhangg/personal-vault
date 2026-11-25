@@ -56,6 +56,8 @@ def audit_command() -> list[str]:
         cwd=REPO,
         check=True,
         capture_output=True,
+        text=True,
+        encoding="utf-8",
     )
     return [
         tool("pip-audit"),

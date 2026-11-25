@@ -14,7 +14,7 @@ else
 fi
 code=$?
 # Fail closed: if the guard could not even start, ask instead of silently allowing.
-if [ "$hook" = "guard_paths" ] && [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+if [ "$hook" = "guard_paths" ] && [ "$code" -ne 0 ]; then
   printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"guard_paths hook could not run; check it before allowing."}}'
   exit 0
 fi
