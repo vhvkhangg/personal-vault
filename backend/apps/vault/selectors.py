@@ -63,7 +63,10 @@ def _with_primary_name(queryset: QuerySet[Entry]) -> QuerySet[Entry]:
 def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:
     """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
     entries = Entry.objects.order_by("-created_at", "-id")
-    for tag_id in dict.fromkeys(tag_ids):  # a repeated id adds no join
+    wanted = list(dict.fromkeys(tag_ids))  # a repeated id adds no join
+    if _visible_tags(mode=mode).filter(pk__in=wanted).count() < len(wanted):
+        entries = entries.none()  # a hidden tag answers like an unknown one, by one rule
+    for tag_id in wanted:
         entries = entries.filter(tag_links__tag_id=tag_id)
     return _with_primary_name(with_sensitivity(visible(entries, mode=mode)))
 
@@ -227,7 +230,8 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
 
 def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[Tag]:
     entry = get_entry(entry_id, mode=mode)
-    return Tag.objects.filter(entry_tags__entry=entry).order_by("group__position", "name")
+    tags = _visible_tags(mode=mode).filter(entry_tags__entry=entry)
+    return tags.order_by("group__position", "name")
 
 
 class TagNotFound(VaultError):

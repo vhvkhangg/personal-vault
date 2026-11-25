@@ -116,12 +116,12 @@ def _form_with_mode(form: Any, request: HttpRequest) -> Any:
 class TagGroupAdmin(GroupAdminBase):
     form = TagGroupForm
 
+    list_display = ["name", "single_choice", "position"]
+
     def get_form(
         self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
     ) -> Any:
         return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
-
-    list_display = ["name", "single_choice", "position"]
 
     def save_model(self, request: HttpRequest, obj: TagGroup, form: Any, change: bool) -> None:
         data = form.cleaned_data
@@ -155,14 +155,14 @@ class TagGroupAdmin(GroupAdminBase):
 class TagAdmin(TagAdminBase):
     form = TagForm
 
+    list_display = ["name", "group_name"]
+    list_filter = [("group", GroupFilter)]
+    list_select_related = ["group"]
+
     def get_form(
         self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
     ) -> Any:
         return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
-
-    list_display = ["name", "group_name"]
-    list_filter = [("group", GroupFilter)]
-    list_select_related = ["group"]
 
     @admin.display(description="group", ordering="group__position")
     def group_name(self, obj: Tag) -> str:

@@ -10,7 +10,15 @@ from hypothesis import strategies as st
 
 from apps.vault import services
 from apps.vault.models import Entry, Tag
-from apps.vault.selectors import TagNotFound, get_tag, list_entries, list_tag_groups, visible
+from apps.vault.selectors import (
+    EntryNotFound,
+    TagNotFound,
+    get_tag,
+    list_entries,
+    list_entry_tags,
+    list_tag_groups,
+    visible,
+)
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -109,13 +117,32 @@ def test_public_counts_ignore_hidden_entries(
     for kind, names, nsfw, override in specs:
         tagged(kind, *names, nsfw=nsfw, override=override)
     public = counts(PUBLIC)
+    hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
+    hidden.delete()
+    without_hidden = {name: n for name, n in counts(PRIVATE).items() if n > 0}
+    assert public == without_hidden
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=entry_specs)
+def test_public_mode_uses_and_shows_exactly_the_tags_it_lists(
+    specs: list[tuple[str, list[str], bool, Sensitivity | None]],
+) -> None:
+    Entry.objects.all().delete()
+    entry_ids = [tagged(kind, *names, nsfw=nsfw, override=o) for kind, names, nsfw, o in specs]
     listed = {t.id for g in list_tag_groups(mode=PUBLIC) for t in g.tags}
     usable = set()
     for tag in Tag.objects.all():
         with contextlib.suppress(TagNotFound):
             usable.add(get_tag(tag.pk, mode=PUBLIC).pk)
+        if list_entries(mode=PUBLIC, tag_ids=[tag.pk]).exists():
+            assert tag.pk in listed  # filtering finds entries only through a listed tag
+    shown = set()
+    for entry_id in entry_ids:
+        with contextlib.suppress(EntryNotFound):
+            shown |= {t.pk for t in list_entry_tags(entry_id, mode=PUBLIC)}
     assert usable == listed  # one rule: PUBLIC may use exactly the tags it may list
-    hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
-    hidden.delete()
-    without_hidden = {name: n for name, n in counts(PRIVATE).items() if n > 0}
-    assert public == without_hidden
+    assert shown <= listed

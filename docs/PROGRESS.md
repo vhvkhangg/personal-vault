@@ -23,11 +23,11 @@ Single place for project state. Update at every step boundary; history lives in 
   normalisation, exact + similar dedup with FTS5, PUBLIC-mode private flags, canary over
   dedup). Code + privacy review: 3 rounds each; round 3 clean. Spec
   `docs/modules/vault.md`, plan `docs/plans/2-4-names-dedup.md`.
-- Phase 2, slice 5 **Tags**: implemented (`c647934`); review rounds 1–2 fixed (fixed seed
-  ids, admin labels, single-choice guard, one tag-visibility rule, PRIVATE-only tag
-  management). Next: review round 3; owner to decide empty groups in PUBLIC mode and
-  the strict "unused tag counts as PRIVATE" rule; then push. Spec `docs/modules/vault.md`, plan
-  `docs/plans/2-5-tags.md`.
+- Phase 2, slice 5 **Tags**: implemented; code + privacy review 3 rounds each, round 3
+  clean (fixed seed ids, one tag-visibility rule, PRIVATE-only tag management). Next:
+  owner decides (1) hide tag groups with no visible tag in PUBLIC mode, (2) keep the
+  strict "a tag no visible entry has counts as PRIVATE" rule; apply, then close the
+  slice. Spec `docs/modules/vault.md`, plan `docs/plans/2-5-tags.md`.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

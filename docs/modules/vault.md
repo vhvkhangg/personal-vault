@@ -280,8 +280,9 @@ models directly.
 
 ### Seed data
 A migration adds the starting groups and tags (forward only inserts and skips what
-exists; reverse removes only seeded rows no entry uses; owner approved 2026-11-25): Kết thúc (single choice: HE, BE, OE), Cặp đôi
-(1v1), Bối cảnh (Cổ Trang, Hiện Đại), Thể loại (no tags yet), Khác. The seeded rows
+exists; reverse removes only seeded rows no entry uses; owner approved 2026-11-25):
+Kết thúc (single choice: HE, BE, OE), Cặp đôi (1v1), Bối cảnh (Cổ Trang, Hiện Đại),
+Thể loại (no tags yet), Khác. The seeded rows
 have fixed ids, so both machines create the same rows and sync sees one "HE", not two.
 `TagGroup` and `Tag` `__str__` return the id (the admin history log stores it); admin
 shows names through its own labels.
