@@ -25,7 +25,7 @@ from apps.vault.tests.factories import (
     UNKNOWN_KIND,
     make_entry,
 )
-from shared.privacy import PrivacyMode
+from shared.privacy import PrivacyMode, Sensitivity
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 PUBLIC = PrivacyMode.PUBLIC
@@ -109,8 +109,11 @@ def test_live_dedup_matches_are_not_marked() -> None:
 # --- property: the two scopes split exactly what the mode may see ---------------------
 
 entry_specs = st.lists(
-    st.tuples(  # kind, trashed
+    st.tuples(  # kind, rating, override, nsfw, trashed
         st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, JOINED_KIND, UNKNOWN_KIND]),
+        st.none() | st.integers(1, 10),
+        st.none() | st.sampled_from(list(Sensitivity)),
+        st.booleans(),
         st.booleans(),
     ),
     max_size=10,
@@ -122,10 +125,12 @@ entry_specs = st.lists(
     max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
 @given(specs=entry_specs)
-def test_live_and_trash_scopes_split_the_mode(specs: list[tuple[str, bool]]) -> None:
+def test_live_and_trash_scopes_split_the_mode(
+    specs: list[tuple[str, int | None, Sensitivity | None, bool, bool]],
+) -> None:
     Entry.objects.all().delete()
-    for kind, in_the_trash in specs:
-        entry = make_entry(kind=kind)
+    for kind, rating, override, nsfw, in_the_trash in specs:
+        entry = make_entry(kind=kind, rating=rating, override=override, nsfw=nsfw)
         if in_the_trash:
             services.trash_entry(entry.pk, mode=PRIVATE, now=T0)
     everything = Entry.objects.all()

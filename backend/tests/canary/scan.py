@@ -25,7 +25,7 @@ from apps.vault.models import Entry, EntryName, EntryTag, Tag, TagGroup
 from config.api import api
 from tests.canary.factory import CANARY, Fixtures
 from tests.canary.probes import ID, NAME, Probe
-from tests.canary.testapp.models import CanaryLine
+from tests.canary.testapp.models import CanaryLine, CanaryNote
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "public")
@@ -107,19 +107,23 @@ def send(client: Client, probe: Probe, path: str, body: str | None) -> Any:  # t
     return response
 
 
-def _private_rows(fixtures: Fixtures) -> list[list[tuple[Any, ...]]]:
-    """The PRIVATE fixture rows a write could change: entries (trash state and revision),
-    names, tag links, tags, groups and module child rows."""
+def _private_rows(fixtures: Fixtures) -> list[list[Any]]:
+    """Every column of the PRIVATE fixture rows a write could change, found by owner so a
+    row added to a PRIVATE entry or group shows up too: entries and their module rows,
+    names, tag links, child lines, and the PRIVATE-only groups and their tags."""
     ids = fixtures.private_ids
+    entries = Entry.objects.filter(pk__in=ids).values("pk")
+    groups = TagGroup.objects.filter(pk__in=ids).values("pk")
     return [
-        list(model.objects.filter(pk__in=ids).order_by("pk").values_list(*fields))
-        for model, fields in (
-            (Entry, ("pk", "deleted_at", "rev")),
-            (EntryName, ("pk", "text", "is_primary")),
-            (EntryTag, ("pk", "tag_id")),
-            (Tag, ("pk", "name")),
-            (TagGroup, ("pk", "name", "single_choice")),
-            (CanaryLine, ("pk", "text")),
+        list(rows.order_by("pk").values())
+        for rows in (
+            Entry.objects.filter(pk__in=entries),
+            CanaryNote.objects.filter(pk__in=entries),
+            EntryName.objects.filter(entry__in=entries),
+            EntryTag.objects.filter(entry__in=entries),
+            CanaryLine.objects.filter(entry__in=entries),
+            TagGroup.objects.filter(pk__in=groups),
+            Tag.objects.filter(group__in=groups),
         )
     ]
 

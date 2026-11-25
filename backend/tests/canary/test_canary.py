@@ -90,10 +90,25 @@ def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: F
     assert writes, "the trash probes are writes"
     scan_public(writes, fixtures, owner)
     unlock(owner)  # PRIVATE mode: purge and empty really delete PRIVATE rows here
+    deleted = set()
     for probe in writes:
         for path, body in requests(probe, fixtures):
-            send(owner, probe, path, body)
+            if send(owner, probe, path, body).status_code == 204:
+                deleted.add(probe.endpoint)
+    assert deleted == {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
     assert state() == before
+
+
+def test_every_write_probe_is_marked_as_one() -> None:
+    # An unmarked write would keep its changes for later probes and skip the PRIVATE-row
+    # check. Dedup is a POST only to keep names out of URLs: it reads.
+    reads_by_post = {("POST", "/api/dedup")}
+    unmarked = [
+        probe.endpoint
+        for probe in PROBES
+        if probe.endpoint[0] != "GET" and probe.endpoint not in reads_by_post and not probe.mutates
+    ]
+    assert unmarked == []
 
 
 @pytest.mark.django_db
