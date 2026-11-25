@@ -214,5 +214,74 @@ Index rows are added only by `add_name` and removed by a trigger. A future path 
 inserts or renames names elsewhere (sync apply in Phase 5, an edit API) must index
 through the same function or add INSERT/UPDATE triggers in the same change.
 
-## Open questions (slice 4)
+Decisions (owner, 2026-11-25): dedup within the given kind or `all_kinds`; languages
+vi/zh/en/ja/ko/other; short CJK queries by substring; top 5 similar; write API in
+Phase 3; migration 0005 approved after the fact.
+
+---
+
+## Slice 5 — Tags
+
+### What the owner gets
+- Tags arranged in groups, for example **Kết thúc** (HE, BE, OE), **Cặp đôi** (1v1,
+  NP), **Bối cảnh** (cổ trang, hiện đại), **Thể loại**. A question like "truyện HE, 1v1,
+  cổ trang" becomes "entries that have all three tags".
+- Manage groups and tags in Django admin (PRIVATE mode): create, rename, delete.
+- Filter the entry list by tags through the API; the UI comes in Phase 9, and modules
+  tag their records when they create them (Phase 3).
+
+### Data
+| Model | Fields | Notes |
+|:---|:---|:---|
+| `TagGroup` | `id` UUIDv7, `name` ≤ 100, `normalized` (unique), `single_choice` bool, `position` int | Order of groups in lists. `single_choice`: an entry has at most one tag of the group (Kết thúc) |
+| `Tag` | `id` UUIDv7, `group` FK, `name` ≤ 100, `normalized` | Unique (group, normalized). Deleting a group is refused while it has tags |
+| `EntryTag` | `id` UUIDv7, `entry` FK, `tag` FK | Child record of the entry; unique (entry, tag). Deleting a tag removes it from entries |
+
+Names are normalised with the dedup rules (`shared.text`), so "1V1" and "1v1" are one
+tag. Tags are shared by every kind. Adding or removing a tag on an entry is an entry
+write (`save_with_stamp`). Sync fields for groups and tags come with Phase 5.
+
+### Privacy
+Tags are the owner's own words and can say something private on their own (a trope
+used only on PRIVATE stories). So:
+- In PUBLIC mode a tag is listed only if at least one visible entry has it, and its
+  count counts visible entries only (derived-data rule in docs/privacy.md). Groups are
+  always listed (they are structure, like "Kết thúc"); a group with no visible tag shows
+  empty.
+- Filtering by a tag that only hidden entries use returns the same empty page as an
+  unknown tag id. Tag ids travel in the query string (UUIDs only, never names).
+- An entry's tags are read through its entry (hidden entry → 404).
+- Admin (PRIVATE-only) shows everything.
+
+### Use cases (services)
+`create_group`, `rename_group`, `delete_group` (refused while it has tags),
+`create_tag`, `rename_tag`, `delete_tag`, `tag_entry(entry_id, tag_id, *, mode, now)`,
+`untag_entry(...)`. In a single-choice group, `tag_entry` replaces the entry's current
+tag of that group. Admin saves and deletes call these services (`save_model` /
+`delete_model`), so admin never writes models directly.
+
+### Reads and API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/tags` | Groups in order, each with its tags visible in this mode and their counts |
+| GET | `/api/entries?tags=<id>&tags=<id>` | Entries that have **all** the given tags (AND), visible in this mode |
+| GET | `/api/entries/{id}/tags` | The entry's tags (404 if hidden or missing) |
+
+### Seed data
+A migration adds the starting groups and tags (it only inserts, never changes or
+deletes; the owner approves it with this spec): Kết thúc (single choice: HE, BE, OE),
+Cặp đôi (1v1, NP), Bối cảnh (cổ trang, hiện đại), Thể loại (no tags yet), Khác.
+
+### Canary
+PRIVATE fixtures get a tag used only by PRIVATE entries and named with the canary; the
+scan checks `/api/tags` never shows it or counts PRIVATE entries (differential), that
+filtering by it answers like an unknown id, and the entry-tags endpoint per id.
+
+### Tests (written first)
+Normalised uniqueness; single-choice replacement; delete group refused with tags; delete
+tag untags entries; AND filter; PUBLIC listing hides private-only tags and counts only
+visible entries; hidden entry's tags 404; admin goes through services; hypothesis
+property: the PUBLIC tag counts equal the counts after deleting hidden entries.
+
+## Open questions (slice 5)
 Asked in chat, ranked, each with a default; answers are folded in above.

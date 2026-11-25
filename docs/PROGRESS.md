@@ -23,8 +23,8 @@ Single place for project state. Update at every step boundary; history lives in 
   normalisation, exact + similar dedup with FTS5, PUBLIC-mode private flags, canary over
   dedup). Code + privacy review: 3 rounds each; round 3 clean. Spec
   `docs/modules/vault.md`, plan `docs/plans/2-4-names-dedup.md`.
-- Next: Phase 2, slice 5 **Tags** (`docs/roadmap.md`): extend `docs/modules/vault.md` →
-  owner approval → plan → tests first.
+- Phase 2, slice 5 **Tags**: spec written in `docs/modules/vault.md` (Slice 5); waiting
+  for the owner's approval and answers. Next: plan → tests first.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
