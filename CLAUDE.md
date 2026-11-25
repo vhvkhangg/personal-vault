@@ -68,8 +68,9 @@ dependency audit). Prints only failures. `--fast` for quick loops, `--only <step
    never shows, counts, suggests, links to or returns PRIVATE data in any endpoint, search,
    dedup check, dashboard, RAG answer or export. URLs carry UUIDs only, never titles.
 2. Never log titles or content of PRIVATE records; log IDs only.
-3. Never write to the Ideaverse vault or the app data dir. Never put real owner data in
-   tests, fixtures, docs or commits.
+3. Never write to the Ideaverse vault. Never read or write the real app data dir or run
+   with `config.settings.prod` (real use is the owner's, via `scripts\start.cmd`).
+   Never put real owner data in tests, fixtures, docs or commits.
 4. IDs are UUIDv7. All writes go through the module's service functions (they record the
    sync outbox); API handlers, admin actions and other modules never write models directly.
 5. Never commit secrets (`.env`, passphrase, tokens, keys).

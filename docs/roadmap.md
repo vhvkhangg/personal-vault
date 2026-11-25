@@ -11,19 +11,22 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 ## Phase 2 — foundation (`users`, `vault`)
 1. **Login**: username + password (Argon2), session cookie settings, failed-login limit,
    admin login works.
-2. **Privacy mode**: PIN set/verify (hashed, attempt limit), session flag, 10-minute
-   auto-lock, lock endpoint; `PrivacyMode` helper (unknown → PUBLIC).
-3. **Entry core**: `Entry` fields (kind, sensitivity override, nsfw, rating, favourite,
-   timestamps, rev), effective sensitivity resolution, shared visibility filter,
-   property tests.
-4. **Canary harness**: canary test data helpers and the endpoint scan in
-   `backend/tests/`, running against every registered endpoint.
-5. **Names and dedup**: `EntryName`, normalisation, exact match, FTS5 fuzzy match,
-   PUBLIC-mode "already exists in a private entry".
-6. **Tags**: `Tag`, `EntryTag`, tag groups, tag filter in selectors.
-7. **Trash**: soft delete, restore, hard delete from trash.
-8. **Search**: FTS5 index maintained by services, search selector.
-9. **Reference data**: countries, languages, currencies with a seed command.
+2. **Privacy mode**: PIN set/verify (hashed, attempt limit), `unlocked_at` + last user
+   action, process-start check, passive (polling) requests, 10-minute auto-lock, lock
+   endpoint; `PrivacyMode` helper (unknown → PUBLIC); admin redirects to the PIN screen
+   in PUBLIC mode; `Cache-Control: no-store` middleware.
+3. **Entry core and canary harness**: `Entry` fields (kind, sensitivity override, nsfw,
+   rating, favourite, timestamps, rev), effective sensitivity resolution (unknown kind →
+   PRIVATE), shared visibility filter and internal read scope, property tests; canary
+   factory and endpoint scan as specified in `docs/privacy.md`; architecture tests for
+   id-only `__str__` and keyword-only `mode`.
+4. **Names and dedup**: `EntryName`, normalisation, exact match, FTS5 fuzzy match,
+   POST-only dedup endpoint, fixed private-entry messages.
+5. **Tags**: `Tag`, `EntryTag`, tag groups, tag filter in selectors.
+6. **Trash**: soft delete, restore, hard delete from trash (filtered by mode).
+7. **Search**: FTS5 index maintained by services (derived-data sensitivity), search
+   selector, POST-only search endpoint.
+8. **Reference data**: countries, languages, currencies with a seed command.
 
 ## Phase 3 — fiction and film
 1. `Work` base contract (shared fields and rules).

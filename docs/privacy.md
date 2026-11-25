@@ -2,7 +2,8 @@
 
 Requirements and the threat model: [PROJECT-BRIEF.md §4](PROJECT-BRIEF.md). Coding rules:
 [.claude/rules/privacy.md](../.claude/rules/privacy.md). This file explains how the
-requirements are implemented. Changing it needs the owner's approval.
+requirements are implemented. Changing it needs the owner's approval (the additions from
+the Phase 1 privacy review were approved on 2026-11-25).
 
 ## Threat model in one line
 
@@ -21,6 +22,19 @@ Resolved in one function in `vault` (planned for Phase 2), in this order:
 A child record (ledger line, decision history row) has its owner entry's sensitivity.
 Media follows its owner record; unattached media is PRIVATE.
 
+Fail-closed also covers sources that are not plain entries:
+
+- An entry whose `kind` this machine does not know (synced from a machine running newer
+  code) is PRIVATE.
+- A Reader folder or external markdown source without a configured sensitivity is
+  PRIVATE; tree and file names are filtered like content.
+
+**Derived data** (search rows, RAG chunks, export rows, backlinks, collection counts,
+wikilink expansion, deterministic lookups) takes the **most restrictive** sensitivity of
+every record it draws from. A row that links two entries (a relationship, a credit) is
+visible only if both ends are. Prefetches use the same filter
+(`Prefetch(queryset=visible(...))`).
+
 ## Privacy mode of a request
 
 ```mermaid
@@ -28,12 +42,18 @@ stateDiagram-v2
   [*] --> PUBLIC: app opens / login
   PUBLIC --> PRIVATE: correct 6-digit PIN
   PRIVATE --> PUBLIC: lock shortcut
-  PRIVATE --> PUBLIC: 10 min without activity
+  PRIVATE --> PUBLIC: 10 min without user action
+  PRIVATE --> PUBLIC: app process restarts
   PRIVATE --> PUBLIC: logout / session lost
 ```
 
-- Stored in the Django session as a flag plus the time of last activity. No login
-  profiles, no session epochs (lesson from the old repo's ADR-0029).
+- Stored in the Django session as `unlocked_at` plus the time of the last user action.
+  No login profiles, no session epochs (lesson from the old repo's ADR-0029).
+- PRIVATE holds only if `unlocked_at` is later than the start time of the running process
+  (one module-level timestamp), so reopening the app always starts in PUBLIC even with
+  an old session cookie.
+- Only user-initiated requests refresh the 10-minute timer. Polling endpoints (sync
+  status, job progress) are marked passive and never refresh it.
 - A small helper turns the request into `PrivacyMode.PUBLIC | PrivacyMode.PRIVATE`.
   Missing, malformed or expired values give PUBLIC.
 - The PIN is hashed with Argon2, separate from the login password, with an attempt limit.
@@ -41,32 +61,83 @@ stateDiagram-v2
 ## Where filtering happens
 
 Only in selectors. Each app's `selectors.py` starts every query from the shared
-visibility filter in `vault`, which takes the mode explicitly:
+visibility filter in `vault`, which takes the mode as a keyword-only argument with no
+default:
 
-- PUBLIC → only entries whose effective sensitivity is PUBLIC, not in trash.
-- PRIVATE → all entries not in trash.
+- PUBLIC → only entries whose effective sensitivity is PUBLIC.
+- PRIVATE → all entries.
+- The trash listing applies the same filter on top of "in trash".
 
-Consequences that follow from "only selectors" and need no extra code elsewhere: counts,
-dashboards, exports and search results are computed from filtered querysets; a PRIVATE
-detail is simply "not found" (404).
+Consequences that follow from "only selectors": counts, dashboards, exports and search
+results are computed from filtered querysets; a PRIVATE detail is "not found" (404).
 
-Special cases handled in their own selector:
+Special cases handled in their own selector or service:
 
 - **Links** from a PUBLIC entry to a PRIVATE one are dropped, with no count or marker.
-- **Dedup** in PUBLIC mode that matches a PRIVATE name returns only "already exists in a
-  private entry".
+- **Dedup** in PUBLIC mode: an exact match on a PRIVATE name returns only the fixed
+  message "Đã có trong mục riêng tư" (one constant); a fuzzy match returns only "Có thể
+  trùng với một mục riêng tư". Neither carries an id, name or field.
 - **RAG** stores the effective sensitivity on every chunk; PUBLIC mode retrieves only
-  PUBLIC chunks. A sensitivity change re-flags the chunks.
-- **URLs** carry UUIDs only, so browser history never shows a title.
-- **Logs** carry IDs only.
+  PUBLIC chunks. A sensitivity change, local or synced, re-flags the chunks and search
+  rows through the same service.
+- **Writes in PUBLIC mode**: a service that takes an id resolves it through a
+  mode-aware selector, so a hidden id gives the same 404 as a missing one. Options such
+  as `include_private` work only in PRIVATE mode. Constraint and validation errors that
+  hit a PRIVATE record return the fixed private-entry message.
+- **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). They read
+  through an internal scope in `vault` that `api` and `admin` cannot import
+  (import-linter). Sync apply writes through services. A conflict where either version
+  is PRIVATE is hidden in PUBLIC mode, including from counts.
+- **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
+  a guessable static path. Decrypted PRIVATE thumbnails are not written to disk where
+  Explorer, Photos or Windows Search can show them.
+- **Caches** (dashboard, RAG answers) are keyed by mode.
+- **Model `__str__`** returns the id only, for every Entry and child model
+  (test-enforced); display names come from selectors. Admin logs therefore store ids.
+- **Logs** carry IDs only; `django.db.backends` stays at WARNING so SQL parameters are
+  never printed.
+
+## Django admin
+
+Admin is the only UI until Phase 9 and reads models directly, so it is a **PRIVATE-mode
+tool**: in PUBLIC mode every admin page redirects to the PIN screen. This avoids a
+mode-aware admin for every model. Admin search keeps name fields out of `search_fields`
+where a dedicated search/dedup endpoint exists.
+
+## Browser-side rules
+
+The screen and the browser's memory are part of the threat model:
+
+- No names in the URL path, query string or page `<title>`. Search and dedup terms go
+  in a POST body.
+- Logged-in responses send `Cache-Control: no-store`, so Back after locking does not
+  show a PRIVATE page.
+- Name and search inputs use `autocomplete="off"`.
+- When the lock fires (shortcut or idle timer), the UI blanks or reloads the page
+  (Phase 9); the server-side lock alone leaves the old page on screen.
+- Rendered markdown drops remote image sources (`nh3` allow-list), so viewing a note
+  never contacts a third-party host.
 
 ## How it is tested
 
-- **Canary scan** (`backend/tests/`): every PRIVATE test record contains `CANARY-PRIVATE`.
-  In PUBLIC mode the test calls every registered API endpoint (list, detail, search,
-  dedup, export…) and asserts no response body contains the canary. New endpoints are
-  picked up automatically from the URL resolver.
+- **Canary scan** (`backend/tests/`, built in Phase 2 slice 3):
+  - The test factory puts `CANARY-PRIVATE` into every record whose effective sensitivity
+    is PRIVATE, covering every resolution path (NSFW, override, module default, child
+    records, unattached media).
+  - In PUBLIC mode it calls every registered endpoint with real inputs: detail with the
+    PRIVATE UUID, search and dedup with the PRIVATE name, POST endpoints with bodies.
+    URL patterns that are neither scanned nor allow-listed fail the test.
+  - It asserts that no body, header or log line contains the canary or a PRIVATE UUID,
+    and that a PRIVATE detail response equals the one for a random UUID.
+  - Differential check: PUBLIC responses are identical with and without the PRIVATE
+    fixtures (ignoring timestamps), which catches counts and totals.
+  - Positive control: in PRIVATE mode the same scan finds the canary on every data
+    endpoint, so the test cannot pass by testing nothing.
+  - It runs under four session states: none, garbage, expired, PUBLIC.
+  - RAG uses a fake LLM adapter that echoes its retrieved context.
 - **Property tests** (hypothesis) for the sensitivity resolution and the visibility
   filter.
+- **Architecture tests**: no ORM access in `api.py`/`schemas.py`; no `__str__` other
+  than the id on Entry and child models; selectors take `mode` keyword-only.
 - **Review**: `/privacy-audit` and the `privacy-reviewer` agent on any diff that touches
   selectors, API, search, export, sync or RAG.
