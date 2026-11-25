@@ -410,14 +410,18 @@ slice; no separate trash for child records.
 ## Slice 7 — Search
 
 ### What the owner gets
-- One search over every entry: type words, get the matching entries, best first. A
-  search can be narrowed to one kind and to tags ("cổ trang" within stories tagged HE).
+- **Global search** (the header in the UI): every module at once, results grouped by
+  module ("Truyện (3) · Phim (2)"), at most 50 results across all groups.
+- **Module search** (inside each module's screens): one module, a page of results at a
+  time, at most 100 in all. Both narrow by tags too ("cổ trang" among stories tagged HE).
+  From Phase 3 a module adds its own filters (year, status) on top of the same search.
 - In this slice an entry's searchable text is its names (every language, aliases) and
   its tag names. Modules add their own text in later phases (a story's summary, a film's
   notes) by registering a search source; nothing in `vault` changes for that.
 - Diacritics matter, as in dedup (brief §8: no accent-free search). Chinese, Japanese
   and Korean match by substring.
-- `POST /api/search`; the UI comes in Phase 9.
+- Both come from one search selector, so privacy and ranking are the same everywhere.
+  The UI comes in Phase 9.
 
 ### Index (one search document per entry)
 Two FTS5 tables, `vault_search_words` (`unicode61`, diacritics kept) and
@@ -452,21 +456,33 @@ indexer uses it now, sync and backup later. An import-linter contract forbids ev
 ### Matching and ranking
 - Words: every word of the query must appear (AND); the last word may be unfinished
   ("đấu ph" finds "Đấu Phá…"), for search as you type. CJK: substring, as in dedup.
-- Candidates are filtered by `visible` (mode, live only), kind and tags **before** they
+- Candidates are filtered by `visible` (mode, live only), module and tags **before** they
   are ranked or cut, and the score uses only the query and the entry's own text, never
   FTS5 `bm25` or any statistic over other rows (the slice 4 lesson: PRIVATE rows must
   not change which PUBLIC results appear or their order).
 - Order: a name equal to the query, then all words in one name, then all words found
   only across names and other text; ties by most recently updated, then id.
-- At most 200 results, paginated (50 per page by default).
+- Global search takes the best 50 over every module, then groups them: groups in the
+  order of their best result, results in rank order inside a group.
+- Module search keeps the best 100 of that module; the client asks for a page
+  (`limit`, default 20, at most 100; `offset`).
+- Both answers carry `more: true` when more matches exist than the cap, so the UI can
+  say "Còn kết quả khác, hãy gõ cụ thể hơn". `more` and every count are computed over
+  the entries the mode may see, after filtering.
 
 ### API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| POST | `/api/search` | Body `{text, kind?, tags?}`; paginated `EntryOut` items in rank order |
+| POST | `/api/search` | Global. Body `{text, tags?}` → `{groups: [{module, label, count, items}], more}` |
+| POST | `/api/search/module` | Body `{text, module, tags?, limit?, offset?}` → `{items, count, more}` |
+
+`module` is a module's app label (`fiction`); a module's kinds are the kinds whose
+`<app_label>` is that label. Labels are code names, not owner data, so an unknown label
+simply finds nothing. `label` is the module's display name. `count` in a group is the
+number of results shown in it.
 
 POST, so the words never reach a URL, history or server log (privacy.md). An empty or
-punctuation-only query returns an empty page. `tags` are ids, at most 20, AND, with the
+punctuation-only query returns no results. `tags` are ids, at most 20, AND, with the
 same rule as the entry list (a hidden tag answers like an unknown one).
 
 ### Privacy
@@ -477,14 +493,15 @@ same rule as the entry list (a hidden tag answers like an unknown one).
 - Logs never carry the query text.
 
 ### Canary
-Search probes send every PRIVATE name and the PRIVATE-only tag's name as the query, with
-and without the kind and tag filters; the differential check covers counts and order.
+Search probes (global and module) send every PRIVATE name and the PRIVATE-only tag's
+name as the query, with and without the tag filter; the differential check covers
+groups, counts, `more` and order.
 The positive control finds the PRIVATE notes in PRIVATE mode.
 
 ### Tests (written first)
 Index follows every entry write, tag rename and purge; trashed entries are not found;
-AND and prefix matching, CJK substring; ranking tiers; kind and tag filters; empty
-query; rebuild command equals incremental indexing; architecture test that `api`,
+AND and prefix matching, CJK substring; ranking tiers; module and tag filters; global
+grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild command equals incremental indexing; architecture test that `api`,
 `admin` and `schemas` never import `vault.internal`; hypothesis property: PUBLIC
 results for any query equal the results after deleting every hidden entry.
 
@@ -492,3 +509,9 @@ results for any query equal the results after deleting every hidden entry.
 - Snippets with the matched words highlighted (with the UI, Phase 9).
 - Text from module fields (each module's phase); Ideaverse notes are searched by the
   Reader and RAG (Phase 8), not by this index.
+
+Decisions (owner, 2026-11-25): global search (header) and module search (per module);
+global results grouped by module, 50 in all; module search at most 100, 20 per page by
+default (final page size with the UI); `more` flag at the cap; header suggestions as you
+type (5 results and "Xem tất cả") with the UI in Phase 9; all words must match, last word
+may be unfinished; ranking as above; trash not searched; tag names searched.
