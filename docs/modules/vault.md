@@ -401,3 +401,7 @@ and the two never overlap.
   through their entry, not trashed (YAGNI until a module needs it).
 - Automatic emptying after a number of days: not planned; the owner empties the trash
   by hand. Purge is the only way data leaves the trash.
+
+Decisions (owner, 2026-11-25): dedup also checks the trash; no automatic emptying;
+hard delete allowed in PUBLIC mode for entries that mode can see; trash API in this
+slice; no separate trash for child records.
