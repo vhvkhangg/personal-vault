@@ -1,0 +1,27 @@
+---
+paths:
+  - "docs/**"
+  - "CLAUDE.md"
+  - "README.md"
+---
+
+# Documentation rules
+
+- English, plain and short. Vietnamese only for domain terms, with the English term from
+  `docs/glossary.md`.
+- One fact in one place. Link to the source instead of copying (for example, link to
+  `docs/tech-stack.md` instead of repeating versions).
+- Project state lives only in `docs/PROGRESS.md`; history lives in git. No status
+  banners, handoff notes, review-round counters, "FROZEN" or "DONE" labels in other docs.
+- Keep `docs/` at about 30 files or fewer. Before adding a file, check whether an
+  existing one should hold the content.
+- ADRs (`docs/adr/NNNN-title.md`) only for decisions that are hard to reverse; one page
+  max: Context, Decision, Consequences. A superseded ADR gets one line pointing to the
+  new one; do not edit its decision.
+- Plans (`docs/plans/`) are ≤ 1 page. Module specs (`docs/modules/<module>.md`) follow
+  `docs/adding-a-module.md`.
+- Diagrams: Archify for the ~6 key diagrams in `docs/diagrams/`; Mermaid for small inline
+  diagrams. Update a diagram only when the change it shows lands. No exported PNG/SVG
+  copies.
+- Label claims that are not checked: verified / inference / assumption / estimate.
+- Never put real owner data (names, accounts, titles, amounts) in docs.
