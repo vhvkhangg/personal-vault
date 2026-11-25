@@ -1,0 +1,16 @@
+# LF everywhere so both Windows machines and CI see identical bytes.
+* text=auto eol=lf
+
+# Windows scripts need CRLF to run reliably in cmd.exe.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.age binary

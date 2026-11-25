@@ -1,0 +1,49 @@
+# Secrets — never commit (CLAUDE.md hard rule 5)
+.env
+.env.*
+!.env.example
+*.age
+*.key
+*.pem
+
+# Local data must live in %LOCALAPPDATA%\PersonalVault; these catch accidents
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+media/
+backups/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.import_linter_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Django
+staticfiles/
+
+# Node (UI phase)
+node_modules/
+
+# Claude Code local-only files
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
