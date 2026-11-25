@@ -9,10 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from config import env
-
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-IDEAVERSE_PATH = Path(env.get("IDEAVERSE_PATH") or Path.home() / "Downloads" / "Ideaverse")
 
 DEBUG = False
 # The app is reachable from this machine only (brief §12).
@@ -98,11 +95,11 @@ STATIC_URL = "static/"
 # the data dir.
 WHITENOISE_USE_FINDERS = True
 
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"  # unused: every model sets a UUIDv7 pk
-
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
+    # SQL logging would print parameters (titles of PRIVATE records); keep it off.
+    "loggers": {"django.db.backends": {"level": "WARNING"}},
 }

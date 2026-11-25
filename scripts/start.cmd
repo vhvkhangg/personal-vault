@@ -7,12 +7,13 @@ set "PYTHONPATH=%CD%\backend"
 set "PV_PORT=8765"
 
 uv run --frozen python backend\manage.py migrate --no-input || goto :error
-start "" "http://127.0.0.1:%PV_PORT%/admin/"
-uv run --frozen waitress-serve --listen=127.0.0.1:%PV_PORT% config.wsgi:application
+rem Open the browser a few seconds later, once waitress is listening.
+start "" /b cmd /c "timeout /t 3 /nobreak >nul & start "" http://127.0.0.1:%PV_PORT%/admin/"
+uv run --frozen waitress-serve --listen=127.0.0.1:%PV_PORT% config.wsgi:application || goto :error
 goto :eof
 
 :error
 echo.
-echo Personal Vault could not start. See the message above.
+echo Personal Vault stopped with an error. See the message above.
 pause
 exit /b 1

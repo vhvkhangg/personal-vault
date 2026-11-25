@@ -16,9 +16,14 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level > 1:
+            # `from ..other import x` leaves the app; cross-app imports must be absolute.
+            violations.append("." * node.level + (node.module or ""))
+            continue
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             names = [node.module]
-            if node.module.count(".") == 1:  # `from apps.x import services`
+            if node.module == "apps" or node.module.count(".") == 1:
+                # `from apps import vault` / `from apps.x import services`
                 names = [f"{node.module}.{alias.name}" for alias in node.names]
         else:
             continue
@@ -31,6 +36,37 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
     return violations
 
 
+HTTP_LAYER_FILES = {"api.py", "schemas.py"}
+# Direct ORM access that would bypass the privacy filter in selectors.
+ORM_BYPASS_ATTRS = {"objects", "_default_manager", "_base_manager", "raw", "cursor"}
+
+
+def orm_bypasses(source: str) -> list[str]:
+    """Return attribute accesses in HTTP-layer code that skip selectors."""
+    return sorted(
+        node.attr
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Attribute) and node.attr in ORM_BYPASS_ATTRS
+    )
+
+
+def test_orm_bypass_checker_flags_direct_queries() -> None:
+    source = "Fiction.objects.get(pk=1)\nconnection.cursor()\nselectors.get_fiction(mode=m)\n"
+    assert orm_bypasses(source) == ["cursor", "objects"]
+
+
+def test_http_layer_reads_only_through_selectors() -> None:
+    problems = [
+        f"{path.relative_to(APPS_DIR).as_posix()}: .{attr}"
+        for path in APPS_DIR.glob("*/*.py")
+        if path.name in HTTP_LAYER_FILES
+        for attr in orm_bypasses(path.read_text(encoding="utf-8"))
+    ]
+    config_api = APPS_DIR.parent / "config" / "api.py"
+    problems += [f"config/api.py: .{a}" for a in orm_bypasses(config_api.read_text("utf-8"))]
+    assert problems == []
+
+
 def test_checker_flags_model_imports_and_allows_services() -> None:
     source = (
         "from apps.vault.models import Entry\n"
@@ -38,11 +74,16 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "from apps.vault import selectors, models\n"
         "from apps.vault.services import create_entry\n"
         "from apps.users.models import User\n"
+        "from apps import vault\n"
+        "from ..vault import models\n"
+        "from . import models\n"
     )
     assert foreign_import_violations(source, own_app="users") == [
         "apps.vault.models",
         "apps.vault.api",
         "apps.vault.models",
+        "apps.vault",
+        "..vault",
     ]
 
 

@@ -14,67 +14,109 @@ HOOK = Path(__file__).resolve().parents[1] / "guard_paths.py"
 PROJECT = Path(__file__).resolve().parents[3]
 
 
-def decision(tool: str, tool_input: dict[str, str], tmp_home: Path) -> str | None:
-    env = {
-        **os.environ,
-        "CLAUDE_PROJECT_DIR": str(PROJECT),
-        "USERPROFILE": str(tmp_home),
-        "LOCALAPPDATA": str(tmp_home / "AppData" / "Local"),
-        "IDEAVERSE_PATH": str(tmp_home / "Downloads" / "Ideaverse"),
-    }
-    payload = json.dumps({"tool_name": tool, "tool_input": tool_input})
-    result = subprocess.run(
-        [sys.executable, str(HOOK)],
-        input=payload,
-        capture_output=True,
-        text=True,
-        env=env,
-        check=True,
-    )
-    if not result.stdout:
-        return None
-    return str(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"])
+class Guard:
+    """Runs the hook with a fake home so no real path is involved."""
+
+    def __init__(self, home: Path) -> None:
+        self.home = home
+        self.local = home / "AppData" / "Local"
+        self.ideaverse = home / "Downloads" / "Ideaverse"
+        self.data = self.local / "PersonalVault"
+
+    def __call__(self, tool: str, tool_input: dict[str, str] | str) -> str | None:
+        env = {
+            **os.environ,
+            "CLAUDE_PROJECT_DIR": str(PROJECT),
+            "USERPROFILE": str(self.home),
+            "HOME": str(self.home),
+            "LOCALAPPDATA": str(self.local),
+            "IDEAVERSE_PATH": str(self.ideaverse),
+            "PV_DATA_DIR": str(self.data),
+        }
+        payload = (
+            tool_input
+            if isinstance(tool_input, str)
+            else json.dumps({"tool_name": tool, "tool_input": tool_input})
+        )
+        result = subprocess.run(
+            [sys.executable, str(HOOK)],
+            input=payload,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=True,
+        )
+        if not result.stdout:
+            return None
+        return str(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"])
 
 
 @pytest.fixture
-def home(tmp_path: Path) -> Path:
-    return tmp_path / "Users" / "someone"
+def guard(tmp_path: Path) -> Guard:
+    return Guard(tmp_path / "Users" / "someone")
 
 
-def test_write_into_ideaverse_is_denied(home: Path) -> None:
-    target = home / "Downloads" / "Ideaverse" / "CORE" / "note.md"
-    assert decision("Write", {"file_path": str(target)}, home) == "deny"
+def bash_style(path: Path) -> str:
+    drive, rest = str(path).split(":", 1)
+    return f"/{drive.lower()}{rest.replace(os.sep, '/')}"
 
 
-def test_edit_in_app_data_dir_is_denied(home: Path) -> None:
-    target = home / "AppData" / "Local" / "PersonalVault" / "vault.sqlite3"
-    assert decision("Edit", {"file_path": str(target)}, home) == "deny"
+# --- file tools ---------------------------------------------------------------
 
 
-def test_git_bash_style_path_is_normalised(home: Path) -> None:
-    drive, rest = str(home / "Downloads" / "Ideaverse" / "x.md").split(":", 1)
-    bash_path = f"/{drive.lower()}{rest.replace(os.sep, '/')}"
-    assert decision("Write", {"file_path": bash_path}, home) == "deny"
+def test_writes_into_protected_dirs_are_denied(guard: Guard) -> None:
+    assert guard("Write", {"file_path": str(guard.ideaverse / "CORE" / "a.md")}) == "deny"
+    assert guard("Edit", {"file_path": str(guard.data / "vault.sqlite3")}) == "deny"
+    assert guard("Write", {"file_path": bash_style(guard.ideaverse / "x.md")}) == "deny"
 
 
-def test_env_file_write_is_denied(home: Path) -> None:
-    assert decision("Write", {"file_path": str(PROJECT / ".env")}, home) == "deny"
-    assert decision("Write", {"file_path": str(PROJECT / ".env.local")}, home) == "deny"
+def test_dot_dot_segments_are_resolved(guard: Guard) -> None:
+    sneaky = guard.ideaverse.parent / "elsewhere" / ".." / "Ideaverse" / "x.md"
+    assert guard("Write", {"file_path": str(sneaky)}) == "deny"
 
 
-def test_env_example_and_normal_files_are_allowed(home: Path) -> None:
-    assert decision("Write", {"file_path": str(PROJECT / ".env.example")}, home) is None
-    assert decision("Edit", {"file_path": str(PROJECT / "README.md")}, home) is None
+def test_env_variable_spelling_is_expanded(guard: Guard) -> None:
+    assert guard("Write", {"file_path": "%LOCALAPPDATA%\\PersonalVault\\x"}) == "deny"
+
+
+def test_dev_data_dir_is_not_protected(guard: Guard) -> None:
+    dev = guard.local / "PersonalVault-dev" / "vault.sqlite3"
+    assert guard("Write", {"file_path": str(dev)}) is None
+
+
+def test_env_files_are_denied_and_example_allowed(guard: Guard) -> None:
+    assert guard("Write", {"file_path": str(PROJECT / ".env")}) == "deny"
+    assert guard("Write", {"file_path": str(PROJECT / ".env.local")}) == "deny"
+    assert guard("Read", {"file_path": str(PROJECT / ".env")}) == "deny"
+    assert guard("Write", {"file_path": str(PROJECT / ".env.example")}) is None
+
+
+def test_harness_files_ask_before_editing(guard: Guard) -> None:
+    assert guard("Edit", {"file_path": str(HOOK)}) == "ask"
+    assert guard("Edit", {"file_path": str(PROJECT / ".claude" / "settings.json")}) == "ask"
+    assert guard("Write", {"file_path": str(PROJECT / ".mcp.json")}) == "ask"
+    assert guard("Edit", {"file_path": str(PROJECT / ".claude" / "rules" / "docs.md")}) is None
+
+
+def test_committed_migration_asks_and_new_file_is_allowed(guard: Guard) -> None:
+    committed = PROJECT / "backend" / "apps" / "vault" / "migrations" / "0001_initial.py"
+    new = PROJECT / "backend" / "apps" / "vault" / "migrations" / "9999_not_committed.py"
+    assert guard("Edit", {"file_path": str(committed)}) == "ask"
+    assert guard("Write", {"file_path": str(new)}) is None
+
+
+def test_reading_real_data_asks_and_ideaverse_read_is_allowed(guard: Guard) -> None:
+    assert guard("Read", {"file_path": str(guard.data / "vault.sqlite3")}) == "ask"
+    assert guard("Grep", {"pattern": "x", "path": str(guard.data)}) == "ask"
+    assert guard("Read", {"file_path": str(guard.ideaverse / "CORE" / "a.md")}) is None
+
+
+# --- shell tools --------------------------------------------------------------
 
 
 @pytest.mark.parametrize("command", ["cat .env", "type .env", "Get-Content ./.env.local"])
-def test_shell_access_to_env_is_denied(home: Path, command: str) -> None:
-    assert decision("Bash", {"command": command}, home) == "deny"
-
-
-@pytest.mark.parametrize("command", ["cat .env.example", "git status --short 2>&1"])
-def test_harmless_shell_commands_are_allowed(home: Path, command: str) -> None:
-    assert decision("Bash", {"command": command}, home) is None
+def test_shell_access_to_env_is_denied(guard: Guard, command: str) -> None:
+    assert guard("Bash", {"command": command}) == "deny"
 
 
 @pytest.mark.parametrize(
@@ -83,27 +125,72 @@ def test_harmless_shell_commands_are_allowed(home: Path, command: str) -> None:
         "git push --force",
         "git push origin main --force",
         "git push -f origin main",
+        "git push -fu origin main",
         "git push origin +main",
         "git push --force-with-lease",
+        "git push origin --delete main",
+        "git push --mirror",
         "git reset --hard HEAD~1",
     ],
 )
-def test_history_rewrites_are_denied(home: Path, command: str) -> None:
-    assert decision("Bash", {"command": command}, home) == "deny"
+def test_history_rewrites_are_denied(guard: Guard, command: str) -> None:
+    assert guard("Bash", {"command": command}) == "deny"
 
 
-@pytest.mark.parametrize("command", ["git push origin main", "git reset --soft HEAD~1"])
-def test_normal_git_is_allowed(home: Path, command: str) -> None:
-    assert decision("Bash", {"command": command}, home) is None
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run python backend/manage.py flush --no-input --settings=config.settings.prod",
+        "DJANGO_SETTINGS_MODULE=config.settings.prod uv run python backend/manage.py shell",
+        "cmd /c scripts\\start.cmd",
+        "uv run waitress-serve config.wsgi:application",
+    ],
+)
+def test_running_against_real_data_is_denied(guard: Guard, command: str) -> None:
+    assert guard("Bash", {"command": command}) == "deny"
 
 
-def test_shell_write_into_ideaverse_is_denied(home: Path) -> None:
-    target = home / "Downloads" / "Ideaverse" / "x.md"
-    assert decision("Bash", {"command": f'rm -f "{target}"'}, home) == "deny"
-    assert decision("PowerShell", {"command": f'Set-Content "{target}" hi'}, home) == "deny"
+@pytest.mark.parametrize(
+    "command",
+    [
+        "rm -rf ../Ideaverse/CORE",
+        "rm -f ~/Downloads/Ideaverse/x.md",
+        "Remove-Item -Recurse $env:LOCALAPPDATA\\PersonalVault",
+        "del %LOCALAPPDATA%\\PersonalVault\\vault.sqlite3",
+        "uv run python -c \"open(r'C:/x/PersonalVault/a', 'w')\"",
+    ],
+)
+def test_shell_writes_to_protected_dirs_are_denied(guard: Guard, command: str) -> None:
+    assert guard("Bash", {"command": command}) == "deny"
 
 
-def test_shell_read_of_ideaverse_is_allowed(home: Path) -> None:
-    target = home / "Downloads" / "Ideaverse"
-    assert decision("Bash", {"command": f'ls "{target}" 2>/dev/null'}, home) is None
-    assert decision("PowerShell", {"command": f'Get-ChildItem "{target}"'}, home) is None
+def test_shell_writes_with_absolute_paths_are_denied(guard: Guard) -> None:
+    target = guard.ideaverse / "x.md"
+    assert guard("Bash", {"command": f'rm -f "{bash_style(target)}"'}) == "deny"
+    assert guard("PowerShell", {"command": f'Set-Content "{target}" hi'}) == "deny"
+
+
+def test_shell_reads_of_real_data_ask(guard: Guard) -> None:
+    command = f'sqlite3 "{guard.data / "vault.sqlite3"}" ".tables"'
+    assert guard("Bash", {"command": command}) == "ask"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat .env.example",
+        "git status --short 2>&1",
+        "git push origin main",
+        "git push -u origin main",
+        "git reset --soft HEAD~1",
+        "ls ~/Downloads/Ideaverse 2>/dev/null",
+        "Get-ChildItem $env:LOCALAPPDATA\\PersonalVault-dev",
+        "uv run python backend/manage.py migrate",
+    ],
+)
+def test_ordinary_commands_are_allowed(guard: Guard, command: str) -> None:
+    assert guard("Bash", {"command": command}) is None
+
+
+def test_invalid_payload_fails_closed(guard: Guard) -> None:
+    assert guard("Bash", "{not json") == "ask"

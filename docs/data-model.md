@@ -30,7 +30,7 @@ erDiagram
 | Field | Type | Notes |
 |:---|:---|:---|
 | `id` | UUID, PK | UUIDv7 from `shared.ids.new_id` |
-| `created_at`, `updated_at` | datetime (UTC) | Set by services from the clock adapter |
+| `created_at`, `updated_at` | datetime (UTC) | `timezone.now` default in Phase 1; from Phase 2 services set them from the clock adapter |
 
 Planned for Phase 2 (decided in the `vault` spec): `kind` (which child model the entry
 is, for listing and routing), `sensitivity` override and `nsfw` flag, `rating`, `favorite`, `deleted_at` (trash), `rev` (sync revision, UUIDv7 per

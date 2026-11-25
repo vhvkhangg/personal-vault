@@ -2,6 +2,8 @@
 
 A tiny parser instead of a dependency: the file only holds `KEY=value` lines.
 Real environment variables win over `.env`, so CI and tests can override values.
+Stdlib only: the `guard_paths` hook imports this module to find the protected dirs, so
+the app and the hook always agree on where the real data lives.
 """
 
 from __future__ import annotations
@@ -18,7 +20,8 @@ def read_dotenv(path: Path) -> dict[str, str]:
     if not path.is_file():
         return {}
     values: dict[str, str] = {}
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    # utf-8-sig: Notepad may save a BOM, which would otherwise hide the first key.
+    for raw in path.read_text(encoding="utf-8-sig").splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -36,9 +39,23 @@ def get(key: str, default: str = "") -> str:
     return os.path.expandvars(value)
 
 
-def default_data_dir(name: str) -> Path:
-    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    return Path(local) / name
+def _local_app_data() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+
+
+def prod_data_dir() -> Path:
+    """Where the owner's real data lives (database, media cache, signing key)."""
+    return Path(get("PV_DATA_DIR") or _local_app_data() / "PersonalVault")
+
+
+def dev_data_dir() -> Path:
+    """Data dir for development; never holds real data."""
+    return Path(get("PV_DEV_DATA_DIR") or _local_app_data() / "PersonalVault-dev")
+
+
+def ideaverse_path() -> Path:
+    """The Obsidian vault read by Reader and RAG (read only)."""
+    return Path(get("IDEAVERSE_PATH") or Path.home() / "Downloads" / "Ideaverse")
 
 
 def load_or_create_secret_key(data_dir: Path) -> str:

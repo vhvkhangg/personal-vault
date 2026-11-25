@@ -1,3 +1,4 @@
+import importlib
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ from config import env
 
 
 def test_tests_never_use_the_real_data_dir() -> None:
-    assert Path(settings.DATA_DIR).name.startswith("pv-test-")
+    assert Path(settings.DATA_DIR).name == "pv-test"
     assert "PersonalVault" not in str(settings.DATABASES["default"]["NAME"])
 
 
@@ -16,6 +17,17 @@ def test_app_is_local_only_and_not_in_debug() -> None:
     assert set(settings.ALLOWED_HOSTS) - {"testserver"} == {"127.0.0.1", "localhost"}
     assert settings.DEBUG is False
     assert settings.SESSION_COOKIE_HTTPONLY is True
+
+
+def test_prod_settings_disable_debug(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Import prod settings against a temp data dir so the real one is never touched.
+    monkeypatch.setenv("PV_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PV_SECRET_KEY", "prod-settings-test")
+    prod = importlib.import_module("config.settings.prod")
+    prod = importlib.reload(prod)
+    assert prod.DEBUG is False
+    assert Path(prod.DATA_DIR) == tmp_path
+    assert prod.DATABASES["default"]["NAME"] == tmp_path / "vault.sqlite3"
 
 
 def test_read_dotenv_parses_key_values_and_skips_comments(tmp_path: Path) -> None:
@@ -29,6 +41,7 @@ def test_secret_key_is_created_once_and_reused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("PV_SECRET_KEY", raising=False)
+    monkeypatch.setattr(env, "_DOTENV", {})  # the owner's dotenv file must not matter
     first = env.load_or_create_secret_key(tmp_path / "data")
     assert len(first) >= 50
     assert env.load_or_create_secret_key(tmp_path / "data") == first

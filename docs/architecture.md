@@ -32,7 +32,7 @@ flowchart LR
 
 ```
 backend/
-  config/   settings (base, dev, test), urls, ninja API root, wsgi
+  config/   settings (base, prod, dev, test), env, urls, ninja API root, wsgi
   shared/   pure functions: ids, text normalisation, crypto, clock
   apps/     one Django app per module (labels are permanent, ADR-0001)
   tests/    cross-app tests: canary privacy scan, architecture checks

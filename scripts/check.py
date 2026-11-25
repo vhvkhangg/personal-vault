@@ -114,11 +114,11 @@ def run(step: Step, *, fast: bool, env: dict[str, str]) -> tuple[bool, str]:
             errors="replace",
             check=False,
         )
-    except (OSError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        return False, f"could not prepare: {error}\n{error.stderr or ''}"
+    except OSError as error:
         return False, f"could not start: {error}"
     output = (result.stdout + result.stderr).strip()
-    if step.name == "coverage-core" and "No data to report" in output:
-        return True, ""
     return result.returncode == 0, output
 
 

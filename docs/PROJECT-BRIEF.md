@@ -262,7 +262,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 
 ## 10. Công nghệ
 
-Phiên bản kiểm ngày 2026-11-24 từ PyPI, npm, python.org, nodejs.org, GitHub Releases và docs chính thức [KC]. Nguyên tắc: chọn bản stable mới nhất, stable là ưu tiên số 1; tránh bản ra chưa tới ~2 tuần nếu có bản patch cũ hơn. Khi cài sẽ kiểm lại (`/version-check`) và ghi vào `docs/tech-stack.md`.
+Phiên bản thực tế đang dùng nằm ở `docs/tech-stack.md` (có thể khác bảng dưới vì quy tắc 2 tuần). Phiên bản kiểm ngày 2026-11-24 từ PyPI, npm, python.org, nodejs.org, GitHub Releases và docs chính thức [KC]. Nguyên tắc: chọn bản stable mới nhất, stable là ưu tiên số 1; tránh bản ra chưa tới ~2 tuần nếu có bản patch cũ hơn. Khi cài sẽ kiểm lại (`/version-check`) và ghi vào `docs/tech-stack.md`.
 
 | Lớp | Lựa chọn | Trạng thái | Lý do hoặc ràng buộc |
 |:---|:---|:---:|:---|

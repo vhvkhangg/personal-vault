@@ -14,10 +14,9 @@ description: Review new or changed Django migrations for safety (adapted from EC
      functions defined in the migration (use `apps.get_model`, never import app models
      or services), be idempotent, and provide a reverse function or
      `RunPython.noop` with a comment explaining why.
-4. Forward and backward must both work:
-   `uv run python backend/manage.py migrate <app> <previous>` then `migrate <app>` on a
-   test database (`--settings=config.settings.test`). The test suite's migration test
-   covers this; run it.
+4. Forward and backward must both work. Extend `backend/tests/test_migrations.py` if the
+   new migration needs more than "to zero and back" (for example a data migration), and
+   run it: `uv run pytest backend/tests/test_migrations.py`.
 5. SQLite specifics: Django rebuilds the table for many `ALTER`s. For large tables note
    the expected time; FTS5 virtual tables and triggers live in `RunSQL` with a matching
    `reverse_sql`.

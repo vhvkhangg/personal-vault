@@ -11,8 +11,12 @@
 *.sqlite3-*
 *.db
 *.db-*
-media/
-backups/
+*.sqlite
+/PV-Sync/
+/PV-Backup/
+/exports/
+/media/
+/backups/
 
 # Python
 __pycache__/
@@ -28,11 +32,11 @@ __pycache__/
 coverage.xml
 htmlcov/
 *.egg-info/
-build/
-dist/
+/build/
+/dist/
 
 # Django
-staticfiles/
+/staticfiles/
 
 # Node (UI phase)
 node_modules/
