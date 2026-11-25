@@ -16,6 +16,8 @@ DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
 INSTALLED_APPS = [
+    # Before django.contrib.admin so its admin/base_site.html (lock button) is used.
+    "apps.users",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -23,7 +25,6 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "ninja",
-    "apps.users",
     "apps.vault",
 ]
 
@@ -34,6 +35,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.users.middleware.PrivacyModeMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -72,6 +74,7 @@ def sqlite_database(path: Path) -> dict[str, Any]:
 
 
 AUTH_USER_MODEL = "users.User"
+LOGIN_URL = "admin:login"
 # Every login (admin and API) goes through the login limit (docs/modules/users.md).
 AUTHENTICATION_BACKENDS = ["apps.users.auth.ThrottledModelBackend"]
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]

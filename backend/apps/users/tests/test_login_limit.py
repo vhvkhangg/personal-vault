@@ -9,7 +9,6 @@ from django.db import connection
 from django.test import RequestFactory
 
 from apps.users import services
-from apps.users.auth import ThrottledModelBackend
 from apps.users.selectors import get_account
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
 
@@ -147,7 +146,7 @@ class FakeClock:
 def test_login_opens_exactly_when_the_lock_ends(monkeypatch: pytest.MonkeyPatch) -> None:
     make_account()
     clock = FakeClock(T0)
-    monkeypatch.setattr(ThrottledModelBackend, "clock", clock)
+    monkeypatch.setattr(services, "clock", clock)
     for _ in range(services.MAX_FAILED_LOGINS):
         login(OWNER_USERNAME, "wrong-pw")
     clock.current = T0 + services.LOCK_DURATION - timedelta(seconds=1)

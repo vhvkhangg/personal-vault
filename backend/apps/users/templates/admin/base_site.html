@@ -1,0 +1,48 @@
+{% extends "admin/base.html" %}
+{% comment %}
+Overrides Django's admin/base_site.html (apps.users is listed before django.contrib.admin).
+- Fixed page title: browser history stores titles, and admin titles contain record names.
+- "Khóa" button: ends PRIVATE mode at once.
+- Idle reload: after 10 minutes without input the page reloads; the server has ended
+  PRIVATE by then, so the PIN page replaces whatever was on screen.
+{% endcomment %}
+
+{% block title %}Personal Vault{% endblock %}
+
+{% block extrahead %}
+{{ block.super }}
+{% if user.is_authenticated %}
+<script>
+  (function () {
+    var idleMs = 10 * 60 * 1000 + 5000;
+    var timer;
+    function arm() {
+      clearTimeout(timer);
+      timer = setTimeout(function () { window.location.reload(); }, idleMs);
+    }
+    ["mousedown", "keydown", "wheel", "touchstart"].forEach(function (name) {
+      window.addEventListener(name, arm, { passive: true });
+    });
+    arm();
+  })();
+</script>
+{% endif %}
+{% endblock %}
+
+{% block branding %}
+<div id="site-name"><a href="{% url 'admin:index' %}">Personal Vault</a></div>
+{% if user.is_anonymous %}
+  {% include "admin/color_theme_toggle.html" %}
+{% endif %}
+{% endblock %}
+
+{% block userlinks %}
+<form method="post" action="{% url 'privacy-lock' %}" style="display:inline">
+  {% csrf_token %}
+  <button type="submit" class="button" title="Về chế độ công khai ngay">Khóa</button>
+</form>
+/ <a href="{% url 'privacy-set-pin' %}">Đổi PIN</a> /
+{{ block.super }}
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

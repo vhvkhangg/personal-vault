@@ -1,4 +1,4 @@
-"""Login API for the future UI (docs/modules/users.md → API)."""
+"""Login and privacy-mode API for the future UI (docs/modules/users.md)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,9 @@ from ninja import Router, Status
 from ninja.errors import HttpError
 from ninja.utils import check_csrf
 
-from apps.users.schemas import AccountOut, ErrorOut, LoginIn
-from apps.users.selectors import get_account
+from apps.users import services
+from apps.users.schemas import AccountOut, ErrorOut, LoginIn, PrivacyStatusOut, UnlockIn
+from apps.users.selectors import get_account, request_mode
 
 router = Router(tags=["auth"])
 
@@ -51,3 +52,32 @@ def me(request: HttpRequest) -> AccountOut:
     if account is None:
         raise HttpError(401, "Not logged in.")
     return AccountOut(id=account.pk, username=account.get_username())
+
+
+# --- privacy mode (docs/modules/users.md → Slice 2) ----------------------------------
+
+privacy_router = Router(tags=["privacy"])
+
+# One message for a wrong and a locked PIN, so a lock is not revealed.
+PIN_REJECTED = "Wrong PIN."
+
+
+@privacy_router.get("/status", response=PrivacyStatusOut, summary="Current privacy mode")
+def privacy_status(request: HttpRequest) -> PrivacyStatusOut:
+    # Passive: the middleware never refreshes the idle timer for this path.
+    return PrivacyStatusOut(mode=request_mode(request))
+
+
+@privacy_router.post("/unlock", response={204: None, 401: ErrorOut}, summary="Enter the PIN")
+def privacy_unlock(request: HttpRequest, payload: UnlockIn) -> Status[ErrorOut | None]:
+    try:
+        services.unlock(request.session, pin=payload.pin, now=services.clock.now())
+    except services.PinRejected, services.PinNotSet:
+        return Status(401, ErrorOut(detail=PIN_REJECTED))
+    return Status(204, None)
+
+
+@privacy_router.post("/lock", response={204: None}, summary="Back to PUBLIC now")
+def privacy_lock(request: HttpRequest) -> Status[None]:
+    services.lock(request.session)
+    return Status(204, None)

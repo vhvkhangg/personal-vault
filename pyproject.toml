@@ -49,6 +49,9 @@ select = [
     "PT",   # pytest style
     "PTH",  # pathlib over os.path
 ]
+# Domain exceptions are named for the state (EntryNotFound, LoginLocked), per
+# .claude/rules/coding-principles.md, not with an "Error" suffix.
+ignore = ["N818"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["config", "apps", "shared"]
@@ -101,7 +104,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(api) | (admin) | (auth)", "(schemas)", "(services)", "(selectors)", "(adapters)", "models"]
+layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(selectors)", "(adapters)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "shared holds pure helpers and imports no app or config code"

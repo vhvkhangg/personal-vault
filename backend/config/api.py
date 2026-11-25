@@ -11,6 +11,7 @@ from django.http import HttpRequest
 from ninja import NinjaAPI, Schema
 from ninja.security import django_auth
 
+from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
 
 api = NinjaAPI(
@@ -26,6 +27,7 @@ ANONYMOUS_OPERATIONS = frozenset(  # OpenAPI operationIds
 )
 
 api.add_router("/auth/", auth_router)
+api.add_router("/privacy/", privacy_router)
 
 
 class HealthOut(Schema):

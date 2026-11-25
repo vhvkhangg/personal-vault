@@ -15,6 +15,10 @@ class User(AbstractUser):
     is_owner = models.BooleanField(default=True, editable=False)
     failed_logins = models.PositiveSmallIntegerField(default=0, editable=False)
     locked_until = models.DateTimeField(null=True, blank=True, editable=False)
+    # The 6-digit PIN that unlocks PRIVATE mode, hashed like a password (Argon2).
+    pin_hash = models.CharField(max_length=256, blank=True, editable=False)
+    failed_pins = models.PositiveSmallIntegerField(default=0, editable=False)
+    pin_locked_until = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta(AbstractUser.Meta):
         constraints = [

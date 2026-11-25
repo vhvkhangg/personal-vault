@@ -1,0 +1,17 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div id="content-main">
+  <h1>Đặt hoặc đổi PIN</h1>
+  <p>PIN gồm đúng 6 chữ số, không được là 6 số giống nhau hay 6 số liền nhau.</p>
+  <form method="post" action="{% url 'privacy-set-pin' %}" autocomplete="off">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      {{ field.errors }}
+      <p>{{ field.label_tag }} {{ field }}</p>
+    {% endfor %}
+    <p><button type="submit" class="button default">Lưu PIN</button></p>
+  </form>
+</div>
+{% endblock %}

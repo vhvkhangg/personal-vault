@@ -15,12 +15,9 @@ from django.http import HttpRequest
 
 from apps.users import services
 from apps.users.models import User
-from shared.clock import Clock, SystemClock
 
 
 class ThrottledModelBackend(ModelBackend):
-    clock: Clock = SystemClock()  # class attribute, so tests can swap in a fake
-
     def authenticate(
         self,
         request: HttpRequest | None,
@@ -32,7 +29,7 @@ class ThrottledModelBackend(ModelBackend):
             # Same normalisation Django applies when it stores the username and in the
             # admin form, so the API accepts any Unicode spelling the admin accepts.
             username = unicodedata.normalize("NFKC", username)
-        now = self.clock.now()
+        now = services.clock.now()
         try:
             services.check_not_locked(now=now)
             user = super().authenticate(request, username=username, password=password, **kwargs)

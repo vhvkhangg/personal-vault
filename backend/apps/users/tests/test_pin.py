@@ -1,0 +1,119 @@
+"""PIN rules: setting, unlocking, the attempt limit and locking (users.md → Slice 2)."""
+
+import logging
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from apps.users import selectors, services
+from apps.users.tests.factories import OWNER_PASSWORD, make_account
+from shared.privacy import PrivacyMode
+
+PIN = "271828"
+T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+STARTED = T0 - timedelta(hours=1)
+
+
+def mode(session: dict[str, object], now: datetime = T0) -> PrivacyMode:
+    return selectors.privacy_mode(session, now=now, started_at=STARTED)
+
+
+@pytest.fixture
+def account_with_pin() -> None:
+    make_account()
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0)
+
+
+# --- setting the PIN -------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_set_pin_stores_only_a_hash() -> None:
+    make_account()
+    services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0)
+    account = selectors.get_account()
+    assert account is not None
+    assert account.pin_hash
+    assert PIN not in account.pin_hash
+
+
+@pytest.mark.django_db
+def test_set_pin_needs_the_password_and_counts_towards_the_login_limit() -> None:
+    make_account()
+    for _ in range(services.MAX_FAILED_LOGINS):
+        with pytest.raises(services.WrongPassword):
+            services.set_pin(password="not-the-password", new_pin=PIN, now=T0)
+    with pytest.raises(services.LoginLocked):
+        services.check_not_locked(now=T0)
+    with pytest.raises(services.WrongPassword):  # locked: even the right password fails
+        services.set_pin(password=OWNER_PASSWORD, new_pin=PIN, now=T0)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "pin",
+    ["12345", "1234567", "abcdef", "12 456", "٣٨٢٩١٤", "000000", "777777", "123456", "654321",
+     "012345", "987654"],
+)  # fmt: skip
+def test_invalid_or_trivial_pins_are_rejected(pin: str) -> None:
+    make_account()
+    with pytest.raises(services.InvalidPin):
+        services.set_pin(password=OWNER_PASSWORD, new_pin=pin, now=T0)
+
+
+# --- unlocking and locking -----------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_right_pin_unlocks_and_lock_ends_private() -> None:
+    session: dict[str, object] = {}
+    services.unlock(session, pin=PIN, now=T0)
+    assert mode(session) is PrivacyMode.PRIVATE
+    services.lock(session)
+    assert mode(session) is PrivacyMode.PUBLIC
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_wrong_pin_is_rejected() -> None:
+    session: dict[str, object] = {}
+    with pytest.raises(services.PinRejected):
+        services.unlock(session, pin="314159", now=T0)
+    assert mode(session) is PrivacyMode.PUBLIC
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_five_wrong_pins_lock_the_pin_for_fifteen_minutes() -> None:
+    session: dict[str, object] = {}
+    for _ in range(services.MAX_FAILED_PINS):
+        with pytest.raises(services.PinRejected):
+            services.unlock(session, pin="314159", now=T0)
+    with pytest.raises(services.PinRejected):  # the right PIN is refused while locked
+        services.unlock(
+            session, pin=PIN, now=T0 + services.PIN_LOCK_DURATION - timedelta(seconds=1)
+        )
+    services.unlock(session, pin=PIN, now=T0 + services.PIN_LOCK_DURATION)
+    assert mode(session, now=T0 + services.PIN_LOCK_DURATION) is PrivacyMode.PRIVATE
+    services.check_not_locked(now=T0)  # login itself is not affected
+
+
+@pytest.mark.django_db
+def test_unlock_without_a_pin_set_is_rejected() -> None:
+    make_account()
+    with pytest.raises(services.PinNotSet):
+        services.unlock({}, pin=PIN, now=T0)
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("account_with_pin")
+def test_pins_never_reach_the_logs(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    session: dict[str, object] = {}
+    with pytest.raises(services.PinRejected):
+        services.unlock(session, pin="314159", now=T0)
+    services.unlock(session, pin=PIN, now=T0)
+    assert "privacy unlocked" in caplog.text
+    assert PIN not in caplog.text
+    assert "314159" not in caplog.text

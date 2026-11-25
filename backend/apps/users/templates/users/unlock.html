@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div id="content-main">
+  <h1>Nhập PIN để mở chế độ riêng tư</h1>
+  <form method="post" action="{% url 'privacy-unlock' %}" autocomplete="off">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    {{ form.non_field_errors }}
+    {{ form.pin.errors }}
+    <p>{{ form.pin.label_tag }} {{ form.pin }}</p>
+    <p><button type="submit" class="button default">Mở khóa</button></p>
+  </form>
+</div>
+{% endblock %}
