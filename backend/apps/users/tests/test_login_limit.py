@@ -1,7 +1,10 @@
+import logging
+import unicodedata
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from django.contrib.auth import authenticate
+from asgiref.sync import async_to_sync
+from django.contrib.auth import aauthenticate, authenticate, get_user_model
 from django.test import RequestFactory
 
 from apps.users import services
@@ -46,7 +49,7 @@ def test_lock_resets_the_failure_count() -> None:
 def test_success_resets_failures_and_lock() -> None:
     make_account()
     fail(services.MAX_FAILED_LOGINS - 1)
-    services.record_successful_login()
+    services.record_successful_login(now=T0)
     fail(services.MAX_FAILED_LOGINS - 1)
     services.check_not_locked(now=T0)  # count restarted after the success
     account = get_account()
@@ -58,8 +61,21 @@ def test_success_resets_failures_and_lock() -> None:
 def test_services_do_nothing_before_the_account_exists() -> None:
     fail(services.MAX_FAILED_LOGINS + 1)
     services.check_not_locked(now=T0)
-    services.record_successful_login()
+    services.record_successful_login(now=T0)
     assert get_account() is None
+
+
+@pytest.mark.django_db
+def test_attempts_in_flight_when_the_lock_lands_cannot_log_in_or_reset_it() -> None:
+    make_account()
+    fail(services.MAX_FAILED_LOGINS)  # a parallel attempt locked login meanwhile
+    with pytest.raises(services.LoginLocked):
+        services.record_successful_login(now=T0)
+    fail(1)  # a late failure must not restart the count
+    account = get_account()
+    assert account is not None
+    assert account.locked_until == T0 + services.LOCK_DURATION
+    assert account.failed_logins == 0
 
 
 # --- through Django's authenticate(), as admin and the API use it -------------------
@@ -77,11 +93,44 @@ def test_right_password_logs_in() -> None:
 
 
 @pytest.mark.django_db
+def test_username_in_another_unicode_form_logs_in() -> None:
+    account = get_user_model().objects.create_superuser(username="Đỗ", password=OWNER_PASSWORD)
+    decomposed = unicodedata.normalize("NFD", "Đỗ")
+    assert decomposed != "Đỗ"
+    assert login(decomposed, OWNER_PASSWORD) == account
+
+
+@pytest.mark.django_db
+def test_async_login_goes_through_the_limit() -> None:
+    make_account()
+    for _ in range(services.MAX_FAILED_LOGINS):
+        assert async_to_sync(aauthenticate)(username=OWNER_USERNAME, password="wrong-pw") is None
+    account = get_account()
+    assert account is not None
+    assert account.locked_until is not None  # the async path counted the failures
+
+
+@pytest.mark.django_db
 def test_wrong_usernames_count_towards_the_lock() -> None:
     make_account()
     for attempt in range(services.MAX_FAILED_LOGINS):
         assert login(f"guess-{attempt}", OWNER_PASSWORD) is None
     assert login(OWNER_USERNAME, OWNER_PASSWORD) is None  # locked, even with the right one
+
+
+@pytest.mark.django_db
+def test_logs_never_contain_usernames_or_passwords(caplog: pytest.LogCaptureFixture) -> None:
+    make_account()
+    caplog.set_level(logging.DEBUG)
+    login(OWNER_USERNAME, OWNER_PASSWORD)
+    login("typed-wrong-name", "typed-wrong-password")
+    for _ in range(services.MAX_FAILED_LOGINS):
+        login(OWNER_USERNAME, "typed-wrong-password")
+    text = caplog.text
+    assert "login ok" in text
+    assert "login locked" in text
+    for secret in (OWNER_USERNAME, OWNER_PASSWORD, "typed-wrong-name", "typed-wrong-password"):
+        assert secret not in text
 
 
 @pytest.mark.django_db

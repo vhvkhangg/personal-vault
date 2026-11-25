@@ -15,14 +15,13 @@ def test_health_endpoint_answers_ok_without_login(client: Client) -> None:
 def test_every_operation_requires_login_unless_allowlisted() -> None:
     # The OpenAPI schema marks every operation that needs auth with `security`.
     schema = api.get_openapi_schema()
-    open_operations = {
-        operation["operationId"]
-        for path_item in schema["paths"].values()
-        for operation in path_item.values()
-        if not operation.get("security")
-    }
+    operations = [op for path_item in schema["paths"].values() for op in path_item.values()]
+    open_operations = {op["operationId"] for op in operations if not op.get("security")}
     assert open_operations == ANONYMOUS_OPERATIONS
     assert api.auth == [django_auth]
+    # Protected operations must use the session scheme, not a custom auth that lets anyone in.
+    schemes = {str(op["security"]) for op in operations if op["operationId"] not in open_operations}
+    assert schemes == {str([{"SessionAuth": []}])}
 
 
 @pytest.mark.django_db

@@ -24,3 +24,7 @@ def test_admin_cannot_add_or_delete_the_account() -> None:
     user_admin = site._registry[User]
     assert user_admin.has_add_permission(request) is False
     assert user_admin.has_delete_permission(request, account) is False
+    # Unticking these would lock the owner out with no way back in.
+    assert {"is_active", "is_staff", "is_superuser"} <= set(
+        user_admin.get_readonly_fields(request, account)
+    )

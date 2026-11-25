@@ -21,3 +21,7 @@ class User(AbstractUser):
             models.UniqueConstraint(fields=["is_owner"], name="users_single_account"),
             models.CheckConstraint(condition=models.Q(is_owner=True), name="users_is_owner_true"),
         ]
+
+    def __str__(self) -> str:
+        # The id, not the username: admin stores str(obj) in its action log.
+        return str(self.pk)

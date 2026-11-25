@@ -5,6 +5,7 @@ import pytest
 from django.test import Client
 
 from apps.users import services
+from apps.users.selectors import get_account
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
 
 
@@ -84,5 +85,8 @@ def test_admin_login_page_is_limited_too(client: Client) -> None:
     make_account()
     for _ in range(services.MAX_FAILED_LOGINS):
         client.post("/admin/login/", {"username": OWNER_USERNAME, "password": "wrong-pw-123"})
+    account = get_account()
+    assert account is not None
+    assert account.locked_until is not None  # the admin form really went through the limit
     client.post("/admin/login/", {"username": OWNER_USERNAME, "password": OWNER_PASSWORD})
     assert client.get("/api/auth/me").status_code == 401

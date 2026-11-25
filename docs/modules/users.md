@@ -96,6 +96,11 @@ UI (Django admin already has one); two-factor login (not needed for a local-only
 
 ## Slice 2 — Privacy mode
 Specified when slice 1 is done (design already fixed in [privacy.md](../privacy.md)).
+Carried over from the slice 1 review:
+- Every login (admin and API) clears the privacy keys, because Django's `login()` keeps
+  session data on re-login; test that both paths leave PUBLIC.
+- `users.selectors.get_account()` takes no `mode` (machine-local, no vault data); the
+  planned "selectors take `mode`" architecture test exempts `users` with that reason.
 
 ## Decisions (slice 1, owner, 2026-11-25)
 Single account; 5 failures → 15-minute lock with a generic message; login lasts 14 days;

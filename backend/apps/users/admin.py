@@ -15,7 +15,13 @@ else:
 
 @admin.register(User)
 class AccountAdmin(BaseUserAdmin):
-    """The single account: it can be edited (password, name) but not added or deleted."""
+    """The single account: it can be edited (password, name) but not added or deleted.
+
+    The flags that let it sign in to admin are read-only: unticking one would lock the
+    owner out, and no second account can be created to get back in.
+    """
+
+    readonly_fields = ("is_active", "is_staff", "is_superuser", "last_login", "date_joined")
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

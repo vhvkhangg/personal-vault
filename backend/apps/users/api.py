@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpRequest, HttpResponse
-from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
+from django.views.decorators.csrf import ensure_csrf_cookie
 from ninja import Router, Status
+from ninja.errors import HttpError
 from ninja.utils import check_csrf
 
-from apps.users.models import User
 from apps.users.schemas import AccountOut, ErrorOut, LoginIn
+from apps.users.selectors import get_account
 
 router = Router(tags=["auth"])
 
@@ -21,7 +20,6 @@ LOGIN_FAILED = "Wrong username or password."
 
 @router.get("/csrf", auth=None, response={204: None}, summary="Set the CSRF cookie")
 @ensure_csrf_cookie
-@csrf_exempt
 def csrf(request: HttpRequest) -> HttpResponse:
     return HttpResponse(status=204)
 
@@ -48,5 +46,8 @@ def logout_view(request: HttpRequest) -> Status[None]:
 
 @router.get("/me", response=AccountOut, summary="The logged-in account")
 def me(request: HttpRequest) -> AccountOut:
-    account = cast(User, request.user)  # django_auth has already rejected anonymous users
+    # django_auth has already required a login, and there is only one account.
+    account = get_account()
+    if account is None:
+        raise HttpError(401, "Not logged in.")
     return AccountOut(id=account.pk, username=account.get_username())
