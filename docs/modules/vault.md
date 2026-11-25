@@ -404,3 +404,91 @@ and the two never overlap.
 Decisions (owner, 2026-11-25): dedup also checks the trash; no automatic emptying;
 hard delete allowed in PUBLIC mode for entries that mode can see; trash API in this
 slice; no separate trash for child records.
+
+---
+
+## Slice 7 — Search
+
+### What the owner gets
+- One search over every entry: type words, get the matching entries, best first. A
+  search can be narrowed to one kind and to tags ("cổ trang" within stories tagged HE).
+- In this slice an entry's searchable text is its names (every language, aliases) and
+  its tag names. Modules add their own text in later phases (a story's summary, a film's
+  notes) by registering a search source; nothing in `vault` changes for that.
+- Diacritics matter, as in dedup (brief §8: no accent-free search). Chinese, Japanese
+  and Korean match by substring.
+- `POST /api/search`; the UI comes in Phase 9.
+
+### Index (one search document per entry)
+Two FTS5 tables, `vault_search_words` (`unicode61`, diacritics kept) and
+`vault_search_trigram` (`trigram`), one row per entry: `names` (all its names,
+normalized), `other` (tag names and module text, normalized) and `entry_id` (unindexed).
+The rows hold no sensitivity: every search reads them only as candidate ids and filters
+those through `visible`, so a sensitivity change, a trash move or a restore needs no
+re-flagging. A database trigger removes an entry's rows when the entry is purged, as for
+names (slice 4).
+
+### Keeping the index in step (one place)
+- `index_entry(entry_id)` rebuilds that entry's document from the search sources and
+  replaces its rows. `save_with_stamp`, which every entry write already goes through,
+  calls it, so adding a name, tagging, rating or trashing re-indexes with no extra code.
+  Module create services (Phase 3) call it once after creating the entry.
+- Renaming a tag changes the text of every entry that has it: `rename_tag` re-indexes
+  them (no stamp: the entries themselves did not change, so sync sees no write).
+- `manage.py rebuild_search_index` rebuilds every document. It is for development and
+  for after a change to the indexing rules; the migration creates empty tables, and there
+  are no entries to back-fill before Phase 3 (no data migration).
+
+### Search sources (Registry pattern)
+`vault.search_sources.register(kind, source)`: a source takes an entry and returns its
+extra text. The vault's own sources (names, tag names) apply to every kind. Adding a
+module's text is one `register` call in its `AppConfig.ready()`.
+
+### Internal read scope (privacy.md → Sync, backup and indexing)
+`vault.internal` holds the reads that must see every row (PRIVATE and trashed): the
+indexer uses it now, sync and backup later. An import-linter contract forbids every
+`api`, `admin` and `schemas` module from importing it, so no endpoint can reach it.
+
+### Matching and ranking
+- Words: every word of the query must appear (AND); the last word may be unfinished
+  ("đấu ph" finds "Đấu Phá…"), for search as you type. CJK: substring, as in dedup.
+- Candidates are filtered by `visible` (mode, live only), kind and tags **before** they
+  are ranked or cut, and the score uses only the query and the entry's own text, never
+  FTS5 `bm25` or any statistic over other rows (the slice 4 lesson: PRIVATE rows must
+  not change which PUBLIC results appear or their order).
+- Order: a name equal to the query, then all words in one name, then all words found
+  only across names and other text; ties by most recently updated, then id.
+- At most 200 results, paginated (50 per page by default).
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| POST | `/api/search` | Body `{text, kind?, tags?}`; paginated `EntryOut` items in rank order |
+
+POST, so the words never reach a URL, history or server log (privacy.md). An empty or
+punctuation-only query returns an empty page. `tags` are ids, at most 20, AND, with the
+same rule as the entry list (a hidden tag answers like an unknown one).
+
+### Privacy
+- PUBLIC mode finds only live PUBLIC entries; there is no "found in a private entry"
+  flag (dedup is the only place with one, by design).
+- A PRIVATE entry's words never change a PUBLIC answer: not its results, its count, its
+  pages or its order (differential canary check).
+- Logs never carry the query text.
+
+### Canary
+Search probes send every PRIVATE name and the PRIVATE-only tag's name as the query, with
+and without the kind and tag filters; the differential check covers counts and order.
+The positive control finds the PRIVATE notes in PRIVATE mode.
+
+### Tests (written first)
+Index follows every entry write, tag rename and purge; trashed entries are not found;
+AND and prefix matching, CJK substring; ranking tiers; kind and tag filters; empty
+query; rebuild command equals incremental indexing; architecture test that `api`,
+`admin` and `schemas` never import `vault.internal`; hypothesis property: PUBLIC
+results for any query equal the results after deleting every hidden entry.
+
+### Deferred
+- Snippets with the matched words highlighted (with the UI, Phase 9).
+- Text from module fields (each module's phase); Ideaverse notes are searched by the
+  Reader and RAG (Phase 8), not by this index.

@@ -32,7 +32,8 @@ Single place for project state. Update at every step boundary; history lives in 
   API; canary write probes that roll back and flag any change to PRIVATE rows). Code +
   privacy review: 2 rounds each; round 2 clean. Spec `docs/modules/vault.md`, plan
   `docs/plans/2-6-trash.md`.
-- Next: Phase 2, slice 7 **Search** — write the spec.
+- Phase 2, slice 7 **Search**: spec written (`docs/modules/vault.md` → Slice 7). Next:
+  owner approves the spec, then the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
   speed, and the Dependabot alerts on `fast-uri` in the Archify skill's lockfile.
