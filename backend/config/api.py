@@ -11,6 +11,8 @@ from django.http import HttpRequest
 from ninja import NinjaAPI, Schema
 from ninja.security import django_auth
 
+from apps.users.api import router as auth_router
+
 api = NinjaAPI(
     title="Personal Vault API",
     version="0.1.0",
@@ -19,7 +21,11 @@ api = NinjaAPI(
 )
 
 # Operations reachable without login. Keep this list tiny; a test enforces it.
-ANONYMOUS_OPERATIONS = frozenset({"config_api_health"})  # OpenAPI operationIds
+ANONYMOUS_OPERATIONS = frozenset(  # OpenAPI operationIds
+    {"config_api_health", "apps_users_api_csrf", "apps_users_api_login_view"}
+)
+
+api.add_router("/auth/", auth_router)
 
 
 class HealthOut(Schema):

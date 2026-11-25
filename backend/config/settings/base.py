@@ -72,10 +72,15 @@ def sqlite_database(path: Path) -> dict[str, Any]:
 
 
 AUTH_USER_MODEL = "users.User"
+# Every login (admin and API) goes through the login limit (docs/modules/users.md).
+AUTHENTICATION_BACKENDS = ["apps.users.auth.ThrottledModelBackend"]
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.Argon2PasswordHasher"]
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
-    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 12},
+    },
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]

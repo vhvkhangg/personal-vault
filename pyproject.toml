@@ -55,6 +55,8 @@ known-first-party = ["config", "apps", "shared"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "S603"]
+# Django `Meta.constraints` lists are the framework's own pattern.
+"**/models.py" = ["RUF012"]
 "scripts/check.py" = ["S603", "S607", "T201"]
 # String paths on purpose: normpath resolves ".." without touching the filesystem.
 ".claude/hooks/*.py" = ["S603", "S607", "PTH111", "PTH118"]
@@ -99,7 +101,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(api) | (admin)", "(schemas)", "(services)", "(selectors)", "(adapters)", "models"]
+layers = ["(api) | (admin) | (auth)", "(schemas)", "(services)", "(selectors)", "(adapters)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "shared holds pure helpers and imports no app or config code"
