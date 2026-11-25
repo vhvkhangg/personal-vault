@@ -97,3 +97,59 @@ class EntryName(models.Model):
 
     def __str__(self) -> str:
         return str(self.id)
+
+
+TAG_NAME_MAX_LENGTH = 100
+
+
+class TagGroup(models.Model):
+    """A family of tags (Kết thúc, Cặp đôi…). Groups are structure, always listed."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    name = models.CharField(max_length=TAG_NAME_MAX_LENGTH)
+    normalized = models.CharField(max_length=TAG_NAME_MAX_LENGTH, unique=True, editable=False)
+    # At most one tag of this group per entry (an ending is HE or BE, not both).
+    single_choice = models.BooleanField(default=False)
+    position = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["position", "name"]
+
+    def __str__(self) -> str:
+        return str(self.id)
+
+
+class Tag(models.Model):
+    """A label the owner puts on entries. Its name may itself be private, so PUBLIC mode
+    lists a tag only when a visible entry has it (docs/modules/vault.md → Slice 5)."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    group = models.ForeignKey(TagGroup, on_delete=models.PROTECT, related_name="tags")
+    name = models.CharField(max_length=TAG_NAME_MAX_LENGTH)
+    normalized = models.CharField(max_length=TAG_NAME_MAX_LENGTH, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["group", "normalized"], name="vault_tag_unique_per_group"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)
+
+
+class EntryTag(models.Model):
+    """A tag on an entry: a child record of the entry."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="tags")
+    tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name="entry_tags")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["entry", "tag"], name="vault_entrytag_unique"),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)

@@ -6,13 +6,14 @@ happens). Anything other than `PrivacyMode.PRIVATE` is treated as PUBLIC.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from django.db.models import Model, OuterRef, QuerySet, Subquery
+from django.db.models import Count, Model, OuterRef, Q, QuerySet, Subquery
 
 from apps.vault import adapters
-from apps.vault.models import Entry, EntryName
+from apps.vault.models import Entry, EntryName, Tag, TagGroup
 from apps.vault.sensitivity import public_entries, with_sensitivity
 from shared.privacy import PrivacyMode
 from shared.text import has_cjk, normalize_name
@@ -59,9 +60,12 @@ def _with_primary_name(queryset: QuerySet[Entry]) -> QuerySet[Entry]:
     return queryset.annotate(**{PRIMARY_NAME: Subquery(primary[:1])})
 
 
-def list_entries(*, mode: PrivacyMode) -> QuerySet[Entry]:
-    entries = visible(Entry.objects.order_by("-created_at", "-id"), mode=mode)
-    return _with_primary_name(with_sensitivity(entries))
+def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:
+    """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
+    entries = Entry.objects.order_by("-created_at", "-id")
+    for tag_id in tag_ids:
+        entries = entries.filter(tags__tag_id=tag_id)
+    return _with_primary_name(with_sensitivity(visible(entries, mode=mode)))
 
 
 def get_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
@@ -170,3 +174,47 @@ def get_name(name_id: UUID, *, mode: PrivacyMode) -> EntryName:
     if name is None:
         raise EntryNotFound
     return name
+
+
+# --- tags (docs/modules/vault.md → Slice 5) -------------------------------------------
+
+
+@dataclass(frozen=True)
+class TagView:
+    id: UUID
+    name: str
+    count: int  # entries visible in the mode that have this tag
+
+
+@dataclass(frozen=True)
+class TagGroupView:
+    id: UUID
+    name: str
+    single_choice: bool
+    tags: list[TagView]
+
+
+def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
+    """Every group, in order, with its tags and counts over visible entries.
+
+    In PUBLIC mode a tag no visible entry has is left out: its name alone could say
+    something private (derived-data rule, docs/privacy.md).
+    """
+    visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
+    tags = Tag.objects.annotate(
+        visible_count=Count("entry_tags", filter=Q(entry_tags__entry__in=visible_ids))
+    ).order_by("name")
+    if mode is not PrivacyMode.PRIVATE:
+        tags = tags.filter(visible_count__gt=0)
+    by_group: dict[UUID, list[TagView]] = {}
+    for tag in tags:
+        by_group.setdefault(tag.group_id, []).append(TagView(tag.id, tag.name, tag.visible_count))
+    return [
+        TagGroupView(group.id, group.name, group.single_choice, by_group.get(group.id, []))
+        for group in TagGroup.objects.all()
+    ]
+
+
+def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[Tag]:
+    entry = get_entry(entry_id, mode=mode)
+    return Tag.objects.filter(entry_tags__entry=entry).order_by("group__position", "name")

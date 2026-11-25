@@ -1,0 +1,98 @@
+"""What PUBLIC mode may see of tags (docs/modules/vault.md → Slice 5 → Privacy)."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from apps.vault import services
+from apps.vault.models import Entry, Tag
+from apps.vault.selectors import list_entries, list_tag_groups, visible
+from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
+from shared.ids import new_id
+from shared.privacy import PrivacyMode
+
+T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+PUBLIC = PrivacyMode.PUBLIC
+PRIVATE = PrivacyMode.PRIVATE
+
+
+def counts(mode: PrivacyMode) -> dict[str, int]:
+    return {t.name: t.count for g in list_tag_groups(mode=mode) for t in g.tags}
+
+
+def tagged(kind: str, *names: str) -> UUID:
+    entry = make_entry(kind=kind)
+    for name in names:
+        services.tag_entry(entry.pk, Tag.objects.get(name=name).pk, mode=PRIVATE, now=T0)
+    return entry.pk
+
+
+@pytest.fixture
+def secret_tag() -> Tag:
+    group = services.create_group(name="Riêng")
+    return services.create_tag(group.pk, name="Bí Mật CANARY-PRIVATE")
+
+
+@pytest.mark.django_db
+def test_public_mode_lists_only_tags_of_visible_entries(secret_tag: Tag) -> None:
+    tagged(PUBLIC_KIND, "HE")
+    tagged(PRIVATE_KIND, "HE", secret_tag.name)
+    public = counts(PUBLIC)
+    assert public == {"HE": 1}  # the hidden entry is not counted; its own tag is not listed
+    private = counts(PRIVATE)
+    assert private["HE"] == 2
+    assert private[secret_tag.name] == 1
+    assert private["BE"] == 0  # PRIVATE mode lists unused tags too
+
+
+@pytest.mark.django_db
+def test_groups_are_always_listed_in_order() -> None:
+    names = [g.name for g in list_tag_groups(mode=PUBLIC)]
+    assert names[:5] == ["Kết thúc", "Cặp đôi", "Bối cảnh", "Thể loại", "Khác"]
+
+
+@pytest.mark.django_db
+def test_filter_needs_all_tags() -> None:
+    both = tagged(PUBLIC_KIND, "HE", "1v1", "Cổ Trang")
+    tagged(PUBLIC_KIND, "HE", "Cổ Trang")
+    ids = [Tag.objects.get(name=n).pk for n in ("HE", "1v1", "Cổ Trang")]
+    assert [e.pk for e in list_entries(mode=PUBLIC, tag_ids=ids)] == [both]
+
+
+@pytest.mark.django_db
+def test_filter_by_a_private_only_tag_looks_like_an_unknown_tag(secret_tag: Tag) -> None:
+    tagged(PRIVATE_KIND, secret_tag.name)
+    assert list(list_entries(mode=PUBLIC, tag_ids=[secret_tag.pk])) == []
+    assert list(list_entries(mode=PUBLIC, tag_ids=[new_id()])) == []
+    assert len(list_entries(mode=PRIVATE, tag_ids=[secret_tag.pk])) == 1
+
+
+# --- property: PUBLIC tag counts are the counts as if hidden entries did not exist ----
+
+TAG_NAMES = ["HE", "BE", "1v1", "Cổ Trang", "Hiện Đại"]
+entry_specs = st.lists(
+    st.tuples(
+        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND]),
+        st.lists(st.sampled_from(TAG_NAMES), unique=True, max_size=3),
+    ),
+    max_size=10,
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=entry_specs)
+def test_public_counts_ignore_hidden_entries(specs: list[tuple[str, list[str]]]) -> None:
+    Entry.objects.all().delete()
+    for kind, names in specs:
+        tagged(kind, *names)
+    public = counts(PUBLIC)
+    hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
+    hidden.delete()
+    without_hidden = {name: n for name, n in counts(PRIVATE).items() if n > 0}
+    assert public == without_hidden

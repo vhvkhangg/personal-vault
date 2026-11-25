@@ -64,3 +64,22 @@ class DedupOut(Schema):
     private_exact: bool
     private_similar: bool
     message: str | None
+
+
+class TagOut(Schema):
+    id: UUID
+    name: str
+    count: int
+
+
+class TagGroupOut(Schema):
+    id: UUID
+    name: str
+    single_choice: bool
+    tags: list[TagOut]
+
+
+class EntryTagOut(Schema):
+    id: UUID
+    name: str
+    group_id: UUID

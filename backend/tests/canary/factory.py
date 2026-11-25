@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from apps.vault.models import NameLanguage
+from apps.vault.models import NameLanguage, Tag
 from apps.vault.sensitivity import effective_sensitivity
-from apps.vault.services import add_name
+from apps.vault.services import add_name, create_group, create_tag, tag_entry
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -100,7 +100,26 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=True, kind=UNKNOWN_KIND, sensitivity_override=Sensitivity.PUBLIC)
     _note(fixtures, private=True, kind=CONDITIONAL_KIND)  # rating unknown
     _note(fixtures, private=True, kind=JOINED_KIND)  # child condition not met
+    _tag_notes(fixtures)
     return fixtures
+
+
+def _tag_notes(fixtures: Fixtures) -> None:
+    """A tag only PRIVATE notes use (its name carries the canary), and a seeded tag that
+    PUBLIC and PRIVATE notes share (its PUBLIC count must ignore the PRIVATE ones)."""
+    group = create_group(name="Canary group")
+    secret = create_tag(group.pk, name=f"Secret {CANARY}")
+    shared = Tag.objects.get(name="Cổ Trang")
+    fixtures.private_ids.append(secret.pk)
+    fixtures.public_ids.append(shared.pk)
+    now = SystemClock().now()
+    for note in CanaryNote.objects.filter(pk__in=fixtures.private_ids):
+        for tag in (secret, shared):
+            link = tag_entry(note.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=now)
+            fixtures.private_ids.append(link.pk)
+    for note in CanaryNote.objects.filter(pk__in=fixtures.public_ids):
+        link = tag_entry(note.pk, shared.pk, mode=PrivacyMode.PRIVATE, now=now)
+        fixtures.public_ids.append(link.pk)
 
 
 def delete_private(fixtures: Fixtures) -> None:

@@ -1,17 +1,27 @@
 """Entries, names and dedup API (docs/modules/vault.md). Writes come with Phase 3."""
 
-from __future__ import annotations
-
+# No `from __future__ import annotations`: ninja builds query-parameter models from the
+# real types (Python 3.14 already evaluates annotations lazily).
 from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest
-from ninja import Router
+from ninja import Query, Router
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.vault import selectors
-from apps.vault.models import Entry, EntryName
-from apps.vault.schemas import DedupIn, DedupOut, EntryOut, ErrorOut, NameMatchOut, NameOut
+from apps.vault.models import Entry, EntryName, Tag
+from apps.vault.schemas import (
+    DedupIn,
+    DedupOut,
+    EntryOut,
+    EntryTagOut,
+    ErrorOut,
+    NameMatchOut,
+    NameOut,
+    TagGroupOut,
+    TagOut,
+)
 from shared.privacy import request_mode
 
 router = Router(tags=["entries"])
@@ -19,8 +29,9 @@ router = Router(tags=["entries"])
 
 @router.get("", response=list[EntryOut], summary="Entries visible in the current mode")
 @paginate(LimitOffsetPagination)
-def list_entries(request: HttpRequest) -> QuerySet[Entry]:
-    return selectors.list_entries(mode=request_mode(request))
+def list_entries(request: HttpRequest, tags: list[UUID] = Query([])) -> QuerySet[Entry]:  # type: ignore[type-arg]  # noqa: B008
+    # `tags`: tag ids (UUIDs, never names); entries must have all of them.
+    return selectors.list_entries(mode=request_mode(request), tag_ids=tags)
 
 
 @router.get("/{entry_id}", response={200: EntryOut, 404: ErrorOut}, summary="One entry")
@@ -49,3 +60,24 @@ def dedup(request: HttpRequest, payload: DedupIn) -> DedupOut:
         private_similar=result.private_similar,
         message=result.message,
     )
+
+
+@router.get("/{entry_id}/tags", response={200: list[EntryTagOut], 404: ErrorOut}, summary="Tags")
+def list_entry_tags(request: HttpRequest, entry_id: UUID) -> QuerySet[Tag]:
+    return selectors.list_entry_tags(entry_id, mode=request_mode(request))
+
+
+tags_router = Router(tags=["tags"])
+
+
+@tags_router.get("", response=list[TagGroupOut], summary="Tag groups and visible tags")
+def list_tag_groups(request: HttpRequest) -> list[TagGroupOut]:
+    return [
+        TagGroupOut(
+            id=group.id,
+            name=group.name,
+            single_choice=group.single_choice,
+            tags=[TagOut(**vars(tag)) for tag in group.tags],
+        )
+        for group in selectors.list_tag_groups(mode=request_mode(request))
+    ]

@@ -36,6 +36,15 @@ PROBES = [
         endpoint=("GET", "/api/entries/{entry_id}"), path=f"/api/entries/{ID}", returns_data=True
     ),
     Probe(
+        endpoint=("GET", "/api/entries"), path=f"/api/entries?tags={ID}", returns_data=True
+    ),  # tag filter: every id goes through it, including the PRIVATE-only tag's id
+    Probe(endpoint=("GET", "/api/tags"), path="/api/tags", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/entries/{entry_id}/tags"),
+        path=f"/api/entries/{ID}/tags",
+        returns_data=True,
+    ),
+    Probe(
         endpoint=("GET", "/api/entries/{entry_id}/names"),
         path=f"/api/entries/{ID}/names",
         returns_data=True,

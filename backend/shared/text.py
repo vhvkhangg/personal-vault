@@ -49,3 +49,10 @@ def has_letter_or_digit(text: str) -> bool:
 
 def has_cjk(text: str) -> bool:
     return any(low <= ord(char) <= high for char in text for low, high in _CJK_RANGES)
+
+
+def capitalize_words(text: str) -> str:
+    """First letter of every word in capitals, the rest as typed ("cổ trang" → "Cổ Trang",
+    "HE" → "HE", "1v1" → "1v1")."""
+    words = unicodedata.normalize("NFC", text).split()
+    return " ".join(word[:1].upper() + word[1:] for word in words)

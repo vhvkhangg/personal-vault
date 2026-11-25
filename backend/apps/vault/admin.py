@@ -1,0 +1,125 @@
+"""Admin for tag groups and tags (PRIVATE-mode tool, docs/privacy.md → Django admin).
+
+Every write goes through `vault.services` (CLAUDE.md hard rule 4): forms validate names
+with the service rules, and save/delete call the services.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from django import forms
+from django.contrib import admin, messages
+from django.db.models import QuerySet
+from django.http import HttpRequest
+
+from apps.vault import services
+from apps.vault.models import Tag, TagGroup
+from shared.clock import SystemClock
+
+_clock = SystemClock()
+
+# ModelForm and ModelAdmin are generic only in the type stubs, not at runtime.
+if TYPE_CHECKING:
+    GroupFormBase = forms.ModelForm[TagGroup]
+    TagFormBase = forms.ModelForm[Tag]
+    GroupAdminBase = admin.ModelAdmin[TagGroup]
+    TagAdminBase = admin.ModelAdmin[Tag]
+else:
+    GroupFormBase = TagFormBase = forms.ModelForm
+    GroupAdminBase = TagAdminBase = admin.ModelAdmin
+
+
+def _service_error(error: Exception) -> forms.ValidationError:
+    if isinstance(error, services.DuplicateTagName):
+        return forms.ValidationError("Tên này đã có.")
+    return forms.ValidationError("Tên cần có chữ hoặc số, tối đa 100 ký tự.")
+
+
+class TagGroupForm(GroupFormBase):
+    class Meta:
+        model = TagGroup
+        fields = ["name", "single_choice", "position"]
+
+    def clean_name(self) -> str:
+        try:
+            return services.clean_group_name(self.cleaned_data["name"], exclude_id=self.instance.pk)
+        except (services.DuplicateTagName, services.InvalidTagName) as error:
+            raise _service_error(error) from None
+
+
+class TagForm(TagFormBase):
+    class Meta:
+        model = Tag
+        fields = ["group", "name"]
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or {}
+        # On edit the group is read-only, so it is not in the form data.
+        group = cleaned.get("group") or (self.instance.group if self.instance.pk else None)
+        if group is not None and "name" in cleaned:
+            try:
+                cleaned["name"] = services.clean_tag_name(
+                    group.pk, cleaned["name"], exclude_id=self.instance.pk
+                )
+            except (services.DuplicateTagName, services.InvalidTagName) as error:
+                self.add_error("name", _service_error(error))
+        return cleaned
+
+
+@admin.register(TagGroup)
+class TagGroupAdmin(GroupAdminBase):
+    form = TagGroupForm
+    list_display = ["name", "single_choice", "position"]
+
+    def save_model(self, request: HttpRequest, obj: TagGroup, form: Any, change: bool) -> None:
+        data = form.cleaned_data
+        if change:
+            saved = services.update_group(
+                obj.pk, name=data["name"], single_choice=data["single_choice"],
+                position=data["position"],
+            )  # fmt: skip
+        else:
+            saved = services.create_group(
+                name=data["name"], single_choice=data["single_choice"], position=data["position"]
+            )
+        obj.pk, obj.name, obj.normalized = saved.pk, saved.name, saved.normalized
+
+    def has_delete_permission(self, request: HttpRequest, obj: TagGroup | None = None) -> bool:
+        # A group that still has tags cannot be deleted (services.GroupNotEmpty).
+        return obj is None or not obj.tags.exists()
+
+    def delete_model(self, request: HttpRequest, obj: TagGroup) -> None:
+        services.delete_group(obj.pk)
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[TagGroup]) -> None:
+        for group in queryset:
+            try:
+                services.delete_group(group.pk)
+            except services.GroupNotEmpty:
+                self.message_user(request, "Nhóm còn tag nên không xóa.", messages.WARNING)
+
+
+@admin.register(Tag)
+class TagAdmin(TagAdminBase):
+    form = TagForm
+    list_display = ["name", "group"]
+    list_filter = ["group"]
+
+    def get_readonly_fields(self, request: HttpRequest, obj: Tag | None = None) -> list[str]:
+        return ["group"] if obj is not None else []  # a tag stays in its group
+
+    def save_model(self, request: HttpRequest, obj: Tag, form: Any, change: bool) -> None:
+        data = form.cleaned_data
+        if change:
+            saved = services.rename_tag(obj.pk, name=data["name"])
+        else:
+            saved = services.create_tag(data["group"].pk, name=data["name"])
+        obj.pk, obj.name, obj.normalized = saved.pk, saved.name, saved.normalized
+
+    def delete_model(self, request: HttpRequest, obj: Tag) -> None:
+        services.delete_tag(obj.pk, now=_clock.now())
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
+        for tag in queryset:
+            services.delete_tag(tag.pk, now=_clock.now())
