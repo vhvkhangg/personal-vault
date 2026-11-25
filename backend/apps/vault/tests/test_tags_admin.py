@@ -1,10 +1,18 @@
 """Tag admin writes through the services (no direct model writes)."""
 
+import re
+from datetime import UTC, datetime
+
 import pytest
 from django.test import Client
 
+from apps.vault import services
 from apps.vault.models import Tag, TagGroup
+from apps.vault.tests.factories import make_entry
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
+
+T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -56,3 +64,37 @@ def test_renaming_a_tag_to_a_taken_name_is_a_form_error(admin_client: Client) ->
     assert response.status_code == 200
     modern.refresh_from_db()
     assert modern.name == "Hiện Đại"
+
+
+@pytest.mark.django_db
+def test_adding_a_tag_without_a_group_is_a_form_error(admin_client: Client) -> None:
+    response = admin_client.post("/admin/vault/tag/add/", {"name": "Sủng"})
+    assert response.status_code == 200
+    assert not Tag.objects.filter(name="Sủng").exists()
+
+
+@pytest.mark.django_db
+def test_admin_pages_show_group_names_not_ids(admin_client: Client) -> None:
+    group = TagGroup.objects.get(name="Bối cảnh")
+    tag = Tag.objects.filter(group=group).first()
+    assert tag is not None
+    for url in ("/admin/vault/tag/", "/admin/vault/tag/add/", f"/admin/vault/tag/{tag.pk}/change/"):
+        page = admin_client.get(url).content.decode()
+        assert "Bối cảnh" in page, url
+        # Ids may sit in attributes (option values, links), never in the visible text.
+        assert not re.search(rf">\s*{group.pk}\s*<", page), url
+
+
+@pytest.mark.django_db
+def test_admin_refuses_single_choice_while_an_entry_has_two_tags(admin_client: Client) -> None:
+    group = TagGroup.objects.get(name="Bối cảnh")
+    entry = make_entry()
+    for tag in Tag.objects.filter(group=group):
+        services.tag_entry(entry.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=T0)
+    response = admin_client.post(
+        f"/admin/vault/taggroup/{group.pk}/change/",
+        {"name": group.name, "single_choice": "on", "position": group.position},
+    )
+    assert response.status_code == 200
+    group.refresh_from_db()
+    assert group.single_choice is False

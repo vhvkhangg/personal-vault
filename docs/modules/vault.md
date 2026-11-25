@@ -253,26 +253,34 @@ used only on PRIVATE stories). So:
 - Filtering by a tag that only hidden entries use returns the same empty page as an
   unknown tag id. Tag ids travel in the query string (UUIDs only, never names).
 - An entry's tags are read through its entry (hidden entry → 404).
+- Tag ids given to services resolve through the mode: in PUBLIC mode a tag no visible
+  entry has answers like an unknown id. Consequence: in PUBLIC mode a record can only be
+  tagged with tags that some visible record already has; new or private-only tags are
+  used in PRIVATE mode.
 - Admin (PRIVATE-only) shows everything.
 
 ### Use cases (services)
-`create_group`, `rename_group`, `delete_group` (refused while it has tags),
+`create_group`, `update_group`, `delete_group` (refused while it has tags),
 `create_tag`, `rename_tag`, `delete_tag`, `tag_entry(entry_id, tag_id, *, mode, now)`,
 `untag_entry(...)`. In a single-choice group, `tag_entry` replaces the entry's current
-tag of that group. Admin saves and deletes call these services (`save_model` /
+tag of that group. A group cannot be switched to single choice while an entry has
+two or more of its tags (the owner removes the extra tags first). Admin saves and deletes call these services (`save_model` /
 `delete_model`), so admin never writes models directly.
 
 ### Reads and API
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/tags` | Groups in order, each with its tags visible in this mode and their counts |
-| GET | `/api/entries?tags=<id>&tags=<id>` | Entries that have **all** the given tags (AND), visible in this mode |
+| GET | `/api/entries?tags=<id>&tags=<id>` | Entries that have **all** the given tags (AND), visible in this mode; at most 20 ids (422 above) |
 | GET | `/api/entries/{id}/tags` | The entry's tags (404 if hidden or missing) |
 
 ### Seed data
 A migration adds the starting groups and tags (it only inserts, never changes or
 deletes; owner approved 2026-11-25): Kết thúc (single choice: HE, BE, OE), Cặp đôi
-(1v1), Bối cảnh (Cổ Trang, Hiện Đại), Thể loại (no tags yet), Khác.
+(1v1), Bối cảnh (Cổ Trang, Hiện Đại), Thể loại (no tags yet), Khác. The seeded rows
+have fixed ids, so both machines create the same rows and sync sees one "HE", not two.
+`TagGroup` and `Tag` `__str__` return the id (the admin history log stores it); admin
+shows names through its own labels.
 
 ### Canary
 PRIVATE fixtures get a tag used only by PRIVATE entries and named with the canary; the

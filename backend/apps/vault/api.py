@@ -25,11 +25,15 @@ from apps.vault.schemas import (
 from shared.privacy import request_mode
 
 router = Router(tags=["entries"])
+MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
 
 
 @router.get("", response=list[EntryOut], summary="Entries visible in the current mode")
 @paginate(LimitOffsetPagination)
-def list_entries(request: HttpRequest, tags: list[UUID] = Query([])) -> QuerySet[Entry]:  # type: ignore[type-arg]  # noqa: B008
+def list_entries(
+    request: HttpRequest,
+    tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
+) -> QuerySet[Entry]:
     # `tags`: tag ids (UUIDs, never names); entries must have all of them.
     return selectors.list_entries(mode=request_mode(request), tag_ids=tags)
 

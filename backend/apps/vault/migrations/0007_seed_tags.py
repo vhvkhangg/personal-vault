@@ -3,61 +3,85 @@
 Data migration, approved by the owner with the spec (2026-11-25). It only inserts, and
 skips anything that already exists, so running it twice is harmless. The reverse
 removes only seeded tags that no entry uses, and seeded groups left empty.
-Plain functions with `apps.get_model` (never the app's models or services).
+
+The ids are fixed so both machines create the same rows: two-way sync (Phase 5) then
+sees one "HE", not two. Plain functions with `apps.get_model` (never the app's models
+or services). It imports `shared.text`, which is pure (no models): a later change to
+`normalize_name` would also change what this seed computes, but these short names
+normalise the same under any sane rule, and the app rebuilds `normalized` anyway when
+the rule changes (as slice 4 did for names).
 """
 
 from typing import Any
+from uuid import UUID
 
 from django.db import migrations
 
-from shared.ids import new_id
 from shared.text import capitalize_words, normalize_name
 
-# (group, single choice, tags)
-SEED = [
-    ("Kết thúc", True, ["HE", "BE", "OE"]),
-    ("Cặp đôi", False, ["1v1"]),
-    ("Bối cảnh", False, ["cổ trang", "hiện đại"]),
-    ("Thể loại", False, []),
-    ("Khác", False, []),
+# (group id, group, single choice, [(tag id, tag)])
+SEED: list[tuple[str, str, bool, list[tuple[str, str]]]] = [
+    (
+        "01a21261-aef7-76da-9745-1523f11a7015",
+        "Kết thúc",
+        True,
+        [
+            ("01a21261-aef7-76da-9745-1528787655e6", "HE"),
+            ("01a21261-aef7-76da-9745-1529885df25d", "BE"),
+            ("01a21261-aef7-76da-9745-152af011ad71", "OE"),
+        ],
+    ),
+    (
+        "01a21261-aef7-76da-9745-152401441d7b",
+        "Cặp đôi",
+        False,
+        [("01a21261-aef7-76da-9745-152bc9e6feec", "1v1")],
+    ),
+    (
+        "01a21261-aef7-76da-9745-1525a3108545",
+        "Bối cảnh",
+        False,
+        [
+            ("01a21261-aef7-76da-9745-152c72905837", "cổ trang"),
+            ("01a21261-aef7-76da-9745-152d04ebf9d6", "hiện đại"),
+        ],
+    ),
+    ("01a21261-aef7-76da-9745-152678d65b84", "Thể loại", False, []),
+    ("01a21261-aef7-76da-9745-1527b6fa64a8", "Khác", False, []),
 ]
 
 
 def seed(apps: Any, schema_editor: Any) -> None:
     group_model = apps.get_model("vault", "TagGroup")
     tag_model = apps.get_model("vault", "Tag")
-    for position, (group_name, single_choice, tag_names) in enumerate(SEED):
+    for position, (group_id, group_name, single_choice, tags) in enumerate(SEED):
         group, _created = group_model.objects.get_or_create(
             normalized=normalize_name(group_name),
             defaults={
-                "id": new_id(),
+                "id": UUID(group_id),
                 "name": group_name,
                 "single_choice": single_choice,
                 "position": position,
             },
         )
-        for tag_name in tag_names:
+        for tag_id, tag_name in tags:
             name = capitalize_words(tag_name)
             tag_model.objects.get_or_create(
                 group=group,
                 normalized=normalize_name(name),
-                defaults={"id": new_id(), "name": name},
+                defaults={"id": UUID(tag_id), "name": name},
             )
 
 
 def unseed(apps: Any, schema_editor: Any) -> None:
     group_model = apps.get_model("vault", "TagGroup")
     tag_model = apps.get_model("vault", "Tag")
-    for group_name, _single_choice, tag_names in SEED:
-        group = group_model.objects.filter(normalized=normalize_name(group_name)).first()
-        if group is None:
-            continue
-        normalized_tags = [normalize_name(capitalize_words(name)) for name in tag_names]
+    for group_id, _name, _single_choice, tags in SEED:
         tag_model.objects.filter(
-            group=group, normalized__in=normalized_tags, entry_tags__isnull=True
+            pk__in=[UUID(tag_id) for tag_id, _tag in tags], entry_tags__isnull=True
         ).delete()
-        if not tag_model.objects.filter(group=group).exists():
-            group.delete()
+        if not tag_model.objects.filter(group_id=UUID(group_id)).exists():
+            group_model.objects.filter(pk=UUID(group_id)).delete()
 
 
 class Migration(migrations.Migration):

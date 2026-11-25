@@ -12,6 +12,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
+from django.db.models import Count
 
 from apps.vault import adapters
 from apps.vault.models import (
@@ -26,7 +27,7 @@ from apps.vault.models import (
     Tag,
     TagGroup,
 )
-from apps.vault.selectors import VaultError, get_entry, get_name
+from apps.vault.selectors import TagNotFound, VaultError, get_entry, get_name, get_tag
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -160,6 +161,9 @@ def set_primary_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entr
 
 
 # --- tags (docs/modules/vault.md → Slice 5) -------------------------------------------
+# Group and tag management (create/rename/delete and the name checks) reads every row:
+# it is a PRIVATE-mode tool (admin). An endpoint that exposes it must take the mode and
+# answer a hidden duplicate with the fixed private-entry message.
 
 
 class InvalidTagName(VaultError, ValueError):
@@ -174,15 +178,20 @@ class GroupNotEmpty(VaultError):
     """A group that still has tags cannot be deleted."""
 
 
-class TagNotFound(VaultError):
-    """No tag or group with this id."""
+class GroupNotFound(VaultError):
+    """No group with this id."""
+
+
+class GroupHasMultiTagEntries(VaultError):
+    """A group cannot become single-choice while an entry has several of its tags."""
 
 
 def _checked(name: str) -> tuple[str, str]:
     """(cleaned, normalized) or InvalidTagName."""
     cleaned = " ".join(unicodedata.normalize("NFC", name).split())
     normalized = normalize_name(cleaned)
-    if not has_letter_or_digit(normalized) or len(cleaned) > TAG_NAME_MAX_LENGTH:
+    too_long = max(len(cleaned), len(normalized)) > TAG_NAME_MAX_LENGTH
+    if not has_letter_or_digit(normalized) or too_long:
         raise InvalidTagName
     return cleaned, normalized
 
@@ -209,32 +218,55 @@ def clean_tag_name(group_id: UUID, name: str, *, exclude_id: UUID | None = None)
     return cleaned
 
 
+def group_has_multi_tag_entries(group_id: UUID) -> bool:
+    """Does any entry have two or more tags of this group? (all entries: PRIVATE tool)"""
+    return (
+        EntryTag.objects.filter(tag__group_id=group_id)
+        .values("entry_id")
+        .annotate(n=Count("id"))
+        .filter(n__gt=1)
+        .exists()
+    )
+
+
 def create_group(
     *, name: str, single_choice: bool = False, position: int | None = None
 ) -> TagGroup:
     cleaned = clean_group_name(name)
     if position is None:
         position = TagGroup.objects.count()
-    return TagGroup.objects.create(
-        name=cleaned,
-        normalized=normalize_name(cleaned),
-        single_choice=single_choice,
-        position=position,
-    )
+    try:
+        with transaction.atomic():  # savepoint: a parallel create of the same name
+            return TagGroup.objects.create(
+                name=cleaned,
+                normalized=normalize_name(cleaned),
+                single_choice=single_choice,
+                position=position,
+            )
+    except IntegrityError:
+        raise DuplicateTagName from None
 
 
+@transaction.atomic
 def update_group(group_id: UUID, *, name: str, single_choice: bool, position: int) -> TagGroup:
     group = TagGroup.objects.filter(pk=group_id).first()
     if group is None:
-        raise TagNotFound
+        raise GroupNotFound
+    if single_choice and not group.single_choice and group_has_multi_tag_entries(group_id):
+        raise GroupHasMultiTagEntries
     group.name = clean_group_name(name, exclude_id=group_id)
     group.normalized = normalize_name(group.name)
     group.single_choice = single_choice
     group.position = position
-    group.save()
+    try:
+        with transaction.atomic():
+            group.save()
+    except IntegrityError:
+        raise DuplicateTagName from None
     return group
 
 
+@transaction.atomic
 def delete_group(group_id: UUID) -> None:
     if Tag.objects.filter(group_id=group_id).exists():
         raise GroupNotEmpty
@@ -243,7 +275,7 @@ def delete_group(group_id: UUID) -> None:
 
 def create_tag(group_id: UUID, *, name: str) -> Tag:
     if not TagGroup.objects.filter(pk=group_id).exists():
-        raise TagNotFound
+        raise GroupNotFound
     cleaned = clean_tag_name(group_id, name)
     try:
         with transaction.atomic():
@@ -260,7 +292,11 @@ def rename_tag(tag_id: UUID, *, name: str) -> Tag:
         raise TagNotFound
     tag.name = clean_tag_name(tag.group_id, name, exclude_id=tag_id)
     tag.normalized = normalize_name(tag.name)
-    tag.save(update_fields=["name", "normalized"])
+    try:
+        with transaction.atomic():
+            tag.save(update_fields=["name", "normalized"])
+    except IntegrityError:
+        raise DuplicateTagName from None
     return tag
 
 
@@ -277,9 +313,7 @@ def delete_tag(tag_id: UUID, *, now: datetime) -> None:
 def tag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> EntryTag:
     """Put a tag on an entry; in a single-choice group it replaces the entry's tag."""
     entry = get_entry(entry_id, mode=mode)
-    tag = Tag.objects.select_related("group").filter(pk=tag_id).first()
-    if tag is None:
-        raise TagNotFound
+    tag = get_tag(tag_id, mode=mode)
     existing = EntryTag.objects.filter(entry=entry, tag=tag).first()
     if existing is not None:
         return existing

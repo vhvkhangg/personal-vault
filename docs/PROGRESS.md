@@ -23,8 +23,10 @@ Single place for project state. Update at every step boundary; history lives in 
   normalisation, exact + similar dedup with FTS5, PUBLIC-mode private flags, canary over
   dedup). Code + privacy review: 3 rounds each; round 3 clean. Spec
   `docs/modules/vault.md`, plan `docs/plans/2-4-names-dedup.md`.
-- Phase 2, slice 5 **Tags**: spec approved (no "NP", tag names in word capitals); plan
-  `docs/plans/2-5-tags.md`. Next: tests first.
+- Phase 2, slice 5 **Tags**: implemented (`c647934`); code review round 1 fixed (fixed
+  seed ids, admin labels, single-choice guard, API tests, tag lookup by mode). Next:
+  code + privacy review round 2, then push. Spec `docs/modules/vault.md`, plan
+  `docs/plans/2-5-tags.md`.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

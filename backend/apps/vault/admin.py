@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from django import forms
-from django.contrib import admin, messages
+from django.contrib import admin
 from django.db.models import QuerySet
 from django.http import HttpRequest
 
@@ -25,9 +25,25 @@ if TYPE_CHECKING:
     TagFormBase = forms.ModelForm[Tag]
     GroupAdminBase = admin.ModelAdmin[TagGroup]
     TagAdminBase = admin.ModelAdmin[Tag]
+    GroupChoiceBase = forms.ModelChoiceField[TagGroup]
 else:
     GroupFormBase = TagFormBase = forms.ModelForm
     GroupAdminBase = TagAdminBase = admin.ModelAdmin
+    GroupChoiceBase = forms.ModelChoiceField
+
+
+class GroupChoiceField(GroupChoiceBase):
+    """Group choices labelled with names (`TagGroup.__str__` is the id)."""
+
+    def label_from_instance(self, obj: TagGroup) -> str:
+        return obj.name
+
+
+class GroupFilter(admin.RelatedFieldListFilter):
+    """Filter tags by group, labelled with group names (`TagGroup.__str__` is the id)."""
+
+    def field_choices(self, field: Any, request: HttpRequest, model_admin: Any) -> list[Any]:
+        return list(TagGroup.objects.values_list("pk", "name"))
 
 
 def _service_error(error: Exception) -> forms.ValidationError:
@@ -47,16 +63,29 @@ class TagGroupForm(GroupFormBase):
         except (services.DuplicateTagName, services.InvalidTagName) as error:
             raise _service_error(error) from None
 
+    def clean_single_choice(self) -> bool:
+        single_choice: bool = self.cleaned_data["single_choice"]
+        if (
+            single_choice
+            and self.instance.pk
+            and services.group_has_multi_tag_entries(self.instance.pk)
+        ):
+            raise forms.ValidationError(
+                "Có mục đang mang nhiều tag của nhóm này; bỏ bớt tag trước khi bật."
+            )
+        return single_choice
+
 
 class TagForm(TagFormBase):
     class Meta:
         model = Tag
         fields = ["group", "name"]
+        field_classes = {"group": GroupChoiceField}
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean() or {}
         # On edit the group is read-only, so it is not in the form data.
-        group = cleaned.get("group") or (self.instance.group if self.instance.pk else None)
+        group = cleaned.get("group") or (self.instance.group if self.instance.group_id else None)
         if group is not None and "name" in cleaned:
             try:
                 cleaned["name"] = services.clean_tag_name(
@@ -93,21 +122,28 @@ class TagGroupAdmin(GroupAdminBase):
         services.delete_group(obj.pk)
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[TagGroup]) -> None:
+        # Django's bulk delete asks has_delete_permission per selected group first, so a
+        # group with tags never reaches here; the service still refuses it if one does.
         for group in queryset:
-            try:
-                services.delete_group(group.pk)
-            except services.GroupNotEmpty:
-                self.message_user(request, "Nhóm còn tag nên không xóa.", messages.WARNING)
+            services.delete_group(group.pk)
 
 
 @admin.register(Tag)
 class TagAdmin(TagAdminBase):
     form = TagForm
-    list_display = ["name", "group"]
-    list_filter = ["group"]
+    list_display = ["name", "group_name"]
+    list_filter = [("group", GroupFilter)]
+    list_select_related = ["group"]
+
+    @admin.display(description="group", ordering="group__position")
+    def group_name(self, obj: Tag) -> str:
+        return obj.group.name
 
     def get_readonly_fields(self, request: HttpRequest, obj: Tag | None = None) -> list[str]:
-        return ["group"] if obj is not None else []  # a tag stays in its group
+        return ["group_name"] if obj is not None else []  # a tag stays in its group
+
+    def get_fields(self, request: HttpRequest, obj: Tag | None = None) -> tuple[str, ...]:
+        return ("group_name", "name") if obj is not None else ("group", "name")
 
     def save_model(self, request: HttpRequest, obj: Tag, form: Any, change: bool) -> None:
         data = form.cleaned_data

@@ -116,6 +116,8 @@ class TagGroup(models.Model):
         ordering = ["position", "name"]
 
     def __str__(self) -> str:
+        # The id: the admin history log stores str(obj), and a name could outlive a
+        # deleted group there. Admin shows names through its own labels (admin.py).
         return str(self.id)
 
 
@@ -136,14 +138,14 @@ class Tag(models.Model):
         ]
 
     def __str__(self) -> str:
-        return str(self.id)
+        return str(self.id)  # see TagGroup.__str__
 
 
 class EntryTag(models.Model):
     """A tag on an entry: a child record of the entry."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="tags")
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="tag_links")
     tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name="entry_tags")
 
     class Meta:

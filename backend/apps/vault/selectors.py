@@ -63,8 +63,8 @@ def _with_primary_name(queryset: QuerySet[Entry]) -> QuerySet[Entry]:
 def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:
     """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
     entries = Entry.objects.order_by("-created_at", "-id")
-    for tag_id in tag_ids:
-        entries = entries.filter(tags__tag_id=tag_id)
+    for tag_id in dict.fromkeys(tag_ids):  # a repeated id adds no join
+        entries = entries.filter(tag_links__tag_id=tag_id)
     return _with_primary_name(with_sensitivity(visible(entries, mode=mode)))
 
 
@@ -218,3 +218,19 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
 def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[Tag]:
     entry = get_entry(entry_id, mode=mode)
     return Tag.objects.filter(entry_tags__entry=entry).order_by("group__position", "name")
+
+
+class TagNotFound(VaultError):
+    """No tag with this id is visible in this mode (hidden and missing look alike)."""
+
+
+def get_tag(tag_id: UUID, *, mode: PrivacyMode) -> Tag:
+    """A tag the mode may see: in PUBLIC mode only a tag that a visible entry has (the
+    same rule as `list_tag_groups`), so its name or existence never leaks."""
+    tags = Tag.objects.select_related("group").filter(pk=tag_id)
+    if mode is not PrivacyMode.PRIVATE:
+        tags = tags.filter(entry_tags__entry__in=visible(Entry.objects.all(), mode=mode))
+    tag = tags.first()
+    if tag is None:
+        raise TagNotFound
+    return tag

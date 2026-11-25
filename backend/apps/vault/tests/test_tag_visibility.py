@@ -9,10 +9,10 @@ from hypothesis import strategies as st
 
 from apps.vault import services
 from apps.vault.models import Entry, Tag
-from apps.vault.selectors import list_entries, list_tag_groups, visible
+from apps.vault.selectors import TagNotFound, list_entries, list_tag_groups, visible
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
 from shared.ids import new_id
-from shared.privacy import PrivacyMode
+from shared.privacy import PrivacyMode, Sensitivity
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 PUBLIC = PrivacyMode.PUBLIC
@@ -23,8 +23,8 @@ def counts(mode: PrivacyMode) -> dict[str, int]:
     return {t.name: t.count for g in list_tag_groups(mode=mode) for t in g.tags}
 
 
-def tagged(kind: str, *names: str) -> UUID:
-    entry = make_entry(kind=kind)
+def tagged(kind: str, *names: str, nsfw: bool = False, override: Sensitivity | None = None) -> UUID:
+    entry = make_entry(kind=kind, nsfw=nsfw, override=override)
     for name in names:
         services.tag_entry(entry.pk, Tag.objects.get(name=name).pk, mode=PRIVATE, now=T0)
     return entry.pk
@@ -46,6 +46,19 @@ def test_public_mode_lists_only_tags_of_visible_entries(secret_tag: Tag) -> None
     assert private["HE"] == 2
     assert private[secret_tag.name] == 1
     assert private["BE"] == 0  # PRIVATE mode lists unused tags too
+
+
+@pytest.mark.django_db
+def test_public_mode_cannot_use_a_tag_it_cannot_see(secret_tag: Tag) -> None:
+    hidden_only = tagged(PRIVATE_KIND, secret_tag.name)
+    shown = make_entry(kind=PUBLIC_KIND)
+    with pytest.raises(TagNotFound) as private_tag:
+        services.tag_entry(shown.pk, secret_tag.pk, mode=PUBLIC, now=T0)
+    with pytest.raises(TagNotFound) as unknown_tag:
+        services.tag_entry(shown.pk, new_id(), mode=PUBLIC, now=T0)
+    assert str(private_tag.value) == str(unknown_tag.value)
+    assert hidden_only is not None
+    services.tag_entry(shown.pk, secret_tag.pk, mode=PRIVATE, now=T0)  # PRIVATE mode may
 
 
 @pytest.mark.django_db
@@ -77,6 +90,8 @@ entry_specs = st.lists(
     st.tuples(
         st.sampled_from([PUBLIC_KIND, PRIVATE_KIND]),
         st.lists(st.sampled_from(TAG_NAMES), unique=True, max_size=3),
+        st.booleans(),  # nsfw
+        st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),  # override
     ),
     max_size=10,
 )
@@ -87,10 +102,12 @@ entry_specs = st.lists(
     max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
 @given(specs=entry_specs)
-def test_public_counts_ignore_hidden_entries(specs: list[tuple[str, list[str]]]) -> None:
+def test_public_counts_ignore_hidden_entries(
+    specs: list[tuple[str, list[str], bool, Sensitivity | None]],
+) -> None:
     Entry.objects.all().delete()
-    for kind, names in specs:
-        tagged(kind, *names)
+    for kind, names, nsfw, override in specs:
+        tagged(kind, *names, nsfw=nsfw, override=override)
     public = counts(PUBLIC)
     hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
     hidden.delete()

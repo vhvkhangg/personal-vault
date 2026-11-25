@@ -133,3 +133,24 @@ def test_hidden_entry_cannot_be_tagged_or_read_in_public_mode() -> None:
         services.tag_entry(hidden.pk, t.pk, mode=PUBLIC, now=T0)
     with pytest.raises(EntryNotFound):
         list_entry_tags(hidden.pk, mode=PUBLIC)
+
+
+@pytest.mark.django_db
+def test_group_cannot_become_single_choice_while_an_entry_has_two_of_its_tags() -> None:
+    setting = TagGroup.objects.get(name="Bối cảnh")
+    entry = make_entry()
+    for t in Tag.objects.filter(group=setting):
+        services.tag_entry(entry.pk, t.pk, mode=PRIVATE, now=T0)
+    with pytest.raises(services.GroupHasMultiTagEntries):
+        services.update_group(setting.pk, name=setting.name, single_choice=True, position=0)
+    old_town = Tag.objects.get(group=setting, name="Cổ Trang")
+    services.untag_entry(entry.pk, old_town.pk, mode=PRIVATE, now=T0)
+    assert services.update_group(
+        setting.pk, name=setting.name, single_choice=True, position=0
+    ).single_choice
+
+
+@pytest.mark.django_db
+def test_seed_ids_are_fixed_so_both_machines_agree() -> None:
+    assert str(TagGroup.objects.get(name="Kết thúc").pk) == "01a21261-aef7-76da-9745-1523f11a7015"
+    assert str(Tag.objects.get(name="HE").pk) == "01a21261-aef7-76da-9745-1528787655e6"
