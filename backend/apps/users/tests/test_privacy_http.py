@@ -182,6 +182,17 @@ def test_status_polling_is_passive_even_without_the_header(
 
 
 @pytest.mark.django_db
+def test_requests_for_unknown_paths_do_not_keep_private_open(
+    owner_client: Client, clock: FakeClock
+) -> None:
+    unlock(owner_client)
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(minutes=1)
+    assert owner_client.get("/favicon.ico").status_code == 404  # sent by the browser itself
+    clock.current += timedelta(minutes=2)
+    assert status(owner_client) == "PUBLIC"
+
+
+@pytest.mark.django_db
 def test_idle_tabs_moving_to_the_pin_page_do_not_keep_private_open(
     owner_client: Client, clock: FakeClock
 ) -> None:
@@ -300,4 +311,6 @@ def test_admin_header_has_the_lock_button(owner_client: Client) -> None:
     page = owner_client.get("/admin/").content.decode()
     assert 'action="/privacy/lock/"' in page
     assert "location.replace" in page  # the idle guard runs on admin pages
+    assert "X-PV-Passive" in page  # it asks the server, so Khóa in another tab clears it
+    assert '<link rel="icon" href="data:,">' in page  # no automatic favicon request
     assert "<title>Personal Vault</title>" in page

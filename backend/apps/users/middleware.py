@@ -10,7 +10,7 @@ from collections.abc import Callable
 from urllib.parse import urlencode
 
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control
 
 from apps.users import selectors, services
@@ -21,13 +21,20 @@ PASSIVE_HEADER = "X-PV-Passive"
 
 def _is_passive(request: HttpRequest) -> bool:
     """Requests that are not a user action and must never keep PRIVATE open: polling
-    (status, or anything sending the header) and the PIN page shown by the idle guard,
-    which would otherwise let two idle tabs keep each other alive."""
+    (status, or anything sending the header), the PIN page shown by the idle guard
+    (otherwise two idle tabs keep each other alive), and paths that match no page, such
+    as the browser's own `/favicon.ico` request."""
     if request.headers.get(PASSIVE_HEADER) == "1":
         return True
     if request.path == reverse("api:privacy_status"):
         return True
-    return request.method == "GET" and request.path == reverse("privacy-unlock")
+    if request.method == "GET" and request.path == reverse("privacy-unlock"):
+        return True
+    try:
+        resolve(request.path_info)
+    except Resolver404:
+        return True
+    return False
 
 
 def _admin_gate(request: HttpRequest, mode: PrivacyMode) -> HttpResponse | None:

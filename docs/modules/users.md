@@ -104,14 +104,17 @@ The rules are fixed in [privacy.md](../privacy.md) (mode of a request, admin as 
 PRIVATE-mode tool, browser-side rules). This section is how `users` builds them.
 
 ### What the owner gets
-- Set a **6-digit PIN** once, on a small page that asks for the account password
-  (also used to change the PIN).
+- Set the first **6-digit PIN** on a small page that asks for the account password.
+  Changing it later needs PRIVATE mode (the current PIN) plus the password, so someone
+  at a logged-in screen cannot replace it (owner decision 2026-11-25). A forgotten PIN
+  is cleared by the owner in a terminal with `manage.py reset_pin` (README).
 - After login the app is in **PUBLIC** mode. Opening admin asks for the PIN first;
   the right PIN switches to **PRIVATE** and opens admin.
 - PRIVATE ends when the owner presses **Khóa** (a button in the admin header), after
   **10 minutes** without a click or keypress, when the app restarts, and on logout or a
   new login. An idle admin tab moves to the PIN page after 10 minutes (also after sleep
-  or when restored with Back), so a PRIVATE page does not stay on screen.
+  or when restored with Back). Every admin tab also asks the server every 15 seconds and
+  when it is shown again, so Khóa in one tab clears the others.
 - After **5 wrong PINs in a row**, the PIN is locked for **15 minutes** (login is not
   affected).
 
@@ -136,7 +139,8 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 - treats a request without a logged-in user as PUBLIC;
 - refreshes `last_action` for PRIVATE requests unless the request is **passive**: header
   `X-PV-Passive: 1` (polling such as sync status or job progress), the status API, or
-  a GET of the PIN page (where idle tabs go, so they cannot keep each other alive).
+  a GET of the PIN page (where idle tabs go, so they cannot keep each other alive), or
+  a path that matches no page (the browser's own `/favicon.ico` request).
   Typing in an admin form pings the server at most once a minute, so the server's
   timer follows real keypresses;
 - redirects every `/admin/` page except login/logout to the PIN page when the mode is
@@ -144,8 +148,10 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 - adds `Cache-Control: no-store` to every response for a logged-in user.
 
 ### Use cases (services)
-- `set_pin(*, password, new_pin)`: checks the account password; PIN must be exactly 6
-  digits and not trivial (all one digit, or 6 digits in a row up or down).
+- `set_pin(*, password, new_pin, now, mode)`: PIN must be exactly 6 digits and not
+  trivial (all one digit, or 6 digits in a row up or down); replacing an existing PIN
+  needs `mode` PRIVATE; the password check goes through the login limit.
+- `reset_pin()`: forgets the PIN (used only by the `reset_pin` command).
 - `unlock(session, *, pin, now)`: checks the PIN with the same 5-tries / 15-minute
   limit as login (shared limiter, so the rule exists once); on success sets both keys.
 - `lock(session)`: removes both keys. Also called on every login (a `user_logged_in`
@@ -159,7 +165,7 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 | Kind | Path | Purpose |
 |:---|:---|:---|
 | Page | `/privacy/unlock/` | PIN form (`autocomplete="one-time-code"`, so browsers never save it; numeric keypad); POST unlocks and returns to admin |
-| Page | `/privacy/pin/` | Set or change the PIN (account password + new PIN twice) |
+| Page | `/privacy/pin/` | Set the first PIN, or change it in PRIVATE mode (account password + new PIN twice) |
 | Page | `/privacy/lock/` | POST only; locks and shows the PIN page. Linked as **Khóa** in the admin header |
 | API | `GET /api/privacy/status` | `{mode}`; passive, never refreshes the timer |
 | API | `POST /api/privacy/unlock` | Body `{pin}`; 204, or 401 with one message for wrong or locked PIN |

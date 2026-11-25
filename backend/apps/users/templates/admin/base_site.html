@@ -14,29 +14,55 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 
 {% block extrahead %}
 {{ block.super }}
+{# No favicon request: browsers send it on their own, and it is not a user action. #}
+<link rel="icon" href="data:,">
 {% if user.is_authenticated and not hide_idle_guard %}
 <script>
   (function () {
     var idleMs = 10 * 60 * 1000 + 5000;
     var pingEveryMs = 60 * 1000;
+    var serverCheckMs = 15 * 1000;
     var lastInput = Date.now();
     var lastPing = Date.now();
+    var lastServerCheck = Date.now();
     var pinPage = "{% url 'privacy-unlock' %}?next=" + encodeURIComponent(window.location.pathname);
     function leave() { window.location.replace(pinPage); }
-    function check() { if (Date.now() - lastInput >= idleMs) { leave(); } }
-    function onInput() {
+    function ping() {
+      lastPing = Date.now();
+      fetch("{% url 'api:me' %}", { credentials: "same-origin" });
+    }
+    // Ask the server (passively) whether PRIVATE still holds, so Khóa in another tab,
+    // expiry or logout also clear this tab.
+    function checkServer() {
+      lastServerCheck = Date.now();
+      fetch("{% url 'api:privacy_status' %}", {
+        credentials: "same-origin", headers: { "X-PV-Passive": "1" }
+      }).then(function (response) {
+        return response.ok ? response.json() : { mode: "PUBLIC" };
+      }).then(function (data) {
+        if (data.mode !== "PRIVATE") { leave(); }
+      }).catch(leave);
+    }
+    function check() {
+      if (Date.now() - lastInput >= idleMs) { leave(); return; }
+      // Trailing ping: report the last keypresses even if typing stopped mid-minute.
+      if (lastInput > lastPing && Date.now() - lastPing > pingEveryMs) { ping(); }
+      if (Date.now() - lastServerCheck >= serverCheckMs) { checkServer(); }
+    }
+    function onInput(event) {
+      if (!event.isTrusted || event.repeat) { return; }  // a held key is not activity
       lastInput = Date.now();
-      if (lastInput - lastPing > pingEveryMs) {
-        lastPing = lastInput;
-        fetch("{% url 'api:me' %}", { credentials: "same-origin" });
-      }
+      if (lastInput - lastPing > pingEveryMs) { ping(); }
     }
     ["mousedown", "keydown", "wheel", "touchstart"].forEach(function (name) {
       window.addEventListener(name, onInput, { passive: true });
     });
     setInterval(check, 5000);
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("focus", check);
+    function onReturn() {
+      if (document.visibilityState === "visible") { check(); checkServer(); }
+    }
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
     window.addEventListener("pageshow", function (event) { if (event.persisted) { leave(); } });
   })();
 </script>
