@@ -35,6 +35,15 @@ can accept with "ok". Claims are labelled verified / inference / assumption / es
 - Fix blockers and important findings, then re-review. Stop when none remain. After
   3 rounds, ask the owner. Nits are listed once and never looped on.
 
+## Phase review (owner decision, 2026-11-25)
+
+Slice reviews see one change at a time; a phase review looks at the whole code as it
+stands, to catch problems that sit between slices. It runs at the end of **Phase 2**
+(privacy foundation) and then every three phases: after **Phase 5** (sync), **Phase 8**
+(Reader and RAG) and **Phase 10**. Both reviewers (`code-reviewer`, `privacy-reviewer`)
+get the whole backend, the specs and the check command; the same severity and 3-round
+rules apply. Findings are fixed before the next phase starts.
+
 ## Git
 
 - Work on `main`. A branch only for risky changes (large migration, sync format).
