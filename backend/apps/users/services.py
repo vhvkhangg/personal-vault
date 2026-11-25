@@ -177,9 +177,13 @@ def set_pin(*, password: str, new_pin: str, now: datetime, mode: PrivacyMode) ->
         record_successful_login(now=now)
     except LoginLocked:
         raise WrongPassword from None
-    User.objects.filter(pk=account.pk).update(
+    # Only if the PIN is still the one checked above: a first PIN set by a parallel
+    # request in the meantime must not be replaced from PUBLIC mode.
+    changed = User.objects.filter(pk=account.pk, pin_hash=account.pin_hash).update(
         pin_hash=make_password(new_pin), failed_pins=0, pin_locked_until=None
     )
+    if not changed:
+        raise PinChangeNeedsPrivate
     privacy_logger.info("pin set (account %s)", account.pk)
 
 

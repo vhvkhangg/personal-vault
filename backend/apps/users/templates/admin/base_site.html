@@ -24,7 +24,6 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
     var serverCheckMs = 15 * 1000;
     var lastInput = Date.now();
     var lastPing = Date.now();
-    var lastServerCheck = Date.now();
     var pinPage = "{% url 'privacy-unlock' %}?next=" + encodeURIComponent(window.location.pathname);
     function leave() { window.location.replace(pinPage); }
     function ping() {
@@ -34,7 +33,6 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
     // Ask the server (passively) whether PRIVATE still holds, so Khóa in another tab,
     // expiry or logout also clear this tab.
     function checkServer() {
-      lastServerCheck = Date.now();
       fetch("{% url 'api:privacy_status' %}", {
         credentials: "same-origin", headers: { "X-PV-Passive": "1" }
       }).then(function (response) {
@@ -47,7 +45,6 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
       if (Date.now() - lastInput >= idleMs) { leave(); return; }
       // Trailing ping: report the last keypresses even if typing stopped mid-minute.
       if (lastInput > lastPing && Date.now() - lastPing > pingEveryMs) { ping(); }
-      if (Date.now() - lastServerCheck >= serverCheckMs) { checkServer(); }
     }
     function onInput(event) {
       if (!event.isTrusted || event.repeat) { return; }  // a held key is not activity
@@ -58,6 +55,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
       window.addEventListener(name, onInput, { passive: true });
     });
     setInterval(check, 5000);
+    setInterval(checkServer, serverCheckMs);
     function onReturn() {
       if (document.visibilityState === "visible") { check(); checkServer(); }
     }

@@ -10,20 +10,16 @@ Single place for project state. Update at every step boundary; history lives in 
 - Phase 2, slice 1 **Login**: **done** on 2026-11-25 (single account, 5 failures →
   15-minute lock, login API). Code + privacy review: 2 rounds, no blocker or important
   left. Spec `docs/modules/users.md`, plan `docs/plans/2-1-login.md`.
-- Phase 2, slice 2 **Privacy mode**: spec written in `docs/modules/users.md` (Slice 2);
-  approved; plan `docs/plans/2-2-privacy-mode.md`. Implemented, committed locally, NOT
-  pushed. Review round 1 fixed. Owner tightened PIN change: needs PRIVATE; forgotten PIN →
-  `manage.py reset_pin` (done, tested). Privacy review round 2 left 2 important findings
-  to fix next: (a) add `<link rel="icon" href="data:,">` in admin/base_site.html (outside
-  the idle-guard block) so favicon requests do not refresh the timer, and treat 404s as
-  passive; (b) idle guard: on focus/visibilitychange fetch status (passive header) and
-  leave if not PRIVATE, so Khóa clears other tabs. Nits: ignore untrusted/repeat keys,
-  trailing ping in check(). Then: update spec Slice 2 (PIN change rule, reset_pin),
-  README "Forgot the PIN", `/check`, push, CI.
+- Phase 2, slice 2 **Privacy mode**: **done** on 2026-11-25 (6-digit PIN, PRIVATE mode
+  with 10-minute idle lock, admin only in PRIVATE, Khóa button, `reset_pin`). Code review
+  1 round + privacy review 3 rounds; no blocker or important left. Spec
+  `docs/modules/users.md`, plan `docs/plans/2-2-privacy-mode.md`.
+- Next: Phase 2, slice 3 **Entry core and canary harness** (`docs/roadmap.md`): write
+  the `vault` spec in `docs/modules/vault.md` → owner approval → plan → tests first.
 
 ## Owner actions
-- [ ] Optional now: create the account and sign in (README → "First run on a machine").
-      Admin shows no vault data yet; admin gating by PIN arrives in slice 2.
+- [ ] Optional now: first real run (README → "First run on a machine"): create the
+      account, set the PIN, open admin with it. Admin has no vault data yet.
 
 ## Phase 1 — repo, harness, docs, runnable skeleton (done)
 1. [x] Tools installed and recorded in `docs/tech-stack.md`.

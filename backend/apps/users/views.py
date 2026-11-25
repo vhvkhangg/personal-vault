@@ -72,6 +72,8 @@ def set_pin_view(request: HttpRequest) -> HttpResponse:
             form.add_error("new_pin", "PIN phải gồm đúng 6 chữ số và không quá dễ đoán.")
         except services.WrongPassword:
             form.add_error("password", "Mật khẩu không đúng.")
+        except services.PinChangeNeedsPrivate:  # a PIN was set meanwhile
+            return redirect("privacy-unlock")
         else:
             return redirect("privacy-unlock")
     return render(request, "users/set_pin.html", {"form": form, "hide_idle_guard": True})

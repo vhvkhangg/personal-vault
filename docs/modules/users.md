@@ -197,7 +197,8 @@ Pages extend the admin look; Vietnamese text. All need a logged-in session and C
 
 ### Out of scope
 Keyboard shortcut and page blanking in the React UI (Phase 9); the visibility filter
-that uses the mode (slice 3).
+that uses the mode (slice 3). The admin idle guard's JavaScript (status poll, leave on
+idle) is checked only by page-content tests; a Playwright test covers it in Phase 9.
 
 ## Decisions (slice 1, owner, 2026-11-25)
 Single account; 5 failures → 15-minute lock with a generic message; login lasts 14 days;
