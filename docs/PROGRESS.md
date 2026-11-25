@@ -15,7 +15,7 @@ Single place for project state. Update at every step boundary; history lives in 
   1 round + privacy review 3 rounds; no blocker or important left. Spec
   `docs/modules/users.md`, plan `docs/plans/2-2-privacy-mode.md`.
 - Phase 2, slice 3 **Entry core and canary harness**: spec written in
-  `docs/modules/vault.md`; waiting for the owner's approval and answers. Next: plan.
+  `docs/modules/vault.md`; approved; plan `docs/plans/2-3-entry-core.md`. Next: tests first.
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
