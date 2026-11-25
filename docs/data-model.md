@@ -25,16 +25,12 @@ erDiagram
   ACCOUNT ||--o{ FOLLOW_DECISION : "history"
 ```
 
-## `vault.Entry` (Phase 1 skeleton, extended in Phase 2)
+## `vault.Entry`
 
-| Field | Type | Notes |
-|:---|:---|:---|
-| `id` | UUID, PK | UUIDv7 from `shared.ids.new_id` |
-| `created_at`, `updated_at` | datetime (UTC) | `timezone.now` default in Phase 1; from Phase 2 services set them from the clock adapter |
-
-Planned for Phase 2 (decided in the `vault` spec): `kind` (which child model the entry
-is, for listing and routing), `sensitivity` override and `nsfw` flag, `rating`, `favorite`, `deleted_at` (trash), `rev` (sync revision, UUIDv7 per
-write), and the effective sensitivity resolution described in [privacy.md](privacy.md).
+Fields and rules: [modules/vault.md](modules/vault.md) (slice 3). In short: `id`
+(UUIDv7), `kind`, `sensitivity_override`, `nsfw`, `rating` (1–10), `favorite`, `rev`
+(UUIDv7 per write), `created_at`, `updated_at`. Trash (`deleted_at`) arrives in slice 6.
+Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 
 ## Shared tables planned for Phase 2
 

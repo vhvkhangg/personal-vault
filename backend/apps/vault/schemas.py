@@ -3,7 +3,7 @@ from uuid import UUID
 from ninja import Schema
 
 from apps.vault.models import Entry
-from apps.vault.sensitivity import effective_sensitivity
+from apps.vault.sensitivity import annotated_sensitivity
 from shared.privacy import Sensitivity
 
 
@@ -16,7 +16,8 @@ class EntryOut(Schema):
 
     @staticmethod
     def resolve_sensitivity(entry: Entry) -> Sensitivity:
-        return effective_sensitivity(entry)
+        # Read from the annotation the selector added: no database query per row.
+        return annotated_sensitivity(entry)
 
 
 class ErrorOut(Schema):

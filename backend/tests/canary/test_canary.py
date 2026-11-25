@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 import pytest
 from django.test import Client
 
+from apps.users import selectors as user_selectors
+from apps.users import services as user_services
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
-from tests.canary.scan import positive_control, scan_public, snapshot_public, url_patterns
+from tests.canary.scan import endpoints, positive_control, scan_public, snapshot_public
 from tests.helpers import make_owner_client
 
 REAL_PROBES = [probe for probe in PROBES if not probe.leaky]
@@ -17,7 +20,11 @@ LEAKY_PROBES = [probe for probe in PROBES if probe.leaky]
 
 
 @pytest.fixture
-def owner() -> Client:
+def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
+    # Pretend the app started an hour ago, so the "expired" state is a real idle
+    # timeout and not the app-restart rule.
+    started = user_services.clock.now() - timedelta(hours=1)
+    monkeypatch.setattr(user_selectors, "PROCESS_STARTED_AT", started)
     return make_owner_client()
 
 
@@ -26,18 +33,19 @@ def fixtures() -> Fixtures:
     return build_fixtures()
 
 
-def test_every_url_is_probed_or_allowlisted() -> None:
-    probed = {probe.pattern for probe in PROBES}
+def test_every_endpoint_is_probed_or_allowlisted() -> None:
+    known = endpoints()
+    probed = {probe.endpoint for probe in PROBES}
     unaccounted = {
-        pattern
-        for pattern in url_patterns()
-        if pattern not in probed
-        and pattern not in ALLOWLIST
-        and not pattern.startswith(tuple(ALLOWLIST_PREFIXES))
+        endpoint
+        for endpoint in known
+        if endpoint not in probed
+        and endpoint not in ALLOWLIST
+        and not endpoint[1].startswith(tuple(ALLOWLIST_PREFIXES))
     }
     assert unaccounted == set(), "add a probe or an allow-list reason in canary/probes.py"
-    stale = (probed | set(ALLOWLIST)) - url_patterns()
-    assert stale == set(), "these probes or allow-list entries no longer match a URL"
+    stale = (probed | set(ALLOWLIST)) - known
+    assert stale == set(), "these probes or allow-list entries no longer match an endpoint"
 
 
 @pytest.mark.django_db
@@ -75,4 +83,13 @@ def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> Non
     leaks = scan_public(LEAKY_PROBES, fixtures, owner)
     reasons = {leak.reason for leak in leaks}
     assert any(CANARY in reason for reason in reasons)
-    assert "PRIVATE id answers differently from a random id" in reasons
+    assert "PRIVATE id answers differently from an unknown id" in reasons
+
+
+@pytest.mark.django_db
+def test_differential_check_catches_a_leaky_count(owner: Client, fixtures: Fixtures) -> None:
+    with_private = snapshot_public(LEAKY_PROBES, fixtures, owner)
+    delete_private(fixtures)
+    without_private = snapshot_public(LEAKY_PROBES, fixtures, owner)
+    count_request = "GET /api/canary-leaky/count None"
+    assert with_private[count_request] != without_private[count_request]

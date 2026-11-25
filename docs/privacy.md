@@ -12,12 +12,13 @@ data; privacy is a **display mode**, not encryption at rest.
 
 ## Effective sensitivity of a record
 
-Resolved in one function in `vault` (planned for Phase 2), in this order:
+Resolved in one place (`apps/vault/sensitivity.py`), in this order:
 
 1. `nsfw` is set → PRIVATE.
-2. The record has a sensitivity override → that value.
-3. The module's default (brief §6.1) → that value.
-4. Nothing applies → PRIVATE (fail-closed).
+2. The entry's kind is not registered on this machine → PRIVATE (see below).
+3. The record has a sensitivity override → that value.
+4. The module's default (brief §6.1) → that value.
+5. Nothing applies → PRIVATE (fail-closed).
 
 A child record (ledger line, decision history row) has its owner entry's sensitivity.
 Media follows its owner record; unattached media is PRIVATE.
@@ -25,7 +26,8 @@ Media follows its owner record; unattached media is PRIVATE.
 Fail-closed also covers sources that are not plain entries:
 
 - An entry whose `kind` this machine does not know (synced from a machine running newer
-  code) is PRIVATE.
+  code) is PRIVATE, even with a PUBLIC override: the newer machine may have rules for it
+  that this one does not know.
 - A Reader folder or external markdown source without a configured sensitivity is
   PRIVATE; tree and file names are filtered like content.
 

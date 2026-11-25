@@ -1,8 +1,8 @@
 """The canary scan (docs/privacy.md → How it is tested).
 
 Calls every probe in PUBLIC mode under several session states and reports any response
-whose body or headers contain the canary or a PRIVATE id, or where a PRIVATE detail
-answers differently from a random id.
+whose headers, cookies or body contain the canary or a PRIVATE id, or where a PRIVATE
+detail answers differently from an id that matches nothing.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Any
 
 from django.http import HttpResponseBase
 from django.test import Client
@@ -17,11 +18,14 @@ from django.urls import URLResolver, get_resolver
 
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
+from config.api import api
 from tests.canary.factory import CANARY, Fixtures
-from tests.canary.probes import ID, Probe
+from tests.canary.probes import ID, NAME, Probe
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "public")
+# Django pages under /api/ that are not API operations (the schema lists those).
+NON_OPERATION_API_PAGES = {"api/", "api/docs", "api/openapi.json"}
 
 
 def url_patterns() -> set[str]:
@@ -35,18 +39,32 @@ def url_patterns() -> set[str]:
     return set(walk(get_resolver().url_patterns, ""))
 
 
-def client_in(state: str, owner: Client) -> Client:
-    """A client in one of the PUBLIC-mode session states."""
+def endpoints() -> set[tuple[str, str]]:
+    """Every (METHOD, path) the app answers: API operations from the OpenAPI schema
+    (one per method), other pages from the URL resolver (as GET)."""
+    schema_paths = api.get_openapi_schema()["paths"]
+    operations = {(method.upper(), path) for path, item in schema_paths.items() for method in item}
+    pages = {
+        ("GET", f"/{pattern}")
+        for pattern in url_patterns()
+        if not pattern.startswith("api/") or pattern in NON_OPERATION_API_PAGES
+    }
+    return operations | pages
+
+
+def set_state(state: str, owner: Client) -> Client:
+    """Put the owner's session into one PUBLIC-mode state (before every request: the
+    middleware clears stale keys after the first one)."""
     if state == "anonymous":
         return Client()
     session = owner.session
     if state == "garbage":
         session[user_selectors.UNLOCKED_AT_KEY] = "not a time"
         session[user_selectors.LAST_ACTION_KEY] = ["garbage"]
-    elif state == "expired":
-        long_ago = (user_services.clock.now() - timedelta(minutes=11)).isoformat()
-        session[user_selectors.UNLOCKED_AT_KEY] = long_ago
-        session[user_selectors.LAST_ACTION_KEY] = long_ago
+    elif state == "expired":  # unlocked in this process, idle for 11 minutes
+        idle = (user_services.clock.now() - timedelta(minutes=11)).isoformat()
+        session[user_selectors.UNLOCKED_AT_KEY] = idle
+        session[user_selectors.LAST_ACTION_KEY] = idle
     else:
         session.pop(user_selectors.UNLOCKED_AT_KEY, None)
         session.pop(user_selectors.LAST_ACTION_KEY, None)
@@ -54,27 +72,39 @@ def client_in(state: str, owner: Client) -> Client:
     return owner
 
 
-def paths(probe: Probe, fixtures: Fixtures) -> list[str]:
-    if ID not in probe.path:
-        return [probe.path]
+def requests(probe: Probe, fixtures: Fixtures) -> list[tuple[str, str | None]]:
+    """(path, body) pairs: one per id for detail paths, one per PRIVATE name for bodies."""
     ids = [*fixtures.private_ids, *fixtures.public_ids, fixtures.missing_id]
-    return [probe.path.replace(ID, str(entry_id)) for entry_id in ids]
+    paths = [probe.path.replace(ID, str(i)) for i in ids] if ID in probe.path else [probe.path]
+    if probe.body is None or NAME not in probe.body:
+        return [(path, probe.body) for path in paths]
+    return [
+        (path, probe.body.replace(NAME, name)) for path in paths for name in fixtures.private_names
+    ]
+
+
+def send(client: Client, probe: Probe, path: str, body: str | None) -> Any:  # test response
+    method = probe.endpoint[0].lower()
+    if method == "get":
+        return client.get(path)
+    return getattr(client, method)(path, data=body or "{}", content_type="application/json")
 
 
 def _text(response: HttpResponseBase) -> str:
     headers = "\n".join(f"{name}: {value}" for name, value in response.items())
+    cookies = response.cookies.output()
     body = b"".join(response.streaming_content) if response.streaming else response.content  # type: ignore[attr-defined]
-    return headers + "\n" + body.decode(errors="replace")
+    return f"{headers}\n{cookies}\n{body.decode(errors='replace')}"
 
 
 @dataclass
 class Leak:
     state: str
-    path: str
+    request: str
     reason: str
 
     def __str__(self) -> str:
-        return f"[{self.state}] GET {self.path}: {self.reason}"
+        return f"[{self.state}] {self.request}: {self.reason}"
 
 
 def _secrets(fixtures: Fixtures) -> list[str]:
@@ -86,52 +116,50 @@ def scan_public(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> l
     leaks: list[Leak] = []
     secrets = _secrets(fixtures)
     for state in SESSION_STATES:
-        client = client_in(state, owner)
         for probe in probes:
-            for path in paths(probe, fixtures):
-                text = _text(client.get(path))
-                leaks += [Leak(state, path, f"contains {s!r}") for s in secrets if s in text]
+            answers = {}
+            for path, body in requests(probe, fixtures):
+                response = send(set_state(state, owner), probe, path, body)
+                answers[path] = (response.status_code, response.content)
+                label = f"{probe.endpoint[0]} {path}"
+                text = _text(response)
+                leaks += [Leak(state, label, f"contains {s!r}") for s in secrets if s in text]
             if ID in probe.path:
-                leaks += _hidden_equals_missing(state, client, probe, fixtures)
-    return leaks
-
-
-def _hidden_equals_missing(
-    state: str, client: Client, probe: Probe, fixtures: Fixtures
-) -> list[Leak]:
-    missing = client.get(probe.path.replace(ID, str(fixtures.missing_id)))
-    leaks = []
-    for private_id in fixtures.private_ids:
-        path = probe.path.replace(ID, str(private_id))
-        hidden = client.get(path)
-        if (hidden.status_code, hidden.content) != (missing.status_code, missing.content):
-            leaks.append(Leak(state, path, "PRIVATE id answers differently from a random id"))
+                missing = answers[probe.path.replace(ID, str(fixtures.missing_id))]
+                leaks += [
+                    Leak(state, path, "PRIVATE id answers differently from an unknown id")
+                    for private_id in fixtures.private_ids
+                    for path in [probe.path.replace(ID, str(private_id))]
+                    if answers[path] != missing
+                ]
     return leaks
 
 
 def snapshot_public(
     probes: Iterable[Probe], fixtures: Fixtures, owner: Client
 ) -> dict[str, tuple[int, bytes]]:
-    """PUBLIC responses (logged in) keyed by path, PRIVATE-id paths included."""
-    client = client_in("public", owner)
-    return {
-        path: (response.status_code, response.content)
-        for probe in probes
-        for path in paths(probe, fixtures)
-        for response in [client.get(path)]
-    }
+    """PUBLIC responses (logged in) keyed by request, PRIVATE-id paths included."""
+    snapshot = {}
+    for probe in probes:
+        for path, body in requests(probe, fixtures):
+            response = send(set_state("public", owner), probe, path, body)
+            snapshot[f"{probe.endpoint[0]} {path} {body}"] = (
+                response.status_code,
+                response.content,
+            )
+    return snapshot
 
 
 def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> list[str]:
     """In PRIVATE mode every data endpoint must show PRIVATE data, or the scan proves
-    nothing. Returns the probes that showed none."""
+    nothing. Returns the endpoints that showed none."""
     unlock(owner)
     secrets = _secrets(fixtures)
     blind = []
     for probe in probes:
         if not probe.returns_data:
             continue
-        texts = [_text(owner.get(path)) for path in paths(probe, fixtures)]
+        texts = [_text(send(owner, probe, path, body)) for path, body in requests(probe, fixtures)]
         if not any(secret in text for secret in secrets for text in texts):
-            blind.append(probe.pattern)
+            blind.append(" ".join(probe.endpoint))
     return blind

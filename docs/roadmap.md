@@ -17,7 +17,7 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
    in PUBLIC mode; `Cache-Control: no-store` middleware.
 3. **Entry core and canary harness**: `Entry` fields (kind, sensitivity override, nsfw,
    rating, favourite, timestamps, rev), effective sensitivity resolution (unknown kind →
-   PRIVATE), shared visibility filter and internal read scope, property tests; canary
+   PRIVATE), shared visibility filter, property tests; canary
    factory and endpoint scan as specified in `docs/privacy.md`; architecture tests for
    id-only `__str__` and keyword-only `mode`.
 4. **Names and dedup**: `EntryName`, normalisation, exact match, FTS5 fuzzy match,
@@ -25,7 +25,8 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 5. **Tags**: `Tag`, `EntryTag`, tag groups, tag filter in selectors.
 6. **Trash**: soft delete, restore, hard delete from trash (filtered by mode).
 7. **Search**: FTS5 index maintained by services (derived-data sensitivity), search
-   selector, POST-only search endpoint.
+   selector, POST-only search endpoint; internal read scope for indexing (moved here
+   from slice 3, its first user).
 8. **Reference data**: countries, languages, currencies with a seed command.
 
 ## Phase 3 — fiction and film

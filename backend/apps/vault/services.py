@@ -6,29 +6,31 @@ a hidden entry cannot be changed and looks exactly like a missing one.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
 from django.db import transaction
 
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
-from apps.vault.selectors import get_entry
+from apps.vault.selectors import VaultError, get_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
 
-class InvalidRating(ValueError):
+class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
 
-def stamp_write(entry: Entry, *, now: datetime) -> None:
-    """Mark a write: every write service of every module calls this before saving.
+def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> None:
+    """Save the changed `fields` plus a new `updated_at` and `rev`.
 
-    The new `rev` is what sync compares (docs/sync-backup.md); the outbox hooks in here
-    in Phase 5.
+    Every write service of every module saves through this, so no write can skip the
+    sync revision (docs/sync-backup.md); the outbox hooks in here in Phase 5.
     """
     entry.updated_at = now
     entry.rev = new_id()
+    entry.save(update_fields=[*fields, "updated_at", "rev"])
 
 
 @transaction.atomic
@@ -43,8 +45,7 @@ def set_sensitivity(
     entry = get_entry(entry_id, mode=mode)
     entry.sensitivity_override = override
     entry.nsfw = nsfw
-    stamp_write(entry, now=now)
-    entry.save(update_fields=["sensitivity_override", "nsfw", "updated_at", "rev"])
+    save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])
     return entry
 
 
@@ -54,8 +55,7 @@ def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: da
         raise InvalidRating
     entry = get_entry(entry_id, mode=mode)
     entry.rating = rating
-    stamp_write(entry, now=now)
-    entry.save(update_fields=["rating", "updated_at", "rev"])
+    save_with_stamp(entry, now=now, fields=["rating"])
     return entry
 
 
@@ -63,6 +63,5 @@ def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: da
 def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: datetime) -> Entry:
     entry = get_entry(entry_id, mode=mode)
     entry.favorite = favorite
-    stamp_write(entry, now=now)
-    entry.save(update_fields=["favorite", "updated_at", "rev"])
+    save_with_stamp(entry, now=now, fields=["favorite"])
     return entry

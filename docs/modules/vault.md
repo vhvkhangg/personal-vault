@@ -38,15 +38,21 @@ Trash (`deleted_at`) comes in slice 6.
 
 ### Kinds registry (Registry pattern)
 `vault.kinds.register(kind, *, public_by_default)` is called by each module in its
-`AppConfig.ready()`. `public_by_default` is `True`, `False`, or a database condition for
-modules whose default depends on a field (people: social accounts and creators PUBLIC,
-acquaintances PRIVATE). A kind nobody registered — for example an entry synced from a
-machine running newer code — is PRIVATE.
+`AppConfig.ready()`. `public_by_default` is exactly `True`, `False`, or a database
+condition for modules whose default depends on a field (people: social accounts and
+creators PUBLIC, acquaintances PRIVATE). Anything else is refused. A condition must
+positively select the PUBLIC rows: negation (`~Q`) is refused, because it also matches
+NULL and missing child rows. Registering the same rule twice is harmless; a different
+rule for the same kind is an error. Subclassing `apps.vault.models.Entry` and importing
+`apps.vault.kinds` are the two named exceptions to the cross-app import rule (ADR-0005).
 
 ### Effective sensitivity (one place, two forms)
-Order: `nsfw` → PRIVATE; override → that value; registered default → that value;
-anything else → PRIVATE.
-- `vault.selectors.effective_sensitivity(entry)` for one record (Python).
+Order: `nsfw` → PRIVATE; kind not registered on this machine → PRIVATE, even with an
+override (a newer machine may have rules this one does not know); override → that value;
+registered default → that value. Written once, in `vault/sensitivity.py`:
+- `effective_sensitivity(entry)` for one record (Python);
+- `with_sensitivity(queryset)` annotates each row in the same query, so lists show the
+  effective sensitivity without a query per row.
 - `vault.selectors.visible(queryset, *, mode)` for queries: PRIVATE mode returns the
   queryset unchanged; PUBLIC mode keeps only rows that resolve to PUBLIC, written as one
   database condition so counts and pagination are filtered too. Works on `Entry` and on
@@ -55,8 +61,9 @@ anything else → PRIVATE.
 A hypothesis property test checks that both forms always agree.
 
 ### Use cases (services)
-- `stamp_write(entry, *, now)`: sets `updated_at` and a new `rev`; every write service of
-  every module calls it (the sync outbox will hook in here in Phase 5).
+- `save_with_stamp(entry, *, now, fields)`: saves the changed fields plus `updated_at`
+  and a new `rev`; every write service of every module saves through it, so no write can
+  skip the sync revision (the outbox hooks in here in Phase 5).
 - `set_sensitivity(entry_id, *, mode, override, nsfw, now)`, `set_rating(...)`,
   `set_favorite(...)`: resolve the id through `visible(..., mode=mode)` first, so a
   hidden id raises `EntryNotFound` exactly like a missing one.
@@ -65,26 +72,35 @@ A hypothesis property test checks that both forms always agree.
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/entries` | Paginated list visible in the current mode: `id`, `kind`, `rating`, `favorite`, `sensitivity` (effective) |
-| GET | `/api/entries/{id}` | One entry; 404 if missing **or** hidden |
+| GET | `/api/entries/{id}` | One entry; 404 if missing **or** hidden (one exception handler in `config/api.py` maps `EntryNotFound`) |
 
 Writes through the API come with the first module that needs them (Phase 3).
 
 ### Canary harness (`backend/tests/canary/`)
-- **Factory**: `make_private(...)` / `make_public(...)` create entries through services;
-  every text field of a PRIVATE record gets `CANARY-PRIVATE`. Covers every resolution
-  path: NSFW, override, PRIVATE module default, unregistered kind, child records.
-- **Probes**: one file lists, for every URL pattern, how to call it (method, ids from the
-  fixtures, body). A pattern with no probe and no allow-list reason fails the test, so a
-  new endpoint cannot be forgotten. Admin URLs are allow-listed: they are PRIVATE-only
-  and their gate is tested in `users`; the admin gate redirect may carry a UUID.
-- **Checks in PUBLIC mode**, under four session states (none, garbage, expired, logged-in
-  PUBLIC): no body, header or log line contains the canary or a PRIVATE UUID; a PRIVATE
-  detail answers exactly like a random UUID; responses are identical with and without
-  the PRIVATE fixtures (catches counts and totals).
+- **Factory**: creates test-app notes (the test app has no services, so the factory
+  writes rows directly); every text field of a PRIVATE record and of its child records
+  gets `CANARY-PRIVATE`. Covers every resolution path: NSFW (also with override PUBLIC),
+  override, PRIVATE module default, condition not met or unknown, unregistered kind
+  (also with override PUBLIC), empty kind, child records.
+- **Probes**: one file lists, for every (method, path) — API operations from the OpenAPI
+  schema, other pages from the URL resolver — how to call it: path with `{id}`, JSON body
+  with `{name}` (replaced by each PRIVATE name), and a required `returns_data`. An
+  endpoint with no probe and no allow-list reason fails the test, so a new endpoint or a
+  new method cannot be forgotten. Admin URLs are allow-listed: they are PRIVATE-only and
+  their gate is tested in `users`; the admin gate redirect may carry a UUID.
+- **Checks in PUBLIC mode**, under four session states set before every request (none,
+  garbage, idle-expired, logged-in PUBLIC): no header, cookie or body contains the canary
+  or a PRIVATE UUID; no log line contains the canary (ids are allowed, hard rule 2); a
+  PRIVATE detail answers exactly like an unknown id; data endpoints answer identically
+  with and without the PRIVATE fixtures (catches counts and totals).
 - **Positive control**: in PRIVATE mode the same scan finds the canary on every data
   endpoint, so the test cannot pass by testing nothing.
-- **Self-test**: a deliberately leaky endpoint, mounted only in test settings, must make
-  the scan fail.
+- **Self-test**: deliberately leaky endpoints, mounted only in test settings, must be
+  caught: a detail without the filter (canary and hidden-vs-unknown checks) and a count
+  of all rows (differential check).
+- **Not covered yet**: relations between entries (links, prefetch, counts over related
+  entries) and link rows that need both ends visible; their fixtures and checks come
+  with the first module that links entries.
 
 ### Architecture tests
 - Entry and child models return only the id from `__str__`.

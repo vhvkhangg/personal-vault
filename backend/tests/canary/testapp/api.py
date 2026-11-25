@@ -51,6 +51,16 @@ def list_lines(request: HttpRequest) -> QuerySet[CanaryLine]:
     return visible_children(CanaryLine.objects.order_by("id"), mode=request_mode(request))
 
 
+class CountOut(Schema):
+    count: int
+
+
+@leaky_router.get("/count", response=CountOut)
+def leaky_count(request: HttpRequest) -> CountOut:
+    # WRONG ON PURPOSE: counts PRIVATE notes too. The differential self-test must flag it.
+    return CountOut(count=CanaryNote.objects.count())
+
+
 @leaky_router.get("/notes/{note_id}", response=NoteOut)
 def leaky_get_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
     # WRONG ON PURPOSE: no visibility filter. The canary self-test must flag this.

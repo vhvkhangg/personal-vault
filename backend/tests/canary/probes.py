@@ -1,49 +1,83 @@
-"""How the canary scan calls every URL. Adding an endpoint means adding a probe here (or an
-allow-list reason); otherwise `test_every_url_is_probed_or_allowlisted` fails.
+"""How the canary scan calls every endpoint.
+
+Endpoints are (method, path) pairs: API operations as the OpenAPI schema spells them
+(`/api/entries/{entry_id}`), other pages as `/` + the URL pattern. Adding an endpoint
+means adding a probe here (or an allow-list reason); otherwise
+`test_every_endpoint_is_probed_or_allowlisted` fails — including a new method on a path
+that already has a probe.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-ID = "{id}"  # replaced by a PRIVATE id, a PUBLIC id and a random id
+ID = "{id}"  # replaced by every PRIVATE id, every PUBLIC id and an id that matches nothing
+NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Probe:
-    pattern: str  # as the URL resolver spells it
-    path: str  # GET request path; may contain ID (unsafe methods are allow-listed for now)
-    returns_data: bool = False  # in PRIVATE mode it must show PRIVATE data (positive control)
+    endpoint: tuple[str, str]  # (METHOD, path as listed by the schema / URL resolver)
+    path: str  # what to request; may contain ID
+    # Required on purpose: a data endpoint must show PRIVATE data in PRIVATE mode
+    # (positive control), otherwise the scan proves nothing for it.
+    returns_data: bool
+    body: str | None = None  # JSON for unsafe methods; may contain NAME
     leaky: bool = False  # deliberately wrong; only the self-test uses it
 
 
 PROBES = [
-    Probe("api/entries", "/api/entries", returns_data=True),
-    Probe("api/entries/<entry_id>", f"/api/entries/{ID}", returns_data=True),
-    Probe("api/canary-test/notes", "/api/canary-test/notes", returns_data=True),
-    Probe("api/canary-test/notes/<note_id>", f"/api/canary-test/notes/{ID}", returns_data=True),
-    Probe("api/canary-test/lines", "/api/canary-test/lines", returns_data=True),
-    Probe("api/canary-leaky/notes/<note_id>", f"/api/canary-leaky/notes/{ID}", leaky=True),
-    Probe("api/health", "/api/health"),
-    Probe("api/auth/me", "/api/auth/me"),
-    Probe("api/auth/csrf", "/api/auth/csrf"),
-    Probe("api/privacy/status", "/api/privacy/status"),
-    Probe("api/openapi.json", "/api/openapi.json"),
-    Probe("api/docs", "/api/docs"),
-    Probe("privacy/unlock/", "/privacy/unlock/"),
-    Probe("privacy/pin/", "/privacy/pin/"),
+    Probe(endpoint=("GET", "/api/entries"), path="/api/entries", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/entries/{entry_id}"), path=f"/api/entries/{ID}", returns_data=True
+    ),
+    Probe(
+        endpoint=("GET", "/api/canary-test/notes"),
+        path="/api/canary-test/notes",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/canary-test/notes/{note_id}"),
+        path=f"/api/canary-test/notes/{ID}",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/canary-test/lines"),
+        path="/api/canary-test/lines",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/canary-leaky/notes/{note_id}"),
+        path=f"/api/canary-leaky/notes/{ID}",
+        returns_data=True,
+        leaky=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/canary-leaky/count"),
+        path="/api/canary-leaky/count",
+        returns_data=False,
+        leaky=True,
+    ),
+    Probe(endpoint=("GET", "/api/health"), path="/api/health", returns_data=False),
+    Probe(endpoint=("GET", "/api/auth/me"), path="/api/auth/me", returns_data=False),
+    Probe(endpoint=("GET", "/api/auth/csrf"), path="/api/auth/csrf", returns_data=False),
+    Probe(endpoint=("GET", "/api/privacy/status"), path="/api/privacy/status", returns_data=False),
+    Probe(endpoint=("GET", "/api/openapi.json"), path="/api/openapi.json", returns_data=False),
+    Probe(endpoint=("GET", "/api/docs"), path="/api/docs", returns_data=False),
+    Probe(endpoint=("GET", "/privacy/unlock/"), path="/privacy/unlock/", returns_data=False),
+    Probe(endpoint=("GET", "/privacy/pin/"), path="/privacy/pin/", returns_data=False),
 ]
 
-# URL patterns the scan does not call, with the reason.
+# Endpoints the scan does not call, with the reason.
 ALLOWLIST_PREFIXES = {
-    "admin/": "PRIVATE-mode tool; the gate that sends PUBLIC mode to the PIN page is "
+    "/admin/": "PRIVATE-mode tool; the gate that sends PUBLIC mode to the PIN page is "
     "tested in apps/users (test_privacy_http). Its redirect may carry a record UUID.",
 }
 ALLOWLIST = {
-    "api/": "ninja's API root: not a page",
-    "api/auth/login": "changes the session (login): tested in apps/users",
-    "api/auth/logout": "ends the session: tested in apps/users",
-    "api/privacy/unlock": "changes the mode: tested in apps/users",
-    "api/privacy/lock": "changes the mode: tested in apps/users",
-    "privacy/lock/": "POST only, changes the mode: tested in apps/users",
+    ("GET", "/api/"): "ninja's API root: not a page",
+    ("POST", "/api/auth/login"): "changes the session (login): tested in apps/users",
+    ("POST", "/api/auth/logout"): "ends the session: tested in apps/users",
+    ("POST", "/api/privacy/unlock"): "changes the mode: tested in apps/users",
+    ("POST", "/api/privacy/lock"): "changes the mode: tested in apps/users",
+    ("GET", "/privacy/lock/"): "POST-only page that changes the mode: tested in apps/users",
 }

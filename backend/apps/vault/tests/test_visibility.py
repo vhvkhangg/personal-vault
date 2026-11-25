@@ -4,9 +4,12 @@ happens)."""
 from __future__ import annotations
 
 import pytest
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import Q
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from apps.vault import kinds
 from apps.vault.models import Entry
 from apps.vault.selectors import visible
 from apps.vault.sensitivity import effective_sensitivity
@@ -126,3 +129,37 @@ def test_visible_and_effective_sensitivity_agree(specs: list[dict[str, object]])
     for entry in entries:
         if entry.nsfw:
             assert effective_sensitivity(entry) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_unregistered_kind_stays_private_even_with_a_public_override() -> None:
+    # A newer machine may have rules for this kind that this machine does not know.
+    entry = make_entry(kind=UNKNOWN_KIND, override=Sensitivity.PUBLIC)
+    assert public_ids() == set()
+    assert effective_sensitivity(entry) is Sensitivity.PRIVATE
+
+
+def test_visible_refuses_child_records() -> None:
+    with pytest.raises(TypeError):
+        visible(ContentType.objects.all(), mode=PUBLIC)  # any model that is not an Entry
+
+
+def test_registry_refuses_values_that_are_not_true_false_or_a_condition() -> None:
+    for bad in (None, 0, 1, "yes"):
+        with pytest.raises(TypeError):
+            kinds.register("test.bad", public_by_default=bad)  # type: ignore[arg-type]
+    assert "test.bad" not in kinds.REGISTRY
+
+
+def test_registry_refuses_negated_conditions() -> None:
+    # ~Q(...) also matches NULL / missing child rows, which would make unknowns PUBLIC.
+    with pytest.raises(ValueError, match="negation"):
+        kinds.register("test.negated", public_by_default=~Q(rating=1))
+    with pytest.raises(ValueError, match="negation"):
+        kinds.register("test.nested", public_by_default=Q(nsfw=False) & ~Q(rating=1))
+
+
+def test_registering_the_same_rule_twice_is_harmless() -> None:
+    kinds.register(PUBLIC_KIND, public_by_default=True)  # already registered: no error
+    with pytest.raises(ValueError, match="another rule"):
+        kinds.register(PUBLIC_KIND, public_by_default=False)

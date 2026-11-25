@@ -22,6 +22,7 @@ CANARY = "CANARY-PRIVATE"
 class Fixtures:
     public_ids: list[UUID] = field(default_factory=list)
     private_ids: list[UUID] = field(default_factory=list)  # entries and child records
+    private_names: list[str] = field(default_factory=list)  # for dedup/search bodies
     missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
 
 
@@ -35,6 +36,8 @@ def _note(fixtures: Fixtures, *, private: bool, **entry_fields: object) -> Canar
     # Guard the fixture itself: the canary must sit exactly on the PRIVATE records.
     assert effective_sensitivity(note) is expected, entry_fields
     (fixtures.private_ids if private else fixtures.public_ids).extend([note.pk, line.pk])
+    if private:
+        fixtures.private_names.append(note.title)
     return note
 
 
@@ -51,6 +54,11 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=True, kind=CONDITIONAL_KIND, rating=2)
     _note(fixtures, private=True, kind=UNKNOWN_KIND)
     _note(fixtures, private=True, kind="")
+    _note(
+        fixtures, private=True, kind=PUBLIC_KIND, nsfw=True, sensitivity_override=Sensitivity.PUBLIC
+    )
+    _note(fixtures, private=True, kind=UNKNOWN_KIND, sensitivity_override=Sensitivity.PUBLIC)
+    _note(fixtures, private=True, kind=CONDITIONAL_KIND)  # rating unknown
     return fixtures
 
 

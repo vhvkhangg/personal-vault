@@ -133,7 +133,7 @@ both keys are present and parse; `unlocked_at` is later than the time this app p
 started; `now - last_action` is under 10 minutes. Anything else → PUBLIC.
 
 A middleware (`PrivacyModeMiddleware`) runs it once per request and:
-- stores the result on the request; code reads it through `users.selectors.request_mode`,
+- stores the result on the request; code reads it through `shared.privacy.request_mode`,
   which returns PUBLIC if the middleware did not run (unknown → PUBLIC);
 - clears the keys when the mode is not PRIVATE (expired or from an old process);
 - treats a request without a logged-in user as PUBLIC;

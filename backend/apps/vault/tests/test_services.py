@@ -17,10 +17,13 @@ PRIVATE = PrivacyMode.PRIVATE
 
 
 @pytest.mark.django_db
-def test_stamp_write_sets_updated_at_and_a_new_rev() -> None:
+def test_save_with_stamp_saves_updated_at_and_a_new_rev() -> None:
     entry = make_entry()
     old_rev = entry.rev
-    services.stamp_write(entry, now=T0)
+    entry.favorite = True
+    services.save_with_stamp(entry, now=T0, fields=["favorite"])
+    entry.refresh_from_db()
+    assert entry.favorite is True
     assert entry.updated_at == T0
     assert entry.rev != old_rev
     assert UUID(str(entry.rev)).version == 7

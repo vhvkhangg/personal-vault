@@ -7,13 +7,14 @@ unsafe methods) unless it opts out with `auth=None`. The docs need a staff login
 from __future__ import annotations
 
 from django.contrib.admin.views.decorators import staff_member_required
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.security import django_auth
 
 from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
 from apps.vault.api import router as entries_router
+from apps.vault.selectors import EntryNotFound
 
 api = NinjaAPI(
     title="Personal Vault API",
@@ -31,6 +32,16 @@ ANONYMOUS_OPERATIONS = frozenset(  # OpenAPI operationIds
 api.add_router("/auth/", auth_router)
 api.add_router("/privacy/", privacy_router)
 api.add_router("/entries", entries_router)
+
+
+# Domain errors → HTTP, in one place (.claude/rules/backend.md).
+NOT_FOUND = {"detail": "Not found."}
+
+
+@api.exception_handler(EntryNotFound)
+def entry_not_found(request: HttpRequest, exc: EntryNotFound) -> HttpResponse:
+    # Hidden and missing entries get the same answer (docs/privacy.md).
+    return api.create_response(request, NOT_FOUND, status=404)
 
 
 class HealthOut(Schema):

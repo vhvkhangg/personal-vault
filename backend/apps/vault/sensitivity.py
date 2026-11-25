@@ -1,42 +1,63 @@
 """Effective sensitivity: the only place the resolution order is written.
 
-1. `nsfw` → PRIVATE.  2. Per-record override → that value.
-3. Registered module default → that value.  4. Anything else → PRIVATE.
+1. `nsfw` → PRIVATE.  2. Kind not registered on this machine → PRIVATE (a newer
+machine may have rules this one does not know).  3. Per-record override → that value.
+4. Registered module default → that value.
 
 Two forms that must always agree (a property test checks it): a database condition for
-querysets, and a function for one record.
+querysets, and a function for one record. Both only accept registry values that are
+exactly True or a `Q`; anything else is PRIVATE.
 """
 
 from __future__ import annotations
 
-from django.db.models import Q, QuerySet
+from django.db.models import BooleanField, ExpressionWrapper, Q, QuerySet
 
 from apps.vault import kinds
 from apps.vault.models import Entry
 from shared.privacy import Sensitivity
 
+PUBLIC_FLAG = "is_public"  # annotation added by `with_sensitivity`
+
+
+def _public_condition() -> Q:
+    public = Q(pk__in=[])  # matches nothing; widened below kind by kind
+    for kind, default in kinds.REGISTRY.items():
+        by_override = Q(kind=kind, sensitivity_override=Sensitivity.PUBLIC)
+        if default is True:
+            by_default = Q(kind=kind, sensitivity_override__isnull=True)
+        elif isinstance(default, Q):
+            by_default = Q(kind=kind, sensitivity_override__isnull=True) & default
+        else:
+            by_default = Q(pk__in=[])
+        public |= by_override | by_default
+    return public & Q(nsfw=False)
+
 
 def public_entries() -> QuerySet[Entry]:
     """All entries that resolve to PUBLIC, as one database query."""
-    public = Q(sensitivity_override=Sensitivity.PUBLIC)
-    for kind, default in kinds.REGISTRY.items():
-        if default is False:
-            continue
-        by_default = Q(sensitivity_override__isnull=True, kind=kind)
-        if isinstance(default, Q):
-            by_default &= default
-        public |= by_default
-    return Entry.objects.filter(public, nsfw=False)
+    return Entry.objects.filter(_public_condition())
+
+
+def with_sensitivity[QS: QuerySet[Entry]](queryset: QS) -> QS:
+    """Annotate each row with `is_public` in the same query (no query per row)."""
+    flag = ExpressionWrapper(Q(pk__in=public_entries().values("pk")), BooleanField())
+    return queryset.annotate(**{PUBLIC_FLAG: flag})
 
 
 def effective_sensitivity(entry: Entry) -> Sensitivity:
-    if entry.nsfw:
+    if entry.nsfw or entry.kind not in kinds.REGISTRY:
         return Sensitivity.PRIVATE
     if entry.sensitivity_override is not None:
         return Sensitivity(entry.sensitivity_override)
-    default = kinds.REGISTRY.get(entry.kind, False)
+    default = kinds.REGISTRY[entry.kind]
     if default is True:
         return Sensitivity.PUBLIC
     if isinstance(default, Q) and Entry.objects.filter(default, pk=entry.pk).exists():
         return Sensitivity.PUBLIC
     return Sensitivity.PRIVATE
+
+
+def annotated_sensitivity(entry: Entry) -> Sensitivity:
+    """Read the `is_public` annotation; a row without it is PRIVATE (fail-closed)."""
+    return Sensitivity.PUBLIC if getattr(entry, PUBLIC_FLAG, False) is True else Sensitivity.PRIVATE

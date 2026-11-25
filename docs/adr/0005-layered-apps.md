@@ -15,6 +15,9 @@ selectors are imported. No business logic in views, schemas, admin, signals or
 `save()`. `import-linter` (layers) and an architecture test (cross-app imports) enforce
 it in `/check` and CI.
 
+Named exceptions (ADR-0004): any app may subclass `apps.vault.models.Entry` and
+register its kinds with `apps.vault.kinds` (added 2026-11-25, Phase 2 slice 3).
+
 ## Consequences
 - The privacy filter and the sync outbox each live in one place.
 - Small amount of extra code (a selector even for simple reads).

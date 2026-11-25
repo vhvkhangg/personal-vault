@@ -1,5 +1,8 @@
 """Cross-app import rule (ADR-0005), which import-linter layers cannot express:
-an app may import another app's `services` and `selectors` only."""
+an app may import another app's `services` and `selectors` only.
+
+Two named exceptions follow from ADR-0004 (every main record is an Entry): any app may
+subclass `apps.vault.models.Entry` and register its kinds with `apps.vault.kinds`."""
 
 from __future__ import annotations
 
@@ -13,6 +16,8 @@ from apps.vault.models import Entry
 
 APPS_DIR = Path(__file__).resolve().parents[1] / "apps"
 ALLOWED_FOREIGN = {"services", "selectors"}
+# module → names that may be imported from it by other apps (ADR-0004, ADR-0005).
+ALLOWED_NAMES = {"apps.vault.models": {"Entry"}, "apps.vault.kinds": None}  # None = module
 
 
 def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
@@ -26,6 +31,11 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             violations.append("." * node.level + (node.module or ""))
             continue
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            allowed = ALLOWED_NAMES.get(node.module, set())
+            if node.module in ALLOWED_NAMES and (
+                allowed is None or {alias.name for alias in node.names} <= allowed
+            ):
+                continue
             names = [node.module]
             if node.module == "apps" or node.module.count(".") == 1:
                 # `from apps import vault` / `from apps.x import services`
@@ -35,6 +45,8 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
         for name in names:
             parts = name.split(".")
             if parts[0] != "apps" or len(parts) < 2 or parts[1] == own_app:
+                continue
+            if name == "apps.vault.kinds":  # `from apps.vault import kinds`
                 continue
             if len(parts) < 3 or parts[2] not in ALLOWED_FOREIGN:
                 violations.append(name)
@@ -104,13 +116,17 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "from apps import vault\n"
         "from ..vault import models\n"
         "from . import models\n"
+        "from apps.vault.models import Entry\n"
+        "from apps.vault import kinds\n"
+        "from apps.vault.kinds import register\n"
+        "from apps.vault.models import Entry, RATING_MAX\n"
     )
     assert foreign_import_violations(source, own_app="users") == [
-        "apps.vault.models",
         "apps.vault.api",
         "apps.vault.models",
         "apps.vault",
         "..vault",
+        "apps.vault.models",
     ]
 
 
