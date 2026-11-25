@@ -36,11 +36,17 @@ class Fixtures:
 
 
 def _note(
-    fixtures: Fixtures, *, private: bool, body: str = "synthetic body", **entry_fields: object
+    fixtures: Fixtures,
+    *,
+    private: bool,
+    body: str = "synthetic body",
+    alias: str | None = None,
+    **entry_fields: object,
 ) -> CanaryNote:
     marker = f" {CANARY}" if private else ""
+    number = len(fixtures.public_ids) + len(fixtures.private_ids)  # distinct names
     note = CanaryNote.objects.create(
-        title=f"synthetic note{marker}", body=f"{body}{marker}", **entry_fields
+        title=f"synthetic note {number}{marker}", body=f"{body}{marker}", **entry_fields
     )
     line = CanaryLine.objects.create(entry=note, text=f"synthetic line{marker}")
     # Names go through the vault service, like every module's create path will.
@@ -56,25 +62,37 @@ def _note(
     # Guard the fixture itself: the canary must sit exactly on the PRIVATE records.
     assert effective_sensitivity(note) is expected, entry_fields
     ids = [note.pk, line.pk, name.pk]
+    texts = [note.title]
+    if alias is not None:  # a CJK alias exercises the substring/trigram path
+        extra = add_name(
+            note.pk,
+            mode=PrivacyMode.PRIVATE,
+            text=alias,
+            language=NameLanguage.ZH,
+            primary=False,
+            now=SystemClock().now(),
+        )
+        ids.append(extra.pk)
+        texts.append(alias)
     (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
     if private:
-        fixtures.private_names.append(note.title)
+        fixtures.private_names.extend(texts)
     return note
 
 
 def build_fixtures() -> Fixtures:
     fixtures = Fixtures()
     # PUBLIC: module default, override on a PRIVATE kind, condition met.
-    _note(fixtures, private=False, kind=PUBLIC_KIND)
+    _note(fixtures, private=False, kind=PUBLIC_KIND, alias="花园日记")
     _note(fixtures, private=False, kind=PRIVATE_KIND, sensitivity_override=Sensitivity.PUBLIC)
     _note(fixtures, private=False, kind=CONDITIONAL_KIND, rating=7)
     _note(fixtures, private=False, kind=JOINED_KIND, body="shown body")
     # PRIVATE: one per resolution path.
     _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True)
     _note(fixtures, private=True, kind=PUBLIC_KIND, sensitivity_override=Sensitivity.PRIVATE)
-    _note(fixtures, private=True, kind=PRIVATE_KIND)
+    _note(fixtures, private=True, kind=PRIVATE_KIND, alias="秘密")  # 2 characters
     _note(fixtures, private=True, kind=CONDITIONAL_KIND, rating=2)
-    _note(fixtures, private=True, kind=UNKNOWN_KIND)
+    _note(fixtures, private=True, kind=UNKNOWN_KIND, alias="秘密花园")  # 4 characters
     _note(fixtures, private=True, kind="")
     _note(
         fixtures, private=True, kind=PUBLIC_KIND, nsfw=True, sensitivity_override=Sensitivity.PUBLIC

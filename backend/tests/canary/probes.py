@@ -24,8 +24,9 @@ class Probe:
     # (positive control), otherwise the scan proves nothing for it.
     returns_data: bool
     body: str | None = None  # JSON for unsafe methods; may contain NAME
-    # Why the "same answer with and without PRIVATE rows" check does not apply, if so.
-    differential_exempt: str | None = None
+    # JSON keys left out of the "same answer with and without PRIVATE rows" check, with
+    # the reason in a comment next to the probe. Everything else must stay identical.
+    differential_ignore: tuple[str, ...] = ()
     leaky: bool = False  # deliberately wrong; only the self-test uses it
 
 
@@ -39,13 +40,21 @@ PROBES = [
         path=f"/api/entries/{ID}/names",
         returns_data=True,
     ),
+    # Dedup: by design (brief §4.3) PUBLIC mode may say that *some* private entry has the
+    # name (private_exact / private_similar / message); the match lists must not change.
     Probe(
         endpoint=("POST", "/api/dedup"),
         path="/api/dedup",
-        body='{"text": "' + NAME + '"}',
+        body='{"text": "' + NAME + '", "all_kinds": true}',
         returns_data=True,
-        differential_exempt="by design (brief §4.3) PUBLIC mode says a private entry has "
-        "the name (private_exact/private_similar), without any id, name or count",
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "canarytest.canarynote"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
     ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),

@@ -3,7 +3,7 @@ import unicodedata
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shared.text import has_cjk, normalize_name
+from shared.text import has_cjk, has_letter_or_digit, normalize_name
 
 
 def test_case_punctuation_and_spaces_do_not_matter() -> None:
@@ -28,6 +28,19 @@ def test_chinese_full_width_punctuation_is_removed() -> None:
 
 def test_simplified_and_traditional_chinese_stay_different() -> None:
     assert normalize_name("斗罗大陆") != normalize_name("鬥羅大陸")
+
+
+def test_invisible_characters_are_removed() -> None:
+    assert normalize_name("斗\u200b罗大陆") == "斗罗大陆"  # zero-width space
+    assert normalize_name("Ma\u00adđạo") == "mađạo"  # soft hyphen
+
+
+def test_has_letter_or_digit() -> None:
+    assert has_letter_or_digit("a")
+    assert has_letter_or_digit("7")
+    assert has_letter_or_digit("斗")
+    assert not has_letter_or_digit("\u0301")
+    assert not has_letter_or_digit("")
 
 
 def test_has_cjk() -> None:

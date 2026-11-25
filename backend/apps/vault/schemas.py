@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
@@ -40,7 +40,15 @@ class NameOut(Schema):
 
 class DedupIn(Schema):
     text: str = Field(max_length=NAME_MAX_LENGTH)
-    kind: str | None = None  # None: check every kind
+    kind: str | None = None  # check within this kind (the default use)
+    all_kinds: bool = False  # or check every kind
+
+    @model_validator(mode="after")
+    def kind_or_all_kinds(self) -> DedupIn:
+        # Exactly one of the two: a kind to check within, or all_kinds=true.
+        if (self.kind is not None) != self.all_kinds:
+            return self
+        raise ValueError("give either kind or all_kinds=true")
 
 
 class NameMatchOut(Schema):

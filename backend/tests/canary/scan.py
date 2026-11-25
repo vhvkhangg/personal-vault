@@ -7,6 +7,7 @@ detail answers differently from an id that matches nothing.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -86,7 +87,10 @@ def requests(probe: Probe, fixtures: Fixtures) -> list[tuple[str, str | None]]:
     if probe.body is None or NAME not in probe.body:
         return [(path, probe.body) for path in paths]
     return [
-        (path, probe.body.replace(NAME, name)) for path in paths for name in fixtures.private_names
+        # json.dumps escapes quotes and backslashes, so the body stays valid JSON.
+        (path, probe.body.replace(NAME, json.dumps(name)[1:-1]))
+        for path in paths
+        for name in fixtures.private_names
     ]
 
 
@@ -150,10 +154,13 @@ def snapshot_public(
     for probe in probes:
         for path, body in requests(probe, fixtures):
             response = send(set_state("public", owner), probe, path, body)
-            snapshot[f"{probe.endpoint[0]} {path} {body}"] = (
-                response.status_code,
-                response.content,
-            )
+            content = response.content
+            if probe.differential_ignore:
+                data = json.loads(content)
+                for key in probe.differential_ignore:
+                    data.pop(key, None)
+                content = json.dumps(data, sort_keys=True).encode()
+            snapshot[f"{probe.endpoint[0]} {path} {body}"] = (response.status_code, content)
     return snapshot
 
 

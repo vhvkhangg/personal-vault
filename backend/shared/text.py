@@ -10,24 +10,41 @@ _CJK_RANGES = (
     (0x1100, 0x11FF),
     (0x3000, 0x30FF),
     (0x3130, 0x318F),
+    (0x31F0, 0x31FF),
+    (0xA960, 0xA97F),
+    (0xD7B0, 0xD7FF),
     (0x3400, 0x4DBF),
     (0x4E00, 0x9FFF),
     (0xAC00, 0xD7AF),
     (0xF900, 0xFAFF),
     (0xFF00, 0xFFEF),
     (0x20000, 0x2FA1F),
+    (0x30000, 0x323AF),
 )
 
 
 def normalize_name(text: str) -> str:
     """The form used to compare names (docs/modules/vault.md → Normalisation).
 
-    NFC, case-folded, punctuation and symbols (Unicode P* and S*) turned into spaces,
+    NFC, case-folded, invisible characters (Unicode C*: zero-width spaces, soft hyphens,
+    control characters) removed, punctuation and symbols (P*, S*) turned into spaces,
     whitespace collapsed. Vietnamese diacritics are kept on purpose.
     """
     folded = unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
-    spaced = "".join(" " if unicodedata.category(char)[0] in "PS" else char for char in folded)
-    return " ".join(spaced.split())
+    kept = []
+    for char in folded:
+        group = unicodedata.category(char)[0]
+        if group in "PS" or char.isspace():
+            kept.append(" ")
+        elif group != "C":
+            kept.append(char)
+    # NFC again: removing an invisible character can bring a base letter and its accent
+    # together.
+    return unicodedata.normalize("NFC", " ".join("".join(kept).split()))
+
+
+def has_letter_or_digit(text: str) -> bool:
+    return any(unicodedata.category(char)[0] in "LN" for char in text)
 
 
 def has_cjk(text: str) -> bool:

@@ -77,7 +77,7 @@ def add_name(entry_id: object, text: str) -> None:
 
 
 def dedup(client: Client, text: str, kind: str | None = None) -> dict[str, object]:
-    body = json.dumps({"text": text, "kind": kind})
+    body = json.dumps({"text": text, "kind": kind, "all_kinds": kind is None})
     response = client.post("/api/dedup", data=body, content_type="application/json")
     assert response.status_code == 200
     return response.json()  # type: ignore[no-any-return]
@@ -99,13 +99,14 @@ def test_dedup_endpoint_answers_exact_and_similar(client_public: Client) -> None
 @pytest.mark.django_db
 def test_dedup_endpoint_hides_private_matches_in_public_mode(client_public: Client) -> None:
     hidden = make_entry(kind=PRIVATE_KIND)
-    add_name(hidden.pk, "Bí mật riêng")
-    body = dedup(client_public, "Bí mật riêng")
+    add_name(hidden.pk, "Bí mật riêng CANARY-PRIVATE")
+    body = dedup(client_public, "Bí mật riêng CANARY-PRIVATE")
     assert body["exact"] == []
     assert body["similar"] == []
     assert body["private_exact"] is True
     assert body["message"] == "Đã có trong mục riêng tư"
     assert str(hidden.pk) not in json.dumps(body)
+    assert "CANARY-PRIVATE" not in json.dumps(body)
 
 
 @pytest.mark.django_db
@@ -126,3 +127,12 @@ def test_names_endpoint_and_primary_name_in_entries(client_public: Client) -> No
     assert client_public.get(f"/api/entries/{entry.pk}").json()["name"] == "Tên chính"
     hidden = make_entry(kind=PRIVATE_KIND)
     assert client_public.get(f"/api/entries/{hidden.pk}/names").status_code == 404
+
+
+@pytest.mark.django_db
+def test_dedup_needs_a_kind_or_all_kinds(client_public: Client) -> None:
+    for body in ({"text": "x"}, {"text": "x", "kind": PUBLIC_KIND, "all_kinds": True}):
+        response = client_public.post(
+            "/api/dedup", data=json.dumps(body), content_type="application/json"
+        )
+        assert response.status_code == 422

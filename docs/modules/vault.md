@@ -142,8 +142,10 @@ follow their entry's sensitivity (they are child records), and a name change is 
 entry write (`save_with_stamp`: new `rev` for sync).
 
 ### Normalisation (`shared/text.py`, pure function)
-NFC → case-folded → punctuation and symbols removed (Unicode categories P and S, which
-covers Chinese full-width punctuation) → whitespace collapsed. Vietnamese diacritics
+NFC → case-folded → invisible characters removed (Unicode C*: zero-width spaces, soft
+hyphens, control characters) → punctuation and symbols removed (P*, S*, which covers
+Chinese full-width punctuation) → whitespace collapsed → NFC again. A name must keep at
+least one letter or digit and be at most 500 characters. Vietnamese diacritics
 stay (owner: no accent-free search). No simplified ↔ traditional Chinese conversion
 (brief).
 
@@ -156,7 +158,13 @@ stay (owner: no accent-free search). No simplified ↔ traditional Chinese conve
   - `trigram` for Chinese, Japanese and Korean: names containing the query (or
     contained in it); a query shorter than 3 characters uses a plain substring match,
     because trigram needs 3.
-  - Top **5** similar names, exact matches excluded.
+  - Top **5** similar names, one per entry, entries already matched exactly excluded.
+  - Candidates are filtered by kind and visibility **before** they are ranked or cut,
+    and the rank uses only the query and the name (shared words, or containment for
+    CJK, then length difference) — never statistics of other rows such as BM25 — so
+    PRIVATE names cannot change which visible names are shown or their order.
+  - A database trigger removes a name's index rows whenever the name row is deleted,
+    including when its entry is deleted.
 - **Scope**: by default within the same kind (a story is checked against stories); the
   caller may ask for all kinds.
 
@@ -165,7 +173,8 @@ stay (owner: no accent-free search). No simplified ↔ traditional Chinese conve
 - In PUBLIC mode, when a match exists only among hidden entries, the answer says only
   `private_exact: true` with the fixed text "Đã có trong mục riêng tư", or
   `private_similar: true` with "Có thể trùng với một mục riêng tư": no id, name, kind or
-  count. This reveals that *some* private entry has that name, which the brief accepts
+  count. The flags are computed over every kind, so asking kind by kind cannot reveal
+  the hidden entry's kind. This reveals that *some* private entry has that name, which the brief accepts
   (§4.3) so the owner does not add a duplicate.
 - The term travels only in a POST body; it is never logged.
 
@@ -177,16 +186,19 @@ a hidden entry's names cannot be changed in PUBLIC mode. Write API comes with Ph
 ### Reads and API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| POST | `/api/dedup` | Body `{text, kind?, all_kinds?}` → `{exact: [...], similar: [...], private_exact, private_similar, message?}`; each match is `{entry_id, kind, name, language}` |
+| POST | `/api/dedup` | Body `{text, kind}` or `{text, all_kinds: true}` (exactly one) → `{exact: [...], similar: [...], private_exact, private_similar, message?}`; each match is `{entry_id, kind, name, language}` |
 | GET | `/api/entries/{id}/names` | The entry's names (404 if hidden or missing) |
 `EntryOut` gains `name` (the primary name, or empty).
 
 ### Canary
 - PRIVATE fixtures get names that contain the canary; the dedup probe posts every
   PRIVATE name (`{name}` placeholder) and checks no canary or PRIVATE id comes back.
-- The dedup endpoint is excluded from the differential check by design (its PUBLIC
-  answer changes from `false` to `true` when a private match exists), with the reason
-  written next to the probe; every other check still applies.
+- PRIVATE fixtures have distinct names plus Chinese aliases of 2 and 4 characters; the
+  dedup probes post each of them, once with `all_kinds` and once with a `kind`.
+- The differential check covers dedup with only the approved flags removed
+  (`private_exact`, `private_similar`, `message`); the match lists must be identical
+  with and without the PRIVATE fixtures. A hypothesis property test checks the same
+  rule on random data.
 
 ### Tests (written first)
 Normalisation (property tests: idempotent, case- and punctuation-insensitive, keeps

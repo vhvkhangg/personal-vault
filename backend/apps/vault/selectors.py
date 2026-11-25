@@ -77,8 +77,6 @@ def get_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
 PRIVATE_EXACT_MESSAGE = "Đã có trong mục riêng tư"
 PRIVATE_SIMILAR_MESSAGE = "Có thể trùng với một mục riêng tư"
 MAX_SIMILAR = 5
-# How many candidates to read from the index before filtering by kind and visibility.
-CANDIDATE_LIMIT = 200
 
 
 @dataclass(frozen=True)
@@ -93,7 +91,7 @@ class NameMatch:
 class Duplicates:
     exact: list[NameMatch] = field(default_factory=list)
     similar: list[NameMatch] = field(default_factory=list)
-    # PUBLIC mode only: a match exists, but only among entries this mode cannot see.
+    # PUBLIC mode only: a match exists (of any kind), but only among hidden entries.
     private_exact: bool = False
     private_similar: bool = False
 
@@ -110,38 +108,53 @@ def _match(name: EntryName) -> NameMatch:
     return NameMatch(name.entry_id, name.entry.kind, name.text, name.language)
 
 
-def _similar_ids(normalized: str) -> list[str]:
-    if has_cjk(normalized):
-        return adapters.match_substring(normalized, limit=CANDIDATE_LIMIT)
-    return adapters.match_words(normalized, limit=CANDIDATE_LIMIT)
+def _rank_key(query: str, name: EntryName) -> tuple[int, int, str]:
+    """Score from the query and the name alone, never from other rows, so PRIVATE names
+    cannot change which visible names are shown or their order."""
+    if has_cjk(query):
+        closeness = 0 if query in name.normalized else 1
+    else:
+        closeness = -len(set(query.split()) & set(name.normalized.split()))
+    return closeness, abs(len(name.normalized) - len(query)), name.id.hex
+
+
+def _has_hidden(names: QuerySet[EntryName], *, mode: PrivacyMode) -> bool:
+    return names.exclude(pk__in=visible_children(names, mode=mode).values("pk")).exists()
 
 
 def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplicates:
     """Exact and similar names, limited to `kind` when given, filtered by `mode`.
 
-    In PUBLIC mode a match that exists only among hidden entries is reported as a bare
-    flag: no id, name, kind or count (docs/privacy.md → Dedup).
+    Candidates are filtered by visibility before they are ranked or cut, and ranking uses
+    no statistics of other rows. In PUBLIC mode a match that exists only among hidden
+    entries is a bare flag computed over every kind: no id, name, kind or count
+    (docs/privacy.md → Dedup).
     """
-    normalized = normalize_name(text)
-    if not normalized:
+    query = normalize_name(text)
+    if not query:
         return Duplicates()
-    names = EntryName.objects.select_related("entry")
-    if kind is not None:
-        names = names.filter(entry__kind=kind)
+    every_kind = EntryName.objects.select_related("entry")
+    scoped = every_kind.filter(entry__kind=kind) if kind is not None else every_kind
 
-    exact_all = names.filter(normalized=normalized)
-    exact = list(visible_children(exact_all, mode=mode).order_by("entry_id", "id"))
+    exact_any = every_kind.filter(normalized=query)
+    exact = list(visible_children(scoped.filter(normalized=query), mode=mode).order_by("id"))
 
-    ranked_ids = _similar_ids(normalized)
-    similar_all = names.filter(id__in=ranked_ids).exclude(normalized=normalized)
-    visible_similar = {str(name.id): name for name in visible_children(similar_all, mode=mode)}
-    similar = [visible_similar[i] for i in ranked_ids if i in visible_similar][:MAX_SIMILAR]
+    found = adapters.match_substring(query) if has_cjk(query) else adapters.match_words(query)
+    similar_any = every_kind.filter(id__in=found).exclude(normalized=query)
+    candidates = visible_children(scoped.filter(id__in=found).exclude(normalized=query), mode=mode)
+    # One line per entry, best name first, and never an entry already matched exactly.
+    seen = {name.entry_id for name in exact}
+    similar: list[EntryName] = []
+    for name in sorted(candidates, key=lambda name: _rank_key(query, name)):
+        if name.entry_id not in seen and len(similar) < MAX_SIMILAR:
+            seen.add(name.entry_id)
+            similar.append(name)
 
     return Duplicates(
         exact=[_match(name) for name in exact],
         similar=[_match(name) for name in similar],
-        private_exact=not exact and exact_all.exists(),
-        private_similar=not similar and similar_all.exists(),
+        private_exact=not exact and _has_hidden(exact_any, mode=mode),
+        private_similar=not similar and _has_hidden(similar_any, mode=mode),
     )
 
 

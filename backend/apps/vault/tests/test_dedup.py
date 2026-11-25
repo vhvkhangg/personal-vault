@@ -4,11 +4,25 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import pytest
+from django.db import connection
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from apps.vault import services
 from apps.vault.models import Entry, NameLanguage
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, PRIVATE_SIMILAR_MESSAGE, find_duplicates
-from apps.vault.tests.factories import CONDITIONAL_KIND, PRIVATE_KIND, PUBLIC_KIND, make_entry
+from apps.vault.selectors import (
+    PRIVATE_EXACT_MESSAGE,
+    PRIVATE_SIMILAR_MESSAGE,
+    find_duplicates,
+    visible,
+)
+from apps.vault.tests.factories import (
+    CONDITIONAL_KIND,
+    PRIVATE_KIND,
+    PUBLIC_KIND,
+    UNKNOWN_KIND,
+    make_entry,
+)
 from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
@@ -84,8 +98,8 @@ def test_kind_limits_the_scope() -> None:
 
 @pytest.mark.django_db
 def test_public_mode_only_says_a_private_entry_has_the_name() -> None:
-    named("Bí mật riêng", kind=PRIVATE_KIND)
-    result = find_duplicates("Bí mật riêng", mode=PUBLIC, kind=None)
+    named("Bí mật riêng CANARY-PRIVATE", kind=PRIVATE_KIND)
+    result = find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PUBLIC, kind=None)
     assert result.exact == []
     assert result.similar == []
     assert result.private_exact is True
@@ -94,7 +108,7 @@ def test_public_mode_only_says_a_private_entry_has_the_name() -> None:
 
 @pytest.mark.django_db
 def test_public_mode_similar_private_name() -> None:
-    named("Bí mật riêng tư", kind=PRIVATE_KIND)
+    named("Bí mật riêng tư CANARY-PRIVATE", kind=PRIVATE_KIND)
     result = find_duplicates("bí mật", mode=PUBLIC, kind=None)
     assert result.similar == []
     assert result.private_similar is True
@@ -113,18 +127,49 @@ def test_visible_match_wins_over_the_private_flag() -> None:
 
 @pytest.mark.django_db
 def test_private_mode_sees_private_matches_directly() -> None:
-    hidden = named("Bí mật riêng", kind=PRIVATE_KIND)
-    result = find_duplicates("Bí mật riêng", mode=PRIVATE, kind=None)
+    hidden = named("Bí mật riêng CANARY-PRIVATE", kind=PRIVATE_KIND)
+    result = find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PRIVATE, kind=None)
     assert {m.entry_id for m in result.exact} == {hidden}
     assert result.private_exact is False
 
 
 @pytest.mark.django_db
-def test_deleted_entries_are_never_returned() -> None:
+def test_deleting_an_entry_removes_its_names_from_the_index() -> None:
     entry_id = named("Đã xóa")
+    assert index_rows() == 2  # one row in each FTS table
     Entry.objects.filter(pk=entry_id).delete()
+    assert index_rows() == 0
     assert exact_ids("Đã xóa") == set()
     assert similar_ids("xóa") == set()
+
+
+def index_rows() -> int:
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT (SELECT count(*) FROM vault_name_words) + "
+                       "(SELECT count(*) FROM vault_name_trigram)")  # fmt: skip
+        return int(cursor.fetchone()[0])
+
+
+@pytest.mark.django_db
+def test_many_hidden_names_do_not_crowd_out_visible_ones() -> None:
+    # The PUBLIC answer must not depend on how many PRIVATE names match.
+    for i in range(250):
+        named(f"Đại lục bí mật {i}", kind=PRIVATE_KIND)
+    shown = named("Đại lục công khai", kind=PUBLIC_KIND)
+    result = find_duplicates("đại lục", mode=PUBLIC, kind=None)
+    assert [m.entry_id for m in result.similar] == [shown]
+    assert result.private_similar is False
+
+
+@pytest.mark.django_db
+def test_private_flag_ignores_kind_scope() -> None:
+    # A kind-scoped question must not reveal the kind of the hidden entry.
+    named("Bí mật riêng CANARY-PRIVATE", kind=PRIVATE_KIND)
+    for kind in (PUBLIC_KIND, PRIVATE_KIND, None):
+        assert (
+            find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PUBLIC, kind=kind).private_exact
+            is True
+        )
 
 
 @pytest.mark.django_db
@@ -133,7 +178,9 @@ def test_removed_names_stop_matching() -> None:
     name = services.add_name(
         entry.pk, mode=PRIVATE, text="Tạm thời", language=NameLanguage.VI, primary=False, now=T0
     )
+    assert index_rows() == 2
     services.remove_name(name.pk, mode=PRIVATE, now=T0)
+    assert index_rows() == 0
     assert exact_ids("Tạm thời") == set()
     assert similar_ids("tạm") == set()
 
@@ -145,3 +192,52 @@ def test_empty_or_punctuation_only_query_matches_nothing() -> None:
     assert result.exact == []
     assert result.similar == []
     assert result.message is None
+
+
+# --- property: PUBLIC answers are what they would be if hidden entries did not exist ----
+
+WORDS = ["đại", "lục", "tiên", "hiệp", "ma", "đạo", "斗罗", "大陆", "秘密"]
+name_texts = st.lists(st.sampled_from(WORDS), min_size=1, max_size=3).map(" ".join)
+entry_specs = st.lists(
+    st.tuples(st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND]), name_texts),
+    max_size=12,
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=entry_specs, query=name_texts, scoped=st.booleans())
+def test_public_answer_ignores_hidden_entries(
+    specs: list[tuple[str, str]], query: str, scoped: bool
+) -> None:
+    Entry.objects.all().delete()
+    for kind, text in specs:
+        named(text, kind=kind)
+    scope: str | None = PUBLIC_KIND if scoped else None
+    public = find_duplicates(query, mode=PUBLIC, kind=scope)
+    everything = find_duplicates(query, mode=PRIVATE, kind=None)
+    hidden = Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk"))
+    hidden_ids = set(hidden.values_list("pk", flat=True))
+    hidden.delete()
+    without_hidden = find_duplicates(query, mode=PRIVATE, kind=scope)
+    assert public.exact == without_hidden.exact
+    assert public.similar == without_hidden.similar
+    if public.private_exact:
+        assert any(m.entry_id in hidden_ids for m in everything.exact)
+    if public.private_similar:
+        assert hidden_ids
+
+
+@pytest.mark.django_db
+def test_an_entry_appears_once_and_not_again_after_an_exact_match() -> None:
+    entry = make_entry()
+    for text in ("Tiên hiệp một", "Tiên hiệp hai", "Tiên hiệp"):
+        services.add_name(
+            entry.pk, mode=PRIVATE, text=text, language=NameLanguage.VI, primary=False, now=T0
+        )
+    other = named("Tiên hiệp ba")
+    result = find_duplicates("Tiên hiệp", mode=PRIVATE, kind=None)
+    assert [m.entry_id for m in result.exact] == [entry.pk]
+    assert [m.entry_id for m in result.similar] == [other]

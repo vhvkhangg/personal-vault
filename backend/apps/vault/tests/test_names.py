@@ -54,10 +54,11 @@ def test_same_name_twice_on_one_entry_is_refused() -> None:
 
 
 @pytest.mark.django_db
-def test_empty_name_is_refused() -> None:
+def test_empty_invisible_or_too_long_names_are_refused() -> None:
     entry = make_entry()
-    with pytest.raises(services.InvalidName):
-        add(entry.pk, " !!! ")
+    for bad in (" !!! ", "\u200b", "\u0301", "x" * 501):
+        with pytest.raises(services.InvalidName):
+            add(entry.pk, bad)
 
 
 @pytest.mark.django_db
@@ -84,7 +85,7 @@ def test_name_change_is_an_entry_write() -> None:
 @pytest.mark.django_db
 def test_hidden_entry_names_are_untouchable_in_public_mode() -> None:
     hidden = make_entry(kind=PRIVATE_KIND)
-    name = add(hidden.pk, "Bí mật")
+    name = add(hidden.pk, "Bí mật CANARY-PRIVATE")
     with pytest.raises(EntryNotFound):
         add(hidden.pk, "Khác", mode=PUBLIC)
     with pytest.raises(EntryNotFound):

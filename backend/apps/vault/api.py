@@ -40,7 +40,8 @@ dedup_router = Router(tags=["dedup"])
 @dedup_router.post("", response=DedupOut, summary="Is this name already in the vault?")
 def dedup(request: HttpRequest, payload: DedupIn) -> DedupOut:
     # POST so the name never appears in a URL, browser history or server log.
-    result = selectors.find_duplicates(payload.text, mode=request_mode(request), kind=payload.kind)
+    kind = None if payload.all_kinds else payload.kind
+    result = selectors.find_duplicates(payload.text, mode=request_mode(request), kind=kind)
     return DedupOut(
         exact=[NameMatchOut(**vars(match)) for match in result.exact],
         similar=[NameMatchOut(**vars(match)) for match in result.similar],

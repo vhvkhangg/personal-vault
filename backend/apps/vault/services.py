@@ -11,15 +11,22 @@ from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.vault import adapters
-from apps.vault.models import RATING_MAX, RATING_MIN, Entry, EntryName, NameLanguage
+from apps.vault.models import (
+    NAME_MAX_LENGTH,
+    RATING_MAX,
+    RATING_MIN,
+    Entry,
+    EntryName,
+    NameLanguage,
+)
 from apps.vault.selectors import VaultError, get_entry, get_name
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
-from shared.text import normalize_name
+from shared.text import has_letter_or_digit, normalize_name
 
 
 class InvalidRating(VaultError, ValueError):
@@ -80,7 +87,7 @@ def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: date
 
 
 class InvalidName(VaultError, ValueError):
-    """A name must contain at least one letter or digit."""
+    """A name must contain a letter or digit and be at most 500 characters."""
 
 
 class DuplicateName(VaultError):
@@ -109,17 +116,20 @@ def add_name(
     entry = get_entry(entry_id, mode=mode)
     cleaned = unicodedata.normalize("NFC", text).strip()
     normalized = normalize_name(cleaned)
-    if not normalized:
+    too_long = max(len(cleaned), len(normalized)) > NAME_MAX_LENGTH
+    if not has_letter_or_digit(normalized) or too_long:
         raise InvalidName
-    if EntryName.objects.filter(entry=entry, normalized=normalized).exists():
-        raise DuplicateName
     first = not EntryName.objects.filter(entry=entry).exists()
-    name = EntryName.objects.create(
-        entry=entry, text=cleaned, language=language, normalized=normalized
-    )
+    try:
+        with transaction.atomic():  # savepoint: a parallel add of the same name
+            name = EntryName.objects.create(
+                entry=entry, text=cleaned, language=language, normalized=normalized
+            )
+    except IntegrityError:
+        raise DuplicateName from None
     if primary or first:
         _make_primary(name)
-    adapters.index_name(str(name.pk), normalized)
+    adapters.index_name(name.pk.hex, normalized)
     save_with_stamp(entry, now=now, fields=[])
     return name
 
@@ -128,8 +138,7 @@ def add_name(
 def remove_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
     name = get_name(name_id, mode=mode)
     entry = name.entry
-    name.delete()
-    adapters.unindex_name(str(name_id))
+    name.delete()  # a database trigger removes its search-index rows
     if name.is_primary:
         successor = EntryName.objects.filter(entry=entry).order_by("id").first()
         if successor is not None:
@@ -140,6 +149,7 @@ def remove_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
 @transaction.atomic
 def set_primary_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> EntryName:
     name = get_name(name_id, mode=mode)
-    _make_primary(name)
-    save_with_stamp(name.entry, now=now, fields=[])
+    if not name.is_primary:  # no write (and no sync churn) when nothing changes
+        _make_primary(name)
+        save_with_stamp(name.entry, now=now, fields=[])
     return name
