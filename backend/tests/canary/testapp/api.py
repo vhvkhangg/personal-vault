@@ -1,0 +1,60 @@
+"""Endpoints of the canary test app: `router` is written correctly, `leaky_router` is
+deliberately wrong (it skips the visibility filter) so the scan can prove it catches it."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from django.db.models import QuerySet
+from django.http import HttpRequest
+from ninja import Router, Schema
+from ninja.errors import HttpError
+from ninja.pagination import LimitOffsetPagination, paginate
+
+from apps.vault.selectors import visible, visible_children
+from shared.privacy import request_mode
+from tests.canary.testapp.models import CanaryLine, CanaryNote
+
+
+class NoteOut(Schema):
+    id: UUID
+    title: str
+    body: str
+
+
+class LineOut(Schema):
+    id: UUID
+    text: str
+
+
+router = Router(tags=["canary-test"])
+leaky_router = Router(tags=["canary-test"])
+
+
+@router.get("/notes", response=list[NoteOut])
+@paginate(LimitOffsetPagination)
+def list_notes(request: HttpRequest) -> QuerySet[CanaryNote]:
+    return visible(CanaryNote.objects.order_by("id"), mode=request_mode(request))
+
+
+@router.get("/notes/{note_id}", response=NoteOut)
+def get_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
+    note = visible(CanaryNote.objects.filter(pk=note_id), mode=request_mode(request)).first()
+    if note is None:
+        raise HttpError(404, "Not found.")
+    return note
+
+
+@router.get("/lines", response=list[LineOut])
+@paginate(LimitOffsetPagination)
+def list_lines(request: HttpRequest) -> QuerySet[CanaryLine]:
+    return visible_children(CanaryLine.objects.order_by("id"), mode=request_mode(request))
+
+
+@leaky_router.get("/notes/{note_id}", response=NoteOut)
+def leaky_get_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
+    # WRONG ON PURPOSE: no visibility filter. The canary self-test must flag this.
+    note = CanaryNote.objects.filter(pk=note_id).first()
+    if note is None:
+        raise HttpError(404, "Not found.")
+    return note

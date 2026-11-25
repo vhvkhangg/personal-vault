@@ -15,3 +15,7 @@ SECRET_KEY = "test-only-secret-key-not-used-anywhere-else"  # noqa: S105
 DATABASES = {"default": sqlite_database(DATA_DIR / "test.sqlite3")}
 # Argon2 is slow by design; tests use a fast hasher. Real hashing is set in base.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+# Test-only app: entries with text fields and endpoints for the canary scan
+# (backend/tests/canary). Never installed outside tests.
+INSTALLED_APPS = [*INSTALLED_APPS, "tests.canary.testapp"]  # noqa: F405

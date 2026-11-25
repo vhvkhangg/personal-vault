@@ -6,6 +6,11 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from django.apps import apps as django_apps
+from django.db.models import Model
+
+from apps.vault.models import Entry
+
 APPS_DIR = Path(__file__).resolve().parents[1] / "apps"
 ALLOWED_FOREIGN = {"services", "selectors"}
 
@@ -118,3 +123,69 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
         found = foreign_import_violations(path.read_text(encoding="utf-8"), own_app=rel.parts[0])
         problems += [f"{rel.as_posix()}: {name}" for name in found]
     assert problems == []
+
+
+# --- privacy rules that code shape must follow (.claude/rules/privacy.md) ------------
+
+# `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
+SELECTOR_MODE_EXEMPT = {"users"}
+
+
+def selector_functions_missing_mode(source: str) -> list[str]:
+    """Public functions in a selectors module must take `mode` keyword-only, no default."""
+    missing = []
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
+            continue
+        args = node.args
+        kwonly = {
+            arg.arg: default for arg, default in zip(args.kwonlyargs, args.kw_defaults, strict=True)
+        }
+        if "mode" not in kwonly or kwonly["mode"] is not None:
+            missing.append(node.name)
+    return missing
+
+
+def test_mode_checker_flags_missing_or_defaulted_mode() -> None:
+    source = (
+        "def ok(qs, *, mode): ...\n"
+        "def no_mode(qs): ...\n"
+        "def positional(mode): ...\n"
+        "def defaulted(*, mode=None): ...\n"
+        "def _private_helper(x): ...\n"
+    )
+    assert selector_functions_missing_mode(source) == ["no_mode", "positional", "defaulted"]
+
+
+def test_selectors_take_the_privacy_mode() -> None:
+    problems = [
+        f"{path.parent.name}.selectors.{name}"
+        for path in APPS_DIR.glob("*/selectors.py")
+        if path.parent.name not in SELECTOR_MODE_EXEMPT
+        for name in selector_functions_missing_mode(path.read_text(encoding="utf-8"))
+    ]
+    assert problems == []
+
+
+def entry_models() -> list[type[Model]]:
+    """Entry, its child types, and records that belong to an entry (foreign key)."""
+    found = []
+    for model in django_apps.get_models():
+        owned = any(
+            field.many_to_one and issubclass(field.related_model, Entry)
+            for field in model._meta.concrete_fields
+            if field.related_model is not None and isinstance(field.related_model, type)
+        )
+        if issubclass(model, Entry) or owned:
+            found.append(model)
+    return found
+
+
+def test_entry_models_show_only_their_id() -> None:
+    # Admin logs, messages and dropdowns use str(obj): titles must never get there.
+    models = entry_models()
+    assert Entry in models
+    for model in models:
+        instance = model()
+        # Unsaved child types have no pk yet (it is the parent link); their `id` is set.
+        assert str(instance) == str(getattr(instance, "id", None)), model.__name__

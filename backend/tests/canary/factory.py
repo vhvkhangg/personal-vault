@@ -1,0 +1,58 @@
+"""Canary fixtures: every resolution path of effective sensitivity, PUBLIC and PRIVATE.
+
+Every text field of a PRIVATE record contains `CANARY`, so any PUBLIC-mode response that
+contains it has leaked. Synthetic data only.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from apps.vault.sensitivity import effective_sensitivity
+from shared.ids import new_id
+from shared.privacy import Sensitivity
+from tests.canary.testapp.apps import CONDITIONAL_KIND, PRIVATE_KIND, PUBLIC_KIND, UNKNOWN_KIND
+from tests.canary.testapp.models import CanaryLine, CanaryNote
+
+CANARY = "CANARY-PRIVATE"
+
+
+@dataclass
+class Fixtures:
+    public_ids: list[UUID] = field(default_factory=list)
+    private_ids: list[UUID] = field(default_factory=list)  # entries and child records
+    missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
+
+
+def _note(fixtures: Fixtures, *, private: bool, **entry_fields: object) -> CanaryNote:
+    marker = f" {CANARY}" if private else ""
+    note = CanaryNote.objects.create(
+        title=f"synthetic note{marker}", body=f"synthetic body{marker}", **entry_fields
+    )
+    line = CanaryLine.objects.create(entry=note, text=f"synthetic line{marker}")
+    expected = Sensitivity.PRIVATE if private else Sensitivity.PUBLIC
+    # Guard the fixture itself: the canary must sit exactly on the PRIVATE records.
+    assert effective_sensitivity(note) is expected, entry_fields
+    (fixtures.private_ids if private else fixtures.public_ids).extend([note.pk, line.pk])
+    return note
+
+
+def build_fixtures() -> Fixtures:
+    fixtures = Fixtures()
+    # PUBLIC: module default, override on a PRIVATE kind, condition met.
+    _note(fixtures, private=False, kind=PUBLIC_KIND)
+    _note(fixtures, private=False, kind=PRIVATE_KIND, sensitivity_override=Sensitivity.PUBLIC)
+    _note(fixtures, private=False, kind=CONDITIONAL_KIND, rating=7)
+    # PRIVATE: one per resolution path.
+    _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True)
+    _note(fixtures, private=True, kind=PUBLIC_KIND, sensitivity_override=Sensitivity.PRIVATE)
+    _note(fixtures, private=True, kind=PRIVATE_KIND)
+    _note(fixtures, private=True, kind=CONDITIONAL_KIND, rating=2)
+    _note(fixtures, private=True, kind=UNKNOWN_KIND)
+    _note(fixtures, private=True, kind="")
+    return fixtures
+
+
+def delete_private(fixtures: Fixtures) -> None:
+    CanaryNote.objects.filter(pk__in=fixtures.private_ids).delete()
