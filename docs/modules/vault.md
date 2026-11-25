@@ -501,8 +501,8 @@ The positive control finds the PRIVATE notes in PRIVATE mode.
 ### Tests (written first)
 Index follows every entry write, tag rename and purge; trashed entries are not found;
 AND and prefix matching, CJK substring; ranking tiers; module and tag filters; global
-grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild command equals incremental indexing; architecture test that `api`,
-`admin` and `schemas` never import `vault.internal`; hypothesis property: PUBLIC
+grouping and the 50 cap; module paging and the 100 cap; `more`; empty query; rebuild command equals incremental indexing; import-linter contract that `api`,
+`admin`, `schemas` and `config` never import `vault.internal`; hypothesis property: PUBLIC
 results for any query equal the results after deleting every hidden entry.
 
 ### Deferred

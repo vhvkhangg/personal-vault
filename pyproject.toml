@@ -105,7 +105,15 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(selectors)", "(sensitivity)", "(kinds)", "(adapters)", "models"]
+layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "models"]
+
+[[tool.importlinter.contracts]]
+name = "Endpoints and admin never read through vault.internal (it sees PRIVATE and trashed rows)"
+type = "forbidden"
+source_modules = ["apps.*.api", "apps.*.admin", "apps.*.schemas", "config.*"]
+forbidden_modules = ["apps.vault.internal"]
+# Direct imports only: services reach it through vault.indexing, by design.
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "shared holds pure helpers and imports no app or config code"

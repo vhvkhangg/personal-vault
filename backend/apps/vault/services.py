@@ -14,7 +14,7 @@ from uuid import UUID
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 
-from apps.vault import adapters
+from apps.vault import adapters, indexing, internal
 from apps.vault.models import (
     NAME_MAX_LENGTH,
     RATING_MAX,
@@ -49,14 +49,16 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
     """Save the changed `fields` plus a new `updated_at` and `rev`.
 
     Every update service of every module saves through this, so no update can skip the
-    sync revision (docs/sync-backup.md) and the returned entry carries a current
-    `pv_effective_public` flag; the outbox hooks in here in Phase 5. Create services
-    insert with a fresh `rev` (field default) and return the row through the module's
-    selector, which adds the flag.
+    sync revision (docs/sync-backup.md) or the search index, and the returned entry
+    carries a current `pv_effective_public` flag; the outbox hooks in here in Phase 5.
+    Create services insert with a fresh `rev` (field default), call
+    `indexing.index_entry` once, and return the row through the module's selector, which
+    adds the flag.
     """
     entry.updated_at = now
     entry.rev = new_id()
     entry.save(update_fields=[*fields, "updated_at", "rev"])
+    indexing.index_entry(entry.pk)
     # Keep the `pv_effective_public` flag that serialisers read in step with what was just saved.
     setattr(entry, PUBLIC_FLAG, effective_sensitivity(entry) is Sensitivity.PUBLIC)
 
@@ -348,6 +350,7 @@ def create_tag(group_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
         raise DuplicateTagName from None
 
 
+@transaction.atomic
 def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
     _require_private(mode)
     tag = get_tag(tag_id, mode=mode)
@@ -358,6 +361,10 @@ def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
             tag.save(update_fields=["name", "normalized"])
     except IntegrityError:
         raise DuplicateTagName from None
+    # The tag's text is in the search document of every entry that has it. No stamp:
+    # those entries did not change, so sync sees no write for them.
+    for entry_id in internal.entry_ids_with_tag(tag.pk):
+        indexing.index_entry(entry_id)
     return tag
 
 
@@ -392,3 +399,11 @@ def untag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetim
     deleted, _ = EntryTag.objects.filter(entry=entry, tag_id=tag_id).delete()
     if deleted:
         save_with_stamp(entry, now=now, fields=[])
+
+
+# --- search index (docs/modules/vault.md → Slice 7) -----------------------------------
+
+
+@transaction.atomic
+def rebuild_search_index() -> None:
+    indexing.rebuild_index()

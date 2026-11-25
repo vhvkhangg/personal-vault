@@ -43,8 +43,10 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
   questions like "HE, 1v1, ancient setting".
 - **Reference data**: countries, languages, currencies, keyed by ISO code (unique) with
   a UUIDv7 primary key like every other table.
-- **Search index**: FTS5 virtual tables kept in step by services (not by triggers on
-  hidden columns, so the privacy filter still applies through selectors).
+- **Search index**: one FTS5 document per entry (names, other text), kept in step by
+  services through `save_with_stamp`; it stores no sensitivity, and searches filter its
+  candidate ids through the visibility filter ([modules/vault.md](modules/vault.md),
+  slice 7).
 
 ## Conventions
 

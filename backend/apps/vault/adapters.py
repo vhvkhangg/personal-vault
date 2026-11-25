@@ -54,3 +54,52 @@ def substring_match(normalized_query: str) -> RawSQL:
     contained = f"SELECT name_id FROM {TRIGRAM} WHERE instr(%s, normalized) > 0"  # noqa: S608
     # Fixed SQL text; the query is a bound parameter, never part of the SQL.
     return RawSQL(f"{containing} UNION {contained}", [first_param, normalized_query])  # noqa: S611
+
+
+# --- search documents (docs/modules/vault.md → Slice 7) -------------------------------
+# One row per entry in each table: `names`, `other` and the entry id as 32-character hex.
+# The same rules as for names hold: matches are unranked and uncut SQL, and the caller
+# filters them by visibility before ranking.
+
+SEARCH_WORDS = "vault_search_words"
+SEARCH_TRIGRAM = "vault_search_trigram"
+
+
+def replace_document(entry_id_hex: str, *, names: str, other: str) -> None:
+    with connection.cursor() as cursor:
+        for table in (SEARCH_WORDS, SEARCH_TRIGRAM):
+            cursor.execute(f"DELETE FROM {table} WHERE entry_id = %s", [entry_id_hex])  # noqa: S608 - fixed table names
+            cursor.execute(
+                f"INSERT INTO {table} (names, other, entry_id) VALUES (%s, %s, %s)",  # noqa: S608 - fixed table names
+                [names, other, entry_id_hex],
+            )
+
+
+def clear_documents() -> None:
+    with connection.cursor() as cursor:
+        for table in (SEARCH_WORDS, SEARCH_TRIGRAM):
+            cursor.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed table names
+
+
+def document_words_match(normalized_query: str) -> RawSQL:
+    """Ids of entries whose document has every word; the last word may be unfinished."""
+    *words, last = normalized_query.split()
+    expression = " AND ".join([*map(_quoted, words), f"{_quoted(last)} *"])
+    sql = f"SELECT entry_id FROM {SEARCH_WORDS} WHERE {SEARCH_WORDS} MATCH %s"  # noqa: S608 - fixed table
+    # Fixed SQL text; the user's words are a bound parameter, never part of the SQL.
+    return RawSQL(sql, [expression])  # noqa: S611
+
+
+def document_substring_match(normalized_query: str) -> RawSQL:
+    """Ids of entries whose document contains the query (CJK scripts)."""
+    if len(normalized_query) >= TRIGRAM_MIN_LENGTH:
+        sql = f"SELECT entry_id FROM {SEARCH_TRIGRAM} WHERE {SEARCH_TRIGRAM} MATCH %s"  # noqa: S608
+        params = [_quoted(normalized_query)]
+    else:
+        sql = (
+            f"SELECT entry_id FROM {SEARCH_TRIGRAM} "  # noqa: S608 - fixed table
+            "WHERE instr(names, %s) > 0 OR instr(other, %s) > 0"
+        )
+        params = [normalized_query, normalized_query]
+    # Fixed SQL text; the query is a bound parameter, never part of the SQL.
+    return RawSQL(sql, params)  # noqa: S611

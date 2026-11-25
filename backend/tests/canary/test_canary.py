@@ -101,8 +101,12 @@ def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: F
 
 def test_every_write_probe_is_marked_as_one() -> None:
     # An unmarked write would keep its changes for later probes and skip the PRIVATE-row
-    # check. Dedup is a POST only to keep names out of URLs: it reads.
-    reads_by_post = {("POST", "/api/dedup")}
+    # check. Dedup and search are POST only to keep words out of URLs: they read.
+    reads_by_post = {
+        ("POST", "/api/dedup"),
+        ("POST", "/api/search"),
+        ("POST", "/api/search/module"),
+    }
     unmarked = [
         probe.endpoint
         for probe in PROBES

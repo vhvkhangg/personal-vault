@@ -15,13 +15,18 @@ from ninja.pagination import LimitOffsetPagination, paginate
 from apps.vault import selectors, services
 from apps.vault.models import Entry, EntryName, Tag
 from apps.vault.schemas import (
+    MAX_TAG_FILTER,
     DedupIn,
     DedupOut,
     EntryOut,
     EntryTagOut,
     ErrorOut,
+    GlobalSearchOut,
+    ModuleSearchIn,
+    ModuleSearchOut,
     NameMatchOut,
     NameOut,
+    SearchIn,
     TagGroupOut,
     TagOut,
     TrashItemOut,
@@ -32,7 +37,6 @@ from shared.privacy import request_mode
 _clock = SystemClock()
 
 router = Router(tags=["entries"])
-MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
 
 
 @router.get("", response=list[EntryOut], summary="Entries visible in the current mode")
@@ -130,3 +134,24 @@ def restore_entry(request: HttpRequest, entry_id: UUID) -> Entry:
 def purge_entry(request: HttpRequest, entry_id: UUID) -> Status[None]:
     services.purge_entry(entry_id, mode=request_mode(request))
     return Status(204, None)
+
+
+search_router = Router(tags=["search"])
+
+
+# POST, so the words never reach a URL, browser history or server log (docs/privacy.md).
+@search_router.post("", response=GlobalSearchOut, summary="Search every module (grouped)")
+def search_global(request: HttpRequest, payload: SearchIn) -> selectors.GlobalResults:
+    return selectors.search_global(payload.text, mode=request_mode(request), tag_ids=payload.tags)
+
+
+@search_router.post("/module", response=ModuleSearchOut, summary="Search one module (a page)")
+def search_module(request: HttpRequest, payload: ModuleSearchIn) -> selectors.SearchPage:
+    return selectors.search_module(
+        payload.text,
+        mode=request_mode(request),
+        module=payload.module,
+        tag_ids=payload.tags,
+        limit=payload.limit,
+        offset=payload.offset,
+    )

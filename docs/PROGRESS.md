@@ -33,7 +33,9 @@ Single place for project state. Update at every step boundary; history lives in 
   privacy review: 2 rounds each; round 2 clean. Spec `docs/modules/vault.md`, plan
   `docs/plans/2-6-trash.md`.
 - Phase 2, slice 7 **Search**: spec approved (global search grouped by module, 50 in
-  all; module search 100, paged); plan `docs/plans/2-7-search.md`. Next: tests first.
+  all; module search 100, paged); plan `docs/plans/2-7-search.md`; implemented (FTS5
+  document per entry, search sources, `vault.internal`, two endpoints, canary). Next:
+  code + privacy review.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
   speed, and the Dependabot alerts on `fast-uri` in the Archify skill's lockfile.

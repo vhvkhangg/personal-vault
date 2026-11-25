@@ -7,8 +7,8 @@ import pytest
 from django.test import Client
 
 from apps.vault import services
-from apps.vault.api import MAX_TAG_FILTER
 from apps.vault.models import Tag
+from apps.vault.schemas import MAX_TAG_FILTER
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode

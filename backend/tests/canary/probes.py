@@ -102,6 +102,33 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    # Search: every PRIVATE name (and the PRIVATE-only tag's name) as the query, plus a
+    # query every note matches, so the differential check sees PUBLIC results that
+    # PRIVATE notes compete with (groups, counts, `more`, order).
+    Probe(
+        endpoint=("POST", "/api/search"),
+        path="/api/search",
+        body='{"text": "' + NAME + '"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search"),
+        path="/api/search",
+        body='{"text": "synthetic note", "tags": ["' + SHARED_TAG_ID + '"]}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "' + NAME + '", "module": "canarytest"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic", "module": "canarytest", "limit": 50, "offset": 1}',
+        returns_data=True,
+    ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",

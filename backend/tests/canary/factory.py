@@ -121,6 +121,7 @@ def _tag_notes(fixtures: Fixtures) -> None:
     secret = create_tag(group.pk, mode=PrivacyMode.PRIVATE, name=f"Secret {CANARY}")
     shared = Tag.objects.get(name="Cổ Trang")
     fixtures.private_ids.extend([group.pk, secret.pk])
+    fixtures.private_names.append(secret.name)  # searched and dedup-checked like a name
     fixtures.public_ids.append(shared.pk)
     now = SystemClock().now()
     for note in CanaryNote.objects.filter(pk__in=fixtures.private_ids):

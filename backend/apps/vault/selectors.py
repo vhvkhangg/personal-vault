@@ -10,13 +10,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from django.apps import apps as django_apps
 from django.db.models import Count, Model, OuterRef, Q, QuerySet, Subquery
 
 from apps.vault import adapters
 from apps.vault.models import Entry, EntryName, EntryTag, Tag, TagGroup
 from apps.vault.sensitivity import public_entries, with_sensitivity
 from shared.privacy import PrivacyMode
-from shared.text import has_cjk, normalize_name
+from shared.text import has_cjk, has_letter_or_digit, normalize_name
 
 
 class VaultError(Exception):
@@ -79,13 +80,21 @@ def _with_primary_name(queryset: QuerySet[Entry]) -> QuerySet[Entry]:
 
 def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:
     """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
-    entries = Entry.objects.order_by("-created_at", "-id")
+    entries = _having_tags(Entry.objects.order_by("-created_at", "-id"), tag_ids, mode=mode)
+    return _with_primary_name(with_sensitivity(visible(entries, mode=mode)))
+
+
+def _having_tags(
+    entries: QuerySet[Entry], tag_ids: Sequence[UUID], *, mode: PrivacyMode
+) -> QuerySet[Entry]:
+    """Entries that have every tag (AND). A tag the mode may not see answers like an
+    unknown one: no entries (one rule, `_visible_tags`)."""
     wanted = list(dict.fromkeys(tag_ids))  # a repeated id adds no join
     if _visible_tags(mode=mode).filter(pk__in=wanted).count() < len(wanted):
-        entries = entries.none()  # a hidden tag answers like an unknown one, by one rule
+        return entries.none()
     for tag_id in wanted:
         entries = entries.filter(tag_links__tag_id=tag_id)
-    return _with_primary_name(with_sensitivity(visible(entries, mode=mode)))
+    return entries
 
 
 def get_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
@@ -299,3 +308,113 @@ def get_tag(tag_id: UUID, *, mode: PrivacyMode) -> Tag:
     if tag is None:
         raise TagNotFound
     return tag
+
+
+# --- search (docs/modules/vault.md → Slice 7) -----------------------------------------
+
+GLOBAL_SEARCH_MAX = 50
+MODULE_SEARCH_MAX = 100
+
+
+@dataclass(frozen=True)
+class SearchGroup:
+    module: str  # app label, e.g. "fiction"
+    label: str  # the module's display name
+    items: list[Entry]
+
+    @property
+    def count(self) -> int:
+        return len(self.items)
+
+
+@dataclass(frozen=True)
+class GlobalResults:
+    groups: list[SearchGroup]
+    more: bool  # more matches exist (among entries this mode may see) than were kept
+
+
+@dataclass(frozen=True)
+class SearchPage:
+    items: list[Entry]
+    count: int  # results kept, at most MODULE_SEARCH_MAX
+    more: bool
+
+
+def _covers(query: str, name: str) -> bool:
+    """Does this one name hold the whole query (last word possibly unfinished)?"""
+    if has_cjk(query):
+        return query in name
+    *words, last = query.split()
+    tokens = name.split()
+    return all(word in tokens for word in words) and any(t.startswith(last) for t in tokens)
+
+
+def _search_rank(query: str, entry: Entry) -> tuple[int, float, str]:
+    """From the query and the entry's own names and time only, never from other rows."""
+    names = [name.normalized for name in entry.names.all()]
+    if query in names:
+        tier = 0
+    elif any(_covers(query, name) for name in names):
+        tier = 1
+    else:
+        tier = 2
+    return tier, -entry.updated_at.timestamp(), entry.id.hex
+
+
+def _search_ranked(
+    text: str, *, mode: PrivacyMode, tag_ids: Sequence[UUID], module: str | None
+) -> list[Entry]:
+    """Every visible match, best first. Filtered (mode, live, module, tags) before it is
+    ranked or cut, so hidden entries change neither the results nor their order."""
+    query = normalize_name(text)
+    if not has_letter_or_digit(query):
+        return []
+    if has_cjk(query):
+        matched = adapters.document_substring_match(query)
+    else:
+        matched = adapters.document_words_match(query)
+    entries = Entry.objects.filter(pk__in=matched)
+    if module is not None:
+        entries = entries.filter(kind__startswith=f"{module}.")
+    entries = _having_tags(visible(entries, mode=mode), tag_ids, mode=mode)
+    entries = _with_primary_name(with_sensitivity(entries)).prefetch_related("names")
+    return sorted(entries, key=lambda entry: _search_rank(query, entry))
+
+
+def _module_of(entry: Entry) -> str:
+    return entry.kind.partition(".")[0]
+
+
+def _module_label(module: str) -> str:
+    try:
+        return str(django_apps.get_app_config(module).verbose_name)
+    except LookupError:  # a kind with no installed app (tests, or newer synced data)
+        return module
+
+
+def search_global(text: str, *, mode: PrivacyMode, tag_ids: Sequence[UUID]) -> GlobalResults:
+    """The best 50 over every module, grouped by module in the order of each group's
+    best result (docs/modules/vault.md → Slice 7)."""
+    ranked = _search_ranked(text, mode=mode, tag_ids=tag_ids, module=None)
+    by_module: dict[str, list[Entry]] = {}
+    for entry in ranked[:GLOBAL_SEARCH_MAX]:
+        by_module.setdefault(_module_of(entry), []).append(entry)
+    groups = [SearchGroup(m, _module_label(m), items) for m, items in by_module.items()]
+    return GlobalResults(groups=groups, more=len(ranked) > GLOBAL_SEARCH_MAX)
+
+
+def search_module(
+    text: str,
+    *,
+    mode: PrivacyMode,
+    module: str,
+    tag_ids: Sequence[UUID],
+    limit: int = 20,
+    offset: int = 0,
+) -> SearchPage:
+    """One page of the best 100 results within one module."""
+    ranked = _search_ranked(text, mode=mode, tag_ids=tag_ids, module=module)
+    kept = ranked[:MODULE_SEARCH_MAX]
+    return SearchPage(
+        items=kept[offset : offset + limit], count=len(kept), more=len(ranked) > MODULE_SEARCH_MAX
+    )

@@ -5,9 +5,11 @@ from ninja import Schema
 from pydantic import Field, model_validator
 
 from apps.vault.models import NAME_MAX_LENGTH, Entry
-from apps.vault.selectors import PRIMARY_NAME
+from apps.vault.selectors import MODULE_SEARCH_MAX, PRIMARY_NAME
 from apps.vault.sensitivity import annotated_sensitivity
 from shared.privacy import Sensitivity
+
+MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
 
 
 class EntryOut(Schema):
@@ -89,3 +91,32 @@ class EntryTagOut(Schema):
     id: UUID
     name: str
     group_id: UUID
+
+
+class SearchIn(Schema):
+    text: str = Field(max_length=NAME_MAX_LENGTH)
+    tags: list[UUID] = Field(default_factory=list, max_length=MAX_TAG_FILTER)  # ids, AND
+
+
+class ModuleSearchIn(SearchIn):
+    module: str = Field(max_length=100)  # app label, e.g. "fiction"
+    limit: int = Field(20, ge=1, le=MODULE_SEARCH_MAX)
+    offset: int = Field(0, ge=0, le=MODULE_SEARCH_MAX)
+
+
+class SearchGroupOut(Schema):
+    module: str
+    label: str
+    count: int
+    items: list[EntryOut]
+
+
+class GlobalSearchOut(Schema):
+    groups: list[SearchGroupOut]
+    more: bool
+
+
+class ModuleSearchOut(Schema):
+    items: list[EntryOut]
+    count: int
+    more: bool
