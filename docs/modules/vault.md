@@ -112,5 +112,87 @@ The internal read scope for sync, backup and indexing (privacy.md) arrives with 
 first user (search index, slice 7) together with the import-linter rule that keeps
 `api` and `admin` away from it.
 
-## Open questions (slice 3)
+Decisions (owner, 2026-11-25): rating 1–10, favourite yes/no, no visible feature in this
+slice, internal read scope deferred, read-only API.
+
+---
+
+## Slice 4 — Names and dedup
+
+### What the owner gets
+- Every entry can have several names: the main one, names in other languages, aliases.
+- A dedup check (kiểm trùng): type a name in Vietnamese, Chinese or English and see
+  whether it is already in the vault — **"đã có"** for an exact match, **"có thể trùng"**
+  for similar names. Usable now through the API page `/api/docs` (logged in; answers
+  follow the current privacy mode); the quick-check box in the UI comes in Phase 9, and
+  modules call it when adding a record (Phase 3).
+
+### Data — `EntryName` (child record of `Entry`)
+| Field | Type | Notes |
+|:---|:---|:---|
+| `id` | UUID | UUIDv7 |
+| `entry` | FK → `Entry`, `related_name="names"` | Deleted with the entry |
+| `text` | text ≤ 500 | As typed, stored NFC |
+| `language` | `vi` / `zh` / `en` / `ja` / `ko` / `other` | |
+| `normalized` | text, indexed | See below; what matching uses |
+| `is_primary` | bool | Exactly one primary name per entry that has names (DB constraint) |
+
+Unique per entry: the same normalized name cannot be added twice to one entry. Names
+follow their entry's sensitivity (they are child records), and a name change is an
+entry write (`save_with_stamp`: new `rev` for sync).
+
+### Normalisation (`shared/text.py`, pure function)
+NFC → case-folded → punctuation and symbols removed (Unicode categories P and S, which
+covers Chinese full-width punctuation) → whitespace collapsed. Vietnamese diacritics
+stay (owner: no accent-free search). No simplified ↔ traditional Chinese conversion
+(brief).
+
+### Matching
+- **Exact**: same `normalized` value.
+- **Similar** (FTS5, kept in step with `EntryName` by the services in the same
+  transaction):
+  - words (`unicode61`, diacritics kept) for Vietnamese and Latin-script names: names
+    sharing words with the query, ranked by BM25;
+  - `trigram` for Chinese, Japanese and Korean: names containing the query (or
+    contained in it); a query shorter than 3 characters uses a plain substring match,
+    because trigram needs 3.
+  - Top **5** similar names, exact matches excluded.
+- **Scope**: by default within the same kind (a story is checked against stories); the
+  caller may ask for all kinds.
+
+### Privacy (docs/privacy.md → Dedup)
+- Matches are filtered by the entry's visibility in the request's mode.
+- In PUBLIC mode, when a match exists only among hidden entries, the answer says only
+  `private_exact: true` with the fixed text "Đã có trong mục riêng tư", or
+  `private_similar: true` with "Có thể trùng với một mục riêng tư": no id, name, kind or
+  count. This reveals that *some* private entry has that name, which the brief accepts
+  (§4.3) so the owner does not add a duplicate.
+- The term travels only in a POST body; it is never logged.
+
+### Use cases (services)
+`add_name(entry_id, *, mode, text, language, primary, now)`, `remove_name(name_id, *,
+mode, now)`, `set_primary_name(name_id, *, mode, now)`. Ids resolve through the mode, so
+a hidden entry's names cannot be changed in PUBLIC mode. Write API comes with Phase 3.
+
+### Reads and API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| POST | `/api/dedup` | Body `{text, kind?, all_kinds?}` → `{exact: [...], similar: [...], private_exact, private_similar, message?}`; each match is `{entry_id, kind, name, language}` |
+| GET | `/api/entries/{id}/names` | The entry's names (404 if hidden or missing) |
+`EntryOut` gains `name` (the primary name, or empty).
+
+### Canary
+- PRIVATE fixtures get names that contain the canary; the dedup probe posts every
+  PRIVATE name (`{name}` placeholder) and checks no canary or PRIVATE id comes back.
+- The dedup endpoint is excluded from the differential check by design (its PUBLIC
+  answer changes from `false` to `true` when a private match exists), with the reason
+  written next to the probe; every other check still applies.
+
+### Tests (written first)
+Normalisation (property tests: idempotent, case- and punctuation-insensitive, keeps
+diacritics); exact and similar matching in Vietnamese, English, Chinese (2- and 3+-char
+queries) and a Korean name; one primary name per entry; FTS rows follow add/remove/
+entry delete; PUBLIC-mode answers for hidden matches; canary over dedup and names.
+
+## Open questions (slice 4)
 Asked in chat, ranked, each with a default; answers are folded in above.

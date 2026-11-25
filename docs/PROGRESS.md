@@ -19,9 +19,9 @@ Single place for project state. Update at every step boundary; history lives in 
   every endpoint). Code + privacy review: 3 rounds each; round-3 findings (registry
   allow-list of safe conditions, no schema-hidden API routes) fixed without a 4th round.
   Spec `docs/modules/vault.md`, plan `docs/plans/2-3-entry-core.md`.
-- Next: Phase 2, slice 4 **Names and dedup** (`docs/roadmap.md`): extend
-  `docs/modules/vault.md` → owner approval → plan → tests first. The canary probes
-  support POST bodies with `{name}` for the dedup endpoint.
+- Phase 2, slice 4 **Names and dedup**: spec written in `docs/modules/vault.md`
+  (Slice 4); waiting for the owner's approval and answers (also: phase review schedule).
+  Next: plan → tests first.
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
