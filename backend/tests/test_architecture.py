@@ -42,7 +42,9 @@ ORM_BYPASS_ATTRS = {"objects", "_default_manager", "_base_manager", "raw", "curs
 
 
 # Shortcuts that query a model directly (`get_object_or_404(Model, ...)`).
-ORM_BYPASS_NAMES = {"get_object_or_404", "get_list_or_404", "connection", "connections"}
+ORM_SHORTCUTS = {"get_object_or_404", "get_list_or_404"}
+# Raw database handles; flagged only when imported, since `connection` is a common name.
+DB_HANDLES = {"connection", "connections"}
 
 
 def orm_bypasses(source: str) -> list[str]:
@@ -51,9 +53,9 @@ def orm_bypasses(source: str) -> list[str]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Attribute) and node.attr in ORM_BYPASS_ATTRS:
             found.append(node.attr)
-        elif isinstance(node, ast.Name) and node.id in ORM_BYPASS_NAMES:
+        elif isinstance(node, ast.Name) and node.id in ORM_SHORTCUTS:
             found.append(node.id)
-        elif isinstance(node, ast.alias) and node.name in ORM_BYPASS_NAMES:
+        elif isinstance(node, ast.alias) and node.name in ORM_SHORTCUTS | DB_HANDLES:
             found.append(f"import {node.name}")
     return sorted(found)
 
@@ -64,8 +66,15 @@ def test_orm_bypass_checker_flags_direct_queries() -> None:
         "Fiction.objects.get(pk=1)\n"
         "get_object_or_404(Fiction, pk=1)\n"
         "selectors.get_fiction(mode=m)\n"
+        "from django.db import connection\n"
+        "class AccountOut(Schema):\n    connection: str\n"
     )
-    assert orm_bypasses(source) == ["get_object_or_404", "import get_object_or_404", "objects"]
+    assert orm_bypasses(source) == [
+        "get_object_or_404",
+        "import connection",
+        "import get_object_or_404",
+        "objects",
+    ]
 
 
 def test_http_layer_reads_only_through_selectors() -> None:

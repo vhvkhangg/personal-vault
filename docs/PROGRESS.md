@@ -5,8 +5,9 @@ Single place for project state. Update at every step boundary; history lives in 
 ## Now
 - Phase 0 (analysis and decisions): **done** on 2026-11-24.
 - Phase 1: steps 1, 3, 4, 5 done and committed locally; `/check` green (9/9).
-- Step 6: review rounds 1–2 fixed (guard hook hardening, API auth by default); round 3
-  running. GitHub repo created by the owner; first push follows round 3.
+- Step 6: review rounds 1–3 done; round-3 findings (guard hook: multi-line scripts,
+  commit-message stripping scope, search roots) fixed without a 4th round. Pushed to
+  GitHub `vhvkhangg/personal-vault`; waiting to confirm CI green on `windows-latest`.
 - Owner approved the 10 privacy-design additions on 2026-11-25; they are written into
   `docs/privacy.md`, `.claude/rules/privacy.md`, CLAUDE.md hard rule 3 and the Phase 2
   slices in `docs/roadmap.md`.

@@ -57,7 +57,9 @@ HISTORY_REWRITE = re.compile(
 )
 # Ways to start the app against the real data (wsgi defaults to dev, but be safe).
 REAL_DATA_RUN = re.compile(
-    r"config\.settings\.prod|config\.wsgi|waitress|scripts[\\/]+start\b", re.IGNORECASE
+    r"config\.settings\.prod|config\.wsgi|waitress-serve|waitress\s+import|waitress\.serve"
+    r"|scripts[\\/]+start\b",
+    re.IGNORECASE,
 )
 # Commands that only read or print text: naming the prod settings there is harmless.
 TEXT_ONLY_COMMANDS = {
@@ -68,14 +70,17 @@ TEXT_ONLY_COMMANDS = {
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]")
 ENV_ASSIGNMENT = re.compile(r"^(\w+=\S*\s+)+")
 GIT_LOCATION = re.compile(r"\s(?:-C|--git-dir|--work-tree)(?:=|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+# Commit messages only: anchored on `git ... commit` within one segment (no `;&|`).
 GIT_QUOTED_MESSAGE = re.compile(
-    r"(\bgit\b[^\n]*?\bcommit\b[^\n]*?\s(?:-m|--message)(?:=|\s+))"
+    r"((?<![\w./])git\s[^\n;&|]*?\bcommit\b[^\n;&|]*?\s(?:-m|--message)(?:=|\s+))"
     r"(\"(?:[^\"\\]|\\.)+\"|'[^']+')"  # non-empty, so the '' left behind never re-matches
 )
 GIT_MESSAGE = re.compile(r"(\s(?:-m|--message)(?:=|\s+))(\"(?:[^\"\\]|\\.)*\"|'[^']*'|\S+)")
-# A heredoc fed to git (commit message): keep the first line, drop the body.
+# A heredoc fed to `git commit` (the message): keep the first line, drop the body.
 GIT_HEREDOC = re.compile(
-    r"(\bgit\b[^\n]*<<-?\s*['\"]?(\w+)['\"]?[^\n]*)\n.*?\n\2[ \t]*(?=\n|$)", re.DOTALL
+    r"((?<![\w./])git\s[^\n;&|]*?\bcommit\b[^\n;&|]*<<-?\s*['\"]?(\w+)['\"]?[^\n]*)"
+    r"\n.*?\n\2[ \t]*(?=\n|$)",
+    re.DOTALL,
 )
 # Relative spellings of the protected dirs that the exact-path check cannot see.
 RELATIVE_IDEAVERSE = re.compile(r"(\.\./)+ideaverse(?![\w-])|downloads/ideaverse(?![\w-])")
@@ -157,6 +162,25 @@ def check_file_read(raw_path: str) -> Decision:
     return None
 
 
+def check_search(tool_input: dict[str, object], *, pattern_is_path: bool) -> Decision:
+    """Grep/Glob: also ask when the search root *contains* the real data dir."""
+    root = str(tool_input.get("path") or "")
+    if root:
+        decision = check_file_read(root)
+        if decision:
+            return decision
+        _, data_dir = protected_dirs()
+        if is_under(data_dir, normalise(root)):
+            return "ask", "This search covers a folder that contains the owner's real data."
+    base = Path(absolute(root)) if root else PROJECT_DIR
+    for key in ("glob", "pattern") if pattern_is_path else ("glob",):
+        value = tool_input.get(key)
+        decision = check_file_read(absolute(str(value), base)) if value else None
+        if decision:
+            return decision
+    return None
+
+
 def _expand_shell_text(command: str) -> str:
     """Lower-case the command and expand the env-var and home spellings of paths."""
     home = str(Path.home())
@@ -215,6 +239,9 @@ def check_segment(segment: str, ideaverse: str, data_dir: str) -> Decision:
     first = _first_word(segment)
     if first == "git":
         return check_git(segment, ideaverse, data_dir)
+    if re.search(r"(?<![\w./-])git\s", segment) and HISTORY_REWRITE.search(segment):
+        # git started indirectly: `(git push -f)`, `bash -c "git push -f"`.
+        return "deny", "Force-push, remote deletion and `reset --hard` need the owner."
     if ENV_FILE.search(segment):
         return "deny", "Shell access to `.env` is forbidden; it holds secrets."
     if first not in TEXT_ONLY_COMMANDS and REAL_DATA_RUN.search(segment):
@@ -238,10 +265,17 @@ def check_command(command: str) -> Decision:
     previous = None
     while previous != text:
         previous, text = text, GIT_QUOTED_MESSAGE.sub(r"\1''", text, count=1)
-    for segment in SEGMENT_SPLIT.split(text):
-        decision = check_segment(segment.strip(), ideaverse, data_dir)
+    segments = [segment.strip() for segment in SEGMENT_SPLIT.split(text)]
+    for segment in segments:
+        decision = check_segment(segment, ideaverse, data_dir)
         if decision:
             return decision
+    # A multi-line script can name the vault on one line and write on another, so check
+    # the non-git part as a whole too (a rare false deny is the safe side).
+    rest = "\n".join(s for s in segments if _first_word(s) != "git")
+    writes = WRITE_HINTS.search(HARMLESS_REDIRECTS.sub(" ", rest))
+    if writes and _mentions_ideaverse(_expand_shell_text(rest), ideaverse):
+        return "deny", "This command seems to write to the Ideaverse vault, which is forbidden."
     return None
 
 
@@ -252,16 +286,12 @@ def decide(payload: dict[str, object]) -> Decision:
     if tool in FILE_WRITE_TOOLS:
         raw = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
         return check_file_write(str(raw)) if raw else None
+    if tool == "Read":
+        raw = tool_input.get("file_path") or ""
+        return check_file_read(str(raw)) if raw else None
     if tool in FILE_READ_TOOLS:
-        # Glob's `pattern` and Grep's `glob` can carry an absolute path too (Grep's
-        # `pattern` is a regex, not a path).
-        keys = ["file_path", "path", "glob"] + (["pattern"] if tool == "Glob" else [])
-        for key in keys:
-            raw = tool_input.get(key)
-            decision = check_file_read(str(raw)) if raw else None
-            if decision:
-                return decision
-        return None
+        # Glob's `pattern` is a path pattern; Grep's `pattern` is a regex, not a path.
+        return check_search(tool_input, pattern_is_path=tool == "Glob")
     if tool in SHELL_TOOLS:
         return check_command(str(tool_input.get("command", "")))
     return None

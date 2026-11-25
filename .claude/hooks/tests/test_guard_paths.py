@@ -247,5 +247,42 @@ def test_settings_route_every_guarded_tool_to_the_hook() -> None:
     assert guarded <= routed
 
 
+def test_multiline_script_writing_into_ideaverse_is_denied(guard: Guard) -> None:
+    script = (
+        "uv run python - <<'EOF'\n"
+        "from pathlib import Path\n"
+        f"vault = Path(r'{guard.ideaverse}')\n"
+        "(vault / 'CORE' / 'x.md').write_text('x')\n"
+        "EOF"
+    )
+    assert guard("Bash", {"command": script}) == "deny"
+    one_liner = f"python -c \"p = Path(r'{guard.ideaverse}'); (p / 'a.md').write_text('x')\""
+    assert guard("Bash", {"command": one_liner}) == "deny"
+
+
+def test_only_commit_messages_are_stripped(guard: Guard) -> None:
+    script = (
+        "git status && uv run python - <<'EOF'\n"
+        "import os\n"
+        "os.environ['DJANGO_SETTINGS_MODULE'] = 'config.settings.prod'\n"
+        "EOF"
+    )
+    assert guard("Bash", {"command": script}) == "deny"
+
+
+def test_indirect_force_push_is_denied(guard: Guard) -> None:
+    assert guard("Bash", {"command": 'bash -c "git push -f origin main"'}) == "deny"
+
+
+def test_search_roots_that_contain_real_data_ask(guard: Guard) -> None:
+    assert guard("Grep", {"pattern": "x", "path": str(guard.local)}) == "ask"
+    assert guard("Glob", {"pattern": "PersonalVault/**", "path": str(guard.local)}) == "ask"
+    assert guard("Glob", {"pattern": "**/*.py", "path": str(PROJECT)}) is None
+
+
+def test_waitress_version_checks_are_allowed(guard: Guard) -> None:
+    assert guard("Bash", {"command": "uv tree --package waitress"}) is None
+
+
 def test_invalid_payload_fails_closed(guard: Guard) -> None:
     assert guard("Bash", "{not json") == "ask"
