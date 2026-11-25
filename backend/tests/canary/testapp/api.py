@@ -55,6 +55,12 @@ class CountOut(Schema):
     count: int
 
 
+@leaky_router.get("/hidden/{note_id}", response=NoteOut, include_in_schema=False)
+def leaky_hidden_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
+    # WRONG ON PURPOSE and hidden from the schema: the endpoint list must still find it.
+    return leaky_get_note(request, note_id)
+
+
 @leaky_router.get("/count", response=CountOut)
 def leaky_count(request: HttpRequest) -> CountOut:
     # WRONG ON PURPOSE: counts PRIVATE notes too. The differential self-test must flag it.

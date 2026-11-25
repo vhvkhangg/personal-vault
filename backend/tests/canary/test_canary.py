@@ -86,6 +86,10 @@ def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> Non
     assert "PRIVATE id answers differently from an unknown id" in reasons
 
 
+def test_routes_hidden_from_the_schema_are_still_listed() -> None:
+    assert ("GET", "/api/canary-leaky/hidden/{note_id}") in endpoints()
+
+
 @pytest.mark.django_db
 def test_differential_check_catches_a_leaky_count(owner: Client, fixtures: Fixtures) -> None:
     with_private = snapshot_public(LEAKY_PROBES, fixtures, owner)

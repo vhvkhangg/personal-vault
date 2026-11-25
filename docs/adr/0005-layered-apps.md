@@ -16,7 +16,9 @@ selectors are imported. No business logic in views, schemas, admin, signals or
 it in `/check` and CI.
 
 Named exceptions (ADR-0004): any app may subclass `apps.vault.models.Entry` and
-register its kinds with `apps.vault.kinds` (added 2026-11-25, Phase 2 slice 3).
+register its kinds with `apps.vault.kinds.register` (added 2026-11-25, Phase 2 slice 3).
+Only those two names may be imported. Reading `Entry.objects` from another app would
+bypass the filter; review catches it.
 
 ## Consequences
 - The privacy filter and the sync outbox each live in one place.

@@ -12,7 +12,13 @@ from uuid import UUID
 from apps.vault.sensitivity import effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import Sensitivity
-from tests.canary.testapp.apps import CONDITIONAL_KIND, PRIVATE_KIND, PUBLIC_KIND, UNKNOWN_KIND
+from tests.canary.testapp.apps import (
+    CONDITIONAL_KIND,
+    JOINED_KIND,
+    PRIVATE_KIND,
+    PUBLIC_KIND,
+    UNKNOWN_KIND,
+)
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
 CANARY = "CANARY-PRIVATE"
@@ -26,10 +32,12 @@ class Fixtures:
     missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
 
 
-def _note(fixtures: Fixtures, *, private: bool, **entry_fields: object) -> CanaryNote:
+def _note(
+    fixtures: Fixtures, *, private: bool, body: str = "synthetic body", **entry_fields: object
+) -> CanaryNote:
     marker = f" {CANARY}" if private else ""
     note = CanaryNote.objects.create(
-        title=f"synthetic note{marker}", body=f"synthetic body{marker}", **entry_fields
+        title=f"synthetic note{marker}", body=f"{body}{marker}", **entry_fields
     )
     line = CanaryLine.objects.create(entry=note, text=f"synthetic line{marker}")
     expected = Sensitivity.PRIVATE if private else Sensitivity.PUBLIC
@@ -47,6 +55,7 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=False, kind=PUBLIC_KIND)
     _note(fixtures, private=False, kind=PRIVATE_KIND, sensitivity_override=Sensitivity.PUBLIC)
     _note(fixtures, private=False, kind=CONDITIONAL_KIND, rating=7)
+    _note(fixtures, private=False, kind=JOINED_KIND, body="shown body")
     # PRIVATE: one per resolution path.
     _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True)
     _note(fixtures, private=True, kind=PUBLIC_KIND, sensitivity_override=Sensitivity.PRIVATE)
@@ -59,6 +68,7 @@ def build_fixtures() -> Fixtures:
     )
     _note(fixtures, private=True, kind=UNKNOWN_KIND, sensitivity_override=Sensitivity.PUBLIC)
     _note(fixtures, private=True, kind=CONDITIONAL_KIND)  # rating unknown
+    _note(fixtures, private=True, kind=JOINED_KIND)  # child condition not met
     return fixtures
 
 

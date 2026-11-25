@@ -4,9 +4,10 @@
 machine may have rules this one does not know).  3. Per-record override → that value.
 4. Registered module default → that value.
 
-Two forms that must always agree (a property test checks it): a database condition for
-querysets, and a function for one record. Both only accept registry values that are
-exactly True or a `Q`; anything else is PRIVATE.
+Three forms that must always agree (a property test checks it): a database condition for
+querysets, a function for one record, and a `pv_effective_public` annotation for
+lists. All accept only registry values that are exactly True or a `Q`; anything else is
+PRIVATE.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from apps.vault import kinds
 from apps.vault.models import Entry
 from shared.privacy import Sensitivity
 
-PUBLIC_FLAG = "is_public"  # annotation added by `with_sensitivity`
+PUBLIC_FLAG = "pv_effective_public"  # annotation added by `with_sensitivity`
 
 
 def _public_condition() -> Q:
@@ -40,7 +41,7 @@ def public_entries() -> QuerySet[Entry]:
 
 
 def with_sensitivity[QS: QuerySet[Entry]](queryset: QS) -> QS:
-    """Annotate each row with `is_public` in the same query (no query per row)."""
+    """Annotate each row with `pv_effective_public` in the same query (no query per row)."""
     flag = ExpressionWrapper(Q(pk__in=public_entries().values("pk")), BooleanField())
     return queryset.annotate(**{PUBLIC_FLAG: flag})
 
@@ -59,5 +60,5 @@ def effective_sensitivity(entry: Entry) -> Sensitivity:
 
 
 def annotated_sensitivity(entry: Entry) -> Sensitivity:
-    """Read the `is_public` annotation; a row without it is PRIVATE (fail-closed)."""
+    """Read the `pv_effective_public` annotation; a row without it is PRIVATE (fail-closed)."""
     return Sensitivity.PUBLIC if getattr(entry, PUBLIC_FLAG, False) is True else Sensitivity.PRIVATE

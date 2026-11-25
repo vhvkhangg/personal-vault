@@ -17,7 +17,7 @@ from apps.vault.models import Entry
 APPS_DIR = Path(__file__).resolve().parents[1] / "apps"
 ALLOWED_FOREIGN = {"services", "selectors"}
 # module → names that may be imported from it by other apps (ADR-0004, ADR-0005).
-ALLOWED_NAMES = {"apps.vault.models": {"Entry"}, "apps.vault.kinds": None}  # None = module
+ALLOWED_NAMES = {"apps.vault.models": {"Entry"}, "apps.vault.kinds": {"register"}}
 
 
 def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
@@ -31,10 +31,8 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             violations.append("." * node.level + (node.module or ""))
             continue
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            allowed = ALLOWED_NAMES.get(node.module, set())
-            if node.module in ALLOWED_NAMES and (
-                allowed is None or {alias.name for alias in node.names} <= allowed
-            ):
+            allowed = ALLOWED_NAMES.get(node.module)
+            if allowed is not None and {alias.name for alias in node.names} <= allowed:
                 continue
             names = [node.module]
             if node.module == "apps" or node.module.count(".") == 1:
@@ -45,8 +43,6 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
         for name in names:
             parts = name.split(".")
             if parts[0] != "apps" or len(parts) < 2 or parts[1] == own_app:
-                continue
-            if name == "apps.vault.kinds":  # `from apps.vault import kinds`
                 continue
             if len(parts) < 3 or parts[2] not in ALLOWED_FOREIGN:
                 violations.append(name)
@@ -117,8 +113,9 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "from ..vault import models\n"
         "from . import models\n"
         "from apps.vault.models import Entry\n"
-        "from apps.vault import kinds\n"
         "from apps.vault.kinds import register\n"
+        "from apps.vault.kinds import REGISTRY\n"
+        "from apps.vault import kinds\n"
         "from apps.vault.models import Entry, RATING_MAX\n"
     )
     assert foreign_import_violations(source, own_app="users") == [
@@ -126,6 +123,8 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "apps.vault.models",
         "apps.vault",
         "..vault",
+        "apps.vault.kinds",
+        "apps.vault.kinds",
         "apps.vault.models",
     ]
 

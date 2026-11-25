@@ -7,6 +7,7 @@ from django.db import IntegrityError, transaction
 from apps.vault import services
 from apps.vault.models import Entry
 from apps.vault.selectors import EntryNotFound, get_entry
+from apps.vault.sensitivity import annotated_sensitivity
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -83,3 +84,13 @@ def test_rating_must_be_between_1_and_10(rating: int) -> None:
 def test_database_also_refuses_out_of_range_ratings() -> None:
     with pytest.raises(IntegrityError), transaction.atomic():
         Entry.objects.create(kind=PUBLIC_KIND, rating=11)
+
+
+@pytest.mark.django_db
+def test_returned_entry_reports_its_new_sensitivity() -> None:
+    entry = get_entry(make_entry(kind=PUBLIC_KIND).pk, mode=PUBLIC)
+    assert annotated_sensitivity(entry) is Sensitivity.PUBLIC
+    changed = services.set_sensitivity(
+        entry.pk, mode=PUBLIC, override=Sensitivity.PRIVATE, nsfw=False, now=T0
+    )
+    assert annotated_sensitivity(changed) is Sensitivity.PRIVATE

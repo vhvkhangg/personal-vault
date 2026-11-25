@@ -12,7 +12,7 @@ from hypothesis import strategies as st
 from apps.vault import kinds
 from apps.vault.models import Entry
 from apps.vault.selectors import visible
-from apps.vault.sensitivity import effective_sensitivity
+from apps.vault.sensitivity import annotated_sensitivity, effective_sensitivity, with_sensitivity
 from apps.vault.tests.factories import (
     CONDITIONAL_KIND,
     PRIVATE_KIND,
@@ -126,6 +126,8 @@ def test_visible_and_effective_sensitivity_agree(specs: list[dict[str, object]])
     entries = [make_entry(**spec) for spec in specs]  # type: ignore[arg-type]
     expected = {e.pk for e in entries if effective_sensitivity(e) is Sensitivity.PUBLIC}
     assert public_ids() == expected
+    annotated = with_sensitivity(Entry.objects.all())
+    assert {e.pk for e in annotated if annotated_sensitivity(e) is Sensitivity.PUBLIC} == expected
     for entry in entries:
         if entry.nsfw:
             assert effective_sensitivity(entry) is Sensitivity.PRIVATE
@@ -163,3 +165,11 @@ def test_registering_the_same_rule_twice_is_harmless() -> None:
     kinds.register(PUBLIC_KIND, public_by_default=True)  # already registered: no error
     with pytest.raises(ValueError, match="another rule"):
         kinds.register(PUBLIC_KIND, public_by_default=False)
+
+
+def test_registry_refuses_null_tests_and_malformed_kinds() -> None:
+    with pytest.raises(ValueError, match="__isnull"):
+        kinds.register("test.nullable", public_by_default=Q(rating__isnull=True))
+    for bad_kind in ("", "nodot", "Test.Upper", "a.b.c"):
+        with pytest.raises(ValueError, match="app_label"):
+            kinds.register(bad_kind, public_by_default=True)

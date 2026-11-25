@@ -14,6 +14,7 @@ from django.db import transaction
 
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry
+from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -25,12 +26,15 @@ class InvalidRating(VaultError, ValueError):
 def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> None:
     """Save the changed `fields` plus a new `updated_at` and `rev`.
 
-    Every write service of every module saves through this, so no write can skip the
-    sync revision (docs/sync-backup.md); the outbox hooks in here in Phase 5.
+    Every write service of every module saves through this (create services too), so
+    no write can skip the sync revision (docs/sync-backup.md) and the returned entry
+    always carries a current `pv_effective_public` flag; the outbox hooks in here in Phase 5.
     """
     entry.updated_at = now
     entry.rev = new_id()
     entry.save(update_fields=[*fields, "updated_at", "rev"])
+    # Keep the `pv_effective_public` flag that serialisers read in step with what was just saved.
+    setattr(entry, PUBLIC_FLAG, effective_sensitivity(entry) is Sensitivity.PUBLIC)
 
 
 @transaction.atomic

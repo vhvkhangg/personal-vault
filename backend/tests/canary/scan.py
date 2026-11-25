@@ -7,6 +7,7 @@ detail answers differently from an id that matches nothing.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import timedelta
@@ -41,14 +42,20 @@ def url_patterns() -> set[str]:
 
 def endpoints() -> set[tuple[str, str]]:
     """Every (METHOD, path) the app answers: API operations from the OpenAPI schema
-    (one per method), other pages from the URL resolver (as GET)."""
+    (one per method), API routes hidden from the schema and other pages from the URL
+    resolver (as GET)."""
     schema_paths = api.get_openapi_schema()["paths"]
     operations = {(method.upper(), path) for path, item in schema_paths.items() for method in item}
-    pages = {
-        ("GET", f"/{pattern}")
-        for pattern in url_patterns()
-        if not pattern.startswith("api/") or pattern in NON_OPERATION_API_PAGES
-    }
+    pages = set()
+    for pattern in url_patterns():
+        if not pattern.startswith("api/") or pattern in NON_OPERATION_API_PAGES:
+            pages.add(("GET", f"/{pattern}"))
+            continue
+        # An API route left out of the schema (include_in_schema=False) still answers:
+        # list it under the schema spelling so it needs a probe too.
+        spelled = "/" + re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", pattern)
+        if spelled not in schema_paths:
+            pages.add(("GET", spelled))
     return operations | pages
 
 

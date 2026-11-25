@@ -3,8 +3,9 @@
 Endpoints are (method, path) pairs: API operations as the OpenAPI schema spells them
 (`/api/entries/{entry_id}`), other pages as `/` + the URL pattern. Adding an endpoint
 means adding a probe here (or an allow-list reason); otherwise
-`test_every_endpoint_is_probed_or_allowlisted` fails — including a new method on a path
-that already has a probe.
+`test_every_endpoint_is_probed_or_allowlisted` fails — including a new method on an API
+path that already has a probe. Django pages (non-API) are listed as GET only: a page
+that also accepts POST needs a hand-written probe or an allow-list entry for it.
 """
 
 from __future__ import annotations
@@ -49,6 +50,12 @@ PROBES = [
     Probe(
         endpoint=("GET", "/api/canary-leaky/notes/{note_id}"),
         path=f"/api/canary-leaky/notes/{ID}",
+        returns_data=True,
+        leaky=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/canary-leaky/hidden/{note_id}"),
+        path=f"/api/canary-leaky/hidden/{ID}",
         returns_data=True,
         leaky=True,
     ),
