@@ -11,7 +11,8 @@ from ninja.utils import check_csrf
 
 from apps.users import services
 from apps.users.schemas import AccountOut, ErrorOut, LoginIn, PrivacyStatusOut, UnlockIn
-from apps.users.selectors import get_account, request_mode
+from apps.users.selectors import get_account
+from shared.privacy import request_mode
 
 router = Router(tags=["auth"])
 

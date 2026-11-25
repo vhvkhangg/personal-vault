@@ -9,8 +9,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 
-from django.http import HttpRequest
-
 from apps.users.models import User
 from shared.clock import SystemClock
 from shared.privacy import PrivacyMode
@@ -20,8 +18,6 @@ LAST_ACTION_KEY = "privacy_last_action"
 IDLE_TIMEOUT = timedelta(minutes=10)
 # PRIVATE never survives an app restart: an unlock older than this process is ignored.
 PROCESS_STARTED_AT = SystemClock().now()
-# Attribute the middleware sets on each request.
-REQUEST_MODE_ATTR = "privacy_mode"
 
 
 def get_account() -> User | None:
@@ -59,9 +55,3 @@ def privacy_mode(
     if now - last_action >= IDLE_TIMEOUT:
         return PrivacyMode.PUBLIC
     return PrivacyMode.PRIVATE
-
-
-def request_mode(request: HttpRequest) -> PrivacyMode:
-    """The mode the middleware decided for this request; PUBLIC if it did not run."""
-    mode = getattr(request, REQUEST_MODE_ATTR, None)
-    return mode if isinstance(mode, PrivacyMode) else PrivacyMode.PUBLIC

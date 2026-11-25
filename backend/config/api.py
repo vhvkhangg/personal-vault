@@ -13,6 +13,7 @@ from ninja.security import django_auth
 
 from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
+from apps.vault.api import router as entries_router
 
 api = NinjaAPI(
     title="Personal Vault API",
@@ -29,6 +30,7 @@ ANONYMOUS_OPERATIONS = frozenset(  # OpenAPI operationIds
 
 api.add_router("/auth/", auth_router)
 api.add_router("/privacy/", privacy_router)
+api.add_router("/entries", entries_router)
 
 
 class HealthOut(Schema):

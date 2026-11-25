@@ -14,7 +14,7 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control
 
 from apps.users import selectors, services
-from shared.privacy import PrivacyMode
+from shared.privacy import REQUEST_MODE_ATTR, PrivacyMode
 
 PASSIVE_HEADER = "X-PV-Passive"
 
@@ -65,7 +65,7 @@ class PrivacyModeMiddleware:
                 services.touch(request.session, now=now)
         else:
             services.lock(request.session)  # drop expired or stale keys
-        setattr(request, selectors.REQUEST_MODE_ATTR, mode)
+        setattr(request, REQUEST_MODE_ATTR, mode)
 
         response = _admin_gate(request, mode) or self.get_response(request)
         if request.user.is_authenticated:

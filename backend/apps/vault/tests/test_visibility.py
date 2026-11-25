@@ -1,0 +1,128 @@
+"""The one visibility filter (docs/privacy.md → Effective sensitivity, Where filtering
+happens)."""
+
+from __future__ import annotations
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from apps.vault.models import Entry
+from apps.vault.selectors import visible
+from apps.vault.sensitivity import effective_sensitivity
+from apps.vault.tests.factories import (
+    CONDITIONAL_KIND,
+    PRIVATE_KIND,
+    PUBLIC_KIND,
+    UNKNOWN_KIND,
+    make_entry,
+)
+from shared.privacy import PrivacyMode, Sensitivity
+
+PUBLIC = PrivacyMode.PUBLIC
+PRIVATE = PrivacyMode.PRIVATE
+
+
+def public_ids() -> set[object]:
+    return set(visible(Entry.objects.all(), mode=PUBLIC).values_list("pk", flat=True))
+
+
+@pytest.mark.django_db
+def test_module_default_public_is_visible() -> None:
+    entry = make_entry(kind=PUBLIC_KIND)
+    assert public_ids() == {entry.pk}
+    assert effective_sensitivity(entry) is Sensitivity.PUBLIC
+
+
+@pytest.mark.django_db
+def test_nsfw_is_always_private() -> None:
+    entry = make_entry(kind=PUBLIC_KIND, override=Sensitivity.PUBLIC, nsfw=True)
+    assert public_ids() == set()
+    assert effective_sensitivity(entry) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_override_beats_the_module_default() -> None:
+    hidden = make_entry(kind=PUBLIC_KIND, override=Sensitivity.PRIVATE)
+    shown = make_entry(kind=PRIVATE_KIND, override=Sensitivity.PUBLIC)
+    assert public_ids() == {shown.pk}
+    assert effective_sensitivity(hidden) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_module_default_private_is_hidden() -> None:
+    entry = make_entry(kind=PRIVATE_KIND)
+    assert public_ids() == set()
+    assert effective_sensitivity(entry) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_unregistered_kind_is_private() -> None:
+    entry = make_entry(kind=UNKNOWN_KIND)
+    blank = make_entry(kind="")
+    assert public_ids() == set()
+    assert effective_sensitivity(entry) is Sensitivity.PRIVATE
+    assert effective_sensitivity(blank) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_conditional_default_uses_the_registered_condition() -> None:
+    shown = make_entry(kind=CONDITIONAL_KIND, rating=7)
+    hidden = make_entry(kind=CONDITIONAL_KIND, rating=2)
+    unrated = make_entry(kind=CONDITIONAL_KIND)
+    assert public_ids() == {shown.pk}
+    assert effective_sensitivity(hidden) is Sensitivity.PRIVATE
+    assert effective_sensitivity(unrated) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_private_mode_sees_everything() -> None:
+    entries = {make_entry(kind=k).pk for k in (PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND)}
+    seen = set(visible(Entry.objects.all(), mode=PRIVATE).values_list("pk", flat=True))
+    assert seen == entries
+
+
+@pytest.mark.django_db
+def test_unknown_mode_is_treated_as_public() -> None:
+    make_entry(kind=PRIVATE_KIND)
+    shown = make_entry(kind=PUBLIC_KIND)
+    weird: object = "PRIVATE "  # not a PrivacyMode member
+    ids = set(visible(Entry.objects.all(), mode=weird).values_list("pk", flat=True))  # type: ignore[arg-type]
+    assert ids == {shown.pk}
+
+
+@pytest.mark.django_db
+def test_counts_are_filtered_too() -> None:
+    make_entry(kind=PUBLIC_KIND)
+    make_entry(kind=PRIVATE_KIND)
+    assert visible(Entry.objects.all(), mode=PUBLIC).count() == 1
+
+
+# --- property: the database condition and the Python resolution always agree ------
+
+entry_specs = st.lists(
+    st.fixed_dictionaries(
+        {
+            "kind": st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, UNKNOWN_KIND]),
+            "override": st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
+            "nsfw": st.booleans(),
+            "rating": st.one_of(st.none(), st.integers(min_value=1, max_value=10)),
+        }
+    ),
+    max_size=12,
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=entry_specs)
+def test_visible_and_effective_sensitivity_agree(specs: list[dict[str, object]]) -> None:
+    Entry.objects.all().delete()
+    entries = [make_entry(**spec) for spec in specs]  # type: ignore[arg-type]
+    expected = {e.pk for e in entries if effective_sensitivity(e) is Sensitivity.PUBLIC}
+    assert public_ids() == expected
+    for entry in entries:
+        if entry.nsfw:
+            assert effective_sensitivity(entry) is Sensitivity.PRIVATE

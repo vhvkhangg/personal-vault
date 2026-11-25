@@ -13,8 +13,8 @@ from django.views.decorators.http import require_POST
 
 from apps.users import services
 from apps.users.forms import SetPinForm, UnlockForm
-from apps.users.selectors import account_has_pin, request_mode
-from shared.privacy import PrivacyMode
+from apps.users.selectors import account_has_pin
+from shared.privacy import PrivacyMode, request_mode
 
 # One message for a wrong and a locked PIN, so a lock is not revealed.
 PIN_REJECTED = "PIN không đúng."

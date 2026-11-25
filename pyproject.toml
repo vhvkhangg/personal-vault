@@ -104,7 +104,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(selectors)", "(adapters)", "models"]
+layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(selectors)", "(sensitivity)", "(kinds)", "(adapters)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "shared holds pure helpers and imports no app or config code"
