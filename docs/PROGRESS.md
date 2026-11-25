@@ -14,8 +14,8 @@ Single place for project state. Update at every step boundary; history lives in 
   with 10-minute idle lock, admin only in PRIVATE, Khóa button, `reset_pin`). Code review
   1 round + privacy review 3 rounds; no blocker or important left. Spec
   `docs/modules/users.md`, plan `docs/plans/2-2-privacy-mode.md`.
-- Next: Phase 2, slice 3 **Entry core and canary harness** (`docs/roadmap.md`): write
-  the `vault` spec in `docs/modules/vault.md` → owner approval → plan → tests first.
+- Phase 2, slice 3 **Entry core and canary harness**: spec written in
+  `docs/modules/vault.md`; waiting for the owner's approval and answers. Next: plan.
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
