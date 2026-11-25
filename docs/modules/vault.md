@@ -223,8 +223,8 @@ Phase 3; migration 0005 approved after the fact.
 ## Slice 5 — Tags
 
 ### What the owner gets
-- Tags arranged in groups, for example **Kết thúc** (HE, BE, OE), **Cặp đôi** (1v1,
-  NP), **Bối cảnh** (cổ trang, hiện đại), **Thể loại**. A question like "truyện HE, 1v1,
+- Tags arranged in groups, for example **Kết thúc** (HE, BE, OE), **Cặp đôi** (1v1),
+  **Bối cảnh** (Cổ Trang, Hiện Đại), **Thể loại**. A question like "truyện HE, 1v1,
   cổ trang" becomes "entries that have all three tags".
 - Manage groups and tags in Django admin (PRIVATE mode): create, rename, delete.
 - Filter the entry list by tags through the API; the UI comes in Phase 9, and modules
@@ -237,8 +237,10 @@ Phase 3; migration 0005 approved after the fact.
 | `Tag` | `id` UUIDv7, `group` FK, `name` ≤ 100, `normalized` | Unique (group, normalized). Deleting a group is refused while it has tags |
 | `EntryTag` | `id` UUIDv7, `entry` FK, `tag` FK | Child record of the entry; unique (entry, tag). Deleting a tag removes it from entries |
 
-Names are normalised with the dedup rules (`shared.text`), so "1V1" and "1v1" are one
-tag. Tags are shared by every kind. Adding or removing a tag on an entry is an entry
+Tag names are written with the first letter of every word in capitals; the rest of
+each word stays as typed (owner, 2026-11-25): "cổ trang" → "Cổ Trang", "HE" stays "HE",
+"1v1" stays "1v1". Group names stay as typed. Names are compared with the dedup rules
+(`shared.text`), so "1V1" and "1v1" are one tag. Tags are shared by every kind. Adding or removing a tag on an entry is an entry
 write (`save_with_stamp`). Sync fields for groups and tags come with Phase 5.
 
 ### Privacy
@@ -269,8 +271,8 @@ tag of that group. Admin saves and deletes call these services (`save_model` /
 
 ### Seed data
 A migration adds the starting groups and tags (it only inserts, never changes or
-deletes; the owner approves it with this spec): Kết thúc (single choice: HE, BE, OE),
-Cặp đôi (1v1, NP), Bối cảnh (cổ trang, hiện đại), Thể loại (no tags yet), Khác.
+deletes; owner approved 2026-11-25): Kết thúc (single choice: HE, BE, OE), Cặp đôi
+(1v1), Bối cảnh (Cổ Trang, Hiện Đại), Thể loại (no tags yet), Khác.
 
 ### Canary
 PRIVATE fixtures get a tag used only by PRIVATE entries and named with the canary; the
@@ -283,5 +285,6 @@ tag untags entries; AND filter; PUBLIC listing hides private-only tags and count
 visible entries; hidden entry's tags 404; admin goes through services; hypothesis
 property: the PUBLIC tag counts equal the counts after deleting hidden entries.
 
-## Open questions (slice 5)
-Asked in chat, ranked, each with a default; answers are folded in above.
+Decisions (owner, 2026-11-25): private-only tags hidden in PUBLIC mode; seed data as
+above (no "NP"); Kết thúc single choice; AND filter; tags shared by every kind; delete
+rules as above; tag names in word capitals.
