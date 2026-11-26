@@ -1,0 +1,15 @@
+from django.apps import AppConfig
+
+
+class FictionConfig(AppConfig):
+    name = "apps.fiction"
+    label = "fiction"  # permanent (ADR-0001)
+    verbose_name = "Truyện"
+
+    def ready(self) -> None:
+        from apps.fiction.search_sources import fiction_text
+        from apps.vault.kinds import register as register_kind
+        from apps.vault.search_sources import register as register_source
+
+        register_kind("fiction.fiction", public_by_default=True)  # brief §6.1: PUBLIC
+        register_source("fiction.fiction", fiction_text)

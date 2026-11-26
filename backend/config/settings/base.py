@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "ninja",
     "apps.vault",
+    "apps.fiction",
 ]
 
 MIDDLEWARE = [

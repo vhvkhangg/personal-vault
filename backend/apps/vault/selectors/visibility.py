@@ -7,6 +7,7 @@ Every function takes the privacy mode keyword-only. Anything other than
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from django.db.models import Model, OuterRef, QuerySet, Subquery
@@ -90,13 +91,18 @@ def _with_entry_fields[QS: QuerySet[Entry]](queryset: QS) -> QS:
     return with_sensitivity(queryset).annotate(**{PRIMARY_NAME: Subquery(primary[:1])})
 
 
-def entry_rows[M: Entry](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
-    """Live entries of `queryset` this mode may see, with the fields `EntryOut` reads.
+def entry_rows[M: Entry](
+    queryset: QuerySet[M], *, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()
+) -> QuerySet[M]:
+    """Live entries of `queryset` this mode may see, with the fields `EntryOut` reads;
+    with `tag_ids`, only those having every tag (a hidden tag answers like an unknown one).
 
     The one way a module builds entry rows for a response: it cannot get the fields
     without the filter (a row without them shows as PRIVATE with no name, fail-closed).
     """
-    return _with_entry_fields(visible(queryset, mode=mode))
+    from apps.vault.selectors.tags import _having_tags  # tags builds on this module
+
+    return _with_entry_fields(_having_tags(visible(queryset, mode=mode), tag_ids, mode=mode))
 
 
 def get_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:

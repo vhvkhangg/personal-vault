@@ -18,7 +18,17 @@ APPS_DIR = Path(__file__).resolve().parents[1] / "apps"
 ALLOWED_FOREIGN = {"services", "selectors"}
 # module → names that may be imported from it by other apps (ADR-0004, ADR-0005).
 ALLOWED_NAMES = {
-    "apps.vault.models": {"Entry"},
+    # A module's main record inherits Entry and Work; names and statuses use vault's enums.
+    "apps.vault.models": {
+        "Entry",
+        "Work",
+        "ReleaseStatus",
+        "ProgressStatus",
+        "NameLanguage",
+        "NAME_MAX_LENGTH",
+    },
+    # Its responses extend the shared entry shape and error body.
+    "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER"},
     "apps.vault.kinds": {"register"},
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
 }
@@ -210,8 +220,8 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
     problems: list[str] = []
     for path in APPS_DIR.glob("*/**/*.py"):
         rel = path.relative_to(APPS_DIR)
-        if "migrations" in rel.parts:
-            continue
+        if "migrations" in rel.parts or "tests" in rel.parts:
+            continue  # tests set up and inspect any app's rows; the rule guards app code
         found = foreign_import_violations(path.read_text(encoding="utf-8"), own_app=rel.parts[0])
         problems += [f"{rel.as_posix()}: {name}" for name in found]
     assert problems == []

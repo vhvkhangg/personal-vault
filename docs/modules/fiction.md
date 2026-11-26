@@ -21,8 +21,10 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
 `original_language`, not by the format.
 
 ## Use cases (services)
-- `create_fiction(*, mode, now, names, format, **work_fields)`: `vault.create_work` plus
-  `format` and `chapter_count ≥ 0`. Dedup is a warning the UI shows first
+- `create_fiction(*, mode, now, names, format, chapter_count, work, nsfw,
+  sensitivity_override)`: `vault.create_work` plus `format` and `chapter_count ≥ 0`. In
+  PUBLIC mode a story that would be PRIVATE (NSFW, an override) is refused with a fixed
+  message: PUBLIC mode never handles a PRIVATE record. Dedup is a warning the UI shows first
   (`POST /api/dedup` with kind `fiction.fiction`); create never refuses a similar name.
 - `update_fiction(entry_id, *, mode, now, **fields)`: the same rules; a hidden or
   trashed id is "not found".
@@ -40,7 +42,7 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
 |:---|:---|:---|
 | GET | `/api/fiction` | List with filters (query: `status`, `format`, `country`, `tags`) |
 | POST | `/api/fiction` | Create (body: names, format, work fields) |
-| GET | `/api/fiction/{id}` | Detail: work fields, names, tags |
+| GET | `/api/fiction/{id}` | Detail: the work and story fields (names and tags: `/api/entries/{id}/names`, `/tags`) |
 | PATCH | `/api/fiction/{id}` | Change work or fiction fields |
 
 Admin (PRIVATE mode) lists, creates and edits through the same services.

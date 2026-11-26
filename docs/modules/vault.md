@@ -658,13 +658,18 @@ the vault services, unchanged. `ProgressStatus` labels read "đọc" for a story
 for a film; the stored values are the same, so lists and reports treat both alike.
 
 ### Shared rules (Template Method)
-`vault.services.create_work(model, *, mode, now, names, **fields)` and
-`update_work(entry_id, *, mode, now, **fields)` hold the rules every work keeps:
+`vault.services.create_work(model, *, mode, now, names, work, nsfw, sensitivity_override,
+**own)` and `update_work(model, entry_id, *, mode, now, changes, own_fields)` hold the
+rules every work keeps:
 - at least one name, the first is primary (vault names, slice 4);
 - `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
   (an unknown id is "not found");
 - `year` in range; `progress` and `creators_text` trimmed, NFC;
-- every write through `create_entry` / `save_with_stamp` (sync, search index).
+- every write through `create_entry` / `save_with_stamp` (sync, search index);
+- in PUBLIC mode a work that would be PRIVATE is refused (`PrivateRecordNeedsPrivateMode`,
+  a fixed 400): PUBLIC mode never handles a PRIVATE record;
+- an update takes only the work's and the module's own fields; sensitivity has its own
+  service (`set_sensitivity`).
 
 A module's own service calls these, then checks its own fields (a hook it passes in),
 so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).

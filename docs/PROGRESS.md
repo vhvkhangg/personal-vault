@@ -54,7 +54,9 @@ Single place for project state. Update at every step boundary; history lives in 
   are not entries. Round-3 code finding (a submodule imported by name) fixed and tested
   without a 4th round.
 - Phase 3, slice 1 **Work + fiction**: spec approved (formats Truyện chữ, Truyện tranh,
-  Khác); plan `docs/plans/3-1-work-fiction.md`. Next: tests first.
+  Khác); plan `docs/plans/3-1-work-fiction.md`; implemented (`vault.Work`, `create_work` /
+  `update_work`, `fiction` app with API, admin, search source, canary). Next: code +
+  privacy review.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

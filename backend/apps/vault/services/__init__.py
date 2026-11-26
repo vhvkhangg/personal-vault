@@ -54,8 +54,18 @@ from apps.vault.services.tags import (
     untag_entry,
     update_group,
 )
+from apps.vault.services.works import (
+    WORK_FIELDS,
+    InvalidWorkValue,
+    NewName,
+    PrivateRecordNeedsPrivateMode,
+    WorkData,
+    create_work,
+    update_work,
+)
 
 __all__ = [
+    "WORK_FIELDS",
     "DuplicateName",
     "DuplicateTagName",
     "GroupHasMultiTagEntries",
@@ -65,7 +75,11 @@ __all__ = [
     "InvalidRating",
     "InvalidReferenceName",
     "InvalidTagName",
+    "InvalidWorkValue",
+    "NewName",
     "PrivateModeRequired",
+    "PrivateRecordNeedsPrivateMode",
+    "WorkData",
     "add_name",
     "clean_group_name",
     "clean_reference_name",
@@ -74,6 +88,7 @@ __all__ = [
     "create_entry",
     "create_group",
     "create_tag",
+    "create_work",
     "delete_group",
     "delete_tag",
     "empty_trash",
@@ -96,4 +111,5 @@ __all__ = [
     "trash_entry",
     "untag_entry",
     "update_group",
+    "update_work",
 ]

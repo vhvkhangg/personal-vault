@@ -178,6 +178,40 @@ PROBES = [
         body='{"text": "synthetic", "module": "canarytest", "tags": ["' + ID + '"]}',
         returns_data=True,
     ),
+    # Fiction: lists (with every id as a tag filter), detail, and both writes.
+    Probe(endpoint=("GET", "/api/fiction"), path="/api/fiction", returns_data=True),
+    Probe(endpoint=("GET", "/api/fiction"), path=f"/api/fiction?tags={ID}", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/fiction/{entry_id}"), path=f"/api/fiction/{ID}", returns_data=True
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/fiction/{entry_id}"),
+        path=f"/api/fiction/{ID}",
+        body='{"progress": "synthetic"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/fiction"),
+        path="/api/fiction",
+        body='{"names": [{"text": "synthetic new story", "language": "vi"}], "format": "text"}',
+        returns_data=False,  # the new story is PUBLIC; its new id differs on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/fiction"),
+        path="/api/fiction",
+        body='{"names": [{"text": "synthetic", "language": "vi"}], "format": "text", "nsfw": true}',
+        returns_data=False,  # refused in PUBLIC mode with a fixed message
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "' + NAME + '", "module": "fiction"}',
+        returns_data=True,
+    ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",

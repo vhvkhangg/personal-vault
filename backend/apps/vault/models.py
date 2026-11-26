@@ -204,3 +204,62 @@ class Currency(ReferenceItem):
 
     class Meta:
         verbose_name_plural = "currencies"
+
+
+# --- the base of fiction and film (docs/modules/vault.md → Phase 3 — Work) ------------
+
+WORK_YEAR_MIN, WORK_YEAR_MAX = 1000, 2100
+WORK_PROGRESS_MAX_LENGTH = 50
+WORK_CREATORS_MAX_LENGTH = 300
+
+
+class ReleaseStatus(models.TextChoices):
+    UPCOMING = "upcoming", "Sắp ra"
+    ONGOING = "ongoing", "Đang ra"
+    COMPLETED = "completed", "Hoàn thành"
+    HIATUS = "hiatus", "Tạm ngưng"
+    CANCELLED = "cancelled", "Ngừng hẳn"
+
+
+class ProgressStatus(models.TextChoices):
+    """The owner's own progress; a story reads "đọc", a film "xem" (same stored values)."""
+
+    PLANNED = "planned", "Muốn đọc/xem"
+    IN_PROGRESS = "in_progress", "Đang đọc/xem"
+    DONE = "done", "Đã đọc/xem"
+    ON_HOLD = "on_hold", "Tạm dừng"
+    DROPPED = "dropped", "Bỏ dở"
+
+
+class Work(models.Model):
+    """What a story and a film share. Abstract: `Fiction(Entry, Work)`, `Film(Entry, Work)`
+    each keep it in their own table. Rules live in `vault.services.works` (Template
+    Method): a subclass may add rules, never drop one (coding-principles → Liskov)."""
+
+    # "+": no reverse relation from a country to every work; lists come from selectors.
+    country = models.ForeignKey(
+        Country, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    original_language = models.ForeignKey(
+        Language, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    year = models.PositiveSmallIntegerField(null=True, blank=True)
+    # "" = not set.
+    release_status = models.CharField(
+        max_length=20, choices=ReleaseStatus.choices, blank=True, default=""
+    )
+    status = models.CharField(max_length=20, choices=ProgressStatus.choices, blank=True, default="")
+    progress = models.CharField(max_length=WORK_PROGRESS_MAX_LENGTH, blank=True, default="")
+    # Author(s) or director(s) as typed, until Person links (Phase 4).
+    creators_text = models.CharField(max_length=WORK_CREATORS_MAX_LENGTH, blank=True, default="")
+    review = models.TextField(blank=True, default="")
+
+    class Meta:
+        abstract = True
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(year__isnull=True)
+                | models.Q(year__gte=WORK_YEAR_MIN, year__lte=WORK_YEAR_MAX),
+                name="%(app_label)s_%(class)s_year_range",
+            ),
+        ]

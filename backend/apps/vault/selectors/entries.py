@@ -8,15 +8,13 @@ from uuid import UUID
 from django.db.models import QuerySet
 
 from apps.vault.models import Entry
-from apps.vault.selectors.tags import _having_tags
 from apps.vault.selectors.visibility import EntryNotFound, _with_entry_fields, entry_rows, in_trash
 from shared.privacy import PrivacyMode
 
 
 def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:
     """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
-    entries = _having_tags(Entry.objects.order_by("-created_at", "-id"), tag_ids, mode=mode)
-    return entry_rows(entries, mode=mode)
+    return entry_rows(Entry.objects.order_by("-created_at", "-id"), mode=mode, tag_ids=tag_ids)
 
 
 def list_trash(*, mode: PrivacyMode) -> QuerySet[Entry]:
