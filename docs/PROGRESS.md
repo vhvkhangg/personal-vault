@@ -43,12 +43,19 @@ Single place for project state. Update at every step boundary; history lives in 
   grows; insert-only load; read-only API; admin renames shown in both modes). Code +
   privacy review: 2 rounds each; round 2 clean. Spec `docs/modules/vault.md`, plan
   `docs/plans/2-8-reference-data.md`.
-- All Phase 2 slices are done. Next: the whole-code review of Phase 2 (owner,
-  2026-11-25), before Phase 3.
+- **Phase 2 done** on 2026-11-26. Whole-code review (code + privacy), 3 rounds each; no
+  blocker, no PUBLIC-mode leak found. Fixed: selectors/services split into packages;
+  Phase 3 entry points (`services.create_entry`, `selectors.entry_rows`,
+  `search_sources.register` allowed, one error mapping); name index rowid map
+  (migration 0012, owner approved); tags in Vietnamese order; canary blind spots
+  (text forms, ids in bodies, generic row watch) and speed (`/check` about 8.5 → 3 min);
+  architecture guards (no reaching into another app's package, mode decided only in
+  `users`); `fast-uri` 3.1.9 in the Archify lockfile; Phase 5 sync plan for records that
+  are not entries. Round-3 code finding (a submodule imported by name) fixed and tested
+  without a 4th round.
+- Next: Phase 3 (fiction and film), slice 1 — the `Work` base contract: write the spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
-  Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
-  speed, the Dependabot alerts on `fast-uri` in the Archify skill's lockfile, and the
-  slice-4 name index (a rowid map like the search index, so deletes stop scanning).
+  Phases 5, 8 and 10 (`docs/workflow.md`).
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the

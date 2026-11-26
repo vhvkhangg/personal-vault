@@ -42,8 +42,9 @@ def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -
     the row through `selectors.entry_rows`; the outbox hooks in here in Phase 5.
 
     `fields` are not checked against the mode: a module's create service resolves every
-    related id (a series, a person) through `selectors.get_entry(..., mode=mode)` first,
-    so a hidden id answers like a missing one and no link to a hidden entry is made.
+    related id through its mode-aware selector first (`get_entry` for a series or a
+    person, `get_tag`, `get_reference`), so a hidden id answers like a missing one and no
+    link to a hidden record is made.
     """
     entry = model.objects.create(kind=model.entry_kind(), created_at=now, updated_at=now, **fields)
     indexing.index_entry(entry.pk)

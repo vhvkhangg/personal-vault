@@ -148,7 +148,8 @@ The screen and the browser's memory are part of the threat model:
   - It runs under five session states: none, garbage, expired, unlocked before a
     restart, PUBLIC. The full matrix (every id, every name, ids also in bodies) runs in the
     PUBLIC state; the others, which differ only in how `users` decides the mode
-    (test-enforced), run one PRIVATE id and one name per probe.
+    (test-enforced), run one PRIVATE id per role (live entry, trashed entry, name, tag)
+    plus the unknown id, and one name, per probe.
   - It looks for PRIVATE text in every form: the canary as written and normalised,
     PRIVATE aliases without the canary, JSON with and without `\uXXXX` escapes. Write
     probes run in a rolled-back savepoint, and any change to a row that belongs to a

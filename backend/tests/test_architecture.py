@@ -39,9 +39,12 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             if allowed is not None and {alias.name for alias in node.names} <= allowed:
                 continue
             names = [node.module]
-            # A package's `_` names are its own, even when the module is allowed.
+            # A package's `_` names and its submodules are its own, even when the module
+            # itself is allowed (`from apps.vault.selectors import tags`).
             names += [
-                f"{node.module}.{alias.name}" for alias in node.names if alias.name.startswith("_")
+                f"{node.module}.{alias.name}"
+                for alias in node.names
+                if alias.name.startswith("_") or _is_package_part(node.module, alias.name)
             ]
             if node.module == "apps" or node.module.count(".") == 1:
                 # `from apps import vault` / `from apps.x import services`
@@ -57,7 +60,45 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             # package's inside) and `_` names stay private to the app.
             if len(parts) < 3 or parts[2] not in ALLOWED_FOREIGN or len(parts) > 3 or private:
                 violations.append(name)
-    return violations
+    return violations + _attribute_violations(source, own_app=own_app)
+
+
+def _is_package_part(module: str, name: str) -> bool:
+    """Is `module.name` a submodule of another app's `selectors`/`services` package?"""
+    parts = module.split(".")
+    if len(parts) != 3 or parts[0] != "apps" or parts[2] not in ALLOWED_FOREIGN:
+        return False
+    package = APPS_DIR / parts[1] / parts[2]
+    return (package / f"{name}.py").exists() or (package / name).is_dir()
+
+
+def _attribute_violations(source: str, *, own_app: str) -> list[str]:
+    """`selectors.tags…`, `services._x…`: reaching into another app's package through an
+    attribute of a module that was imported the allowed way."""
+    tree = ast.parse(source)
+    bound: dict[str, str] = {}  # local name -> "apps.<x>.selectors" / ".services"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.count(".") == 1:
+            for alias in node.names:
+                bound[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    bound[alias.asname] = alias.name
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute):
+            continue
+        owner = ast.unparse(node.value)
+        module = bound.get(owner, owner)
+        parts = module.split(".")
+        if len(parts) != 3 or parts[0] != "apps" or parts[1] == own_app:
+            continue
+        if parts[2] in ALLOWED_FOREIGN and (
+            node.attr.startswith("_") or _is_package_part(module, node.attr)
+        ):
+            found.append(f"{module}.{node.attr}")
+    return found
 
 
 HTTP_LAYER_FILES = {"api.py", "schemas.py"}
@@ -146,6 +187,25 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
     ]
 
 
+def test_checker_flags_reaching_into_a_package() -> None:
+    source = (
+        "from apps.vault.selectors import tags, visible\n"
+        "from apps.vault import selectors as vs\n"
+        "from apps.vault import services\n"
+        "vs.tags._having_tags(1)\n"
+        "vs.visible(1)\n"
+        "services._require_private(1)\n"
+        "services.core.create_entry(1)\n"
+        "services.create_entry(1)\n"
+    )
+    assert sorted(foreign_import_violations(source, own_app="fiction")) == [
+        "apps.vault.selectors.tags",
+        "apps.vault.selectors.tags",
+        "apps.vault.services._require_private",
+        "apps.vault.services.core",
+    ]
+
+
 def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
     problems: list[str] = []
     for path in APPS_DIR.glob("*/**/*.py"):
@@ -211,7 +271,7 @@ def entry_models() -> list[type[Model]]:
     found = []
     for model in django_apps.get_models():
         owned = any(
-            field.many_to_one and issubclass(field.related_model, Entry)
+            (field.many_to_one or field.one_to_one) and issubclass(field.related_model, Entry)
             for field in model._meta.concrete_fields
             if field.related_model is not None and isinstance(field.related_model, type)
         )
@@ -243,6 +303,17 @@ def test_api_routes_are_never_hidden_from_the_schema() -> None:
     assert hidden == []
 
 
+def _mode_strings() -> set[str]:
+    from apps.users import selectors as user_selectors
+    from shared import privacy
+
+    keys = {user_selectors.UNLOCKED_AT_KEY, user_selectors.LAST_ACTION_KEY}
+    return {*keys, privacy.REQUEST_MODE_ATTR, "privacy_mode", "session"}
+
+
+MODE_STRINGS = _mode_strings()  # `getattr(request, "session")` and the like
+
+
 def mode_deciders(source: str) -> list[str]:
     """What in `source` could decide the privacy mode: the session, the mode function, the
     session keys or the request attribute that carries the mode."""
@@ -259,6 +330,8 @@ def mode_deciders(source: str) -> list[str]:
             found.append(node.id)
         elif isinstance(node, ast.alias) and node.name in {"privacy_mode", "REQUEST_MODE_ATTR"}:
             found.append(node.name)
+        elif isinstance(node, ast.Constant) and node.value in MODE_STRINGS:
+            found.append(repr(node.value))
     return found
 
 
@@ -282,7 +355,7 @@ def test_only_users_decides_the_privacy_mode() -> None:
     # sound only while the mode is decided from the session in `users` alone, and handed
     # on only through `shared.privacy.request_mode`.
     backend = APPS_DIR.parent
-    allowed = {"apps/users", "shared/privacy.py"}
+    allowed = {"apps/users/", "shared/privacy.py"}
     files = [
         *APPS_DIR.glob("**/*.py"),
         *(backend / "config").glob("**/*.py"),
@@ -292,7 +365,7 @@ def test_only_users_decides_the_privacy_mode() -> None:
         f"{rel}: {', '.join(found)}"
         for path in files
         for rel in [path.relative_to(backend).as_posix()]
-        if "tests" not in path.parts and not any(rel.startswith(a) for a in allowed)
+        if "tests" not in Path(rel).parts and not any(rel.startswith(a) for a in allowed)
         for found in [mode_deciders(path.read_text(encoding="utf-8"))]
         if found
     ]

@@ -123,6 +123,8 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
         EntryName.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
         Tag.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
     ]
+    if None in picks:
+        raise ValueError("the fixtures lack a PRIVATE id for one of the sampled roles")
     return [*(pick for pick in picks if pick is not None), fixtures.missing_id]
 
 
