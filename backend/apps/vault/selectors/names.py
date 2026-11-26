@@ -8,7 +8,7 @@ from uuid import UUID
 from django.db.models import QuerySet
 
 from apps.vault import adapters
-from apps.vault.models import EntryName
+from apps.vault.models import Entry, EntryName
 from apps.vault.selectors.visibility import (
     EntryNotFound,
     _allowed_children,
@@ -116,6 +116,17 @@ def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplic
 def list_names(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[EntryName]:
     entry = get_entry(entry_id, mode=mode)
     return EntryName.objects.filter(entry=entry).order_by("-is_primary", "id")
+
+
+def other_names_by_entry(entries: QuerySet[Entry], *, mode: PrivacyMode) -> dict[UUID, list[str]]:
+    """The names besides the primary one of each visible live entry in `entries`, oldest
+    first, in one query (for lists that show every row, such as an export)."""
+    names = EntryName.objects.filter(entry__in=entries.values("pk"), is_primary=False)
+    found: dict[UUID, list[str]] = {}
+    rows = visible_children(names, mode=mode).order_by("entry_id", "id")
+    for entry_id, text in rows.values_list("entry_id", "text"):
+        found.setdefault(entry_id, []).append(text)
+    return found
 
 
 def get_name(name_id: UUID, *, mode: PrivacyMode) -> EntryName:

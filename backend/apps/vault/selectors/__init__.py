@@ -15,6 +15,7 @@ from apps.vault.selectors.names import (
     find_duplicates,
     get_name,
     list_names,
+    other_names_by_entry,
 )
 from apps.vault.selectors.reference import (
     REFERENCE_MODELS,
@@ -39,6 +40,7 @@ from apps.vault.selectors.tags import (
     get_tag,
     list_entry_tags,
     list_tag_groups,
+    tags_by_entry,
 )
 from apps.vault.selectors.visibility import (
     PRIMARY_NAME,
@@ -51,6 +53,7 @@ from apps.vault.selectors.visibility import (
     visible,
     visible_children,
 )
+from apps.vault.sensitivity import annotated_sensitivity  # the row's flag, fail-closed
 
 __all__ = [
     "GLOBAL_SEARCH_MAX",
@@ -73,6 +76,7 @@ __all__ = [
     "TagNotFound",
     "TagView",
     "VaultError",
+    "annotated_sensitivity",
     "entry_rows",
     "find_duplicates",
     "get_entry",
@@ -87,8 +91,10 @@ __all__ = [
     "list_reference",
     "list_tag_groups",
     "list_trash",
+    "other_names_by_entry",
     "search_global",
     "search_module",
+    "tags_by_entry",
     "visible",
     "visible_children",
 ]

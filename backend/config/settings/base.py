@@ -16,8 +16,10 @@ DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 
 INSTALLED_APPS = [
-    # Before django.contrib.admin so its admin/base_site.html (lock button) is used.
+    # Before django.contrib.admin so their admin templates are used: users
+    # admin/base_site.html (lock button), portability admin/index.html (export box).
     "apps.users",
+    "apps.portability",
     "django.contrib.admin",
     "django.contrib.auth",
     "django.contrib.contenttypes",

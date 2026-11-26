@@ -1,0 +1,12 @@
+<div class="module" id="export-module">
+  <table>
+    <caption>Xuất dữ liệu</caption>
+    {% for title, url in links %}
+    <tr>
+      <th scope="row">{{ title }}</th>
+      <td><a href="{{ url }}">Chỉ mục công khai</a></td>
+      <td><a href="{{ url }}?include_private=true">Gồm cả mục riêng tư</a></td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>

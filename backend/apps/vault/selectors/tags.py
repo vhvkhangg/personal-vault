@@ -76,6 +76,21 @@ def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> list[Tag]:
     return sorted(tags, key=lambda tag: (tag.group.position, vietnamese_sort_key(tag.name)))
 
 
+def tags_by_entry(entries: QuerySet[Entry], *, mode: PrivacyMode) -> dict[UUID, list[str]]:
+    """The tag names of each visible live entry in `entries`, in `list_entry_tags` order,
+    in one query (for lists that show every row, such as an export)."""
+    live = visible(Entry.objects.filter(pk__in=entries.values("pk")), mode=mode)
+    links = EntryTag.objects.filter(
+        entry__in=live.values("pk"), tag__in=_visible_tags(mode=mode)
+    ).select_related("tag__group")
+    found: dict[UUID, list[str]] = {}
+    for link in sorted(
+        links, key=lambda link: (link.tag.group.position, vietnamese_sort_key(link.tag.name))
+    ):
+        found.setdefault(link.entry_id, []).append(link.tag.name)
+    return found
+
+
 class TagNotFound(NotFoundError):
     """No tag with this id is visible in this mode (hidden and missing look alike)."""
 

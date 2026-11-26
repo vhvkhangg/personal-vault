@@ -105,7 +105,13 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
+layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views) | (exports)", "(schemas) | (forms)", "(services)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
+
+[[tool.importlinter.contracts]]
+name = "portability layers: api -> selectors -> exporters -> render (no models)"
+type = "layers"
+containers = ["apps.portability"]
+layers = ["(api) | (templatetags)", "selectors", "exporters", "render"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing reads through vault.internal (it sees PRIVATE and trashed rows)"

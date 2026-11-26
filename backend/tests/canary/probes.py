@@ -53,6 +53,9 @@ class Probe:
     # Also in the differential check when `returns_data` is False: an endpoint that by
     # design shows no PRIVATE data (no positive control) but must not change with it.
     differential: bool = False
+    # Text responses: lines starting with one of these are left out of the differential
+    # check (the export's time line), with the reason next to the probe.
+    differential_ignore_lines: tuple[str, ...] = ()
 
 
 PROBES = [
@@ -415,6 +418,33 @@ PROBES = [
             '{"text": "synthetic film review", "module": "film"}',
             '{"text": "synthetic director", "module": "film", "tags": ["' + SHARED_TAG_ID + '"]}',
         )
+    ),
+    # Export: the module list, and every module's file. The default file is PUBLIC
+    # only in both modes (no positive control), so it is checked by the differential;
+    # with `include_private` PRIVATE mode shows the canary and PUBLIC mode is refused.
+    Probe(
+        endpoint=("GET", "/api/export"),
+        path="/api/export",
+        returns_data=False,  # module names only, the same in both modes
+        differential=True,
+    ),
+    *(
+        Probe(
+            endpoint=("GET", "/api/export/{module}"),
+            path=f"/api/export/{module}",
+            returns_data=False,
+            differential=True,
+            differential_ignore_lines=("Xuất lúc",),  # the time of this request
+        )
+        for module in ("fiction", "film", "nothing")
+    ),
+    *(
+        Probe(
+            endpoint=("GET", "/api/export/{module}"),
+            path=f"/api/export/{module}?include_private=true",
+            returns_data=True,
+        )
+        for module in ("fiction", "film")
     ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),

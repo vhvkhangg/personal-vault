@@ -65,7 +65,7 @@ Columns:
 ## Use cases
 - `export_module(module, *, mode, include_private, now) -> ExportFile` (file name and
   text). An unknown module is "not found". `include_private` in PUBLIC mode is refused
-  with the fixed message of `vault.PrivateModeRequired`; without it, rows are read in
+  with a fixed message (`IncludePrivateNeedsPrivateMode`); without it, rows are read in
   PUBLIC mode even when the request is PRIVATE.
 
 ## API
@@ -81,7 +81,7 @@ the admin home page shows a "Xuất dữ liệu" box with both links per module.
 
 ## Privacy notes
 - Rows, names, tags and counts all come from mode-aware selectors with the export's
-  mode; a PRIVATE tag on a PUBLIC story is left out of a PUBLIC export, as in every list.
+  mode, so a PRIVATE entry's names, tags and counts never reach a PUBLIC export.
 - The module name is the only thing in the URL; the file name never holds a title.
 - Logs carry the module and the row count, never a cell.
 - The file is not rendered by the app, so no HTML sanitising here; the Reader and the UI

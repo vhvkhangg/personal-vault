@@ -1,0 +1,62 @@
+"""Which modules can be exported, and how each builds its rows.
+
+Pattern: Registry. `portability` never imports a feature app (docs/architecture.md →
+Dependencies between apps); each module registers its exporter in `AppConfig.ready()`
+and builds its rows from its own selectors with the mode it is given.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Protocol
+
+from apps.vault.selectors import NotFoundError
+from shared.privacy import PrivacyMode
+
+
+@dataclass(frozen=True)
+class ExportRow:
+    cells: tuple[str, ...]  # one text per column, unescaped
+    private: bool  # the entry's effective sensitivity is PRIVATE
+
+
+class RowSource(Protocol):
+    def __call__(self, *, mode: PrivacyMode) -> Iterable[ExportRow]:
+        """The live entries `mode` may see, one row each, in any order."""
+        ...
+
+
+@dataclass(frozen=True)
+class Exporter:
+    module: str  # the URL key and the file name: "fiction" → fiction.md
+    title: str  # the file heading: "Truyện"
+    columns: tuple[str, ...]  # Vietnamese headings; the first is the primary name
+    rows: RowSource
+
+
+class UnknownModule(NotFoundError):
+    """No module with this name can be exported."""
+
+
+class Registry:
+    def __init__(self) -> None:
+        self._exporters: dict[str, Exporter] = {}
+
+    def register(self, exporter: Exporter) -> None:
+        if exporter.module in self._exporters:
+            raise ValueError(f"an exporter for {exporter.module!r} is already registered")
+        self._exporters[exporter.module] = exporter
+
+    def get(self, module: str) -> Exporter:
+        try:
+            return self._exporters[module]
+        except KeyError:
+            raise UnknownModule from None
+
+    def all(self) -> list[Exporter]:
+        return sorted(self._exporters.values(), key=lambda exporter: exporter.module)
+
+
+EXPORTERS = Registry()
+register = EXPORTERS.register

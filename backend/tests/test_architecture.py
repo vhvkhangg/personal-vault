@@ -31,6 +31,8 @@ ALLOWED_NAMES = {
     "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},
     "apps.vault.kinds": {"register"},
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
+    # A module registers its markdown exporter (docs/modules/portability.md).
+    "apps.portability.exporters": {"Exporter", "ExportRow", "register"},
 }
 
 
@@ -380,3 +382,46 @@ def test_only_users_decides_the_privacy_mode() -> None:
         if found
     ]
     assert deciders == []
+
+
+# Cross-cutting apps sit beside the feature apps; feature apps register into them
+# (docs/architecture.md → Dependencies between apps).
+CROSS_CUTTING = {"portability"}
+CROSS_CUTTING_MAY_IMPORT = {"vault"}
+
+
+def imported_apps(source: str) -> set[str]:
+    """The `apps.<x>` labels that `source` imports."""
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            modules = [node.module]
+            if node.module == "apps":
+                modules = [f"apps.{alias.name}" for alias in node.names]
+        else:
+            continue
+        found |= {m.split(".")[1] for m in modules if m.startswith("apps.") and "." in m}
+    return found
+
+
+def test_import_finder_sees_every_form() -> None:
+    source = (
+        "import apps.film.models\nfrom apps import fiction\nfrom apps.vault.selectors import x\n"
+    )
+    assert imported_apps(source) == {"film", "fiction", "vault"}
+
+
+def test_cross_cutting_apps_import_no_feature_app() -> None:
+    violations = [
+        f"{path.relative_to(APPS_DIR).as_posix()}: {', '.join(sorted(extra))}"
+        for app in CROSS_CUTTING
+        for path in (APPS_DIR / app).glob("**/*.py")
+        if "tests" not in path.relative_to(APPS_DIR).parts
+        for extra in [
+            imported_apps(path.read_text(encoding="utf-8")) - CROSS_CUTTING_MAY_IMPORT - {app}
+        ]
+        if extra
+    ]
+    assert violations == []
