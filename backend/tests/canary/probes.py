@@ -265,8 +265,9 @@ PROBES = [
         endpoint=("PUT", "/api/entries/{entry_id}/sensitivity"),
         path=f"/api/entries/{ID}/sensitivity",
         body='{"nsfw": true}',  # the hide that PUBLIC mode may do: PRIVATE rows stay untouched
-        returns_data=False,
+        returns_data=False,  # a bare 204 or 404
         mutates=True,
+        differential=True,
     ),
     Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/rating"),

@@ -26,8 +26,7 @@ else:
 
 STORY_FIELDS = ("format", "chapter_count")
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
-WORK_FIELDS = WORK_FIELD_ORDER  # the shared order, from vault
-FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
+FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
 
 
 class StatusFilter(admin.SimpleListFilter):
@@ -96,7 +95,7 @@ class FictionAdmin(AdminBase):
 
     def save_model(self, request: HttpRequest, obj: Fiction, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        values = {key: data.get(key) for key in (*STORY_FIELDS, *WORK_FIELDS)}
+        values = {key: data.get(key) for key in (*STORY_FIELDS, *WORK_FIELD_ORDER)}
         for key in ("country", "original_language"):  # the services take ids
             values[key] = values[key].pk if values[key] is not None else None
         if change:

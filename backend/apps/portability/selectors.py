@@ -57,7 +57,7 @@ def export_module(
     mode: PrivacyMode,
     include_private: bool,
     now: datetime,
-    fetch_site: str | None = None,
+    fetch_site: str | None,  # no default: every caller says where the request came from
 ) -> ExportFile:
     """The module's file: PUBLIC entries only, unless `include_private` in PRIVATE mode
     and the request came from this app (`fetch_site`, the `Sec-Fetch-Site` header)."""

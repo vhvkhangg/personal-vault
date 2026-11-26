@@ -69,6 +69,7 @@ def test_public_mode_never_shows_private_data(
     assert [str(leak) for leak in leaks] == []
     # Logs may carry ids (hard rule 2; Django echoes request paths), never content.
     assert CANARY not in caplog.text
+    assert normalize_name(CANARY) not in caplog.text
 
 
 @pytest.mark.django_db

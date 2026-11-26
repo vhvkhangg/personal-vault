@@ -30,8 +30,7 @@ else:
 
 FILM_FIELDS = ("format", "style", "cast_text")
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
-WORK_FIELDS = WORK_FIELD_ORDER  # the shared order, from vault
-FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
+FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 
 
@@ -120,7 +119,7 @@ class FilmAdmin(AdminBase):
 
     def save_model(self, request: HttpRequest, obj: Film, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        values = {key: data.get(key) for key in (*FILM_FIELDS, *WORK_FIELDS)}
+        values = {key: data.get(key) for key in (*FILM_FIELDS, *WORK_FIELD_ORDER)}
         for key in ("country", "original_language"):  # the services take ids
             values[key] = values[key].pk if values[key] is not None else None
         if change:

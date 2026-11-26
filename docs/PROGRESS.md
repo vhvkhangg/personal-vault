@@ -70,8 +70,13 @@ Single place for project state. Update at every step boundary; history lives in 
   tư" column and the `-all` file; exporters registry; admin home box). Code + privacy
   review: 1 round each, no blocker or important; nits fixed. Spec
   `docs/modules/portability.md`, plan `docs/plans/3-3-export.md`.
-- **Phase 3 done** on 2026-11-26. Next: Phase 4 (people and accounts), slice 1 spec. Watch the canary time: it grows with
-  every module (about 8 minutes of the gate now).
+- **Phase 3 done** on 2026-11-26. Phase review (owner asked, outside the schedule): code
+  + privacy, 2 rounds each, no PUBLIC-mode leak. Fixed: modules may not reuse a shared
+  Work or Entry field; one ordered Work field list and `work_data()`; author and cast
+  inputs out of autofill; a full test of PUBLIC-mode sensitivity changes; private
+  exports only from requests started in the app; canary probes no tag-link ids (gate
+  about 4 minutes; watch it as modules grow). Next: Phase 4 (people and accounts),
+  slice 1 spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

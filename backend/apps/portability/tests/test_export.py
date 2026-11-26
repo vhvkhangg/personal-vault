@@ -47,7 +47,7 @@ def test_a_module_registers_one_exporter() -> None:
 @pytest.mark.django_db
 def test_an_unknown_module_is_not_found() -> None:
     with pytest.raises(UnknownModule):
-        export_module("nothing", mode=PRIVATE, include_private=False, now=NOW)
+        export_module("nothing", mode=PRIVATE, include_private=False, now=NOW, fetch_site=None)
 
 
 @pytest.mark.django_db
@@ -61,7 +61,9 @@ def test_public_export_leaves_out_private_and_trashed_entries() -> None:
     gone = make_fiction("Đã xóa")
     vault.trash_entry(gone.pk, mode=PRIVATE, now=NOW)
     for mode in (PUBLIC, PRIVATE):  # PUBLIC only by default, in both modes
-        exported = export_module("fiction", mode=mode, include_private=False, now=NOW)
+        exported = export_module(
+            "fiction", mode=mode, include_private=False, now=NOW, fetch_site=None
+        )
         assert exported.file_name == "fiction.md"
         assert "Công khai" in exported.text
         assert "CANARY" not in exported.text
@@ -77,8 +79,10 @@ def test_private_entries_need_private_mode_and_are_marked() -> None:
     make_fiction("Công khai")
     make_fiction("Riêng CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     with pytest.raises(IncludePrivateNeedsPrivateMode):
-        export_module("fiction", mode=PUBLIC, include_private=True, now=NOW)
-    exported = export_module("fiction", mode=PRIVATE, include_private=True, now=NOW)
+        export_module("fiction", mode=PUBLIC, include_private=True, now=NOW, fetch_site=None)
+    exported = export_module(
+        "fiction", mode=PRIVATE, include_private=True, now=NOW, fetch_site=None
+    )
     assert exported.file_name == "fiction-all.md"
     assert "2 mục · gồm cả mục riêng tư" in exported.text
     lines = {line.split(" | ")[0].lstrip("| "): line for line in exported.text.splitlines()}
@@ -91,7 +95,9 @@ def test_private_entries_need_private_mode_and_are_marked() -> None:
 def test_rows_follow_the_vietnamese_alphabet() -> None:
     for name in ("Em", "Đức", "Dương", "anh"):
         make_fiction(name)
-    exported = export_module("fiction", mode=PUBLIC, include_private=False, now=NOW)
+    exported = export_module(
+        "fiction", mode=PUBLIC, include_private=False, now=NOW, fetch_site=None
+    )
     names = [line.split(" | ")[0].lstrip("| ") for line in exported.text.splitlines()[6:]]
     assert names == ["anh", "Dương", "Đức", "Em"]
 
@@ -119,7 +125,9 @@ def test_public_export_equals_the_export_without_hidden_entries(
         MAKERS[module](name, nsfw=nsfw, override=override)
 
     def exported() -> str:
-        return export_module(module, mode=PUBLIC, include_private=False, now=NOW).text
+        return export_module(
+            module, mode=PUBLIC, include_private=False, now=NOW, fetch_site=None
+        ).text
 
     public = exported()
     Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk")).delete()
