@@ -21,7 +21,20 @@ Every service write runs in one transaction that:
 
 Because all writes go through services (CLAUDE.md hard rule 4), nothing escapes the
 outbox. Until Phase 5 the outbox is simply not written yet; services are still the only
-write path, so adding it later touches one place per service.
+write path, so adding it later touches one place per service: `services.create_entry`
+and `services.save_with_stamp` for entries.
+
+Synced records that are not entries (Phase 2 review, 2026-11-26) have no `rev` yet and
+get one in Phase 5.1, with a stamp helper like `save_with_stamp`:
+- tag groups and tags (`create_group`, `update_group`, `delete_group`, `create_tag`,
+  `rename_tag`, `delete_tag`). Two machines can create the same tag name offline with
+  different ids: apply treats "same group and normalized name, different id" as a
+  conflict for the owner to choose, never a silent merge;
+- the owner's edits to reference rows (`rename_reference`, `set_reference_common`).
+  The rows themselves come from `reference_data.json` with fixed ids on both machines,
+  so a bundle may point only at rows the receiving machine's file already has;
+- purges: `purge_entry` and `empty_trash` must record one tombstone per entry id
+  (`empty_trash` deletes in bulk today, so it collects the ids first).
 
 ## Push
 

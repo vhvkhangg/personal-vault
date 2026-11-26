@@ -6,7 +6,7 @@ normalised, PRIVATE aliases) or a PRIVATE id, where a PRIVATE id answers differe
 an id that matches nothing, or where a write changed a PRIVATE row.
 
 The full matrix (every id, every name) runs in the logged-in PUBLIC state. The other states
-(anonymous, garbage, expired) differ only in how the users middleware decides the mode,
+(anonymous, garbage, expired, restart) differ only in how the users middleware decides the mode,
 so they run one PRIVATE id and one name per probe (an architecture test keeps the session
 keys inside `users`).
 """
@@ -36,7 +36,7 @@ from tests.canary.factory import CANARY, Fixtures
 from tests.canary.probes import ID, NAME, Probe
 from tests.helpers import unlock
 
-SESSION_STATES = ("anonymous", "garbage", "expired", "public")
+SESSION_STATES = ("anonymous", "garbage", "expired", "restart", "public")
 WRITE_LEAK = "PUBLIC write changed a PRIVATE record"
 # Django pages under /api/ that are not API operations (the schema lists those).
 NON_OPERATION_API_PAGES = {"api/", "api/docs", "api/openapi.json"}
@@ -81,6 +81,10 @@ def set_state(state: str, owner: Client) -> Client:
     if state == "garbage":
         session[user_selectors.UNLOCKED_AT_KEY] = "not a time"
         session[user_selectors.LAST_ACTION_KEY] = ["garbage"]
+    elif state == "restart":  # unlocked and active, but before the app process started
+        before_start = (user_selectors.PROCESS_STARTED_AT - timedelta(minutes=1)).isoformat()
+        session[user_selectors.UNLOCKED_AT_KEY] = before_start
+        session[user_selectors.LAST_ACTION_KEY] = user_services.clock.now().isoformat()
     elif state == "expired":  # unlocked in this process, idle for 11 minutes
         idle = (user_services.clock.now() - timedelta(minutes=11)).isoformat()
         session[user_selectors.UNLOCKED_AT_KEY] = idle

@@ -36,7 +36,16 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Hộp thư đi | Outbox | Changes waiting to be bundled and pushed |
 | Xung đột | Conflict | A change that cannot be applied automatically |
 | Bản sao lưu | Backup | Encrypted daily copy of the database |
-| Khôi phục | Restore | Recreating the database from a backup |
+| Khôi phục (sao lưu) | Restore (backup) | Recreating the database from a backup |
+| Khôi phục (thùng rác) | Restore (trash) | Taking an entry back out of the trash (`restore_entry`) |
+| Xóa vĩnh viễn | Purge | Deleting an entry for good, only from the trash (`purge_entry`) |
+| Dọn thùng rác | Empty trash | Purging every trashed entry the mode can see |
+| Nhóm tag | Tag group | A family of tags (Kết thúc, Cặp đôi…); may be single choice |
+| Chỉ chọn một | Single choice | A group whose tags exclude each other on one entry (HE or BE) |
+| Dữ liệu tham chiếu | Reference data | Countries, languages, currencies (ISO lists) |
+| Thường dùng | Common | A reference row shown first in pickers |
+| Tìm kiếm chung | Global search | Search over every module, grouped by module |
+| Tìm trong module | Module search | Search within one module, paged |
 | Chuỗi đánh dấu | Canary (`CANARY-PRIVATE`) | Marker in PRIVATE test data to detect leaks |
 | Lát cắt | Slice | A small feature done end to end, spec to commit |
 | Trích dẫn | Citation | A link from a RAG answer to its source heading |

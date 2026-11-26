@@ -100,8 +100,9 @@ Special cases handled in their own selector or service:
   a guessable static path. Decrypted PRIVATE thumbnails are not written to disk where
   Explorer, Photos or Windows Search can show them.
 - **Caches** (dashboard, RAG answers) are keyed by mode.
-- **Model `__str__`** returns the id only, for every Entry and child model
-  (test-enforced); display names come from selectors. Admin logs therefore store ids.
+- **Model `__str__`** returns the id only, for every Entry and child model and for tags
+  and tag groups (test-enforced); display names come from selectors. Admin logs therefore
+  store ids. The reference lists (public standards) show their name.
 - **Logs** carry IDs only; `django.db.backends` stays at WARNING so SQL parameters are
   never printed.
 
@@ -139,10 +140,19 @@ The screen and the browser's memory are part of the threat model:
     line contains the canary (logs may carry ids, CLAUDE.md hard rule 2; Django echoes the
     requested path), and that a PRIVATE detail response equals the one for a random UUID.
   - Differential check: PUBLIC responses are identical with and without the PRIVATE
-    fixtures (ignoring timestamps), which catches counts and totals.
+    fixtures, which catches counts, totals, order and error answers. A probe may leave out
+    named keys with a reason next to it (the request's own time; dedup's by-design private
+    flags).
   - Positive control: in PRIVATE mode the same scan finds the canary on every data
     endpoint, so the test cannot pass by testing nothing.
-  - It runs under four session states: none, garbage, expired, PUBLIC.
+  - It runs under five session states: none, garbage, expired, unlocked before a
+    restart, PUBLIC. The full matrix (every id, every name, ids also in bodies) runs in the
+    PUBLIC state; the others, which differ only in how `users` decides the mode
+    (test-enforced), run one PRIVATE id and one name per probe.
+  - It looks for PRIVATE text in every form: the canary as written and normalised,
+    PRIVATE aliases without the canary, JSON with and without `\uXXXX` escapes. Write
+    probes run in a rolled-back savepoint, and any change to a row that belongs to a
+    PRIVATE entry (in any app) is a leak.
   - RAG uses a fake LLM adapter that echoes its retrieved context.
 - **Property tests** (hypothesis) for the sensitivity resolution and the visibility
   filter.

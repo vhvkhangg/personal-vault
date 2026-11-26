@@ -13,12 +13,11 @@ from typing import Any
 from uuid import UUID
 
 DATA_FILE = Path(__file__).resolve().parent / "reference_data.json"
-TABLES = ("countries", "languages", "currencies")
 
 
 def read_rows() -> dict[str, list[dict[str, Any]]]:
     data: dict[str, list[dict[str, Any]]] = json.loads(DATA_FILE.read_text(encoding="utf-8"))
-    return {table: data[table] for table in TABLES}
+    return data
 
 
 def insert_missing(
@@ -29,8 +28,8 @@ def insert_missing(
     Only keys that are fields of the given model are used: the data migration passes the
     model as it was then, and the file may since have gained keys for later fields.
     """
-    for table, rows in rows_by_table.items():
-        model = models_by_table[table]
+    for table, model in models_by_table.items():
+        rows = rows_by_table[table]
         fields = {field.name for field in model._meta.concrete_fields} - {"id"}
         present = set(model.objects.values_list("code", flat=True))
         model.objects.bulk_create(

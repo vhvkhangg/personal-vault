@@ -1,4 +1,5 @@
-"""Admin for tag groups and tags (PRIVATE-mode tool, docs/privacy.md → Django admin).
+"""Admin for tag groups, tags and reference lists (PRIVATE-mode tool, docs/privacy.md →
+Django admin).
 
 Every write goes through `vault.services` (CLAUDE.md hard rule 4): forms validate names
 with the service rules, and save/delete call the services.
@@ -55,6 +56,8 @@ class TagGroupForm(GroupFormBase):
     class Meta:
         model = TagGroup
         fields = ["name", "single_choice", "position"]
+        # PRIVATE tag and group names must not end up in the browser's form history.
+        widgets = {"name": forms.TextInput(attrs={"autocomplete": "off"})}
 
     mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
 
@@ -85,6 +88,7 @@ class TagForm(TagFormBase):
     class Meta:
         model = Tag
         fields = ["group", "name"]
+        widgets = {"name": forms.TextInput(attrs={"autocomplete": "off"})}
         field_classes = {"group": GroupChoiceField}
 
     mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)

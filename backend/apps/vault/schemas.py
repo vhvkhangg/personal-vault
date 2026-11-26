@@ -48,7 +48,7 @@ class NameOut(Schema):
 
 class DedupIn(Schema):
     text: str = Field(max_length=NAME_MAX_LENGTH)
-    kind: str | None = None  # check within this kind (the default use)
+    kind: str | None = Field(None, max_length=100)  # within this kind (the default use)
     all_kinds: bool = False  # or check every kind
 
     @model_validator(mode="after")

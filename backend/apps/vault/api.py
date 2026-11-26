@@ -1,6 +1,8 @@
-"""Entries, names, dedup, tags and trash API (docs/modules/vault.md).
+"""Vault API: entries, names, dedup, tags, trash, search and reference lists
+(docs/modules/vault.md, slices 3 to 8).
 
-Module writes come with Phase 3; trash writes are here because they work for every kind.
+Module writes come with each module; trash writes are here because they work for every
+kind. Handlers are thin: parse, call one selector or service, return a schema.
 """
 
 # No `from __future__ import annotations`: ninja builds query-parameter models from the

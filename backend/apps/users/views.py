@@ -41,6 +41,8 @@ def unlock_view(request: HttpRequest) -> HttpResponse:
     if request.method == "POST" and form.is_valid():
         try:
             services.unlock(request.session, pin=form.cleaned_data["pin"], now=services.clock.now())
+        except services.PinNotSet:  # reset_pin ran in another terminal meanwhile
+            return redirect("privacy-set-pin")
         except services.PinRejected:
             form.add_error("pin", PIN_REJECTED)
         else:

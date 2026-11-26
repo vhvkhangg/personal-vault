@@ -22,7 +22,8 @@ Each app under `backend/apps/<app>/` has only the files it needs from:
   live in the model `Meta`, so the database enforces them too.
 - Timestamps are timezone-aware UTC (`USE_TZ = True`); get "now" from the clock adapter
   in services so tests can freeze it.
-- Text from users is stored NFC-normalised (`shared.text.nfc`).
+- Text from users is stored NFC-normalised (`unicodedata.normalize("NFC", …)`; names
+  are compared through `shared.text.normalize_name`).
 
 ## Services (writes)
 - One function per use case, keyword-only arguments, full type hints, returns the model.

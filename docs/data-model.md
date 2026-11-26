@@ -32,15 +32,15 @@ Fields and rules: [modules/vault.md](modules/vault.md) (slice 3). In short: `id`
 (UUIDv7 per write), `created_at`, `updated_at`, `deleted_at` (set while in the trash).
 Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 
-## Shared tables planned for Phase 2
+## Shared tables (Phase 2)
 
-- **Names** (`EntryName`): `entry`, `text` (NFC), `language` (vi / zh / en / other),
+- **Names** (`EntryName`): `entry`, `text` (NFC), `language` (vi / zh / en / ja / ko / other),
   `normalized` (NFC, case-folded, punctuation removed), `is_primary`. Aliases are names.
   Exact dedup uses `normalized`; fuzzy dedup uses FTS5 (`unicode61` for Vietnamese and
   Latin text, `trigram` for Chinese).
-- **Tags** (`Tag`, `EntryTag`): a tag has a `name`, `normalized` name and optional
-  `group` (for example ending: HE/BE/OE; pairing: 1v1). Filtering by tags answers
-  questions like "HE, 1v1, ancient setting".
+- **Tags** (`TagGroup`, `Tag`, `EntryTag`): every tag belongs to one group (for example
+  ending: HE/BE/OE, single choice; pairing: 1v1); a group with tags cannot be deleted.
+  Filtering by tags answers questions like "HE, 1v1, ancient setting".
 - **Reference data**: countries, languages, currencies, keyed by ISO code (unique) with
   a UUIDv7 primary key like every other table.
 - **Search index**: one FTS5 document per entry (names, other text), kept in step by
