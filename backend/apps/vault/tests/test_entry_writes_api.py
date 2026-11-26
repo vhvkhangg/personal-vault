@@ -97,3 +97,17 @@ def test_hidden_entries_answer_like_missing_ones(client_public: Client) -> None:
         ]
         assert [(a.status_code, a.json()) for a in answers] == [(404, {"detail": "Not found."})] * 4
     assert not EntryName.objects.filter(entry=hidden).exists()
+
+
+@pytest.mark.django_db
+def test_public_mode_can_hide_an_entry_and_learns_nothing(client_public: Client) -> None:
+    entry = make_entry()
+    hidden = send(client_public, "put", f"/api/entries/{entry.pk}/sensitivity", {"nsfw": True})
+    assert (hidden.status_code, hidden.content) == (204, b"")
+    assert client_public.get(f"/api/entries/{entry.pk}").status_code == 404  # gone from PUBLIC
+    again = send(client_public, "put", f"/api/entries/{entry.pk}/sensitivity", {"nsfw": False})
+    assert again.status_code == 404  # PUBLIC mode cannot reach it any more, like a missing id
+    unlock(client_public)
+    shown = send(client_public, "put", f"/api/entries/{entry.pk}/sensitivity", {"nsfw": False})
+    assert shown.status_code == 204
+    assert client_public.get(f"/api/entries/{entry.pk}").status_code == 200

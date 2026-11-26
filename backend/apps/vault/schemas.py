@@ -56,6 +56,11 @@ class FavoriteIn(Schema):
     favorite: bool
 
 
+class SensitivityIn(Schema):
+    nsfw: bool
+    override: Sensitivity | None = None  # null: the module's default
+
+
 class NameOut(Schema):
     id: UUID
     text: str

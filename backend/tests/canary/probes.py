@@ -234,6 +234,14 @@ PROBES = [
         differential=True,
     ),
     Probe(
+        endpoint=("PUT", "/api/entries/{entry_id}/sensitivity"),
+        path=f"/api/entries/{ID}/sensitivity",
+        body='{"nsfw": false, "override": "PUBLIC"}',  # would SHOW a PRIVATE entry if reached
+        returns_data=False,  # a bare 204 or 404
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/rating"),
         path=f"/api/entries/{ID}/rating",
         body='{"rating": 5}',

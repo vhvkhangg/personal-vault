@@ -35,6 +35,7 @@ from apps.vault.schemas import (
     RatingIn,
     ReferenceOut,
     SearchIn,
+    SensitivityIn,
     TagGroupOut,
     TagOut,
     TrashItemOut,
@@ -248,3 +249,19 @@ def set_favorite(request: HttpRequest, entry_id: UUID, payload: FavoriteIn) -> E
     return services.set_favorite(
         entry_id, mode=request_mode(request), favorite=payload.favorite, now=services.clock.now()
     )
+
+
+@router.put(
+    "/{entry_id}/sensitivity", response={204: None, 404: ErrorOut}, summary="Hide or show it"
+)
+def set_sensitivity(request: HttpRequest, entry_id: UUID, payload: SensitivityIn) -> Status[None]:
+    # Usable in PUBLIC mode too (owner, 2026-11-26): "hide this now" while someone looks.
+    # The answer is a bare 204, never the entry, so it says nothing about what it became.
+    services.set_sensitivity(
+        entry_id,
+        mode=request_mode(request),
+        override=payload.override,
+        nsfw=payload.nsfw,
+        now=services.clock.now(),
+    )
+    return Status(204, None)
