@@ -1,0 +1,221 @@
+"""Tag groups, tags and tagging (docs/modules/vault.md → Slice 5)."""
+
+from __future__ import annotations
+
+import unicodedata
+from datetime import datetime
+from uuid import UUID
+
+from django.db import IntegrityError, transaction
+from django.db.models import Count
+
+from apps.vault import indexing
+from apps.vault.models import TAG_NAME_MAX_LENGTH, Entry, EntryTag, Tag, TagGroup
+from apps.vault.selectors import NotFoundError, VaultError, get_entry, get_tag
+from apps.vault.services.core import normalized_if_valid, save_with_stamp
+from shared.privacy import PrivacyMode
+from shared.text import capitalize_words, normalize_name
+
+# Group and tag management (create/rename/delete and the name checks) reads every row,
+# so a duplicate error would reveal a private-only tag: these functions refuse to run
+# outside PRIVATE mode (`_require_private`). A PUBLIC-mode endpoint for them would need
+# the fixed private-entry message for hidden duplicates first (docs/privacy.md).
+
+
+class InvalidTagName(VaultError, ValueError):
+    """A group or tag name needs a letter or digit and at most 100 characters."""
+
+    public_message = "A group or tag name needs a letter or digit and at most 100 characters."
+
+
+class DuplicateTagName(VaultError):
+    """A group with this name, or a tag with this name in the group, already exists."""
+
+    public_message = "A group with this name, or a tag with this name in the group, already exists."
+
+
+class GroupNotEmpty(VaultError):
+    """A group that still has tags cannot be deleted."""
+
+    public_message = "A group that still has tags cannot be deleted."
+
+
+class GroupNotFound(NotFoundError):
+    """No group with this id."""
+
+
+class GroupHasMultiTagEntries(VaultError):
+    """A group cannot become single-choice while an entry has several of its tags."""
+
+    public_message = "A group cannot become single-choice while an entry has several of its tags."
+
+
+class PrivateModeRequired(VaultError):
+    """Tag and group management works only in PRIVATE mode."""
+
+    public_message = "Tag and group management works only in PRIVATE mode."
+
+
+def _require_private(mode: PrivacyMode) -> None:
+    if mode is not PrivacyMode.PRIVATE:
+        raise PrivateModeRequired
+
+
+def _checked(name: str) -> tuple[str, str]:
+    """(cleaned, normalized) or InvalidTagName."""
+    cleaned = " ".join(unicodedata.normalize("NFC", name).split())
+    normalized = normalized_if_valid(cleaned, max_length=TAG_NAME_MAX_LENGTH)
+    if normalized is None:
+        raise InvalidTagName
+    return cleaned, normalized
+
+
+def clean_group_name(name: str, *, mode: PrivacyMode, exclude_id: UUID | None = None) -> str:
+    """The group name as stored; raises if invalid or taken (admin forms use this too)."""
+    _require_private(mode)
+    cleaned, normalized = _checked(name)
+    taken = TagGroup.objects.filter(normalized=normalized)
+    if exclude_id is not None:
+        taken = taken.exclude(pk=exclude_id)
+    if taken.exists():
+        raise DuplicateTagName
+    return cleaned
+
+
+def clean_tag_name(
+    group_id: UUID, name: str, *, mode: PrivacyMode, exclude_id: UUID | None = None
+) -> str:
+    """The tag name as stored (word capitals); raises if invalid or taken in the group."""
+    _require_private(mode)
+    cleaned, normalized = _checked(capitalize_words(name))
+    taken = Tag.objects.filter(group_id=group_id, normalized=normalized)
+    if exclude_id is not None:
+        taken = taken.exclude(pk=exclude_id)
+    if taken.exists():
+        raise DuplicateTagName
+    return cleaned
+
+
+def group_has_multi_tag_entries(group_id: UUID, *, mode: PrivacyMode) -> bool:
+    """Does any entry have two or more tags of this group? (counts every entry)"""
+    _require_private(mode)
+    return (
+        EntryTag.objects.filter(tag__group_id=group_id)
+        .values("entry_id")
+        .annotate(n=Count("id"))
+        .filter(n__gt=1)
+        .exists()
+    )
+
+
+def create_group(
+    *, mode: PrivacyMode, name: str, single_choice: bool = False, position: int | None = None
+) -> TagGroup:
+    cleaned = clean_group_name(name, mode=mode)
+    if position is None:
+        position = TagGroup.objects.count()
+    try:
+        with transaction.atomic():  # savepoint: a parallel create of the same name
+            return TagGroup.objects.create(
+                name=cleaned,
+                normalized=normalize_name(cleaned),
+                single_choice=single_choice,
+                position=position,
+            )
+    except IntegrityError:
+        raise DuplicateTagName from None
+
+
+@transaction.atomic
+def update_group(
+    group_id: UUID, *, mode: PrivacyMode, name: str, single_choice: bool, position: int
+) -> TagGroup:
+    _require_private(mode)
+    group = TagGroup.objects.filter(pk=group_id).first()
+    if group is None:
+        raise GroupNotFound
+    turning_on = single_choice and not group.single_choice
+    if turning_on and group_has_multi_tag_entries(group_id, mode=mode):
+        raise GroupHasMultiTagEntries
+    group.name = clean_group_name(name, mode=mode, exclude_id=group_id)
+    group.normalized = normalize_name(group.name)
+    group.single_choice = single_choice
+    group.position = position
+    try:
+        with transaction.atomic():
+            group.save()
+    except IntegrityError:
+        raise DuplicateTagName from None
+    return group
+
+
+@transaction.atomic
+def delete_group(group_id: UUID, *, mode: PrivacyMode) -> None:
+    _require_private(mode)
+    if Tag.objects.filter(group_id=group_id).exists():
+        raise GroupNotEmpty
+    TagGroup.objects.filter(pk=group_id).delete()
+
+
+def create_tag(group_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
+    _require_private(mode)
+    if not TagGroup.objects.filter(pk=group_id).exists():
+        raise GroupNotFound
+    cleaned = clean_tag_name(group_id, name, mode=mode)
+    try:
+        with transaction.atomic():
+            return Tag.objects.create(
+                group_id=group_id, name=cleaned, normalized=normalize_name(cleaned)
+            )
+    except IntegrityError:
+        raise DuplicateTagName from None
+
+
+@transaction.atomic
+def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
+    _require_private(mode)
+    tag = get_tag(tag_id, mode=mode)
+    tag.name = clean_tag_name(tag.group_id, name, mode=mode, exclude_id=tag_id)
+    tag.normalized = normalize_name(tag.name)
+    try:
+        with transaction.atomic():
+            tag.save(update_fields=["name", "normalized"])
+    except IntegrityError:
+        raise DuplicateTagName from None
+    # The tag's text is in the search document of every entry that has it. No stamp:
+    # those entries did not change, so sync sees no write for them.
+    indexing.reindex_tag(tag.pk)
+    return tag
+
+
+@transaction.atomic
+def delete_tag(tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
+    """Delete a tag; every entry that had it is untagged and stamped (sync)."""
+    _require_private(mode)
+    entry_ids = list(EntryTag.objects.filter(tag_id=tag_id).values_list("entry_id", flat=True))
+    Tag.objects.filter(pk=tag_id).delete()
+    for entry in Entry.objects.filter(pk__in=entry_ids):
+        save_with_stamp(entry, now=now, fields=[])
+
+
+@transaction.atomic
+def tag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> EntryTag:
+    """Put a tag on an entry; in a single-choice group it replaces the entry's tag."""
+    entry = get_entry(entry_id, mode=mode)
+    tag = get_tag(tag_id, mode=mode)
+    existing = EntryTag.objects.filter(entry=entry, tag=tag).first()
+    if existing is not None:
+        return existing
+    if tag.group.single_choice:
+        EntryTag.objects.filter(entry=entry, tag__group=tag.group).delete()
+    link = EntryTag.objects.create(entry=entry, tag=tag)
+    save_with_stamp(entry, now=now, fields=[])
+    return link
+
+
+@transaction.atomic
+def untag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
+    entry = get_entry(entry_id, mode=mode)
+    deleted, _ = EntryTag.objects.filter(entry=entry, tag_id=tag_id).delete()
+    if deleted:
+        save_with_stamp(entry, now=now, fields=[])

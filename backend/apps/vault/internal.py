@@ -1,9 +1,10 @@
 """Reads that see every row, PRIVATE and trashed (docs/privacy.md → Sync, backup and
 indexing).
 
-Only `vault.indexing` and `vault.services` may import it (an allow-list contract in
-pyproject.toml); sync and backup join the list in Phase 5. Selectors, endpoints and
-every other app read through `selectors`, so nothing here reaches a response.
+Only `vault.indexing` may import it (an allow-list contract in pyproject.toml), and
+indexing returns nothing; sync and backup join the list in Phase 5. Selectors, services,
+endpoints and every other app read through `selectors`, so nothing here reaches a
+response.
 """
 
 from __future__ import annotations

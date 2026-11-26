@@ -21,7 +21,7 @@ from apps.vault.api import (
     trash_router,
 )
 from apps.vault.api import router as entries_router
-from apps.vault.selectors import EntryNotFound, TagNotFound
+from apps.vault.selectors import NotFoundError, VaultError
 
 api = NinjaAPI(
     title="Personal Vault API",
@@ -46,15 +46,21 @@ api.add_router("/search", search_router)
 api.add_router("/reference", reference_router)
 
 
-# Domain errors → HTTP, in one place (.claude/rules/backend.md).
-NOT_FOUND = {"detail": "Not found."}
+# Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific
+# handler wins (ninja walks the exception's class hierarchy).
+NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
-@api.exception_handler(EntryNotFound)
-@api.exception_handler(TagNotFound)
-def not_found(request: HttpRequest, exc: Exception) -> HttpResponse:
+@api.exception_handler(NotFoundError)
+def not_found(request: HttpRequest, exc: NotFoundError) -> HttpResponse:
     # Hidden and missing records get the same answer (docs/privacy.md).
     return api.create_response(request, NOT_FOUND, status=404)
+
+
+@api.exception_handler(VaultError)
+def refused(request: HttpRequest, exc: VaultError) -> HttpResponse:
+    # A fixed text per error class, never a value of the record (docs/privacy.md).
+    return api.create_response(request, {"detail": exc.public_message}, status=400)
 
 
 class HealthOut(Schema):

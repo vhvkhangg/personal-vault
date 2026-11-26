@@ -16,10 +16,7 @@ from django.http import HttpRequest
 from apps.vault import services
 from apps.vault.models import Country, Currency, Language, Tag, TagGroup
 from apps.vault.selectors import ReferenceList
-from shared.clock import SystemClock
 from shared.privacy import PrivacyMode, request_mode
-
-_clock = SystemClock()
 
 # ModelForm and ModelAdmin are generic only in the type stubs, not at runtime.
 if TYPE_CHECKING:
@@ -186,11 +183,11 @@ class TagAdmin(TagAdminBase):
         obj.pk, obj.name, obj.normalized = saved.pk, saved.name, saved.normalized
 
     def delete_model(self, request: HttpRequest, obj: Tag) -> None:
-        services.delete_tag(obj.pk, mode=request_mode(request), now=_clock.now())
+        services.delete_tag(obj.pk, mode=request_mode(request), now=services.clock.now())
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
         for tag in queryset:
-            services.delete_tag(tag.pk, mode=request_mode(request), now=_clock.now())
+            services.delete_tag(tag.pk, mode=request_mode(request), now=services.clock.now())
 
 
 # --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------

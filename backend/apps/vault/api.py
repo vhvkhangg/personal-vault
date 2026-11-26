@@ -35,10 +35,7 @@ from apps.vault.schemas import (
     TrashItemOut,
 )
 from apps.vault.selectors import ReferenceList
-from shared.clock import SystemClock
 from shared.privacy import request_mode
-
-_clock = SystemClock()
 
 router = Router(tags=["entries"])
 
@@ -106,7 +103,7 @@ def list_tag_groups(request: HttpRequest) -> list[TagGroupOut]:
     "/{entry_id}/trash", response={200: TrashItemOut, 404: ErrorOut}, summary="Move to trash"
 )
 def trash_entry(request: HttpRequest, entry_id: UUID) -> Entry:
-    return services.trash_entry(entry_id, mode=request_mode(request), now=_clock.now())
+    return services.trash_entry(entry_id, mode=request_mode(request), now=services.clock.now())
 
 
 trash_router = Router(tags=["trash"])
@@ -131,7 +128,7 @@ def empty_trash(request: HttpRequest) -> Status[None]:
     "/{entry_id}/restore", response={200: EntryOut, 404: ErrorOut}, summary="Restore"
 )
 def restore_entry(request: HttpRequest, entry_id: UUID) -> Entry:
-    return services.restore_entry(entry_id, mode=request_mode(request), now=_clock.now())
+    return services.restore_entry(entry_id, mode=request_mode(request), now=services.clock.now())
 
 
 @trash_router.delete("/{entry_id}", response={204: None, 404: ErrorOut}, summary="Delete for good")

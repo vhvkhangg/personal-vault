@@ -6,9 +6,9 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from apps.vault import selectors, services
+from apps.vault import services
 from apps.vault.models import Entry, Tag
-from apps.vault.selectors import search_global, search_module, visible
+from apps.vault.selectors import search, search_global, search_module, visible
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND
 from apps.vault.tests.search_helpers import OTHER_MODULE_KIND, T0, named
 from shared.ids import new_id
@@ -59,7 +59,7 @@ def test_an_entry_hidden_or_purged_after_ranking_drops_out(
     shown = named("Hoa rơi")
     hidden = named("Hoa rơi CANARY-PRIVATE", kind=PRIVATE_KIND)
     ranked = [hidden.pk, shown.pk, new_id()]
-    monkeypatch.setattr(selectors, "_search_ranked_ids", lambda *args, **kwargs: ranked)
+    monkeypatch.setattr(search, "_search_ranked_ids", lambda *args, **kwargs: ranked)
     assert global_ids("hoa", mode=PUBLIC) == [shown.pk]
     page = search_module("hoa", mode=PUBLIC, module="test", tag_ids=[], limit=10)
     assert [e.pk for e in page.items] == [shown.pk]
@@ -106,8 +106,8 @@ def test_public_results_equal_results_without_hidden_entries(
 ) -> None:
     # Tiny caps, so a few entries cross them: a cut made before the visibility filter
     # would let PRIVATE entries push PUBLIC ones out, and this test would see it.
-    monkeypatch.setattr(selectors, "GLOBAL_SEARCH_MAX", 2)
-    monkeypatch.setattr(selectors, "MODULE_SEARCH_MAX", 3)
+    monkeypatch.setattr(search, "GLOBAL_SEARCH_MAX", 2)
+    monkeypatch.setattr(search, "MODULE_SEARCH_MAX", 3)
     Entry.objects.all().delete()
     he = Tag.objects.get(name="HE")
     for number, (kind, names, tagged, trashed) in enumerate(specs):

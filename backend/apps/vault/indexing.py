@@ -29,3 +29,9 @@ def rebuild_index() -> None:
     adapters.clear_documents()
     for entry_id in internal.every_entry_id():
         index_entry(entry_id)
+
+
+def reindex_tag(tag_id: UUID) -> None:
+    """Rebuild the document of every entry that has this tag (its name changed)."""
+    for entry_id in internal.entry_ids_with_tag(tag_id):
+        index_entry(entry_id)

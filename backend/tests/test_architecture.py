@@ -17,7 +17,11 @@ from apps.vault.models import Entry
 APPS_DIR = Path(__file__).resolve().parents[1] / "apps"
 ALLOWED_FOREIGN = {"services", "selectors"}
 # module → names that may be imported from it by other apps (ADR-0004, ADR-0005).
-ALLOWED_NAMES = {"apps.vault.models": {"Entry"}, "apps.vault.kinds": {"register"}}
+ALLOWED_NAMES = {
+    "apps.vault.models": {"Entry"},
+    "apps.vault.kinds": {"register"},
+    "apps.vault.search_sources": {"register"},  # a module adds its text to search
+}
 
 
 def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
@@ -172,11 +176,18 @@ def test_mode_checker_flags_missing_or_defaulted_mode() -> None:
     assert selector_functions_missing_mode(source) == ["no_mode", "positional", "defaulted"]
 
 
+def selector_files() -> list[Path]:
+    """Every selectors module: `<app>/selectors.py` or each file of `<app>/selectors/`."""
+    return [*APPS_DIR.glob("*/selectors.py"), *APPS_DIR.glob("*/selectors/*.py")]
+
+
 def test_selectors_take_the_privacy_mode() -> None:
+    files = selector_files()
+    assert any(path.parent.name == "selectors" for path in files), "the vault package is found"
     problems = [
-        f"{path.parent.name}.selectors.{name}"
-        for path in APPS_DIR.glob("*/selectors.py")
-        if path.parent.name not in SELECTOR_MODE_EXEMPT
+        f"{path.relative_to(APPS_DIR).as_posix()}: {name}"
+        for path in files
+        if path.relative_to(APPS_DIR).parts[0] not in SELECTOR_MODE_EXEMPT
         for name in selector_functions_missing_mode(path.read_text(encoding="utf-8"))
     ]
     assert problems == []

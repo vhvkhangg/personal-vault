@@ -1,8 +1,12 @@
+import json
+
 import pytest
 from django.contrib.auth import get_user_model
-from django.test import Client
+from django.test import Client, RequestFactory
 from ninja.security import django_auth
 
+from apps.vault import services
+from apps.vault.selectors import EntryNotFound, ReferenceNotFound, TagNotFound
 from config.api import ANONYMOUS_OPERATIONS, api
 
 
@@ -39,3 +43,18 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     response = client.get("/api/openapi.json")
     assert response.status_code == 200
     assert "/api/health" in response.json()["paths"]
+
+
+def test_domain_errors_map_to_fixed_answers() -> None:
+    # One place (config/api.py): not-found errors are one 404, every other domain error a
+    # 400 with the class's fixed text, never a value of the record.
+    request = RequestFactory().get("/api/x")
+    for error in (EntryNotFound(), TagNotFound(), ReferenceNotFound(), services.GroupNotFound()):
+        response = api.on_exception(request, error)
+        assert (response.status_code, json.loads(response.content)) == (
+            404,
+            {"detail": "Not found."},
+        )
+    response = api.on_exception(request, services.InvalidName())
+    assert response.status_code == 400
+    assert json.loads(response.content) == {"detail": services.InvalidName.public_message}

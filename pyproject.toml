@@ -108,16 +108,13 @@ containers = ["apps.users", "apps.vault"]
 layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views)", "(schemas) | (forms)", "(services)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
 
 [[tool.importlinter.contracts]]
-name = "Only vault indexing and services read through vault.internal (it sees PRIVATE and trashed rows)"
+name = "Only vault indexing reads through vault.internal (it sees PRIVATE and trashed rows)"
 type = "forbidden"
 source_modules = ["apps.**", "config.**"]
 forbidden_modules = ["apps.vault.internal"]
 # Allow-list: everything else is refused, selectors and every other app included.
-ignore_imports = [
-    "apps.vault.indexing -> apps.vault.internal",
-    "apps.vault.services -> apps.vault.internal",
-]
-# Direct imports only: endpoints reach indexing through services, by design.
+ignore_imports = ["apps.vault.indexing -> apps.vault.internal"]
+# Direct imports only: services reach indexing, and indexing returns nothing.
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

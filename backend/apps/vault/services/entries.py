@@ -1,0 +1,92 @@
+"""Writes on an entry's shared fields and the trash (docs/modules/vault.md → Slices 3, 6).
+
+Ids are resolved through `selectors.get_entry` (or `get_trashed_entry`) with the
+caller's mode, so in PUBLIC mode a hidden entry cannot be changed and looks exactly like
+a missing one.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+from django.db import transaction
+
+from apps.vault.models import RATING_MAX, RATING_MIN, Entry
+from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
+from apps.vault.services.core import save_with_stamp
+from shared.privacy import PrivacyMode, Sensitivity
+
+
+class InvalidRating(VaultError, ValueError):
+    """A rating must be a whole number from 1 to 10, or empty."""
+
+    public_message = "A rating must be a whole number from 1 to 10, or empty."
+
+
+@transaction.atomic
+def set_sensitivity(
+    entry_id: UUID,
+    *,
+    mode: PrivacyMode,
+    override: Sensitivity | None,
+    nsfw: bool,
+    now: datetime,
+) -> Entry:
+    entry = get_entry(entry_id, mode=mode)
+    entry.sensitivity_override = override
+    entry.nsfw = nsfw
+    save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])
+    return entry
+
+
+@transaction.atomic
+def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: datetime) -> Entry:
+    if rating is not None and not RATING_MIN <= rating <= RATING_MAX:
+        raise InvalidRating
+    entry = get_entry(entry_id, mode=mode)
+    entry.rating = rating
+    save_with_stamp(entry, now=now, fields=["rating"])
+    return entry
+
+
+@transaction.atomic
+def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: datetime) -> Entry:
+    entry = get_entry(entry_id, mode=mode)
+    entry.favorite = favorite
+    save_with_stamp(entry, now=now, fields=["favorite"])
+    return entry
+
+
+# --- trash (docs/modules/vault.md → Slice 6) ------------------------------------------
+# Purge is the only hard delete of an entry. The sync tombstone is recorded here when the
+# outbox arrives (Phase 5), so no other code may delete entries.
+
+
+@transaction.atomic
+def trash_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
+    entry = get_entry(entry_id, mode=mode)  # live only: trashing twice is "not found"
+    entry.deleted_at = now
+    save_with_stamp(entry, now=now, fields=["deleted_at"])
+    return entry
+
+
+@transaction.atomic
+def restore_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
+    entry = get_trashed_entry(entry_id, mode=mode)
+    entry.deleted_at = None
+    save_with_stamp(entry, now=now, fields=["deleted_at"])
+    return entry
+
+
+@transaction.atomic
+def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
+    """Delete a trashed entry for good, with its child records (cascade)."""
+    get_trashed_entry(entry_id, mode=mode).delete()
+
+
+@transaction.atomic
+def empty_trash(*, mode: PrivacyMode) -> None:
+    """Purge every trashed entry this mode can see; returns nothing, so PUBLIC mode never
+    learns how many PRIVATE entries stay behind."""
+    in_trash(Entry.objects.all(), mode=mode).delete()
