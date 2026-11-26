@@ -650,6 +650,8 @@ missing id answers the same 404.
 
 Rules in PUBLIC mode (privacy.md → Writes in PUBLIC mode):
 - `sensitivity` may only **hide** (NSFW, or an override to PRIVATE; owner, 2026-11-26),
+  and never sets a new PUBLIC override, not even together with NSFW; creating a work
+  pinned PUBLIC is refused too (`services.refuse_public_pin`, one rule),
   so it can be used at once when someone looks at the screen. Showing or pinning an entry
   PUBLIC needs PRIVATE mode: a PUBLIC override would outrank a module's rule (an
   account's audience) and keep the entry visible after the owner makes it private.

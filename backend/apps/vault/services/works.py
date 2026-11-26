@@ -27,7 +27,12 @@ from apps.vault.models import (
     ReleaseStatus,
 )
 from apps.vault.selectors import EntryNotFound, ReferenceList, VaultError, entry_rows, get_reference
-from apps.vault.services.core import create_entry, ensure_still_visible, save_with_stamp
+from apps.vault.services.core import (
+    create_entry,
+    ensure_still_visible,
+    refuse_public_pin,
+    save_with_stamp,
+)
 from apps.vault.services.names import add_name
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -140,6 +145,7 @@ def create_work[M: Entry](
     """
     if not names:
         raise InvalidWorkValue
+    refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
     values = _work_values(work.as_changes(), mode=mode)
     entry = create_entry(
         model, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values, **own

@@ -53,10 +53,14 @@ Single place for project state. Update at every step boundary; history lives in 
   `users`); `fast-uri` 3.1.9 in the Archify lockfile; Phase 5 sync plan for records that
   are not entries. Round-3 code finding (a submodule imported by name) fixed and tested
   without a 4th round.
-- Phase 3, slice 1 **Work + fiction**: spec approved (formats Truyện chữ, Truyện tranh,
-  Khác); plan `docs/plans/3-1-work-fiction.md`; implemented (`vault.Work`, `create_work` /
-  `update_work`, `fiction` app with API, admin, search source, canary). Next: code +
-  privacy review.
+- Phase 3, slice 1 **Work + fiction**: **done** on 2026-11-26 (`vault.Work` and the shared
+  work rules; `fiction` with API, admin, search; vault write endpoints for names, tags,
+  rating, favourite, sensitivity; PUBLIC mode never creates, keeps or pins a PRIVATE or
+  PUBLIC-pinned record, and may only hide). Code + privacy review: 3 rounds each; the
+  round-3 finding (a PUBLIC pin riding along with NSFW) fixed and tested without a 4th
+  round. Spec `docs/modules/vault.md` → Phase 3, `docs/modules/fiction.md`; plan
+  `docs/plans/3-1-work-fiction.md`.
+- Next: Phase 3, slice 2 **film** — write the spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

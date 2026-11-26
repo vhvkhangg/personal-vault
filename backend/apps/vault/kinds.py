@@ -51,6 +51,9 @@ def _is_positive(node: object) -> bool:
 
 
 def register(kind: str, *, public_by_default: bool | Q) -> None:
+    """Register a kind's default sensitivity. A `Q` rule reads only the entry's own fields
+    and its own child rows, never another entry or its sensitivity: a refused PUBLIC-mode
+    write (`services.ensure_still_visible`) would otherwise tell something about it."""
     if not KIND_FORMAT.fullmatch(kind):
         raise ValueError(f"kind {kind!r} must look like '<app_label>.<model>'")
     if not (type(public_by_default) is bool or isinstance(public_by_default, Q)):

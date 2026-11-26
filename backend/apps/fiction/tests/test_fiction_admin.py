@@ -107,3 +107,10 @@ def test_admin_can_add_a_private_story(admin_client: Client) -> None:
     story = Fiction.objects.get()
     assert story.nsfw is True
     assert not visible(Fiction.objects.all(), mode=PrivacyMode.PUBLIC).exists()
+
+
+def test_the_admin_form_shows_every_shared_work_field() -> None:
+    # The admin keeps its own order; a new Work field must not be left out silently.
+    from apps.fiction import admin as fiction_admin
+
+    assert set(fiction_admin.WORK_FIELDS) == set(vault.WORK_FIELDS)

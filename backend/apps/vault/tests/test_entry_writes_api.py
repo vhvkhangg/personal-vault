@@ -7,6 +7,7 @@ import pytest
 from django.test import Client
 
 from apps.vault.models import EntryName, Tag
+from apps.vault.services import PrivateRecordNeedsPrivateMode
 from apps.vault.tests.factories import CONDITIONAL_KIND, PRIVATE_KIND, make_entry
 from apps.vault.tests.search_helpers import named
 from shared.ids import new_id
@@ -125,6 +126,15 @@ def test_public_mode_can_only_hide_never_show_or_pin(client_public: Client) -> N
     assert pin.status_code == 400  # pinning PUBLIC needs PRIVATE mode
     entry.refresh_from_db()
     assert entry.sensitivity_override is None
+    sneaky = send(
+        client_public,
+        "put",
+        f"/api/entries/{entry.pk}/sensitivity",
+        {"nsfw": True, "override": "PUBLIC"},
+    )
+    assert sneaky.status_code == 400  # hiding may not carry a PUBLIC pin along
+    entry.refresh_from_db()
+    assert (entry.nsfw, entry.sensitivity_override) == (False, None)
     same = send(client_public, "put", f"/api/entries/{entry.pk}/sensitivity", {"nsfw": False})
     assert same.status_code == 204  # nothing changes: allowed, and nothing is written
     entry_after = type(entry).objects.get(pk=entry.pk)
@@ -137,7 +147,7 @@ def test_a_public_write_that_would_hide_the_entry_is_undone(client_public: Clien
     entry = make_entry(kind=CONDITIONAL_KIND, rating=7)
     response = send(client_public, "put", f"/api/entries/{entry.pk}/rating", {"rating": 2})
     assert response.status_code == 400
-    assert "rating" not in response.json()  # a fixed message, not the entry
+    assert response.json() == {"detail": PrivateRecordNeedsPrivateMode.public_message}
     entry.refresh_from_db()
     assert entry.rating == 7
     unlock(client_public)  # PRIVATE mode may do it

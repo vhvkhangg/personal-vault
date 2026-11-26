@@ -6,6 +6,7 @@ services`), never from a submodule.
 
 from apps.vault.services.core import (
     PrivateRecordNeedsPrivateMode,
+    PublicModeCanOnlyHide,
     clock,
     create_entry,
     normalized_if_valid,
@@ -14,7 +15,6 @@ from apps.vault.services.core import (
 )
 from apps.vault.services.entries import (
     InvalidRating,
-    PublicModeCanOnlyHide,
     empty_trash,
     purge_entry,
     restore_entry,

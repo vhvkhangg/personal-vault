@@ -16,6 +16,7 @@ from apps.vault.services import (
     InvalidWorkValue,
     NewName,
     PrivateRecordNeedsPrivateMode,
+    PublicModeCanOnlyHide,
     WorkData,
     create_work,
     update_work,
@@ -82,18 +83,18 @@ def test_an_empty_change_writes_nothing() -> None:
 
 
 @pytest.mark.parametrize(
-    ("nsfw", "override", "refused"),
+    ("nsfw", "override", "refused_with"),
     [
-        (True, None, True),
-        (False, Sensitivity.PRIVATE, True),
-        (True, Sensitivity.PUBLIC, True),  # NSFW always wins
-        (False, Sensitivity.PUBLIC, False),
-        (False, None, False),
+        (True, None, PrivateRecordNeedsPrivateMode),
+        (False, Sensitivity.PRIVATE, PrivateRecordNeedsPrivateMode),
+        (True, Sensitivity.PUBLIC, PublicModeCanOnlyHide),  # never a new PUBLIC pin
+        (False, Sensitivity.PUBLIC, PublicModeCanOnlyHide),
+        (False, None, None),
     ],
 )
 @pytest.mark.django_db
 def test_public_mode_creates_only_public_works(
-    nsfw: bool, override: Sensitivity | None, refused: bool
+    nsfw: bool, override: Sensitivity | None, refused_with: type[Exception] | None
 ) -> None:
     def create() -> Fiction:
         return create_work(
@@ -107,8 +108,8 @@ def test_public_mode_creates_only_public_works(
             format=FictionFormat.TEXT,
         )
 
-    if refused:
-        with pytest.raises(PrivateRecordNeedsPrivateMode):
+    if refused_with is not None:
+        with pytest.raises(refused_with):
             create()
         # Rolled back completely: no entry, no name, no search document.
         assert not Fiction.objects.exists()
@@ -116,3 +117,18 @@ def test_public_mode_creates_only_public_works(
         assert search_global("lời riêng CANARY-PRIVATE", mode=PRIVATE, tag_ids=[]).groups == []
     else:
         assert create().names.count() == 1
+
+
+@pytest.mark.django_db
+def test_public_mode_cannot_create_a_work_pinned_public() -> None:
+    with pytest.raises(PublicModeCanOnlyHide):
+        create_work(
+            Fiction,
+            mode=PUBLIC,
+            now=T0,
+            names=[NewName("Truyện ghim", NameLanguage.VI)],
+            work=WorkData(),
+            sensitivity_override=Sensitivity.PUBLIC,
+            format=FictionFormat.TEXT,
+        )
+    assert not Fiction.objects.exists()

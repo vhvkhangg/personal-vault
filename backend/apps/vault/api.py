@@ -205,21 +205,27 @@ def add_name(request: HttpRequest, entry_id: UUID, payload: NewNameIn) -> Status
 names_router = Router(tags=["names"])
 
 
-@names_router.delete("/{name_id}", response={204: None, 404: ErrorOut}, summary="Remove a name")
+@names_router.delete(
+    "/{name_id}", response={204: None, 400: ErrorOut, 404: ErrorOut}, summary="Remove a name"
+)
 def remove_name(request: HttpRequest, name_id: UUID) -> Status[None]:
     services.remove_name(name_id, mode=request_mode(request), now=services.clock.now())
     return Status(204, None)
 
 
 @names_router.post(
-    "/{name_id}/primary", response={200: NameOut, 404: ErrorOut}, summary="Make it the main name"
+    "/{name_id}/primary",
+    response={200: NameOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Make it the main name",
 )
 def set_primary_name(request: HttpRequest, name_id: UUID) -> EntryName:
     return services.set_primary_name(name_id, mode=request_mode(request), now=services.clock.now())
 
 
 @router.put(
-    "/{entry_id}/tags/{tag_id}", response={204: None, 404: ErrorOut}, summary="Put a tag on it"
+    "/{entry_id}/tags/{tag_id}",
+    response={204: None, 400: ErrorOut, 404: ErrorOut},
+    summary="Put a tag on it",
 )
 def tag_entry(request: HttpRequest, entry_id: UUID, tag_id: UUID) -> Status[None]:
     # In PUBLIC mode only a tag a visible entry already has can be used (slice 5).
@@ -228,14 +234,18 @@ def tag_entry(request: HttpRequest, entry_id: UUID, tag_id: UUID) -> Status[None
 
 
 @router.delete(
-    "/{entry_id}/tags/{tag_id}", response={204: None, 404: ErrorOut}, summary="Take a tag off"
+    "/{entry_id}/tags/{tag_id}",
+    response={204: None, 400: ErrorOut, 404: ErrorOut},
+    summary="Take a tag off",
 )
 def untag_entry(request: HttpRequest, entry_id: UUID, tag_id: UUID) -> Status[None]:
     services.untag_entry(entry_id, tag_id, mode=request_mode(request), now=services.clock.now())
     return Status(204, None)
 
 
-@router.put("/{entry_id}/rating", response={200: EntryOut, 404: ErrorOut}, summary="Rate it")
+@router.put(
+    "/{entry_id}/rating", response={200: EntryOut, 400: ErrorOut, 404: ErrorOut}, summary="Rate it"
+)
 def set_rating(request: HttpRequest, entry_id: UUID, payload: RatingIn) -> Entry:
     return services.set_rating(
         entry_id, mode=request_mode(request), rating=payload.rating, now=services.clock.now()
@@ -243,7 +253,9 @@ def set_rating(request: HttpRequest, entry_id: UUID, payload: RatingIn) -> Entry
 
 
 @router.put(
-    "/{entry_id}/favorite", response={200: EntryOut, 404: ErrorOut}, summary="Mark as favourite"
+    "/{entry_id}/favorite",
+    response={200: EntryOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Mark as favourite",
 )
 def set_favorite(request: HttpRequest, entry_id: UUID, payload: FavoriteIn) -> Entry:
     return services.set_favorite(
@@ -252,7 +264,9 @@ def set_favorite(request: HttpRequest, entry_id: UUID, payload: FavoriteIn) -> E
 
 
 @router.put(
-    "/{entry_id}/sensitivity", response={204: None, 404: ErrorOut}, summary="Hide or show it"
+    "/{entry_id}/sensitivity",
+    response={204: None, 400: ErrorOut, 404: ErrorOut},
+    summary="Hide or show it",
 )
 def set_sensitivity(request: HttpRequest, entry_id: UUID, payload: SensitivityIn) -> Status[None]:
     # Usable in PUBLIC mode too (owner, 2026-11-26): "hide this now" while someone looks.

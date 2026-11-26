@@ -15,7 +15,7 @@ from django.db import transaction
 
 from apps.vault import indexing
 from apps.vault.models import Entry
-from apps.vault.selectors import VaultError, entry_rows
+from apps.vault.selectors import VaultError, visible
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.clock import Clock, SystemClock
 from shared.ids import new_id
@@ -31,13 +31,30 @@ class PrivateRecordNeedsPrivateMode(VaultError):
     public_message = "Unlock PRIVATE mode to add or keep a private record."
 
 
+class PublicModeCanOnlyHide(VaultError):
+    """In PUBLIC mode a sensitivity change may only hide the entry (NSFW, or an override
+    to PRIVATE); showing it, or pinning it PUBLIC, needs PRIVATE mode."""
+
+    public_message = "In PUBLIC mode an entry can only be hidden; unlock PRIVATE mode to show it."
+
+
+def refuse_public_pin(
+    *, mode: PrivacyMode, current: Sensitivity | str | None, new: Sensitivity | None
+) -> None:
+    """In PUBLIC mode an override may never newly become PUBLIC (owner, 2026-11-26): it
+    would outrank a module's rule (an account's audience) and keep the entry visible
+    after the owner makes it private there, even when it rides along with NSFW."""
+    if mode is not PrivacyMode.PRIVATE and new == Sensitivity.PUBLIC and current != new:
+        raise PublicModeCanOnlyHide
+
+
 def ensure_still_visible(entry_id: UUID, *, mode: PrivacyMode) -> None:
     """End of a write in PUBLIC mode: if the entry is no longer visible (a kind whose
     default reads the field just changed), refuse, so the caller's transaction rolls
     the write back. Hiding on purpose is `set_sensitivity`'s job, not a side effect."""
     if mode is PrivacyMode.PRIVATE:
         return
-    if not entry_rows(Entry.objects.filter(pk=entry_id), mode=mode).exists():
+    if not visible(Entry.objects.filter(pk=entry_id), mode=mode).exists():
         raise PrivateRecordNeedsPrivateMode
 
 

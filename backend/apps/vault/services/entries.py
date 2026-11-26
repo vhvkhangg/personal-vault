@@ -14,7 +14,12 @@ from django.db import transaction
 
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
-from apps.vault.services.core import ensure_still_visible, save_with_stamp
+from apps.vault.services.core import (
+    PublicModeCanOnlyHide,
+    ensure_still_visible,
+    refuse_public_pin,
+    save_with_stamp,
+)
 from shared.privacy import PrivacyMode, Sensitivity
 
 
@@ -22,13 +27,6 @@ class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
     public_message = "A rating must be a whole number from 1 to 10, or empty."
-
-
-class PublicModeCanOnlyHide(VaultError):
-    """In PUBLIC mode a sensitivity change may only hide the entry (NSFW, or an override
-    to PRIVATE); showing or pinning it PUBLIC needs PRIVATE mode."""
-
-    public_message = "In PUBLIC mode an entry can only be hidden; unlock PRIVATE mode to show it."
 
 
 @transaction.atomic
@@ -49,6 +47,7 @@ def set_sensitivity(
     hides = nsfw or override == Sensitivity.PRIVATE
     if mode is not PrivacyMode.PRIVATE and not hides:
         raise PublicModeCanOnlyHide
+    refuse_public_pin(mode=mode, current=entry.sensitivity_override, new=override)
     entry.sensitivity_override = override
     entry.nsfw = nsfw
     save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])
