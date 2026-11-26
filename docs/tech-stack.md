@@ -51,4 +51,5 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 | Add-on | Version | Source checked | Date | Why / notes |
 |:---|:---|:---|:---|:---|
 | Archify skill | v3.2.0 (MIT) | GitHub tags `tt-a1i/archify` | 2026-11-25 | Interactive diagrams. v3.3.x was < 2 weeks old. Copied from the tag's `archify/` folder into `.claude/skills/archify/` with `LICENSE` and `THIRD_PARTY_NOTICES.md`; the 15 rendered `examples/*.html` files (12 MB, not referenced) were dropped. Update check off via `ARCHIFY_UPDATE_CHECK_DISABLED=1` in `.claude/settings.json`. Needs Node ≥ 18 |
+| fast-uri (Archify, transitive via ajv) | 3.1.9 | GitHub advisory, npm | 2026-11-26 | Fixes 5 Dependabot alerts on 3.1.7 (owner approved 2026-11-26). Lockfile only: `npm update fast-uri --package-lock-only` |
 | Context7 MCP | remote, unpinned | `upstash/context7` README | 2026-11-25 | `.mcp.json`, `https://mcp.context7.com/mcp`, no API key. Sends only library names and topics |
