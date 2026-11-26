@@ -37,7 +37,8 @@ Single place for project state. Update at every step boundary; history lives in 
   `save_with_stamp`; search sources registry; `vault.internal` behind an import-linter
   allow-list). Code + privacy review: 3 rounds each; round 3 clean. Spec
   `docs/modules/vault.md`, plan `docs/plans/2-7-search.md`.
-- Next: Phase 2, slice 8 **Reference data** — write the spec.
+- Phase 2, slice 8 **Reference data**: spec written (`docs/modules/vault.md` → Slice 8).
+  Next: owner approves the spec (and the one-time Babel run), then the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
   speed, the Dependabot alerts on `fast-uri` in the Archify skill's lockfile, and the

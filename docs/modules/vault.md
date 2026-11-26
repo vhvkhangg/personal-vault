@@ -521,3 +521,83 @@ default (final page size with the UI); `more` flag at the cap; header suggestion
 type (5 results and "Xem tất cả") with the UI in Phase 9; all words must match, last word
 may be unfinished; ranking as above; trash not searched; tag names searched.
 Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal`.
+
+---
+
+## Slice 8 — Reference data
+
+### What the owner gets
+- Three shared lists every module picks from instead of typing free text: **countries**
+  (a story's or film's country, a location's country), **languages** (a work's original
+  language) and **currencies** (finance, Phase 6).
+- Names in Vietnamese and English; a currency also has its symbol and how many decimal
+  places it uses (VND 0, USD 2), which finance needs to store amounts exactly.
+- A few rows marked **thường dùng** come first in pickers (Việt Nam, Trung Quốc, Hàn
+  Quốc, Nhật Bản…; tiếng Việt, tiếng Trung…; VND, USD, CNY…). The owner changes which in
+  admin.
+- Read-only lists in the API; editing names and the "thường dùng" mark in admin
+  (PRIVATE mode, through services).
+
+### Data
+| Model | Fields | Notes |
+|:---|:---|:---|
+| `Country` | `id` UUIDv7, `code` (ISO 3166-1 alpha-2, unique), `alpha3`, `name_vi`, `name_en`, `common` | 249 rows |
+| `Language` | `id`, `code` (ISO 639-1, unique), `name_vi`, `name_en`, `common` | about 184 rows |
+| `Currency` | `id`, `code` (ISO 4217, unique), `name_vi`, `name_en`, `symbol`, `minor_units`, `common` | active currencies, about 150 rows |
+
+Plain models, not entries: they are public standards, not owner records, so they have no
+sensitivity and every mode sees them all. Codes are stored upper case for countries and
+currencies, lower case for languages, as the standards write them. Modules point at a
+row with a foreign key (`PROTECT`, so a used row cannot be deleted).
+
+`EntryName.language` (slice 4) stays its own short list (vi, zh, en, ja, ko, other): it
+picks how a name is matched, not which language a work is in.
+
+### Where the data comes from
+A generator script (`scripts/gen_reference_data.py`, run by hand, not by the app) builds
+`backend/apps/vault/reference_data.json` from the Unicode CLDR data that the Babel
+library ships: Vietnamese and English names, currency symbols and decimal places, and the
+ISO code lists. The JSON is committed with **fixed UUIDv7 ids**, so both machines create
+the same rows (as for the seeded tags). Babel runs only inside that script through
+`uv run --with babel==<pinned>`; it is not a dependency of the app.
+
+### Loading (one place)
+`services.load_reference_data()` reads the JSON and inserts every row that is missing,
+matched by code. It never changes or deletes an existing row, so the owner's edits stay.
+A data migration calls it once (with `apps.get_model`, insert-only, like the tag seed),
+and `manage.py load_reference_data` runs it again after the JSON grows.
+
+### Use cases (services)
+`rename_country(id, *, name_vi, name_en)`, `set_country_common(id, *, common)`, and the
+same two for languages and currencies; the admin saves through them. Codes, symbols and
+decimal places are read-only in admin: they come from the standard. No create or delete
+in this slice.
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/reference/countries` | Every country: `id`, `code`, `alpha3`, `name_vi`, `name_en`, `common` |
+| GET | `/api/reference/languages` | Every language: `id`, `code`, `name_vi`, `name_en`, `common` |
+| GET | `/api/reference/currencies` | Every currency: the above plus `symbol`, `minor_units` |
+
+Ordered `common` first, then by `name_vi` (Vietnamese letters sorted by the normalised
+name, so "Đ" sorts after "D"). No pagination: each list is a few hundred short rows, and
+the UI filters it as the owner types.
+
+### Privacy
+- The lists hold no owner data and are the same in both modes.
+- Later, anything derived from them that touches entries (for example "countries with
+  N stories") follows the derived-data rule in its own selector, not here.
+- The canary scan probes the three endpoints (no PRIVATE data expected, so no positive
+  control; the differential check confirms PRIVATE entries change nothing).
+
+### Tests (written first)
+Loader inserts every row once and is idempotent; it keeps an owner's renamed name and
+"thường dùng" mark; fixed ids; codes unique and in the standard's case; decimal places
+of VND, USD, JPY, KWD (0, 2, 0, 3); `common` first, Vietnamese order; admin saves through
+the services and cannot change codes; migration forward and backward.
+
+### Deferred
+- Owner-added rows (a historical or fictional country, a crypto currency): with the
+  module that needs them (finance, Phase 6), since owner-added rows are owner data and
+  need a sensitivity rule.
