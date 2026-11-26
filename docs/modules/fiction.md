@@ -16,8 +16,9 @@ PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry
 |:---|:---|:---|:---|
 | `Fiction` | `Entry`, `Work` | `format` (`FictionFormat`), `chapter_count` (int ≥ 0, null) | One row per story |
 
-`FictionFormat`: Truyện chữ, Light novel, Truyện tranh, Manga, Manhua, Manhwa, Webtoon,
-Khác.
+`FictionFormat`: Truyện chữ, Truyện tranh, Khác (owner, 2026-11-26). Where a comic or a
+novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `country` and
+`original_language`, not by the format.
 
 ## Use cases (services)
 - `create_fiction(*, mode, now, names, format, **work_fields)`: `vault.create_work` plus
@@ -62,3 +63,9 @@ list filters (PUBLIC equals "without hidden entries").
 - Author as a link to a Person (Phase 4): `creators_text` is converted then, in a data
   migration the owner approves.
 - Poster image (media, Phase 7). Export (`portability`, Phase 3 slice 4).
+
+Decisions (owner, 2026-11-26): roadmap slices 1 and 2 merged (Work + fiction), so the
+slice ends usable; `Work` is an abstract model in `vault` (no new app label); statuses
+and release statuses as in vault.md → Phase 3; formats Truyện chữ, Truyện tranh, Khác;
+authors as free text until Phase 4; poster with media (Phase 7); dedup warns, never
+blocks; search covers authors and the review.
