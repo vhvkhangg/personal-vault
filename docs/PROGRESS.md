@@ -60,7 +60,8 @@ Single place for project state. Update at every step boundary; history lives in 
   round-3 finding (a PUBLIC pin riding along with NSFW) fixed and tested without a 4th
   round. Spec `docs/modules/vault.md` → Phase 3, `docs/modules/fiction.md`; plan
   `docs/plans/3-1-work-fiction.md`.
-- Next: Phase 3, slice 2 **film** — write the spec.
+- Phase 3, slice 2 **film**: spec written (`docs/modules/film.md`). Next: owner approves
+  the spec, then the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
