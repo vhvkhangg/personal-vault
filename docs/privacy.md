@@ -31,6 +31,12 @@ Fail-closed also covers sources that are not plain entries:
 - A Reader folder or external markdown source without a configured sensitivity is
   PRIVATE; tree and file names are filtered like content.
 
+One owner-approved exception (2026-11-26): the reference lists (countries, languages,
+currencies) are public standards with no sensitivity, and the names and "thường dùng"
+marks the owner edits there show in both modes; the admin form says so
+([modules/vault.md](modules/vault.md) → Slice 8 → Privacy). Rows the owner adds to them
+(Phase 6) are owner data and get a sensitivity rule then.
+
 **Derived data** (search rows, RAG chunks, export rows, backlinks, collection counts,
 wikilink expansion, deterministic lookups) takes the **most restrictive** sensitivity of
 every record it draws from. A row that links two entries (a relationship, a credit) is

@@ -35,23 +35,15 @@ VI, EN = Locale("vi"), Locale("en")
 
 # Two-letter CLDR region codes that are not ISO 3166-1 country codes: groupings,
 # reserved or user-assigned codes.
-NOT_ISO_3166 = {"EU", "EZ", "UN", "QO", "XA", "XB", "XK", "ZZ"} | {
-    "AC",
-    "CP",
-    "CQ",
-    "DG",
-    "EA",
-    "IC",
-    "TA",
-}
+NOT_ISO_3166 = {
+    "EU", "EZ", "UN", "QO", "XA", "XB", "XK", "ZZ",
+    "AC", "CP", "CQ", "DG", "EA", "IC", "TA",
+}  # fmt: skip
 ISO_3166_COUNT = 249
 # CLDR also maps these withdrawn alpha-3 codes to a current country (Burma, Zaire, East
 # Germany, Metropolitan France, East Timor, South Yemen).
 HISTORIC_ALPHA3 = {"BUR", "ZAR", "DDR", "FXX", "TMP", "YMD"}
 DEPRECATED_639_1 = {"sh"}  # Serbo-Croatian, withdrawn from ISO 639-1
-# Dropped before any database loaded them (2026-11-26, review of slice 8); from now on
-# nothing leaves the file.
-DROPPED_BEFORE_FIRST_LOAD = {"currencies": {"BGN"}, "languages": {"sh"}}
 COMMON = {
     "countries": {"VN", "CN", "TW", "KR", "JP", "TH", "US", "GB"},
     "languages": {"vi", "zh", "en", "ja", "ko", "th"},
@@ -140,9 +132,8 @@ def main() -> None:
         for row in rows:
             row["id"] = old[row["code"]]["id"] if row["code"] in old else str(uuid.uuid7())
         produced = {row["code"] for row in rows}
-        dropped = DROPPED_BEFORE_FIRST_LOAD.get(table, set())
         for code, row in old.items():
-            if code not in produced and code not in dropped:
+            if code not in produced:
                 rows.append(row)  # withdrawn since: kept, so no machine loses the row
                 kept.append(f"{table}:{code}")
         rows.sort(key=lambda row: row["code"])

@@ -7,7 +7,7 @@ import pytest
 
 from apps.vault import reference_loader, services
 from apps.vault.models import Country, Currency, Language
-from apps.vault.selectors import ReferenceList, list_reference
+from apps.vault.selectors import REFERENCE_MODELS, ReferenceList, list_reference
 from shared.privacy import PrivacyMode
 
 DATA = json.loads(
@@ -109,12 +109,12 @@ def test_names_are_checked_when_renamed() -> None:
 
 
 @pytest.mark.django_db
-def test_the_loader_ignores_keys_of_later_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_loader_ignores_keys_of_later_fields() -> None:
     # The data migration loads with the model as it was then; the file may have grown.
     rows = reference_loader.read_rows()
     first = rows["countries"][0]
     first["numeric"] = "004"
-    monkeypatch.setattr(reference_loader, "read_rows", lambda: rows)
     Country.objects.filter(code=first["code"]).delete()
-    services.load_reference_data()
+    models = {kind.value: model for kind, model in REFERENCE_MODELS.items()}
+    reference_loader.insert_missing(models, rows)
     assert Country.objects.filter(code=first["code"]).exists()

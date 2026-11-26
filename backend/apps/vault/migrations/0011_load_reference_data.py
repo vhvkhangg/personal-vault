@@ -12,13 +12,14 @@ from typing import Any
 
 from django.db import migrations
 
-from apps.vault.reference_loader import insert_missing
+from apps.vault.reference_loader import insert_missing, read_rows
 
 MODELS = {"countries": "Country", "languages": "Language", "currencies": "Currency"}
 
 
 def load(apps: Any, schema_editor: Any) -> None:
-    insert_missing({table: apps.get_model("vault", name) for table, name in MODELS.items()})
+    models = {table: apps.get_model("vault", name) for table, name in MODELS.items()}
+    insert_missing(models, read_rows())
 
 
 class Migration(migrations.Migration):

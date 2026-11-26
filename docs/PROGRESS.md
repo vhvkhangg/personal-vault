@@ -37,9 +37,14 @@ Single place for project state. Update at every step boundary; history lives in 
   `save_with_stamp`; search sources registry; `vault.internal` behind an import-linter
   allow-list). Code + privacy review: 3 rounds each; round 3 clean. Spec
   `docs/modules/vault.md`, plan `docs/plans/2-7-search.md`.
-- Phase 2, slice 8 **Reference data**: spec approved; plan `docs/plans/2-8-reference-data.md`;
-  implemented (249 countries, 184 languages, 154 currencies from CLDR via Babel 2.18.0,
-  fixed ids, insert-only load, read-only API, admin renames). Next: code + privacy review.
+- Phase 2, slice 8 **Reference data**: **done** on 2026-11-26 (249 countries, 183
+  languages, 155 currencies; currencies and minor units from the official ISO 4217 list,
+  names and symbols from CLDR via a one-off Babel 2.18.0 run; fixed ids, file only
+  grows; insert-only load; read-only API; admin renames shown in both modes). Code +
+  privacy review: 2 rounds each; round 2 clean. Spec `docs/modules/vault.md`, plan
+  `docs/plans/2-8-reference-data.md`.
+- All Phase 2 slices are done. Next: the whole-code review of Phase 2 (owner,
+  2026-11-25), before Phase 3.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`). The Phase 2 review also takes: canary scan
   speed, the Dependabot alerts on `fast-uri` in the Archify skill's lockfile, and the

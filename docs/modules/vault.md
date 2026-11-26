@@ -603,14 +603,16 @@ hundred short rows, and the UI filters it as the owner types.
 - Later, anything derived from them that touches entries (for example "countries with
   N stories") follows the derived-data rule in its own selector, not here.
 - The canary scan probes the three endpoints for the canary and PRIVATE ids in every
-  session state (no PRIVATE data by design, so no positive control or differential).
+  session state, and the differential check confirms PRIVATE entries change nothing (no
+  positive control: no PRIVATE data by design).
 
 ### Tests (written first)
 Loader inserts every row once and is idempotent; it keeps an owner's renamed name and
 "thường dùng" mark; fixed ids; codes unique and in the standard's case; decimal places
 of VND, USD, JPY, KWD (0, 2, 0, 3); `common` first; Vietnamese order ("Đức" between
 "Dominica" and "Ecuador", tones after letters); admin saves through
-the services and cannot change codes; migration forward and backward.
+the services and cannot change codes; migrations forward, and backward to zero (the
+table migration drops the rows; the data migration's reverse is a no-op).
 
 ### Deferred
 - Owner-added rows (a historical or fictional country, a crypto currency): with the

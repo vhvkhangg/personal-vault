@@ -441,7 +441,8 @@ def clean_reference_name(text: str) -> str:
 @transaction.atomic
 def load_reference_data() -> None:
     """Insert the rows of `reference_data.json` that are missing; never changes a row."""
-    reference_loader.insert_missing({kind.value: model for kind, model in REFERENCE_MODELS.items()})
+    models = {kind.value: model for kind, model in REFERENCE_MODELS.items()}
+    reference_loader.insert_missing(models, reference_loader.read_rows())
 
 
 @transaction.atomic

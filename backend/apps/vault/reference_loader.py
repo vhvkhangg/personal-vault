@@ -21,21 +21,20 @@ def read_rows() -> dict[str, list[dict[str, Any]]]:
     return {table: data[table] for table in TABLES}
 
 
-def insert_missing(models_by_table: dict[str, Any]) -> None:
+def insert_missing(
+    models_by_table: dict[str, Any], rows_by_table: dict[str, list[dict[str, Any]]]
+) -> None:
     """Insert every row whose code the table does not have yet, with its fixed id.
 
     Only keys that are fields of the given model are used: the data migration passes the
     model as it was then, and the file may since have gained keys for later fields.
     """
-    for table, rows in read_rows().items():
+    for table, rows in rows_by_table.items():
         model = models_by_table[table]
-        fields = {field.name for field in model._meta.concrete_fields}
+        fields = {field.name for field in model._meta.concrete_fields} - {"id"}
         present = set(model.objects.values_list("code", flat=True))
         model.objects.bulk_create(
-            model(
-                **{key: value for key, value in row.items() if key in fields - {"id"}},
-                id=UUID(row["id"]),
-            )
+            model(**{key: value for key, value in row.items() if key in fields}, id=UUID(row["id"]))
             for row in rows
             if row["code"] not in present
         )
