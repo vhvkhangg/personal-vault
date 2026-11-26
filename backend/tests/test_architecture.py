@@ -26,6 +26,7 @@ ALLOWED_NAMES = {
         "ProgressStatus",
         "NameLanguage",
         "NAME_MAX_LENGTH",
+        "WORK_FIELD_ORDER",
     },
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},

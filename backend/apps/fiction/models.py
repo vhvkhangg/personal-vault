@@ -13,6 +13,7 @@ STATUS_LABELS: dict[str, str] = {
     ProgressStatus.ON_HOLD: "Tạm dừng",
     ProgressStatus.DROPPED: "Bỏ dở",
 }
+CHAPTERS_MAX = 2_147_483_647  # fits the database column
 
 
 class FictionFormat(models.TextChoices):

@@ -264,7 +264,7 @@ def _secrets(fixtures: Fixtures) -> list[str]:
     """Text that must never reach a PUBLIC answer: the canary as written and as stored
     normalised (names, tags, search documents), PRIVATE texts without the canary (CJK
     aliases), and every PRIVATE id in both spellings."""
-    ids = fixtures.private_ids
+    ids = [*fixtures.private_ids, *fixtures.secret_ids]
     plain = [name for name in fixtures.private_names if CANARY not in name]
     return [CANARY, normalize_name(CANARY), *plain, *(str(i) for i in ids), *(i.hex for i in ids)]
 

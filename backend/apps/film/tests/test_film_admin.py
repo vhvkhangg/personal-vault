@@ -115,6 +115,28 @@ def test_admin_lists_live_films_only(admin_client: Client) -> None:
 
 
 @pytest.mark.django_db
+def test_admin_refuses_a_name_without_letters(admin_client: Client) -> None:
+    response = admin_client.post(
+        "/admin/film/film/add/",
+        {"name": "???", "format": FilmFormat.MOVIE, "style": FilmStyle.OTHER, **EMPTY_WORK},
+    )
+    assert response.status_code == 200  # a form error, not a 500
+    assert not Film.objects.exists()
+
+
+@pytest.mark.django_db
+def test_person_names_are_kept_out_of_autofill(admin_client: Client) -> None:
+    page = admin_client.get("/admin/film/film/add/").content.decode()
+    for field in ("name", "creators_text", "cast_text"):
+        assert f'name="{field}"' in page
+        tag = (
+            page.split(f'name="{field}"')[0].rsplit("<input", 1)[1]
+            + page.split(f'name="{field}"')[1].split(">", 1)[0]
+        )
+        assert 'autocomplete="off"' in tag, field
+
+
+@pytest.mark.django_db
 def test_admin_can_add_a_private_film(admin_client: Client) -> None:
     response = admin_client.post(
         "/admin/film/film/add/",
@@ -125,10 +147,3 @@ def test_admin_can_add_a_private_film(admin_client: Client) -> None:
     film = Film.objects.get()
     assert film.nsfw is True
     assert not visible(Film.objects.all(), mode=PrivacyMode.PUBLIC).exists()
-
-
-def test_the_admin_form_shows_every_shared_work_field() -> None:
-    # The admin keeps its own order; a new Work field must not be left out silently.
-    from apps.film import admin as film_admin
-
-    assert set(film_admin.WORK_FIELDS) == set(vault.WORK_FIELDS)

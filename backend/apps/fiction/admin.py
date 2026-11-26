@@ -13,7 +13,7 @@ from django.http import HttpRequest
 from apps.fiction import selectors, services
 from apps.fiction.models import STATUS_LABELS, Fiction
 from apps.vault import services as vault
-from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
+from apps.vault.models import NAME_MAX_LENGTH, WORK_FIELD_ORDER, NameLanguage
 from apps.vault.selectors import PRIMARY_NAME
 from shared.privacy import request_mode
 
@@ -26,10 +26,7 @@ else:
 
 STORY_FIELDS = ("format", "chapter_count")
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
-WORK_FIELDS = (
-    "status", "progress", "release_status", "year", "country", "original_language",
-    "creators_text", "review",
-)  # fmt: skip
+WORK_FIELDS = WORK_FIELD_ORDER  # the shared order, from vault
 FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
 
 
@@ -62,6 +59,8 @@ class FictionForm(FormBase):
     class Meta:
         model = Fiction
         fields = FORM_FIELDS
+        # Person names: kept out of the browser's autofill (.claude/rules/privacy.md).
+        widgets = {"creators_text": forms.TextInput(attrs={"autocomplete": "off"})}
 
     def clean_name(self) -> str:
         name: str = self.cleaned_data.get("name", "")
@@ -120,16 +119,7 @@ class FictionAdmin(AdminBase):
                 chapter_count=values["chapter_count"],
                 nsfw=data["nsfw"],
                 sensitivity_override=data.get("sensitivity_override") or None,
-                work=vault.WorkData(
-                    country_id=values["country"],
-                    original_language_id=values["original_language"],
-                    year=values["year"],
-                    release_status=values["release_status"] or None,
-                    status=values["status"] or None,
-                    progress=values["progress"],
-                    creators_text=values["creators_text"],
-                    review=values["review"],
-                ),
+                work=vault.work_data(values),
             )
         obj.pk = saved.pk
 

@@ -134,6 +134,13 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "fiction.fiction"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
     # Search: every PRIVATE name (and the PRIVATE-only tag's name) as the query, plus a
     # query every note matches, so the differential check sees PUBLIC results that
     # PRIVATE notes compete with (groups, counts, `more`, order).
@@ -253,6 +260,13 @@ PROBES = [
         returns_data=False,  # a bare 204 or 404
         mutates=True,
         differential=True,
+    ),
+    Probe(
+        endpoint=("PUT", "/api/entries/{entry_id}/sensitivity"),
+        path=f"/api/entries/{ID}/sensitivity",
+        body='{"nsfw": true}',  # the hide that PUBLIC mode may do: PRIVATE rows stay untouched
+        returns_data=False,
+        mutates=True,
     ),
     Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/rating"),

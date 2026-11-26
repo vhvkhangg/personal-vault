@@ -44,16 +44,7 @@ def create_fiction(request: HttpRequest, payload: FictionIn) -> Status[Fiction]:
         format=payload.format,
         chapter_count=payload.chapter_count,
         nsfw=payload.nsfw,
-        work=vault.WorkData(
-            country_id=payload.country,
-            original_language_id=payload.original_language,
-            year=payload.year,
-            release_status=payload.release_status,
-            status=payload.status,
-            progress=payload.progress,
-            creators_text=payload.creators_text,
-            review=payload.review,
-        ),
+        work=vault.work_data(payload.dict()),
     )
     return Status(201, story)
 

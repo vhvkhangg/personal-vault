@@ -43,6 +43,8 @@ CANARY = "CANARY-PRIVATE"
 class Fixtures:
     public_ids: list[UUID] = field(default_factory=list)
     private_ids: list[UUID] = field(default_factory=list)  # entries and child records
+    # PRIVATE ids no endpoint takes (tag links): searched for in answers, never sent.
+    secret_ids: list[UUID] = field(default_factory=list)
     private_names: list[str] = field(default_factory=list)  # for dedup/search bodies
     missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
 
@@ -150,10 +152,9 @@ def _tag_notes(fixtures: Fixtures) -> None:
     for note in Entry.objects.filter(pk__in=fixtures.private_ids):  # notes and stories
         for tag in (secret, beside, shared):
             link = tag_entry(note.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=now)
-            fixtures.private_ids.append(link.pk)
+            fixtures.secret_ids.append(link.pk)
     for note in Entry.objects.filter(pk__in=fixtures.public_ids):
-        link = tag_entry(note.pk, shared.pk, mode=PrivacyMode.PRIVATE, now=now)
-        fixtures.public_ids.append(link.pk)
+        tag_entry(note.pk, shared.pk, mode=PrivacyMode.PRIVATE, now=now)
 
 
 def _stories(fixtures: Fixtures) -> list[UUID]:
@@ -185,6 +186,12 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             ),
             **extra,
         )
+        if private:
+            alias = f"synthetic story alias {number}{marker}"
+            add_name(
+                story.pk, mode=PrivacyMode.PRIVATE, text=alias, language=NameLanguage.EN,
+                primary=False, now=now,
+            )  # fmt: skip
         if trashed:
             to_trash.append(story.pk)
         ids = [story.pk, *Entry.objects.get(pk=story.pk).names.values_list("pk", flat=True)]

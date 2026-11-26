@@ -36,6 +36,7 @@ def export_module(request: HttpRequest, module: str, include_private: bool = Fal
         mode=request_mode(request),
         include_private=include_private,
         now=vault.clock.now(),
+        fetch_site=request.headers.get("Sec-Fetch-Site"),
     )
     response = HttpResponse(exported.text, content_type="text/markdown; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{exported.file_name}"'

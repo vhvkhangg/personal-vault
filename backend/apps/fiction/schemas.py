@@ -3,11 +3,9 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field
 
-from apps.fiction.models import Fiction, FictionFormat
+from apps.fiction.models import CHAPTERS_MAX, Fiction, FictionFormat
 from apps.vault.models import ProgressStatus, ReleaseStatus
 from apps.vault.schemas import EntryOut, NameIn
-
-CHAPTERS_MAX = 2_147_483_647  # fits the database column
 
 
 class FictionIn(Schema):

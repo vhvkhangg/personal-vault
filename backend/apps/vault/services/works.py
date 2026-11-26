@@ -18,6 +18,7 @@ from django.db import transaction
 
 from apps.vault.models import (
     WORK_CREATORS_MAX_LENGTH,
+    WORK_FIELD_ORDER,
     WORK_PROGRESS_MAX_LENGTH,
     WORK_YEAR_MAX,
     WORK_YEAR_MIN,
@@ -74,10 +75,32 @@ class WorkData:
 
 
 # Keys a change may use: the model field names (reference fields take ids).
-WORK_FIELDS = frozenset(
-    {"country", "original_language", "year", "release_status", "status", "progress",
-     "creators_text", "review"}
-)  # fmt: skip
+WORK_FIELDS = frozenset(WORK_FIELD_ORDER)
+
+
+def work_data(values: Mapping[str, Any]) -> WorkData:
+    """A `WorkData` from a form's or a request's values keyed like `WORK_FIELDS` (other
+    keys are ignored; "" and None both mean unset), so callers never list the fields."""
+    return WorkData(
+        country_id=values.get("country"),
+        original_language_id=values.get("original_language"),
+        year=values.get("year"),
+        release_status=values.get("release_status") or None,
+        status=values.get("status") or None,
+        progress=values.get("progress") or "",
+        creators_text=values.get("creators_text") or "",
+        review=values.get("review") or "",
+    )
+
+
+def _refuse_reserved(keys: Collection[str]) -> None:
+    """A module's own fields may not be a shared work field or an `Entry` field: its
+    unchecked value would replace the checked one (or skip the sensitivity rules)."""
+    reserved = {name for f in Entry._meta.concrete_fields for name in (f.name, f.attname)}
+    reserved |= WORK_FIELDS | {"country_id", "original_language_id"}
+    taken = set(keys) & reserved
+    if taken:
+        raise TypeError(f"module fields may not reuse shared fields: {sorted(taken)}")
 
 
 def _text(value: object, *, max_length: int | None) -> str:
@@ -143,6 +166,7 @@ def create_work[M: Entry](
     that would be PRIVATE (NSFW, an override, a PRIVATE kind) is refused: PUBLIC mode
     never handles a PRIVATE record.
     """
+    _refuse_reserved(own)
     if not names:
         raise InvalidWorkValue
     refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
@@ -176,6 +200,7 @@ def update_work[M: Entry](
     """Change shared and module fields of a visible, live work; hidden, trashed and
     missing ids look alike. `own_fields` are the module's keys, already checked by it;
     any other key is refused (sensitivity has its own service, `set_sensitivity`)."""
+    _refuse_reserved(own_fields)
     entry = entry_rows(model.objects.filter(pk=entry_id), mode=mode).first()
     if entry is None:
         raise EntryNotFound

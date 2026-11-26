@@ -92,6 +92,9 @@ the admin home page shows a "Xuất dữ liệu" box with both links per module.
 - A `-all` file holds PRIVATE titles in plain text in the browser's download folder
   (Explorer preview and Windows Search can show it after the app locks); deleting it
   is the owner's choice (owner approved the download, 2026-11-26).
+- Only a request started in the app (a link here, or the address typed) may include
+  PRIVATE entries: another site's link is refused (`Sec-Fetch-Site`), so no page can drop
+  a `-all` file into the download folder.
 - The file is not rendered by the app, so no HTML sanitising here; the Reader and the UI
   sanitise when they show markdown (brief §12).
 - Canary: probes for both endpoints, every module, with and without `include_private`;

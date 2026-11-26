@@ -27,6 +27,18 @@ class IncludePrivateNeedsPrivateMode(VaultError):
     public_message = "Unlock PRIVATE mode to export private entries."
 
 
+class CrossSiteExportRefused(VaultError):
+    """Another site may not make the browser download PRIVATE entries (they would land
+    in the download folder in plain text)."""
+
+    public_message = "Open the export from this app to include private entries."
+
+
+# `Sec-Fetch-Site` values of a request the owner started here: a link in the app, or the
+# address typed in the browser. Browsers without the header are treated as same-site.
+OWN_REQUEST_SITES = frozenset({"same-origin", "none"})
+
+
 @dataclass(frozen=True)
 class ExportFile:
     file_name: str
@@ -40,12 +52,20 @@ def list_exports(*, mode: PrivacyMode) -> list[Exporter]:
 
 
 def export_module(
-    module: str, *, mode: PrivacyMode, include_private: bool, now: datetime
+    module: str,
+    *,
+    mode: PrivacyMode,
+    include_private: bool,
+    now: datetime,
+    fetch_site: str | None = None,
 ) -> ExportFile:
-    """The module's file: PUBLIC entries only, unless `include_private` in PRIVATE mode."""
+    """The module's file: PUBLIC entries only, unless `include_private` in PRIVATE mode
+    and the request came from this app (`fetch_site`, the `Sec-Fetch-Site` header)."""
     exporter = EXPORTERS.get(module)
     if include_private and mode is not PrivacyMode.PRIVATE:
         raise IncludePrivateNeedsPrivateMode
+    if include_private and fetch_site is not None and fetch_site not in OWN_REQUEST_SITES:
+        raise CrossSiteExportRefused
     export_mode = PrivacyMode.PRIVATE if include_private else PrivacyMode.PUBLIC
     rows = sorted(exporter.rows(mode=export_mode), key=lambda r: vietnamese_sort_key(r.cells[0]))
     columns, cells = exporter.columns, [row.cells for row in rows]

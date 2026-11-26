@@ -39,7 +39,9 @@ get one in Phase 5.1, with a stamp helper like `save_with_stamp`:
 ## Push
 
 On app start, on the "Sync" button and every 15 minutes while the app runs:
-collect unsent outbox rows → for each, the **full record after the change** plus its
+collect unsent outbox rows → for each, the **full record after the change** (an entry
+with its child rows: names, tag links, episodes; child rows have no `rev` of their own
+and a child write stamps its entry) plus its
 `base_rev` → serialise → encrypt with age (passphrase) → write
 `PV-Sync/<machine>-<sequence>.age` (immutable, never rewritten) → mark rows sent.
 

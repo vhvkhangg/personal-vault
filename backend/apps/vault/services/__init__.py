@@ -65,6 +65,7 @@ from apps.vault.services.works import (
     WorkData,
     create_work,
     update_work,
+    work_data,
 )
 
 __all__ = [
@@ -118,4 +119,5 @@ __all__ = [
     "untag_entry",
     "update_group",
     "update_work",
+    "work_data",
 ]

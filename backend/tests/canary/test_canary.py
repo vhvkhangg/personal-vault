@@ -13,6 +13,7 @@ from django.test import Client
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry
+from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
 from tests.canary.scan import (
@@ -119,9 +120,15 @@ def test_every_write_probe_is_marked_as_one() -> None:
 
 
 @pytest.mark.django_db
-def test_private_mode_shows_private_data(owner: Client, fixtures: Fixtures) -> None:
+def test_private_mode_shows_private_data(
+    owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture
+) -> None:
     # Positive control: proves the scan looks where PRIVATE data would appear.
+    caplog.set_level(logging.DEBUG)
     assert positive_control(REAL_PROBES, fixtures, owner) == []
+    # Logs carry ids only, in PRIVATE mode too (hard rule 2).
+    assert CANARY not in caplog.text
+    assert normalize_name(CANARY) not in caplog.text
 
 
 @pytest.mark.django_db

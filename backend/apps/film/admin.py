@@ -15,7 +15,7 @@ from django.utils.html import format_html_join
 from apps.film import selectors, services
 from apps.film.models import STATUS_LABELS, Film
 from apps.vault import services as vault
-from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
+from apps.vault.models import NAME_MAX_LENGTH, WORK_FIELD_ORDER, NameLanguage
 from apps.vault.selectors import PRIMARY_NAME
 from shared.privacy import request_mode
 
@@ -30,10 +30,7 @@ else:
 
 FILM_FIELDS = ("format", "style", "cast_text")
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
-WORK_FIELDS = (
-    "status", "progress", "release_status", "year", "country", "original_language",
-    "creators_text", "review",
-)  # fmt: skip
+WORK_FIELDS = WORK_FIELD_ORDER  # the shared order, from vault
 FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 
@@ -67,6 +64,11 @@ class FilmForm(FormBase):
     class Meta:
         model = Film
         fields = FORM_FIELDS
+        # Person names: kept out of the browser's autofill (.claude/rules/privacy.md).
+        widgets = {
+            "creators_text": forms.TextInput(attrs={"autocomplete": "off"}),
+            "cast_text": forms.TextInput(attrs={"autocomplete": "off"}),
+        }
 
     def clean_name(self) -> str:
         name: str = self.cleaned_data.get("name", "")
@@ -142,16 +144,7 @@ class FilmAdmin(AdminBase):
                 cast_text=values["cast_text"],
                 nsfw=data["nsfw"],
                 sensitivity_override=data.get("sensitivity_override") or None,
-                work=vault.WorkData(
-                    country_id=values["country"],
-                    original_language_id=values["original_language"],
-                    year=values["year"],
-                    release_status=values["release_status"] or None,
-                    status=values["status"] or None,
-                    progress=values["progress"],
-                    creators_text=values["creators_text"],
-                    review=values["review"],
-                ),
+                work=vault.work_data(values),
             )
         obj.pk = saved.pk
 

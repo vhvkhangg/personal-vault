@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from apps.fiction.models import Fiction, FictionFormat
+from apps.fiction.models import CHAPTERS_MAX, Fiction, FictionFormat
 from apps.vault import services as vault
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode, Sensitivity
@@ -28,7 +28,7 @@ def _checked_own(values: Mapping[str, object]) -> None:
     if "format" in values and values["format"] not in FictionFormat.values:
         raise InvalidFictionValue
     count = values.get("chapter_count")
-    if count is not None and (type(count) is not int or count < 0):
+    if count is not None and (type(count) is not int or not 0 <= count <= CHAPTERS_MAX):
         raise InvalidFictionValue
 
 

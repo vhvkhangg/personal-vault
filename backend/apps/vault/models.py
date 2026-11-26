@@ -231,6 +231,14 @@ class ProgressStatus(models.TextChoices):
     DROPPED = "dropped", "Bỏ dở"
 
 
+# The shared fields of a work, in the order forms show them; also the keys a
+# change may use (`services.works.WORK_FIELDS`). Reference fields take ids.
+WORK_FIELD_ORDER = (
+    "status", "progress", "release_status", "year", "country", "original_language",
+    "creators_text", "review",
+)  # fmt: skip
+
+
 class Work(models.Model):
     """What a story and a film share. Abstract: `Fiction(Entry, Work)`, `Film(Entry, Work)`
     each keep it in their own table. Rules live in `vault.services.works` (Template

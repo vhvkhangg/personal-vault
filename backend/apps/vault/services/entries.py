@@ -59,6 +59,8 @@ def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: da
     if rating is not None and not RATING_MIN <= rating <= RATING_MAX:
         raise InvalidRating
     entry = get_entry(entry_id, mode=mode)
+    if entry.rating == rating:
+        return entry  # nothing to change: no write, no sync churn
     entry.rating = rating
     save_with_stamp(entry, now=now, fields=["rating"])
     ensure_still_visible(entry.pk, mode=mode)
@@ -68,6 +70,8 @@ def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: da
 @transaction.atomic
 def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: datetime) -> Entry:
     entry = get_entry(entry_id, mode=mode)
+    if entry.favorite == favorite:
+        return entry  # nothing to change: no write, no sync churn
     entry.favorite = favorite
     save_with_stamp(entry, now=now, fields=["favorite"])
     ensure_still_visible(entry.pk, mode=mode)

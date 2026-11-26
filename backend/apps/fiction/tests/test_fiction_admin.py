@@ -112,6 +112,17 @@ def test_admin_refuses_a_name_without_letters(admin_client: Client) -> None:
 
 
 @pytest.mark.django_db
+def test_author_names_are_kept_out_of_autofill(admin_client: Client) -> None:
+    page = admin_client.get("/admin/fiction/fiction/add/").content.decode()
+    for field in ("name", "creators_text"):
+        tag = (
+            page.split(f'name="{field}"')[0].rsplit("<input", 1)[1]
+            + page.split(f'name="{field}"')[1].split(">", 1)[0]
+        )
+        assert 'autocomplete="off"' in tag, field
+
+
+@pytest.mark.django_db
 def test_admin_can_add_a_private_story(admin_client: Client) -> None:
     response = admin_client.post(
         "/admin/fiction/fiction/add/",
@@ -122,10 +133,3 @@ def test_admin_can_add_a_private_story(admin_client: Client) -> None:
     story = Fiction.objects.get()
     assert story.nsfw is True
     assert not visible(Fiction.objects.all(), mode=PrivacyMode.PUBLIC).exists()
-
-
-def test_the_admin_form_shows_every_shared_work_field() -> None:
-    # The admin keeps its own order; a new Work field must not be left out silently.
-    from apps.fiction import admin as fiction_admin
-
-    assert set(fiction_admin.WORK_FIELDS) == set(vault.WORK_FIELDS)

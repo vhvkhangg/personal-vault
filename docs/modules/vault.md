@@ -695,7 +695,7 @@ rules every work keeps:
 - at least one name, the first is primary (vault names, slice 4);
 - `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
   (an unknown id is "not found");
-- `year` in range; `progress` and `creators_text` trimmed, NFC;
+- `year` in range; `progress`, `creators_text` and `review` trimmed, NFC;
 - every write through `create_entry` / `save_with_stamp` (sync, search index);
 - in PUBLIC mode a work that would be PRIVATE is refused (`PrivateRecordNeedsPrivateMode`,
   a fixed 400): PUBLIC mode never handles a PRIVATE record;

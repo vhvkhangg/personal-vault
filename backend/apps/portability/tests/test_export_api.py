@@ -57,3 +57,18 @@ def test_the_admin_home_page_links_every_export() -> None:
     for module in ("fiction", "film"):
         assert f'href="/api/export/{module}"' in page
         assert f'href="/api/export/{module}?include_private=true"' in page
+
+
+@pytest.mark.django_db
+def test_another_site_cannot_start_a_private_download() -> None:
+    client = make_owner_client()
+    unlock(client)
+    path = "/api/export/fiction?include_private=true"
+    for site in ("cross-site", "same-site"):
+        refused = client.get(path, headers={"Sec-Fetch-Site": site})
+        assert refused.status_code == 400
+    for site in ("same-origin", "none"):
+        assert client.get(path, headers={"Sec-Fetch-Site": site}).status_code == 200
+    # The PUBLIC-only file reveals nothing private, so any site may link to it.
+    public = client.get("/api/export/fiction", headers={"Sec-Fetch-Site": "cross-site"})
+    assert public.status_code == 200

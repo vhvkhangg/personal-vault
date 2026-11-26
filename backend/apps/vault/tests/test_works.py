@@ -132,3 +132,18 @@ def test_public_mode_cannot_create_a_work_pinned_public() -> None:
             format=FictionFormat.TEXT,
         )
     assert not Fiction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_module_cannot_claim_a_shared_or_entry_field() -> None:
+    # Its unchecked value would replace the checked one (year, texts) or skip the
+    # sensitivity rules (override, nsfw): a programming error, refused at once.
+    for own in (("year",), ("sensitivity_override",), ("country_id",)):
+        with pytest.raises(TypeError):
+            update_work(Fiction, new_id(), mode=PRIVATE, now=T0, changes={}, own_fields=own)
+    with pytest.raises(TypeError):
+        create_work(
+            Fiction, mode=PRIVATE, now=T0, names=[NewName("Truyện", NameLanguage.VI)],
+            work=WorkData(), format=FictionFormat.TEXT, rating=10,
+        )  # fmt: skip
+    assert not Fiction.objects.exists()
