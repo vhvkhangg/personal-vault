@@ -34,7 +34,8 @@ class ExportFile:
 
 
 def list_exports(*, mode: PrivacyMode) -> list[Exporter]:
-    """Every module that can be exported; the list is the same in both modes."""
+    """Every module that can be exported. The list is the same in both modes; `mode`
+    stays because every selector takes it (an architecture test)."""
     return EXPORTERS.all()
 
 

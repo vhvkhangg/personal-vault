@@ -1,5 +1,6 @@
 """Building an export file: registry, modes and order (docs/modules/portability.md)."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -7,6 +8,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from apps.fiction.tests.factories import make_fiction
+from apps.film.tests.factories import make_film
 from apps.portability.exporters import Exporter, ExportRow, Registry, UnknownModule
 from apps.portability.selectors import IncludePrivateNeedsPrivateMode, export_module
 from apps.vault import services as vault
@@ -16,6 +18,10 @@ from shared.privacy import PrivacyMode, Sensitivity
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
+MAKERS: dict[str, Callable[..., Entry]] = {
+    "fiction": make_fiction,
+    "film": make_film,
+}  # one per registered exporter
 NOW = datetime(2026, 6, 1, 20, 5, tzinfo=UTC)  # 2026-06-02 03:05 in Vietnam
 
 
@@ -29,8 +35,10 @@ def test_a_module_registers_one_exporter() -> None:
     registry.register(exporter)
     assert registry.get("demo") is exporter
     assert registry.all() == [exporter]
+    registry.register(exporter)  # the same one again: ready() ran twice
+    other = Exporter(module="demo", title="Khác", columns=("Tên",), rows=no_rows)
     with pytest.raises(ValueError, match="demo"):
-        registry.register(exporter)
+        registry.register(other)
     with pytest.raises(UnknownModule):
         registry.get("other")
     assert issubclass(UnknownModule, NotFoundError)  # answers 404 like a missing entry
@@ -100,18 +108,18 @@ specs = st.lists(
 @settings(
     max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
-@given(specs=specs)
+@given(specs=specs, module=st.sampled_from(sorted(MAKERS)))
 def test_public_export_equals_the_export_without_hidden_entries(
-    specs: list[tuple[bool, Sensitivity | None]],
+    specs: list[tuple[bool, Sensitivity | None]], module: str
 ) -> None:
     Entry.objects.all().delete()
     for number, (nsfw, override) in enumerate(specs):
         hidden = nsfw or override is Sensitivity.PRIVATE  # NSFW wins over a PUBLIC pin
         name = f"Truyện {number} CANARY-PRIVATE" if hidden else f"Truyện {number}"
-        make_fiction(name, nsfw=nsfw, override=override)
+        MAKERS[module](name, nsfw=nsfw, override=override)
 
     def exported() -> str:
-        return export_module("fiction", mode=PUBLIC, include_private=False, now=NOW).text
+        return export_module(module, mode=PUBLIC, include_private=False, now=NOW).text
 
     public = exported()
     Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk")).delete()

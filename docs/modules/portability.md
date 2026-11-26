@@ -24,13 +24,18 @@ one exporter in its `AppConfig.ready()`:
 ```python
 # apps/portability/exporters.py
 @dataclass(frozen=True)
+class ExportRow:
+    cells: tuple[str, ...]        # one text per column
+    private: bool                 # for the "Riêng tư" column
+
+@dataclass(frozen=True)
 class Exporter:
     module: str                   # "fiction", the URL key and file name
     title: str                    # "Truyện", the file heading
-    columns: Sequence[str]        # Vietnamese column headings
-    rows: Callable[..., Iterable[Sequence[str]]]   # rows(*, mode) -> cell texts
+    columns: tuple[str, ...]      # Vietnamese column headings, the primary name first
+    rows: RowSource               # rows(*, mode) -> Iterable[ExportRow]
 
-def register(exporter: Exporter) -> None: ...   # a second one for a module is refused
+def register(exporter: Exporter) -> None: ...   # another one for a module is refused
 ```
 
 A module's `exports.py` builds its rows from its own selectors with the given `mode`
@@ -84,6 +89,9 @@ the admin home page shows a "Xuất dữ liệu" box with both links per module.
   mode, so a PRIVATE entry's names, tags and counts never reach a PUBLIC export.
 - The module name is the only thing in the URL; the file name never holds a title.
 - Logs carry the module and the row count, never a cell.
+- A `-all` file holds PRIVATE titles in plain text in the browser's download folder
+  (Explorer preview and Windows Search can show it after the app locks); deleting it
+  is the owner's choice (owner approved the download, 2026-11-26).
 - The file is not rendered by the app, so no HTML sanitising here; the Reader and the UI
   sanitise when they show markdown (brief §12).
 - Canary: probes for both endpoints, every module, with and without `include_private`;
@@ -93,8 +101,8 @@ the admin home page shows a "Xuất dữ liệu" box with both links per module.
 ## Tests (written first)
 Renderer (escaping `|`, `\`, line breaks; empty table; Vietnamese order); registry
 (duplicate refused, unknown module → 404); fiction and film columns and values (labels,
-countries, other names, tags, episode counts); PUBLIC export leaves out PRIVATE entries,
-PRIVATE tags and trashed entries; `include_private` refused in PUBLIC mode, marked rows
+countries, other names, tags, episode counts); PUBLIC export leaves out PRIVATE entries (and
+their names) and trashed entries; `include_private` refused in PUBLIC mode, marked rows
 and `-all` name in PRIVATE mode; hypothesis property (PUBLIC export equals the export
 after hidden entries are deleted); `portability` imports no feature app (architecture
 test); canary over both endpoints; admin box links.

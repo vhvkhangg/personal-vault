@@ -323,10 +323,8 @@ def snapshot_public(
                 for key in probe.differential_ignore:
                     data.pop(key, None)
                 content = json.dumps(data, sort_keys=True).encode()
-            if probe.differential_ignore_lines:
-                lines = content.decode().splitlines(keepends=True)
-                kept = [ln for ln in lines if not ln.startswith(probe.differential_ignore_lines)]
-                content = "".join(kept).encode()
+            for pattern in probe.differential_masks:
+                content = re.sub(pattern.encode(), b"<masked>", content)
             key = f"{probe.endpoint[0]} {request.path} {request.body}"
             snapshot[key] = (response.status_code, content)
     return snapshot

@@ -7,7 +7,8 @@ from apps.portability.render import cell, markdown_file
 
 def test_a_cell_is_one_escaped_line() -> None:
     assert cell("  A | B \\ C\nD\r\n\tE  ") == "A \\| B \\\\ C D E"
-    assert cell(unicodedata.normalize("NFD", "Phim")) == unicodedata.normalize("NFC", "Phim")
+    word = "Phở Đà Nẵng"
+    assert cell(unicodedata.normalize("NFD", word)) == unicodedata.normalize("NFC", word)
     assert cell("") == ""
 
 

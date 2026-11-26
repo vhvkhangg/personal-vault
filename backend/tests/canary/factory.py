@@ -227,6 +227,12 @@ def _films(fixtures: Fixtures) -> list[UUID]:
             ),
             **extra,
         )
+        if private:
+            alias = f"synthetic film alias {number}{marker}"
+            add_name(
+                film.pk, mode=private_mode, text=alias, language=NameLanguage.EN, primary=False,
+                now=now,
+            )  # fmt: skip
         episodes = add_episodes(film.pk, mode=private_mode, now=now, season=1, first=1, last=2)
         for episode, watched in zip(episodes, (True, False), strict=True):
             changes = {"title": f"synthetic episode{marker}", "watched": watched}

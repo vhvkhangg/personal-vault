@@ -65,8 +65,12 @@ Single place for project state. Update at every step boundary; history lives in 
   API `/api/film` and `/api/episodes`; admin with per-season summary and module status
   labels, for fiction too). Code + privacy review: 2 rounds each; round 2 clean. Spec
   `docs/modules/film.md`, plan `docs/plans/3-2-film.md`.
-- Phase 3, slice 3 **portability export**: spec approved; plan
-  `docs/plans/3-3-export.md`. Next: tests first. Watch the canary time: it grows with
+- Phase 3, slice 3 **portability export**: **done** on 2026-11-26 (one markdown table per
+  module, PUBLIC only by default, `include_private` only in PRIVATE mode with a "Riêng
+  tư" column and the `-all` file; exporters registry; admin home box). Code + privacy
+  review: 1 round each, no blocker or important; nits fixed. Spec
+  `docs/modules/portability.md`, plan `docs/plans/3-3-export.md`.
+- **Phase 3 done** on 2026-11-26. Next: Phase 4 (people and accounts), slice 1 spec. Watch the canary time: it grows with
   every module (about 8 minutes of the gate now).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).

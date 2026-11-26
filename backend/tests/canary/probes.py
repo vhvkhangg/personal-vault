@@ -53,9 +53,9 @@ class Probe:
     # Also in the differential check when `returns_data` is False: an endpoint that by
     # design shows no PRIVATE data (no positive control) but must not change with it.
     differential: bool = False
-    # Text responses: lines starting with one of these are left out of the differential
-    # check (the export's time line), with the reason next to the probe.
-    differential_ignore_lines: tuple[str, ...] = ()
+    # Text responses: parts matching one of these patterns are masked in the differential
+    # check (the export's time), with the reason next to the probe.
+    differential_masks: tuple[str, ...] = ()
 
 
 PROBES = [
@@ -434,7 +434,7 @@ PROBES = [
             path=f"/api/export/{module}",
             returns_data=False,
             differential=True,
-            differential_ignore_lines=("Xuất lúc",),  # the time of this request
+            differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
         for module in ("fiction", "film", "nothing")
     ),

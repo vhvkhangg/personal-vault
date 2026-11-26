@@ -44,6 +44,8 @@ class Registry:
         self._exporters: dict[str, Exporter] = {}
 
     def register(self, exporter: Exporter) -> None:
+        if self._exporters.get(exporter.module) == exporter:
+            return  # AppConfig.ready() ran again with the same exporter
         if exporter.module in self._exporters:
             raise ValueError(f"an exporter for {exporter.module!r} is already registered")
         self._exporters[exporter.module] = exporter
