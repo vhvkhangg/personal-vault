@@ -26,7 +26,11 @@ else:
 
 STORY_FIELDS = ("format", "chapter_count")
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
-FORM_FIELDS = [*STORY_FIELDS, *sorted(vault.WORK_FIELDS), *SENSITIVITY_FIELDS]
+WORK_FIELDS = (
+    "status", "progress", "release_status", "year", "country", "original_language",
+    "creators_text", "review",
+)  # fmt: skip
+FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
 
 
 class FictionForm(FormBase):
@@ -72,7 +76,7 @@ class FictionAdmin(AdminBase):
 
     def save_model(self, request: HttpRequest, obj: Fiction, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        values = {key: data.get(key) for key in (*STORY_FIELDS, *vault.WORK_FIELDS)}
+        values = {key: data.get(key) for key in (*STORY_FIELDS, *WORK_FIELDS)}
         for key in ("country", "original_language"):  # the services take ids
             values[key] = values[key].pk if values[key] is not None else None
         if change:
@@ -110,6 +114,12 @@ class FictionAdmin(AdminBase):
 
     # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
     # the only ways an entry leaves, so sync records them (Phase 5).
+    def get_deleted_objects(
+        self, objs: Any, request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        # Nothing cascades: the stories only move to the trash (restore is possible there).
+        return [f"{obj} → Thùng rác" for obj in objs], {}, set(), []
+
     def delete_model(self, request: HttpRequest, obj: Fiction) -> None:
         vault.trash_entry(obj.pk, mode=request_mode(request), now=vault.clock.now())
 

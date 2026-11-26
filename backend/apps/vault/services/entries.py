@@ -14,7 +14,7 @@ from django.db import transaction
 
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
-from apps.vault.services.core import save_with_stamp
+from apps.vault.services.core import ensure_still_visible, save_with_stamp
 from shared.privacy import PrivacyMode, Sensitivity
 
 
@@ -22,6 +22,13 @@ class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
     public_message = "A rating must be a whole number from 1 to 10, or empty."
+
+
+class PublicModeCanOnlyHide(VaultError):
+    """In PUBLIC mode a sensitivity change may only hide the entry (NSFW, or an override
+    to PRIVATE); showing or pinning it PUBLIC needs PRIVATE mode."""
+
+    public_message = "In PUBLIC mode an entry can only be hidden; unlock PRIVATE mode to show it."
 
 
 @transaction.atomic
@@ -33,7 +40,15 @@ def set_sensitivity(
     nsfw: bool,
     now: datetime,
 ) -> Entry:
+    """Change NSFW and the override. In PUBLIC mode only toward hiding (owner,
+    2026-11-26): an override to PUBLIC would outrank a module's rule (an account's
+    audience) and keep the entry PUBLIC after the owner makes it private there."""
     entry = get_entry(entry_id, mode=mode)
+    if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
+        return entry  # nothing to change: no write, no sync churn
+    hides = nsfw or override == Sensitivity.PRIVATE
+    if mode is not PrivacyMode.PRIVATE and not hides:
+        raise PublicModeCanOnlyHide
     entry.sensitivity_override = override
     entry.nsfw = nsfw
     save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])
@@ -47,6 +62,7 @@ def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: da
     entry = get_entry(entry_id, mode=mode)
     entry.rating = rating
     save_with_stamp(entry, now=now, fields=["rating"])
+    ensure_still_visible(entry.pk, mode=mode)
     return entry
 
 
@@ -55,6 +71,7 @@ def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: date
     entry = get_entry(entry_id, mode=mode)
     entry.favorite = favorite
     save_with_stamp(entry, now=now, fields=["favorite"])
+    ensure_still_visible(entry.pk, mode=mode)
     return entry
 
 

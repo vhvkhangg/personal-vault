@@ -9,18 +9,36 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
+from uuid import UUID
 
 from django.db import transaction
 
 from apps.vault import indexing
 from apps.vault.models import Entry
+from apps.vault.selectors import VaultError, entry_rows
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
 from shared.clock import Clock, SystemClock
 from shared.ids import new_id
-from shared.privacy import Sensitivity
+from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import has_letter_or_digit, normalize_name
 
 clock: Clock = SystemClock()
+
+
+class PrivateRecordNeedsPrivateMode(VaultError):
+    """PUBLIC mode never creates, keeps or answers with a PRIVATE record."""
+
+    public_message = "Unlock PRIVATE mode to add or keep a private record."
+
+
+def ensure_still_visible(entry_id: UUID, *, mode: PrivacyMode) -> None:
+    """End of a write in PUBLIC mode: if the entry is no longer visible (a kind whose
+    default reads the field just changed), refuse, so the caller's transaction rolls
+    the write back. Hiding on purpose is `set_sensitivity`'s job, not a side effect."""
+    if mode is PrivacyMode.PRIVATE:
+        return
+    if not entry_rows(Entry.objects.filter(pk=entry_id), mode=mode).exists():
+        raise PrivateRecordNeedsPrivateMode
 
 
 def normalized_if_valid(cleaned: str, *, max_length: int) -> str | None:

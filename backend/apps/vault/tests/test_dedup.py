@@ -185,12 +185,15 @@ def test_private_flag_ignores_kind_scope() -> None:
 @pytest.mark.django_db
 def test_removed_names_stop_matching() -> None:
     entry = make_entry()
+    services.add_name(
+        entry.pk, mode=PRIVATE, text="Tên giữ lại", language=NameLanguage.VI, primary=True, now=T0
+    )  # an entry keeps at least one name
     name = services.add_name(
         entry.pk, mode=PRIVATE, text="Tạm thời", language=NameLanguage.VI, primary=False, now=T0
     )
-    assert index_rows() == 2
+    assert index_rows() == 4
     services.remove_name(name.pk, mode=PRIVATE, now=T0)
-    assert index_rows() == 0
+    assert index_rows() == 2
     assert exact_ids("Tạm thời") == set()
     assert similar_ids("tạm") == set()
 

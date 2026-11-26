@@ -244,7 +244,7 @@ PROBES = [
     Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/rating"),
         path=f"/api/entries/{ID}/rating",
-        body='{"rating": 5}',
+        body='{"rating": 1}',  # a PUBLIC conditional note would turn PRIVATE: refused
         returns_data=True,
         mutates=True,
     ),

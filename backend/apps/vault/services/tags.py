@@ -12,7 +12,7 @@ from django.db.models import Count
 from apps.vault import indexing
 from apps.vault.models import TAG_NAME_MAX_LENGTH, Entry, EntryTag, Tag, TagGroup
 from apps.vault.selectors import NotFoundError, VaultError, get_entry, get_tag
-from apps.vault.services.core import normalized_if_valid, save_with_stamp
+from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from shared.privacy import PrivacyMode
 from shared.text import capitalize_words, normalize_name
 
@@ -210,6 +210,7 @@ def tag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetime)
         EntryTag.objects.filter(entry=entry, tag__group=tag.group).delete()
     link = EntryTag.objects.create(entry=entry, tag=tag)
     save_with_stamp(entry, now=now, fields=[])
+    ensure_still_visible(entry.pk, mode=mode)
     return link
 
 
@@ -219,3 +220,4 @@ def untag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetim
     deleted, _ = EntryTag.objects.filter(entry=entry, tag_id=tag_id).delete()
     if deleted:
         save_with_stamp(entry, now=now, fields=[])
+        ensure_still_visible(entry.pk, mode=mode)

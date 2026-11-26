@@ -11,7 +11,7 @@ import pytest
 from apps.fiction.models import Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.vault.models import Country, Language, NameLanguage
-from apps.vault.selectors import ReferenceNotFound
+from apps.vault.selectors import ReferenceNotFound, search_global
 from apps.vault.services import (
     InvalidWorkValue,
     NewName,
@@ -97,19 +97,22 @@ def test_public_mode_creates_only_public_works(
 ) -> None:
     def create() -> Fiction:
         return create_work(
-            Fiction, mode=PUBLIC, now=T0, names=[NewName("Truyện tên riêng", NameLanguage.VI)],
-            work=WorkData(review="lời riêng"), nsfw=nsfw, sensitivity_override=override,
+            Fiction,
+            mode=PUBLIC,
+            now=T0,
+            names=[NewName("Truyện tên riêng CANARY-PRIVATE", NameLanguage.VI)],
+            work=WorkData(review="lời riêng CANARY-PRIVATE"),
+            nsfw=nsfw,
+            sensitivity_override=override,
             format=FictionFormat.TEXT,
-        )  # fmt: skip
+        )
 
     if refused:
         with pytest.raises(PrivateRecordNeedsPrivateMode):
             create()
         # Rolled back completely: no entry, no name, no search document.
-        from apps.vault.selectors import search_global
-
         assert not Fiction.objects.exists()
-        assert search_global("truyện tên riêng", mode=PRIVATE, tag_ids=[]).groups == []
-        assert search_global("lời riêng", mode=PRIVATE, tag_ids=[]).groups == []
+        assert search_global("truyện tên riêng canary", mode=PRIVATE, tag_ids=[]).groups == []
+        assert search_global("lời riêng CANARY-PRIVATE", mode=PRIVATE, tag_ids=[]).groups == []
     else:
         assert create().names.count() == 1

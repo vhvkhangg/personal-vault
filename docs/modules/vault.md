@@ -73,7 +73,8 @@ A hypothesis property test checks that both forms always agree.
 | GET | `/api/entries` | Paginated list visible in the current mode: `id`, `kind`, `rating`, `favorite`, `sensitivity` (effective) |
 | GET | `/api/entries/{id}` | One entry; 404 if missing **or** hidden (one exception handler in `config/api.py` maps `EntryNotFound`) |
 
-Writes through the API come with the first module that needs them (Phase 3).
+Writes through the API arrived with the first module: see "Phase 3 — writes on any
+entry" below.
 
 ### Canary harness (`backend/tests/canary/`)
 - **Factory**: creates test-app notes (the test app has no services, so the factory
@@ -628,6 +629,34 @@ VND, USD, CNY, JPY, KRW, EUR.
 Decisions (owner, 2026-11-26, after review): currencies and minor units from the
 official ISO 4217 list; owner edits to names and "thường dùng" shown in both modes; tone
 order ngang, huyền, hỏi, ngã, sắc, nặng.
+
+---
+
+## Phase 3 — writes on any entry
+
+Every module's records share these endpoints (added with fiction, 2026-11-26). Ids
+resolve through the mode-aware selectors in the services, so a hidden, trashed or
+missing id answers the same 404.
+
+| Method | Path | Purpose |
+|:---|:---|:---|
+| POST | `/api/entries/{id}/names` | Add a name (`text`, `language`, `primary`) |
+| DELETE | `/api/names/{name_id}` | Remove a name; an entry keeps at least one (400) |
+| POST | `/api/names/{name_id}/primary` | Make it the main name |
+| PUT, DELETE | `/api/entries/{id}/tags/{tag_id}` | Put a tag on, take it off (204) |
+| PUT | `/api/entries/{id}/rating` | `rating` 1–10 or null |
+| PUT | `/api/entries/{id}/favorite` | `favorite` |
+| PUT | `/api/entries/{id}/sensitivity` | `nsfw`, `override`; answers a bare 204 |
+
+Rules in PUBLIC mode (privacy.md → Writes in PUBLIC mode):
+- `sensitivity` may only **hide** (NSFW, or an override to PRIVATE; owner, 2026-11-26),
+  so it can be used at once when someone looks at the screen. Showing or pinning an entry
+  PUBLIC needs PRIVATE mode: a PUBLIC override would outrank a module's rule (an
+  account's audience) and keep the entry visible after the owner makes it private.
+- Any other write that would leave its entry PRIVATE (a kind whose rule reads the field
+  just changed) is refused with a fixed 400 and rolled back
+  (`services.ensure_still_visible`): PUBLIC mode never keeps or answers with a PRIVATE
+  record. A tag must already be on some visible entry (slice 5).
 
 ---
 

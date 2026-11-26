@@ -28,10 +28,8 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
   (`POST /api/dedup` with kind `fiction.fiction`); create never refuses a similar name.
 - `update_fiction(entry_id, *, mode, now, changes)`: only the keys given; the same
   rules; a hidden or trashed id is "not found"; an empty change writes nothing.
-- Names, tags, rating, favourite and the trash: the vault endpoints
-  (`/api/entries/{id}/names`, `/tags/{tag_id}`, `/rating`, `/favorite`, `/trash`;
-  `/api/names/{id}`), and sensitivity (`PUT /api/entries/{id}/sensitivity`, also in
-  PUBLIC mode to hide something at once; it answers a bare 204).
+- Names, tags, rating, favourite, sensitivity and the trash: the vault endpoints and
+  their rules ([vault.md](vault.md) → Phase 3 — writes on any entry).
 - Admin: add (with the primary name, Vietnamese, and NSFW / override), edit, and delete
   — which moves the story to the trash; it lists live stories only.
 
@@ -77,5 +75,5 @@ and release statuses as in vault.md → Phase 3; formats Truyện chữ, Truyệ
 authors as free text until Phase 4; poster with media (Phase 7); dedup warns, never
 blocks; search covers authors and the review.
 After review (owner, 2026-11-26): `PUT /api/entries/{id}/sensitivity` works in PUBLIC mode
-too and answers a bare 204; modules may reuse `vault.schemas` `EntryOut`, `ErrorOut`,
+to hide (bare 204); modules may reuse `vault.schemas` `EntryOut`, `ErrorOut`,
 `NameIn` (ADR-0005).

@@ -102,3 +102,14 @@ def test_public_entry_names_are_listed_in_public_mode() -> None:
     entry = make_entry(kind=PUBLIC_KIND)
     add(entry.pk, "Công khai")
     assert [n.text for n in list_names(entry.pk, mode=PUBLIC)] == ["Công khai"]
+
+
+@pytest.mark.django_db
+def test_an_entry_keeps_its_last_name() -> None:
+    entry = make_entry()
+    only = services.add_name(
+        entry.pk, mode=PRIVATE, text="Tên duy nhất", language=NameLanguage.VI, primary=True, now=T0
+    )
+    with pytest.raises(services.LastNameRequired):
+        services.remove_name(only.pk, mode=PRIVATE, now=T0)
+    assert EntryName.objects.filter(entry=entry).count() == 1

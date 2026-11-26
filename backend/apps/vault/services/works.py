@@ -27,7 +27,7 @@ from apps.vault.models import (
     ReleaseStatus,
 )
 from apps.vault.selectors import EntryNotFound, ReferenceList, VaultError, entry_rows, get_reference
-from apps.vault.services.core import create_entry, save_with_stamp
+from apps.vault.services.core import create_entry, ensure_still_visible, save_with_stamp
 from apps.vault.services.names import add_name
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -40,12 +40,6 @@ class InvalidWorkValue(VaultError, ValueError):
         "A work needs a name; year 1000-2100; progress up to 50 and authors up to 300"
         " characters; known statuses and fields only."
     )
-
-
-class PrivateRecordNeedsPrivateMode(VaultError):
-    """PUBLIC mode never handles a PRIVATE record, so it cannot create one either."""
-
-    public_message = "Unlock PRIVATE mode to add or keep a private record."
 
 
 @dataclass(frozen=True)
@@ -150,8 +144,7 @@ def create_work[M: Entry](
     entry = create_entry(
         model, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values, **own
     )
-    if not entry_rows(model.objects.filter(pk=entry.pk), mode=mode).exists():
-        raise PrivateRecordNeedsPrivateMode
+    ensure_still_visible(entry.pk, mode=mode)
     for position, name in enumerate(names):
         add_name(
             entry.pk,
@@ -190,8 +183,5 @@ def update_work[M: Entry](
     for key, value in values.items():
         setattr(entry, key, value)
     save_with_stamp(entry, now=now, fields=list(values))
-    # A kind whose default depends on an edited field could turn PRIVATE here: PUBLIC
-    # mode never keeps (or answers with) a PRIVATE record, so the change is undone.
-    if not entry_rows(model.objects.filter(pk=entry.pk), mode=mode).exists():
-        raise PrivateRecordNeedsPrivateMode
+    ensure_still_visible(entry.pk, mode=mode)
     return entry

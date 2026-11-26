@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from apps.vault import adapters
 from apps.vault.models import NAME_MAX_LENGTH, EntryName, NameLanguage
 from apps.vault.selectors import VaultError, get_entry, get_name
-from apps.vault.services.core import normalized_if_valid, save_with_stamp
+from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from shared.privacy import PrivacyMode
 
 
@@ -19,6 +19,12 @@ class InvalidName(VaultError, ValueError):
     """A name must contain a letter or digit and be at most 500 characters."""
 
     public_message = "A name must contain a letter or digit and be at most 500 characters."
+
+
+class LastNameRequired(VaultError):
+    """An entry keeps at least one name: add another before removing this one."""
+
+    public_message = "An entry keeps at least one name: add another before removing this one."
 
 
 class DuplicateName(VaultError):
@@ -63,6 +69,7 @@ def add_name(
         _make_primary(name)
     adapters.index_name(name.pk.hex, normalized)
     save_with_stamp(entry, now=now, fields=[])
+    ensure_still_visible(entry.pk, mode=mode)
     return name
 
 
@@ -70,12 +77,15 @@ def add_name(
 def remove_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
     name = get_name(name_id, mode=mode)
     entry = name.entry
+    if not EntryName.objects.filter(entry=entry).exclude(pk=name.pk).exists():
+        raise LastNameRequired
     name.delete()  # a database trigger removes its search-index rows
     if name.is_primary:
         successor = EntryName.objects.filter(entry=entry).order_by("id").first()
         if successor is not None:
             _make_primary(successor)
     save_with_stamp(entry, now=now, fields=[])
+    ensure_still_visible(entry.pk, mode=mode)
 
 
 @transaction.atomic
@@ -84,4 +94,5 @@ def set_primary_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entr
     if not name.is_primary:  # no write (and no sync churn) when nothing changes
         _make_primary(name)
         save_with_stamp(name.entry, now=now, fields=[])
+        ensure_still_visible(name.entry_id, mode=mode)
     return name

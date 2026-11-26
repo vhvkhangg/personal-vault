@@ -5,6 +5,7 @@ services`), never from a submodule.
 """
 
 from apps.vault.services.core import (
+    PrivateRecordNeedsPrivateMode,
     clock,
     create_entry,
     normalized_if_valid,
@@ -13,6 +14,7 @@ from apps.vault.services.core import (
 )
 from apps.vault.services.entries import (
     InvalidRating,
+    PublicModeCanOnlyHide,
     empty_trash,
     purge_entry,
     restore_entry,
@@ -24,6 +26,7 @@ from apps.vault.services.entries import (
 from apps.vault.services.names import (
     DuplicateName,
     InvalidName,
+    LastNameRequired,
     add_name,
     remove_name,
     set_primary_name,
@@ -58,7 +61,6 @@ from apps.vault.services.works import (
     WORK_FIELDS,
     InvalidWorkValue,
     NewName,
-    PrivateRecordNeedsPrivateMode,
     WorkData,
     create_work,
     update_work,
@@ -76,9 +78,11 @@ __all__ = [
     "InvalidReferenceName",
     "InvalidTagName",
     "InvalidWorkValue",
+    "LastNameRequired",
     "NewName",
     "PrivateModeRequired",
     "PrivateRecordNeedsPrivateMode",
+    "PublicModeCanOnlyHide",
     "WorkData",
     "add_name",
     "clean_group_name",

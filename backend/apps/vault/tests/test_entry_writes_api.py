@@ -7,7 +7,7 @@ import pytest
 from django.test import Client
 
 from apps.vault.models import EntryName, Tag
-from apps.vault.tests.factories import PRIVATE_KIND, make_entry
+from apps.vault.tests.factories import CONDITIONAL_KIND, PRIVATE_KIND, make_entry
 from apps.vault.tests.search_helpers import named
 from shared.ids import new_id
 from tests.helpers import make_owner_client, unlock
@@ -111,3 +111,53 @@ def test_public_mode_can_hide_an_entry_and_learns_nothing(client_public: Client)
     shown = send(client_public, "put", f"/api/entries/{entry.pk}/sensitivity", {"nsfw": False})
     assert shown.status_code == 204
     assert client_public.get(f"/api/entries/{entry.pk}").status_code == 200
+
+
+@pytest.mark.django_db
+def test_public_mode_can_only_hide_never_show_or_pin(client_public: Client) -> None:
+    entry = make_entry()
+    pin = send(
+        client_public,
+        "put",
+        f"/api/entries/{entry.pk}/sensitivity",
+        {"nsfw": False, "override": "PUBLIC"},
+    )
+    assert pin.status_code == 400  # pinning PUBLIC needs PRIVATE mode
+    entry.refresh_from_db()
+    assert entry.sensitivity_override is None
+    same = send(client_public, "put", f"/api/entries/{entry.pk}/sensitivity", {"nsfw": False})
+    assert same.status_code == 204  # nothing changes: allowed, and nothing is written
+    entry_after = type(entry).objects.get(pk=entry.pk)
+    assert entry_after.rev == entry.rev
+
+
+@pytest.mark.django_db
+def test_a_public_write_that_would_hide_the_entry_is_undone(client_public: Client) -> None:
+    # Conditional test kind: PUBLIC only while rated 5 or more.
+    entry = make_entry(kind=CONDITIONAL_KIND, rating=7)
+    response = send(client_public, "put", f"/api/entries/{entry.pk}/rating", {"rating": 2})
+    assert response.status_code == 400
+    assert "rating" not in response.json()  # a fixed message, not the entry
+    entry.refresh_from_db()
+    assert entry.rating == 7
+    unlock(client_public)  # PRIVATE mode may do it
+    assert (
+        send(client_public, "put", f"/api/entries/{entry.pk}/rating", {"rating": 2}).status_code
+        == 200
+    )
+
+
+@pytest.mark.django_db
+def test_more_hidden_ids_answer_like_missing_ones(client_public: Client) -> None:
+    hidden = named("Riêng CANARY-PRIVATE", "Bí danh CANARY-PRIVATE", kind=PRIVATE_KIND)
+    alias = hidden.names.get(is_primary=False)
+    he = Tag.objects.get(name="HE")
+    for entry_id, name_id in ((hidden.pk, alias.pk), (new_id(), new_id())):
+        answers = [
+            client_public.delete(f"/api/names/{name_id}"),
+            send(client_public, "post", f"/api/names/{name_id}/primary"),
+            client_public.delete(f"/api/entries/{entry_id}/tags/{he.pk}"),
+            send(client_public, "put", f"/api/entries/{entry_id}/sensitivity", {"nsfw": True}),
+        ]
+        assert [(a.status_code, a.json()) for a in answers] == [(404, {"detail": "Not found."})] * 4
+    assert hidden.names.count() == 2

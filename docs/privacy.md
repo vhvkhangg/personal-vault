@@ -91,7 +91,11 @@ Special cases handled in their own selector or service:
 - **Writes in PUBLIC mode**: a service that takes an id resolves it through a
   mode-aware selector, so a hidden id gives the same 404 as a missing one. Options such
   as `include_private` work only in PRIVATE mode. Constraint and validation errors that
-  hit a PRIVATE record return the fixed private-entry message.
+  hit a PRIVATE record return the fixed private-entry message. A write never leaves its
+  record PRIVATE in PUBLIC mode (refused and rolled back), with one exception the owner
+  approved (2026-11-26): changing sensitivity toward **hiding** is allowed in PUBLIC mode
+  ("hide this now") and answers a bare 204; showing or pinning PUBLIC needs PRIVATE mode
+  ([modules/vault.md](modules/vault.md) → Phase 3 — writes on any entry).
 - **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). They read
   through an internal scope in `vault` that `api` and `admin` cannot import
   (import-linter). Sync apply writes through services. A conflict where either version
