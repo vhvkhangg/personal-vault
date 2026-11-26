@@ -60,7 +60,7 @@ def not_found(request: HttpRequest, exc: NotFoundError) -> HttpResponse:
 @api.exception_handler(VaultError)
 def refused(request: HttpRequest, exc: VaultError) -> HttpResponse:
     # A fixed text per error class, never a value of the record (docs/privacy.md).
-    return api.create_response(request, {"detail": exc.public_message}, status=400)
+    return api.create_response(request, {"detail": type(exc).public_message}, status=400)
 
 
 class HealthOut(Schema):

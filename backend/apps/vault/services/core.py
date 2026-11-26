@@ -32,6 +32,7 @@ def normalized_if_valid(cleaned: str, *, max_length: int) -> str | None:
     return None if not has_letter_or_digit(normalized) or too_long else normalized
 
 
+@transaction.atomic
 def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -> M:
     """Insert a module's main record (a child type of `Entry`) and index it once.
 
@@ -39,6 +40,10 @@ def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -
     wrongly), `created_at` and `updated_at` from `now` (the caller's clock), and a fresh
     `rev`. A module's create service calls this inside its own transaction, then returns
     the row through `selectors.entry_rows`; the outbox hooks in here in Phase 5.
+
+    `fields` are not checked against the mode: a module's create service resolves every
+    related id (a series, a person) through `selectors.get_entry(..., mode=mode)` first,
+    so a hidden id answers like a missing one and no link to a hidden entry is made.
     """
     entry = model.objects.create(kind=model.entry_kind(), created_at=now, updated_at=now, **fields)
     indexing.index_entry(entry.pk)

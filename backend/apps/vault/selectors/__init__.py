@@ -37,7 +37,6 @@ from apps.vault.selectors.tags import (
     TagNotFound,
     TagView,
     get_tag,
-    having_tags,
     list_entry_tags,
     list_tag_groups,
 )
@@ -81,7 +80,6 @@ __all__ = [
     "get_reference",
     "get_tag",
     "get_trashed_entry",
-    "having_tags",
     "in_trash",
     "list_entries",
     "list_entry_tags",

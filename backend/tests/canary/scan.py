@@ -23,13 +23,14 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.db import models, transaction
+from django.db.models import Q
 from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
 
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
-from apps.vault.models import Entry, Tag, TagGroup
+from apps.vault.models import Entry, EntryName, Tag, TagGroup
 from config.api import api
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
@@ -108,9 +109,21 @@ def all_ids(fixtures: Fixtures) -> list[UUID]:
 
 
 def sample_ids(fixtures: Fixtures) -> list[UUID]:
-    """One PRIVATE id and the unknown id: enough for the states that differ only in how
-    the middleware decides the mode."""
-    return [fixtures.private_ids[0], fixtures.missing_id]
+    """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag) and the
+    unknown id: enough for the states that differ only in how the middleware decides the
+    mode, and every id-taking probe gets an id it could find."""
+    private = fixtures.private_ids
+    picks = [
+        Entry.objects.filter(pk__in=private, deleted_at__isnull=True)
+        .values_list("pk", flat=True)
+        .first(),
+        Entry.objects.filter(pk__in=private, deleted_at__isnull=False)
+        .values_list("pk", flat=True)
+        .first(),
+        EntryName.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
+        Tag.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
+    ]
+    return [*(pick for pick in picks if pick is not None), fixtures.missing_id]
 
 
 def requests(probe: Probe, *, ids: Sequence[UUID], names: Sequence[str]) -> list[Request]:
@@ -161,7 +174,8 @@ def _entry_owned_models() -> list[tuple[type[models.Model], str]]:
             continue
         for field in model._meta.concrete_fields:
             related = field.related_model
-            if field.many_to_one and isinstance(related, type) and issubclass(related, Entry):
+            to_one = field.many_to_one or field.one_to_one
+            if to_one and isinstance(related, type) and issubclass(related, Entry):
                 found.append((model, field.name))
     return found
 
@@ -176,7 +190,8 @@ def _private_rows(fixtures: Fixtures) -> list[list[Any]]:
         model._default_manager.filter(**{f"{lookup}__in": entries})
         for model, lookup in _entry_owned_models()
     ]
-    rows = [*owned, TagGroup.objects.filter(pk__in=groups), Tag.objects.filter(group__in=groups)]
+    tags = Tag.objects.filter(Q(group__in=groups) | Q(pk__in=fixtures.private_ids))
+    rows = [*owned, TagGroup.objects.filter(pk__in=groups), tags]
     return [list(queryset.order_by("pk").values()) for queryset in rows]
 
 

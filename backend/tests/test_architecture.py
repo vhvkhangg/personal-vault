@@ -39,6 +39,10 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             if allowed is not None and {alias.name for alias in node.names} <= allowed:
                 continue
             names = [node.module]
+            # A package's `_` names are its own, even when the module is allowed.
+            names += [
+                f"{node.module}.{alias.name}" for alias in node.names if alias.name.startswith("_")
+            ]
             if node.module == "apps" or node.module.count(".") == 1:
                 # `from apps import vault` / `from apps.x import services`
                 names = [f"{node.module}.{alias.name}" for alias in node.names]
@@ -48,7 +52,10 @@ def foreign_import_violations(source: str, *, own_app: str) -> list[str]:
             parts = name.split(".")
             if parts[0] != "apps" or len(parts) < 2 or parts[1] == own_app:
                 continue
-            if len(parts) < 3 or parts[2] not in ALLOWED_FOREIGN:
+            private = parts[-1].startswith("_")
+            # Only `apps.<x>.services` / `.selectors` themselves: their submodules (the
+            # package's inside) and `_` names stay private to the app.
+            if len(parts) < 3 or parts[2] not in ALLOWED_FOREIGN or len(parts) > 3 or private:
                 violations.append(name)
     return violations
 
@@ -121,6 +128,9 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "from apps.vault.kinds import REGISTRY\n"
         "from apps.vault import kinds\n"
         "from apps.vault.models import Entry, RATING_MAX\n"
+        "from apps.vault.selectors.visibility import entry_rows\n"
+        "from apps.vault.selectors import _with_entry_fields, entry_rows\n"
+        "import apps.vault.services.core\n"
     )
     assert foreign_import_violations(source, own_app="users") == [
         "apps.vault.api",
@@ -130,6 +140,9 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "apps.vault.kinds",
         "apps.vault.kinds",
         "apps.vault.models",
+        "apps.vault.selectors.visibility",
+        "apps.vault.selectors._with_entry_fields",
+        "apps.vault.services.core",
     ]
 
 
@@ -230,20 +243,57 @@ def test_api_routes_are_never_hidden_from_the_schema() -> None:
     assert hidden == []
 
 
-def test_only_users_reads_the_privacy_session_keys() -> None:
-    # The canary scan runs its full matrix in one session state and samples the others:
-    # sound only while the mode is decided in `users` alone.
-    from apps.users import selectors as user_selectors
+def mode_deciders(source: str) -> list[str]:
+    """What in `source` could decide the privacy mode: the session, the mode function, the
+    session keys or the request attribute that carries the mode."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr in {"session", "privacy_mode"}:
+            found.append(node.attr)
+        elif isinstance(node, ast.Name) and node.id in {
+            "privacy_mode",
+            "UNLOCKED_AT_KEY",
+            "LAST_ACTION_KEY",
+            "REQUEST_MODE_ATTR",
+        }:
+            found.append(node.id)
+        elif isinstance(node, ast.alias) and node.name in {"privacy_mode", "REQUEST_MODE_ATTR"}:
+            found.append(node.name)
+    return found
 
-    keys = {user_selectors.UNLOCKED_AT_KEY, user_selectors.LAST_ACTION_KEY}
-    readers = [
-        path.relative_to(APPS_DIR).as_posix()
-        for path in APPS_DIR.glob("**/*.py")
-        if path.relative_to(APPS_DIR).parts[0] != "users"
-        and (
-            any(key in path.read_text(encoding="utf-8") for key in keys)
-            or "UNLOCKED_AT_KEY" in path.read_text(encoding="utf-8")
-            or ".session[" in path.read_text(encoding="utf-8")
-        )
+
+def test_checker_finds_mode_deciders() -> None:
+    source = (
+        "request.session.get(k)\n"
+        "from apps.users.selectors import privacy_mode\n"
+        "setattr(request, REQUEST_MODE_ATTR, m)\n"
+        "x = LAST_ACTION_KEY\n"
+    )
+    assert set(mode_deciders(source)) == {
+        "session",
+        "privacy_mode",
+        "REQUEST_MODE_ATTR",
+        "LAST_ACTION_KEY",
+    }
+
+
+def test_only_users_decides_the_privacy_mode() -> None:
+    # The canary scan runs its full matrix in one session state and samples the others:
+    # sound only while the mode is decided from the session in `users` alone, and handed
+    # on only through `shared.privacy.request_mode`.
+    backend = APPS_DIR.parent
+    allowed = {"apps/users", "shared/privacy.py"}
+    files = [
+        *APPS_DIR.glob("**/*.py"),
+        *(backend / "config").glob("**/*.py"),
+        *(backend / "shared").glob("**/*.py"),
     ]
-    assert readers == []
+    deciders = [
+        f"{rel}: {', '.join(found)}"
+        for path in files
+        for rel in [path.relative_to(backend).as_posix()]
+        if "tests" not in path.parts and not any(rel.startswith(a) for a in allowed)
+        for found in [mode_deciders(path.read_text(encoding="utf-8"))]
+        if found
+    ]
+    assert deciders == []

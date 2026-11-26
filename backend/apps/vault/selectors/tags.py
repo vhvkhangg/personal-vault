@@ -88,11 +88,14 @@ def get_tag(tag_id: UUID, *, mode: PrivacyMode) -> Tag:
     return tag
 
 
-def having_tags[M: Entry](
+def _having_tags[M: Entry](
     entries: QuerySet[M], tag_ids: Sequence[UUID], *, mode: PrivacyMode
 ) -> QuerySet[M]:
     """Entries that have every tag (AND). A tag the mode may not see answers like an
-    unknown one: no entries (one rule, `_visible_tags`)."""
+    unknown one: no entries (one rule, `_visible_tags`).
+
+    Private to the package: `mode` decides which tags count, it does not filter the
+    entries; callers apply `visible` / `entry_rows` themselves."""
     wanted = list(dict.fromkeys(tag_ids))  # a repeated id adds no join
     if _visible_tags(mode=mode).filter(pk__in=wanted).count() < len(wanted):
         return entries.none()

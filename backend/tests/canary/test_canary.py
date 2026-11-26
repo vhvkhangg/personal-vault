@@ -159,4 +159,5 @@ def test_scan_finds_private_text_in_every_form(owner: Client, fixtures: Fixtures
     assert "canary private" in secrets
     alias = next(name for name in fixtures.private_names if CANARY not in name)
     escaped = HttpResponse(json.dumps({"name": alias}), content_type="application/json")
-    assert any(secret in _text(escaped) for secret in secrets if secret == alias)
+    assert alias in secrets
+    assert alias in _text(escaped)

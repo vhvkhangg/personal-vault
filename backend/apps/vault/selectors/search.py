@@ -11,7 +11,7 @@ from django.apps import apps as django_apps
 
 from apps.vault import adapters
 from apps.vault.models import Entry, EntryName
-from apps.vault.selectors.tags import having_tags
+from apps.vault.selectors.tags import _having_tags
 from apps.vault.selectors.visibility import entry_rows, visible
 from shared.privacy import PrivacyMode
 from shared.text import has_cjk, has_letter_or_digit, normalize_name
@@ -83,7 +83,7 @@ def _search_ranked_ids(
     entries = Entry.objects.filter(pk__in=matched)
     if module is not None:
         entries = entries.filter(kind__startswith=f"{module}.")
-    entries = having_tags(visible(entries, mode=mode), tag_ids, mode=mode)
+    entries = _having_tags(visible(entries, mode=mode), tag_ids, mode=mode)
     names: dict[UUID, list[str]] = {}
     rows = EntryName.objects.filter(entry__in=entries.values("pk"))
     for entry_id, normalized in rows.values_list("entry_id", "normalized"):
