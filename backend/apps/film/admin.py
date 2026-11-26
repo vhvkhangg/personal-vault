@@ -13,7 +13,7 @@ from django.http import HttpRequest
 from django.utils.html import format_html_join
 
 from apps.film import selectors, services
-from apps.film.models import Film
+from apps.film.models import STATUS_LABELS, Film
 from apps.vault import services as vault
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
 from apps.vault.selectors import PRIMARY_NAME
@@ -38,6 +38,20 @@ FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 
 
+class StatusFilter(admin.SimpleListFilter):
+    """The status filter with this module's labels ("xem")."""
+
+    title = "trạng thái"
+    parameter_name = "status"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return list(STATUS_LABELS.items())
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Film]) -> QuerySet[Film]:
+        value = self.value()
+        return queryset.filter(status=value) if value else queryset
+
+
 class FilmForm(FormBase):
     # The primary name, asked only when adding; later names go through the vault API.
     name = forms.CharField(
@@ -45,6 +59,9 @@ class FilmForm(FormBase):
         required=False,
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
         help_text="Tên chính (tiếng Việt). Tên khác thêm sau.",
+    )
+    status = forms.ChoiceField(
+        choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
     )
 
     class Meta:
@@ -65,13 +82,17 @@ class FilmForm(FormBase):
 @admin.register(Film)
 class FilmAdmin(AdminBase):
     form = FilmForm
-    list_display = ["primary_name", "format", "style", "status", "year"]
-    list_filter = ["format", "style", "status"]
+    list_display = ["primary_name", "format", "style", "status_label", "year"]
+    list_filter = ["format", "style", StatusFilter]
     readonly_fields = ["episodes"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Film]:
         # Live films with their primary name in one query; trashed ones are in the trash.
         return selectors.list_film(mode=request_mode(request))
+
+    @admin.display(description="trạng thái")
+    def status_label(self, obj: Film) -> str:
+        return STATUS_LABELS.get(obj.status, "—")
 
     @admin.display(description="tên")
     def primary_name(self, obj: Film) -> str:

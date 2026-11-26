@@ -11,7 +11,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 
 from apps.fiction import selectors, services
-from apps.fiction.models import Fiction
+from apps.fiction.models import STATUS_LABELS, Fiction
 from apps.vault import services as vault
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
 from apps.vault.selectors import PRIMARY_NAME
@@ -33,6 +33,20 @@ WORK_FIELDS = (
 FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELDS, *SENSITIVITY_FIELDS]
 
 
+class StatusFilter(admin.SimpleListFilter):
+    """The status filter with this module's labels ("đọc")."""
+
+    title = "trạng thái"
+    parameter_name = "status"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return list(STATUS_LABELS.items())
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Fiction]) -> QuerySet[Fiction]:
+        value = self.value()
+        return queryset.filter(status=value) if value else queryset
+
+
 class FictionForm(FormBase):
     # The primary name, asked only when adding; later names go through the vault API.
     name = forms.CharField(
@@ -40,6 +54,9 @@ class FictionForm(FormBase):
         required=False,
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
         help_text="Tên chính (tiếng Việt). Tên khác thêm sau.",
+    )
+    status = forms.ChoiceField(
+        choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
     )
 
     class Meta:
@@ -60,12 +77,16 @@ class FictionForm(FormBase):
 @admin.register(Fiction)
 class FictionAdmin(AdminBase):
     form = FictionForm
-    list_display = ["primary_name", "format", "status", "year"]
-    list_filter = ["format", "status"]
+    list_display = ["primary_name", "format", "status_label", "year"]
+    list_filter = ["format", StatusFilter]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Fiction]:
         # Live stories with their primary name in one query; trashed ones are in the trash.
         return selectors.list_fiction(mode=request_mode(request))
+
+    @admin.display(description="trạng thái")
+    def status_label(self, obj: Fiction) -> str:
+        return STATUS_LABELS.get(obj.status, "—")
 
     @admin.display(description="tên")
     def primary_name(self, obj: Fiction) -> str:

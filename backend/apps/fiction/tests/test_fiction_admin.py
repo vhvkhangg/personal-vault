@@ -6,7 +6,9 @@ from django.test import Client
 from apps.fiction.models import Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.vault import services as vault
+from apps.vault.models import ProgressStatus
 from apps.vault.selectors import visible
+from apps.vault.services import WorkData
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
@@ -83,6 +85,14 @@ def test_admin_lists_live_stories_only(admin_client: Client) -> None:
     assert "Còn" in page
     assert "Đã xóa" not in page
     assert admin_client.get(f"/admin/fiction/fiction/{shown.pk}/change/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_admin_reads_statuses_as_reading(admin_client: Client) -> None:
+    make_fiction(work=WorkData(status=ProgressStatus.IN_PROGRESS))
+    page = admin_client.get("/admin/fiction/fiction/").content.decode()
+    assert "Đang đọc" in page
+    assert "xem" not in page
 
 
 @pytest.mark.django_db

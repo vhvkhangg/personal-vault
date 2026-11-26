@@ -119,6 +119,8 @@ def _is_number(value: object) -> bool:
 
 
 def _stamp(film: Film, *, mode: PrivacyMode, now: datetime) -> None:
+    # No film rule reads episodes today, so the check is cheap insurance: every PUBLIC-mode
+    # write ends with it (vault.md → Phase 3), and a later rule cannot silently break that.
     vault.save_with_stamp(film, now=now, fields=[])
     vault.ensure_still_visible(film.pk, mode=mode)
 

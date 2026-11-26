@@ -2,12 +2,22 @@
 
 from django.db import models
 
-from apps.vault.models import Entry, Work
+from apps.vault.models import Entry, ProgressStatus, Work
 from shared.ids import new_id
 
 CAST_MAX_LENGTH = 500
 EPISODE_TITLE_MAX_LENGTH = 200
 EPISODE_NUMBER_MAX = 32_767  # fits a small integer column, for seasons and numbers
+
+# How this module reads the shared `ProgressStatus` (docs/modules/vault.md → Phase 3):
+# same stored values, the module's own verb.
+STATUS_LABELS: dict[str, str] = {
+    ProgressStatus.PLANNED: "Muốn xem",
+    ProgressStatus.IN_PROGRESS: "Đang xem",
+    ProgressStatus.DONE: "Đã xem",
+    ProgressStatus.ON_HOLD: "Tạm dừng",
+    ProgressStatus.DROPPED: "Bỏ dở",
+}
 
 
 class FilmFormat(models.TextChoices):

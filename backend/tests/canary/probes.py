@@ -124,6 +124,13 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "film.film"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
     # Search: every PRIVATE name (and the PRIVATE-only tag's name) as the query, plus a
     # query every note matches, so the differential check sees PUBLIC results that
     # PRIVATE notes compete with (groups, counts, `more`, order).
@@ -154,6 +161,7 @@ PROBES = [
             '{"text": "花园"}',
             '{"text": "花园日"}',
             '{"text": "synthetic body"}',
+            '{"text": "synthetic cast"}',  # a film's own document text
         )
     ),
     Probe(

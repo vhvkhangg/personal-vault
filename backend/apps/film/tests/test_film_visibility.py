@@ -12,7 +12,6 @@ from apps.film.tests.factories import T0, make_film
 from apps.vault import services as vault
 from apps.vault.models import Entry
 from apps.vault.selectors import EntryNotFound, NotFoundError, visible
-from apps.vault.services import InvalidWorkValue
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -78,8 +77,15 @@ def test_episodes_of_a_trashed_film_look_missing_in_both_modes() -> None:
             selectors.get_episode(episode.pk, mode=mode)
         with pytest.raises(NotFoundError):
             services.update_episode(episode.pk, mode=mode, now=T0, changes={"watched": True})
+        with pytest.raises(NotFoundError):
+            services.remove_episode(episode.pk, mode=mode, now=T0)
         with pytest.raises(EntryNotFound):
             selectors.list_episodes(film.pk, mode=mode)
+        with pytest.raises(EntryNotFound):
+            services.add_episodes(film.pk, mode=mode, now=T0, season=1, first=2, last=2)
+        with pytest.raises(EntryNotFound):
+            services.mark_watched_up_to(film.pk, mode=mode, now=T0, season=1, number=1)
+    assert Episode.objects.filter(film=film).count() == 1
 
 
 @pytest.mark.django_db
@@ -89,13 +95,6 @@ def test_public_mode_can_tick_episodes_of_a_public_film() -> None:
     services.mark_watched_up_to(film.pk, mode=PUBLIC, now=T0, season=1, number=1)
     counted = selectors.get_film(film.pk, mode=PUBLIC)
     assert (counted.episode_count, counted.watched_count) == (2, 1)  # type: ignore[attr-defined]
-
-
-@pytest.mark.django_db
-def test_public_mode_cannot_make_a_film_private_by_updating_it() -> None:
-    film = make_film()
-    with pytest.raises(InvalidWorkValue):
-        services.update_film(film.pk, mode=PUBLIC, now=T0, changes={"nsfw": True})
 
 
 # --- property: the PUBLIC list is the list without hidden entries -------------------

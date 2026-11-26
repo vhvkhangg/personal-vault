@@ -7,7 +7,9 @@ from apps.film import services
 from apps.film.models import Film, FilmFormat, FilmStyle
 from apps.film.tests.factories import T0, make_film
 from apps.vault import services as vault
+from apps.vault.models import ProgressStatus
 from apps.vault.selectors import visible
+from apps.vault.services import WorkData
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
@@ -68,6 +70,15 @@ def test_admin_shows_the_episodes_by_season(admin_client: Client) -> None:
     services.mark_watched_up_to(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, number=3)
     page = admin_client.get(f"/admin/film/film/{film.pk}/change/").content.decode()
     assert "Mùa 1: 4 tập, đã xem 3" in page
+
+
+@pytest.mark.django_db
+def test_admin_reads_statuses_as_watching(admin_client: Client) -> None:
+    make_film("Đang chạy", work=WorkData(status=ProgressStatus.IN_PROGRESS))
+    page = admin_client.get("/admin/film/film/").content.decode()
+    assert "Đang xem" in page
+    assert "đọc" not in page
+    assert "Đang chạy" not in admin_client.get("/admin/film/film/?status=done").content.decode()
 
 
 @pytest.mark.django_db

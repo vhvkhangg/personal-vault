@@ -109,7 +109,8 @@ def all_ids(fixtures: Fixtures) -> list[UUID]:
 
 
 def sample_ids(fixtures: Fixtures) -> list[UUID]:
-    """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag) and the
+    """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag, and a live
+    row of every entry type and child model, so a film and an episode too) and the
     unknown id: enough for the states that differ only in how the middleware decides the
     mode, and every id-taking probe gets an id it could find."""
     private = fixtures.private_ids
@@ -125,7 +126,12 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
     ]
     if None in picks:
         raise ValueError("the fixtures lack a PRIVATE id for one of the sampled roles")
-    return [*(pick for pick in picks if pick is not None), fixtures.missing_id]
+    for model, lookup in _entry_owned_models():
+        live = {"deleted_at__isnull": True} if lookup == "pk" else {}
+        rows = model._default_manager.filter(pk__in=private, **live)
+        picks.append(rows.values_list("pk", flat=True).first())
+    unique = dict.fromkeys(pick for pick in picks if pick is not None)
+    return [*unique, fixtures.missing_id]
 
 
 def requests(

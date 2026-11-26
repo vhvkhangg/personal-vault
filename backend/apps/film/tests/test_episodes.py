@@ -1,5 +1,6 @@
 """The episode list: add, mark watched, up to, remove, counts (docs/modules/film.md)."""
 
+import unicodedata
 from datetime import UTC, date, datetime
 from uuid import UUID
 
@@ -56,6 +57,9 @@ def test_marking_watched_sets_today_in_vietnam_and_unmarking_clears_it() -> None
         changes={"watched": True, "watched_on": date(2026, 5, 1), "title": " Mở đầu "},
     )
     assert (dated.watched_on, dated.title) == (date(2026, 5, 1), "Mở đầu")
+    nfd_title = {"title": unicodedata.normalize("NFD", "Kết")}
+    renamed = services.update_episode(second.pk, mode=PRIVATE, now=EVENING, changes=nfd_title)
+    assert renamed.title == unicodedata.normalize("NFC", "Kết")
     cleared = services.update_episode(
         first.pk, mode=PRIVATE, now=EVENING, changes={"watched": False}
     )
