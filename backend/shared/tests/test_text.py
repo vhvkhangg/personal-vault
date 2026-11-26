@@ -77,7 +77,7 @@ def test_vietnamese_order_puts_letters_with_marks_after_their_base() -> None:
 
 def test_tone_marks_only_break_ties() -> None:
     assert sorted(["mả", "mà", "ma", "má", "mạ", "mã", "mai"], key=vietnamese_sort_key) == [
-        "ma", "má", "mà", "mả", "mã", "mạ", "mai",
+        "ma", "mà", "mả", "mã", "má", "mạ", "mai",
     ]  # fmt: skip
 
 

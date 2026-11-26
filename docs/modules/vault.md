@@ -591,12 +591,15 @@ in this slice.
 | GET | `/api/reference/currencies` | Every currency: the above plus `symbol`, `minor_units` |
 
 Ordered `common` first, then by `name_vi` in Vietnamese alphabet order (a ă â b c d đ
-e ê …; tone marks only break ties), from a small pure sort key in `shared.text`: plain
+e ê …; tone marks only break ties: ngang, huyền, hỏi, ngã, sắc, nặng, as in Vietnamese
+dictionaries), from a small pure sort key in `shared.text`: plain
 code-point order would put "Đức" after "Zimbabwe". No pagination: each list is a few
 hundred short rows, and the UI filters it as the owner types.
 
 ### Privacy
-- The lists hold no owner data and are the same in both modes.
+- The lists are the same in both modes. The names and "thường dùng" marks the owner
+  edits are shown in PUBLIC mode too (owner, 2026-11-26); the admin form says so next to
+  each of those fields, so nothing private gets typed there.
 - Later, anything derived from them that touches entries (for example "countries with
   N stories") follows the derived-data rule in its own selector, not here.
 - The canary scan probes the three endpoints for the canary and PRIVATE ids in every
@@ -620,3 +623,6 @@ app dependency); insert-only data migration plus `load_reference_data`; ISO 3166
 639-1 and active 4217; no owner-added rows before Phase 6; "thường dùng" at start:
 countries VN, CN, TW, KR, JP, TH, US, GB; languages vi, zh, en, ja, ko, th; currencies
 VND, USD, CNY, JPY, KRW, EUR.
+Decisions (owner, 2026-11-26, after review): currencies and minor units from the
+official ISO 4217 list; owner edits to names and "thường dùng" shown in both modes; tone
+order ngang, huyền, hỏi, ngã, sắc, nặng.

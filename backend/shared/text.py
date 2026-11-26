@@ -59,11 +59,18 @@ def capitalize_words(text: str) -> str:
 
 
 # Vietnamese alphabet: a letter with a breve, circumflex or horn, and đ, is a letter of
-# its own that sorts after its base; tone marks only break ties, in dictionary order.
+# its own that sorts after its base; tone marks only break ties, in the order of
+# Vietnamese dictionaries: ngang, huyền, hỏi, ngã, sắc, nặng (owner, 2026-11-26).
 _VI_ALPHABET = "aăâbcdđeêfghijklmnoôơpqrstuưvwxyz"
 _VI_RANK = {letter: rank for rank, letter in enumerate(_VI_ALPHABET)}
 _LETTER_MARKS = {"̆", "̂", "̛"}  # breve, circumflex, horn
-_TONE_RANK = {"́": 1, "̀": 2, "̉": 3, "̃": 4, "̣": 5}  # sắc huyền hỏi ngã nặng
+_TONE_RANK = {
+    "\u0300": 1,
+    "\u0309": 2,
+    "\u0303": 3,
+    "\u0301": 4,
+    "\u0323": 5,
+}  # huyền hỏi ngã sắc nặng
 
 
 def vietnamese_sort_key(text: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
