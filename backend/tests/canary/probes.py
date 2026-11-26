@@ -198,6 +198,15 @@ PROBES = [
         returns_data=False,
         leaky=True,
     ),
+    # Reference lists: public standards, no PRIVATE data by design (no positive control).
+    *(
+        Probe(endpoint=("GET", path), path=path, returns_data=False)
+        for path in (
+            "/api/reference/countries",
+            "/api/reference/languages",
+            "/api/reference/currencies",
+        )
+    ),
     Probe(endpoint=("GET", "/api/health"), path="/api/health", returns_data=False),
     Probe(endpoint=("GET", "/api/auth/me"), path="/api/auth/me", returns_data=False),
     Probe(endpoint=("GET", "/api/auth/csrf"), path="/api/auth/csrf", returns_data=False),

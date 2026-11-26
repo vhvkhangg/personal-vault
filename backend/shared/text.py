@@ -56,3 +56,37 @@ def capitalize_words(text: str) -> str:
     "HE" → "HE", "1v1" → "1v1")."""
     words = unicodedata.normalize("NFC", text).split()
     return " ".join(word[:1].upper() + word[1:] for word in words)
+
+
+# Vietnamese alphabet: a letter with a breve, circumflex or horn, and đ, is a letter of
+# its own that sorts after its base; tone marks only break ties, in dictionary order.
+_VI_ALPHABET = "aăâbcdđeêfghijklmnoôơpqrstuưvwxyz"
+_VI_RANK = {letter: rank for rank, letter in enumerate(_VI_ALPHABET)}
+_LETTER_MARKS = {"̆", "̂", "̛"}  # breve, circumflex, horn
+_TONE_RANK = {"́": 1, "̀": 2, "̉": 3, "̃": 4, "̣": 5}  # sắc huyền hỏi ngã nặng
+
+
+def vietnamese_sort_key(text: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
+    """Sort key for Vietnamese alphabet order: "Dominica" < "Đức" < "Ecuador".
+
+    Primary: letters (with their letter marks) by the Vietnamese alphabet, spaces first,
+    digits before letters, anything else after. Secondary: the tone of each letter.
+    """
+    primary: list[tuple[int, int]] = []
+    tones: list[int] = []
+    for char in unicodedata.normalize("NFC", text).casefold():
+        decomposed = unicodedata.normalize("NFD", char)
+        base, marks = decomposed[0], decomposed[1:]
+        letter = unicodedata.normalize(
+            "NFC", base + "".join(m for m in marks if m in _LETTER_MARKS)
+        )
+        if letter in _VI_RANK:
+            primary.append((2, _VI_RANK[letter]))
+            tones.append(max((_TONE_RANK.get(m, 0) for m in marks), default=0))
+        elif char.isspace():
+            primary.append((0, 0))
+        elif char.isdigit():
+            primary.append((1, ord(char)))
+        else:
+            primary.append((3, ord(char)))
+    return tuple(primary), tuple(tones)

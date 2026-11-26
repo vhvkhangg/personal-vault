@@ -14,7 +14,8 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 
 from apps.vault import services
-from apps.vault.models import Tag, TagGroup
+from apps.vault.models import Country, Currency, Language, Tag, TagGroup
+from apps.vault.selectors import ReferenceList
 from shared.clock import SystemClock
 from shared.privacy import PrivacyMode, request_mode
 
@@ -190,3 +191,67 @@ class TagAdmin(TagAdminBase):
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
         for tag in queryset:
             services.delete_tag(tag.pk, mode=request_mode(request), now=_clock.now())
+
+
+# --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------
+
+
+class ReferenceForm(forms.ModelForm):  # type: ignore[type-arg]
+    def clean_name_vi(self) -> str:
+        return self._clean_name("name_vi")
+
+    def clean_name_en(self) -> str:
+        return self._clean_name("name_en")
+
+    def _clean_name(self, field: str) -> str:
+        try:
+            return services.clean_reference_name(self.cleaned_data[field])
+        except services.InvalidReferenceName:
+            raise forms.ValidationError("Tên cần có chữ hoặc số, tối đa 100 ký tự.") from None
+
+
+class ReferenceAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+    """Rename and mark common through the services; codes come from the standard."""
+
+    kind: ReferenceList
+    form = ReferenceForm
+    list_display = ["code", "name_vi", "name_en", "common"]
+    list_filter = ["common"]
+    search_fields = ["code", "name_vi", "name_en"]  # public data, not owner records
+    fields = ["code", "name_vi", "name_en", "common"]
+    readonly_fields = ["code"]
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False  # rows come from reference_data.json
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False  # modules point at rows (PROTECT); a standard row never goes away
+
+    def save_model(self, request: HttpRequest, obj: Any, form: Any, change: bool) -> None:
+        data = form.cleaned_data
+        services.rename_reference(
+            self.kind, obj.pk, name_vi=data["name_vi"], name_en=data["name_en"]
+        )
+        saved = services.set_reference_common(self.kind, obj.pk, common=data["common"])
+        obj.name_vi, obj.name_en, obj.common = saved.name_vi, saved.name_en, saved.common
+
+
+@admin.register(Country)
+class CountryAdmin(ReferenceAdmin):
+    kind = ReferenceList.COUNTRY
+    list_display = ["code", "alpha3", "name_vi", "name_en", "common"]
+    fields = ["code", "alpha3", "name_vi", "name_en", "common"]
+    readonly_fields = ["code", "alpha3"]
+
+
+@admin.register(Language)
+class LanguageAdmin(ReferenceAdmin):
+    kind = ReferenceList.LANGUAGE
+
+
+@admin.register(Currency)
+class CurrencyAdmin(ReferenceAdmin):
+    kind = ReferenceList.CURRENCY
+    list_display = ["code", "symbol", "minor_units", "name_vi", "name_en", "common"]
+    fields = ["code", "symbol", "minor_units", "name_vi", "name_en", "common"]
+    readonly_fields = ["code", "symbol", "minor_units"]

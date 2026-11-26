@@ -122,3 +122,20 @@ class ModuleSearchOut(Schema):
     items: list[EntryOut]
     count: int
     more: bool
+
+
+class ReferenceOut(Schema):
+    id: UUID
+    code: str
+    name_vi: str
+    name_en: str
+    common: bool
+
+
+class CountryOut(ReferenceOut):
+    alpha3: str
+
+
+class CurrencyOut(ReferenceOut):
+    symbol: str
+    minor_units: int

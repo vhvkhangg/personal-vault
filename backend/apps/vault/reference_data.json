@@ -1,0 +1,4674 @@
+{
+ "countries": [
+  {
+   "code": "AD",
+   "name_vi": "Andorra",
+   "name_en": "Andorra",
+   "common": false,
+   "alpha3": "AND",
+   "id": "01a21589-df4d-73f4-ab3e-37438bdc1752"
+  },
+  {
+   "code": "AE",
+   "name_vi": "Các Tiểu Vương quốc Ả Rập Thống nhất",
+   "name_en": "United Arab Emirates",
+   "common": false,
+   "alpha3": "ARE",
+   "id": "01a21589-df50-73f7-a0ff-a6d37dd07e5b"
+  },
+  {
+   "code": "AF",
+   "name_vi": "Afghanistan",
+   "name_en": "Afghanistan",
+   "common": false,
+   "alpha3": "AFG",
+   "id": "01a21589-df50-73f7-a0ff-a6d4f6557046"
+  },
+  {
+   "code": "AG",
+   "name_vi": "Antigua và Barbuda",
+   "name_en": "Antigua & Barbuda",
+   "common": false,
+   "alpha3": "ATG",
+   "id": "01a21589-df50-73f7-a0ff-a6d586f4831c"
+  },
+  {
+   "code": "AI",
+   "name_vi": "Anguilla",
+   "name_en": "Anguilla",
+   "common": false,
+   "alpha3": "AIA",
+   "id": "01a21589-df50-73f7-a0ff-a6d6511a7873"
+  },
+  {
+   "code": "AL",
+   "name_vi": "Albania",
+   "name_en": "Albania",
+   "common": false,
+   "alpha3": "ALB",
+   "id": "01a21589-df50-73f7-a0ff-a6d7a479a4dc"
+  },
+  {
+   "code": "AM",
+   "name_vi": "Armenia",
+   "name_en": "Armenia",
+   "common": false,
+   "alpha3": "ARM",
+   "id": "01a21589-df50-73f7-a0ff-a6d8bb90254a"
+  },
+  {
+   "code": "AO",
+   "name_vi": "Angola",
+   "name_en": "Angola",
+   "common": false,
+   "alpha3": "AGO",
+   "id": "01a21589-df50-73f7-a0ff-a6d9a57b4a50"
+  },
+  {
+   "code": "AQ",
+   "name_vi": "Nam Cực",
+   "name_en": "Antarctica",
+   "common": false,
+   "alpha3": "ATA",
+   "id": "01a21589-df50-73f7-a0ff-a6dafefc509e"
+  },
+  {
+   "code": "AR",
+   "name_vi": "Argentina",
+   "name_en": "Argentina",
+   "common": false,
+   "alpha3": "ARG",
+   "id": "01a21589-df50-73f7-a0ff-a6db8bd646d9"
+  },
+  {
+   "code": "AS",
+   "name_vi": "Samoa thuộc Mỹ",
+   "name_en": "American Samoa",
+   "common": false,
+   "alpha3": "ASM",
+   "id": "01a21589-df50-73f7-a0ff-a6dc8307ff9b"
+  },
+  {
+   "code": "AT",
+   "name_vi": "Áo",
+   "name_en": "Austria",
+   "common": false,
+   "alpha3": "AUT",
+   "id": "01a21589-df50-73f7-a0ff-a6dd7ddea4a1"
+  },
+  {
+   "code": "AU",
+   "name_vi": "Australia",
+   "name_en": "Australia",
+   "common": false,
+   "alpha3": "AUS",
+   "id": "01a21589-df50-73f7-a0ff-a6deb8747a36"
+  },
+  {
+   "code": "AW",
+   "name_vi": "Aruba",
+   "name_en": "Aruba",
+   "common": false,
+   "alpha3": "ABW",
+   "id": "01a21589-df50-73f7-a0ff-a6df811fb908"
+  },
+  {
+   "code": "AX",
+   "name_vi": "Quần đảo Åland",
+   "name_en": "Åland Islands",
+   "common": false,
+   "alpha3": "ALA",
+   "id": "01a21589-df50-73f7-a0ff-a6e01fd53726"
+  },
+  {
+   "code": "AZ",
+   "name_vi": "Azerbaijan",
+   "name_en": "Azerbaijan",
+   "common": false,
+   "alpha3": "AZE",
+   "id": "01a21589-df50-73f7-a0ff-a6e124bd27ee"
+  },
+  {
+   "code": "BA",
+   "name_vi": "Bosnia và Herzegovina",
+   "name_en": "Bosnia & Herzegovina",
+   "common": false,
+   "alpha3": "BIH",
+   "id": "01a21589-df50-73f7-a0ff-a6e27920a90d"
+  },
+  {
+   "code": "BB",
+   "name_vi": "Barbados",
+   "name_en": "Barbados",
+   "common": false,
+   "alpha3": "BRB",
+   "id": "01a21589-df50-73f7-a0ff-a6e3921ced82"
+  },
+  {
+   "code": "BD",
+   "name_vi": "Bangladesh",
+   "name_en": "Bangladesh",
+   "common": false,
+   "alpha3": "BGD",
+   "id": "01a21589-df50-73f7-a0ff-a6e4ec5e2529"
+  },
+  {
+   "code": "BE",
+   "name_vi": "Bỉ",
+   "name_en": "Belgium",
+   "common": false,
+   "alpha3": "BEL",
+   "id": "01a21589-df50-73f7-a0ff-a6e5cf574061"
+  },
+  {
+   "code": "BF",
+   "name_vi": "Burkina Faso",
+   "name_en": "Burkina Faso",
+   "common": false,
+   "alpha3": "BFA",
+   "id": "01a21589-df50-73f7-a0ff-a6e6ffcaf4b1"
+  },
+  {
+   "code": "BG",
+   "name_vi": "Bulgaria",
+   "name_en": "Bulgaria",
+   "common": false,
+   "alpha3": "BGR",
+   "id": "01a21589-df50-73f7-a0ff-a6e7071008a6"
+  },
+  {
+   "code": "BH",
+   "name_vi": "Bahrain",
+   "name_en": "Bahrain",
+   "common": false,
+   "alpha3": "BHR",
+   "id": "01a21589-df50-73f7-a0ff-a6e8ef74aa07"
+  },
+  {
+   "code": "BI",
+   "name_vi": "Burundi",
+   "name_en": "Burundi",
+   "common": false,
+   "alpha3": "BDI",
+   "id": "01a21589-df50-73f7-a0ff-a6e994586ad2"
+  },
+  {
+   "code": "BJ",
+   "name_vi": "Benin",
+   "name_en": "Benin",
+   "common": false,
+   "alpha3": "BEN",
+   "id": "01a21589-df50-73f7-a0ff-a6eae9cac24e"
+  },
+  {
+   "code": "BL",
+   "name_vi": "St. Barthélemy",
+   "name_en": "St. Barthélemy",
+   "common": false,
+   "alpha3": "BLM",
+   "id": "01a21589-df50-73f7-a0ff-a6eb86cd4784"
+  },
+  {
+   "code": "BM",
+   "name_vi": "Bermuda",
+   "name_en": "Bermuda",
+   "common": false,
+   "alpha3": "BMU",
+   "id": "01a21589-df50-73f7-a0ff-a6ecd4e8c140"
+  },
+  {
+   "code": "BN",
+   "name_vi": "Brunei",
+   "name_en": "Brunei",
+   "common": false,
+   "alpha3": "BRN",
+   "id": "01a21589-df50-73f7-a0ff-a6ed05975822"
+  },
+  {
+   "code": "BO",
+   "name_vi": "Bolivia",
+   "name_en": "Bolivia",
+   "common": false,
+   "alpha3": "BOL",
+   "id": "01a21589-df50-73f7-a0ff-a6ee7d1c0943"
+  },
+  {
+   "code": "BQ",
+   "name_vi": "Ca-ri-bê Hà Lan",
+   "name_en": "Caribbean Netherlands",
+   "common": false,
+   "alpha3": "BES",
+   "id": "01a21589-df50-73f7-a0ff-a6ef88101ed6"
+  },
+  {
+   "code": "BR",
+   "name_vi": "Brazil",
+   "name_en": "Brazil",
+   "common": false,
+   "alpha3": "BRA",
+   "id": "01a21589-df50-73f7-a0ff-a6f0681ae444"
+  },
+  {
+   "code": "BS",
+   "name_vi": "Bahamas",
+   "name_en": "Bahamas",
+   "common": false,
+   "alpha3": "BHS",
+   "id": "01a21589-df50-73f7-a0ff-a6f12c49e87a"
+  },
+  {
+   "code": "BT",
+   "name_vi": "Bhutan",
+   "name_en": "Bhutan",
+   "common": false,
+   "alpha3": "BTN",
+   "id": "01a21589-df50-73f7-a0ff-a6f2f87231c9"
+  },
+  {
+   "code": "BV",
+   "name_vi": "Đảo Bouvet",
+   "name_en": "Bouvet Island",
+   "common": false,
+   "alpha3": "BVT",
+   "id": "01a21589-df50-73f7-a0ff-a6f38e2948d1"
+  },
+  {
+   "code": "BW",
+   "name_vi": "Botswana",
+   "name_en": "Botswana",
+   "common": false,
+   "alpha3": "BWA",
+   "id": "01a21589-df50-73f7-a0ff-a6f4853e4479"
+  },
+  {
+   "code": "BY",
+   "name_vi": "Belarus",
+   "name_en": "Belarus",
+   "common": false,
+   "alpha3": "BLR",
+   "id": "01a21589-df50-73f7-a0ff-a6f5115fccb0"
+  },
+  {
+   "code": "BZ",
+   "name_vi": "Belize",
+   "name_en": "Belize",
+   "common": false,
+   "alpha3": "BLZ",
+   "id": "01a21589-df50-73f7-a0ff-a6f6eba1731e"
+  },
+  {
+   "code": "CA",
+   "name_vi": "Canada",
+   "name_en": "Canada",
+   "common": false,
+   "alpha3": "CAN",
+   "id": "01a21589-df50-73f7-a0ff-a6f737738806"
+  },
+  {
+   "code": "CC",
+   "name_vi": "Quần đảo Cocos (Keeling)",
+   "name_en": "Cocos (Keeling) Islands",
+   "common": false,
+   "alpha3": "CCK",
+   "id": "01a21589-df50-73f7-a0ff-a6f8453a50c7"
+  },
+  {
+   "code": "CD",
+   "name_vi": "Congo - Kinshasa",
+   "name_en": "Congo - Kinshasa",
+   "common": false,
+   "alpha3": "COD",
+   "id": "01a21589-df50-73f7-a0ff-a6f94acb59c7"
+  },
+  {
+   "code": "CF",
+   "name_vi": "Cộng hòa Trung Phi",
+   "name_en": "Central African Republic",
+   "common": false,
+   "alpha3": "CAF",
+   "id": "01a21589-df50-73f7-a0ff-a6fada2742ad"
+  },
+  {
+   "code": "CG",
+   "name_vi": "Congo - Brazzaville",
+   "name_en": "Congo - Brazzaville",
+   "common": false,
+   "alpha3": "COG",
+   "id": "01a21589-df50-73f7-a0ff-a6fbfc7e85a4"
+  },
+  {
+   "code": "CH",
+   "name_vi": "Thụy Sĩ",
+   "name_en": "Switzerland",
+   "common": false,
+   "alpha3": "CHE",
+   "id": "01a21589-df50-73f7-a0ff-a6fcf4f39e50"
+  },
+  {
+   "code": "CI",
+   "name_vi": "Côte d’Ivoire",
+   "name_en": "Côte d’Ivoire",
+   "common": false,
+   "alpha3": "CIV",
+   "id": "01a21589-df50-73f7-a0ff-a6fd86331e01"
+  },
+  {
+   "code": "CK",
+   "name_vi": "Quần đảo Cook",
+   "name_en": "Cook Islands",
+   "common": false,
+   "alpha3": "COK",
+   "id": "01a21589-df50-73f7-a0ff-a6fef2db7ae3"
+  },
+  {
+   "code": "CL",
+   "name_vi": "Chile",
+   "name_en": "Chile",
+   "common": false,
+   "alpha3": "CHL",
+   "id": "01a21589-df50-73f7-a0ff-a6ff3f4aa831"
+  },
+  {
+   "code": "CM",
+   "name_vi": "Cameroon",
+   "name_en": "Cameroon",
+   "common": false,
+   "alpha3": "CMR",
+   "id": "01a21589-df50-73f7-a0ff-a7006fac60b4"
+  },
+  {
+   "code": "CN",
+   "name_vi": "Trung Quốc",
+   "name_en": "China",
+   "common": true,
+   "alpha3": "CHN",
+   "id": "01a21589-df50-73f7-a0ff-a7018bcc7bf1"
+  },
+  {
+   "code": "CO",
+   "name_vi": "Colombia",
+   "name_en": "Colombia",
+   "common": false,
+   "alpha3": "COL",
+   "id": "01a21589-df50-73f7-a0ff-a702e7d578ce"
+  },
+  {
+   "code": "CR",
+   "name_vi": "Costa Rica",
+   "name_en": "Costa Rica",
+   "common": false,
+   "alpha3": "CRI",
+   "id": "01a21589-df50-73f7-a0ff-a70387e3756c"
+  },
+  {
+   "code": "CU",
+   "name_vi": "Cuba",
+   "name_en": "Cuba",
+   "common": false,
+   "alpha3": "CUB",
+   "id": "01a21589-df50-73f7-a0ff-a704a1a5f296"
+  },
+  {
+   "code": "CV",
+   "name_vi": "Cape Verde",
+   "name_en": "Cape Verde",
+   "common": false,
+   "alpha3": "CPV",
+   "id": "01a21589-df50-73f7-a0ff-a705cd118133"
+  },
+  {
+   "code": "CW",
+   "name_vi": "Curaçao",
+   "name_en": "Curaçao",
+   "common": false,
+   "alpha3": "CUW",
+   "id": "01a21589-df50-73f7-a0ff-a7067af3aeb6"
+  },
+  {
+   "code": "CX",
+   "name_vi": "Đảo Giáng Sinh",
+   "name_en": "Christmas Island",
+   "common": false,
+   "alpha3": "CXR",
+   "id": "01a21589-df50-73f7-a0ff-a707376c4cc9"
+  },
+  {
+   "code": "CY",
+   "name_vi": "Síp",
+   "name_en": "Cyprus",
+   "common": false,
+   "alpha3": "CYP",
+   "id": "01a21589-df50-73f7-a0ff-a7080ebb2344"
+  },
+  {
+   "code": "CZ",
+   "name_vi": "Séc",
+   "name_en": "Czechia",
+   "common": false,
+   "alpha3": "CZE",
+   "id": "01a21589-df50-73f7-a0ff-a709d67a07c9"
+  },
+  {
+   "code": "DE",
+   "name_vi": "Đức",
+   "name_en": "Germany",
+   "common": false,
+   "alpha3": "DEU",
+   "id": "01a21589-df50-73f7-a0ff-a70a9afcfdfe"
+  },
+  {
+   "code": "DJ",
+   "name_vi": "Djibouti",
+   "name_en": "Djibouti",
+   "common": false,
+   "alpha3": "DJI",
+   "id": "01a21589-df50-73f7-a0ff-a70b0474ecd4"
+  },
+  {
+   "code": "DK",
+   "name_vi": "Đan Mạch",
+   "name_en": "Denmark",
+   "common": false,
+   "alpha3": "DNK",
+   "id": "01a21589-df50-73f7-a0ff-a70c9c9d944f"
+  },
+  {
+   "code": "DM",
+   "name_vi": "Dominica",
+   "name_en": "Dominica",
+   "common": false,
+   "alpha3": "DMA",
+   "id": "01a21589-df50-73f7-a0ff-a70d25a09b2c"
+  },
+  {
+   "code": "DO",
+   "name_vi": "Cộng hòa Dominica",
+   "name_en": "Dominican Republic",
+   "common": false,
+   "alpha3": "DOM",
+   "id": "01a21589-df50-73f7-a0ff-a70e9df5a1e9"
+  },
+  {
+   "code": "DZ",
+   "name_vi": "Algeria",
+   "name_en": "Algeria",
+   "common": false,
+   "alpha3": "DZA",
+   "id": "01a21589-df50-73f7-a0ff-a70f55a4f056"
+  },
+  {
+   "code": "EC",
+   "name_vi": "Ecuador",
+   "name_en": "Ecuador",
+   "common": false,
+   "alpha3": "ECU",
+   "id": "01a21589-df50-73f7-a0ff-a71052ce6a1e"
+  },
+  {
+   "code": "EE",
+   "name_vi": "Estonia",
+   "name_en": "Estonia",
+   "common": false,
+   "alpha3": "EST",
+   "id": "01a21589-df50-73f7-a0ff-a7116f2556e3"
+  },
+  {
+   "code": "EG",
+   "name_vi": "Ai Cập",
+   "name_en": "Egypt",
+   "common": false,
+   "alpha3": "EGY",
+   "id": "01a21589-df50-73f7-a0ff-a712f837650c"
+  },
+  {
+   "code": "EH",
+   "name_vi": "Tây Sahara",
+   "name_en": "Western Sahara",
+   "common": false,
+   "alpha3": "ESH",
+   "id": "01a21589-df50-73f7-a0ff-a71320a43340"
+  },
+  {
+   "code": "ER",
+   "name_vi": "Eritrea",
+   "name_en": "Eritrea",
+   "common": false,
+   "alpha3": "ERI",
+   "id": "01a21589-df50-73f7-a0ff-a7142a7c5703"
+  },
+  {
+   "code": "ES",
+   "name_vi": "Tây Ban Nha",
+   "name_en": "Spain",
+   "common": false,
+   "alpha3": "ESP",
+   "id": "01a21589-df50-73f7-a0ff-a71549a9e318"
+  },
+  {
+   "code": "ET",
+   "name_vi": "Ethiopia",
+   "name_en": "Ethiopia",
+   "common": false,
+   "alpha3": "ETH",
+   "id": "01a21589-df50-73f7-a0ff-a716084987dd"
+  },
+  {
+   "code": "FI",
+   "name_vi": "Phần Lan",
+   "name_en": "Finland",
+   "common": false,
+   "alpha3": "FIN",
+   "id": "01a21589-df50-73f7-a0ff-a7172275e512"
+  },
+  {
+   "code": "FJ",
+   "name_vi": "Fiji",
+   "name_en": "Fiji",
+   "common": false,
+   "alpha3": "FJI",
+   "id": "01a21589-df50-73f7-a0ff-a71841665c11"
+  },
+  {
+   "code": "FK",
+   "name_vi": "Quần đảo Falkland",
+   "name_en": "Falkland Islands",
+   "common": false,
+   "alpha3": "FLK",
+   "id": "01a21589-df50-73f7-a0ff-a719dfc8e669"
+  },
+  {
+   "code": "FM",
+   "name_vi": "Micronesia",
+   "name_en": "Micronesia",
+   "common": false,
+   "alpha3": "FSM",
+   "id": "01a21589-df50-73f7-a0ff-a71ae86a2b67"
+  },
+  {
+   "code": "FO",
+   "name_vi": "Quần đảo Faroe",
+   "name_en": "Faroe Islands",
+   "common": false,
+   "alpha3": "FRO",
+   "id": "01a21589-df50-73f7-a0ff-a71be1b3a15c"
+  },
+  {
+   "code": "FR",
+   "name_vi": "Pháp",
+   "name_en": "France",
+   "common": false,
+   "alpha3": "FRA",
+   "id": "01a21589-df50-73f7-a0ff-a71c3dd5fa97"
+  },
+  {
+   "code": "GA",
+   "name_vi": "Gabon",
+   "name_en": "Gabon",
+   "common": false,
+   "alpha3": "GAB",
+   "id": "01a21589-df50-73f7-a0ff-a71da13362cf"
+  },
+  {
+   "code": "GB",
+   "name_vi": "Vương quốc Anh",
+   "name_en": "United Kingdom",
+   "common": true,
+   "alpha3": "GBR",
+   "id": "01a21589-df50-73f7-a0ff-a71e07ea88b6"
+  },
+  {
+   "code": "GD",
+   "name_vi": "Grenada",
+   "name_en": "Grenada",
+   "common": false,
+   "alpha3": "GRD",
+   "id": "01a21589-df50-73f7-a0ff-a71f8d0fe058"
+  },
+  {
+   "code": "GE",
+   "name_vi": "Georgia",
+   "name_en": "Georgia",
+   "common": false,
+   "alpha3": "GEO",
+   "id": "01a21589-df50-73f7-a0ff-a72008758842"
+  },
+  {
+   "code": "GF",
+   "name_vi": "Guiana thuộc Pháp",
+   "name_en": "French Guiana",
+   "common": false,
+   "alpha3": "GUF",
+   "id": "01a21589-df50-73f7-a0ff-a721eecfa588"
+  },
+  {
+   "code": "GG",
+   "name_vi": "Guernsey",
+   "name_en": "Guernsey",
+   "common": false,
+   "alpha3": "GGY",
+   "id": "01a21589-df50-73f7-a0ff-a7226c83bf4c"
+  },
+  {
+   "code": "GH",
+   "name_vi": "Ghana",
+   "name_en": "Ghana",
+   "common": false,
+   "alpha3": "GHA",
+   "id": "01a21589-df50-73f7-a0ff-a723b64bed66"
+  },
+  {
+   "code": "GI",
+   "name_vi": "Gibraltar",
+   "name_en": "Gibraltar",
+   "common": false,
+   "alpha3": "GIB",
+   "id": "01a21589-df50-73f7-a0ff-a72402003cc4"
+  },
+  {
+   "code": "GL",
+   "name_vi": "Greenland",
+   "name_en": "Greenland",
+   "common": false,
+   "alpha3": "GRL",
+   "id": "01a21589-df50-73f7-a0ff-a725226ee7f2"
+  },
+  {
+   "code": "GM",
+   "name_vi": "Gambia",
+   "name_en": "Gambia",
+   "common": false,
+   "alpha3": "GMB",
+   "id": "01a21589-df50-73f7-a0ff-a7268c31b1ee"
+  },
+  {
+   "code": "GN",
+   "name_vi": "Guinea",
+   "name_en": "Guinea",
+   "common": false,
+   "alpha3": "GIN",
+   "id": "01a21589-df50-73f7-a0ff-a727952a8ca6"
+  },
+  {
+   "code": "GP",
+   "name_vi": "Guadeloupe",
+   "name_en": "Guadeloupe",
+   "common": false,
+   "alpha3": "GLP",
+   "id": "01a21589-df50-73f7-a0ff-a72864817f4c"
+  },
+  {
+   "code": "GQ",
+   "name_vi": "Guinea Xích Đạo",
+   "name_en": "Equatorial Guinea",
+   "common": false,
+   "alpha3": "GNQ",
+   "id": "01a21589-df50-73f7-a0ff-a729c094e606"
+  },
+  {
+   "code": "GR",
+   "name_vi": "Hy Lạp",
+   "name_en": "Greece",
+   "common": false,
+   "alpha3": "GRC",
+   "id": "01a21589-df50-73f7-a0ff-a72a453a476b"
+  },
+  {
+   "code": "GS",
+   "name_vi": "Nam Georgia & Quần đảo Nam Sandwich",
+   "name_en": "South Georgia & South Sandwich Islands",
+   "common": false,
+   "alpha3": "SGS",
+   "id": "01a21589-df50-73f7-a0ff-a72bcc2a56c6"
+  },
+  {
+   "code": "GT",
+   "name_vi": "Guatemala",
+   "name_en": "Guatemala",
+   "common": false,
+   "alpha3": "GTM",
+   "id": "01a21589-df50-73f7-a0ff-a72cc68fedfc"
+  },
+  {
+   "code": "GU",
+   "name_vi": "Guam",
+   "name_en": "Guam",
+   "common": false,
+   "alpha3": "GUM",
+   "id": "01a21589-df50-73f7-a0ff-a72dd972f475"
+  },
+  {
+   "code": "GW",
+   "name_vi": "Guinea-Bissau",
+   "name_en": "Guinea-Bissau",
+   "common": false,
+   "alpha3": "GNB",
+   "id": "01a21589-df50-73f7-a0ff-a72ee8115c6b"
+  },
+  {
+   "code": "GY",
+   "name_vi": "Guyana",
+   "name_en": "Guyana",
+   "common": false,
+   "alpha3": "GUY",
+   "id": "01a21589-df50-73f7-a0ff-a72f80fb5d47"
+  },
+  {
+   "code": "HK",
+   "name_vi": "Đặc khu Hành chính Hồng Kông, Trung Quốc",
+   "name_en": "Hong Kong SAR China",
+   "common": false,
+   "alpha3": "HKG",
+   "id": "01a21589-df50-73f7-a0ff-a73057ce0031"
+  },
+  {
+   "code": "HM",
+   "name_vi": "Quần đảo Heard và McDonald",
+   "name_en": "Heard & McDonald Islands",
+   "common": false,
+   "alpha3": "HMD",
+   "id": "01a21589-df50-73f7-a0ff-a73199ac2466"
+  },
+  {
+   "code": "HN",
+   "name_vi": "Honduras",
+   "name_en": "Honduras",
+   "common": false,
+   "alpha3": "HND",
+   "id": "01a21589-df50-73f7-a0ff-a7328362e05a"
+  },
+  {
+   "code": "HR",
+   "name_vi": "Croatia",
+   "name_en": "Croatia",
+   "common": false,
+   "alpha3": "HRV",
+   "id": "01a21589-df50-73f7-a0ff-a7336da4a860"
+  },
+  {
+   "code": "HT",
+   "name_vi": "Haiti",
+   "name_en": "Haiti",
+   "common": false,
+   "alpha3": "HTI",
+   "id": "01a21589-df50-73f7-a0ff-a7342a9254f5"
+  },
+  {
+   "code": "HU",
+   "name_vi": "Hungary",
+   "name_en": "Hungary",
+   "common": false,
+   "alpha3": "HUN",
+   "id": "01a21589-df50-73f7-a0ff-a7355bf3395b"
+  },
+  {
+   "code": "ID",
+   "name_vi": "Indonesia",
+   "name_en": "Indonesia",
+   "common": false,
+   "alpha3": "IDN",
+   "id": "01a21589-df50-73f7-a0ff-a736dfb14ae9"
+  },
+  {
+   "code": "IE",
+   "name_vi": "Ireland",
+   "name_en": "Ireland",
+   "common": false,
+   "alpha3": "IRL",
+   "id": "01a21589-df50-73f7-a0ff-a737e135e004"
+  },
+  {
+   "code": "IL",
+   "name_vi": "Israel",
+   "name_en": "Israel",
+   "common": false,
+   "alpha3": "ISR",
+   "id": "01a21589-df50-73f7-a0ff-a7385d1d6e23"
+  },
+  {
+   "code": "IM",
+   "name_vi": "Đảo Man",
+   "name_en": "Isle of Man",
+   "common": false,
+   "alpha3": "IMN",
+   "id": "01a21589-df50-73f7-a0ff-a7390715eb71"
+  },
+  {
+   "code": "IN",
+   "name_vi": "Ấn Độ",
+   "name_en": "India",
+   "common": false,
+   "alpha3": "IND",
+   "id": "01a21589-df50-73f7-a0ff-a73ac63ff774"
+  },
+  {
+   "code": "IO",
+   "name_vi": "Lãnh thổ Ấn Độ Dương thuộc Anh",
+   "name_en": "British Indian Ocean Territory",
+   "common": false,
+   "alpha3": "IOT",
+   "id": "01a21589-df50-73f7-a0ff-a73bae3c885e"
+  },
+  {
+   "code": "IQ",
+   "name_vi": "Iraq",
+   "name_en": "Iraq",
+   "common": false,
+   "alpha3": "IRQ",
+   "id": "01a21589-df50-73f7-a0ff-a73cb80c89ff"
+  },
+  {
+   "code": "IR",
+   "name_vi": "Iran",
+   "name_en": "Iran",
+   "common": false,
+   "alpha3": "IRN",
+   "id": "01a21589-df50-73f7-a0ff-a73d53e917da"
+  },
+  {
+   "code": "IS",
+   "name_vi": "Iceland",
+   "name_en": "Iceland",
+   "common": false,
+   "alpha3": "ISL",
+   "id": "01a21589-df50-73f7-a0ff-a73e14f8271b"
+  },
+  {
+   "code": "IT",
+   "name_vi": "Italy",
+   "name_en": "Italy",
+   "common": false,
+   "alpha3": "ITA",
+   "id": "01a21589-df50-73f7-a0ff-a73fe39f3006"
+  },
+  {
+   "code": "JE",
+   "name_vi": "Jersey",
+   "name_en": "Jersey",
+   "common": false,
+   "alpha3": "JEY",
+   "id": "01a21589-df50-73f7-a0ff-a7401471f47e"
+  },
+  {
+   "code": "JM",
+   "name_vi": "Jamaica",
+   "name_en": "Jamaica",
+   "common": false,
+   "alpha3": "JAM",
+   "id": "01a21589-df50-73f7-a0ff-a741685011cc"
+  },
+  {
+   "code": "JO",
+   "name_vi": "Jordan",
+   "name_en": "Jordan",
+   "common": false,
+   "alpha3": "JOR",
+   "id": "01a21589-df50-73f7-a0ff-a7429c525cee"
+  },
+  {
+   "code": "JP",
+   "name_vi": "Nhật Bản",
+   "name_en": "Japan",
+   "common": true,
+   "alpha3": "JPN",
+   "id": "01a21589-df50-73f7-a0ff-a74321e50ac1"
+  },
+  {
+   "code": "KE",
+   "name_vi": "Kenya",
+   "name_en": "Kenya",
+   "common": false,
+   "alpha3": "KEN",
+   "id": "01a21589-df50-73f7-a0ff-a74460fe1c07"
+  },
+  {
+   "code": "KG",
+   "name_vi": "Kyrgyzstan",
+   "name_en": "Kyrgyzstan",
+   "common": false,
+   "alpha3": "KGZ",
+   "id": "01a21589-df50-73f7-a0ff-a7457da4f0a0"
+  },
+  {
+   "code": "KH",
+   "name_vi": "Campuchia",
+   "name_en": "Cambodia",
+   "common": false,
+   "alpha3": "KHM",
+   "id": "01a21589-df50-73f7-a0ff-a74621ccbed1"
+  },
+  {
+   "code": "KI",
+   "name_vi": "Kiribati",
+   "name_en": "Kiribati",
+   "common": false,
+   "alpha3": "KIR",
+   "id": "01a21589-df50-73f7-a0ff-a7471245d392"
+  },
+  {
+   "code": "KM",
+   "name_vi": "Comoros",
+   "name_en": "Comoros",
+   "common": false,
+   "alpha3": "COM",
+   "id": "01a21589-df50-73f7-a0ff-a7488c610252"
+  },
+  {
+   "code": "KN",
+   "name_vi": "St. Kitts và Nevis",
+   "name_en": "St. Kitts & Nevis",
+   "common": false,
+   "alpha3": "KNA",
+   "id": "01a21589-df50-73f7-a0ff-a74984d0f0c8"
+  },
+  {
+   "code": "KP",
+   "name_vi": "Triều Tiên",
+   "name_en": "North Korea",
+   "common": false,
+   "alpha3": "PRK",
+   "id": "01a21589-df50-73f7-a0ff-a74ae11d635b"
+  },
+  {
+   "code": "KR",
+   "name_vi": "Hàn Quốc",
+   "name_en": "South Korea",
+   "common": true,
+   "alpha3": "KOR",
+   "id": "01a21589-df50-73f7-a0ff-a74b3efc1012"
+  },
+  {
+   "code": "KW",
+   "name_vi": "Kuwait",
+   "name_en": "Kuwait",
+   "common": false,
+   "alpha3": "KWT",
+   "id": "01a21589-df50-73f7-a0ff-a74c3331e921"
+  },
+  {
+   "code": "KY",
+   "name_vi": "Quần đảo Cayman",
+   "name_en": "Cayman Islands",
+   "common": false,
+   "alpha3": "CYM",
+   "id": "01a21589-df50-73f7-a0ff-a74db695fe22"
+  },
+  {
+   "code": "KZ",
+   "name_vi": "Kazakhstan",
+   "name_en": "Kazakhstan",
+   "common": false,
+   "alpha3": "KAZ",
+   "id": "01a21589-df50-73f7-a0ff-a74eed1cc12a"
+  },
+  {
+   "code": "LA",
+   "name_vi": "Lào",
+   "name_en": "Laos",
+   "common": false,
+   "alpha3": "LAO",
+   "id": "01a21589-df50-73f7-a0ff-a74f5bd16887"
+  },
+  {
+   "code": "LB",
+   "name_vi": "Li-băng",
+   "name_en": "Lebanon",
+   "common": false,
+   "alpha3": "LBN",
+   "id": "01a21589-df50-73f7-a0ff-a7508178aa08"
+  },
+  {
+   "code": "LC",
+   "name_vi": "St. Lucia",
+   "name_en": "St. Lucia",
+   "common": false,
+   "alpha3": "LCA",
+   "id": "01a21589-df50-73f7-a0ff-a751d9e95608"
+  },
+  {
+   "code": "LI",
+   "name_vi": "Liechtenstein",
+   "name_en": "Liechtenstein",
+   "common": false,
+   "alpha3": "LIE",
+   "id": "01a21589-df50-73f7-a0ff-a752a2ad4abb"
+  },
+  {
+   "code": "LK",
+   "name_vi": "Sri Lanka",
+   "name_en": "Sri Lanka",
+   "common": false,
+   "alpha3": "LKA",
+   "id": "01a21589-df50-73f7-a0ff-a753f29f04bf"
+  },
+  {
+   "code": "LR",
+   "name_vi": "Liberia",
+   "name_en": "Liberia",
+   "common": false,
+   "alpha3": "LBR",
+   "id": "01a21589-df50-73f7-a0ff-a754a5c40267"
+  },
+  {
+   "code": "LS",
+   "name_vi": "Lesotho",
+   "name_en": "Lesotho",
+   "common": false,
+   "alpha3": "LSO",
+   "id": "01a21589-df50-73f7-a0ff-a75570a131c4"
+  },
+  {
+   "code": "LT",
+   "name_vi": "Litva",
+   "name_en": "Lithuania",
+   "common": false,
+   "alpha3": "LTU",
+   "id": "01a21589-df50-73f7-a0ff-a756a1a3f382"
+  },
+  {
+   "code": "LU",
+   "name_vi": "Luxembourg",
+   "name_en": "Luxembourg",
+   "common": false,
+   "alpha3": "LUX",
+   "id": "01a21589-df50-73f7-a0ff-a7577e95650d"
+  },
+  {
+   "code": "LV",
+   "name_vi": "Latvia",
+   "name_en": "Latvia",
+   "common": false,
+   "alpha3": "LVA",
+   "id": "01a21589-df50-73f7-a0ff-a7587c2491c0"
+  },
+  {
+   "code": "LY",
+   "name_vi": "Libya",
+   "name_en": "Libya",
+   "common": false,
+   "alpha3": "LBY",
+   "id": "01a21589-df50-73f7-a0ff-a759e595023a"
+  },
+  {
+   "code": "MA",
+   "name_vi": "Ma-rốc",
+   "name_en": "Morocco",
+   "common": false,
+   "alpha3": "MAR",
+   "id": "01a21589-df50-73f7-a0ff-a75a5fb80b82"
+  },
+  {
+   "code": "MC",
+   "name_vi": "Monaco",
+   "name_en": "Monaco",
+   "common": false,
+   "alpha3": "MCO",
+   "id": "01a21589-df50-73f7-a0ff-a75b4e5c2d37"
+  },
+  {
+   "code": "MD",
+   "name_vi": "Moldova",
+   "name_en": "Moldova",
+   "common": false,
+   "alpha3": "MDA",
+   "id": "01a21589-df50-73f7-a0ff-a75c1eecbc84"
+  },
+  {
+   "code": "ME",
+   "name_vi": "Montenegro",
+   "name_en": "Montenegro",
+   "common": false,
+   "alpha3": "MNE",
+   "id": "01a21589-df50-73f7-a0ff-a75d41fa1aa1"
+  },
+  {
+   "code": "MF",
+   "name_vi": "St. Martin",
+   "name_en": "St. Martin",
+   "common": false,
+   "alpha3": "MAF",
+   "id": "01a21589-df50-73f7-a0ff-a75e524260a3"
+  },
+  {
+   "code": "MG",
+   "name_vi": "Madagascar",
+   "name_en": "Madagascar",
+   "common": false,
+   "alpha3": "MDG",
+   "id": "01a21589-df50-73f7-a0ff-a75fa368efc3"
+  },
+  {
+   "code": "MH",
+   "name_vi": "Quần đảo Marshall",
+   "name_en": "Marshall Islands",
+   "common": false,
+   "alpha3": "MHL",
+   "id": "01a21589-df50-73f7-a0ff-a760c405888b"
+  },
+  {
+   "code": "MK",
+   "name_vi": "Bắc Macedonia",
+   "name_en": "North Macedonia",
+   "common": false,
+   "alpha3": "MKD",
+   "id": "01a21589-df51-71ad-902f-69cb955ae95b"
+  },
+  {
+   "code": "ML",
+   "name_vi": "Mali",
+   "name_en": "Mali",
+   "common": false,
+   "alpha3": "MLI",
+   "id": "01a21589-df51-71ad-902f-69cc188d54be"
+  },
+  {
+   "code": "MM",
+   "name_vi": "Myanmar (Miến Điện)",
+   "name_en": "Myanmar (Burma)",
+   "common": false,
+   "alpha3": "MMR",
+   "id": "01a21589-df51-71ad-902f-69cd18063d46"
+  },
+  {
+   "code": "MN",
+   "name_vi": "Mông Cổ",
+   "name_en": "Mongolia",
+   "common": false,
+   "alpha3": "MNG",
+   "id": "01a21589-df51-71ad-902f-69ce35ebc738"
+  },
+  {
+   "code": "MO",
+   "name_vi": "Đặc khu Hành chính Macao, Trung Quốc",
+   "name_en": "Macao SAR China",
+   "common": false,
+   "alpha3": "MAC",
+   "id": "01a21589-df51-71ad-902f-69cfcba3126e"
+  },
+  {
+   "code": "MP",
+   "name_vi": "Quần đảo Bắc Mariana",
+   "name_en": "Northern Mariana Islands",
+   "common": false,
+   "alpha3": "MNP",
+   "id": "01a21589-df51-71ad-902f-69d0a1069127"
+  },
+  {
+   "code": "MQ",
+   "name_vi": "Martinique",
+   "name_en": "Martinique",
+   "common": false,
+   "alpha3": "MTQ",
+   "id": "01a21589-df51-71ad-902f-69d12ef4a7ab"
+  },
+  {
+   "code": "MR",
+   "name_vi": "Mauritania",
+   "name_en": "Mauritania",
+   "common": false,
+   "alpha3": "MRT",
+   "id": "01a21589-df51-71ad-902f-69d265bcacb2"
+  },
+  {
+   "code": "MS",
+   "name_vi": "Montserrat",
+   "name_en": "Montserrat",
+   "common": false,
+   "alpha3": "MSR",
+   "id": "01a21589-df51-71ad-902f-69d35b1aaea2"
+  },
+  {
+   "code": "MT",
+   "name_vi": "Malta",
+   "name_en": "Malta",
+   "common": false,
+   "alpha3": "MLT",
+   "id": "01a21589-df51-71ad-902f-69d40c89d788"
+  },
+  {
+   "code": "MU",
+   "name_vi": "Mauritius",
+   "name_en": "Mauritius",
+   "common": false,
+   "alpha3": "MUS",
+   "id": "01a21589-df51-71ad-902f-69d51057b836"
+  },
+  {
+   "code": "MV",
+   "name_vi": "Maldives",
+   "name_en": "Maldives",
+   "common": false,
+   "alpha3": "MDV",
+   "id": "01a21589-df51-71ad-902f-69d6c4903a64"
+  },
+  {
+   "code": "MW",
+   "name_vi": "Malawi",
+   "name_en": "Malawi",
+   "common": false,
+   "alpha3": "MWI",
+   "id": "01a21589-df51-71ad-902f-69d74b09fa06"
+  },
+  {
+   "code": "MX",
+   "name_vi": "Mexico",
+   "name_en": "Mexico",
+   "common": false,
+   "alpha3": "MEX",
+   "id": "01a21589-df51-71ad-902f-69d86f6949e8"
+  },
+  {
+   "code": "MY",
+   "name_vi": "Malaysia",
+   "name_en": "Malaysia",
+   "common": false,
+   "alpha3": "MYS",
+   "id": "01a21589-df51-71ad-902f-69d968ad3cf1"
+  },
+  {
+   "code": "MZ",
+   "name_vi": "Mozambique",
+   "name_en": "Mozambique",
+   "common": false,
+   "alpha3": "MOZ",
+   "id": "01a21589-df51-71ad-902f-69dac69f928a"
+  },
+  {
+   "code": "NA",
+   "name_vi": "Namibia",
+   "name_en": "Namibia",
+   "common": false,
+   "alpha3": "NAM",
+   "id": "01a21589-df51-71ad-902f-69db061dd2a5"
+  },
+  {
+   "code": "NC",
+   "name_vi": "New Caledonia",
+   "name_en": "New Caledonia",
+   "common": false,
+   "alpha3": "NCL",
+   "id": "01a21589-df51-71ad-902f-69dc0753c740"
+  },
+  {
+   "code": "NE",
+   "name_vi": "Niger",
+   "name_en": "Niger",
+   "common": false,
+   "alpha3": "NER",
+   "id": "01a21589-df51-71ad-902f-69dd3cb00797"
+  },
+  {
+   "code": "NF",
+   "name_vi": "Đảo Norfolk",
+   "name_en": "Norfolk Island",
+   "common": false,
+   "alpha3": "NFK",
+   "id": "01a21589-df51-71ad-902f-69de7b3ccd81"
+  },
+  {
+   "code": "NG",
+   "name_vi": "Nigeria",
+   "name_en": "Nigeria",
+   "common": false,
+   "alpha3": "NGA",
+   "id": "01a21589-df51-71ad-902f-69dfd6adf4e6"
+  },
+  {
+   "code": "NI",
+   "name_vi": "Nicaragua",
+   "name_en": "Nicaragua",
+   "common": false,
+   "alpha3": "NIC",
+   "id": "01a21589-df51-71ad-902f-69e013e2d4c6"
+  },
+  {
+   "code": "NL",
+   "name_vi": "Hà Lan",
+   "name_en": "Netherlands",
+   "common": false,
+   "alpha3": "NLD",
+   "id": "01a21589-df51-71ad-902f-69e1df9348ca"
+  },
+  {
+   "code": "NO",
+   "name_vi": "Na Uy",
+   "name_en": "Norway",
+   "common": false,
+   "alpha3": "NOR",
+   "id": "01a21589-df51-71ad-902f-69e26a93e8f5"
+  },
+  {
+   "code": "NP",
+   "name_vi": "Nepal",
+   "name_en": "Nepal",
+   "common": false,
+   "alpha3": "NPL",
+   "id": "01a21589-df51-71ad-902f-69e3c6ee896c"
+  },
+  {
+   "code": "NR",
+   "name_vi": "Nauru",
+   "name_en": "Nauru",
+   "common": false,
+   "alpha3": "NRU",
+   "id": "01a21589-df51-71ad-902f-69e41e1d64f5"
+  },
+  {
+   "code": "NU",
+   "name_vi": "Niue",
+   "name_en": "Niue",
+   "common": false,
+   "alpha3": "NIU",
+   "id": "01a21589-df51-71ad-902f-69e5700e0756"
+  },
+  {
+   "code": "NZ",
+   "name_vi": "New Zealand",
+   "name_en": "New Zealand",
+   "common": false,
+   "alpha3": "NZL",
+   "id": "01a21589-df51-71ad-902f-69e6520536b4"
+  },
+  {
+   "code": "OM",
+   "name_vi": "Oman",
+   "name_en": "Oman",
+   "common": false,
+   "alpha3": "OMN",
+   "id": "01a21589-df51-71ad-902f-69e7a3d96f9d"
+  },
+  {
+   "code": "PA",
+   "name_vi": "Panama",
+   "name_en": "Panama",
+   "common": false,
+   "alpha3": "PAN",
+   "id": "01a21589-df51-71ad-902f-69e82c8ca9c7"
+  },
+  {
+   "code": "PE",
+   "name_vi": "Peru",
+   "name_en": "Peru",
+   "common": false,
+   "alpha3": "PER",
+   "id": "01a21589-df51-71ad-902f-69e9b591c9dd"
+  },
+  {
+   "code": "PF",
+   "name_vi": "Polynesia thuộc Pháp",
+   "name_en": "French Polynesia",
+   "common": false,
+   "alpha3": "PYF",
+   "id": "01a21589-df51-71ad-902f-69eaaf933f84"
+  },
+  {
+   "code": "PG",
+   "name_vi": "Papua New Guinea",
+   "name_en": "Papua New Guinea",
+   "common": false,
+   "alpha3": "PNG",
+   "id": "01a21589-df51-71ad-902f-69ebfa696dc7"
+  },
+  {
+   "code": "PH",
+   "name_vi": "Philippines",
+   "name_en": "Philippines",
+   "common": false,
+   "alpha3": "PHL",
+   "id": "01a21589-df51-71ad-902f-69ec4b3c4e33"
+  },
+  {
+   "code": "PK",
+   "name_vi": "Pakistan",
+   "name_en": "Pakistan",
+   "common": false,
+   "alpha3": "PAK",
+   "id": "01a21589-df51-71ad-902f-69ed207e6ea7"
+  },
+  {
+   "code": "PL",
+   "name_vi": "Ba Lan",
+   "name_en": "Poland",
+   "common": false,
+   "alpha3": "POL",
+   "id": "01a21589-df51-71ad-902f-69eee9ad5ca5"
+  },
+  {
+   "code": "PM",
+   "name_vi": "Saint Pierre và Miquelon",
+   "name_en": "St. Pierre & Miquelon",
+   "common": false,
+   "alpha3": "SPM",
+   "id": "01a21589-df51-71ad-902f-69efc26f4c46"
+  },
+  {
+   "code": "PN",
+   "name_vi": "Quần đảo Pitcairn",
+   "name_en": "Pitcairn Islands",
+   "common": false,
+   "alpha3": "PCN",
+   "id": "01a21589-df51-71ad-902f-69f076764f73"
+  },
+  {
+   "code": "PR",
+   "name_vi": "Puerto Rico",
+   "name_en": "Puerto Rico",
+   "common": false,
+   "alpha3": "PRI",
+   "id": "01a21589-df51-71ad-902f-69f1bfd6c9b8"
+  },
+  {
+   "code": "PS",
+   "name_vi": "Lãnh thổ Palestine",
+   "name_en": "Palestinian Territories",
+   "common": false,
+   "alpha3": "PSE",
+   "id": "01a21589-df51-71ad-902f-69f2ceede74d"
+  },
+  {
+   "code": "PT",
+   "name_vi": "Bồ Đào Nha",
+   "name_en": "Portugal",
+   "common": false,
+   "alpha3": "PRT",
+   "id": "01a21589-df51-71ad-902f-69f3d4efc4d4"
+  },
+  {
+   "code": "PW",
+   "name_vi": "Palau",
+   "name_en": "Palau",
+   "common": false,
+   "alpha3": "PLW",
+   "id": "01a21589-df51-71ad-902f-69f47a74a53a"
+  },
+  {
+   "code": "PY",
+   "name_vi": "Paraguay",
+   "name_en": "Paraguay",
+   "common": false,
+   "alpha3": "PRY",
+   "id": "01a21589-df51-71ad-902f-69f5171d6fa9"
+  },
+  {
+   "code": "QA",
+   "name_vi": "Qatar",
+   "name_en": "Qatar",
+   "common": false,
+   "alpha3": "QAT",
+   "id": "01a21589-df51-71ad-902f-69f6b0cb074f"
+  },
+  {
+   "code": "RE",
+   "name_vi": "Réunion",
+   "name_en": "Réunion",
+   "common": false,
+   "alpha3": "REU",
+   "id": "01a21589-df51-71ad-902f-69f78bd51b40"
+  },
+  {
+   "code": "RO",
+   "name_vi": "Romania",
+   "name_en": "Romania",
+   "common": false,
+   "alpha3": "ROU",
+   "id": "01a21589-df51-71ad-902f-69f88c19c3ef"
+  },
+  {
+   "code": "RS",
+   "name_vi": "Serbia",
+   "name_en": "Serbia",
+   "common": false,
+   "alpha3": "SRB",
+   "id": "01a21589-df51-71ad-902f-69f9abddfc7c"
+  },
+  {
+   "code": "RU",
+   "name_vi": "Nga",
+   "name_en": "Russia",
+   "common": false,
+   "alpha3": "RUS",
+   "id": "01a21589-df51-71ad-902f-69fa58656056"
+  },
+  {
+   "code": "RW",
+   "name_vi": "Rwanda",
+   "name_en": "Rwanda",
+   "common": false,
+   "alpha3": "RWA",
+   "id": "01a21589-df51-71ad-902f-69fb189e153c"
+  },
+  {
+   "code": "SA",
+   "name_vi": "Ả Rập Xê-út",
+   "name_en": "Saudi Arabia",
+   "common": false,
+   "alpha3": "SAU",
+   "id": "01a21589-df51-71ad-902f-69fcaf0b9876"
+  },
+  {
+   "code": "SB",
+   "name_vi": "Quần đảo Solomon",
+   "name_en": "Solomon Islands",
+   "common": false,
+   "alpha3": "SLB",
+   "id": "01a21589-df51-71ad-902f-69fd491deb69"
+  },
+  {
+   "code": "SC",
+   "name_vi": "Seychelles",
+   "name_en": "Seychelles",
+   "common": false,
+   "alpha3": "SYC",
+   "id": "01a21589-df51-71ad-902f-69fed5b056fd"
+  },
+  {
+   "code": "SD",
+   "name_vi": "Sudan",
+   "name_en": "Sudan",
+   "common": false,
+   "alpha3": "SDN",
+   "id": "01a21589-df51-71ad-902f-69ff77c351e2"
+  },
+  {
+   "code": "SE",
+   "name_vi": "Thụy Điển",
+   "name_en": "Sweden",
+   "common": false,
+   "alpha3": "SWE",
+   "id": "01a21589-df51-71ad-902f-6a0024ae7f0a"
+  },
+  {
+   "code": "SG",
+   "name_vi": "Singapore",
+   "name_en": "Singapore",
+   "common": false,
+   "alpha3": "SGP",
+   "id": "01a21589-df51-71ad-902f-6a0178b068d7"
+  },
+  {
+   "code": "SH",
+   "name_vi": "St. Helena",
+   "name_en": "St. Helena",
+   "common": false,
+   "alpha3": "SHN",
+   "id": "01a21589-df51-71ad-902f-6a02c6b85309"
+  },
+  {
+   "code": "SI",
+   "name_vi": "Slovenia",
+   "name_en": "Slovenia",
+   "common": false,
+   "alpha3": "SVN",
+   "id": "01a21589-df51-71ad-902f-6a03bfc0cf17"
+  },
+  {
+   "code": "SJ",
+   "name_vi": "Svalbard và Jan Mayen",
+   "name_en": "Svalbard & Jan Mayen",
+   "common": false,
+   "alpha3": "SJM",
+   "id": "01a21589-df51-71ad-902f-6a04a2cc6270"
+  },
+  {
+   "code": "SK",
+   "name_vi": "Slovakia",
+   "name_en": "Slovakia",
+   "common": false,
+   "alpha3": "SVK",
+   "id": "01a21589-df51-71ad-902f-6a050479b76b"
+  },
+  {
+   "code": "SL",
+   "name_vi": "Sierra Leone",
+   "name_en": "Sierra Leone",
+   "common": false,
+   "alpha3": "SLE",
+   "id": "01a21589-df51-71ad-902f-6a0631fc7b83"
+  },
+  {
+   "code": "SM",
+   "name_vi": "San Marino",
+   "name_en": "San Marino",
+   "common": false,
+   "alpha3": "SMR",
+   "id": "01a21589-df51-71ad-902f-6a0757cd4c94"
+  },
+  {
+   "code": "SN",
+   "name_vi": "Senegal",
+   "name_en": "Senegal",
+   "common": false,
+   "alpha3": "SEN",
+   "id": "01a21589-df51-71ad-902f-6a08039b115a"
+  },
+  {
+   "code": "SO",
+   "name_vi": "Somalia",
+   "name_en": "Somalia",
+   "common": false,
+   "alpha3": "SOM",
+   "id": "01a21589-df51-71ad-902f-6a094f468012"
+  },
+  {
+   "code": "SR",
+   "name_vi": "Suriname",
+   "name_en": "Suriname",
+   "common": false,
+   "alpha3": "SUR",
+   "id": "01a21589-df51-71ad-902f-6a0a71162810"
+  },
+  {
+   "code": "SS",
+   "name_vi": "Nam Sudan",
+   "name_en": "South Sudan",
+   "common": false,
+   "alpha3": "SSD",
+   "id": "01a21589-df51-71ad-902f-6a0b71040a39"
+  },
+  {
+   "code": "ST",
+   "name_vi": "São Tomé và Príncipe",
+   "name_en": "São Tomé & Príncipe",
+   "common": false,
+   "alpha3": "STP",
+   "id": "01a21589-df51-71ad-902f-6a0cfd84da80"
+  },
+  {
+   "code": "SV",
+   "name_vi": "El Salvador",
+   "name_en": "El Salvador",
+   "common": false,
+   "alpha3": "SLV",
+   "id": "01a21589-df51-71ad-902f-6a0d6b0fa909"
+  },
+  {
+   "code": "SX",
+   "name_vi": "Sint Maarten",
+   "name_en": "Sint Maarten",
+   "common": false,
+   "alpha3": "SXM",
+   "id": "01a21589-df51-71ad-902f-6a0e42281fec"
+  },
+  {
+   "code": "SY",
+   "name_vi": "Syria",
+   "name_en": "Syria",
+   "common": false,
+   "alpha3": "SYR",
+   "id": "01a21589-df51-71ad-902f-6a0f456419bf"
+  },
+  {
+   "code": "SZ",
+   "name_vi": "Eswatini",
+   "name_en": "Eswatini",
+   "common": false,
+   "alpha3": "SWZ",
+   "id": "01a21589-df51-71ad-902f-6a1028af6809"
+  },
+  {
+   "code": "TC",
+   "name_vi": "Quần đảo Turks và Caicos",
+   "name_en": "Turks & Caicos Islands",
+   "common": false,
+   "alpha3": "TCA",
+   "id": "01a21589-df51-71ad-902f-6a1177cbcf01"
+  },
+  {
+   "code": "TD",
+   "name_vi": "Chad",
+   "name_en": "Chad",
+   "common": false,
+   "alpha3": "TCD",
+   "id": "01a21589-df51-71ad-902f-6a129562a4ee"
+  },
+  {
+   "code": "TF",
+   "name_vi": "Lãnh thổ phía Nam Thuộc Pháp",
+   "name_en": "French Southern Territories",
+   "common": false,
+   "alpha3": "ATF",
+   "id": "01a21589-df51-71ad-902f-6a1341467534"
+  },
+  {
+   "code": "TG",
+   "name_vi": "Togo",
+   "name_en": "Togo",
+   "common": false,
+   "alpha3": "TGO",
+   "id": "01a21589-df51-71ad-902f-6a14a2410c30"
+  },
+  {
+   "code": "TH",
+   "name_vi": "Thái Lan",
+   "name_en": "Thailand",
+   "common": true,
+   "alpha3": "THA",
+   "id": "01a21589-df51-71ad-902f-6a15a299d1a0"
+  },
+  {
+   "code": "TJ",
+   "name_vi": "Tajikistan",
+   "name_en": "Tajikistan",
+   "common": false,
+   "alpha3": "TJK",
+   "id": "01a21589-df51-71ad-902f-6a169e524b1e"
+  },
+  {
+   "code": "TK",
+   "name_vi": "Tokelau",
+   "name_en": "Tokelau",
+   "common": false,
+   "alpha3": "TKL",
+   "id": "01a21589-df51-71ad-902f-6a176cb61363"
+  },
+  {
+   "code": "TL",
+   "name_vi": "Timor-Leste",
+   "name_en": "Timor-Leste",
+   "common": false,
+   "alpha3": "TLS",
+   "id": "01a21589-df51-71ad-902f-6a18da90af6c"
+  },
+  {
+   "code": "TM",
+   "name_vi": "Turkmenistan",
+   "name_en": "Turkmenistan",
+   "common": false,
+   "alpha3": "TKM",
+   "id": "01a21589-df51-71ad-902f-6a19dd9e6c85"
+  },
+  {
+   "code": "TN",
+   "name_vi": "Tunisia",
+   "name_en": "Tunisia",
+   "common": false,
+   "alpha3": "TUN",
+   "id": "01a21589-df51-71ad-902f-6a1a022f3b0b"
+  },
+  {
+   "code": "TO",
+   "name_vi": "Tonga",
+   "name_en": "Tonga",
+   "common": false,
+   "alpha3": "TON",
+   "id": "01a21589-df51-71ad-902f-6a1bb5ee7f40"
+  },
+  {
+   "code": "TR",
+   "name_vi": "Thổ Nhĩ Kỳ",
+   "name_en": "Türkiye",
+   "common": false,
+   "alpha3": "TUR",
+   "id": "01a21589-df51-71ad-902f-6a1c9276246b"
+  },
+  {
+   "code": "TT",
+   "name_vi": "Trinidad và Tobago",
+   "name_en": "Trinidad & Tobago",
+   "common": false,
+   "alpha3": "TTO",
+   "id": "01a21589-df51-71ad-902f-6a1d48dd5d58"
+  },
+  {
+   "code": "TV",
+   "name_vi": "Tuvalu",
+   "name_en": "Tuvalu",
+   "common": false,
+   "alpha3": "TUV",
+   "id": "01a21589-df51-71ad-902f-6a1e78cf1421"
+  },
+  {
+   "code": "TW",
+   "name_vi": "Đài Loan",
+   "name_en": "Taiwan",
+   "common": true,
+   "alpha3": "TWN",
+   "id": "01a21589-df51-71ad-902f-6a1f60a2086a"
+  },
+  {
+   "code": "TZ",
+   "name_vi": "Tanzania",
+   "name_en": "Tanzania",
+   "common": false,
+   "alpha3": "TZA",
+   "id": "01a21589-df51-71ad-902f-6a206449178c"
+  },
+  {
+   "code": "UA",
+   "name_vi": "Ukraina",
+   "name_en": "Ukraine",
+   "common": false,
+   "alpha3": "UKR",
+   "id": "01a21589-df51-71ad-902f-6a21ec42264c"
+  },
+  {
+   "code": "UG",
+   "name_vi": "Uganda",
+   "name_en": "Uganda",
+   "common": false,
+   "alpha3": "UGA",
+   "id": "01a21589-df51-71ad-902f-6a226c4776c1"
+  },
+  {
+   "code": "UM",
+   "name_vi": "Các tiểu đảo xa của Hoa Kỳ",
+   "name_en": "U.S. Outlying Islands",
+   "common": false,
+   "alpha3": "UMI",
+   "id": "01a21589-df51-71ad-902f-6a2355452e06"
+  },
+  {
+   "code": "US",
+   "name_vi": "Hoa Kỳ",
+   "name_en": "United States",
+   "common": true,
+   "alpha3": "USA",
+   "id": "01a21589-df51-71ad-902f-6a241002b8cd"
+  },
+  {
+   "code": "UY",
+   "name_vi": "Uruguay",
+   "name_en": "Uruguay",
+   "common": false,
+   "alpha3": "URY",
+   "id": "01a21589-df51-71ad-902f-6a25e46be6dd"
+  },
+  {
+   "code": "UZ",
+   "name_vi": "Uzbekistan",
+   "name_en": "Uzbekistan",
+   "common": false,
+   "alpha3": "UZB",
+   "id": "01a21589-df51-71ad-902f-6a26a9b5228a"
+  },
+  {
+   "code": "VA",
+   "name_vi": "Thành Vatican",
+   "name_en": "Vatican City",
+   "common": false,
+   "alpha3": "VAT",
+   "id": "01a21589-df51-71ad-902f-6a27a5e11af5"
+  },
+  {
+   "code": "VC",
+   "name_vi": "St. Vincent và Grenadines",
+   "name_en": "St. Vincent & Grenadines",
+   "common": false,
+   "alpha3": "VCT",
+   "id": "01a21589-df51-71ad-902f-6a28febd6afd"
+  },
+  {
+   "code": "VE",
+   "name_vi": "Venezuela",
+   "name_en": "Venezuela",
+   "common": false,
+   "alpha3": "VEN",
+   "id": "01a21589-df51-71ad-902f-6a2906db6db6"
+  },
+  {
+   "code": "VG",
+   "name_vi": "Quần đảo Virgin thuộc Anh",
+   "name_en": "British Virgin Islands",
+   "common": false,
+   "alpha3": "VGB",
+   "id": "01a21589-df51-71ad-902f-6a2a5e2155bd"
+  },
+  {
+   "code": "VI",
+   "name_vi": "Quần đảo Virgin thuộc Hoa Kỳ",
+   "name_en": "U.S. Virgin Islands",
+   "common": false,
+   "alpha3": "VIR",
+   "id": "01a21589-df51-71ad-902f-6a2bd7fb0a63"
+  },
+  {
+   "code": "VN",
+   "name_vi": "Việt Nam",
+   "name_en": "Vietnam",
+   "common": true,
+   "alpha3": "VNM",
+   "id": "01a21589-df51-71ad-902f-6a2c7a7edcf1"
+  },
+  {
+   "code": "VU",
+   "name_vi": "Vanuatu",
+   "name_en": "Vanuatu",
+   "common": false,
+   "alpha3": "VUT",
+   "id": "01a21589-df51-71ad-902f-6a2d892ed5a9"
+  },
+  {
+   "code": "WF",
+   "name_vi": "Wallis và Futuna",
+   "name_en": "Wallis & Futuna",
+   "common": false,
+   "alpha3": "WLF",
+   "id": "01a21589-df51-71ad-902f-6a2eb529b26d"
+  },
+  {
+   "code": "WS",
+   "name_vi": "Samoa",
+   "name_en": "Samoa",
+   "common": false,
+   "alpha3": "WSM",
+   "id": "01a21589-df51-71ad-902f-6a2fc115ba3d"
+  },
+  {
+   "code": "YE",
+   "name_vi": "Yemen",
+   "name_en": "Yemen",
+   "common": false,
+   "alpha3": "YEM",
+   "id": "01a21589-df51-71ad-902f-6a30a254e213"
+  },
+  {
+   "code": "YT",
+   "name_vi": "Mayotte",
+   "name_en": "Mayotte",
+   "common": false,
+   "alpha3": "MYT",
+   "id": "01a21589-df51-71ad-902f-6a31a77bfcce"
+  },
+  {
+   "code": "ZA",
+   "name_vi": "Nam Phi",
+   "name_en": "South Africa",
+   "common": false,
+   "alpha3": "ZAF",
+   "id": "01a21589-df51-71ad-902f-6a3269320731"
+  },
+  {
+   "code": "ZM",
+   "name_vi": "Zambia",
+   "name_en": "Zambia",
+   "common": false,
+   "alpha3": "ZMB",
+   "id": "01a21589-df51-71ad-902f-6a336148f6d3"
+  },
+  {
+   "code": "ZW",
+   "name_vi": "Zimbabwe",
+   "name_en": "Zimbabwe",
+   "common": false,
+   "alpha3": "ZWE",
+   "id": "01a21589-df51-71ad-902f-6a34b45b4372"
+  }
+ ],
+ "languages": [
+  {
+   "code": "aa",
+   "name_vi": "Tiếng Afar",
+   "name_en": "Afar",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a35b970c5f0"
+  },
+  {
+   "code": "ab",
+   "name_vi": "Tiếng Abkhazia",
+   "name_en": "Abkhazian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3648f94621"
+  },
+  {
+   "code": "ae",
+   "name_vi": "Tiếng Avestan",
+   "name_en": "Avestan",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a37998e01ba"
+  },
+  {
+   "code": "af",
+   "name_vi": "Tiếng Hà Lan (Nam Phi)",
+   "name_en": "Afrikaans",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3847badcee"
+  },
+  {
+   "code": "ak",
+   "name_vi": "Tiếng Akan",
+   "name_en": "Akan",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a39a40d2ba3"
+  },
+  {
+   "code": "am",
+   "name_vi": "Tiếng Amharic",
+   "name_en": "Amharic",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3a2fe8c89c"
+  },
+  {
+   "code": "an",
+   "name_vi": "Tiếng Aragon",
+   "name_en": "Aragonese",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3ba5e0e2d0"
+  },
+  {
+   "code": "ar",
+   "name_vi": "Tiếng Ả Rập",
+   "name_en": "Arabic",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3ccad837b3"
+  },
+  {
+   "code": "as",
+   "name_vi": "Tiếng Assam",
+   "name_en": "Assamese",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3d863b7295"
+  },
+  {
+   "code": "av",
+   "name_vi": "Tiếng Avaric",
+   "name_en": "Avaric",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3ef56844b6"
+  },
+  {
+   "code": "ay",
+   "name_vi": "Tiếng Aymara",
+   "name_en": "Aymara",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a3f6adcf764"
+  },
+  {
+   "code": "az",
+   "name_vi": "Tiếng Azerbaijan",
+   "name_en": "Azerbaijani",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a409d112c87"
+  },
+  {
+   "code": "ba",
+   "name_vi": "Tiếng Bashkir",
+   "name_en": "Bashkir",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a411598f2e7"
+  },
+  {
+   "code": "be",
+   "name_vi": "Tiếng Belarus",
+   "name_en": "Belarusian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a42500beb18"
+  },
+  {
+   "code": "bg",
+   "name_vi": "Tiếng Bulgaria",
+   "name_en": "Bulgarian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a435c6a6ee9"
+  },
+  {
+   "code": "bi",
+   "name_vi": "Tiếng Bislama",
+   "name_en": "Bislama",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a442ab192d8"
+  },
+  {
+   "code": "bm",
+   "name_vi": "Tiếng Bambara",
+   "name_en": "Bambara",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a45b8cb243b"
+  },
+  {
+   "code": "bn",
+   "name_vi": "Tiếng Bangla",
+   "name_en": "Bangla",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a46034118e5"
+  },
+  {
+   "code": "bo",
+   "name_vi": "Tiếng Tây Tạng",
+   "name_en": "Tibetan",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4709f16c03"
+  },
+  {
+   "code": "br",
+   "name_vi": "Tiếng Breton",
+   "name_en": "Breton",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a48c72cdf0a"
+  },
+  {
+   "code": "bs",
+   "name_vi": "Tiếng Bosnia",
+   "name_en": "Bosnian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a49ed68c5ab"
+  },
+  {
+   "code": "ca",
+   "name_vi": "Tiếng Catalan",
+   "name_en": "Catalan",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4a4c86975e"
+  },
+  {
+   "code": "ce",
+   "name_vi": "Tiếng Chechen",
+   "name_en": "Chechen",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4b553f9f96"
+  },
+  {
+   "code": "ch",
+   "name_vi": "Tiếng Chamorro",
+   "name_en": "Chamorro",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4ca644983c"
+  },
+  {
+   "code": "co",
+   "name_vi": "Tiếng Corsica",
+   "name_en": "Corsican",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4df33ca5ff"
+  },
+  {
+   "code": "cr",
+   "name_vi": "Tiếng Cree",
+   "name_en": "Cree",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4e818b3ef1"
+  },
+  {
+   "code": "cs",
+   "name_vi": "Tiếng Séc",
+   "name_en": "Czech",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a4ff5265089"
+  },
+  {
+   "code": "cu",
+   "name_vi": "Tiếng Slavơ Nhà thờ",
+   "name_en": "Church Slavic",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a503c3e744e"
+  },
+  {
+   "code": "cv",
+   "name_vi": "Tiếng Chuvash",
+   "name_en": "Chuvash",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a51af44fc84"
+  },
+  {
+   "code": "cy",
+   "name_vi": "Tiếng Wales",
+   "name_en": "Welsh",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a52413809f3"
+  },
+  {
+   "code": "da",
+   "name_vi": "Tiếng Đan Mạch",
+   "name_en": "Danish",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a538d9ba3ec"
+  },
+  {
+   "code": "de",
+   "name_vi": "Tiếng Đức",
+   "name_en": "German",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a54955f6e40"
+  },
+  {
+   "code": "dv",
+   "name_vi": "Tiếng Divehi",
+   "name_en": "Divehi",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a559029d584"
+  },
+  {
+   "code": "dz",
+   "name_vi": "Tiếng Dzongkha",
+   "name_en": "Dzongkha",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a56033eda27"
+  },
+  {
+   "code": "ee",
+   "name_vi": "Tiếng Ewe",
+   "name_en": "Ewe",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a579306cfb2"
+  },
+  {
+   "code": "el",
+   "name_vi": "Tiếng Hy Lạp",
+   "name_en": "Greek",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a58ebef8bc4"
+  },
+  {
+   "code": "en",
+   "name_vi": "Tiếng Anh",
+   "name_en": "English",
+   "common": true,
+   "id": "01a21589-df51-71ad-902f-6a59d5939c06"
+  },
+  {
+   "code": "eo",
+   "name_vi": "Tiếng Quốc Tế Ngữ",
+   "name_en": "Esperanto",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a5a6e9f3382"
+  },
+  {
+   "code": "es",
+   "name_vi": "Tiếng Tây Ban Nha",
+   "name_en": "Spanish",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a5b4e727eed"
+  },
+  {
+   "code": "et",
+   "name_vi": "Tiếng Estonia",
+   "name_en": "Estonian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a5ca6420b78"
+  },
+  {
+   "code": "eu",
+   "name_vi": "Tiếng Basque",
+   "name_en": "Basque",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a5de89de1d9"
+  },
+  {
+   "code": "fa",
+   "name_vi": "Tiếng Ba Tư",
+   "name_en": "Persian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a5e20bdc9f1"
+  },
+  {
+   "code": "ff",
+   "name_vi": "Tiếng Fulah",
+   "name_en": "Fula",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a5fb6dd9139"
+  },
+  {
+   "code": "fi",
+   "name_vi": "Tiếng Phần Lan",
+   "name_en": "Finnish",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a607bcd6d30"
+  },
+  {
+   "code": "fj",
+   "name_vi": "Tiếng Fiji",
+   "name_en": "Fijian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a61ee7ea09c"
+  },
+  {
+   "code": "fo",
+   "name_vi": "Tiếng Faroe",
+   "name_en": "Faroese",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a626f44a0a6"
+  },
+  {
+   "code": "fr",
+   "name_vi": "Tiếng Pháp",
+   "name_en": "French",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a63dec98bc7"
+  },
+  {
+   "code": "fy",
+   "name_vi": "Tiếng Frisia",
+   "name_en": "Western Frisian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a64e597709a"
+  },
+  {
+   "code": "ga",
+   "name_vi": "Tiếng Ireland",
+   "name_en": "Irish",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a65d43cda5b"
+  },
+  {
+   "code": "gd",
+   "name_vi": "Tiếng Gael Scotland",
+   "name_en": "Scottish Gaelic",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a666b65e520"
+  },
+  {
+   "code": "gl",
+   "name_vi": "Tiếng Galician",
+   "name_en": "Galician",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a67ae1c7702"
+  },
+  {
+   "code": "gn",
+   "name_vi": "Tiếng Guarani",
+   "name_en": "Guarani",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a68d320c52a"
+  },
+  {
+   "code": "gu",
+   "name_vi": "Tiếng Gujarati",
+   "name_en": "Gujarati",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6919d529db"
+  },
+  {
+   "code": "gv",
+   "name_vi": "Tiếng Manx",
+   "name_en": "Manx",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6a098d7cc7"
+  },
+  {
+   "code": "ha",
+   "name_vi": "Tiếng Hausa",
+   "name_en": "Hausa",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6bd9c04f30"
+  },
+  {
+   "code": "he",
+   "name_vi": "Tiếng Do Thái",
+   "name_en": "Hebrew",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6c46af855a"
+  },
+  {
+   "code": "hi",
+   "name_vi": "Tiếng Hindi",
+   "name_en": "Hindi",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6d4f9aa8de"
+  },
+  {
+   "code": "ho",
+   "name_vi": "Tiếng Hiri Motu",
+   "name_en": "Hiri Motu",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6e9ec07723"
+  },
+  {
+   "code": "hr",
+   "name_vi": "Tiếng Croatia",
+   "name_en": "Croatian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a6fdf1faf05"
+  },
+  {
+   "code": "ht",
+   "name_vi": "Tiếng Haiti",
+   "name_en": "Haitian Creole",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a701326feed"
+  },
+  {
+   "code": "hu",
+   "name_vi": "Tiếng Hungary",
+   "name_en": "Hungarian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a71436b84c0"
+  },
+  {
+   "code": "hy",
+   "name_vi": "Tiếng Armenia",
+   "name_en": "Armenian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a7228befb92"
+  },
+  {
+   "code": "hz",
+   "name_vi": "Tiếng Herero",
+   "name_en": "Herero",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a73e0dedfb6"
+  },
+  {
+   "code": "ia",
+   "name_vi": "Tiếng Khoa Học Quốc Tế",
+   "name_en": "Interlingua",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a74d93e407d"
+  },
+  {
+   "code": "id",
+   "name_vi": "Tiếng Indonesia",
+   "name_en": "Indonesian",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a752cf8ec11"
+  },
+  {
+   "code": "ie",
+   "name_vi": "Tiếng Interlingue",
+   "name_en": "Interlingue",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a762e295fac"
+  },
+  {
+   "code": "ig",
+   "name_vi": "Tiếng Igbo",
+   "name_en": "Igbo",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a772b950139"
+  },
+  {
+   "code": "ii",
+   "name_vi": "Tiếng Di Tứ Xuyên",
+   "name_en": "Sichuan Yi",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a78a7b9c3c1"
+  },
+  {
+   "code": "ik",
+   "name_vi": "Tiếng Inupiaq",
+   "name_en": "Inupiaq",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a79e1661478"
+  },
+  {
+   "code": "io",
+   "name_vi": "Tiếng Ido",
+   "name_en": "Ido",
+   "common": false,
+   "id": "01a21589-df51-71ad-902f-6a7af5ff05b4"
+  },
+  {
+   "code": "is",
+   "name_vi": "Tiếng Iceland",
+   "name_en": "Icelandic",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7936fd0942ef"
+  },
+  {
+   "code": "it",
+   "name_vi": "Tiếng Italy",
+   "name_en": "Italian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79378c2da7d3"
+  },
+  {
+   "code": "iu",
+   "name_vi": "Tiếng Inuktitut",
+   "name_en": "Inuktitut",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79381bb1b30c"
+  },
+  {
+   "code": "ja",
+   "name_vi": "Tiếng Nhật",
+   "name_en": "Japanese",
+   "common": true,
+   "id": "01a21589-df52-7582-a487-7939eb6525e5"
+  },
+  {
+   "code": "jv",
+   "name_vi": "Tiếng Java",
+   "name_en": "Javanese",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-793a36489e65"
+  },
+  {
+   "code": "ka",
+   "name_vi": "Tiếng Georgia",
+   "name_en": "Georgian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-793bebb3e008"
+  },
+  {
+   "code": "kg",
+   "name_vi": "Tiếng Kongo",
+   "name_en": "Kongo",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-793c17de3832"
+  },
+  {
+   "code": "ki",
+   "name_vi": "Tiếng Kikuyu",
+   "name_en": "Kikuyu",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-793d792a5e49"
+  },
+  {
+   "code": "kj",
+   "name_vi": "Tiếng Kuanyama",
+   "name_en": "Kuanyama",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-793ebec04cbd"
+  },
+  {
+   "code": "kk",
+   "name_vi": "Tiếng Kazakh",
+   "name_en": "Kazakh",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-793f1644714a"
+  },
+  {
+   "code": "kl",
+   "name_vi": "Tiếng Kalaallisut",
+   "name_en": "Kalaallisut",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794040e370ef"
+  },
+  {
+   "code": "km",
+   "name_vi": "Tiếng Khmer",
+   "name_en": "Khmer",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7941eebcb3f2"
+  },
+  {
+   "code": "kn",
+   "name_vi": "Tiếng Kannada",
+   "name_en": "Kannada",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79424b2eaee3"
+  },
+  {
+   "code": "ko",
+   "name_vi": "Tiếng Hàn",
+   "name_en": "Korean",
+   "common": true,
+   "id": "01a21589-df52-7582-a487-79435af17573"
+  },
+  {
+   "code": "kr",
+   "name_vi": "Tiếng Kanuri",
+   "name_en": "Kanuri",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79440db97273"
+  },
+  {
+   "code": "ks",
+   "name_vi": "Tiếng Kashmir",
+   "name_en": "Kashmiri",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7945bf844997"
+  },
+  {
+   "code": "ku",
+   "name_vi": "Tiếng Kurd",
+   "name_en": "Kurdish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7946cf95a5e5"
+  },
+  {
+   "code": "kv",
+   "name_vi": "Tiếng Komi",
+   "name_en": "Komi",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794794f29fdf"
+  },
+  {
+   "code": "kw",
+   "name_vi": "Tiếng Cornwall",
+   "name_en": "Cornish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79486386648e"
+  },
+  {
+   "code": "ky",
+   "name_vi": "Tiếng Kyrgyz",
+   "name_en": "Kyrgyz",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7949c1353bc3"
+  },
+  {
+   "code": "la",
+   "name_vi": "Tiếng La-tinh",
+   "name_en": "Latin",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794a8a6a3935"
+  },
+  {
+   "code": "lb",
+   "name_vi": "Tiếng Luxembourg",
+   "name_en": "Luxembourgish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794b6f72f05c"
+  },
+  {
+   "code": "lg",
+   "name_vi": "Tiếng Ganda",
+   "name_en": "Ganda",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794c5f470d2f"
+  },
+  {
+   "code": "li",
+   "name_vi": "Tiếng Limburg",
+   "name_en": "Limburgish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794d758fe9de"
+  },
+  {
+   "code": "ln",
+   "name_vi": "Tiếng Lingala",
+   "name_en": "Lingala",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794e4e5a8735"
+  },
+  {
+   "code": "lo",
+   "name_vi": "Tiếng Lào",
+   "name_en": "Lao",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-794f8cf20065"
+  },
+  {
+   "code": "lt",
+   "name_vi": "Tiếng Litva",
+   "name_en": "Lithuanian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7950504a7f5e"
+  },
+  {
+   "code": "lu",
+   "name_vi": "Tiếng Luba-Katanga",
+   "name_en": "Luba-Katanga",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79517a216595"
+  },
+  {
+   "code": "lv",
+   "name_vi": "Tiếng Latvia",
+   "name_en": "Latvian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7952f98d3157"
+  },
+  {
+   "code": "mg",
+   "name_vi": "Tiếng Malagasy",
+   "name_en": "Malagasy",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7953afea79ae"
+  },
+  {
+   "code": "mh",
+   "name_vi": "Tiếng Marshall",
+   "name_en": "Marshallese",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7954f0349d83"
+  },
+  {
+   "code": "mi",
+   "name_vi": "Tiếng Māori",
+   "name_en": "Māori",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7955fcc05b54"
+  },
+  {
+   "code": "mk",
+   "name_vi": "Tiếng Macedonia",
+   "name_en": "Macedonian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7956caa4ea7a"
+  },
+  {
+   "code": "ml",
+   "name_vi": "Tiếng Malayalam",
+   "name_en": "Malayalam",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7957a6a3e1fd"
+  },
+  {
+   "code": "mn",
+   "name_vi": "Tiếng Mông Cổ",
+   "name_en": "Mongolian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7958bc36f7a4"
+  },
+  {
+   "code": "mr",
+   "name_vi": "Tiếng Marathi",
+   "name_en": "Marathi",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7959ecba4d33"
+  },
+  {
+   "code": "ms",
+   "name_vi": "Tiếng Mã Lai",
+   "name_en": "Malay",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-795a8c7eb727"
+  },
+  {
+   "code": "mt",
+   "name_vi": "Tiếng Malta",
+   "name_en": "Maltese",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-795b20b8893e"
+  },
+  {
+   "code": "my",
+   "name_vi": "Tiếng Miến Điện",
+   "name_en": "Burmese",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-795cba4b33cb"
+  },
+  {
+   "code": "na",
+   "name_vi": "Tiếng Nauru",
+   "name_en": "Nauru",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-795d27fd7c38"
+  },
+  {
+   "code": "nb",
+   "name_vi": "Tiếng Na Uy (Bokmål)",
+   "name_en": "Norwegian Bokmål",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-795ecb9438bc"
+  },
+  {
+   "code": "nd",
+   "name_vi": "Tiếng Ndebele Miền Bắc",
+   "name_en": "North Ndebele",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-795f79930653"
+  },
+  {
+   "code": "ne",
+   "name_vi": "Tiếng Nepal",
+   "name_en": "Nepali",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7960ea1d7cba"
+  },
+  {
+   "code": "ng",
+   "name_vi": "Tiếng Ndonga",
+   "name_en": "Ndonga",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796175ff8220"
+  },
+  {
+   "code": "nl",
+   "name_vi": "Tiếng Hà Lan",
+   "name_en": "Dutch",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79625dd0d7ac"
+  },
+  {
+   "code": "nn",
+   "name_vi": "Tiếng Na Uy (Nynorsk)",
+   "name_en": "Norwegian Nynorsk",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7963b196c9f1"
+  },
+  {
+   "code": "no",
+   "name_vi": "Tiếng Na Uy",
+   "name_en": "Norwegian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796403597b36"
+  },
+  {
+   "code": "nr",
+   "name_vi": "Tiếng Ndebele Miền Nam",
+   "name_en": "South Ndebele",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7965417bcbbf"
+  },
+  {
+   "code": "nv",
+   "name_vi": "Tiếng Navajo",
+   "name_en": "Navajo",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796663a07446"
+  },
+  {
+   "code": "ny",
+   "name_vi": "Tiếng Nyanja",
+   "name_en": "Nyanja",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796714f0c29f"
+  },
+  {
+   "code": "oc",
+   "name_vi": "Tiếng Occitan",
+   "name_en": "Occitan",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79683d8a8a2a"
+  },
+  {
+   "code": "oj",
+   "name_vi": "Tiếng Ojibwa",
+   "name_en": "Ojibwa",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7969b27e649a"
+  },
+  {
+   "code": "om",
+   "name_vi": "Tiếng Oromo",
+   "name_en": "Oromo",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796aa8b5e00c"
+  },
+  {
+   "code": "or",
+   "name_vi": "Tiếng Odia",
+   "name_en": "Odia",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796b87f24642"
+  },
+  {
+   "code": "os",
+   "name_vi": "Tiếng Ossetic",
+   "name_en": "Ossetic",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796c7b92a591"
+  },
+  {
+   "code": "pa",
+   "name_vi": "Tiếng Punjab",
+   "name_en": "Punjabi",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796d024cbd9c"
+  },
+  {
+   "code": "pi",
+   "name_vi": "Tiếng Pali",
+   "name_en": "Pali",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796ea6e02c67"
+  },
+  {
+   "code": "pl",
+   "name_vi": "Tiếng Ba Lan",
+   "name_en": "Polish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-796f1c4f0b20"
+  },
+  {
+   "code": "ps",
+   "name_vi": "Tiếng Pashto",
+   "name_en": "Pashto",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79706a8a2f7d"
+  },
+  {
+   "code": "pt",
+   "name_vi": "Tiếng Bồ Đào Nha",
+   "name_en": "Portuguese",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79716557c829"
+  },
+  {
+   "code": "qu",
+   "name_vi": "Tiếng Quechua",
+   "name_en": "Quechua",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79722e352738"
+  },
+  {
+   "code": "rm",
+   "name_vi": "Tiếng Romansh",
+   "name_en": "Romansh",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7973b4782ea5"
+  },
+  {
+   "code": "rn",
+   "name_vi": "Tiếng Rundi",
+   "name_en": "Rundi",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79742446d816"
+  },
+  {
+   "code": "ro",
+   "name_vi": "Tiếng Romania",
+   "name_en": "Romanian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7975a0741cd8"
+  },
+  {
+   "code": "ru",
+   "name_vi": "Tiếng Nga",
+   "name_en": "Russian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7976c3cbaeec"
+  },
+  {
+   "code": "rw",
+   "name_vi": "Tiếng Kinyarwanda",
+   "name_en": "Kinyarwanda",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797721806229"
+  },
+  {
+   "code": "sa",
+   "name_vi": "Tiếng Phạn",
+   "name_en": "Sanskrit",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79788fd274db"
+  },
+  {
+   "code": "sc",
+   "name_vi": "Tiếng Sardinia",
+   "name_en": "Sardinian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797963582265"
+  },
+  {
+   "code": "sd",
+   "name_vi": "Tiếng Sindhi",
+   "name_en": "Sindhi",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797a88579967"
+  },
+  {
+   "code": "se",
+   "name_vi": "Tiếng Sami Miền Bắc",
+   "name_en": "Northern Sami",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797bc6cb9923"
+  },
+  {
+   "code": "sg",
+   "name_vi": "Tiếng Sango",
+   "name_en": "Sango",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797c99084347"
+  },
+  {
+   "code": "sh",
+   "name_vi": "Tiếng Serbo-Croatia",
+   "name_en": "Serbo-Croatian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797d20ad720b"
+  },
+  {
+   "code": "si",
+   "name_vi": "Tiếng Sinhala",
+   "name_en": "Sinhala",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797eae6a935a"
+  },
+  {
+   "code": "sk",
+   "name_vi": "Tiếng Slovak",
+   "name_en": "Slovak",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-797f455613eb"
+  },
+  {
+   "code": "sl",
+   "name_vi": "Tiếng Slovenia",
+   "name_en": "Slovenian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79802eed7285"
+  },
+  {
+   "code": "sm",
+   "name_vi": "Tiếng Samoa",
+   "name_en": "Samoan",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7981e5228d09"
+  },
+  {
+   "code": "sn",
+   "name_vi": "Tiếng Shona",
+   "name_en": "Shona",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79824df1b1a5"
+  },
+  {
+   "code": "so",
+   "name_vi": "Tiếng Somali",
+   "name_en": "Somali",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7983ddde2db7"
+  },
+  {
+   "code": "sq",
+   "name_vi": "Tiếng Albania",
+   "name_en": "Albanian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79843c6c1c18"
+  },
+  {
+   "code": "sr",
+   "name_vi": "Tiếng Serbia",
+   "name_en": "Serbian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7985f6730e0a"
+  },
+  {
+   "code": "ss",
+   "name_vi": "Tiếng Swati",
+   "name_en": "Swati",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-798620cf7a11"
+  },
+  {
+   "code": "st",
+   "name_vi": "Tiếng Sotho Miền Nam",
+   "name_en": "Southern Sotho",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7987479c6fad"
+  },
+  {
+   "code": "su",
+   "name_vi": "Tiếng Sunda",
+   "name_en": "Sundanese",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79887f34b8ed"
+  },
+  {
+   "code": "sv",
+   "name_vi": "Tiếng Thụy Điển",
+   "name_en": "Swedish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79894958ce38"
+  },
+  {
+   "code": "sw",
+   "name_vi": "Tiếng Swahili",
+   "name_en": "Swahili",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-798a72e500ed"
+  },
+  {
+   "code": "ta",
+   "name_vi": "Tiếng Tamil",
+   "name_en": "Tamil",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-798b9c881389"
+  },
+  {
+   "code": "te",
+   "name_vi": "Tiếng Telugu",
+   "name_en": "Telugu",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-798cd4ee5b68"
+  },
+  {
+   "code": "tg",
+   "name_vi": "Tiếng Tajik",
+   "name_en": "Tajik",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-798d85cd52fb"
+  },
+  {
+   "code": "th",
+   "name_vi": "Tiếng Thái",
+   "name_en": "Thai",
+   "common": true,
+   "id": "01a21589-df52-7582-a487-798efca4e617"
+  },
+  {
+   "code": "ti",
+   "name_vi": "Tiếng Tigrinya",
+   "name_en": "Tigrinya",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-798f7afef5de"
+  },
+  {
+   "code": "tk",
+   "name_vi": "Tiếng Turkmen",
+   "name_en": "Turkmen",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7990510c4fae"
+  },
+  {
+   "code": "tl",
+   "name_vi": "Tiếng Tagalog",
+   "name_en": "Tagalog",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79918fe1d050"
+  },
+  {
+   "code": "tn",
+   "name_vi": "Tiếng Tswana",
+   "name_en": "Tswana",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79920056b6a9"
+  },
+  {
+   "code": "to",
+   "name_vi": "Tiếng Tonga",
+   "name_en": "Tongan",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-799332004d92"
+  },
+  {
+   "code": "tr",
+   "name_vi": "Tiếng Thổ Nhĩ Kỳ",
+   "name_en": "Turkish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7994a50ad387"
+  },
+  {
+   "code": "ts",
+   "name_vi": "Tiếng Tsonga",
+   "name_en": "Tsonga",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7995e846ea19"
+  },
+  {
+   "code": "tt",
+   "name_vi": "Tiếng Tatar",
+   "name_en": "Tatar",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7996bdbc02e9"
+  },
+  {
+   "code": "tw",
+   "name_vi": "Tiếng Twi",
+   "name_en": "Twi",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7997f80c687d"
+  },
+  {
+   "code": "ty",
+   "name_vi": "Tiếng Tahiti",
+   "name_en": "Tahitian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79988cc490cb"
+  },
+  {
+   "code": "ug",
+   "name_vi": "Tiếng Uyghur",
+   "name_en": "Uyghur",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-7999e8d0176e"
+  },
+  {
+   "code": "uk",
+   "name_vi": "Tiếng Ukraina",
+   "name_en": "Ukrainian",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-799a1f91bf52"
+  },
+  {
+   "code": "ur",
+   "name_vi": "Tiếng Urdu",
+   "name_en": "Urdu",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-799bebff2df6"
+  },
+  {
+   "code": "uz",
+   "name_vi": "Tiếng Uzbek",
+   "name_en": "Uzbek",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-799c5f3d3d27"
+  },
+  {
+   "code": "ve",
+   "name_vi": "Tiếng Venda",
+   "name_en": "Venda",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-799d0935175d"
+  },
+  {
+   "code": "vi",
+   "name_vi": "Tiếng Việt",
+   "name_en": "Vietnamese",
+   "common": true,
+   "id": "01a21589-df52-7582-a487-799e571015ac"
+  },
+  {
+   "code": "vo",
+   "name_vi": "Tiếng Volapük",
+   "name_en": "Volapük",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-799f2a5f3eeb"
+  },
+  {
+   "code": "wa",
+   "name_vi": "Tiếng Walloon",
+   "name_en": "Walloon",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a096606b7e"
+  },
+  {
+   "code": "wo",
+   "name_vi": "Tiếng Wolof",
+   "name_en": "Wolof",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a144a008fe"
+  },
+  {
+   "code": "xh",
+   "name_vi": "Tiếng Xhosa",
+   "name_en": "Xhosa",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a21c8aa1d5"
+  },
+  {
+   "code": "yi",
+   "name_vi": "Tiếng Yiddish",
+   "name_en": "Yiddish",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a3d2089893"
+  },
+  {
+   "code": "yo",
+   "name_vi": "Tiếng Yoruba",
+   "name_en": "Yoruba",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a4558155ba"
+  },
+  {
+   "code": "za",
+   "name_vi": "Tiếng Choang",
+   "name_en": "Zhuang",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a5d1eba53a"
+  },
+  {
+   "code": "zh",
+   "name_vi": "Tiếng Trung",
+   "name_en": "Chinese",
+   "common": true,
+   "id": "01a21589-df52-7582-a487-79a6d4ea211e"
+  },
+  {
+   "code": "zu",
+   "name_vi": "Tiếng Zulu",
+   "name_en": "Zulu",
+   "common": false,
+   "id": "01a21589-df52-7582-a487-79a7bee8d609"
+  }
+ ],
+ "currencies": [
+  {
+   "code": "AED",
+   "name_vi": "Dirham UAE",
+   "name_en": "United Arab Emirates Dirham",
+   "common": false,
+   "symbol": "AED",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79a8ac7a22f7"
+  },
+  {
+   "code": "AFN",
+   "name_vi": "Afghani Afghanistan",
+   "name_en": "Afghan Afghani",
+   "common": false,
+   "symbol": "AFN",
+   "minor_units": 0,
+   "id": "01a21589-df52-7582-a487-79a9e19fda27"
+  },
+  {
+   "code": "ALL",
+   "name_vi": "Lek Albania",
+   "name_en": "Albanian Lek",
+   "common": false,
+   "symbol": "ALL",
+   "minor_units": 0,
+   "id": "01a21589-df52-7582-a487-79aad69894a7"
+  },
+  {
+   "code": "AMD",
+   "name_vi": "Dram Armenia",
+   "name_en": "Armenian Dram",
+   "common": false,
+   "symbol": "AMD",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79ab09328ef9"
+  },
+  {
+   "code": "AOA",
+   "name_vi": "Kwanza Angola",
+   "name_en": "Angolan Kwanza",
+   "common": false,
+   "symbol": "AOA",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79ac7ebd59c9"
+  },
+  {
+   "code": "ARS",
+   "name_vi": "Peso Argentina",
+   "name_en": "Argentine Peso",
+   "common": false,
+   "symbol": "ARS",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79adb62cc4f1"
+  },
+  {
+   "code": "AUD",
+   "name_vi": "Đô la Australia",
+   "name_en": "Australian Dollar",
+   "common": false,
+   "symbol": "AU$",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79ae8932c712"
+  },
+  {
+   "code": "AWG",
+   "name_vi": "Florin Aruba",
+   "name_en": "Aruban Florin",
+   "common": false,
+   "symbol": "AWG",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79afbf99bc09"
+  },
+  {
+   "code": "AZN",
+   "name_vi": "Manat Azerbaijan",
+   "name_en": "Azerbaijani Manat",
+   "common": false,
+   "symbol": "AZN",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b0e6cd2e78"
+  },
+  {
+   "code": "BAM",
+   "name_vi": "Mark Bosnia-Herzegovina có thể chuyển đổi",
+   "name_en": "Bosnia-Herzegovina Convertible Mark",
+   "common": false,
+   "symbol": "BAM",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b13857e4b8"
+  },
+  {
+   "code": "BBD",
+   "name_vi": "Đô la Barbados",
+   "name_en": "Barbadian Dollar",
+   "common": false,
+   "symbol": "BBD",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b24b0a817c"
+  },
+  {
+   "code": "BDT",
+   "name_vi": "Taka Bangladesh",
+   "name_en": "Bangladeshi Taka",
+   "common": false,
+   "symbol": "BDT",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b3f86f36e1"
+  },
+  {
+   "code": "BGN",
+   "name_vi": "Lev Bulgaria",
+   "name_en": "Bulgarian Lev",
+   "common": false,
+   "symbol": "BGN",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b498b4649f"
+  },
+  {
+   "code": "BHD",
+   "name_vi": "Dinar Bahrain",
+   "name_en": "Bahraini Dinar",
+   "common": false,
+   "symbol": "BHD",
+   "minor_units": 3,
+   "id": "01a21589-df52-7582-a487-79b5e2a7db72"
+  },
+  {
+   "code": "BIF",
+   "name_vi": "Franc Burundi",
+   "name_en": "Burundian Franc",
+   "common": false,
+   "symbol": "BIF",
+   "minor_units": 0,
+   "id": "01a21589-df52-7582-a487-79b6cc4fb8ef"
+  },
+  {
+   "code": "BMD",
+   "name_vi": "Đô la Bermuda",
+   "name_en": "Bermudan Dollar",
+   "common": false,
+   "symbol": "BMD",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b7ef773f0a"
+  },
+  {
+   "code": "BND",
+   "name_vi": "Đô la Brunei",
+   "name_en": "Brunei Dollar",
+   "common": false,
+   "symbol": "BND",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b86dc750ad"
+  },
+  {
+   "code": "BOB",
+   "name_vi": "Boliviano Bolivia",
+   "name_en": "Bolivian Boliviano",
+   "common": false,
+   "symbol": "BOB",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79b947130087"
+  },
+  {
+   "code": "BRL",
+   "name_vi": "Real Braxin",
+   "name_en": "Brazilian Real",
+   "common": false,
+   "symbol": "R$",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79baa6a3bf5c"
+  },
+  {
+   "code": "BSD",
+   "name_vi": "Đô la Bahamas",
+   "name_en": "Bahamian Dollar",
+   "common": false,
+   "symbol": "BSD",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79bb0a082985"
+  },
+  {
+   "code": "BTN",
+   "name_vi": "Ngultrum Bhutan",
+   "name_en": "Bhutanese Ngultrum",
+   "common": false,
+   "symbol": "BTN",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79bcd9b5b165"
+  },
+  {
+   "code": "BWP",
+   "name_vi": "Pula Botswana",
+   "name_en": "Botswanan Pula",
+   "common": false,
+   "symbol": "BWP",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79bdc6c1273e"
+  },
+  {
+   "code": "BYN",
+   "name_vi": "Rúp Belarus",
+   "name_en": "Belarusian Ruble",
+   "common": false,
+   "symbol": "BYN",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79be3d402ccd"
+  },
+  {
+   "code": "BZD",
+   "name_vi": "Đô la Belize",
+   "name_en": "Belize Dollar",
+   "common": false,
+   "symbol": "BZD",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79bfc182a318"
+  },
+  {
+   "code": "CAD",
+   "name_vi": "Đô la Canada",
+   "name_en": "Canadian Dollar",
+   "common": false,
+   "symbol": "CA$",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79c08f41e226"
+  },
+  {
+   "code": "CDF",
+   "name_vi": "Franc Congo",
+   "name_en": "Congolese Franc",
+   "common": false,
+   "symbol": "CDF",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79c124406233"
+  },
+  {
+   "code": "CHF",
+   "name_vi": "Franc Thụy sĩ",
+   "name_en": "Swiss Franc",
+   "common": false,
+   "symbol": "CHF",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79c2da692705"
+  },
+  {
+   "code": "CLP",
+   "name_vi": "Peso Chile",
+   "name_en": "Chilean Peso",
+   "common": false,
+   "symbol": "CLP",
+   "minor_units": 0,
+   "id": "01a21589-df52-7582-a487-79c3445bdee8"
+  },
+  {
+   "code": "CNY",
+   "name_vi": "Nhân dân tệ",
+   "name_en": "Chinese Yuan",
+   "common": true,
+   "symbol": "CN¥",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79c4a4b2a31b"
+  },
+  {
+   "code": "COP",
+   "name_vi": "Peso Colombia",
+   "name_en": "Colombian Peso",
+   "common": false,
+   "symbol": "COP",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79c5c5b813e3"
+  },
+  {
+   "code": "CRC",
+   "name_vi": "Colón Costa Rica",
+   "name_en": "Costa Rican Colón",
+   "common": false,
+   "symbol": "CRC",
+   "minor_units": 2,
+   "id": "01a21589-df52-7582-a487-79c653d29644"
+  },
+  {
+   "code": "CUP",
+   "name_vi": "Peso Cuba",
+   "name_en": "Cuban Peso",
+   "common": false,
+   "symbol": "CUP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce0449dcbaf"
+  },
+  {
+   "code": "CVE",
+   "name_vi": "Escudo Cape Verde",
+   "name_en": "Cape Verdean Escudo",
+   "common": false,
+   "symbol": "CVE",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce1a44e9428"
+  },
+  {
+   "code": "CZK",
+   "name_vi": "Koruna Cộng hòa Séc",
+   "name_en": "Czech Koruna",
+   "common": false,
+   "symbol": "CZK",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce2f6873074"
+  },
+  {
+   "code": "DJF",
+   "name_vi": "Franc Djibouti",
+   "name_en": "Djiboutian Franc",
+   "common": false,
+   "symbol": "DJF",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fce3c9514ea9"
+  },
+  {
+   "code": "DKK",
+   "name_vi": "Krone Đan Mạch",
+   "name_en": "Danish Krone",
+   "common": false,
+   "symbol": "DKK",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce46ae3cbce"
+  },
+  {
+   "code": "DOP",
+   "name_vi": "Peso Dominica",
+   "name_en": "Dominican Peso",
+   "common": false,
+   "symbol": "DOP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce58e3b9816"
+  },
+  {
+   "code": "DZD",
+   "name_vi": "Dinar Algeria",
+   "name_en": "Algerian Dinar",
+   "common": false,
+   "symbol": "DZD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce65d2599e2"
+  },
+  {
+   "code": "EGP",
+   "name_vi": "Bảng Ai Cập",
+   "name_en": "Egyptian Pound",
+   "common": false,
+   "symbol": "EGP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce75f6bb040"
+  },
+  {
+   "code": "ERN",
+   "name_vi": "Nakfa Eritrea",
+   "name_en": "Eritrean Nakfa",
+   "common": false,
+   "symbol": "ERN",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce8542f49fb"
+  },
+  {
+   "code": "ETB",
+   "name_vi": "Birr Ethiopia",
+   "name_en": "Ethiopian Birr",
+   "common": false,
+   "symbol": "ETB",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fce9107ee1ed"
+  },
+  {
+   "code": "EUR",
+   "name_vi": "Euro",
+   "name_en": "Euro",
+   "common": true,
+   "symbol": "€",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fceaf47f8d73"
+  },
+  {
+   "code": "FJD",
+   "name_vi": "Đô la Fiji",
+   "name_en": "Fijian Dollar",
+   "common": false,
+   "symbol": "FJD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcebe357afa1"
+  },
+  {
+   "code": "FKP",
+   "name_vi": "Bảng Quần đảo Falkland",
+   "name_en": "Falkland Islands Pound",
+   "common": false,
+   "symbol": "FKP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcec809434cf"
+  },
+  {
+   "code": "GBP",
+   "name_vi": "Bảng Anh",
+   "name_en": "British Pound",
+   "common": false,
+   "symbol": "£",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fced7bb7569d"
+  },
+  {
+   "code": "GEL",
+   "name_vi": "Lari Georgia",
+   "name_en": "Georgian Lari",
+   "common": false,
+   "symbol": "GEL",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcee291c7265"
+  },
+  {
+   "code": "GHS",
+   "name_vi": "Cedi Ghana",
+   "name_en": "Ghanaian Cedi",
+   "common": false,
+   "symbol": "GHS",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcefeee748e1"
+  },
+  {
+   "code": "GIP",
+   "name_vi": "Bảng Gibraltar",
+   "name_en": "Gibraltar Pound",
+   "common": false,
+   "symbol": "GIP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf056023d6e"
+  },
+  {
+   "code": "GMD",
+   "name_vi": "Dalasi Gambia",
+   "name_en": "Gambian Dalasi",
+   "common": false,
+   "symbol": "GMD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf190b01f44"
+  },
+  {
+   "code": "GNF",
+   "name_vi": "Franc Guinea",
+   "name_en": "Guinean Franc",
+   "common": false,
+   "symbol": "GNF",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fcf2698ba762"
+  },
+  {
+   "code": "GTQ",
+   "name_vi": "Quetzal Guatemala",
+   "name_en": "Guatemalan Quetzal",
+   "common": false,
+   "symbol": "GTQ",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf33588b6ad"
+  },
+  {
+   "code": "GYD",
+   "name_vi": "Đô la Guyana",
+   "name_en": "Guyanaese Dollar",
+   "common": false,
+   "symbol": "GYD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf4bb31eb00"
+  },
+  {
+   "code": "HKD",
+   "name_vi": "Đô la Hồng Kông",
+   "name_en": "Hong Kong Dollar",
+   "common": false,
+   "symbol": "HK$",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf5190de749"
+  },
+  {
+   "code": "HNL",
+   "name_vi": "Lempira Honduras",
+   "name_en": "Honduran Lempira",
+   "common": false,
+   "symbol": "HNL",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf613ada3ae"
+  },
+  {
+   "code": "HTG",
+   "name_vi": "Gourde Haiti",
+   "name_en": "Haitian Gourde",
+   "common": false,
+   "symbol": "HTG",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf756477bb3"
+  },
+  {
+   "code": "HUF",
+   "name_vi": "Forint Hungary",
+   "name_en": "Hungarian Forint",
+   "common": false,
+   "symbol": "HUF",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf8bd040a76"
+  },
+  {
+   "code": "IDR",
+   "name_vi": "Rupiah Indonesia",
+   "name_en": "Indonesian Rupiah",
+   "common": false,
+   "symbol": "IDR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcf9068ab6e7"
+  },
+  {
+   "code": "ILS",
+   "name_vi": "Sheqel Israel mới",
+   "name_en": "Israeli New Shekel",
+   "common": false,
+   "symbol": "₪",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcfa6dfd65ca"
+  },
+  {
+   "code": "INR",
+   "name_vi": "Rupee Ấn Độ",
+   "name_en": "Indian Rupee",
+   "common": false,
+   "symbol": "₹",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcfba96468c9"
+  },
+  {
+   "code": "IQD",
+   "name_vi": "Dinar Iraq",
+   "name_en": "Iraqi Dinar",
+   "common": false,
+   "symbol": "IQD",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fcfcc4485a5e"
+  },
+  {
+   "code": "IRR",
+   "name_vi": "Rial Iran",
+   "name_en": "Iranian Rial",
+   "common": false,
+   "symbol": "IRR",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fcfd4aaf3330"
+  },
+  {
+   "code": "ISK",
+   "name_vi": "Króna Iceland",
+   "name_en": "Icelandic Króna",
+   "common": false,
+   "symbol": "ISK",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fcfe67d9113c"
+  },
+  {
+   "code": "JMD",
+   "name_vi": "Đô la Jamaica",
+   "name_en": "Jamaican Dollar",
+   "common": false,
+   "symbol": "JMD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fcfffc8f5b42"
+  },
+  {
+   "code": "JOD",
+   "name_vi": "Dinar Jordan",
+   "name_en": "Jordanian Dinar",
+   "common": false,
+   "symbol": "JOD",
+   "minor_units": 3,
+   "id": "01a21589-df53-77ce-a300-fd00b3541265"
+  },
+  {
+   "code": "JPY",
+   "name_vi": "Yên Nhật",
+   "name_en": "Japanese Yen",
+   "common": true,
+   "symbol": "¥",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd019b7f7a11"
+  },
+  {
+   "code": "KES",
+   "name_vi": "Shilling Kenya",
+   "name_en": "Kenyan Shilling",
+   "common": false,
+   "symbol": "KES",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd02fd9903e5"
+  },
+  {
+   "code": "KGS",
+   "name_vi": "Som Kyrgyzstan",
+   "name_en": "Kyrgystani Som",
+   "common": false,
+   "symbol": "KGS",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0383455ae1"
+  },
+  {
+   "code": "KHR",
+   "name_vi": "Riel Campuchia",
+   "name_en": "Cambodian Riel",
+   "common": false,
+   "symbol": "KHR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0423c2d3ab"
+  },
+  {
+   "code": "KMF",
+   "name_vi": "Franc Comoros",
+   "name_en": "Comorian Franc",
+   "common": false,
+   "symbol": "KMF",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd057d4c3ce7"
+  },
+  {
+   "code": "KPW",
+   "name_vi": "Won Triều Tiên",
+   "name_en": "North Korean Won",
+   "common": false,
+   "symbol": "KPW",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd061088632b"
+  },
+  {
+   "code": "KRW",
+   "name_vi": "Won Hàn Quốc",
+   "name_en": "South Korean Won",
+   "common": true,
+   "symbol": "₩",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd075c3b0323"
+  },
+  {
+   "code": "KWD",
+   "name_vi": "Dinar Kuwait",
+   "name_en": "Kuwaiti Dinar",
+   "common": false,
+   "symbol": "KWD",
+   "minor_units": 3,
+   "id": "01a21589-df53-77ce-a300-fd087ac897ab"
+  },
+  {
+   "code": "KYD",
+   "name_vi": "Đô la Quần đảo Cayman",
+   "name_en": "Cayman Islands Dollar",
+   "common": false,
+   "symbol": "KYD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0910fecd25"
+  },
+  {
+   "code": "KZT",
+   "name_vi": "Tenge Kazakhstan",
+   "name_en": "Kazakhstani Tenge",
+   "common": false,
+   "symbol": "KZT",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0a5dcf4aa0"
+  },
+  {
+   "code": "LAK",
+   "name_vi": "Kip Lào",
+   "name_en": "Laotian Kip",
+   "common": false,
+   "symbol": "LAK",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd0b7671b3f4"
+  },
+  {
+   "code": "LBP",
+   "name_vi": "Bảng Li-băng",
+   "name_en": "Lebanese Pound",
+   "common": false,
+   "symbol": "LBP",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd0c54f4060c"
+  },
+  {
+   "code": "LKR",
+   "name_vi": "Rupee Sri Lanka",
+   "name_en": "Sri Lankan Rupee",
+   "common": false,
+   "symbol": "LKR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0d6b70e7c3"
+  },
+  {
+   "code": "LRD",
+   "name_vi": "Đô la Liberia",
+   "name_en": "Liberian Dollar",
+   "common": false,
+   "symbol": "LRD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0e4cd1586d"
+  },
+  {
+   "code": "LSL",
+   "name_vi": "Loti Lesotho",
+   "name_en": "Lesotho Loti",
+   "common": false,
+   "symbol": "LSL",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd0fad87e6b2"
+  },
+  {
+   "code": "LYD",
+   "name_vi": "Dinar Libi",
+   "name_en": "Libyan Dinar",
+   "common": false,
+   "symbol": "LYD",
+   "minor_units": 3,
+   "id": "01a21589-df53-77ce-a300-fd10cdb072e7"
+  },
+  {
+   "code": "MAD",
+   "name_vi": "Dirham Ma-rốc",
+   "name_en": "Moroccan Dirham",
+   "common": false,
+   "symbol": "MAD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd11335f4d3e"
+  },
+  {
+   "code": "MDL",
+   "name_vi": "Leu Moldova",
+   "name_en": "Moldovan Leu",
+   "common": false,
+   "symbol": "MDL",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd12ed9cfbba"
+  },
+  {
+   "code": "MGA",
+   "name_vi": "Ariary Madagascar",
+   "name_en": "Malagasy Ariary",
+   "common": false,
+   "symbol": "MGA",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd13ecf12f26"
+  },
+  {
+   "code": "MKD",
+   "name_vi": "Denar Macedonia",
+   "name_en": "Macedonian Denar",
+   "common": false,
+   "symbol": "MKD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd146538b2f4"
+  },
+  {
+   "code": "MMK",
+   "name_vi": "Kyat Myanma",
+   "name_en": "Myanmar Kyat",
+   "common": false,
+   "symbol": "MMK",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd155501a090"
+  },
+  {
+   "code": "MNT",
+   "name_vi": "Tugrik Mông Cổ",
+   "name_en": "Mongolian Tugrik",
+   "common": false,
+   "symbol": "MNT",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1651e3eef6"
+  },
+  {
+   "code": "MOP",
+   "name_vi": "Pataca Ma Cao",
+   "name_en": "Macanese Pataca",
+   "common": false,
+   "symbol": "MOP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd17565a9c7c"
+  },
+  {
+   "code": "MRU",
+   "name_vi": "Ouguiya Mauritania",
+   "name_en": "Mauritanian Ouguiya",
+   "common": false,
+   "symbol": "MRU",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd18bd03382c"
+  },
+  {
+   "code": "MUR",
+   "name_vi": "Rupee Mauritius",
+   "name_en": "Mauritian Rupee",
+   "common": false,
+   "symbol": "MUR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd196a27eb97"
+  },
+  {
+   "code": "MVR",
+   "name_vi": "Rufiyaa Maldives",
+   "name_en": "Maldivian Rufiyaa",
+   "common": false,
+   "symbol": "MVR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1ae610ba18"
+  },
+  {
+   "code": "MWK",
+   "name_vi": "Kwacha Malawi",
+   "name_en": "Malawian Kwacha",
+   "common": false,
+   "symbol": "MWK",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1b42f7d069"
+  },
+  {
+   "code": "MXN",
+   "name_vi": "Peso Mexico",
+   "name_en": "Mexican Peso",
+   "common": false,
+   "symbol": "MX$",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1c35e2c75e"
+  },
+  {
+   "code": "MYR",
+   "name_vi": "Ringgit Malaysia",
+   "name_en": "Malaysian Ringgit",
+   "common": false,
+   "symbol": "MYR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1dd8331fa3"
+  },
+  {
+   "code": "MZN",
+   "name_vi": "Metical Mozambique",
+   "name_en": "Mozambican Metical",
+   "common": false,
+   "symbol": "MZN",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1ecf66ba19"
+  },
+  {
+   "code": "NAD",
+   "name_vi": "Đô la Namibia",
+   "name_en": "Namibian Dollar",
+   "common": false,
+   "symbol": "NAD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd1ff7d72ba0"
+  },
+  {
+   "code": "NGN",
+   "name_vi": "Naira Nigeria",
+   "name_en": "Nigerian Naira",
+   "common": false,
+   "symbol": "NGN",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd2089b706a1"
+  },
+  {
+   "code": "NIO",
+   "name_vi": "Córdoba Nicaragua",
+   "name_en": "Nicaraguan Córdoba",
+   "common": false,
+   "symbol": "NIO",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd210c95a2eb"
+  },
+  {
+   "code": "NOK",
+   "name_vi": "Krone Na Uy",
+   "name_en": "Norwegian Krone",
+   "common": false,
+   "symbol": "NOK",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd2288c29b8b"
+  },
+  {
+   "code": "NPR",
+   "name_vi": "Rupee Nepal",
+   "name_en": "Nepalese Rupee",
+   "common": false,
+   "symbol": "NPR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd23fbdc948c"
+  },
+  {
+   "code": "NZD",
+   "name_vi": "Đô la New Zealand",
+   "name_en": "New Zealand Dollar",
+   "common": false,
+   "symbol": "NZ$",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd24025aacdd"
+  },
+  {
+   "code": "OMR",
+   "name_vi": "Rial Oman",
+   "name_en": "Omani Rial",
+   "common": false,
+   "symbol": "OMR",
+   "minor_units": 3,
+   "id": "01a21589-df53-77ce-a300-fd257a81b0af"
+  },
+  {
+   "code": "PAB",
+   "name_vi": "Balboa Panama",
+   "name_en": "Panamanian Balboa",
+   "common": false,
+   "symbol": "PAB",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd26a567941a"
+  },
+  {
+   "code": "PEN",
+   "name_vi": "Sol Peru",
+   "name_en": "Peruvian Sol",
+   "common": false,
+   "symbol": "PEN",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd27b2602762"
+  },
+  {
+   "code": "PGK",
+   "name_vi": "Kina Papua New Guinea",
+   "name_en": "Papua New Guinean Kina",
+   "common": false,
+   "symbol": "PGK",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd28dae0ff22"
+  },
+  {
+   "code": "PHP",
+   "name_vi": "Peso Philipin",
+   "name_en": "Philippine Peso",
+   "common": false,
+   "symbol": "PHP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd294da0f951"
+  },
+  {
+   "code": "PKR",
+   "name_vi": "Rupee Pakistan",
+   "name_en": "Pakistani Rupee",
+   "common": false,
+   "symbol": "PKR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd2a197b4345"
+  },
+  {
+   "code": "PLN",
+   "name_vi": "Zloty Ba Lan",
+   "name_en": "Polish Zloty",
+   "common": false,
+   "symbol": "PLN",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd2ba0c5f11e"
+  },
+  {
+   "code": "PYG",
+   "name_vi": "Guarani Paraguay",
+   "name_en": "Paraguayan Guarani",
+   "common": false,
+   "symbol": "PYG",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd2c3e3b964d"
+  },
+  {
+   "code": "QAR",
+   "name_vi": "Rial Qatar",
+   "name_en": "Qatari Riyal",
+   "common": false,
+   "symbol": "QAR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd2d7676b401"
+  },
+  {
+   "code": "RON",
+   "name_vi": "Leu Romania",
+   "name_en": "Romanian Leu",
+   "common": false,
+   "symbol": "RON",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd2ec036a1e9"
+  },
+  {
+   "code": "RSD",
+   "name_vi": "Dinar Serbia",
+   "name_en": "Serbian Dinar",
+   "common": false,
+   "symbol": "RSD",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd2f5bc5a33b"
+  },
+  {
+   "code": "RUB",
+   "name_vi": "Rúp Nga",
+   "name_en": "Russian Ruble",
+   "common": false,
+   "symbol": "RUB",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd309ed266de"
+  },
+  {
+   "code": "RWF",
+   "name_vi": "Franc Rwanda",
+   "name_en": "Rwandan Franc",
+   "common": false,
+   "symbol": "RWF",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd318762da18"
+  },
+  {
+   "code": "SAR",
+   "name_vi": "Riyal Ả Rập Xê-út",
+   "name_en": "Saudi Riyal",
+   "common": false,
+   "symbol": "SAR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd32d36db456"
+  },
+  {
+   "code": "SBD",
+   "name_vi": "Đô la quần đảo Solomon",
+   "name_en": "Solomon Islands Dollar",
+   "common": false,
+   "symbol": "SBD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd332e5db3b1"
+  },
+  {
+   "code": "SCR",
+   "name_vi": "Rupee Seychelles",
+   "name_en": "Seychellois Rupee",
+   "common": false,
+   "symbol": "SCR",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd34363602fe"
+  },
+  {
+   "code": "SDG",
+   "name_vi": "Bảng Sudan",
+   "name_en": "Sudanese Pound",
+   "common": false,
+   "symbol": "SDG",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd355c07042e"
+  },
+  {
+   "code": "SEK",
+   "name_vi": "Krona Thụy Điển",
+   "name_en": "Swedish Krona",
+   "common": false,
+   "symbol": "SEK",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd3620dd1ecc"
+  },
+  {
+   "code": "SGD",
+   "name_vi": "Đô la Singapore",
+   "name_en": "Singapore Dollar",
+   "common": false,
+   "symbol": "SGD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd3702247cbd"
+  },
+  {
+   "code": "SHP",
+   "name_vi": "Bảng St. Helena",
+   "name_en": "St. Helena Pound",
+   "common": false,
+   "symbol": "SHP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd38bc16e850"
+  },
+  {
+   "code": "SLE",
+   "name_vi": "Leone Sierra Leone",
+   "name_en": "Sierra Leonean Leone",
+   "common": false,
+   "symbol": "SLE",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd397f69feec"
+  },
+  {
+   "code": "SOS",
+   "name_vi": "Shilling Somali",
+   "name_en": "Somali Shilling",
+   "common": false,
+   "symbol": "SOS",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd3a85a6fd68"
+  },
+  {
+   "code": "SRD",
+   "name_vi": "Đô la Suriname",
+   "name_en": "Surinamese Dollar",
+   "common": false,
+   "symbol": "SRD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd3b67821fcf"
+  },
+  {
+   "code": "SSP",
+   "name_vi": "Bảng Nam Sudan",
+   "name_en": "South Sudanese Pound",
+   "common": false,
+   "symbol": "SSP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd3c141366aa"
+  },
+  {
+   "code": "STN",
+   "name_vi": "Dobra São Tomé và Príncipe",
+   "name_en": "São Tomé & Príncipe Dobra",
+   "common": false,
+   "symbol": "STN",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd3d4b856ea3"
+  },
+  {
+   "code": "SYP",
+   "name_vi": "Bảng Syria",
+   "name_en": "Syrian Pound",
+   "common": false,
+   "symbol": "SYP",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd3e205c03d9"
+  },
+  {
+   "code": "SZL",
+   "name_vi": "Lilangeni Swaziland",
+   "name_en": "Swazi Lilangeni",
+   "common": false,
+   "symbol": "SZL",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd3f80cf52e4"
+  },
+  {
+   "code": "THB",
+   "name_vi": "Bạt Thái Lan",
+   "name_en": "Thai Baht",
+   "common": false,
+   "symbol": "฿",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd40596949b6"
+  },
+  {
+   "code": "TJS",
+   "name_vi": "Somoni Tajikistan",
+   "name_en": "Tajikistani Somoni",
+   "common": false,
+   "symbol": "TJS",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd41115daef5"
+  },
+  {
+   "code": "TMT",
+   "name_vi": "Manat Turkmenistan",
+   "name_en": "Turkmenistani Manat",
+   "common": false,
+   "symbol": "TMT",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd424bc200d0"
+  },
+  {
+   "code": "TND",
+   "name_vi": "Dinar Tunisia",
+   "name_en": "Tunisian Dinar",
+   "common": false,
+   "symbol": "TND",
+   "minor_units": 3,
+   "id": "01a21589-df53-77ce-a300-fd4377c07c52"
+  },
+  {
+   "code": "TOP",
+   "name_vi": "Paʻanga Tonga",
+   "name_en": "Tongan Paʻanga",
+   "common": false,
+   "symbol": "TOP",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd44e3ee010e"
+  },
+  {
+   "code": "TRY",
+   "name_vi": "Lia Thổ Nhĩ Kỳ",
+   "name_en": "Turkish Lira",
+   "common": false,
+   "symbol": "TRY",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd456a3cd6aa"
+  },
+  {
+   "code": "TTD",
+   "name_vi": "Đô la Trinidad và Tobago",
+   "name_en": "Trinidad & Tobago Dollar",
+   "common": false,
+   "symbol": "TTD",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd46c49b7a65"
+  },
+  {
+   "code": "TWD",
+   "name_vi": "Đô la Đài Loan mới",
+   "name_en": "New Taiwan Dollar",
+   "common": false,
+   "symbol": "NT$",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd47756bf833"
+  },
+  {
+   "code": "TZS",
+   "name_vi": "Shilling Tanzania",
+   "name_en": "Tanzanian Shilling",
+   "common": false,
+   "symbol": "TZS",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd484084b03b"
+  },
+  {
+   "code": "UAH",
+   "name_vi": "Hryvnia Ukraina",
+   "name_en": "Ukrainian Hryvnia",
+   "common": false,
+   "symbol": "UAH",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd493d504844"
+  },
+  {
+   "code": "UGX",
+   "name_vi": "Shilling Uganda",
+   "name_en": "Ugandan Shilling",
+   "common": false,
+   "symbol": "UGX",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd4a191a5ab2"
+  },
+  {
+   "code": "USD",
+   "name_vi": "Đô la Mỹ",
+   "name_en": "US Dollar",
+   "common": true,
+   "symbol": "US$",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd4b49d9f6f1"
+  },
+  {
+   "code": "UYU",
+   "name_vi": "Peso Uruguay",
+   "name_en": "Uruguayan Peso",
+   "common": false,
+   "symbol": "UYU",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd4c4a64a3f2"
+  },
+  {
+   "code": "UZS",
+   "name_vi": "Som Uzbekistan",
+   "name_en": "Uzbekistani Som",
+   "common": false,
+   "symbol": "UZS",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd4def6a543b"
+  },
+  {
+   "code": "VES",
+   "name_vi": "Bolívar Venezuela",
+   "name_en": "Venezuelan Bolívar",
+   "common": false,
+   "symbol": "VES",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd4e1be99f78"
+  },
+  {
+   "code": "VND",
+   "name_vi": "Đồng Việt Nam",
+   "name_en": "Vietnamese Dong",
+   "common": true,
+   "symbol": "₫",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd4f0b2e0e85"
+  },
+  {
+   "code": "VUV",
+   "name_vi": "Vatu Vanuatu",
+   "name_en": "Vanuatu Vatu",
+   "common": false,
+   "symbol": "VUV",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd5072883395"
+  },
+  {
+   "code": "WST",
+   "name_vi": "Tala Samoa",
+   "name_en": "Samoan Tala",
+   "common": false,
+   "symbol": "WST",
+   "minor_units": 2,
+   "id": "01a21589-df53-77ce-a300-fd51728e57c8"
+  },
+  {
+   "code": "XAF",
+   "name_vi": "Franc CFA Trung Phi",
+   "name_en": "Central African CFA Franc",
+   "common": false,
+   "symbol": "FCFA",
+   "minor_units": 0,
+   "id": "01a2158f-3d9e-75ed-9713-e8351e402f0a"
+  },
+  {
+   "code": "XCD",
+   "name_vi": "Đô la Đông Caribê",
+   "name_en": "East Caribbean Dollar",
+   "common": false,
+   "symbol": "EC$",
+   "minor_units": 2,
+   "id": "01a2158f-3d9e-75ed-9713-e83605097089"
+  },
+  {
+   "code": "XCG",
+   "name_vi": "Caribbean guilder",
+   "name_en": "Caribbean guilder",
+   "common": false,
+   "symbol": "Cg.",
+   "minor_units": 2,
+   "id": "01a2158f-3d9e-75ed-9713-e8376cf7b9a5"
+  },
+  {
+   "code": "XOF",
+   "name_vi": "Franc CFA Tây Phi",
+   "name_en": "West African CFA Franc",
+   "common": false,
+   "symbol": "F CFA",
+   "minor_units": 0,
+   "id": "01a2158f-3d9e-75ed-9713-e838a3288b82"
+  },
+  {
+   "code": "XPF",
+   "name_vi": "Franc CFP",
+   "name_en": "CFP Franc",
+   "common": false,
+   "symbol": "CFPF",
+   "minor_units": 0,
+   "id": "01a2158f-3d9e-75ed-9713-e839de87c383"
+  },
+  {
+   "code": "YER",
+   "name_vi": "Rial Yemen",
+   "name_en": "Yemeni Rial",
+   "common": false,
+   "symbol": "YER",
+   "minor_units": 0,
+   "id": "01a21589-df53-77ce-a300-fd521cb54462"
+  },
+  {
+   "code": "ZAR",
+   "name_vi": "Rand Nam Phi",
+   "name_en": "South African Rand",
+   "common": false,
+   "symbol": "ZAR",
+   "minor_units": 2,
+   "id": "01a21589-df54-7685-9849-161361006ecb"
+  },
+  {
+   "code": "ZMW",
+   "name_vi": "Kwacha Zambia",
+   "name_en": "Zambian Kwacha",
+   "common": false,
+   "symbol": "ZMW",
+   "minor_units": 2,
+   "id": "01a21589-df54-7685-9849-16148fae341d"
+  },
+  {
+   "code": "ZWG",
+   "name_vi": "Zimbabwean Gold",
+   "name_en": "Zimbabwean Gold",
+   "common": false,
+   "symbol": "ZWG",
+   "minor_units": 2,
+   "id": "01a21589-df54-7685-9849-16155d8a8487"
+  }
+ ]
+}

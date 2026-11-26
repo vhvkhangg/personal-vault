@@ -3,7 +3,7 @@ import unicodedata
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shared.text import has_cjk, has_letter_or_digit, normalize_name
+from shared.text import has_cjk, has_letter_or_digit, normalize_name, vietnamese_sort_key
 
 
 def test_case_punctuation_and_spaces_do_not_matter() -> None:
@@ -63,3 +63,24 @@ def test_result_is_trimmed_lower_case_nfc(text: str) -> None:
     assert "  " not in result
     assert result == unicodedata.normalize("NFC", result)
     assert result.casefold() == result
+
+
+# --- Vietnamese alphabet order (docs/modules/vault.md → Slice 8) ----------------------
+
+
+def test_vietnamese_order_puts_letters_with_marks_after_their_base() -> None:
+    names = ["Ecuador", "Đức", "Dominica", "Ấn Độ", "Anh", "Ă", "Zimbabwe", "Ô-man", "Oman"]
+    assert sorted(names, key=vietnamese_sort_key) == [
+        "Anh", "Ă", "Ấn Độ", "Dominica", "Đức", "Ecuador", "Oman", "Ô-man", "Zimbabwe",
+    ]  # fmt: skip
+
+
+def test_tone_marks_only_break_ties() -> None:
+    assert sorted(["mả", "mà", "ma", "má", "mạ", "mã", "mai"], key=vietnamese_sort_key) == [
+        "ma", "má", "mà", "mả", "mã", "mạ", "mai",
+    ]  # fmt: skip
+
+
+def test_case_and_composition_do_not_change_the_order() -> None:
+    decomposed = unicodedata.normalize("NFD", "Việt Nam")
+    assert vietnamese_sort_key("việt nam") == vietnamese_sort_key(decomposed)

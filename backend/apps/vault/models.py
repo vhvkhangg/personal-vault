@@ -157,3 +157,50 @@ class EntryTag(models.Model):
 
     def __str__(self) -> str:
         return str(self.id)
+
+
+# --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------
+
+REFERENCE_NAME_MAX_LENGTH = 100
+
+
+class ReferenceItem(models.Model):
+    """A row of a public standard list (ISO), loaded from `reference_data.json`.
+
+    Not an entry: it holds no owner data, so it has no sensitivity. The owner may rename
+    it and mark it common; the code and the standard's other facts are read-only.
+    """
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    name_vi = models.CharField(max_length=REFERENCE_NAME_MAX_LENGTH)
+    name_en = models.CharField(max_length=REFERENCE_NAME_MAX_LENGTH)
+    # Shown first in pickers ("thường dùng").
+    common = models.BooleanField(default=False)
+
+    class Meta:
+        abstract = True
+
+    def __str__(self) -> str:
+        return self.name_vi  # public data: the admin history may show the name
+
+
+class Country(ReferenceItem):
+    code = models.CharField(max_length=2, unique=True, editable=False)  # ISO 3166-1 alpha-2
+    alpha3 = models.CharField(max_length=3, unique=True, editable=False)
+
+    class Meta:
+        verbose_name_plural = "countries"
+
+
+class Language(ReferenceItem):
+    code = models.CharField(max_length=3, unique=True, editable=False)  # ISO 639-1
+
+
+class Currency(ReferenceItem):
+    code = models.CharField(max_length=3, unique=True, editable=False)  # ISO 4217
+    symbol = models.CharField(max_length=10, editable=False)
+    # Decimal places of an amount (VND 0, USD 2, KWD 3): finance stores amounts with it.
+    minor_units = models.PositiveSmallIntegerField(editable=False)
+
+    class Meta:
+        verbose_name_plural = "currencies"

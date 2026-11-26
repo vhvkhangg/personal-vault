@@ -13,9 +13,11 @@ from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.vault import selectors, services
-from apps.vault.models import Entry, EntryName, Tag
+from apps.vault.models import Entry, EntryName, ReferenceItem, Tag
 from apps.vault.schemas import (
     MAX_TAG_FILTER,
+    CountryOut,
+    CurrencyOut,
     DedupIn,
     DedupOut,
     EntryOut,
@@ -26,11 +28,13 @@ from apps.vault.schemas import (
     ModuleSearchOut,
     NameMatchOut,
     NameOut,
+    ReferenceOut,
     SearchIn,
     TagGroupOut,
     TagOut,
     TrashItemOut,
 )
+from apps.vault.selectors import ReferenceList
 from shared.clock import SystemClock
 from shared.privacy import request_mode
 
@@ -155,3 +159,21 @@ def search_module(request: HttpRequest, payload: ModuleSearchIn) -> selectors.Se
         limit=payload.limit,
         offset=payload.offset,
     )
+
+
+reference_router = Router(tags=["reference"])
+
+
+@reference_router.get("/countries", response=list[CountryOut], summary="Countries (ISO 3166-1)")
+def list_countries(request: HttpRequest) -> list[ReferenceItem]:
+    return selectors.list_reference(ReferenceList.COUNTRY, mode=request_mode(request))
+
+
+@reference_router.get("/languages", response=list[ReferenceOut], summary="Languages (ISO 639-1)")
+def list_languages(request: HttpRequest) -> list[ReferenceItem]:
+    return selectors.list_reference(ReferenceList.LANGUAGE, mode=request_mode(request))
+
+
+@reference_router.get("/currencies", response=list[CurrencyOut], summary="Currencies (ISO 4217)")
+def list_currencies(request: HttpRequest) -> list[ReferenceItem]:
+    return selectors.list_reference(ReferenceList.CURRENCY, mode=request_mode(request))

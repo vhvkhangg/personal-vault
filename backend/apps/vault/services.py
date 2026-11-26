@@ -14,23 +14,28 @@ from uuid import UUID
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 
-from apps.vault import adapters, indexing, internal
+from apps.vault import adapters, indexing, internal, reference_loader
 from apps.vault.models import (
     NAME_MAX_LENGTH,
     RATING_MAX,
     RATING_MIN,
+    REFERENCE_NAME_MAX_LENGTH,
     TAG_NAME_MAX_LENGTH,
     Entry,
     EntryName,
     EntryTag,
     NameLanguage,
+    ReferenceItem,
     Tag,
     TagGroup,
 )
 from apps.vault.selectors import (
+    REFERENCE_MODELS,
+    ReferenceList,
     VaultError,
     get_entry,
     get_name,
+    get_reference,
     get_tag,
     get_trashed_entry,
     in_trash,
@@ -407,3 +412,48 @@ def untag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetim
 @transaction.atomic
 def rebuild_search_index() -> None:
     indexing.rebuild_index()
+
+
+# --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------
+# Public standards, the same in both modes: these writes need no mode. Admin (PRIVATE
+# only) is the one caller.
+
+
+class InvalidReferenceName(VaultError, ValueError):
+    """A name needs a letter or digit and at most 100 characters."""
+
+
+def _reference_name(text: str) -> str:
+    cleaned = " ".join(unicodedata.normalize("NFC", text).split())
+    if not has_letter_or_digit(normalize_name(cleaned)) or len(cleaned) > REFERENCE_NAME_MAX_LENGTH:
+        raise InvalidReferenceName
+    return cleaned
+
+
+def clean_reference_name(text: str) -> str:
+    """The name as stored; raises if invalid (admin forms use this too)."""
+    return _reference_name(text)
+
+
+@transaction.atomic
+def load_reference_data() -> None:
+    """Insert the rows of `reference_data.json` that are missing; never changes a row."""
+    reference_loader.insert_missing({kind.value: model for kind, model in REFERENCE_MODELS.items()})
+
+
+@transaction.atomic
+def rename_reference(
+    kind: ReferenceList, item_id: UUID, *, name_vi: str, name_en: str
+) -> ReferenceItem:
+    item = get_reference(kind, item_id, mode=PrivacyMode.PRIVATE)
+    item.name_vi, item.name_en = _reference_name(name_vi), _reference_name(name_en)
+    item.save(update_fields=["name_vi", "name_en"])
+    return item
+
+
+@transaction.atomic
+def set_reference_common(kind: ReferenceList, item_id: UUID, *, common: bool) -> ReferenceItem:
+    item = get_reference(kind, item_id, mode=PrivacyMode.PRIVATE)
+    item.common = common
+    item.save(update_fields=["common"])
+    return item

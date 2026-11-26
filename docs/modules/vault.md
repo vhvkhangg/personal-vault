@@ -543,7 +543,7 @@ Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal`.
 |:---|:---|:---|
 | `Country` | `id` UUIDv7, `code` (ISO 3166-1 alpha-2, unique), `alpha3`, `name_vi`, `name_en`, `common` | 249 rows |
 | `Language` | `id`, `code` (ISO 639-1, unique), `name_vi`, `name_en`, `common` | about 184 rows |
-| `Currency` | `id`, `code` (ISO 4217, unique), `name_vi`, `name_en`, `symbol`, `minor_units`, `common` | active currencies, about 150 rows |
+| `Currency` | `id`, `code` (ISO 4217, unique), `name_vi`, `name_en`, `symbol`, `minor_units`, `common` | legal tender today, 154 rows |
 
 Plain models, not entries: they are public standards, not owner records, so they have no
 sensitivity and every mode sees them all. Codes are stored upper case for countries and
@@ -568,8 +568,9 @@ A data migration calls it once (with `apps.get_model`, insert-only, like the tag
 and `manage.py load_reference_data` runs it again after the JSON grows.
 
 ### Use cases (services)
-`rename_country(id, *, name_vi, name_en)`, `set_country_common(id, *, common)`, and the
-same two for languages and currencies; the admin saves through them. Codes, symbols and
+`rename_reference(kind, id, *, name_vi, name_en)` and `set_reference_common(kind, id, *,
+common)`, where `kind` is countries, languages or currencies (one rule for the three
+lists); the admin saves through them. Codes, symbols and
 decimal places are read-only in admin: they come from the standard. No create or delete
 in this slice.
 
@@ -589,8 +590,8 @@ hundred short rows, and the UI filters it as the owner types.
 - The lists hold no owner data and are the same in both modes.
 - Later, anything derived from them that touches entries (for example "countries with
   N stories") follows the derived-data rule in its own selector, not here.
-- The canary scan probes the three endpoints (no PRIVATE data expected, so no positive
-  control; the differential check confirms PRIVATE entries change nothing).
+- The canary scan probes the three endpoints for the canary and PRIVATE ids in every
+  session state (no PRIVATE data by design, so no positive control or differential).
 
 ### Tests (written first)
 Loader inserts every row once and is idempotent; it keeps an owner's renamed name and
