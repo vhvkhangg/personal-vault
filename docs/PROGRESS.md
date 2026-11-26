@@ -60,8 +60,13 @@ Single place for project state. Update at every step boundary; history lives in 
   round-3 finding (a PUBLIC pin riding along with NSFW) fixed and tested without a 4th
   round. Spec `docs/modules/vault.md` → Phase 3, `docs/modules/fiction.md`; plan
   `docs/plans/3-1-work-fiction.md`.
-- Phase 3, slice 2 **film**: spec approved (style live action / animation / other,
-  episode list with watched marks); plan `docs/plans/3-2-film.md`. Next: tests first.
+- Phase 3, slice 2 **film**: **done** on 2026-11-26 (films and series on `Work` with a
+  style, cast and an episode list with watched marks; counts computed from the list;
+  API `/api/film` and `/api/episodes`; admin with per-season summary and module status
+  labels, for fiction too). Code + privacy review: 2 rounds each; round 2 clean. Spec
+  `docs/modules/film.md`, plan `docs/plans/3-2-film.md`.
+- Next: Phase 3 slice 4 **portability export** (spec first). Watch the canary time: it
+  grows with every module (about 8 minutes of the gate now).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

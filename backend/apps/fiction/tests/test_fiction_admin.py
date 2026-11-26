@@ -3,7 +3,7 @@
 import pytest
 from django.test import Client
 
-from apps.fiction.models import Fiction, FictionFormat
+from apps.fiction.models import STATUS_LABELS, Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
@@ -93,6 +93,11 @@ def test_admin_reads_statuses_as_reading(admin_client: Client) -> None:
     page = admin_client.get("/admin/fiction/fiction/").content.decode()
     assert "Đang đọc" in page
     assert "xem" not in page
+
+
+def test_every_status_has_a_story_label() -> None:
+    # A new status without a label would make the admin form refuse to save it.
+    assert set(STATUS_LABELS) == set(ProgressStatus.values)
 
 
 @pytest.mark.django_db

@@ -84,7 +84,7 @@ class FictionAdmin(AdminBase):
         # Live stories with their primary name in one query; trashed ones are in the trash.
         return selectors.list_fiction(mode=request_mode(request))
 
-    @admin.display(description="trạng thái")
+    @admin.display(description="trạng thái", ordering="status")
     def status_label(self, obj: Fiction) -> str:
         return STATUS_LABELS.get(obj.status, "—")
 

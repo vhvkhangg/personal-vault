@@ -4,7 +4,7 @@ import pytest
 from django.test import Client
 
 from apps.film import services
-from apps.film.models import Film, FilmFormat, FilmStyle
+from apps.film.models import STATUS_LABELS, Film, FilmFormat, FilmStyle
 from apps.film.tests.factories import T0, make_film
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
@@ -79,6 +79,13 @@ def test_admin_reads_statuses_as_watching(admin_client: Client) -> None:
     assert "Đang xem" in page
     assert "đọc" not in page
     assert "Đang chạy" not in admin_client.get("/admin/film/film/?status=done").content.decode()
+    shown = admin_client.get("/admin/film/film/?status=in_progress").content.decode()
+    assert "Đang chạy" in shown
+
+
+def test_every_status_has_a_film_label() -> None:
+    # A new status without a label would make the admin form refuse to save it.
+    assert set(STATUS_LABELS) == set(ProgressStatus.values)
 
 
 @pytest.mark.django_db

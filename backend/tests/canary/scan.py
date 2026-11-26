@@ -127,7 +127,8 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
     if None in picks:
         raise ValueError("the fixtures lack a PRIVATE id for one of the sampled roles")
     for model, lookup in _entry_owned_models():
-        live = {"deleted_at__isnull": True} if lookup == "pk" else {}
+        owner = "" if lookup == "pk" else f"{lookup}__"
+        live = {f"{owner}deleted_at__isnull": True}
         rows = model._default_manager.filter(pk__in=private, **live)
         picks.append(rows.values_list("pk", flat=True).first())
     unique = dict.fromkeys(pick for pick in picks if pick is not None)

@@ -90,7 +90,7 @@ class FilmAdmin(AdminBase):
         # Live films with their primary name in one query; trashed ones are in the trash.
         return selectors.list_film(mode=request_mode(request))
 
-    @admin.display(description="trạng thái")
+    @admin.display(description="trạng thái", ordering="status")
     def status_label(self, obj: Film) -> str:
         return STATUS_LABELS.get(obj.status, "—")
 
