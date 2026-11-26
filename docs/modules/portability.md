@@ -104,13 +104,8 @@ test); canary over both endpoints; admin box links.
 - Exporters for later modules: each registers its own when it is built.
 - Import (Phase 7): preview → dedup → write, unknown frontmatter kept.
 
-## Open questions
-Ranked; the default stands with "ok".
-1. App label `portability` (permanent, ADR-0001). Default: ok.
-2. One file per module downloaded on its own (no ZIP of all yet). Default: ok.
-3. The columns above, the review included on one line, no ids, no episode list.
-   Default: ok.
-4. Order by primary name A→Z (Vietnamese). Default: ok.
-5. `include_private`: refused in PUBLIC mode; in PRIVATE mode a "Riêng tư ✓" column and
-   the `-all` file name. Default: ok.
-6. A "Xuất dữ liệu" box on the admin home page. Default: ok.
+Decisions (owner, 2026-11-26): app label `portability`; one file per module (no ZIP
+yet); the columns above with the review on one line, no ids, no episode list; order by
+primary name in Vietnamese order; `include_private` refused in PUBLIC mode, a "Riêng
+tư ✓" column and the `-all` file name in PRIVATE mode; a "Xuất dữ liệu" box on the
+admin home page.
