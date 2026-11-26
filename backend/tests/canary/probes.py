@@ -33,6 +33,9 @@ class Probe:
     # A write: each request runs in a savepoint that is rolled back, so every probe sees
     # the same fixtures.
     mutates: bool = False
+    # Also in the differential check when `returns_data` is False: an endpoint that by
+    # design shows no PRIVATE data (no positive control) but must not change with it.
+    differential: bool = False
 
 
 PROBES = [
@@ -200,7 +203,7 @@ PROBES = [
     ),
     # Reference lists: public standards, no PRIVATE data by design (no positive control).
     *(
-        Probe(endpoint=("GET", path), path=path, returns_data=False)
+        Probe(endpoint=("GET", path), path=path, returns_data=False, differential=True)
         for path in (
             "/api/reference/countries",
             "/api/reference/languages",

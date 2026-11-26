@@ -229,10 +229,11 @@ class ReferenceAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     def save_model(self, request: HttpRequest, obj: Any, form: Any, change: bool) -> None:
         data = form.cleaned_data
+        mode = request_mode(request)
         services.rename_reference(
-            self.kind, obj.pk, name_vi=data["name_vi"], name_en=data["name_en"]
+            self.kind, obj.pk, mode=mode, name_vi=data["name_vi"], name_en=data["name_en"]
         )
-        saved = services.set_reference_common(self.kind, obj.pk, common=data["common"])
+        saved = services.set_reference_common(self.kind, obj.pk, mode=mode, common=data["common"])
         obj.name_vi, obj.name_en, obj.common = saved.name_vi, saved.name_en, saved.common
 
 

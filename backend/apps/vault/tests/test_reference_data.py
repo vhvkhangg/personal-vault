@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.vault import services
+from apps.vault import reference_loader, services
 from apps.vault.models import Country, Currency, Language
 from apps.vault.selectors import ReferenceList, list_reference
 from shared.privacy import PrivacyMode
@@ -28,10 +28,10 @@ def test_the_migration_loads_every_row_with_the_fixed_ids() -> None:
 def test_loading_again_changes_nothing_and_keeps_the_owner_edits() -> None:
     vietnam = Country.objects.get(code="VN")
     services.rename_reference(
-        ReferenceList.COUNTRY, vietnam.pk, name_vi="Việt Nam ta", name_en="Vietnam"
+        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi="Việt Nam ta", name_en="Vietnam"
     )
     services.set_reference_common(
-        ReferenceList.CURRENCY, Currency.objects.get(code="EUR").pk, common=False
+        ReferenceList.CURRENCY, Currency.objects.get(code="EUR").pk, mode=PRIVATE, common=False
     )
     counts = (Country.objects.count(), Language.objects.count(), Currency.objects.count())
     services.load_reference_data()
@@ -51,8 +51,11 @@ def test_a_missing_row_comes_back_with_its_id() -> None:
 
 @pytest.mark.django_db
 def test_currencies_know_their_decimal_places() -> None:
+    # ISO 4217 minor units (where CLDR's display digits differ: IQD, RSD).
     places = dict(Currency.objects.values_list("code", "minor_units"))
     assert (places["VND"], places["USD"], places["JPY"], places["KWD"]) == (0, 2, 0, 3)
+    assert (places["IQD"], places["RSD"]) == (3, 2)
+    assert "BGN" not in places  # withdrawn from ISO 4217 (Bulgaria uses EUR)
     assert Currency.objects.get(code="VND").symbol == "₫"
 
 
@@ -93,13 +96,25 @@ def test_names_are_checked_when_renamed() -> None:
     vietnam = Country.objects.get(code="VN")
     with pytest.raises(services.InvalidReferenceName):
         services.rename_reference(
-            ReferenceList.COUNTRY, vietnam.pk, name_vi="  ", name_en="Vietnam"
+            ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi="  ", name_en="Vietnam"
         )
     with pytest.raises(services.InvalidReferenceName):
         services.rename_reference(
-            ReferenceList.COUNTRY, vietnam.pk, name_vi="x" * 101, name_en="Vietnam"
+            ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi="x" * 101, name_en="Vietnam"
         )
     renamed = services.rename_reference(
-        ReferenceList.COUNTRY, vietnam.pk, name_vi="  Việt   Nam ", name_en="Viet Nam"
+        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi="  Việt   Nam ", name_en="Viet Nam"
     )
     assert (renamed.name_vi, renamed.name_en) == ("Việt Nam", "Viet Nam")
+
+
+@pytest.mark.django_db
+def test_the_loader_ignores_keys_of_later_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The data migration loads with the model as it was then; the file may have grown.
+    rows = reference_loader.read_rows()
+    first = rows["countries"][0]
+    first["numeric"] = "004"
+    monkeypatch.setattr(reference_loader, "read_rows", lambda: rows)
+    Country.objects.filter(code=first["code"]).delete()
+    services.load_reference_data()
+    assert Country.objects.filter(code=first["code"]).exists()

@@ -72,7 +72,7 @@ def test_public_mode_never_shows_private_data(
 def test_public_responses_ignore_private_data(owner: Client, fixtures: Fixtures) -> None:
     # Differential check: counts, totals and pages must not change with PRIVATE rows.
     # Data endpoints only: pages embed a fresh CSRF token on every render.
-    data_probes = [probe for probe in REAL_PROBES if probe.returns_data]
+    data_probes = [probe for probe in REAL_PROBES if probe.returns_data or probe.differential]
     with_private = snapshot_public(data_probes, fixtures, owner)
     delete_private(fixtures)
     without_private = snapshot_public(data_probes, fixtures, owner)

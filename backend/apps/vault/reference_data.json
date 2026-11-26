@@ -2982,13 +2982,6 @@
    "id": "01a21589-df52-7582-a487-797c99084347"
   },
   {
-   "code": "sh",
-   "name_vi": "Tiếng Serbo-Croatia",
-   "name_en": "Serbo-Croatian",
-   "common": false,
-   "id": "01a21589-df52-7582-a487-797d20ad720b"
-  },
-  {
    "code": "si",
    "name_vi": "Tiếng Sinhala",
    "name_en": "Sinhala",
@@ -3299,7 +3292,7 @@
    "name_en": "Afghan Afghani",
    "common": false,
    "symbol": "AFN",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df52-7582-a487-79a9e19fda27"
   },
   {
@@ -3308,7 +3301,7 @@
    "name_en": "Albanian Lek",
    "common": false,
    "symbol": "ALL",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df52-7582-a487-79aad69894a7"
   },
   {
@@ -3391,15 +3384,6 @@
    "symbol": "BDT",
    "minor_units": 2,
    "id": "01a21589-df52-7582-a487-79b3f86f36e1"
-  },
-  {
-   "code": "BGN",
-   "name_vi": "Lev Bulgaria",
-   "name_en": "Bulgarian Lev",
-   "common": false,
-   "symbol": "BGN",
-   "minor_units": 2,
-   "id": "01a21589-df52-7582-a487-79b498b4649f"
   },
   {
    "code": "BHD",
@@ -3821,7 +3805,7 @@
    "name_en": "Iraqi Dinar",
    "common": false,
    "symbol": "IQD",
-   "minor_units": 0,
+   "minor_units": 3,
    "id": "01a21589-df53-77ce-a300-fcfcc4485a5e"
   },
   {
@@ -3830,7 +3814,7 @@
    "name_en": "Iranian Rial",
    "common": false,
    "symbol": "IRR",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fcfd4aaf3330"
   },
   {
@@ -3911,7 +3895,7 @@
    "name_en": "North Korean Won",
    "common": false,
    "symbol": "KPW",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd061088632b"
   },
   {
@@ -3956,7 +3940,7 @@
    "name_en": "Laotian Kip",
    "common": false,
    "symbol": "LAK",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd0b7671b3f4"
   },
   {
@@ -3965,7 +3949,7 @@
    "name_en": "Lebanese Pound",
    "common": false,
    "symbol": "LBP",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd0c54f4060c"
   },
   {
@@ -4028,7 +4012,7 @@
    "name_en": "Malagasy Ariary",
    "common": false,
    "symbol": "MGA",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd13ecf12f26"
   },
   {
@@ -4046,7 +4030,7 @@
    "name_en": "Myanmar Kyat",
    "common": false,
    "symbol": "MMK",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd155501a090"
   },
   {
@@ -4280,7 +4264,7 @@
    "name_en": "Serbian Dinar",
    "common": false,
    "symbol": "RSD",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd2f5bc5a33b"
   },
   {
@@ -4379,7 +4363,7 @@
    "name_en": "Somali Shilling",
    "common": false,
    "symbol": "SOS",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd3a85a6fd68"
   },
   {
@@ -4410,12 +4394,21 @@
    "id": "01a21589-df53-77ce-a300-fd3d4b856ea3"
   },
   {
+   "code": "SVC",
+   "name_vi": "Colón El Salvador",
+   "name_en": "Salvadoran Colón",
+   "common": false,
+   "symbol": "SVC",
+   "minor_units": 2,
+   "id": "01a215a9-2df0-77e5-97bf-29a8396cacc3"
+  },
+  {
    "code": "SYP",
    "name_vi": "Bảng Syria",
    "name_en": "Syrian Pound",
    "common": false,
    "symbol": "SYP",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd3e205c03d9"
   },
   {
@@ -4554,6 +4547,15 @@
    "id": "01a21589-df53-77ce-a300-fd4def6a543b"
   },
   {
+   "code": "VED",
+   "name_vi": "Bolívar Soberano",
+   "name_en": "Bolívar Soberano",
+   "common": false,
+   "symbol": "VED",
+   "minor_units": 2,
+   "id": "01a215a9-2df1-731f-b8dd-401328ac8031"
+  },
+  {
    "code": "VES",
    "name_vi": "Bolívar Venezuela",
    "name_en": "Venezuelan Bolívar",
@@ -4640,7 +4642,7 @@
    "name_en": "Yemeni Rial",
    "common": false,
    "symbol": "YER",
-   "minor_units": 0,
+   "minor_units": 2,
    "id": "01a21589-df53-77ce-a300-fd521cb54462"
   },
   {

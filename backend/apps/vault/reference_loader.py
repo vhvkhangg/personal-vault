@@ -22,16 +22,20 @@ def read_rows() -> dict[str, list[dict[str, Any]]]:
 
 
 def insert_missing(models_by_table: dict[str, Any]) -> None:
-    """Insert every row whose code the table does not have yet, with its fixed id."""
+    """Insert every row whose code the table does not have yet, with its fixed id.
+
+    Only keys that are fields of the given model are used: the data migration passes the
+    model as it was then, and the file may since have gained keys for later fields.
+    """
     for table, rows in read_rows().items():
         model = models_by_table[table]
+        fields = {field.name for field in model._meta.concrete_fields}
         present = set(model.objects.values_list("code", flat=True))
         model.objects.bulk_create(
-            model(**{**row, "id": UUID(row["id"])}) for row in rows if row["code"] not in present
+            model(
+                **{key: value for key, value in row.items() if key in fields - {"id"}},
+                id=UUID(row["id"]),
+            )
+            for row in rows
+            if row["code"] not in present
         )
-
-
-def delete_loaded(models_by_table: dict[str, Any]) -> None:
-    """Reverse of the data migration: remove the rows this file loaded, by id."""
-    for table, rows in read_rows().items():
-        models_by_table[table].objects.filter(pk__in=[UUID(row["id"]) for row in rows]).delete()

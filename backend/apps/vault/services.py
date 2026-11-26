@@ -50,6 +50,15 @@ class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
 
+def _normalized_if_valid(cleaned: str, *, max_length: int) -> str | None:
+    """The normalized form of an already cleaned name, or None when the name has no
+    letter or digit or is too long (as typed or normalized). One rule for entry names,
+    tag and group names and reference names; each caller raises its own error."""
+    normalized = normalize_name(cleaned)
+    too_long = max(len(cleaned), len(normalized)) > max_length
+    return None if not has_letter_or_digit(normalized) or too_long else normalized
+
+
 def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> None:
     """Save the changed `fields` plus a new `updated_at` and `rev`.
 
@@ -168,9 +177,8 @@ def add_name(
 ) -> EntryName:
     entry = get_entry(entry_id, mode=mode)
     cleaned = unicodedata.normalize("NFC", text).strip()
-    normalized = normalize_name(cleaned)
-    too_long = max(len(cleaned), len(normalized)) > NAME_MAX_LENGTH
-    if not has_letter_or_digit(normalized) or too_long:
+    normalized = _normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH)
+    if normalized is None:
         raise InvalidName
     first = not EntryName.objects.filter(entry=entry).exists()
     try:
@@ -247,9 +255,8 @@ def _require_private(mode: PrivacyMode) -> None:
 def _checked(name: str) -> tuple[str, str]:
     """(cleaned, normalized) or InvalidTagName."""
     cleaned = " ".join(unicodedata.normalize("NFC", name).split())
-    normalized = normalize_name(cleaned)
-    too_long = max(len(cleaned), len(normalized)) > TAG_NAME_MAX_LENGTH
-    if not has_letter_or_digit(normalized) or too_long:
+    normalized = _normalized_if_valid(cleaned, max_length=TAG_NAME_MAX_LENGTH)
+    if normalized is None:
         raise InvalidTagName
     return cleaned, normalized
 
@@ -415,24 +422,20 @@ def rebuild_search_index() -> None:
 
 
 # --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------
-# Public standards, the same in both modes: these writes need no mode. Admin (PRIVATE
-# only) is the one caller.
+# Ids resolve through the mode-aware selector, like every service, so owner-added rows
+# (Phase 6, owner data) are covered without changing a caller.
 
 
 class InvalidReferenceName(VaultError, ValueError):
     """A name needs a letter or digit and at most 100 characters."""
 
 
-def _reference_name(text: str) -> str:
-    cleaned = " ".join(unicodedata.normalize("NFC", text).split())
-    if not has_letter_or_digit(normalize_name(cleaned)) or len(cleaned) > REFERENCE_NAME_MAX_LENGTH:
-        raise InvalidReferenceName
-    return cleaned
-
-
 def clean_reference_name(text: str) -> str:
     """The name as stored; raises if invalid (admin forms use this too)."""
-    return _reference_name(text)
+    cleaned = " ".join(unicodedata.normalize("NFC", text).split())
+    if _normalized_if_valid(cleaned, max_length=REFERENCE_NAME_MAX_LENGTH) is None:
+        raise InvalidReferenceName
+    return cleaned
 
 
 @transaction.atomic
@@ -443,17 +446,19 @@ def load_reference_data() -> None:
 
 @transaction.atomic
 def rename_reference(
-    kind: ReferenceList, item_id: UUID, *, name_vi: str, name_en: str
+    kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode, name_vi: str, name_en: str
 ) -> ReferenceItem:
-    item = get_reference(kind, item_id, mode=PrivacyMode.PRIVATE)
-    item.name_vi, item.name_en = _reference_name(name_vi), _reference_name(name_en)
+    item = get_reference(kind, item_id, mode=mode)
+    item.name_vi, item.name_en = clean_reference_name(name_vi), clean_reference_name(name_en)
     item.save(update_fields=["name_vi", "name_en"])
     return item
 
 
 @transaction.atomic
-def set_reference_common(kind: ReferenceList, item_id: UUID, *, common: bool) -> ReferenceItem:
-    item = get_reference(kind, item_id, mode=PrivacyMode.PRIVATE)
+def set_reference_common(
+    kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode, common: bool
+) -> ReferenceItem:
+    item = get_reference(kind, item_id, mode=mode)
     item.common = common
     item.save(update_fields=["common"])
     return item

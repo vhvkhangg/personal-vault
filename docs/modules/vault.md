@@ -542,8 +542,8 @@ Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal`.
 | Model | Fields | Notes |
 |:---|:---|:---|
 | `Country` | `id` UUIDv7, `code` (ISO 3166-1 alpha-2, unique), `alpha3`, `name_vi`, `name_en`, `common` | 249 rows |
-| `Language` | `id`, `code` (ISO 639-1, unique), `name_vi`, `name_en`, `common` | about 184 rows |
-| `Currency` | `id`, `code` (ISO 4217, unique), `name_vi`, `name_en`, `symbol`, `minor_units`, `common` | legal tender today, 154 rows |
+| `Language` | `id`, `code` (ISO 639-1, unique), `name_vi`, `name_en`, `common` | 183 rows |
+| `Currency` | `id`, `code` (ISO 4217, unique), `name_vi`, `name_en`, `symbol`, `minor_units`, `common` | ISO 4217 money codes (no fund codes), 155 rows |
 
 Plain models, not entries: they are public standards, not owner records, so they have no
 sensitivity and every mode sees them all. Codes are stored upper case for countries and
@@ -555,22 +555,31 @@ picks how a name is matched, not which language a work is in.
 
 ### Where the data comes from
 A generator script (`scripts/gen_reference_data.py`, run by hand, not by the app) builds
-`backend/apps/vault/reference_data.json` from the Unicode CLDR data that the Babel
-library ships: Vietnamese and English names, currency symbols and decimal places, and the
-ISO code lists. The JSON is committed with **fixed UUIDv7 ids**, so both machines create
-the same rows (as for the seeded tags). Babel runs only inside that script through
+`backend/apps/vault/reference_data.json` from two sources:
+- the official ISO 4217 list (published by SIX for ISO): which currencies exist and
+  their minor units. CLDR's own digits are display digits and differ for 13
+  currencies (IQD 3, RSD 2…), so finance takes the ISO value;
+- the Unicode CLDR data that the Babel library ships: the country and language code
+  lists, alpha-3 codes, Vietnamese and English names, and currency symbols.
+
+The JSON is committed with **fixed UUIDv7 ids**, so both machines create the same rows
+(as for the seeded tags), and it only grows: a re-run keeps every id and every row, even
+one whose code has since been withdrawn. Babel runs only inside that script through
 `uv run --with babel==2.18.0`; it is not a dependency of the app.
 
 ### Loading (one place)
 `services.load_reference_data()` reads the JSON and inserts every row that is missing,
 matched by code. It never changes or deletes an existing row, so the owner's edits stay.
-A data migration calls it once (with `apps.get_model`, insert-only, like the tag seed),
-and `manage.py load_reference_data` runs it again after the JSON grows.
+A data migration calls it once (with `apps.get_model`, insert-only, like the tag seed;
+the loader uses only the fields the model has at that migration, so later fields in the
+file never break it), and `manage.py load_reference_data` runs it again after the JSON
+grows. The migration has no reverse step: undoing the table migration drops the rows.
 
 ### Use cases (services)
-`rename_reference(kind, id, *, name_vi, name_en)` and `set_reference_common(kind, id, *,
-common)`, where `kind` is countries, languages or currencies (one rule for the three
-lists); the admin saves through them. Codes, symbols and
+`rename_reference(kind, id, *, mode, name_vi, name_en)` and `set_reference_common(kind,
+id, *, mode, common)`, where `kind` is countries, languages or currencies (one rule for
+the three lists); ids resolve through the mode-aware selector like every service. The
+admin saves through them. Codes, symbols and
 decimal places are read-only in admin: they come from the standard. No create or delete
 in this slice.
 
@@ -603,7 +612,8 @@ the services and cannot change codes; migration forward and backward.
 ### Deferred
 - Owner-added rows (a historical or fictional country, a crypto currency): with the
   module that needs them (finance, Phase 6), since owner-added rows are owner data and
-  need a sensitivity rule.
+  need a sensitivity rule. Their `__str__` must then return the id, like entries (the
+  admin history stores it); the standard rows show their name.
 
 Decisions (owner, 2026-11-26): data generated once from CLDR with Babel 2.18.0 (not an
 app dependency); insert-only data migration plus `load_reference_data`; ISO 3166-1,
