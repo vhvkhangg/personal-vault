@@ -7,7 +7,7 @@ import pytest
 
 from apps.vault import services
 from apps.vault.models import EntryTag, Tag, TagGroup
-from apps.vault.selectors import EntryNotFound, list_entry_tags
+from apps.vault.selectors import EntryNotFound, list_entry_tags, list_tag_groups
 from apps.vault.tests.factories import PRIVATE_KIND, make_entry
 from shared.privacy import PrivacyMode
 
@@ -179,3 +179,15 @@ def test_group_and_tag_management_refuses_public_mode() -> None:
         with pytest.raises(services.PrivateModeRequired):
             call()
     assert Tag.objects.filter(pk=t.pk, name="Sủng").exists()
+
+
+@pytest.mark.django_db
+def test_tags_are_listed_in_vietnamese_alphabet_order() -> None:
+    g = group("Thể loại thử")
+    entry = make_entry()
+    for name in ("Xuyên Không", "Đô Thị", "Bá Đạo", "Ân Oán"):
+        services.tag_entry(entry.pk, tag(name, in_group=g).pk, mode=PRIVATE, now=T0)
+    listed = next(view for view in list_tag_groups(mode=PRIVATE) if view.id == g.pk)
+    expected = ["Ân Oán", "Bá Đạo", "Đô Thị", "Xuyên Không"]
+    assert [t.name for t in listed.tags] == expected
+    assert [t.name for t in list_entry_tags(entry.pk, mode=PRIVATE)] == expected

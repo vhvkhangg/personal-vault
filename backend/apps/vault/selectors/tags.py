@@ -11,6 +11,7 @@ from django.db.models import Count, Q, QuerySet
 from apps.vault.models import Entry, EntryTag, Tag, TagGroup
 from apps.vault.selectors.visibility import NotFoundError, get_entry, visible
 from shared.privacy import PrivacyMode
+from shared.text import vietnamese_sort_key
 
 
 @dataclass(frozen=True)
@@ -49,10 +50,11 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
     name can be private too (owner, 2026-11-25).
     """
     visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
-    tags = (
-        _visible_tags(mode=mode)
-        .annotate(visible_count=Count("entry_tags", filter=Q(entry_tags__entry__in=visible_ids)))
-        .order_by("name")
+    tags = sorted(
+        _visible_tags(mode=mode).annotate(
+            visible_count=Count("entry_tags", filter=Q(entry_tags__entry__in=visible_ids))
+        ),
+        key=lambda tag: vietnamese_sort_key(tag.name),
     )
     by_group: dict[UUID, list[TagView]] = {}
     for tag in tags:
@@ -60,16 +62,18 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
     groups = TagGroup.objects.all()
     if mode is not PrivacyMode.PRIVATE:
         groups = groups.filter(pk__in={tag.group_id for tag in tags})
+    ordered = sorted(groups, key=lambda g: (g.position, vietnamese_sort_key(g.name)))
     return [
         TagGroupView(group.id, group.name, group.single_choice, by_group.get(group.id, []))
-        for group in groups
+        for group in ordered
     ]
 
 
-def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[Tag]:
+def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> list[Tag]:
+    """The entry's tags by group position, then in Vietnamese alphabet order."""
     entry = get_entry(entry_id, mode=mode)
-    tags = _visible_tags(mode=mode).filter(entry_tags__entry=entry)
-    return tags.order_by("group__position", "name")
+    tags = _visible_tags(mode=mode).filter(entry_tags__entry=entry).select_related("group")
+    return sorted(tags, key=lambda tag: (tag.group.position, vietnamese_sort_key(tag.name)))
 
 
 class TagNotFound(NotFoundError):

@@ -79,7 +79,7 @@ def dedup(request: HttpRequest, payload: DedupIn) -> DedupOut:
 
 
 @router.get("/{entry_id}/tags", response={200: list[EntryTagOut], 404: ErrorOut}, summary="Tags")
-def list_entry_tags(request: HttpRequest, entry_id: UUID) -> QuerySet[Tag]:
+def list_entry_tags(request: HttpRequest, entry_id: UUID) -> list[Tag]:
     return selectors.list_entry_tags(entry_id, mode=request_mode(request))
 
 
