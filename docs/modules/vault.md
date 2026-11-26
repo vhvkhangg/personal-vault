@@ -580,9 +580,10 @@ in this slice.
 | GET | `/api/reference/languages` | Every language: `id`, `code`, `name_vi`, `name_en`, `common` |
 | GET | `/api/reference/currencies` | Every currency: the above plus `symbol`, `minor_units` |
 
-Ordered `common` first, then by `name_vi` (Vietnamese letters sorted by the normalised
-name, so "Đ" sorts after "D"). No pagination: each list is a few hundred short rows, and
-the UI filters it as the owner types.
+Ordered `common` first, then by `name_vi` in Vietnamese alphabet order (a ă â b c d đ
+e ê …; tone marks only break ties), from a small pure sort key in `shared.text`: plain
+code-point order would put "Đức" after "Zimbabwe". No pagination: each list is a few
+hundred short rows, and the UI filters it as the owner types.
 
 ### Privacy
 - The lists hold no owner data and are the same in both modes.
@@ -594,7 +595,8 @@ the UI filters it as the owner types.
 ### Tests (written first)
 Loader inserts every row once and is idempotent; it keeps an owner's renamed name and
 "thường dùng" mark; fixed ids; codes unique and in the standard's case; decimal places
-of VND, USD, JPY, KWD (0, 2, 0, 3); `common` first, Vietnamese order; admin saves through
+of VND, USD, JPY, KWD (0, 2, 0, 3); `common` first; Vietnamese order ("Đức" between
+"Dominica" and "Ecuador", tones after letters); admin saves through
 the services and cannot change codes; migration forward and backward.
 
 ### Deferred
