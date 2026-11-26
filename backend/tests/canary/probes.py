@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-ID = "{id}"  # replaced by every PRIVATE id, every PUBLIC id and an id that matches nothing
+# Replaced (in the path and the body) by every PRIVATE id, every PUBLIC id and an id that
+# matches nothing.
+ID = "{id}"
 # The seeded "Cổ Trang" tag (fixed id, migration vault 0007); the factory tags notes with it.
 SHARED_TAG_ID = "01a21261-aef7-76da-9745-152c72905837"
 NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
@@ -72,12 +74,14 @@ PROBES = [
         path=f"/api/trash/{ID}",
         returns_data=False,  # 204 or 404, never a body
         mutates=True,
+        differential=True,  # a PRIVATE row must not change the answer (409, 500…)
     ),
     Probe(
         endpoint=("POST", "/api/trash/empty"),
         path="/api/trash/empty",
         returns_data=False,  # 204, never a body or a count
         mutates=True,
+        differential=True,
     ),
     Probe(
         endpoint=("GET", "/api/entries/{entry_id}/tags"),
@@ -159,6 +163,19 @@ PROBES = [
         endpoint=("POST", "/api/search/module"),
         path="/api/search/module",
         body='{"text": "花园日", "module": "canarytest"}',
+        returns_data=True,
+    ),
+    # Ids in a body: every id as a tag filter (a hidden tag answers like an unknown one).
+    Probe(
+        endpoint=("POST", "/api/search"),
+        path="/api/search",
+        body='{"text": "synthetic", "tags": ["' + ID + '"]}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic", "module": "canarytest", "tags": ["' + ID + '"]}',
         returns_data=True,
     ),
     Probe(

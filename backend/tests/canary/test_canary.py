@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import timedelta
 
 import pytest
+from django.http import HttpResponse
 from django.test import Client
 
 from apps.users import selectors as user_selectors
@@ -15,9 +17,9 @@ from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_privat
 from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
 from tests.canary.scan import (
     WRITE_LEAK,
+    all_requests,
     endpoints,
     positive_control,
-    requests,
     scan_public,
     send,
     snapshot_public,
@@ -88,12 +90,12 @@ def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: F
     before = state()
     writes = [probe for probe in REAL_PROBES if probe.mutates]
     assert writes, "the trash probes are writes"
-    scan_public(writes, fixtures, owner)
+    scan_public(writes, fixtures, owner, states=("public",))  # the main scan does all states
     unlock(owner)  # PRIVATE mode: purge and empty really delete PRIVATE rows here
     deleted = set()
     for probe in writes:
-        for path, body in requests(probe, fixtures):
-            if send(owner, probe, path, body).status_code == 204:
+        for request in all_requests(probe, fixtures):
+            if send(owner, probe, request).status_code == 204:
                 deleted.add(probe.endpoint)
     assert deleted == {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
     assert state() == before
@@ -124,7 +126,7 @@ def test_private_mode_shows_private_data(owner: Client, fixtures: Fixtures) -> N
 @pytest.mark.django_db
 def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> None:
     assert LEAKY_PROBES, "the self-test needs the deliberately leaky endpoint"
-    leaks = scan_public(LEAKY_PROBES, fixtures, owner)
+    leaks = scan_public(LEAKY_PROBES, fixtures, owner, states=("public",))
     reasons = {leak.reason for leak in leaks}
     assert any(CANARY in reason for reason in reasons)
     # The route hidden from the schema was really requested, not only listed.
@@ -145,3 +147,16 @@ def test_differential_check_catches_a_leaky_count(owner: Client, fixtures: Fixtu
     without_private = snapshot_public(LEAKY_PROBES, fixtures, owner)
     count_request = "GET /api/canary-leaky/count None"
     assert with_private[count_request] != without_private[count_request]
+
+
+@pytest.mark.django_db
+def test_scan_finds_private_text_in_every_form(owner: Client, fixtures: Fixtures) -> None:
+    # The normalised canary (how names and search documents store it) and a PRIVATE alias
+    # without the canary, escaped as \\uXXXX in JSON, both count as leaks.
+    from tests.canary.scan import _secrets, _text
+
+    secrets = _secrets(fixtures)
+    assert "canary private" in secrets
+    alias = next(name for name in fixtures.private_names if CANARY not in name)
+    escaped = HttpResponse(json.dumps({"name": alias}), content_type="application/json")
+    assert any(secret in _text(escaped) for secret in secrets if secret == alias)

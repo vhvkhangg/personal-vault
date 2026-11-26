@@ -1,31 +1,39 @@
 """The canary scan (docs/privacy.md → How it is tested).
 
 Calls every probe in PUBLIC mode under several session states and reports any response
-whose headers, cookies or body contain the canary or a PRIVATE id, or where a PRIVATE
-detail answers differently from an id that matches nothing.
+whose headers, cookies or body contain PRIVATE text (the canary as written and as
+normalised, PRIVATE aliases) or a PRIVATE id, where a PRIVATE id answers differently from
+an id that matches nothing, or where a write changed a PRIVATE row.
+
+The full matrix (every id, every name) runs in the logged-in PUBLIC state. The other states
+(anonymous, garbage, expired) differ only in how the users middleware decides the mode,
+so they run one PRIVATE id and one name per probe (an architecture test keeps the session
+keys inside `users`).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
-from django.db import transaction
+from django.apps import apps as django_apps
+from django.db import models, transaction
 from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
 
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
-from apps.vault.models import Entry, EntryName, EntryTag, Tag, TagGroup
+from apps.vault.models import Entry, Tag, TagGroup
 from config.api import api
+from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
 from tests.canary.probes import ID, NAME, Probe
-from tests.canary.testapp.models import CanaryLine, CanaryNote
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "public")
@@ -84,77 +92,125 @@ def set_state(state: str, owner: Client) -> Client:
     return owner
 
 
-def requests(probe: Probe, fixtures: Fixtures) -> list[tuple[str, str | None]]:
-    """(path, body) pairs: one per id for detail paths, one per PRIVATE name for bodies."""
-    ids = [*fixtures.private_ids, *fixtures.public_ids, fixtures.missing_id]
-    paths = [probe.path.replace(ID, str(i)) for i in ids] if ID in probe.path else [probe.path]
-    if probe.body is None or NAME not in probe.body:
-        return [(path, probe.body) for path in paths]
-    return [
+@dataclass(frozen=True)
+class Request:
+    path: str
+    body: str | None
+    probe_id: UUID | None  # the id put into the path or body, if the probe takes one
+
+
+def all_ids(fixtures: Fixtures) -> list[UUID]:
+    return [*fixtures.private_ids, *fixtures.public_ids, fixtures.missing_id]
+
+
+def sample_ids(fixtures: Fixtures) -> list[UUID]:
+    """One PRIVATE id and the unknown id: enough for the states that differ only in how
+    the middleware decides the mode."""
+    return [fixtures.private_ids[0], fixtures.missing_id]
+
+
+def requests(probe: Probe, *, ids: Sequence[UUID], names: Sequence[str]) -> list[Request]:
+    """One request per id when the path or body takes one, one per name when the body
+    takes one (a probe takes ids or names, never both)."""
+    template = f"{probe.path} {probe.body}"
+    takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
+    if takes_id and takes_name:
+        raise ValueError(f"probe {probe.endpoint} takes both an id and a name")
+    if takes_id:
+        return [
+            Request(
+                probe.path.replace(ID, str(i)),
+                probe.body.replace(ID, str(i)) if probe.body else None,
+                i,
+            )
+            for i in ids
+        ]
+    if takes_name:
+        assert probe.body is not None
         # json.dumps escapes quotes and backslashes, so the body stays valid JSON.
-        (path, probe.body.replace(NAME, json.dumps(name)[1:-1]))
-        for path in paths
-        for name in fixtures.private_names
-    ]
+        return [
+            Request(probe.path, probe.body.replace(NAME, json.dumps(n)[1:-1]), None) for n in names
+        ]
+    return [Request(probe.path, probe.body, None)]
 
 
-def send(client: Client, probe: Probe, path: str, body: str | None) -> Any:  # test response
+def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
+    return requests(probe, ids=all_ids(fixtures), names=fixtures.private_names)
+
+
+def send(client: Client, probe: Probe, request: Request) -> Any:  # test response
     if not probe.mutates:
-        return _request(client, probe, path, body)
+        return _request(client, probe, request)
     with transaction.atomic():  # a savepoint inside the test's transaction
-        response = _request(client, probe, path, body)
+        response = _request(client, probe, request)
         transaction.set_rollback(True)
     return response
 
 
+def _entry_owned_models() -> list[tuple[type[models.Model], str]]:
+    """Every model whose rows belong to an entry, with the lookup to the entry id: entry
+    types themselves (`pk`) and records with a foreign key to an entry type."""
+    found: list[tuple[type[models.Model], str]] = []
+    for model in django_apps.get_models():
+        if issubclass(model, Entry):
+            found.append((model, "pk"))
+            continue
+        for field in model._meta.concrete_fields:
+            related = field.related_model
+            if field.many_to_one and isinstance(related, type) and issubclass(related, Entry):
+                found.append((model, field.name))
+    return found
+
+
 def _private_rows(fixtures: Fixtures) -> list[list[Any]]:
-    """Every column of the PRIVATE fixture rows a write could change, found by owner so a
-    row added to a PRIVATE entry or group shows up too: entries and their module rows,
-    names, tag links, child lines, and the PRIVATE-only groups and their tags."""
-    ids = fixtures.private_ids
-    entries = Entry.objects.filter(pk__in=ids).values("pk")
-    groups = TagGroup.objects.filter(pk__in=ids).values("pk")
-    return [
-        list(rows.order_by("pk").values())
-        for rows in (
-            Entry.objects.filter(pk__in=entries),
-            CanaryNote.objects.filter(pk__in=entries),
-            EntryName.objects.filter(entry__in=entries),
-            EntryTag.objects.filter(entry__in=entries),
-            CanaryLine.objects.filter(entry__in=entries),
-            TagGroup.objects.filter(pk__in=groups),
-            Tag.objects.filter(group__in=groups),
-        )
+    """Every column of every row that belongs to a PRIVATE fixture entry (in every app, so
+    a module's tables are watched with no change here), plus the PRIVATE-only groups and
+    their tags. A row added to a PRIVATE entry or group shows up too."""
+    entries = Entry.objects.filter(pk__in=fixtures.private_ids).values("pk")
+    groups = TagGroup.objects.filter(pk__in=fixtures.private_ids).values("pk")
+    owned = [
+        model._default_manager.filter(**{f"{lookup}__in": entries})
+        for model, lookup in _entry_owned_models()
     ]
+    rows = [*owned, TagGroup.objects.filter(pk__in=groups), Tag.objects.filter(group__in=groups)]
+    return [list(queryset.order_by("pk").values()) for queryset in rows]
 
 
 def _send_watching(
-    client: Client, probe: Probe, path: str, body: str | None, fixtures: Fixtures
+    client: Client, probe: Probe, request: Request, fixtures: Fixtures
 ) -> tuple[Any, bool]:
     """Like `send`, and for a write also whether it changed any PRIVATE row: a PUBLIC-mode
     write must leave PRIVATE data alone, and the rollback would otherwise hide it."""
     if not probe.mutates:
-        return _request(client, probe, path, body), False
+        return _request(client, probe, request), False
     with transaction.atomic():
         before = _private_rows(fixtures)
-        response = _request(client, probe, path, body)
+        response = _request(client, probe, request)
         changed = _private_rows(fixtures) != before
         transaction.set_rollback(True)
     return response, changed
 
 
-def _request(client: Client, probe: Probe, path: str, body: str | None) -> Any:
+def _request(client: Client, probe: Probe, request: Request) -> Any:
     method = probe.endpoint[0].lower()
     if method == "get":
-        return client.get(path)
-    return getattr(client, method)(path, data=body or "{}", content_type="application/json")
+        return client.get(request.path)
+    data = request.body or "{}"
+    return getattr(client, method)(request.path, data=data, content_type="application/json")
 
 
 def _text(response: HttpResponseBase) -> str:
+    """Headers, cookies and body; a JSON body also re-encoded without \\u escapes, so
+    PRIVATE text in any script (CJK aliases) is found as written."""
     headers = "\n".join(f"{name}: {value}" for name, value in response.items())
     cookies = response.cookies.output()
     body = b"".join(response.streaming_content) if response.streaming else response.content  # type: ignore[attr-defined]
-    return f"{headers}\n{cookies}\n{body.decode(errors='replace')}"
+    text = body.decode(errors="replace")
+    try:
+        readable = json.dumps(json.loads(text), ensure_ascii=False)
+    except ValueError:
+        readable = ""
+    return f"{headers}\n{cookies}\n{text}\n{readable}"
 
 
 @dataclass
@@ -168,32 +224,49 @@ class Leak:
 
 
 def _secrets(fixtures: Fixtures) -> list[str]:
+    """Text that must never reach a PUBLIC answer: the canary as written and as stored
+    normalised (names, tags, search documents), PRIVATE texts without the canary (CJK
+    aliases), and every PRIVATE id in both spellings."""
     ids = fixtures.private_ids
-    return [CANARY, *(str(i) for i in ids), *(i.hex for i in ids)]
+    plain = [name for name in fixtures.private_names if CANARY not in name]
+    return [CANARY, normalize_name(CANARY), *plain, *(str(i) for i in ids), *(i.hex for i in ids)]
 
 
-def scan_public(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> list[Leak]:
+def scan_public(
+    probes: Iterable[Probe],
+    fixtures: Fixtures,
+    owner: Client,
+    *,
+    states: Sequence[str] = SESSION_STATES,
+) -> list[Leak]:
     leaks: list[Leak] = []
     secrets = _secrets(fixtures)
-    for state in SESSION_STATES:
+    for state in states:
+        full = state == "public"
+        ids = all_ids(fixtures) if full else sample_ids(fixtures)
+        names = fixtures.private_names if full else fixtures.private_names[:1]
         for probe in probes:
-            answers = {}
-            for path, body in requests(probe, fixtures):
+            answers: dict[UUID, tuple[int, bytes]] = {}
+            for request in requests(probe, ids=ids, names=names):
                 client = set_state(state, owner)
-                response, damaged = _send_watching(client, probe, path, body, fixtures)
-                answers[path] = (response.status_code, response.content)
-                label = f"{probe.endpoint[0]} {path}"
+                response, damaged = _send_watching(client, probe, request, fixtures)
+                if request.probe_id is not None:
+                    answers[request.probe_id] = (response.status_code, response.content)
+                label = f"{probe.endpoint[0]} {request.path} {request.body or ''}".rstrip()
                 text = _text(response)
                 leaks += [Leak(state, label, f"contains {s!r}") for s in secrets if s in text]
                 if damaged:
                     leaks.append(Leak(state, label, WRITE_LEAK))
-            if ID in probe.path:
-                missing = answers[probe.path.replace(ID, str(fixtures.missing_id))]
+            if answers:
+                missing = answers[fixtures.missing_id]
                 leaks += [
-                    Leak(state, path, "PRIVATE id answers differently from an unknown id")
+                    Leak(
+                        state,
+                        f"{probe.endpoint} {private_id}",
+                        "PRIVATE id answers differently from an unknown id",
+                    )
                     for private_id in fixtures.private_ids
-                    for path in [probe.path.replace(ID, str(private_id))]
-                    if answers[path] != missing
+                    if private_id in answers and answers[private_id] != missing
                 ]
     return leaks
 
@@ -201,31 +274,32 @@ def scan_public(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> l
 def snapshot_public(
     probes: Iterable[Probe], fixtures: Fixtures, owner: Client
 ) -> dict[str, tuple[int, bytes]]:
-    """PUBLIC responses (logged in) keyed by request, PRIVATE-id paths included."""
+    """PUBLIC responses (logged in) keyed by request, PRIVATE-id requests included."""
     snapshot = {}
     for probe in probes:
-        for path, body in requests(probe, fixtures):
-            response = send(set_state("public", owner), probe, path, body)
+        for request in all_requests(probe, fixtures):
+            response = send(set_state("public", owner), probe, request)
             content = response.content
             if probe.differential_ignore:
                 data = json.loads(content)
                 for key in probe.differential_ignore:
                     data.pop(key, None)
                 content = json.dumps(data, sort_keys=True).encode()
-            snapshot[f"{probe.endpoint[0]} {path} {body}"] = (response.status_code, content)
+            key = f"{probe.endpoint[0]} {request.path} {request.body}"
+            snapshot[key] = (response.status_code, content)
     return snapshot
 
 
 def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> list[str]:
     """In PRIVATE mode every data endpoint must show PRIVATE data, or the scan proves
-    nothing. Returns the endpoints that showed none."""
+    nothing. Returns the endpoints that showed none (stops at the first hit)."""
     unlock(owner)
     secrets = _secrets(fixtures)
     blind = []
     for probe in probes:
         if not probe.returns_data:
             continue
-        texts = [_text(send(owner, probe, path, body)) for path, body in requests(probe, fixtures)]
-        if not any(secret in text for secret in secrets for text in texts):
+        texts = (_text(send(owner, probe, request)) for request in all_requests(probe, fixtures))
+        if not any(secret in text for text in texts for secret in secrets):
             blind.append(" ".join(probe.endpoint))
     return blind

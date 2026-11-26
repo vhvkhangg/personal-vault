@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from apps.vault.models import NameLanguage, Tag
+from apps.vault.models import Entry, NameLanguage, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import add_name, create_group, create_tag, tag_entry, trash_entry
 from shared.clock import SystemClock
@@ -121,17 +121,19 @@ def build_fixtures() -> Fixtures:
 
 
 def _tag_notes(fixtures: Fixtures) -> None:
-    """A group and tag only PRIVATE notes use (both names carry the canary), and a seeded
-    tag that PUBLIC and PRIVATE notes share (its PUBLIC count must ignore the PRIVATE ones)."""
+    """Tags only PRIVATE notes use, with the canary in their names: one in a PRIVATE-only
+    group, one in a seeded group that also lists a visible tag. And a seeded tag PUBLIC and
+    PRIVATE notes share (its PUBLIC count must ignore the PRIVATE ones)."""
     group = create_group(mode=PrivacyMode.PRIVATE, name=f"Group {CANARY}")
     secret = create_tag(group.pk, mode=PrivacyMode.PRIVATE, name=f"Secret {CANARY}")
     shared = Tag.objects.get(name="Cổ Trang")
-    fixtures.private_ids.extend([group.pk, secret.pk])
+    beside = create_tag(shared.group_id, mode=PrivacyMode.PRIVATE, name=f"Beside {CANARY}")
+    fixtures.private_ids.extend([group.pk, secret.pk, beside.pk])
     fixtures.private_names.append(secret.name)  # searched and dedup-checked like a name
     fixtures.public_ids.append(shared.pk)
     now = SystemClock().now()
     for note in CanaryNote.objects.filter(pk__in=fixtures.private_ids):
-        for tag in (secret, shared):
+        for tag in (secret, beside, shared):
             link = tag_entry(note.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=now)
             fixtures.private_ids.append(link.pk)
     for note in CanaryNote.objects.filter(pk__in=fixtures.public_ids):
@@ -140,4 +142,8 @@ def _tag_notes(fixtures: Fixtures) -> None:
 
 
 def delete_private(fixtures: Fixtures) -> None:
-    CanaryNote.objects.filter(pk__in=fixtures.private_ids).delete()
+    """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
+    app, by cascade), then the PRIVATE-only tags and group."""
+    Entry.objects.filter(pk__in=fixtures.private_ids).delete()
+    Tag.objects.filter(pk__in=fixtures.private_ids).delete()
+    TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()

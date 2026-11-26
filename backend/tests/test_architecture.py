@@ -228,3 +228,22 @@ def test_api_routes_are_never_hidden_from_the_schema() -> None:
         if "include_in_schema" in path.read_text(encoding="utf-8")
     ]
     assert hidden == []
+
+
+def test_only_users_reads_the_privacy_session_keys() -> None:
+    # The canary scan runs its full matrix in one session state and samples the others:
+    # sound only while the mode is decided in `users` alone.
+    from apps.users import selectors as user_selectors
+
+    keys = {user_selectors.UNLOCKED_AT_KEY, user_selectors.LAST_ACTION_KEY}
+    readers = [
+        path.relative_to(APPS_DIR).as_posix()
+        for path in APPS_DIR.glob("**/*.py")
+        if path.relative_to(APPS_DIR).parts[0] != "users"
+        and (
+            any(key in path.read_text(encoding="utf-8") for key in keys)
+            or "UNLOCKED_AT_KEY" in path.read_text(encoding="utf-8")
+            or ".session[" in path.read_text(encoding="utf-8")
+        )
+    ]
+    assert readers == []
