@@ -7,6 +7,7 @@ from django.db import connection
 from apps.vault import services
 from apps.vault.models import Tag, TagGroup
 from apps.vault.tests.factories import make_entry
+from shared.ids import new_id
 from shared.privacy import PrivacyMode
 
 
@@ -38,3 +39,34 @@ def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() ->
     assert list(TagGroup.objects.values_list("name", flat=True)) == ["Kết thúc"]
     call_command("migrate", "vault", verbosity=0)
     assert set(Tag.objects.values_list("pk", flat=True)) == seeded_ids
+
+
+@pytest.mark.django_db(transaction=True)
+def test_name_index_migration_maps_existing_names_and_deletes_by_rowid() -> None:
+    # Before 0012 the name index rows had no rowid map; 0012 rebuilds them from the names.
+    call_command("migrate", "vault", "0011", verbosity=0)
+    entry = make_entry()
+    name_id = new_id()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO vault_entryname (id, entry_id, text, language, normalized, is_primary) "
+            "VALUES (%s, %s, 'Tên thử', 'vi', 'tên thử', 1)",
+            [name_id.hex, entry.pk.hex],
+        )
+        for table in ("vault_name_words", "vault_name_trigram"):
+            cursor.execute(
+                f"INSERT INTO {table} (normalized, name_id) VALUES ('tên thử', %s)",  # noqa: S608 - fixed names
+                [name_id.hex],
+            )
+    call_command("migrate", "vault", verbosity=0)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT id FROM vault_name_document WHERE name_id = %s", [name_id.hex])
+        (rowid,) = cursor.fetchone()
+        cursor.execute("SELECT rowid, name_id FROM vault_name_words")
+        assert cursor.fetchall() == [(rowid, name_id.hex)]
+        cursor.execute("DELETE FROM vault_entryname WHERE id = %s", [name_id.hex])
+        cursor.execute(
+            "SELECT (SELECT count(*) FROM vault_name_words) + (SELECT count(*) FROM "
+            "vault_name_trigram) + (SELECT count(*) FROM vault_name_document)"
+        )
+        assert cursor.fetchone()[0] == 0

@@ -8,11 +8,14 @@ parameters. They are deliberately unranked and unlimited: ranking or cutting her
 use statistics of PRIVATE names too, so callers filter by visibility first and rank only
 what the mode may see.
 
-Rows are removed by a database trigger when an `EntryName` row is deleted (migration
-0005), so names of deleted entries cannot linger in the index.
+Rows are removed by a database trigger when an `EntryName` row is deleted, found by
+rowid through `vault_name_document` (migration 0012), so names of deleted entries
+cannot linger in the index and a delete never scans it.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 from django.db import connection
 from django.db.models.expressions import RawSQL
@@ -20,15 +23,28 @@ from django.db.models.expressions import RawSQL
 WORDS = "vault_name_words"
 TRIGRAM = "vault_name_trigram"
 TRIGRAM_MIN_LENGTH = 3  # the trigram tokenizer cannot match fewer characters
+NAME_DOCUMENT = "vault_name_document"  # name id → rowid of its FTS rows (migration 0012)
 
 
 def index_name(name_id_hex: str, normalized: str) -> None:
     with connection.cursor() as cursor:
+        rowid = _rowid(cursor, NAME_DOCUMENT, "name_id", name_id_hex)
         for table in (WORDS, TRIGRAM):
             cursor.execute(
-                f"INSERT INTO {table} (normalized, name_id) VALUES (%s, %s)",  # noqa: S608 - fixed table names
-                [normalized, name_id_hex],
+                f"INSERT INTO {table} (rowid, normalized, name_id) VALUES (%s, %s, %s)",  # noqa: S608 - fixed table names
+                [rowid, normalized, name_id_hex],
             )
+
+
+def _rowid(cursor: Any, table: str, column: str, id_hex: str) -> int:
+    """The FTS rowid mapped to this id (created if new), in one statement, so no other
+    write can slip in between. Deletes then find the rows by rowid, never by a scan."""
+    cursor.execute(
+        f"INSERT INTO {table} ({column}) VALUES (%s) "  # noqa: S608 - fixed names
+        f"ON CONFLICT({column}) DO UPDATE SET {column} = excluded.{column} RETURNING id",
+        [id_hex],
+    )
+    return int(cursor.fetchone()[0])
 
 
 def _quoted(token: str) -> str:
@@ -70,13 +86,7 @@ SEARCH_DOCUMENT = "vault_search_document"
 
 def replace_document(entry_id_hex: str, *, names: str, other: str) -> None:
     with connection.cursor() as cursor:
-        # One statement finds or creates the rowid, so no other write can slip in between.
-        cursor.execute(
-            f"INSERT INTO {SEARCH_DOCUMENT} (entry_id) VALUES (%s) "  # noqa: S608 - fixed table
-            "ON CONFLICT(entry_id) DO UPDATE SET entry_id = excluded.entry_id RETURNING id",
-            [entry_id_hex],
-        )
-        rowid = cursor.fetchone()[0]
+        rowid = _rowid(cursor, SEARCH_DOCUMENT, "entry_id", entry_id_hex)
         for table in (SEARCH_WORDS, SEARCH_TRIGRAM):
             cursor.execute(f"DELETE FROM {table} WHERE rowid = %s", [rowid])  # noqa: S608 - fixed table names
             cursor.execute(

@@ -36,7 +36,8 @@ def named_and_tagged(name: str = "Truyện thử", *, override: Sensitivity | No
 def index_rows() -> int:
     with connection.cursor() as cursor:
         cursor.execute("SELECT (SELECT count(*) FROM vault_name_words) + "
-                       "(SELECT count(*) FROM vault_name_trigram)")  # fmt: skip
+                       "(SELECT count(*) FROM vault_name_trigram) + "
+                       "(SELECT count(*) FROM vault_name_document)")  # fmt: skip
         return int(cursor.fetchone()[0])
 
 
