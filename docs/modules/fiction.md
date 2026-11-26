@@ -1,0 +1,64 @@
+# Fiction (`fiction`)
+
+Status of each slice: [PROGRESS.md](../PROGRESS.md). Built on the `Work` base
+([vault.md](vault.md) → Phase 3 — `Work`) and the vault core.
+
+## Purpose
+The owner's list of stories (novels, web novels, light novels, comics, manhua, manhwa,
+webtoon): what each one is, where the owner is in it, and what the owner thinks of it.
+Answers like "truyện HE, 1v1, cổ trang mà mình đang đọc" come from tags and filters.
+
+## Default sensitivity
+PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry.
+
+## Models
+| Model | Inherits | Fields | Notes |
+|:---|:---|:---|:---|
+| `Fiction` | `Entry`, `Work` | `format` (`FictionFormat`), `chapter_count` (int ≥ 0, null) | One row per story |
+
+`FictionFormat`: Truyện chữ, Light novel, Truyện tranh, Manga, Manhua, Manhwa, Webtoon,
+Khác.
+
+## Use cases (services)
+- `create_fiction(*, mode, now, names, format, **work_fields)`: `vault.create_work` plus
+  `format` and `chapter_count ≥ 0`. Dedup is a warning the UI shows first
+  (`POST /api/dedup` with kind `fiction.fiction`); create never refuses a similar name.
+- `update_fiction(entry_id, *, mode, now, **fields)`: the same rules; a hidden or
+  trashed id is "not found".
+- Names, tags, rating, favourite, sensitivity, trash: the vault services and endpoints.
+
+## Reads (selectors)
+- `list_fiction(*, mode, status, format, country, tag_ids, limit, offset)`: newest first,
+  paged, through `selectors.entry_rows`; tag filter with the vault rule.
+- `get_fiction(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
+- Search: module search with `module="fiction"`; the search source adds
+  `creators_text` and `review`.
+
+## API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/fiction` | List with filters (query: `status`, `format`, `country`, `tags`) |
+| POST | `/api/fiction` | Create (body: names, format, work fields) |
+| GET | `/api/fiction/{id}` | Detail: work fields, names, tags |
+| PATCH | `/api/fiction/{id}` | Change work or fiction fields |
+
+Admin (PRIVATE mode) lists, creates and edits through the same services.
+
+## Privacy notes
+- Every read through `selectors.entry_rows` / `get_entry`; the canary factory gains
+  PRIVATE stories (NSFW, override) with the canary in their names, `creators_text` and
+  `review`, and probes for every endpoint above, writes included.
+- `country` and `original_language` are public reference rows; they reveal nothing.
+- `creators_text` and `review` are the story's own text: they follow its sensitivity
+  (search document, canary), never another entry's.
+
+## Tests (written first)
+Work rules (names, year, references by mode); create/update; formats; filters and tags;
+hidden/trashed → 404 on every endpoint; search finds a story by author and review;
+admin goes through services; canary over every endpoint; hypothesis property for the
+list filters (PUBLIC equals "without hidden entries").
+
+## Deferred
+- Author as a link to a Person (Phase 4): `creators_text` is converted then, in a data
+  migration the owner approves.
+- Poster image (media, Phase 7). Export (`portability`, Phase 3 slice 4).

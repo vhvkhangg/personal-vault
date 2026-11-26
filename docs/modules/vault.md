@@ -628,3 +628,45 @@ VND, USD, CNY, JPY, KRW, EUR.
 Decisions (owner, 2026-11-26, after review): currencies and minor units from the
 official ISO 4217 list; owner edits to names and "thường dùng" shown in both modes; tone
 order ngang, huyền, hỏi, ngã, sắc, nặng.
+
+---
+
+## Phase 3 — `Work`, the base of fiction and film
+
+### What it is
+`vault.models.Work`: an **abstract** model (no table of its own) with the fields and rules
+that a story and a film share. `fiction.Fiction(Entry, Work)` and `film.Film(Entry, Work)`
+inherit it next to `Entry`, so each work is one entry with its own child table
+(ADR-0004). It lives in `vault` because it has no table and no app label of its own;
+other apps may import exactly `apps.vault.models.Work` (and its enums), as they import
+`Entry` (architecture test, ADR-0005).
+
+### Shared fields
+| Field | Type | Notes |
+|:---|:---|:---|
+| `country` | FK `Country`, null, PROTECT | Where it comes from (reference data) |
+| `original_language` | FK `Language`, null, PROTECT | The language it was first written or made in |
+| `year` | small int, null, 1000–2100 | First release |
+| `release_status` | `ReleaseStatus`, null | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn |
+| `status` | `ProgressStatus`, null | The owner's own: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở |
+| `progress` | text ≤ 50 | Free text where the owner is: "15.5", "Extra 2", "S2E4" |
+| `creators_text` | text ≤ 300 | Author(s) or director(s) as typed, until Person links (Phase 4) |
+| `review` | text | The owner's review (plain text; markdown rendering with the UI) |
+
+Names, tags, rating, favourite, NSFW, sensitivity and the trash come from `Entry` and
+the vault services, unchanged. `ProgressStatus` labels read "đọc" for a story and "xem"
+for a film; the stored values are the same, so lists and reports treat both alike.
+
+### Shared rules (Template Method)
+`vault.services.create_work(model, *, mode, now, names, **fields)` and
+`update_work(entry_id, *, mode, now, **fields)` hold the rules every work keeps:
+- at least one name, the first is primary (vault names, slice 4);
+- `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
+  (an unknown id is "not found");
+- `year` in range; `progress` and `creators_text` trimmed, NFC;
+- every write through `create_entry` / `save_with_stamp` (sync, search index).
+
+A module's own service calls these, then checks its own fields (a hook it passes in),
+so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).
+Its selectors use `selectors.entry_rows`; its search source adds `creators_text` and
+`review` to the search document.
