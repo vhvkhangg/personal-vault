@@ -21,16 +21,18 @@ ID = "{id}"
 SHARED_TAG_ID = "01a21261-aef7-76da-9745-152c72905837"
 NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
 PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
-# A fixed reference row (reference_data.json): the PRIVATE comic is from here too.
-VIETNAM_ID = next(
-    row["id"]
-    for row in json.loads(
-        (Path(__file__).resolve().parents[2] / "apps/vault/reference_data.json").read_text(
-            encoding="utf-8"
-        )
-    )["countries"]
-    if row["code"] == "VN"
-)
+
+
+def _country_id(code: str) -> str:
+    """A fixed reference row (reference_data.json)."""
+    path = Path(__file__).resolve().parents[2] / "apps/vault/reference_data.json"
+    countries = json.loads(path.read_text(encoding="utf-8"))["countries"]
+    found: str = next(row["id"] for row in countries if row["code"] == code)
+    return found
+
+
+VIETNAM_ID = _country_id("VN")  # the PRIVATE comic is from here
+JAPAN_ID = _country_id("JP")  # the PRIVATE animated series is from here
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -309,6 +311,101 @@ PROBES = [
         for body in (
             '{"text": "synthetic review", "module": "fiction"}',
             '{"text": "synthetic author", "module": "fiction", "tags": ["' + SHARED_TAG_ID + '"]}',
+        )
+    ),
+    # Film: lists (with every id as a tag filter, and each filter), detail, writes, and
+    # the episode list on every id (films, episodes, names and the rest).
+    *(
+        Probe(endpoint=("GET", "/api/film"), path=f"/api/film{query}", returns_data=True)
+        for query in (
+            "",
+            "?status=in_progress",
+            "?format=series",
+            "?style=animation",
+            f"?country={JAPAN_ID}",
+            f"?tags={ID}",
+        )
+    ),
+    Probe(endpoint=("GET", "/api/film/{entry_id}"), path=f"/api/film/{ID}", returns_data=True),
+    Probe(
+        endpoint=("PATCH", "/api/film/{entry_id}"),
+        path=f"/api/film/{ID}",
+        body='{"cast_text": "synthetic"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/film"),
+        path="/api/film",
+        body=(
+            '{"names": [{"text": "synthetic new film", "language": "vi"}], "format": "movie",'
+            ' "style": "other"}'
+        ),
+        returns_data=False,  # the new film is PUBLIC; its new id differs on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/film"),
+        path="/api/film",
+        body=(
+            '{"names": [{"text": "synthetic", "language": "vi"}], "format": "movie",'
+            ' "style": "other", "nsfw": true}'
+        ),
+        returns_data=False,  # refused in PUBLIC mode with a fixed message
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/film/{entry_id}/episodes"),
+        path=f"/api/film/{ID}/episodes",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/film/{entry_id}/episodes"),
+        path=f"/api/film/{ID}/episodes",
+        body='{"season": 2, "first": 1, "last": 2}',
+        returns_data=False,  # new empty episodes; their new ids differ on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/film/{entry_id}/episodes/watched-up-to"),
+        path=f"/api/film/{ID}/episodes/watched-up-to",
+        body='{"season": 1, "number": 2}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/episodes/{episode_id}"),
+        path=f"/api/episodes/{ID}",
+        body='{"watched": true}',
+        returns_data=True,  # the episode, with its title
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/episodes/{episode_id}"),
+        path=f"/api/episodes/{ID}",
+        returns_data=False,  # a bare 204 or 404
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "' + NAME + '", "module": "film"}',
+        returns_data=True,
+    ),
+    # Every film matches these (by director, cast and review, with the shared tag).
+    *(
+        Probe(
+            endpoint=("POST", "/api/search/module"),
+            path="/api/search/module",
+            body=body,
+            returns_data=True,
+        )
+        for body in (
+            '{"text": "synthetic cast", "module": "film"}',
+            '{"text": "synthetic film review", "module": "film"}',
+            '{"text": "synthetic director", "module": "film", "tags": ["' + SHARED_TAG_ID + '"]}',
         )
     ),
     Probe(

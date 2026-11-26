@@ -1,0 +1,100 @@
+"""Reads for films and episodes (docs/modules/film.md → Reads). Films go through
+`vault.selectors.entry_rows` and episodes through `visible_children`, which apply the
+visibility filter; the episode counts are computed from the visible rows."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
+
+from apps.film.models import Episode, Film
+from apps.vault import selectors as vault
+from shared.privacy import PrivacyMode
+
+
+class EpisodeNotFound(vault.NotFoundError):
+    """No episode with this id whose film is visible and live in this mode."""
+
+
+def _count(expression: Count, **filters: object) -> Coalesce:
+    # A subquery per count: a join would multiply rows with any other join on the film.
+    per_film = Episode.objects.filter(film=OuterRef("pk"), **filters).order_by().values("film")
+    rows = per_film.annotate(n=expression).values("n")
+    return Coalesce(Subquery(rows, output_field=IntegerField()), 0)
+
+
+def _with_counts(films: QuerySet[Film]) -> QuerySet[Film]:
+    return films.annotate(
+        episode_count=_count(Count("pk")),
+        season_count=_count(Count("season", distinct=True)),
+        watched_count=_count(Count("pk"), watched=True),
+    )
+
+
+def list_film(
+    *,
+    mode: PrivacyMode,
+    status: str | None = None,
+    format: str | None = None,
+    style: str | None = None,
+    country_id: UUID | None = None,
+    tag_ids: Sequence[UUID] = (),
+) -> QuerySet[Film]:
+    """Visible live films, newest first, narrowed by the filters that are given."""
+    films = Film.objects.order_by("-created_at", "-id")
+    if status is not None:
+        films = films.filter(status=status)
+    if format is not None:
+        films = films.filter(format=format)
+    if style is not None:
+        films = films.filter(style=style)
+    if country_id is not None:
+        films = films.filter(country_id=country_id)
+    return _with_counts(vault.entry_rows(films, mode=mode, tag_ids=tag_ids))
+
+
+def get_film(entry_id: UUID, *, mode: PrivacyMode) -> Film:
+    film = _with_counts(vault.entry_rows(Film.objects.filter(pk=entry_id), mode=mode)).first()
+    if film is None:
+        raise vault.EntryNotFound
+    return film
+
+
+def list_episodes(film_id: UUID, *, mode: PrivacyMode) -> QuerySet[Episode]:
+    """The episodes of a visible live film in order; a hidden film answers like a missing
+    one, so its list is never shown as empty."""
+    if not vault.visible(Film.objects.filter(pk=film_id), mode=mode).exists():
+        raise vault.EntryNotFound
+    episodes = Episode.objects.filter(film_id=film_id).order_by("season", "number")
+    return vault.visible_children(episodes, mode=mode, owner="film")
+
+
+def get_episode(episode_id: UUID, *, mode: PrivacyMode) -> Episode:
+    episode = vault.visible_children(
+        Episode.objects.filter(pk=episode_id), mode=mode, owner="film"
+    ).first()
+    if episode is None:
+        raise EpisodeNotFound
+    return episode
+
+
+@dataclass(frozen=True)
+class SeasonSummary:
+    season: int
+    episodes: int
+    watched: int
+
+
+def episodes_by_season(film_id: UUID, *, mode: PrivacyMode) -> list[SeasonSummary]:
+    """How many episodes each season of a visible film has, and how many are watched."""
+    rows = (
+        list_episodes(film_id, mode=mode)
+        .order_by("season")
+        .values("season")
+        .annotate(episodes=Count("pk"), watched=Count("pk", filter=Q(watched=True)))
+    )
+    return [SeasonSummary(**row) for row in rows]

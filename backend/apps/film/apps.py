@@ -1,0 +1,16 @@
+from django.apps import AppConfig
+
+
+class FilmConfig(AppConfig):
+    name = "apps.film"
+    label = "film"  # permanent (ADR-0001)
+    verbose_name = "Phim"
+
+    def ready(self) -> None:
+        from apps.film.models import Film
+        from apps.film.search_sources import film_text
+        from apps.vault.kinds import register as register_kind
+        from apps.vault.search_sources import register as register_source
+
+        register_kind(Film.entry_kind(), public_by_default=True)  # brief §6.1: PUBLIC
+        register_source(Film.entry_kind(), film_text)

@@ -30,10 +30,10 @@ PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry
 - Status labels read "xem": Muốn xem, Đang xem, Đã xem, Tạm dừng, Bỏ dở.
 
 ## Use cases (services)
-- `create_film(*, mode, now, names, format, animated, season_count, episode_count,
-  cast_text, work, nsfw, sensitivity_override)`: checks its own fields (format in the
-  list, counts ≥ 0, cast ≤ 500 characters, NFC) then `vault.create_work`. The PUBLIC-mode
-  rules of `create_work` apply unchanged.
+- `create_film(*, mode, now, names, format, style, cast_text, work, nsfw,
+  sensitivity_override)`: checks its own fields (format and style in their lists, cast
+  ≤ 500 characters, NFC) then `vault.create_work`. The PUBLIC-mode rules of
+  `create_work` apply unchanged.
 - `update_film(entry_id, *, mode, now, changes)`: the same through `vault.update_work`.
 - Episodes (each write stamps the film, so sync sees it; ids by mode):
   - `add_episodes(film_id, *, mode, now, season, first, last)`: adds the numbers
@@ -55,7 +55,7 @@ As fiction, under `/api/film` (list with filters `status`, `format`, `style`,
 `watched_count` in every film answer; module search with `module="film"` (its search
 source adds directors, cast and the review; episode titles are not searched), and an
 admin that writes through the services, moves to the trash on delete, lists live films
-only and shows the episodes read-only.
+only and shows the episodes read-only (episodes and watched per season).
 
 | Method | Path | Purpose |
 |:---|:---|:---|

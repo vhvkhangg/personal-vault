@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     "ninja",
     "apps.vault",
     "apps.fiction",
+    "apps.film",
 ]
 
 MIDDLEWARE = [

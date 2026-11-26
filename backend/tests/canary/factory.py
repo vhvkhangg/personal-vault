@@ -11,6 +11,8 @@ from uuid import UUID
 
 from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
+from apps.film.models import Episode, FilmFormat, FilmStyle
+from apps.film.services import add_episodes, create_film, update_episode
 from apps.vault.models import Country, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
@@ -124,7 +126,7 @@ def build_fixtures() -> Fixtures:
         _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
         _note(fixtures, private=True, kind=JOINED_KIND),
     ]
-    stories_to_trash = _stories(fixtures)
+    stories_to_trash = _stories(fixtures) + _films(fixtures)
     _tag_notes(fixtures)
     for story_id in stories_to_trash:
         trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -187,6 +189,55 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             to_trash.append(story.pk)
         ids = [story.pk, *Entry.objects.get(pk=story.pk).names.values_list("pk", flat=True)]
         (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
+        if private:
+            fixtures.private_names.append(title)
+    return to_trash
+
+
+def _films(fixtures: Fixtures) -> list[UUID]:
+    """Films: one PUBLIC, and PRIVATE ones by NSFW and by override, with the canary in
+    every text field (names, directors, cast, review, episode titles). One PRIVATE film is
+    an animated series from Japan in progress (the filters), one goes to the trash. Each
+    has two episodes, one watched. Returns the ids to trash."""
+    now = SystemClock().now()
+    japan = Country.objects.get(code="JP")
+    private_mode = PrivacyMode.PRIVATE
+    to_trash = []
+    for private, extra, anime, trashed in (
+        (False, {}, False, False),
+        (True, {"nsfw": True}, True, False),
+        (True, {"sensitivity_override": Sensitivity.PRIVATE}, False, False),
+        (True, {"nsfw": True}, False, True),
+    ):
+        marker = f" {CANARY}" if private else ""
+        number = len(fixtures.public_ids) + len(fixtures.private_ids)
+        title = f"synthetic film {number}{marker}"
+        film = create_film(
+            mode=private_mode,
+            now=now,
+            names=[NewName(title, NameLanguage.VI)],
+            format=FilmFormat.SERIES if anime else FilmFormat.MOVIE,
+            style=FilmStyle.ANIMATION if anime else FilmStyle.LIVE_ACTION,
+            cast_text=f"synthetic cast{marker}",
+            work=WorkData(
+                creators_text=f"synthetic director{marker}",
+                review=f"synthetic film review{marker}",
+                status=ProgressStatus.IN_PROGRESS if anime else None,
+                country_id=japan.pk if anime else None,
+            ),
+            **extra,
+        )
+        episodes = add_episodes(film.pk, mode=private_mode, now=now, season=1, first=1, last=2)
+        for episode, watched in zip(episodes, (True, False), strict=True):
+            changes = {"title": f"synthetic episode{marker}", "watched": watched}
+            update_episode(episode.pk, mode=private_mode, now=now, changes=changes)
+        if trashed:
+            to_trash.append(film.pk)
+        names = Entry.objects.get(pk=film.pk).names.values_list("pk", flat=True)
+        episode_ids = Episode.objects.filter(film=film).values_list("pk", flat=True)
+        (fixtures.private_ids if private else fixtures.public_ids).extend(
+            [film.pk, *names, *episode_ids]
+        )
         if private:
             fixtures.private_names.append(title)
     return to_trash

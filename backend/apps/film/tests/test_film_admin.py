@@ -1,0 +1,116 @@
+"""Film admin writes through the services (PRIVATE-mode tool)."""
+
+import pytest
+from django.test import Client
+
+from apps.film import services
+from apps.film.models import Film, FilmFormat, FilmStyle
+from apps.film.tests.factories import T0, make_film
+from apps.vault import services as vault
+from apps.vault.selectors import visible
+from shared.privacy import PrivacyMode
+from tests.helpers import make_owner_client, unlock
+
+EMPTY_WORK = {"progress": "", "review": "", "creators_text": "", "release_status": "",
+              "status": "", "cast_text": ""}  # fmt: skip
+
+
+@pytest.fixture
+def admin_client() -> Client:
+    client = make_owner_client()
+    unlock(client)
+    return client
+
+
+@pytest.mark.django_db
+def test_admin_adds_a_film_with_its_name(admin_client: Client) -> None:
+    response = admin_client.post(
+        "/admin/film/film/add/",
+        {"name": "Phim từ admin", "format": FilmFormat.MOVIE, "style": FilmStyle.ANIMATION,
+         **EMPTY_WORK},
+    )  # fmt: skip
+    assert response.status_code == 302
+    film = Film.objects.get()
+    assert (film.kind, film.style) == (Film.entry_kind(), FilmStyle.ANIMATION)
+    assert film.names.get().text == "Phim từ admin"
+
+
+@pytest.mark.django_db
+def test_admin_edits_through_the_service(admin_client: Client) -> None:
+    film = make_film()
+    rev = film.rev
+    response = admin_client.post(
+        f"/admin/film/film/{film.pk}/change/",
+        {"format": FilmFormat.SERIES, "style": FilmStyle.OTHER, **EMPTY_WORK, "progress": "S1E2"},
+    )
+    assert response.status_code == 302
+    film.refresh_from_db()
+    assert (film.style, film.progress) == (FilmStyle.OTHER, "S1E2")
+    assert film.rev != rev  # stamped: went through save_with_stamp
+
+
+@pytest.mark.django_db
+def test_admin_shows_a_bad_year_as_a_form_error(admin_client: Client) -> None:
+    film = make_film()
+    response = admin_client.post(
+        f"/admin/film/film/{film.pk}/change/",
+        {"format": FilmFormat.SERIES, "style": FilmStyle.LIVE_ACTION, "year": 3000, **EMPTY_WORK},
+    )
+    assert response.status_code == 200
+    film.refresh_from_db()
+    assert film.year is None
+
+
+@pytest.mark.django_db
+def test_admin_shows_the_episodes_by_season(admin_client: Client) -> None:
+    film = make_film()
+    services.add_episodes(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=4)
+    services.mark_watched_up_to(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, number=3)
+    page = admin_client.get(f"/admin/film/film/{film.pk}/change/").content.decode()
+    assert "Mùa 1: 4 tập, đã xem 3" in page
+
+
+@pytest.mark.django_db
+def test_admin_delete_moves_the_film_to_the_trash(admin_client: Client) -> None:
+    film = make_film()
+    admin_client.post(f"/admin/film/film/{film.pk}/delete/", {"post": "yes"})
+    film.refresh_from_db()
+    assert film.deleted_at is not None  # in the trash, not deleted for good
+    other = make_film("Phim khác")
+    admin_client.post(
+        "/admin/film/film/",
+        {"action": "delete_selected", "_selected_action": [other.pk], "post": "yes"},
+    )
+    other.refresh_from_db()
+    assert other.deleted_at is not None
+
+
+@pytest.mark.django_db
+def test_admin_lists_live_films_only(admin_client: Client) -> None:
+    shown = make_film("Còn")
+    gone = make_film("Đã xóa")
+    vault.trash_entry(gone.pk, mode=PrivacyMode.PRIVATE, now=T0)
+    page = admin_client.get("/admin/film/film/").content.decode()
+    assert "Còn" in page
+    assert "Đã xóa" not in page
+    assert admin_client.get(f"/admin/film/film/{shown.pk}/change/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_admin_can_add_a_private_film(admin_client: Client) -> None:
+    response = admin_client.post(
+        "/admin/film/film/add/",
+        {"name": "Riêng CANARY-PRIVATE", "format": FilmFormat.MOVIE,
+         "style": FilmStyle.LIVE_ACTION, "nsfw": "on", **EMPTY_WORK},
+    )  # fmt: skip
+    assert response.status_code == 302
+    film = Film.objects.get()
+    assert film.nsfw is True
+    assert not visible(Film.objects.all(), mode=PrivacyMode.PUBLIC).exists()
+
+
+def test_the_admin_form_shows_every_shared_work_field() -> None:
+    # The admin keeps its own order; a new Work field must not be left out silently.
+    from apps.film import admin as film_admin
+
+    assert set(film_admin.WORK_FIELDS) == set(vault.WORK_FIELDS)
