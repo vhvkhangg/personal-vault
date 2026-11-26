@@ -559,7 +559,7 @@ A generator script (`scripts/gen_reference_data.py`, run by hand, not by the app
 library ships: Vietnamese and English names, currency symbols and decimal places, and the
 ISO code lists. The JSON is committed with **fixed UUIDv7 ids**, so both machines create
 the same rows (as for the seeded tags). Babel runs only inside that script through
-`uv run --with babel==<pinned>`; it is not a dependency of the app.
+`uv run --with babel==2.18.0`; it is not a dependency of the app.
 
 ### Loading (one place)
 `services.load_reference_data()` reads the JSON and inserts every row that is missing,
@@ -603,3 +603,9 @@ the services and cannot change codes; migration forward and backward.
 - Owner-added rows (a historical or fictional country, a crypto currency): with the
   module that needs them (finance, Phase 6), since owner-added rows are owner data and
   need a sensitivity rule.
+
+Decisions (owner, 2026-11-26): data generated once from CLDR with Babel 2.18.0 (not an
+app dependency); insert-only data migration plus `load_reference_data`; ISO 3166-1,
+639-1 and active 4217; no owner-added rows before Phase 6; "thường dùng" at start:
+countries VN, CN, TW, KR, JP, TH, US, GB; languages vi, zh, en, ja, ko, th; currencies
+VND, USD, CNY, JPY, KRW, EUR.

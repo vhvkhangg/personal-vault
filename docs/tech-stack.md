@@ -13,6 +13,7 @@ patch exists (`CLAUDE.md` → Versions). Update through `/version-check`.
 | SQLite (bundled with Python) | 3.53.1 | `sqlite3.sqlite_version` | 2026-11-25 | FTS5 `unicode61` and `trigram` tokenizers verified working |
 | Git for Windows | 2.56.1 | GitHub Releases, winget | 2026-11-25 | `core.longpaths true` set globally |
 | Node.js | 22.19.0 (already installed) | — | 2026-11-25 | Only for Archify now; UI phase pins the LTS |
+| Babel (one-off, not a dependency) | 2.18.0 | PyPI | 2026-11-26 | CLDR names (vi, en), currency symbols and decimals for `scripts/gen_reference_data.py`, run with `uv run --with babel==2.18.0`. Owner approved 2026-11-26. 2.19.0 was < 2 weeks old |
 
 Verified on 2026-11-25: Python 3.14 `uuid.uuid7()` returns version-7 UUIDs.
 
