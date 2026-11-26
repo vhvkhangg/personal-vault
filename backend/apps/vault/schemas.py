@@ -4,7 +4,7 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field, model_validator
 
-from apps.vault.models import NAME_MAX_LENGTH, Entry
+from apps.vault.models import NAME_MAX_LENGTH, RATING_MAX, RATING_MIN, Entry, NameLanguage
 from apps.vault.selectors import MODULE_SEARCH_MAX, PRIMARY_NAME
 from apps.vault.sensitivity import annotated_sensitivity
 from shared.privacy import Sensitivity
@@ -37,6 +37,23 @@ class TrashItemOut(EntryOut):
 
 class ErrorOut(Schema):
     detail: str
+
+
+class NameIn(Schema):
+    text: str = Field(max_length=NAME_MAX_LENGTH)
+    language: NameLanguage
+
+
+class NewNameIn(NameIn):
+    primary: bool = False
+
+
+class RatingIn(Schema):
+    rating: int | None = Field(None, ge=RATING_MIN, le=RATING_MAX)  # null clears it
+
+
+class FavoriteIn(Schema):
+    favorite: bool
 
 
 class NameOut(Schema):

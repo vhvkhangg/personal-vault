@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -34,7 +34,7 @@ from apps.vault.models import Entry, EntryName, Tag, TagGroup
 from config.api import api
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
-from tests.canary.probes import ID, NAME, Probe
+from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, Probe
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "restart", "public")
@@ -128,9 +128,13 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
     return [*(pick for pick in picks if pick is not None), fixtures.missing_id]
 
 
-def requests(probe: Probe, *, ids: Sequence[UUID], names: Sequence[str]) -> list[Request]:
+def requests(
+    probe: Probe, *, ids: Sequence[UUID], names: Sequence[str], public_entry: UUID
+) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
-    takes one (a probe takes ids or names, never both)."""
+    takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
+    PUBLIC entry, for paths that take a second id (an entry's tag)."""
+    probe = replace(probe, path=probe.path.replace(PUBLIC_ENTRY, str(public_entry)))
     template = f"{probe.path} {probe.body}"
     takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
@@ -154,7 +158,12 @@ def requests(probe: Probe, *, ids: Sequence[UUID], names: Sequence[str]) -> list
 
 
 def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
-    return requests(probe, ids=all_ids(fixtures), names=fixtures.private_names)
+    return requests(
+        probe,
+        ids=all_ids(fixtures),
+        names=fixtures.private_names,
+        public_entry=fixtures.public_ids[0],
+    )
 
 
 def send(client: Client, probe: Probe, request: Request) -> Any:  # test response
@@ -268,7 +277,8 @@ def scan_public(
         names = fixtures.private_names if full else fixtures.private_names[:1]
         for probe in probes:
             answers: dict[UUID, tuple[int, bytes]] = {}
-            for request in requests(probe, ids=ids, names=names):
+            sampled = requests(probe, ids=ids, names=names, public_entry=fixtures.public_ids[0])
+            for request in sampled:
                 client = set_state(state, owner)
                 response, damaged = _send_watching(client, probe, request, fixtures)
                 if request.probe_id is not None:

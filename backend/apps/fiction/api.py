@@ -14,7 +14,7 @@ from apps.fiction import selectors, services
 from apps.fiction.models import Fiction, FictionFormat
 from apps.fiction.schemas import FictionIn, FictionOut, FictionPatch
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, ProgressStatus
+from apps.vault.models import ProgressStatus
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
 from shared.privacy import request_mode
 
@@ -37,11 +37,10 @@ def list_fiction(
 
 @router.post("", response={201: FictionOut, 400: ErrorOut}, summary="Add a story")
 def create_fiction(request: HttpRequest, payload: FictionIn) -> Status[Fiction]:
-    data = payload.dict()
     story = services.create_fiction(
         mode=request_mode(request),
         now=vault.clock.now(),
-        names=[vault.NewName(n["text"], NameLanguage(n["language"])) for n in data["names"]],
+        names=[vault.NewName(name.text, name.language) for name in payload.names],
         format=payload.format,
         chapter_count=payload.chapter_count,
         nsfw=payload.nsfw,

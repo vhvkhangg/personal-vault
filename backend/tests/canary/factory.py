@@ -11,7 +11,7 @@ from uuid import UUID
 
 from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
-from apps.vault.models import Entry, NameLanguage, Tag, TagGroup
+from apps.vault.models import Country, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
     NewName,
@@ -124,8 +124,10 @@ def build_fixtures() -> Fixtures:
         _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
         _note(fixtures, private=True, kind=JOINED_KIND),
     ]
-    _stories(fixtures)
+    stories_to_trash = _stories(fixtures)
     _tag_notes(fixtures)
+    for story_id in stories_to_trash:
+        trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
@@ -152,14 +154,18 @@ def _tag_notes(fixtures: Fixtures) -> None:
         fixtures.public_ids.append(link.pk)
 
 
-def _stories(fixtures: Fixtures) -> None:
+def _stories(fixtures: Fixtures) -> list[UUID]:
     """Stories (fiction): one PUBLIC, and PRIVATE ones by NSFW and by override, with the
-    canary in every text field (names, authors, review)."""
+    canary in every text field (names, authors, review). One PRIVATE story is a comic in
+    progress from Vietnam (the filters), one goes to the trash. Returns the ids to trash."""
     now = SystemClock().now()
-    for private, extra in (
-        (False, {}),
-        (True, {"nsfw": True}),
-        (True, {"sensitivity_override": Sensitivity.PRIVATE}),
+    vietnam = Country.objects.get(code="VN")
+    to_trash = []
+    for private, extra, comic, trashed in (
+        (False, {}, False, False),
+        (True, {"nsfw": True}, True, False),
+        (True, {"sensitivity_override": Sensitivity.PRIVATE}, False, False),
+        (True, {"nsfw": True}, False, True),
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
@@ -168,16 +174,22 @@ def _stories(fixtures: Fixtures) -> None:
             mode=PrivacyMode.PRIVATE,
             now=now,
             names=[NewName(title, NameLanguage.VI)],
-            format=FictionFormat.TEXT,
+            format=FictionFormat.COMIC if comic else FictionFormat.TEXT,
             work=WorkData(
-                creators_text=f"synthetic author{marker}", review=f"synthetic review{marker}"
+                creators_text=f"synthetic author{marker}",
+                review=f"synthetic review{marker}",
+                status=ProgressStatus.IN_PROGRESS if comic else None,
+                country_id=vietnam.pk if comic else None,
             ),
             **extra,
         )
+        if trashed:
+            to_trash.append(story.pk)
         ids = [story.pk, *Entry.objects.get(pk=story.pk).names.values_list("pk", flat=True)]
         (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
         if private:
             fixtures.private_names.append(title)
+    return to_trash
 
 
 def delete_private(fixtures: Fixtures) -> None:

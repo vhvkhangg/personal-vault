@@ -4,7 +4,10 @@ import pytest
 from django.test import Client
 
 from apps.fiction.models import Fiction, FictionFormat
-from apps.fiction.tests.factories import make_fiction
+from apps.fiction.tests.factories import T0, make_fiction
+from apps.vault import services as vault
+from apps.vault.selectors import visible
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 
@@ -54,3 +57,53 @@ def test_admin_shows_a_bad_year_as_a_form_error(admin_client: Client) -> None:
     assert response.status_code == 200
     story.refresh_from_db()
     assert story.year is None
+
+
+@pytest.mark.django_db
+def test_admin_delete_moves_the_story_to_the_trash(admin_client: Client) -> None:
+    story = make_fiction()
+    admin_client.post(f"/admin/fiction/fiction/{story.pk}/delete/", {"post": "yes"})
+    story.refresh_from_db()
+    assert story.deleted_at is not None  # in the trash, not deleted for good
+    other = make_fiction("Truyện khác")
+    admin_client.post(
+        "/admin/fiction/fiction/",
+        {"action": "delete_selected", "_selected_action": [other.pk], "post": "yes"},
+    )
+    other.refresh_from_db()
+    assert other.deleted_at is not None
+
+
+@pytest.mark.django_db
+def test_admin_lists_live_stories_only(admin_client: Client) -> None:
+    shown = make_fiction("Còn")
+    gone = make_fiction("Đã xóa")
+    vault.trash_entry(gone.pk, mode=PrivacyMode.PRIVATE, now=T0)
+    page = admin_client.get("/admin/fiction/fiction/").content.decode()
+    assert "Còn" in page
+    assert "Đã xóa" not in page
+    assert admin_client.get(f"/admin/fiction/fiction/{shown.pk}/change/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_admin_refuses_a_name_without_letters(admin_client: Client) -> None:
+    response = admin_client.post(
+        "/admin/fiction/fiction/add/",
+        {"name": "???", "format": FictionFormat.TEXT, "progress": "", "review": "",
+         "creators_text": "", "release_status": "", "status": ""},
+    )  # fmt: skip
+    assert response.status_code == 200  # a form error, not a 500
+    assert not Fiction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_admin_can_add_a_private_story(admin_client: Client) -> None:
+    response = admin_client.post(
+        "/admin/fiction/fiction/add/",
+        {"name": "Riêng CANARY-PRIVATE", "format": FictionFormat.TEXT, "nsfw": "on",
+         "progress": "", "review": "", "creators_text": "", "release_status": "", "status": ""},
+    )  # fmt: skip
+    assert response.status_code == 302
+    story = Fiction.objects.get()
+    assert story.nsfw is True
+    assert not visible(Fiction.objects.all(), mode=PrivacyMode.PUBLIC).exists()

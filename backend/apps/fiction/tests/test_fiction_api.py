@@ -51,7 +51,7 @@ def test_bad_input_is_refused(client_public: Client) -> None:
     bad = {"names": [{"text": "Truyện", "language": "vi"}], "format": "manga"}
     assert send(client_public, "post", "/api/fiction", bad).status_code == 422
     no_name = {"names": [], "format": "text"}
-    assert send(client_public, "post", "/api/fiction", no_name).status_code in (400, 422)
+    assert send(client_public, "post", "/api/fiction", no_name).status_code == 400
     assert not Fiction.objects.exists()
 
 
@@ -72,3 +72,15 @@ def test_hidden_stories_answer_like_missing_ones(client_public: Client) -> None:
         response = send(client_public, "patch", f"/api/fiction/{path_id}", {"progress": "1"})
         assert response.status_code == 404
         assert response.json() == {"detail": "Not found."}
+
+
+@pytest.mark.django_db
+def test_a_trashed_story_answers_like_a_missing_one(client_public: Client) -> None:
+    story = make_fiction()
+    assert client_public.post(f"/api/entries/{story.pk}/trash").status_code == 200
+    assert client_public.get(f"/api/fiction/{story.pk}").status_code == 404
+    assert (
+        send(client_public, "patch", f"/api/fiction/{story.pk}", {"progress": "1"}).status_code
+        == 404
+    )
+    assert client_public.get("/api/fiction").json()["count"] == 0

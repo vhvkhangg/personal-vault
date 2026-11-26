@@ -647,8 +647,8 @@ other apps may import exactly `apps.vault.models.Work` (and its enums), as they 
 | `country` | FK `Country`, null, PROTECT | Where it comes from (reference data) |
 | `original_language` | FK `Language`, null, PROTECT | The language it was first written or made in |
 | `year` | small int, null, 1000–2100 | First release |
-| `release_status` | `ReleaseStatus`, null | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn |
-| `status` | `ProgressStatus`, null | The owner's own: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở |
+| `release_status` | `ReleaseStatus`, "" = not set | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn |
+| `status` | `ProgressStatus`, "" = not set | The owner's own: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở |
 | `progress` | text ≤ 50 | Free text where the owner is: "15.5", "Extra 2", "S2E4" |
 | `creators_text` | text ≤ 300 | Author(s) or director(s) as typed, until Person links (Phase 4) |
 | `review` | text | The owner's review (plain text; markdown rendering with the UI) |
@@ -671,7 +671,7 @@ rules every work keeps:
 - an update takes only the work's and the module's own fields; sensitivity has its own
   service (`set_sensitivity`).
 
-A module's own service calls these, then checks its own fields (a hook it passes in),
+A module's own service first checks its own fields, then calls these with them,
 so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).
 Its selectors use `selectors.entry_rows`; its search source adds `creators_text` and
 `review` to the search document.

@@ -97,7 +97,8 @@ def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: F
         for request in all_requests(probe, fixtures):
             if send(owner, probe, request).status_code == 204:
                 deleted.add(probe.endpoint)
-    assert deleted == {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
+    # Purge and empty really ran (and were rolled back), not only answered "not found".
+    assert {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")} <= deleted
     assert state() == before
 
 

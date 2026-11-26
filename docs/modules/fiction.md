@@ -26,13 +26,17 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
   PUBLIC mode a story that would be PRIVATE (NSFW, an override) is refused with a fixed
   message: PUBLIC mode never handles a PRIVATE record. Dedup is a warning the UI shows first
   (`POST /api/dedup` with kind `fiction.fiction`); create never refuses a similar name.
-- `update_fiction(entry_id, *, mode, now, **fields)`: the same rules; a hidden or
-  trashed id is "not found".
-- Names, tags, rating, favourite, sensitivity, trash: the vault services and endpoints.
+- `update_fiction(entry_id, *, mode, now, changes)`: only the keys given; the same
+  rules; a hidden or trashed id is "not found"; an empty change writes nothing.
+- Names, tags, rating, favourite and the trash: the vault endpoints
+  (`/api/entries/{id}/names`, `/tags/{tag_id}`, `/rating`, `/favorite`, `/trash`;
+  `/api/names/{id}`). Sensitivity: admin now (it calls `vault.set_sensitivity`).
+- Admin: add (with the primary name, Vietnamese, and NSFW / override), edit, and delete
+  — which moves the story to the trash; it lists live stories only.
 
 ## Reads (selectors)
-- `list_fiction(*, mode, status, format, country, tag_ids, limit, offset)`: newest first,
-  paged, through `selectors.entry_rows`; tag filter with the vault rule.
+- `list_fiction(*, mode, status, format, country_id, tag_ids)`: newest first, through
+  `selectors.entry_rows` (tag filter with the vault rule); the API pages it.
 - `get_fiction(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
 - Search: module search with `module="fiction"`; the search source adds
   `creators_text` and `review`.

@@ -1,8 +1,8 @@
 """Cross-app import rule (ADR-0005), which import-linter layers cannot express:
 an app may import another app's `services` and `selectors` only.
 
-Two named exceptions follow from ADR-0004 (every main record is an Entry): any app may
-subclass `apps.vault.models.Entry` and register its kinds with `apps.vault.kinds`."""
+Named exceptions (ADR-0004, ADR-0005): `ALLOWED_NAMES` below, e.g. subclassing
+`apps.vault.models.Entry` / `Work` and registering kinds and search sources."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ ALLOWED_NAMES = {
         "NAME_MAX_LENGTH",
     },
     # Its responses extend the shared entry shape and error body.
-    "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER"},
+    "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},
     "apps.vault.kinds": {"register"},
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
 }

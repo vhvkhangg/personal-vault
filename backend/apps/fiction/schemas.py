@@ -4,19 +4,16 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.fiction.models import Fiction, FictionFormat
-from apps.vault.models import NAME_MAX_LENGTH, NameLanguage, ProgressStatus, ReleaseStatus
-from apps.vault.schemas import EntryOut
+from apps.vault.models import ProgressStatus, ReleaseStatus
+from apps.vault.schemas import EntryOut, NameIn
 
-
-class NameIn(Schema):
-    text: str = Field(max_length=NAME_MAX_LENGTH)
-    language: NameLanguage
+CHAPTERS_MAX = 2_147_483_647  # fits the database column
 
 
 class FictionIn(Schema):
     names: list[NameIn] = Field(max_length=20)
     format: FictionFormat
-    chapter_count: int | None = Field(None, ge=0)
+    chapter_count: int | None = Field(None, ge=0, le=CHAPTERS_MAX)
     nsfw: bool = False
     country: UUID | None = None
     original_language: UUID | None = None
@@ -32,7 +29,7 @@ class FictionPatch(Schema):
     """Only the keys sent are changed; sensitivity has its own vault service."""
 
     format: FictionFormat | None = None
-    chapter_count: int | None = Field(None, ge=0)
+    chapter_count: int | None = Field(None, ge=0, le=CHAPTERS_MAX)
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None

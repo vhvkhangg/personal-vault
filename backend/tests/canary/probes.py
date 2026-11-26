@@ -10,7 +10,9 @@ that also accepts POST needs a hand-written probe or an allow-list entry for it.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
 
 # Replaced (in the path and the body) by every PRIVATE id, every PUBLIC id and an id that
 # matches nothing.
@@ -18,6 +20,17 @@ ID = "{id}"
 # The seeded "Cổ Trang" tag (fixed id, migration vault 0007); the factory tags notes with it.
 SHARED_TAG_ID = "01a21261-aef7-76da-9745-152c72905837"
 NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
+PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
+# A fixed reference row (reference_data.json): the PRIVATE comic is from here too.
+VIETNAM_ID = next(
+    row["id"]
+    for row in json.loads(
+        (Path(__file__).resolve().parents[2] / "apps/vault/reference_data.json").read_text(
+            encoding="utf-8"
+        )
+    )["countries"]
+    if row["code"] == "VN"
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -178,8 +191,73 @@ PROBES = [
         body='{"text": "synthetic", "module": "canarytest", "tags": ["' + ID + '"]}',
         returns_data=True,
     ),
-    # Fiction: lists (with every id as a tag filter), detail, and both writes.
+    # Writes on any entry's names, tags, rating and favourite.
+    Probe(
+        endpoint=("POST", "/api/entries/{entry_id}/names"),
+        path=f"/api/entries/{ID}/names",
+        body='{"text": "synthetic alias", "language": "vi"}',
+        returns_data=False,  # answers the new name (no canary), with a new id every time
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/names/{name_id}"),
+        path=f"/api/names/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/names/{name_id}/primary"),
+        path=f"/api/names/{ID}/primary",
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PUT", "/api/entries/{entry_id}/tags/{tag_id}"),
+        path=f"/api/entries/{ID}/tags/{SHARED_TAG_ID}",
+        returns_data=False,  # 204 or 404
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("PUT", "/api/entries/{entry_id}/tags/{tag_id}"),
+        path=f"/api/entries/{PUBLIC_ENTRY}/tags/{ID}",  # every id as the tag
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/entries/{entry_id}/tags/{tag_id}"),
+        path=f"/api/entries/{ID}/tags/{SHARED_TAG_ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("PUT", "/api/entries/{entry_id}/rating"),
+        path=f"/api/entries/{ID}/rating",
+        body='{"rating": 5}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PUT", "/api/entries/{entry_id}/favorite"),
+        path=f"/api/entries/{ID}/favorite",
+        body='{"favorite": true}',
+        returns_data=True,
+        mutates=True,
+    ),
+    # Fiction: lists (with every id as a tag filter, and each filter), detail, writes.
     Probe(endpoint=("GET", "/api/fiction"), path="/api/fiction", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/fiction"), path="/api/fiction?status=in_progress", returns_data=True
+    ),
+    Probe(endpoint=("GET", "/api/fiction"), path="/api/fiction?format=comic", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/fiction"),
+        path=f"/api/fiction?country={VIETNAM_ID}",
+        returns_data=True,
+    ),
     Probe(endpoint=("GET", "/api/fiction"), path=f"/api/fiction?tags={ID}", returns_data=True),
     Probe(
         endpoint=("GET", "/api/fiction/{entry_id}"), path=f"/api/fiction/{ID}", returns_data=True
@@ -211,6 +289,19 @@ PROBES = [
         path="/api/search/module",
         body='{"text": "' + NAME + '", "module": "fiction"}',
         returns_data=True,
+    ),
+    # Every story matches these (by author and review text, with the shared tag).
+    *(
+        Probe(
+            endpoint=("POST", "/api/search/module"),
+            path="/api/search/module",
+            body=body,
+            returns_data=True,
+        )
+        for body in (
+            '{"text": "synthetic review", "module": "fiction"}',
+            '{"text": "synthetic author", "module": "fiction", "tags": ["' + SHARED_TAG_ID + '"]}',
+        )
     ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),

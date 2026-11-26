@@ -25,11 +25,14 @@ from apps.vault.schemas import (
     EntryOut,
     EntryTagOut,
     ErrorOut,
+    FavoriteIn,
     GlobalSearchOut,
     ModuleSearchIn,
     ModuleSearchOut,
     NameMatchOut,
     NameOut,
+    NewNameIn,
+    RatingIn,
     ReferenceOut,
     SearchIn,
     TagGroupOut,
@@ -176,3 +179,72 @@ def list_languages(request: HttpRequest) -> list[ReferenceItem]:
 @reference_router.get("/currencies", response=list[CurrencyOut], summary="Currencies (ISO 4217)")
 def list_currencies(request: HttpRequest) -> list[ReferenceItem]:
     return selectors.list_reference(ReferenceList.CURRENCY, mode=request_mode(request))
+
+
+# --- writes on any entry's shared parts: names, tags, rating, favourite (Phase 3) ----
+# Every id resolves through the mode-aware selectors inside the services, so a hidden
+# or trashed id answers exactly like a missing one (one 404, config/api.py).
+
+
+@router.post(
+    "/{entry_id}/names", response={201: NameOut, 400: ErrorOut, 404: ErrorOut}, summary="Add a name"
+)
+def add_name(request: HttpRequest, entry_id: UUID, payload: NewNameIn) -> Status[EntryName]:
+    name = services.add_name(
+        entry_id,
+        mode=request_mode(request),
+        text=payload.text,
+        language=payload.language,
+        primary=payload.primary,
+        now=services.clock.now(),
+    )
+    return Status(201, name)
+
+
+names_router = Router(tags=["names"])
+
+
+@names_router.delete("/{name_id}", response={204: None, 404: ErrorOut}, summary="Remove a name")
+def remove_name(request: HttpRequest, name_id: UUID) -> Status[None]:
+    services.remove_name(name_id, mode=request_mode(request), now=services.clock.now())
+    return Status(204, None)
+
+
+@names_router.post(
+    "/{name_id}/primary", response={200: NameOut, 404: ErrorOut}, summary="Make it the main name"
+)
+def set_primary_name(request: HttpRequest, name_id: UUID) -> EntryName:
+    return services.set_primary_name(name_id, mode=request_mode(request), now=services.clock.now())
+
+
+@router.put(
+    "/{entry_id}/tags/{tag_id}", response={204: None, 404: ErrorOut}, summary="Put a tag on it"
+)
+def tag_entry(request: HttpRequest, entry_id: UUID, tag_id: UUID) -> Status[None]:
+    # In PUBLIC mode only a tag a visible entry already has can be used (slice 5).
+    services.tag_entry(entry_id, tag_id, mode=request_mode(request), now=services.clock.now())
+    return Status(204, None)
+
+
+@router.delete(
+    "/{entry_id}/tags/{tag_id}", response={204: None, 404: ErrorOut}, summary="Take a tag off"
+)
+def untag_entry(request: HttpRequest, entry_id: UUID, tag_id: UUID) -> Status[None]:
+    services.untag_entry(entry_id, tag_id, mode=request_mode(request), now=services.clock.now())
+    return Status(204, None)
+
+
+@router.put("/{entry_id}/rating", response={200: EntryOut, 404: ErrorOut}, summary="Rate it")
+def set_rating(request: HttpRequest, entry_id: UUID, payload: RatingIn) -> Entry:
+    return services.set_rating(
+        entry_id, mode=request_mode(request), rating=payload.rating, now=services.clock.now()
+    )
+
+
+@router.put(
+    "/{entry_id}/favorite", response={200: EntryOut, 404: ErrorOut}, summary="Mark as favourite"
+)
+def set_favorite(request: HttpRequest, entry_id: UUID, payload: FavoriteIn) -> Entry:
+    return services.set_favorite(
+        entry_id, mode=request_mode(request), favorite=payload.favorite, now=services.clock.now()
+    )
