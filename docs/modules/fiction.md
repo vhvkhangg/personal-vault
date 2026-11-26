@@ -67,7 +67,7 @@ list filters (PUBLIC equals "without hidden entries").
 ## Deferred
 - Author as a link to a Person (Phase 4): `creators_text` is converted then, in a data
   migration the owner approves.
-- Poster image (media, Phase 7). Export (`portability`, Phase 3 slice 4).
+- Poster image (media, Phase 7). Export (`portability`, Phase 3 slice 3).
 
 Decisions (owner, 2026-11-26): roadmap slices 1 and 2 merged (Work + fiction), so the
 slice ends usable; `Work` is an abstract model in `vault` (no new app label); statuses

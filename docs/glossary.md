@@ -15,6 +15,7 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Truyện | Fiction (`fiction.Fiction`) | Novel, comic, manhua, manhwa, webtoon… |
 | Phim | Film (`film.Film`) | Movie, series, anime… |
 | Tác phẩm | Work | Shared base contract of Fiction and Film |
+| Xuất dữ liệu | Export (`portability`) | A markdown file per module, for an AI chat or a readable copy |
 | Tiến độ | Progress | Free-text reading/watching progress ("15.5", "Extra 2") |
 | Trạng thái phát hành | Release status | Ongoing, completed… |
 | Người | Person | A real person, creator or the owner ("me") |

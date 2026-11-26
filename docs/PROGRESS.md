@@ -65,8 +65,9 @@ Single place for project state. Update at every step boundary; history lives in 
   API `/api/film` and `/api/episodes`; admin with per-season summary and module status
   labels, for fiction too). Code + privacy review: 2 rounds each; round 2 clean. Spec
   `docs/modules/film.md`, plan `docs/plans/3-2-film.md`.
-- Next: Phase 3 slice 4 **portability export** (spec first). Watch the canary time: it
-  grows with every module (about 8 minutes of the gate now).
+- Phase 3, slice 3 **portability export**: spec written (`docs/modules/portability.md`).
+  Next: owner approves the spec, then the plan. Watch the canary time: it grows with
+  every module (about 8 minutes of the gate now).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

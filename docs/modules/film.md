@@ -86,7 +86,7 @@ delete; canary over every endpoint; hypothesis property for the list filters.
   it adapts, hidden in PUBLIC mode when the source is PRIVATE; with the links between
   entries in Phase 4 (owner, 2026-11-26).
 - Director and cast as Person links (Phase 4); poster (media, Phase 7); export
-  (`portability`, Phase 3 slice 4).
+  (`portability`, Phase 3 slice 3).
 
 Decisions (owner, 2026-11-26): formats Phim lẻ, Phim bộ, Khác; style (Hình thức)
 Người đóng / Hoạt hình / Khác instead of an "animated" box; an episode list with watched

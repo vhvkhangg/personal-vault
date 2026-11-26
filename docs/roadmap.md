@@ -32,9 +32,9 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 ## Phase 3 — fiction and film
 1. `Work` base contract and `fiction` (model, services, selectors, API, admin) in one
    slice, so it ends usable (owner, 2026-11-26).
-3. `film`: same on `Work`, with a style (live action, animation), an episode list with
+2. `film`: same on `Work`, with a style (live action, animation), an episode list with
    watched marks, director and cast as free text until Phase 4 (owner, 2026-11-26).
-4. `portability` export: one markdown file per type, PUBLIC only by default.
+3. `portability` export: one markdown file per module, PUBLIC only by default.
 
 ## Phase 4 — people and accounts
 1. `Person` (including "me", PRIVATE) and `Relationship`; also the "adapted from" link
