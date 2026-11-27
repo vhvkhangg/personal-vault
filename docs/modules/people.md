@@ -26,7 +26,7 @@ in search and dedup; export them to markdown.
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Person` | `Entry` | `role` (`PersonRole`), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
-| `Relationship` | — (links two persons) | `person_a`, `person_b` (FK `Person`, CASCADE), `kind` (`RelationshipKind`), `description` (text ≤ 200) | `person_a` ≠ `person_b`; stored with the smaller id first, unique (a, b, kind) |
+| `Relationship` | — (links two persons) | `person_a`, `person_b` (FK `Person`, CASCADE), `kind` (`RelationshipKind`), `in_contact` (bool, default true), `description` (text ≤ 200) | `person_a` ≠ `person_b`; stored with the smaller id first, unique (a, b, kind) |
 
 - `PersonRole` (Loại): Người sáng tác (creator: author, director, actor), Người của công
   chúng (public figure: KOL, idol, streamer), Người quen (acquaintance, real life),
@@ -36,11 +36,12 @@ in search and dedup; export them to markdown.
   without the year (fans often know an idol's birthday but not the year). Gender,
   birthday, height and weight are mainly for public figures, but every role may have
   them: no rule depends on the role.
-- `RelationshipKind`: Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Không quen
-  (they know of each other but are not acquainted: a fan and an idol, a director and an
-  actor who never met), Khác. A relationship links any two people of any role (a public
-  figure and a creator, a creator and "Chính tôi"…). It has no direction; the description
-  says it in words ("Lan là mẹ của tôi").
+- `RelationshipKind`: Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Khác. A
+  relationship links any two people of any role (a public figure and a creator, a
+  creator and "Chính tôi"…). It has no direction; the description says it in words ("Lan
+  là mẹ của tôi"). `in_contact` (Còn liên lạc) says whether the two still keep in touch
+  (an old friend the owner lost touch with: no); the person's relationships can be
+  filtered by it.
 - The kind's default reads the role: `register("people.person",
   public_by_default=Q(person__role__in=["creator", "public_figure"]))` (vault kinds
   registry, a positive condition).
@@ -55,7 +56,7 @@ in search and dedup; export them to markdown.
   writes nothing. In PUBLIC mode a change that would hide the person (role to
   acquaintance) is refused and rolled back (`ensure_still_visible`); hiding on purpose is
   `set_sensitivity`'s job.
-- `add_relationship(person_id, *, mode, now, other_id, kind, description)`,
+- `add_relationship(person_id, *, mode, now, other_id, kind, in_contact, description)`,
   `update_relationship(relationship_id, …)`, `remove_relationship(relationship_id, …)`:
   both persons resolve by mode (a hidden one is "not found"); each write stamps both
   persons, so sync sees it on either side.
@@ -67,8 +68,9 @@ in search and dedup; export them to markdown.
 - `list_people(*, mode, role, country_id, tag_ids)`: newest first, through
   `entry_rows`; the API pages it.
 - `get_person(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
-- `list_relationships(person_id, *, mode)`: the person's links whose **both** ends are
-  visible and live, each with the other person's id, primary name and role.
+- `list_relationships(person_id, *, mode, in_contact)`: the person's links whose **both**
+  ends are visible and live, each with the other person's id, primary name and role;
+  `in_contact` (optional) narrows them.
 - One shared rule in `vault.selectors`: `visible_links(queryset, *, mode, ends)` keeps a
   row only when every end is visible and live (privacy.md → Derived data); relationships
   use it now, account and credit links later.
@@ -82,9 +84,9 @@ in search and dedup; export them to markdown.
 | POST | `/api/people` | Create |
 | GET | `/api/people/{id}` | Detail |
 | PATCH | `/api/people/{id}` | Change |
-| GET | `/api/people/{id}/relationships` | The person's visible relationships |
-| POST | `/api/people/{id}/relationships` | Add `{other, kind, description}` |
-| PATCH | `/api/relationships/{id}` | Change `kind`, `description` |
+| GET | `/api/people/{id}/relationships` | The person's visible relationships (query `in_contact`) |
+| POST | `/api/people/{id}/relationships` | Add `{other, kind, in_contact, description}` |
+| PATCH | `/api/relationships/{id}` | Change `kind`, `in_contact`, `description` |
 | DELETE | `/api/relationships/{id}` | Remove |
 
 Admin (PRIVATE mode): list, add, edit and delete-to-trash people through the services;
@@ -128,5 +130,5 @@ Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / N
 chúng / Người quen / Chính tôi with defaults PUBLIC / PUBLIC / PRIVATE / PRIVATE;
 "Chính tôi" never PUBLIC, even with an override (a "never public" rule in the vault
 kinds registry); gender, birthday, height and weight added; relationships between any
-two people, with "Không quen" as a kind; no direction or sensitivity of their own;
-shared admin code extracted in this slice.
+two people, with a "Còn liên lạc" mark; no direction or sensitivity of their own;
+shared admin code extracted in this slice; "Chuyển thể từ" in slice 5.

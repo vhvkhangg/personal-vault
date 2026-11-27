@@ -77,8 +77,8 @@ Single place for project state. Update at every step boundary; history lives in 
   exports only from requests started in the app; canary probes no tag-link ids (gate
   about 4 minutes; watch it as modules grow).
 - Phase 4, slice 1 **Person and Relationship**: spec approved with the owner's additions
-  (gender, birthday, height, weight; "Không quen"; links between any roles). Next: owner
-  confirms "Chuyển thể từ" in slice 5, then the plan.
+  (gender, birthday, height, weight; "Còn liên lạc" on relationships; links between any
+  roles); plan `docs/plans/4-1-people.md`. Next: tests first.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
