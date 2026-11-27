@@ -29,7 +29,9 @@ class FilmFormat(models.TextChoices):
 
 
 class FilmStyle(models.TextChoices):
-    """Hình thức: a live-action film from Japan is LIVE_ACTION with country Japan."""
+    """Hình thức: who is on screen. A film with actors from Japan is LIVE_ACTION with
+    country Japan. ("Live action" in the owner's words means a film adapted from a story:
+    the "Chuyển thể từ" link of Phase 4 slice 5, not this style.)"""
 
     LIVE_ACTION = "live_action", "Người đóng"
     ANIMATION = "animation", "Hoạt hình"

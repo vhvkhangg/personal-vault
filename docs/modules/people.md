@@ -19,29 +19,37 @@ that "Chính tôi" can never be made PUBLIC (open question 3).
 
 ### What the owner gets
 Add and edit people in admin (and the API) with their names in several languages, a
-role, country, birth year and a note; link two people ("Gia đình: mẹ của…"); find them
+role, country, gender, birthday, height, weight and a note; link two people ("Gia đình: mẹ của…"); find them
 in search and dedup; export them to markdown.
 
 ### Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Person` | `Entry` | `role` (`PersonRole`), `country` (FK `vault.Country`, PROTECT, null), `birth_year` (small int, null, 1000–2100), `note` (text) | Names, tags, rating, favourite, trash from the vault |
+| `Person` | `Entry` | `role` (`PersonRole`), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
 | `Relationship` | — (links two persons) | `person_a`, `person_b` (FK `Person`, CASCADE), `kind` (`RelationshipKind`), `description` (text ≤ 200) | `person_a` ≠ `person_b`; stored with the smaller id first, unique (a, b, kind) |
 
 - `PersonRole` (Loại): Người sáng tác (creator: author, director, actor), Người của công
   chúng (public figure: KOL, idol, streamer), Người quen (acquaintance, real life),
   Chính tôi (me). At most one "Chính tôi" (a database constraint; one in the trash
   counts until it is purged).
-- `RelationshipKind`: Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Khác. A
-  relationship has no direction; the description says it in words ("Lan là mẹ của tôi").
+- `Gender` (Giới tính): Nam, Nữ, Khác. The birthday is a month and a day, with or
+  without the year (fans often know an idol's birthday but not the year). Gender,
+  birthday, height and weight are mainly for public figures, but every role may have
+  them: no rule depends on the role.
+- `RelationshipKind`: Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Không quen
+  (they know of each other but are not acquainted: a fan and an idol, a director and an
+  actor who never met), Khác. A relationship links any two people of any role (a public
+  figure and a creator, a creator and "Chính tôi"…). It has no direction; the description
+  says it in words ("Lan là mẹ của tôi").
 - The kind's default reads the role: `register("people.person",
   public_by_default=Q(person__role__in=["creator", "public_figure"]))` (vault kinds
   registry, a positive condition).
 
 ### Use cases (services)
-- `create_person(*, mode, now, names, role, country_id, birth_year, note, nsfw,
-  sensitivity_override)`: names as works (at least one, the first primary), country by
-  mode, year in range, note NFC and trimmed. In PUBLIC mode a person that would be
+- `create_person(*, mode, now, names, role, details, nsfw, sensitivity_override)`
+  (`details`: country, gender, birthday, height, weight, note): at least one name, the
+  first primary; country by mode; every number in its range; a birthday needs both month
+  and day and must exist (31/4 is refused); note NFC and trimmed. In PUBLIC mode a person that would be
   PRIVATE (an acquaintance, "Chính tôi", NSFW, an override) is refused, as for works.
 - `update_person(entry_id, *, mode, now, changes)`: only the keys given; an empty change
   writes nothing. In PUBLIC mode a change that would hide the person (role to
@@ -86,8 +94,8 @@ delete, the primary-name field, live rows only) moves into one vault helper now 
 people make the third copy (coding-principles → DRY).
 
 ### Export
-`people.md`: Tên · Tên khác · Loại · Quốc gia · Năm sinh · Tag · Điểm · Yêu thích · Ghi
-chú. Relationships are not exported in this slice.
+`people.md`: Tên · Tên khác · Loại · Giới tính · Sinh nhật ("14/2" or "14/2/1995") ·
+Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu thích · Ghi chú. Relationships are not exported in this slice.
 
 ### Privacy notes
 - Every read through `entry_rows` / `get_entry`; relationships through `visible_links`,
@@ -103,30 +111,22 @@ chú. Relationships are not exported in this slice.
 
 ### Tests (written first)
 Roles and their default sensitivity (property test over role × NSFW × override); one
-"Chính tôi"; create and update rules, PUBLIC-mode refusals; relationships (no self link,
+"Chính tôi"; create and update rules (ranges, birthdays that exist), PUBLIC-mode
+refusals; relationships (no self link,
 one order, duplicates refused, both ends by mode, stamps both); `visible_links`
 (property test: a link shows exactly when both ends do); hidden and trashed → 404 on
 every endpoint; search and dedup; export; admin through services; canary.
 
 ### Deferred
-- "Chuyển thể từ" (a work adapted from another) to slice 5, with the other links from
-  works (open question 6).
+- "Chuyển thể từ" (a film adapted from a story) to slice 5, with the other links from
+  works: a film then picks its source story, and the film list can filter "chuyển thể
+  từ truyện", which is what the owner calls live action (owner, 2026-11-27).
 - Personal documents and health for "Chính tôi" (later, with `media`); avatar (Phase 7);
   birthday and reminders (not planned yet).
 
-## Open questions
-Ranked; the default stands with "ok".
-1. App label `people` (permanent, ADR-0001), holding Person, Relationship and, from
-   slice 2, Account. Default: ok.
-2. Roles Người sáng tác / Người của công chúng / Người quen / Chính tôi, with defaults
-   PUBLIC / PUBLIC / PRIVATE / PRIVATE. Default: ok.
-3. "Chính tôi" is always PRIVATE, even with a PUBLIC override, like NSFW. This adds a
-   "never public" rule to the vault kinds registry (a change to the privacy rules).
-   Default: ok.
-4. Person fields: names, role, country, birth year, note. No gender or birthday now;
-   tags cover the rest. Default: ok.
-5. Relationships without direction, the five kinds above plus a free description; shown
-   only when both people are; no sensitivity of their own. Default: ok.
-6. Move the "adapted from" link from slice 1 to slice 5, next to creator and cast links.
-   Default: ok.
-7. Extract the shared admin code into a vault helper in this slice. Default: ok.
+Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / Người của công
+chúng / Người quen / Chính tôi with defaults PUBLIC / PUBLIC / PRIVATE / PRIVATE;
+"Chính tôi" never PUBLIC, even with an override (a "never public" rule in the vault
+kinds registry); gender, birthday, height and weight added; relationships between any
+two people, with "Không quen" as a kind; no direction or sensitivity of their own;
+shared admin code extracted in this slice.

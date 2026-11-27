@@ -20,8 +20,10 @@ PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry
 - `FilmFormat`: Phim lẻ, Phim bộ, Khác. As for stories, where a film comes from is its
   `country` and `original_language`, not its format: an anime is an animated series
   from Japan, a C-drama a series from China.
-- `FilmStyle` (Hình thức): Người đóng (live action), Hoạt hình, Khác (mixed, stop
-  motion…); filterable. A live-action film from Japan is Người đóng + Nhật Bản.
+- `FilmStyle` (Hình thức): Người đóng (real actors on screen), Hoạt hình, Khác (mixed,
+  stop motion…); filterable. A film with actors from Japan is Người đóng + Nhật Bản.
+  "Live action" in the owner's sense is a film adapted from a story: that is the
+  "Chuyển thể từ" link (Deferred), not a style.
 - Episode, season and watched counts come from the episode list (one fact in one place),
   never typed: the API answers them computed. A movie has no episodes.
 - `creators_text` (from `Work`) holds the director(s); `cast_text` the main cast as
@@ -82,7 +84,7 @@ endpoint; search by director, cast and review; admin through services and trash 
 delete; canary over every endpoint; hypothesis property for the list filters.
 
 ## Deferred
-- "Chuyển thể từ" (adapted from): a link from a film (a live action) to the story or film
+- "Chuyển thể từ" (adapted from): a link from a film (a live action) to the story
   it adapts, hidden in PUBLIC mode when the source is PRIVATE; with the links between
   entries in Phase 4 (owner, 2026-11-26).
 - Director and cast as Person links (Phase 4); poster (media, Phase 7); export
