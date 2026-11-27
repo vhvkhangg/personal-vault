@@ -175,8 +175,9 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
   sensitivity_override)`: the identity rules above; platform and person by mode (a
   hidden one is "not found"); in PUBLIC mode a Cá nhân or NSFW account is refused, as
   for every PRIVATE record. A clash on (platform, external id) answers "this account already
-  exists" with its id when the other account is visible, and the fixed private message
-  "Đã có trong mục riêng tư" when it is hidden (privacy.md → Dedup).
+  exists" when the other account is visible (the quick check of slice 4 finds it), and
+  the fixed private message "Đã có trong mục riêng tư" when it is hidden (privacy.md →
+  Dedup).
 - `update_account(entry_id, *, mode, now, changes)`: only the keys given; the same
   rules; an empty change writes nothing; sensitivity changes through the vault service.
 - `create_platform(*, mode, name)`, `rename_platform(platform_id, *, mode, name)`:
