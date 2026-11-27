@@ -15,21 +15,18 @@ from django.utils.html import format_html_join
 from apps.film import selectors, services
 from apps.film.models import STATUS_LABELS, Film
 from apps.vault import services as vault
-from apps.vault.models import NAME_MAX_LENGTH, WORK_FIELD_ORDER, NameLanguage
-from apps.vault.selectors import PRIMARY_NAME
+from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
+from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
 if TYPE_CHECKING:
     from django.utils.safestring import SafeString
 
-    FormBase = forms.ModelForm[Film]
     AdminBase = admin.ModelAdmin[Film]
 else:
-    FormBase = forms.ModelForm
     AdminBase = admin.ModelAdmin
 
 FILM_FIELDS = ("format", "style", "cast_text")
-SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
 FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 
@@ -48,14 +45,7 @@ class StatusFilter(admin.SimpleListFilter):
         return queryset.filter(status=value) if value else queryset
 
 
-class FilmForm(FormBase):
-    # The primary name, asked only when adding; later names go through the vault API.
-    name = forms.CharField(
-        max_length=NAME_MAX_LENGTH,
-        required=False,
-        widget=forms.TextInput(attrs={"autocomplete": "off"}),
-        help_text="Tên chính (tiếng Việt). Tên khác thêm sau.",
-    )
+class FilmForm(NamedEntryForm):
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
     )
@@ -69,19 +59,9 @@ class FilmForm(FormBase):
             "cast_text": forms.TextInput(attrs={"autocomplete": "off"}),
         }
 
-    def clean_name(self) -> str:
-        name: str = self.cleaned_data.get("name", "")
-        if not self.instance._state.adding:
-            return name
-        cleaned = name.strip()
-        # The service's own name rule (one place), shown as a form error, not a 500.
-        if vault.normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH) is None:
-            raise forms.ValidationError("Tên cần có chữ hoặc số.")
-        return cleaned
-
 
 @admin.register(Film)
-class FilmAdmin(AdminBase):
+class FilmAdmin(EntryAdminMixin, AdminBase):
     form = FilmForm
     list_display = ["primary_name", "format", "style", "status_label", "year"]
     list_filter = ["format", "style", StatusFilter]
@@ -94,10 +74,6 @@ class FilmAdmin(AdminBase):
     @admin.display(description="trạng thái", ordering="status")
     def status_label(self, obj: Film) -> str:
         return STATUS_LABELS.get(obj.status, "—")
-
-    @admin.display(description="tên")
-    def primary_name(self, obj: Film) -> str:
-        return getattr(obj, PRIMARY_NAME, None) or "—"
 
     def get_object(
         self, request: HttpRequest, object_id: str, from_field: str | None = None
@@ -125,14 +101,7 @@ class FilmAdmin(AdminBase):
         if change:
             changes = {key: values[key] for key in form.changed_data if key in values}
             saved = services.update_film(obj.pk, mode=mode, now=now, changes=changes)
-            if set(form.changed_data) & set(SENSITIVITY_FIELDS):
-                vault.set_sensitivity(
-                    obj.pk,
-                    mode=mode,
-                    override=data.get("sensitivity_override") or None,
-                    nsfw=data["nsfw"],
-                    now=now,
-                )
+            self.save_sensitivity(request, obj, form)
         else:
             saved = services.create_film(
                 mode=mode,
@@ -146,18 +115,3 @@ class FilmAdmin(AdminBase):
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk
-
-    # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
-    # the only ways an entry leaves, so sync records them (Phase 5).
-    def get_deleted_objects(
-        self, objs: Any, request: HttpRequest
-    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        # Nothing cascades: the films (and their episodes) only move to the trash.
-        return [f"{obj} → Thùng rác" for obj in objs], {}, set(), []
-
-    def delete_model(self, request: HttpRequest, obj: Film) -> None:
-        vault.trash_entry(obj.pk, mode=request_mode(request), now=vault.clock.now())
-
-    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Film]) -> None:
-        for film in queryset:
-            vault.trash_entry(film.pk, mode=request_mode(request), now=vault.clock.now())

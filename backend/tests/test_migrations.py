@@ -28,7 +28,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
 def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() -> None:
     # transaction=True tests start from flushed tables, so apply the seed here.
     call_command("migrate", "vault", "0006", verbosity=0)
-    call_command("migrate", "vault", verbosity=0)
+    call_command("migrate", verbosity=0)  # every app: those built on vault went back too
     seeded_ids = set(Tag.objects.values_list("pk", flat=True))
     assert len(seeded_ids) == 6
     he = Tag.objects.get(name="HE")
@@ -38,7 +38,7 @@ def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() ->
     call_command("migrate", "vault", "0006", verbosity=0)
     assert list(Tag.objects.values_list("name", flat=True)) == ["HE"]  # in use: kept
     assert list(TagGroup.objects.values_list("name", flat=True)) == ["Kết thúc"]
-    call_command("migrate", "vault", verbosity=0)
+    call_command("migrate", verbosity=0)  # every app: those built on vault went back too
     assert set(Tag.objects.values_list("pk", flat=True)) == seeded_ids
 
 
@@ -59,7 +59,7 @@ def test_name_index_migration_maps_existing_names_and_deletes_by_rowid() -> None
                 f"INSERT INTO {table} (normalized, name_id) VALUES ('tên thử', %s)",  # noqa: S608 - fixed names
                 [name_id.hex],
             )
-    call_command("migrate", "vault", verbosity=0)
+    call_command("migrate", verbosity=0)  # every app: those built on vault went back too
     with connection.cursor() as cursor:
         cursor.execute("SELECT id FROM vault_name_document WHERE name_id = %s", [name_id.hex])
         (rowid,) = cursor.fetchone()

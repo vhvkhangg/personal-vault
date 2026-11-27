@@ -152,10 +152,13 @@ The screen and the browser's memory are part of the threat model:
   - Positive control: in PRIVATE mode the same scan finds the canary on every data
     endpoint, so the test cannot pass by testing nothing.
   - It runs under five session states: none, garbage, expired, unlocked before a
-    restart, PUBLIC. The full matrix (every id, every name, ids also in bodies) runs in the
-    PUBLIC state; the others, which differ only in how `users` decides the mode
-    (test-enforced), run one PRIVATE id per role (live entry, trashed entry, name, tag)
-    plus the unknown id, and one name, per probe.
+    restart, PUBLIC. The full matrix (every name, ids also in bodies) runs in the PUBLIC
+    state: a probe sends every id of the records its route reads (every PRIVATE variant)
+    plus one PRIVATE id of every other kind and the unknown id, and a probe without a
+    target sends every id (2026-11-27, so the scan grows per module, not per module
+    squared). The other states, which differ only in how `users` decides the mode
+    (test-enforced), run one PRIVATE id per role (live entry, trashed entry, name, tag,
+    every entry type and child model) plus the unknown id, and one name, per probe.
   - It looks for PRIVATE text in every form: the canary as written and normalised,
     PRIVATE aliases without the canary, JSON with and without `\uXXXX` escapes. Write
     probes run in a rolled-back savepoint, and any change to a row that belongs to a

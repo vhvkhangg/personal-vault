@@ -12,6 +12,7 @@ from apps.vault.services.core import (
     ensure_still_visible,
     normalized_if_valid,
     rebuild_search_index,
+    refuse_public_pin,
     save_with_stamp,
 )
 from apps.vault.services.entries import (
@@ -104,6 +105,7 @@ __all__ = [
     "normalized_if_valid",
     "purge_entry",
     "rebuild_search_index",
+    "refuse_public_pin",
     "remove_name",
     "rename_reference",
     "rename_tag",

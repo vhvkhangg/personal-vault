@@ -1,0 +1,190 @@
+"""People admin (PRIVATE-mode tool). Every write goes through the services: people's own
+for people and relationships, vault's for sensitivity and the trash (hard rule 4)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from django import forms
+from django.contrib import admin
+from django.db.models import ForeignKey, QuerySet
+from django.http import HttpRequest
+from django.utils.html import format_html_join
+
+from apps.people import selectors, services
+from apps.people.models import Person, PersonRole, Relationship, RelationshipKind
+from apps.vault import services as vault
+from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
+from apps.vault.models import NameLanguage
+from apps.vault.selectors import PRIMARY_NAME
+from shared.privacy import request_mode
+
+if TYPE_CHECKING:
+    from django.utils.safestring import SafeString
+
+    PersonAdminBase = admin.ModelAdmin[Person]
+    RelationshipAdminBase = admin.ModelAdmin[Relationship]
+    RelationshipFormBase = forms.ModelForm[Relationship]
+else:
+    PersonAdminBase = RelationshipAdminBase = admin.ModelAdmin
+    RelationshipFormBase = forms.ModelForm
+
+PERSON_FIELDS = (
+    "role", "gender", "birth_year", "birth_month", "birth_day", "height_cm", "weight_kg",
+    "country", "note",
+)  # fmt: skip
+FORM_FIELDS = [*PERSON_FIELDS, *SENSITIVITY_FIELDS]
+RELATIONSHIPS_ATTR = "pv_relationships"  # set by `get_object`, read by `relationships`
+
+
+class PersonForm(NamedEntryForm):
+    class Meta:
+        model = Person
+        fields = FORM_FIELDS
+
+    def clean(self) -> dict[str, Any]:
+        data: dict[str, Any] = super().clean() or {}
+        try:  # the service's birthday rule (one place), shown as a form error
+            services.check_birthday(
+                year=data.get("birth_year"),
+                month=data.get("birth_month"),
+                day=data.get("birth_day"),
+            )
+        except services.InvalidPersonValue:
+            raise forms.ValidationError("Sinh nhật cần có ngày và tháng có thật.") from None
+        return data
+
+
+@admin.register(Person)
+class PersonAdmin(EntryAdminMixin, PersonAdminBase):
+    form = PersonForm
+    list_display = ["primary_name", "role", "country", "birth_year"]
+    list_filter = ["role"]
+    readonly_fields = ["relationships"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Person]:
+        # Live people with their primary name in one query; trashed ones are in the trash.
+        return selectors.list_people(mode=request_mode(request))
+
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> Person | None:
+        person = super().get_object(request, object_id, from_field)
+        if person is not None:  # read here, where the request (and so the mode) is known
+            views = selectors.list_relationships(person.pk, mode=request_mode(request))
+            setattr(person, RELATIONSHIPS_ATTR, views)
+        return person
+
+    @admin.display(description="mối quan hệ")
+    def relationships(self, obj: Person) -> SafeString | str:
+        labels = dict(RelationshipKind.choices)
+        lines = (
+            (labels.get(v.kind, v.kind), next(p.name for p in v.people if p.id != obj.pk),
+             v.description, "" if v.in_contact else " · không còn liên lạc")
+            for v in getattr(obj, RELATIONSHIPS_ATTR, ())
+        )  # fmt: skip
+        return format_html_join("", "<p>{}: {} {}{}</p>", lines) or "—"
+
+    def get_fields(self, request: HttpRequest, obj: Person | None = None) -> tuple[str, ...]:
+        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "relationships")
+
+    def save_model(self, request: HttpRequest, obj: Person, form: Any, change: bool) -> None:
+        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
+        values = {key: data.get(key) for key in PERSON_FIELDS}
+        values["country"] = values["country"].pk if values["country"] is not None else None
+        for key in ("gender", "note"):
+            values[key] = values[key] or ""
+        if change:
+            changes = {key: values[key] for key in form.changed_data if key in values}
+            saved = services.update_person(obj.pk, mode=mode, now=now, changes=changes)
+            self.save_sensitivity(request, obj, form)
+        else:
+            details = {k: v for k, v in values.items() if k not in ("role", "country")}
+            saved = services.create_person(
+                mode=mode,
+                now=now,
+                names=[vault.NewName(data["name"], NameLanguage.VI)],
+                role=PersonRole(values["role"]),
+                details=services.PersonDetails(country_id=values["country"], **details),
+                nsfw=data["nsfw"],
+                sensitivity_override=data.get("sensitivity_override") or None,
+            )
+        obj.pk = saved.pk
+
+
+class PersonChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
+    def label_from_instance(self, obj: Any) -> str:
+        return getattr(obj, PRIMARY_NAME, None) or "—"  # by name; `__str__` is the id only
+
+
+class RelationshipForm(RelationshipFormBase):
+    class Meta:
+        model = Relationship
+        fields = ["person_a", "person_b", "kind", "in_contact", "description"]
+
+    def clean(self) -> dict[str, Any]:
+        data: dict[str, Any] = super().clean() or {}
+        first, second = data.get("person_a"), data.get("person_b")
+        if first is not None and second is not None and first.pk > second.pk:
+            # No direction: stored with the smaller id first (a database constraint).
+            data["person_a"], data["person_b"] = second, first
+        return data
+
+
+@admin.register(Relationship)
+class RelationshipAdmin(RelationshipAdminBase):
+    form = RelationshipForm
+    list_display = ["people", "kind", "in_contact"]
+    list_filter = ["kind", "in_contact"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Relationship]:
+        return selectors.list_relationship_rows(mode=request_mode(request))
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: Relationship | None = None
+    ) -> tuple[str, ...]:
+        return () if obj is None else ("person_a", "person_b")  # remove and add again instead
+
+    def formfield_for_foreignkey(
+        self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
+    ) -> forms.ModelChoiceField[Any]:
+        kwargs["queryset"] = selectors.list_people(mode=request_mode(request))
+        return PersonChoiceField(**kwargs)
+
+    @admin.display(description="hai người")
+    def people(self, obj: Relationship) -> str:
+        names = (getattr(obj, selectors.NAME_A, None), getattr(obj, selectors.NAME_B, None))
+        return " — ".join(name or "—" for name in names)
+
+    def save_model(self, request: HttpRequest, obj: Relationship, form: Any, change: bool) -> None:
+        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
+        if change:
+            changes = {
+                key: data[key] for key in form.changed_data if key in services.RELATIONSHIP_FIELDS
+            }
+            saved = services.update_relationship(obj.pk, mode=mode, now=now, changes=changes)
+        else:
+            saved = services.add_relationship(
+                data["person_a"].pk,
+                mode=mode,
+                now=now,
+                other_id=data["person_b"].pk,
+                kind=data["kind"],
+                in_contact=data["in_contact"],
+                description=data["description"],
+            )
+        obj.pk = saved.pk
+
+    def get_deleted_objects(
+        self, objs: Any, request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        return [str(obj) for obj in objs], {}, set(), []
+
+    def delete_model(self, request: HttpRequest, obj: Relationship) -> None:
+        services.remove_relationship(obj.pk, mode=request_mode(request), now=vault.clock.now())
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Relationship]) -> None:
+        for relationship in queryset:
+            services.remove_relationship(
+                relationship.pk, mode=request_mode(request), now=vault.clock.now()
+            )

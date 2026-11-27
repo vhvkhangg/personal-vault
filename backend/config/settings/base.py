@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "apps.vault",
     "apps.fiction",
     "apps.film",
+    "apps.people",
 ]
 
 MIDDLEWARE = [

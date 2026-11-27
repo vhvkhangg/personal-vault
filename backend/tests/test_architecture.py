@@ -31,6 +31,8 @@ ALLOWED_NAMES = {
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},
     "apps.vault.kinds": {"register"},
+    # A module's entry admin reuses the shared admin pieces (trash on delete, names).
+    "apps.vault.admin_kit": {"EntryAdminMixin", "NamedEntryForm", "SENSITIVITY_FIELDS"},
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     # A module registers its markdown exporter (docs/modules/portability.md).
     "apps.portability.exporters": {"Exporter", "ExportRow", "register"},

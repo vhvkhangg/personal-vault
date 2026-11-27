@@ -34,7 +34,7 @@ from apps.vault.models import Entry, EntryName, Tag, TagGroup
 from config.api import api
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
-from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, Probe
+from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, PUBLIC_PERSON, Probe
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "restart", "public")
@@ -136,12 +136,21 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
 
 
 def requests(
-    probe: Probe, *, ids: Sequence[UUID], names: Sequence[str], public_entry: UUID
+    probe: Probe,
+    *,
+    ids: Sequence[UUID],
+    names: Sequence[str],
+    public_entry: UUID,
+    public_person: UUID | None,
 ) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
     PUBLIC entry, for paths that take a second id (an entry's tag)."""
     probe = replace(probe, path=probe.path.replace(PUBLIC_ENTRY, str(public_entry)))
+    if PUBLIC_PERSON in f"{probe.path} {probe.body}":
+        person = str(public_person)  # `{public_person}`: one fixed PUBLIC person
+        body = probe.body.replace(PUBLIC_PERSON, person) if probe.body else None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_PERSON, person), body=body)
     template = f"{probe.path} {probe.body}"
     takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
@@ -164,12 +173,31 @@ def requests(
     return [Request(probe.path, probe.body, None)]
 
 
+def probe_ids(probe: Probe, fixtures: Fixtures) -> list[UUID]:
+    """Every id for a probe without targets; for one with targets, every id of those
+    models (each PRIVATE variant) plus one of every other kind and the unknown id."""
+    everything = all_ids(fixtures)
+    if not probe.targets:
+        return everything
+    key = tuple(sorted(model._meta.label for model in probe.targets))
+    if key not in fixtures.probe_ids:
+        own = {
+            pk
+            for model in probe.targets
+            for pk in model._default_manager.filter(pk__in=everything).values_list("pk", flat=True)
+        }
+        chosen = [i for i in everything if i in own] + sample_ids(fixtures)
+        fixtures.probe_ids[key] = list(dict.fromkeys(chosen))
+    return fixtures.probe_ids[key]
+
+
 def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
     return requests(
         probe,
-        ids=all_ids(fixtures),
+        ids=probe_ids(probe, fixtures),
         names=fixtures.private_names,
         public_entry=fixtures.public_ids[0],
+        public_person=fixtures.public_person,
     )
 
 
@@ -280,11 +308,17 @@ def scan_public(
     secrets = _secrets(fixtures)
     for state in states:
         full = state == "public"
-        ids = all_ids(fixtures) if full else sample_ids(fixtures)
+        ids = None if full else sample_ids(fixtures)
         names = fixtures.private_names if full else fixtures.private_names[:1]
         for probe in probes:
             answers: dict[UUID, tuple[int, bytes]] = {}
-            sampled = requests(probe, ids=ids, names=names, public_entry=fixtures.public_ids[0])
+            sampled = requests(
+                probe,
+                ids=probe_ids(probe, fixtures) if ids is None else ids,
+                names=names,
+                public_entry=fixtures.public_ids[0],
+                public_person=fixtures.public_person,
+            )
             for request in sampled:
                 client = set_state(state, owner)
                 response, damaged = _send_watching(client, probe, request, fixtures)

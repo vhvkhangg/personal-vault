@@ -13,7 +13,7 @@ has names, a few facts and links to other people.
 ## Default sensitivity
 By role (brief §6.1): creators and public figures PUBLIC; acquaintances PRIVATE; the
 owner always PRIVATE. NSFW → PRIVATE; a per-record override as for every entry, except
-that "Chính tôi" can never be made PUBLIC (open question 3).
+that "Chính tôi" can never be made PUBLIC: a PUBLIC override on it resolves to PRIVATE.
 
 ## Slice 1 — Person and Relationship
 
@@ -43,8 +43,9 @@ in search and dedup; export them to markdown.
   (an old friend the owner lost touch with: no); the person's relationships can be
   filtered by it.
 - The kind's default reads the role: `register("people.person",
-  public_by_default=Q(person__role__in=["creator", "public_figure"]))` (vault kinds
-  registry, a positive condition).
+  public_by_default=Q(person__role__in=["creator", "public_figure"]),
+  public_pin_allowed=Q(person__role__in=["creator", "public_figure", "acquaintance"]))`
+  (vault kinds registry; both positive conditions, so an unknown role stays PRIVATE).
 
 ### Use cases (services)
 - `create_person(*, mode, now, names, role, details, nsfw, sensitivity_override)`
@@ -128,7 +129,7 @@ every endpoint; search and dedup; export; admin through services; canary.
 
 Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / Người của công
 chúng / Người quen / Chính tôi with defaults PUBLIC / PUBLIC / PRIVATE / PRIVATE;
-"Chính tôi" never PUBLIC, even with an override (a "never public" rule in the vault
+"Chính tôi" never PUBLIC, even with an override (a pin rule in the vault
 kinds registry); gender, birthday, height and weight added; relationships between any
 two people, with a "Còn liên lạc" mark; no direction or sensitivity of their own;
 shared admin code extracted in this slice; "Chuyển thể từ" in slice 5.

@@ -1,0 +1,114 @@
+"""People and relationships over HTTP (docs/modules/people.md → API)."""
+
+import json
+from typing import Any
+
+import pytest
+from django.test import Client
+
+from apps.people.models import Person, PersonRole
+from apps.people.tests.factories import link, make_person
+from apps.vault.models import Country
+from shared.ids import new_id
+from tests.helpers import make_owner_client
+
+NOT_FOUND = {"detail": "Not found."}
+
+
+@pytest.fixture
+def client_public() -> Client:
+    return make_owner_client()
+
+
+def send(client: Client, method: str, path: str, body: dict[str, Any]) -> Any:
+    return getattr(client, method)(path, data=json.dumps(body), content_type="application/json")
+
+
+@pytest.mark.django_db
+def test_create_read_list_and_change(client_public: Client) -> None:
+    korea = Country.objects.get(code="KR")
+    created = send(client_public, "post", "/api/people", {
+        "names": [{"text": "Idol thử", "language": "vi"}],
+        "role": "public_figure",
+        "country": str(korea.pk),
+        "gender": "female",
+        "birth_month": 2,
+        "birth_day": 14,
+        "height_cm": 165,
+        "weight_kg": 48,
+    })  # fmt: skip
+    assert created.status_code == 201
+    body = created.json()
+    assert (body["name"], body["role"], body["gender"]) == ("Idol thử", "public_figure", "female")
+    assert (body["birth_year"], body["birth_month"], body["birth_day"]) == (None, 2, 14)
+    assert (body["height_cm"], body["weight_kg"], body["country"]) == (165, 48, str(korea.pk))
+    person_id = body["id"]
+    assert client_public.get(f"/api/people/{person_id}").json()["role"] == "public_figure"
+    listed = client_public.get("/api/people?role=public_figure").json()["items"]
+    assert [item["id"] for item in listed] == [person_id]
+    changed = send(client_public, "patch", f"/api/people/{person_id}", {"note": "Ca sĩ"})
+    assert (changed.status_code, changed.json()["note"]) == (200, "Ca sĩ")
+
+
+@pytest.mark.django_db
+def test_bad_input_is_refused(client_public: Client) -> None:
+    base = {"names": [{"text": "Người", "language": "vi"}], "role": "creator"}
+    assert send(client_public, "post", "/api/people", {**base, "role": "robot"}).status_code == 422
+    birthday = {**base, "birth_month": 4, "birth_day": 31}
+    assert send(client_public, "post", "/api/people", birthday).status_code == 400
+    private = {**base, "role": "acquaintance"}
+    refused = send(client_public, "post", "/api/people", private)
+    assert refused.status_code == 400
+    assert not Person.objects.exists()
+
+
+@pytest.mark.django_db
+def test_relationships_over_http(client_public: Client) -> None:
+    writer = make_person("Nhà văn")
+    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
+    base = f"/api/people/{writer.pk}/relationships"
+    added = send(client_public, "post", base, {"other": str(idol.pk), "kind": "colleague"})
+    assert added.status_code == 201
+    body = added.json()
+    assert (body["kind"], body["in_contact"]) == ("colleague", True)
+    assert {p["name"] for p in body["people"]} == {"Nhà văn", "Idol"}
+    again = send(client_public, "post", base, {"other": str(idol.pk), "kind": "colleague"})
+    assert again.status_code == 400
+    path = f"/api/relationships/{body['id']}"
+    patched = send(client_public, "patch", path, {"in_contact": False})
+    assert (patched.status_code, patched.json()["in_contact"]) == (200, False)
+    assert client_public.get(f"{base}?in_contact=true").json() == []
+    assert len(client_public.get(base).json()) == 1
+    assert client_public.delete(path).status_code == 204
+    assert client_public.get(base).json() == []
+
+
+@pytest.mark.django_db
+def test_hidden_people_and_their_links_answer_like_missing_ones(client_public: Client) -> None:
+    writer = make_person("Nhà văn")
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    hidden_link = link(writer, friend, description="CANARY-PRIVATE")
+    for person_id in (friend.pk, new_id()):
+        assert client_public.get(f"/api/people/{person_id}").json() == NOT_FOUND
+        assert send(client_public, "patch", f"/api/people/{person_id}", {"note": "x"}).json() == (
+            NOT_FOUND
+        )
+        assert client_public.get(f"/api/people/{person_id}/relationships").status_code == 404
+        other = {"other": str(person_id), "kind": "friend"}
+        added = send(client_public, "post", f"/api/people/{writer.pk}/relationships", other)
+        assert added.json() == NOT_FOUND
+    for relationship_id in (hidden_link.pk, new_id()):
+        path = f"/api/relationships/{relationship_id}"
+        assert send(client_public, "patch", path, {"in_contact": False}).json() == NOT_FOUND
+        assert client_public.delete(path).status_code == 404
+    shown = client_public.get(f"/api/people/{writer.pk}/relationships")
+    assert shown.json() == []
+    assert "CANARY" not in shown.content.decode()
+
+
+@pytest.mark.django_db
+def test_a_trashed_person_answers_like_a_missing_one(client_public: Client) -> None:
+    person = make_person()
+    assert client_public.post(f"/api/entries/{person.pk}/trash").status_code == 200
+    assert client_public.get(f"/api/people/{person.pk}").status_code == 404
+    assert client_public.get("/api/people").json()["count"] == 0

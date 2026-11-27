@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 
 from apps.fiction.tests.factories import make_fiction
 from apps.film.tests.factories import make_film
+from apps.people.tests.factories import make_person
 from apps.portability.exporters import Exporter, ExportRow, Registry, UnknownModule
 from apps.portability.selectors import IncludePrivateNeedsPrivateMode, export_module
 from apps.vault import services as vault
@@ -21,6 +22,7 @@ PUBLIC = PrivacyMode.PUBLIC
 MAKERS: dict[str, Callable[..., Entry]] = {
     "fiction": make_fiction,
     "film": make_film,
+    "people": make_person,
 }  # one per registered exporter
 NOW = datetime(2026, 6, 1, 20, 5, tzinfo=UTC)  # 2026-06-02 03:05 in Vietnam
 

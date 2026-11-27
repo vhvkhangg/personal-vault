@@ -13,19 +13,16 @@ from django.http import HttpRequest
 from apps.fiction import selectors, services
 from apps.fiction.models import STATUS_LABELS, Fiction
 from apps.vault import services as vault
-from apps.vault.models import NAME_MAX_LENGTH, WORK_FIELD_ORDER, NameLanguage
-from apps.vault.selectors import PRIMARY_NAME
+from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
+from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
 if TYPE_CHECKING:
-    FormBase = forms.ModelForm[Fiction]
     AdminBase = admin.ModelAdmin[Fiction]
 else:
-    FormBase = forms.ModelForm
     AdminBase = admin.ModelAdmin
 
 STORY_FIELDS = ("format", "chapter_count")
-SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
 FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
 
 
@@ -43,14 +40,7 @@ class StatusFilter(admin.SimpleListFilter):
         return queryset.filter(status=value) if value else queryset
 
 
-class FictionForm(FormBase):
-    # The primary name, asked only when adding; later names go through the vault API.
-    name = forms.CharField(
-        max_length=NAME_MAX_LENGTH,
-        required=False,
-        widget=forms.TextInput(attrs={"autocomplete": "off"}),
-        help_text="Tên chính (tiếng Việt). Tên khác thêm sau.",
-    )
+class FictionForm(NamedEntryForm):
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
     )
@@ -61,19 +51,9 @@ class FictionForm(FormBase):
         # Person names: kept out of the browser's autofill (.claude/rules/privacy.md).
         widgets = {"creators_text": forms.TextInput(attrs={"autocomplete": "off"})}
 
-    def clean_name(self) -> str:
-        name: str = self.cleaned_data.get("name", "")
-        if not self.instance._state.adding:
-            return name
-        cleaned = name.strip()
-        # The service's own name rule (one place), shown as a form error, not a 500.
-        if vault.normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH) is None:
-            raise forms.ValidationError("Tên cần có chữ hoặc số.")
-        return cleaned
-
 
 @admin.register(Fiction)
-class FictionAdmin(AdminBase):
+class FictionAdmin(EntryAdminMixin, AdminBase):
     form = FictionForm
     list_display = ["primary_name", "format", "status_label", "year"]
     list_filter = ["format", StatusFilter]
@@ -86,10 +66,6 @@ class FictionAdmin(AdminBase):
     def status_label(self, obj: Fiction) -> str:
         return STATUS_LABELS.get(obj.status, "—")
 
-    @admin.display(description="tên")
-    def primary_name(self, obj: Fiction) -> str:
-        return getattr(obj, PRIMARY_NAME, None) or "—"
-
     def get_fields(self, request: HttpRequest, obj: Fiction | None = None) -> tuple[str, ...]:
         return ("name", *FORM_FIELDS) if obj is None else tuple(FORM_FIELDS)
 
@@ -101,14 +77,7 @@ class FictionAdmin(AdminBase):
         if change:
             changes = {key: values[key] for key in form.changed_data if key in values}
             saved = services.update_fiction(obj.pk, mode=mode, now=now, changes=changes)
-            if set(form.changed_data) & set(SENSITIVITY_FIELDS):
-                vault.set_sensitivity(
-                    obj.pk,
-                    mode=mode,
-                    override=data.get("sensitivity_override") or None,
-                    nsfw=data["nsfw"],
-                    now=now,
-                )
+            self.save_sensitivity(request, obj, form)
         else:
             saved = services.create_fiction(
                 mode=mode,
@@ -121,18 +90,3 @@ class FictionAdmin(AdminBase):
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk
-
-    # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
-    # the only ways an entry leaves, so sync records them (Phase 5).
-    def get_deleted_objects(
-        self, objs: Any, request: HttpRequest
-    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        # Nothing cascades: the stories only move to the trash (restore is possible there).
-        return [f"{obj} → Thùng rác" for obj in objs], {}, set(), []
-
-    def delete_model(self, request: HttpRequest, obj: Fiction) -> None:
-        vault.trash_entry(obj.pk, mode=request_mode(request), now=vault.clock.now())
-
-    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Fiction]) -> None:
-        for story in queryset:
-            vault.trash_entry(story.pk, mode=request_mode(request), now=vault.clock.now())

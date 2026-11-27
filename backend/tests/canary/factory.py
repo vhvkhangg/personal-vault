@@ -13,6 +13,8 @@ from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode
+from apps.people.models import PersonRole, RelationshipKind
+from apps.people.services import PersonDetails, add_relationship, create_person
 from apps.vault.models import Country, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
@@ -47,6 +49,10 @@ class Fixtures:
     secret_ids: list[UUID] = field(default_factory=list)
     private_names: list[str] = field(default_factory=list)  # for dedup/search bodies
     missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
+    public_person: UUID | None = None  # one fixed PUBLIC person (a body's second id)
+    # Probe ids by target, worked out once while every fixture exists (the differential
+    # check deletes the PRIVATE ones and must send the same requests again).
+    probe_ids: dict[tuple[str, ...], list[UUID]] = field(default_factory=dict)
 
 
 def _note(
@@ -128,7 +134,7 @@ def build_fixtures() -> Fixtures:
         _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
         _note(fixtures, private=True, kind=JOINED_KIND),
     ]
-    stories_to_trash = _stories(fixtures) + _films(fixtures)
+    stories_to_trash = _stories(fixtures) + _films(fixtures) + _people(fixtures)
     _tag_notes(fixtures)
     for story_id in stories_to_trash:
         trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -254,6 +260,64 @@ def _films(fixtures: Fixtures) -> list[UUID]:
         if private:
             fixtures.private_names.append(title)
     return to_trash
+
+
+def _people(fixtures: Fixtures) -> list[UUID]:
+    """People: PUBLIC by role (a creator, a public figure) and PRIVATE by role (an
+    acquaintance, "Chính tôi" even pinned PUBLIC), NSFW and override, one trashed; and
+    relationships public-public, public-private and private-private. The canary is in
+    every PRIVATE name, note and description. Returns the ids to trash."""
+    now = SystemClock().now()
+    japan = Country.objects.get(code="JP")
+    mode = PrivacyMode.PRIVATE
+    made = []
+    for private, role, extra, trashed in (
+        (False, PersonRole.CREATOR, {}, False),
+        (False, PersonRole.PUBLIC_FIGURE, {}, False),
+        (True, PersonRole.ACQUAINTANCE, {}, False),
+        (True, PersonRole.ME, {"sensitivity_override": Sensitivity.PUBLIC}, False),
+        (True, PersonRole.CREATOR, {"nsfw": True}, False),
+        (True, PersonRole.PUBLIC_FIGURE, {"sensitivity_override": Sensitivity.PRIVATE}, False),
+        (True, PersonRole.ACQUAINTANCE, {}, True),
+    ):
+        marker = f" {CANARY}" if private else ""
+        number = len(fixtures.public_ids) + len(fixtures.private_ids)
+        title = f"synthetic person {number}{marker}"
+        person = create_person(
+            mode=mode,
+            now=now,
+            names=[NewName(title, NameLanguage.VI)],
+            role=role,
+            details=PersonDetails(
+                country_id=japan.pk, note=f"synthetic person note{marker}", height_cm=170
+            ),
+            **extra,
+        )
+        if private:
+            alias = f"synthetic person alias {number}{marker}"
+            add_name(
+                person.pk, mode=mode, text=alias, language=NameLanguage.EN, primary=False, now=now
+            )
+            fixtures.private_names.append(title)
+        names = Entry.objects.get(pk=person.pk).names.values_list("pk", flat=True)
+        (fixtures.private_ids if private else fixtures.public_ids).extend([person.pk, *names])
+        made.append((person, private, trashed))
+    public = [p for p, private, _ in made if not private]
+    hidden = [p for p, private, _ in made if private]
+    fixtures.public_person = public[0].pk
+    for first, second, private in (
+        (public[0], public[1], False),
+        (public[0], hidden[0], True),
+        (hidden[0], hidden[1], True),
+        (public[1], made[-1][0], True),  # to the trashed person
+    ):
+        marker = f" {CANARY}" if private else ""
+        link = add_relationship(
+            first.pk, mode=mode, now=now, other_id=second.pk, kind=RelationshipKind.FRIEND,
+            in_contact=not private, description=f"synthetic relationship{marker}",
+        )  # fmt: skip
+        (fixtures.private_ids if private else fixtures.public_ids).append(link.pk)
+    return [p.pk for p, _, trashed in made if trashed]
 
 
 def delete_private(fixtures: Fixtures) -> None:

@@ -11,8 +11,15 @@ that also accepts POST needs a hand-written probe or an allow-list entry for it.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from django.db.models import Model
+
+from apps.fiction.models import Fiction
+from apps.film.models import Episode, Film
+from apps.people.models import Person, Relationship
+from apps.vault.models import Entry, EntryName, Tag
 
 # Replaced (in the path and the body) by every PRIVATE id, every PUBLIC id and an id that
 # matches nothing.
@@ -21,6 +28,7 @@ ID = "{id}"
 SHARED_TAG_ID = "01a21261-aef7-76da-9745-152c72905837"
 NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
 PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
+PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 
 
 def _country_id(code: str) -> str:
@@ -56,6 +64,9 @@ class Probe:
     # Text responses: parts matching one of these patterns are masked in the differential
     # check (the export's time), with the reason next to the probe.
     differential_masks: tuple[str, ...] = ()
+    # Models this probe reads by id. Their ids are all sent; of every other model one
+    # PRIVATE id (`scan.sample_ids`) and the unknown id. Empty: every id (the default).
+    targets: tuple[type[Model], ...] = ()
 
 
 PROBES = [
@@ -451,7 +462,7 @@ PROBES = [
             differential=True,
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
-        for module in ("fiction", "film", "nothing")
+        for module in ("fiction", "film", "people", "nothing")
     ),
     *(
         Probe(
@@ -459,7 +470,105 @@ PROBES = [
             path=f"/api/export/{module}?include_private=true",
             returns_data=True,
         )
-        for module in ("fiction", "film")
+        for module in ("fiction", "film", "people")
+    ),
+    # People: lists (each filter, every id as a tag), detail, writes, relationships.
+    *(
+        Probe(endpoint=("GET", "/api/people"), path=f"/api/people{query}", returns_data=True)
+        for query in (
+            "",
+            "?role=acquaintance",
+            "?role=me",
+            "?role=creator",
+            f"?country={JAPAN_ID}",
+            f"?tags={ID}",
+        )
+    ),
+    Probe(endpoint=("GET", "/api/people/{entry_id}"), path=f"/api/people/{ID}", returns_data=True),
+    Probe(
+        endpoint=("PATCH", "/api/people/{entry_id}"),
+        path=f"/api/people/{ID}",
+        body='{"note": "synthetic"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/people/{entry_id}"),
+        path=f"/api/people/{ID}",
+        body='{"role": "me"}',  # would make a PUBLIC person PRIVATE, or meet "Chính tôi"
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/people"),
+        path="/api/people",
+        body='{"names": [{"text": "synthetic new person", "language": "vi"}], "role": "creator"}',
+        returns_data=False,  # the new person is PUBLIC; its new id differs on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/people"),
+        path="/api/people",
+        body='{"names": [{"text": "synthetic", "language": "vi"}], "role": "me"}',
+        returns_data=False,  # refused in PUBLIC mode before "Chính tôi" is looked for
+        mutates=True,
+        differential=True,
+    ),
+    *(
+        Probe(
+            endpoint=("GET", "/api/people/{entry_id}/relationships"),
+            path=f"/api/people/{ID}/relationships{query}",
+            returns_data=True,
+        )
+        for query in ("", "?in_contact=false")
+    ),
+    Probe(
+        endpoint=("POST", "/api/people/{entry_id}/relationships"),
+        path=f"/api/people/{PUBLIC_PERSON}/relationships",
+        body='{"other": "' + ID + '", "kind": "colleague"}',  # every id as the other end
+        returns_data=False,  # a new link to a PUBLIC person, or 404 like a missing id
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/people/{entry_id}/relationships"),
+        path=f"/api/people/{ID}/relationships",
+        body='{"other": "' + PUBLIC_PERSON + '", "kind": "colleague"}',
+        returns_data=False,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/relationships/{relationship_id}"),
+        path=f"/api/relationships/{ID}",
+        body='{"in_contact": true}',
+        returns_data=True,  # both people's names
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/relationships/{relationship_id}"),
+        path=f"/api/relationships/{ID}",
+        returns_data=False,  # a bare 204 or 404
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "' + NAME + '", "module": "people"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic person note", "module": "people"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "people.person"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
     ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
@@ -521,6 +630,38 @@ PROBES = [
 ]
 
 # Endpoints the scan does not call, with the reason.
+# A module's own routes read its own records by id: the full id matrix there, one id
+# of every other kind (cross-kind ids must still look missing). Keeps the scan's cost
+# growing per module, not per module squared.
+ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
+    "/api/entries/{entry_id}": (Entry,),
+    "/api/trash/{entry_id}": (Entry,),
+    "/api/names/{name_id}": (EntryName,),
+    "/api/fiction/{entry_id}": (Fiction,),
+    "/api/film/{entry_id}": (Film,),
+    "/api/episodes/": (Episode,),
+    "/api/people/{entry_id}": (Person,),
+    "/api/relationships/": (Relationship,),
+}
+MODULE_LISTS = ("/api/entries", "/api/fiction", "/api/film", "/api/people")
+
+
+def _targeted(probe: Probe) -> Probe:
+    if probe.targets:
+        return probe
+    route = probe.endpoint[1]
+    if probe.path.startswith(f"/api/entries/{PUBLIC_ENTRY}/tags/"):
+        return replace(probe, targets=(Tag,))  # every id as the tag of one PUBLIC entry
+    for prefix, targets in ROUTE_TARGETS.items():
+        if route.startswith(prefix):
+            return replace(probe, targets=targets)
+    if route in MODULE_LISTS and f"tags={ID}" in probe.path:
+        return replace(probe, targets=(Tag,))  # only a tag id can narrow the list
+    return probe
+
+
+PROBES = [_targeted(probe) for probe in PROBES]
+
 ALLOWLIST_PREFIXES = {
     "/admin/": "PRIVATE-mode tool; the gate that sends PUBLIC mode to the PIN page is "
     "tested in apps/users (test_privacy_http). Its redirect may carry a record UUID.",
