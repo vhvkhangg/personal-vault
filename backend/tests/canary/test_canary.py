@@ -179,13 +179,15 @@ def test_only_a_purge_cascade_may_touch_private_link_rows(fixtures: Fixtures) ->
     # PUBLIC mode): links deleted because their PUBLIC end was purged. Nothing else.
     from apps.people.models import Relationship
     from apps.vault.services import purge_entry
-    from tests.canary.scan import _damaged, _private_rows
+    from tests.canary.scan import _damaged, _private_rows, _purgeable
 
     trashed = Entry.objects.filter(pk__in=fixtures.public_ids, deleted_at__isnull=False)
     person = next(e for e in trashed if e.kind == "people.person")
-    before = _private_rows(fixtures)
+    before, purgeable = _private_rows(fixtures), _purgeable()
     purge_entry(person.pk, mode=PrivacyMode.PUBLIC)
-    assert _damaged(before, _private_rows(fixtures)) is False
-    before = _private_rows(fixtures)
+    assert _damaged(before, _private_rows(fixtures), purgeable=purgeable) is False
+    # Not in the trash before the write: a hard delete of a live entry is caught.
+    assert _damaged(before, _private_rows(fixtures), purgeable=set()) is True
+    before, purgeable = _private_rows(fixtures), _purgeable()
     Relationship.objects.filter(pk__in=fixtures.private_ids).first().delete()  # type: ignore[union-attr]
-    assert _damaged(before, _private_rows(fixtures)) is True
+    assert _damaged(before, _private_rows(fixtures), purgeable=purgeable) is True

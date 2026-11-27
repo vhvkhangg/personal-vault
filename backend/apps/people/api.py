@@ -104,7 +104,6 @@ def add_relationship(
     relationship = services.add_relationship(
         entry_id,
         mode=mode,
-        now=vault.clock.now(),
         other_id=payload.other,
         kind=payload.kind,
         in_contact=payload.in_contact,
@@ -123,7 +122,7 @@ def update_relationship(
 ) -> RelationshipView:
     mode = request_mode(request)
     relationship = services.update_relationship(
-        relationship_id, mode=mode, now=vault.clock.now(), changes=payload.dict(exclude_unset=True)
+        relationship_id, mode=mode, changes=payload.dict(exclude_unset=True)
     )
     return selectors.view_relationship(relationship.pk, mode=mode)
 
@@ -132,5 +131,8 @@ def update_relationship(
     "/{relationship_id}", response={204: None, 404: ErrorOut}, summary="Remove a relationship"
 )
 def remove_relationship(request: HttpRequest, relationship_id: UUID) -> Status[None]:
-    services.remove_relationship(relationship_id, mode=request_mode(request), now=vault.clock.now())
+    services.remove_relationship(
+        relationship_id,
+        mode=request_mode(request),
+    )
     return Status(204, None)

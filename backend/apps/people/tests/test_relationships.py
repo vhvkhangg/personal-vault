@@ -47,18 +47,19 @@ def test_update_and_remove() -> None:
     a, b = make_person("A"), make_person("B")
     relationship = link(a, b)
     changes = {"in_contact": False, "description": "Mất liên lạc"}
-    lost = services.update_relationship(relationship.pk, mode=PRIVATE, now=T0, changes=changes)
+    lost = services.update_relationship(relationship.pk, mode=PRIVATE, changes=changes)
     assert (lost.in_contact, lost.description) == (False, "Mất liên lạc")
     with pytest.raises(InvalidRelationship):
-        services.update_relationship(
-            relationship.pk, mode=PRIVATE, now=T0, changes={"person_a": b.pk}
-        )
+        services.update_relationship(relationship.pk, mode=PRIVATE, changes={"person_a": b.pk})
     link(a, b, kind=RelationshipKind.FAMILY)
     with pytest.raises(DuplicateRelationship):
         services.update_relationship(
-            relationship.pk, mode=PRIVATE, now=T0, changes={"kind": RelationshipKind.FAMILY}
+            relationship.pk, mode=PRIVATE, changes={"kind": RelationshipKind.FAMILY}
         )
-    services.remove_relationship(relationship.pk, mode=PRIVATE, now=T0)
+    services.remove_relationship(
+        relationship.pk,
+        mode=PRIVATE,
+    )
     assert list(Relationship.objects.values_list("kind", flat=True)) == [RelationshipKind.FAMILY]
 
 
@@ -88,9 +89,12 @@ def test_update_and_remove_give_both_people_a_new_rev() -> None:
     relationship = link(a, b)
     for write in (
         lambda: services.update_relationship(
-            relationship.pk, mode=PRIVATE, now=T0, changes={"in_contact": False}
+            relationship.pk, mode=PRIVATE, changes={"in_contact": False}
         ),
-        lambda: services.remove_relationship(relationship.pk, mode=PRIVATE, now=T0),
+        lambda: services.remove_relationship(
+            relationship.pk,
+            mode=PRIVATE,
+        ),
     ):
         a.refresh_from_db()
         b.refresh_from_db()

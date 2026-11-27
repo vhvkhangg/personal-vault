@@ -317,7 +317,7 @@ def _people(fixtures: Fixtures) -> list[UUID]:
     ):
         marker = f" {CANARY}" if private else ""
         link = add_relationship(
-            first.pk, mode=mode, now=now, other_id=second.pk, kind=RelationshipKind.FRIEND,
+            first.pk, mode=mode, other_id=second.pk, kind=RelationshipKind.FRIEND,
             in_contact=not private, description=f"synthetic relationship{marker}",
         )  # fmt: skip
         (fixtures.private_ids if private else fixtures.public_ids).append(link.pk)

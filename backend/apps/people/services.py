@@ -279,7 +279,6 @@ def add_relationship(
     person_id: UUID,
     *,
     mode: PrivacyMode,
-    now: datetime,
     other_id: UUID,
     kind: str,
     in_contact: bool = True,
@@ -302,7 +301,7 @@ def add_relationship(
 
 @transaction.atomic
 def update_relationship(
-    relationship_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+    relationship_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, object]
 ) -> Relationship:
     relationship = selectors.get_relationship(relationship_id, mode=mode)
     values = _relationship_values(changes)
@@ -317,7 +316,11 @@ def update_relationship(
 
 
 @transaction.atomic
-def remove_relationship(relationship_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
+def remove_relationship(
+    relationship_id: UUID,
+    *,
+    mode: PrivacyMode,
+) -> None:
     relationship = selectors.get_relationship(relationship_id, mode=mode)
     people = (relationship.person_a, relationship.person_b)
     relationship.delete()

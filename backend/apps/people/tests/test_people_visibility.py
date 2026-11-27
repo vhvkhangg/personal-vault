@@ -78,7 +78,7 @@ def test_a_hidden_person_looks_missing_everywhere() -> None:
             services.update_person(person_id, mode=PUBLIC, now=T0, changes={"note": "x"})
         with pytest.raises(EntryNotFound):  # as the other end too
             services.add_relationship(
-                writer.pk, mode=PUBLIC, now=T0, other_id=person_id, kind="friend",
+                writer.pk, mode=PUBLIC, other_id=person_id, kind="friend",
                 in_contact=True, description="",
             )  # fmt: skip
 
@@ -95,11 +95,12 @@ def test_a_link_to_a_hidden_person_vanishes() -> None:
         with pytest.raises(NotFoundError):
             selectors.get_relationship(relationship_id, mode=PUBLIC)
         with pytest.raises(NotFoundError):
-            services.update_relationship(
-                relationship_id, mode=PUBLIC, now=T0, changes={"description": "x"}
-            )
+            services.update_relationship(relationship_id, mode=PUBLIC, changes={"description": "x"})
         with pytest.raises(NotFoundError):
-            services.remove_relationship(relationship_id, mode=PUBLIC, now=T0)
+            services.remove_relationship(
+                relationship_id,
+                mode=PUBLIC,
+            )
     assert len(selectors.list_relationships(writer.pk, mode=PRIVATE)) == 2
 
 

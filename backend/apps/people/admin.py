@@ -163,17 +163,16 @@ class RelationshipAdmin(RelationshipAdminBase):
         return " — ".join(name or "—" for name in names)
 
     def save_model(self, request: HttpRequest, obj: Relationship, form: Any, change: bool) -> None:
-        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
+        data, mode = form.cleaned_data, request_mode(request)
         if change:
             changes = {
                 key: data[key] for key in form.changed_data if key in services.RELATIONSHIP_FIELDS
             }
-            saved = services.update_relationship(obj.pk, mode=mode, now=now, changes=changes)
+            saved = services.update_relationship(obj.pk, mode=mode, changes=changes)
         else:
             saved = services.add_relationship(
                 data["person_a"].pk,
                 mode=mode,
-                now=now,
                 other_id=data["person_b"].pk,
                 kind=data["kind"],
                 in_contact=data["in_contact"],
@@ -187,10 +186,14 @@ class RelationshipAdmin(RelationshipAdminBase):
         return [str(obj) for obj in objs], {}, set(), []
 
     def delete_model(self, request: HttpRequest, obj: Relationship) -> None:
-        services.remove_relationship(obj.pk, mode=request_mode(request), now=vault.clock.now())
+        services.remove_relationship(
+            obj.pk,
+            mode=request_mode(request),
+        )
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Relationship]) -> None:
         for relationship in queryset:
             services.remove_relationship(
-                relationship.pk, mode=request_mode(request), now=vault.clock.now()
+                relationship.pk,
+                mode=request_mode(request),
             )

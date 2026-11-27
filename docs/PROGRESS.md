@@ -76,10 +76,14 @@ Single place for project state. Update at every step boundary; history lives in 
   inputs out of autofill; a full test of PUBLIC-mode sensitivity changes; private
   exports only from requests started in the app; canary probes no tag-link ids (gate
   about 4 minutes; watch it as modules grow).
-- Phase 4, slice 1 **Person and Relationship**: spec approved with the owner's additions
-  (gender, birthday, height, weight; "Còn liên lạc" on relationships; links between any
-  roles); plan `docs/plans/4-1-people.md`. Built and reviewed once (code + privacy, no
-  blocker); round-1 findings fixed. Next: owner decides the purge exception, then round 2.
+- Phase 4, slice 1 **Person and Relationship**: **done** on 2026-11-27 (`people` app;
+  roles with defaults by role, "Chính tôi" never PUBLIC through a vault pin rule;
+  gender, birthday, height, weight; relationships between any two people with "Còn
+  liên lạc", shown only when both are, a new rev but no new date on link writes; purge
+  of a PUBLIC person removes its links, owner approved; shared admin kit; export;
+  canary probes target their own records). Code + privacy review: 2 rounds each, no
+  blocker or important left. Spec `docs/modules/people.md`, plan
+  `docs/plans/4-1-people.md`. Next: Phase 4 slice 2 (accounts and platforms) spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

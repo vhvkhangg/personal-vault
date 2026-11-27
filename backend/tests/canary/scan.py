@@ -31,7 +31,9 @@ from django.urls import URLResolver, get_resolver
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry, EntryName, Tag, TagGroup
+from apps.vault.selectors import in_trash
 from config.api import api
+from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
 from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, PUBLIC_PERSON, Probe
@@ -254,25 +256,37 @@ def _link_ends(model: type[models.Model]) -> list[str]:
     ]
 
 
-def _gone_with_a_purged_end(model: type[models.Model], row: dict[str, Any]) -> bool:
+def _gone_with_a_purged_end(
+    model: type[models.Model], row: dict[str, Any], *, purgeable: set[Any]
+) -> bool:
     """The one PRIVATE-row change a PUBLIC write may make (owner, 2026-11-27): purging a
     PUBLIC entry deletes its links, including those to hidden entries, with the same
-    answer as when there are none (docs/privacy.md → Writes in PUBLIC mode)."""
+    answer as when there are none (docs/privacy.md → Writes in PUBLIC mode). Only an end
+    that was in the PUBLIC trash before the request counts as purged."""
     ends = _link_ends(model)
     if len(ends) < 2:
         return False
-    return Entry.objects.filter(pk__in=[row[end] for end in ends]).count() < len(ends)
+    ids = [row[end] for end in ends]
+    gone = set(ids) - set(Entry.objects.filter(pk__in=ids).values_list("pk", flat=True))
+    return bool(gone) and gone <= purgeable
+
+
+def _purgeable() -> set[Any]:
+    """Entries a PUBLIC-mode request may purge: those in the trash that PUBLIC mode sees."""
+    return set(in_trash(Entry.objects.all(), mode=PrivacyMode.PUBLIC).values_list("pk", flat=True))
 
 
 def _damaged(
     before: list[tuple[type[models.Model], list[Any]]],
     after: list[tuple[type[models.Model], list[Any]]],
+    *,
+    purgeable: set[Any],
 ) -> bool:
     for (model, old), (_, new) in zip(before, after, strict=True):
         if any(row not in old for row in new):
             return True  # a PRIVATE row added or changed
         removed = (row for row in old if row not in new)
-        if not all(_gone_with_a_purged_end(model, row) for row in removed):
+        if not all(_gone_with_a_purged_end(model, row, purgeable=purgeable) for row in removed):
             return True
     return False
 
@@ -285,9 +299,9 @@ def _send_watching(
     if not probe.mutates:
         return _request(client, probe, request), False
     with transaction.atomic():
-        before = _private_rows(fixtures)
+        before, purgeable = _private_rows(fixtures), _purgeable()
         response = _request(client, probe, request)
-        changed = _damaged(before, _private_rows(fixtures))
+        changed = _damaged(before, _private_rows(fixtures), purgeable=purgeable)
         transaction.set_rollback(True)
     return response, changed
 

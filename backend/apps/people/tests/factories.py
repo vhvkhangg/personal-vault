@@ -46,7 +46,6 @@ def link(
     return services.add_relationship(
         a.pk,
         mode=PRIVATE,
-        now=T0,
         other_id=b.pk,
         kind=kind,
         in_contact=in_contact,
