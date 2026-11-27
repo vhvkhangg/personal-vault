@@ -24,6 +24,8 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Sổ follow | Follow log | History of follow decisions for accounts |
 | Quyết định follow | Follow decision | Followed / Not following / Considering / Unfollowed |
 | Mối quan hệ | Relationship | A link between two persons |
+| Loại người | Person role (`PersonRole`) | Người sáng tác, Người của công chúng, Người quen, Chính tôi |
+| Chính tôi | Me (`PersonRole.ME`) | The owner as a Person; always PRIVATE |
 | Ví | Wallet | A finance account holding one currency |
 | Bút toán | Ledger entry | One posted income, expense or transfer |
 | Danh mục | Category | Finance category |

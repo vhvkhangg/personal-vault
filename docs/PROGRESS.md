@@ -75,8 +75,9 @@ Single place for project state. Update at every step boundary; history lives in 
   Work or Entry field; one ordered Work field list and `work_data()`; author and cast
   inputs out of autofill; a full test of PUBLIC-mode sensitivity changes; private
   exports only from requests started in the app; canary probes no tag-link ids (gate
-  about 4 minutes; watch it as modules grow). Next: Phase 4 (people and accounts),
-  slice 1 spec.
+  about 4 minutes; watch it as modules grow).
+- Phase 4, slice 1 **Person and Relationship**: spec written (`docs/modules/people.md`).
+  Next: owner approves the spec, then the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
