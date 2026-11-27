@@ -279,6 +279,7 @@ def _people(fixtures: Fixtures) -> list[UUID]:
         (True, PersonRole.CREATOR, {"nsfw": True}, False),
         (True, PersonRole.PUBLIC_FIGURE, {"sensitivity_override": Sensitivity.PRIVATE}, False),
         (True, PersonRole.ACQUAINTANCE, {}, True),
+        (False, PersonRole.CREATOR, {}, True),  # purged in PUBLIC mode with its links
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
@@ -302,7 +303,8 @@ def _people(fixtures: Fixtures) -> list[UUID]:
         names = Entry.objects.get(pk=person.pk).names.values_list("pk", flat=True)
         (fixtures.private_ids if private else fixtures.public_ids).extend([person.pk, *names])
         made.append((person, private, trashed))
-    public = [p for p, private, _ in made if not private]
+    public = [p for p, private, trashed in made if not (private or trashed)]
+    trashed_public = next(p for p, private, trashed in made if trashed and not private)
     hidden = [p for p, private, _ in made if private]
     fixtures.public_person = public[0].pk
     for first, second, private in (
@@ -310,7 +312,8 @@ def _people(fixtures: Fixtures) -> list[UUID]:
         (public[0], hidden[0], True),
         (hidden[0], hidden[1], True),
         (public[0], hidden[1], True),  # to "Chính tôi", pinned PUBLIC but never shown
-        (public[1], made[-1][0], True),  # to the trashed person
+        (public[1], made[-2][0], True),  # to the trashed PRIVATE person
+        (trashed_public, hidden[0], True),  # deleted when the PUBLIC one is purged
     ):
         marker = f" {CANARY}" if private else ""
         link = add_relationship(

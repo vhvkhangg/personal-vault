@@ -13,6 +13,7 @@ from django.test import Client
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry
+from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
@@ -170,3 +171,21 @@ def test_scan_finds_private_text_in_every_form(owner: Client, fixtures: Fixtures
     escaped = HttpResponse(json.dumps({"name": alias}), content_type="application/json")
     assert alias in secrets
     assert alias in _text(escaped)
+
+
+@pytest.mark.django_db
+def test_only_a_purge_cascade_may_touch_private_link_rows(fixtures: Fixtures) -> None:
+    # The one allowed PUBLIC-mode change to PRIVATE rows (docs/privacy.md → Writes in
+    # PUBLIC mode): links deleted because their PUBLIC end was purged. Nothing else.
+    from apps.people.models import Relationship
+    from apps.vault.services import purge_entry
+    from tests.canary.scan import _damaged, _private_rows
+
+    trashed = Entry.objects.filter(pk__in=fixtures.public_ids, deleted_at__isnull=False)
+    person = next(e for e in trashed if e.kind == "people.person")
+    before = _private_rows(fixtures)
+    purge_entry(person.pk, mode=PrivacyMode.PUBLIC)
+    assert _damaged(before, _private_rows(fixtures)) is False
+    before = _private_rows(fixtures)
+    Relationship.objects.filter(pk__in=fixtures.private_ids).first().delete()  # type: ignore[union-attr]
+    assert _damaged(before, _private_rows(fixtures)) is True

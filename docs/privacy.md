@@ -97,7 +97,11 @@ Special cases handled in their own selector or service:
   record PRIVATE in PUBLIC mode (refused and rolled back), with one exception the owner
   approved (2026-11-26): changing sensitivity toward **hiding** is allowed in PUBLIC mode
   ("hide this now") and answers a bare 204; showing or pinning PUBLIC needs PRIVATE mode
-  ([modules/vault.md](modules/vault.md) → Phase 3 — writes on any entry).
+  ([modules/vault.md](modules/vault.md) → Phase 3 — writes on any entry). And one
+  (owner, 2026-11-27): purging a PUBLIC entry from the trash deletes its links (a
+  relationship, later a credit), including those to hidden entries, with the same answer
+  as when there are none; refusing would tell that a hidden link exists. Sync stays
+  right: the purge's tombstone removes the same links on the other machine.
 - **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). They read
   through an internal scope in `vault` that `api` and `admin` cannot import
   (import-linter). Sync apply writes through services. A conflict where either version

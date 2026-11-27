@@ -228,7 +228,7 @@ def _entry_owned_models() -> list[tuple[type[models.Model], str]]:
     return found
 
 
-def _private_rows(fixtures: Fixtures) -> list[list[Any]]:
+def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any]]]:
     """Every column of every row that belongs to a PRIVATE fixture entry (in every app, so
     a module's tables are watched with no change here), plus the PRIVATE-only groups and
     their tags. A row added to a PRIVATE entry or group shows up too."""
@@ -240,7 +240,41 @@ def _private_rows(fixtures: Fixtures) -> list[list[Any]]:
     ]
     tags = Tag.objects.filter(Q(group__in=groups) | Q(pk__in=fixtures.private_ids))
     rows = [*owned, TagGroup.objects.filter(pk__in=groups), tags]
-    return [list(queryset.order_by("pk").values()) for queryset in rows]
+    return [(queryset.model, list(queryset.order_by("pk").values())) for queryset in rows]
+
+
+def _link_ends(model: type[models.Model]) -> list[str]:
+    """The columns of a row that point at entries; two or more make it a link row."""
+    return [
+        field.attname
+        for field in model._meta.concrete_fields
+        if (field.many_to_one or field.one_to_one)
+        and isinstance(field.related_model, type)
+        and issubclass(field.related_model, Entry)
+    ]
+
+
+def _gone_with_a_purged_end(model: type[models.Model], row: dict[str, Any]) -> bool:
+    """The one PRIVATE-row change a PUBLIC write may make (owner, 2026-11-27): purging a
+    PUBLIC entry deletes its links, including those to hidden entries, with the same
+    answer as when there are none (docs/privacy.md → Writes in PUBLIC mode)."""
+    ends = _link_ends(model)
+    if len(ends) < 2:
+        return False
+    return Entry.objects.filter(pk__in=[row[end] for end in ends]).count() < len(ends)
+
+
+def _damaged(
+    before: list[tuple[type[models.Model], list[Any]]],
+    after: list[tuple[type[models.Model], list[Any]]],
+) -> bool:
+    for (model, old), (_, new) in zip(before, after, strict=True):
+        if any(row not in old for row in new):
+            return True  # a PRIVATE row added or changed
+        removed = (row for row in old if row not in new)
+        if not all(_gone_with_a_purged_end(model, row) for row in removed):
+            return True
+    return False
 
 
 def _send_watching(
@@ -253,7 +287,7 @@ def _send_watching(
     with transaction.atomic():
         before = _private_rows(fixtures)
         response = _request(client, probe, request)
-        changed = _private_rows(fixtures) != before
+        changed = _damaged(before, _private_rows(fixtures))
         transaction.set_rollback(True)
     return response, changed
 
