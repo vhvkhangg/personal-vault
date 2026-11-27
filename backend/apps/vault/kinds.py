@@ -23,6 +23,9 @@ from django.db.models import Q, QuerySet
 
 # kind → True (PUBLIC), False (PRIVATE) or a condition that selects the PUBLIC rows.
 REGISTRY: dict[str, bool | Q] = {}
+# kind → the rows on which a PUBLIC override counts; elsewhere it resolves to PRIVATE
+# (people: "Chính tôi" may never be pinned PUBLIC). A kind without a rule may be pinned.
+PUBLIC_PIN_RULES: dict[str, Q] = {}
 
 
 KIND_FORMAT = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")  # "<app_label>.<model>"
@@ -50,10 +53,13 @@ def _is_positive(node: object) -> bool:
     return False
 
 
-def register(kind: str, *, public_by_default: bool | Q) -> None:
-    """Register a kind's default sensitivity. A `Q` rule reads only the entry's own fields
-    and its own child rows, never another entry or its sensitivity: a refused PUBLIC-mode
-    write (`services.ensure_still_visible`) would otherwise tell something about it."""
+def register(
+    kind: str, *, public_by_default: bool | Q, public_pin_allowed: Q | None = None
+) -> None:
+    """Register a kind's default sensitivity, and optionally where a PUBLIC override
+    counts. A `Q` rule reads only the entry's own fields and its own child rows, never
+    another entry or its sensitivity: a refused PUBLIC-mode write
+    (`services.ensure_still_visible`) would otherwise tell something about it."""
     if not KIND_FORMAT.fullmatch(kind):
         raise ValueError(f"kind {kind!r} must look like '<app_label>.<model>'")
     if not (type(public_by_default) is bool or isinstance(public_by_default, Q)):
@@ -63,8 +69,16 @@ def register(kind: str, *, public_by_default: bool | Q) -> None:
             f"the condition for {kind!r} must be AND/OR of plain lookups "
             "(no negation, XOR, __isnull, =None, querysets or expressions)"
         )
+    if public_pin_allowed is not None and not (
+        isinstance(public_pin_allowed, Q) and _is_positive(public_pin_allowed)
+    ):
+        if not isinstance(public_pin_allowed, Q):
+            raise TypeError(f"public_pin_allowed for {kind!r} must be a Q or None")
+        raise ValueError(f"the pin rule for {kind!r} must be AND/OR of plain lookups")
     if kind in REGISTRY:
-        if REGISTRY[kind] == public_by_default:
+        if (REGISTRY[kind], PUBLIC_PIN_RULES.get(kind)) == (public_by_default, public_pin_allowed):
             return  # AppConfig.ready() ran again with the same rule
         raise ValueError(f"Entry kind {kind!r} is already registered with another rule")
     REGISTRY[kind] = public_by_default
+    if public_pin_allowed is not None:
+        PUBLIC_PIN_RULES[kind] = public_pin_allowed

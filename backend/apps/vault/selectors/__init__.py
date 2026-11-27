@@ -52,6 +52,7 @@ from apps.vault.selectors.visibility import (
     in_trash,
     visible,
     visible_children,
+    visible_links,
 )
 from apps.vault.sensitivity import annotated_sensitivity  # the row's flag, fail-closed
 
@@ -97,4 +98,5 @@ __all__ = [
     "tags_by_entry",
     "visible",
     "visible_children",
+    "visible_links",
 ]

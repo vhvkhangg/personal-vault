@@ -22,24 +22,32 @@ CONDITIONAL_KIND = "test.conditional_kind"  # PUBLIC by default only when rating
 # no child row at all, where the LEFT JOIN gives NULL.
 JOINED_KIND = "test.joined_kind"
 UNKNOWN_KIND = "test.unregistered_kind"
+# PRIVATE by default; a PUBLIC override counts only when rating >= 5 (like "Chính tôi",
+# which may never be pinned PUBLIC).
+PIN_LIMITED_KIND = "test.pin_limited_kind"
 
 TEST_KINDS: dict[str, bool | Q] = {
     PUBLIC_KIND: True,
     PRIVATE_KIND: False,
     CONDITIONAL_KIND: Q(rating__gte=5),
     JOINED_KIND: Q(canarynote__body__startswith="shown"),
+    PIN_LIMITED_KIND: False,
 }
+TEST_PIN_RULES: dict[str, Q] = {PIN_LIMITED_KIND: Q(rating__gte=5)}
 
 
 @contextmanager
 def registered_test_kinds() -> Iterator[None]:
-    saved = dict(kinds.REGISTRY)
+    saved, saved_pins = dict(kinds.REGISTRY), dict(kinds.PUBLIC_PIN_RULES)
     kinds.REGISTRY.update(TEST_KINDS)
+    kinds.PUBLIC_PIN_RULES.update(TEST_PIN_RULES)
     try:
         yield
     finally:
         kinds.REGISTRY.clear()
         kinds.REGISTRY.update(saved)
+        kinds.PUBLIC_PIN_RULES.clear()
+        kinds.PUBLIC_PIN_RULES.update(saved_pins)
 
 
 def make_entry(

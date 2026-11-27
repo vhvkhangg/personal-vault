@@ -16,6 +16,7 @@ from apps.vault.sensitivity import annotated_sensitivity, effective_sensitivity,
 from apps.vault.tests.factories import (
     CONDITIONAL_KIND,
     JOINED_KIND,
+    PIN_LIMITED_KIND,
     PRIVATE_KIND,
     PUBLIC_KIND,
     UNKNOWN_KIND,
@@ -108,7 +109,14 @@ entry_specs = st.lists(
     st.fixed_dictionaries(
         {
             "kind": st.sampled_from(
-                [PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, JOINED_KIND, UNKNOWN_KIND]
+                [
+                    PUBLIC_KIND,
+                    PRIVATE_KIND,
+                    CONDITIONAL_KIND,
+                    JOINED_KIND,
+                    UNKNOWN_KIND,
+                    PIN_LIMITED_KIND,
+                ]
             ),
             "override": st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
             "nsfw": st.booleans(),
@@ -190,3 +198,21 @@ def test_joined_condition_without_a_child_row_is_private() -> None:
     entry = make_entry(kind=JOINED_KIND)  # a bare entry: no child row to join
     assert public_ids() == set()
     assert effective_sensitivity(entry) is Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_a_public_pin_counts_only_where_the_kind_allows_it() -> None:
+    # "Chính tôi" (people) may never be pinned PUBLIC: the pin rule says where it counts.
+    refused = make_entry(kind=PIN_LIMITED_KIND, override=Sensitivity.PUBLIC, rating=2)
+    allowed = make_entry(kind=PIN_LIMITED_KIND, override=Sensitivity.PUBLIC, rating=7)
+    assert effective_sensitivity(refused) is Sensitivity.PRIVATE
+    assert effective_sensitivity(allowed) is Sensitivity.PUBLIC
+    assert public_ids() == {allowed.pk}
+
+
+def test_pin_rules_must_be_positive_conditions() -> None:
+    with pytest.raises(ValueError, match="pin"):
+        kinds.register("test.bad_pin", public_by_default=False, public_pin_allowed=~Q(rating=1))
+    with pytest.raises(TypeError):
+        kinds.register("test.bad_pin", public_by_default=False, public_pin_allowed=True)  # type: ignore[arg-type]
+    assert "test.bad_pin" not in kinds.REGISTRY

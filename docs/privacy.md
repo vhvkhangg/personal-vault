@@ -16,7 +16,9 @@ Resolved in one place (`apps/vault/sensitivity.py`), in this order:
 
 1. `nsfw` is set → PRIVATE.
 2. The entry's kind is not registered on this machine → PRIVATE (see below).
-3. The record has a sensitivity override → that value.
+3. The record has a sensitivity override → that value. A PUBLIC override counts only
+   where the module's pin rule allows it, else PRIVATE: "Chính tôi" (people) can
+   never be pinned PUBLIC (owner, 2026-11-27).
 4. The module's default (brief §6.1) → that value.
 5. Nothing applies → PRIVATE (fail-closed).
 

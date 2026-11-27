@@ -1,7 +1,8 @@
 """Effective sensitivity: the only place the resolution order is written.
 
 1. `nsfw` → PRIVATE.  2. Kind not registered on this machine → PRIVATE (a newer
-machine may have rules this one does not know).  3. Per-record override → that value.
+machine may have rules this one does not know).  3. Per-record override → that value; a
+PUBLIC override only where the kind's pin rule allows it, else PRIVATE.
 4. Registered module default → that value.
 
 Three forms that must always agree (a property test checks it): a database condition for
@@ -25,6 +26,8 @@ def _public_condition() -> Q:
     public = Q(pk__in=[])  # matches nothing; widened below kind by kind
     for kind, default in kinds.REGISTRY.items():
         by_override = Q(kind=kind, sensitivity_override=Sensitivity.PUBLIC)
+        if kind in kinds.PUBLIC_PIN_RULES:
+            by_override &= kinds.PUBLIC_PIN_RULES[kind]
         if default is True:
             by_default = Q(kind=kind, sensitivity_override__isnull=True)
         elif isinstance(default, Q):
@@ -50,6 +53,11 @@ def effective_sensitivity(entry: Entry) -> Sensitivity:
     if entry.nsfw or entry.kind not in kinds.REGISTRY:
         return Sensitivity.PRIVATE
     if entry.sensitivity_override is not None:
+        pin_rule = kinds.PUBLIC_PIN_RULES.get(entry.kind)
+        pinned_public = entry.sensitivity_override == Sensitivity.PUBLIC
+        if pinned_public and pin_rule is not None:
+            allowed = Entry.objects.filter(pin_rule, pk=entry.pk).exists()
+            return Sensitivity.PUBLIC if allowed else Sensitivity.PRIVATE
         return Sensitivity(entry.sensitivity_override)
     default = kinds.REGISTRY[entry.kind]
     if default is True:

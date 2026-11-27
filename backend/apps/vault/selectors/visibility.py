@@ -79,6 +79,18 @@ def visible_children[M: Model](
     return _allowed_children(live, mode=mode, owner=owner)
 
 
+def visible_links[M: Model](
+    queryset: QuerySet[M], *, mode: PrivacyMode, ends: Sequence[str]
+) -> QuerySet[M]:
+    """Keep only rows that link entries (a relationship, a credit) whose every end is
+    visible and live: a link to a hidden entry vanishes (docs/privacy.md → Derived data)."""
+    if not ends:
+        raise ValueError("a link rule needs at least one end")
+    for end in ends:
+        queryset = visible_children(queryset, mode=mode, owner=end)
+    return queryset
+
+
 PRIMARY_NAME = "pv_primary_name"  # annotation read by `schemas.EntryOut`
 
 

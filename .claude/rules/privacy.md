@@ -7,7 +7,8 @@ short checklist for writing code. Changing any rule here needs the owner's appro
 - Two display modes per session: PUBLIC (default) and PRIVATE (6-digit PIN). PRIVATE
   ends after 10 minutes without a user action, on the lock shortcut, and when the app
   process restarts. Polling requests never refresh the timer.
-- Effective sensitivity: NSFW → PRIVATE; per-record override; module default; otherwise
+- Effective sensitivity: NSFW → PRIVATE; per-record override (a PUBLIC one only where
+  the kind's pin rule allows it: "Chính tôi" never); module default; otherwise
   PRIVATE. Unknown entry kinds and unconfigured Reader sources are PRIVATE.
 - Derived data (search rows, chunks, exports, backlinks, counts) takes the most
   restrictive sensitivity of every record it draws from; a link row is visible only if
