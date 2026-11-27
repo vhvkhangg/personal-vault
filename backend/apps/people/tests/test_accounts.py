@@ -1,0 +1,212 @@
+"""Accounts: identity, the clash answer, the person link (docs/modules/people.md → Slice 2)."""
+
+from uuid import UUID
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from apps.people import selectors, services
+from apps.people.models import Account, PersonRole, Platform
+from apps.people.services import (
+    AccountExists,
+    AccountIdentity,
+    HiddenAccountExists,
+    InvalidAccountValue,
+)
+from apps.people.tests.factories import PRIVATE, T0, make_account, make_person, tiktok
+from apps.vault import services as vault
+from apps.vault.models import Entry, NameLanguage, Tag
+from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, EntryNotFound, search_module
+from apps.vault.services import NewName
+from shared.privacy import PrivacyMode, Sensitivity
+
+PUBLIC = PrivacyMode.PUBLIC
+
+
+def create(mode: PrivacyMode = PUBLIC, **identity: str | None) -> Account:
+    return services.create_account(
+        mode=mode, now=T0, names=[NewName("Tài khoản", NameLanguage.VI)],
+        platform_id=tiktok().pk, identity=AccountIdentity(**identity),  # type: ignore[arg-type]
+    )  # fmt: skip
+
+
+@pytest.mark.django_db
+def test_create_keeps_the_fields_and_cleans_the_handle() -> None:
+    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
+    account = make_account(
+        "Kênh thử", handle="  @Kenh_Thu ", external_id=" 12345 ",
+        url="https://www.tiktok.com/@kenh_thu", person=idol, note=" Hay đăng nhảy ",
+    )  # fmt: skip
+    account.refresh_from_db()
+    assert account.kind == Account.entry_kind()
+    assert (account.handle, account.external_id) == ("Kenh_Thu", "12345")
+    assert (account.url, account.holder_id, account.note) == (
+        "https://www.tiktok.com/@kenh_thu", idol.pk, "Hay đăng nhảy",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        {"handle": "", "external_id": None, "url": ""},  # none of the three
+        {"handle": "@", "external_id": "  ", "url": ""},  # blank after cleaning
+        {"handle": "", "url": "ftp://example.com/x"},
+        {"handle": "", "url": "javascript:alert(1)"},
+        {"handle": "x" * 101},
+        {"handle": "", "external_id": "1" * 101},
+    ],
+)
+@pytest.mark.django_db
+def test_identity_rules_are_checked(identity: dict[str, str | None]) -> None:
+    with pytest.raises(InvalidAccountValue):
+        create(PRIVATE, **identity)
+    assert not Account.objects.exists()
+
+
+@pytest.mark.django_db
+def test_one_account_per_platform_and_id() -> None:
+    make_account(external_id="ABC")
+    with pytest.raises(AccountExists):
+        create(PRIVATE, handle="khac", external_id="abc")  # compared case-insensitively
+    other = Platform.objects.get(name="Douyin")
+    services.create_account(
+        mode=PRIVATE, now=T0, names=[NewName("Khác", NameLanguage.VI)], platform_id=other.pk,
+        identity=AccountIdentity(external_id="ABC"),
+    )  # fmt: skip
+    make_account("Cùng handle")  # the same handle twice only warns (slice 4)
+    assert Account.objects.count() == 3
+
+
+@pytest.mark.django_db
+def test_a_clash_with_a_hidden_account_says_only_the_fixed_text() -> None:
+    make_account("Riêng CANARY-PRIVATE", external_id="999", nsfw=True)
+    with pytest.raises(HiddenAccountExists) as raised:
+        create(PUBLIC, handle="moi", external_id="999")
+    assert raised.value.public_message == PRIVATE_EXACT_MESSAGE
+    with pytest.raises(AccountExists):  # PRIVATE mode sees it, so the plain answer
+        create(PRIVATE, handle="moi", external_id="999")
+    assert not issubclass(HiddenAccountExists, AccountExists)
+
+
+@pytest.mark.django_db
+def test_update_changes_only_the_keys_given() -> None:
+    account = make_account(external_id="1")
+    make_account("Khác", external_id="2")
+    changed = services.update_account(
+        account.pk, mode=PRIVATE, now=T0, changes={"handle": "@moi", "note": "Mới"}
+    )
+    assert (changed.handle, changed.note, changed.external_id) == ("moi", "Mới", "1")
+    rev = changed.rev
+    services.update_account(account.pk, mode=PRIVATE, now=T0, changes={"handle": "moi"})
+    assert Account.objects.get(pk=account.pk).rev == rev  # nothing changed, nothing written
+    with pytest.raises(AccountExists):
+        services.update_account(account.pk, mode=PRIVATE, now=T0, changes={"external_id": "2"})
+    with pytest.raises(InvalidAccountValue):  # it would have no identity left
+        services.update_account(
+            account.pk, mode=PRIVATE, now=T0, changes={"handle": "", "external_id": None}
+        )
+    with pytest.raises(InvalidAccountValue):
+        services.update_account(account.pk, mode=PRIVATE, now=T0, changes={"nsfw": True})
+
+
+@pytest.mark.django_db
+def test_a_trashed_account_cannot_be_read_or_changed() -> None:
+    account = make_account()
+    vault.trash_entry(account.pk, mode=PRIVATE, now=T0)
+    with pytest.raises(EntryNotFound):
+        selectors.get_account(account.pk, mode=PRIVATE)
+    with pytest.raises(EntryNotFound):
+        services.update_account(account.pk, mode=PRIVATE, now=T0, changes={"note": "x"})
+
+
+@pytest.mark.django_db
+def test_list_filters() -> None:
+    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
+    douyin = Platform.objects.get(name="Douyin")
+    first = make_account("Một", person=idol)
+    second = make_account("Hai", platform=douyin)
+    he = Tag.objects.get(name="HE")
+    vault.tag_entry(second.pk, he.pk, mode=PRIVATE, now=T0)
+
+    def ids(**filters: object) -> list[UUID]:
+        return [a.pk for a in selectors.list_accounts(mode=PRIVATE, **filters)]  # type: ignore[arg-type]
+
+    assert set(ids()) == {first.pk, second.pk}
+    assert ids(platform_id=douyin.pk) == [second.pk]
+    assert ids(person_id=idol.pk) == [first.pk]
+    assert ids(tag_ids=[he.pk]) == [second.pk]
+    assert [a.pk for a in selectors.list_person_accounts(idol.pk, mode=PRIVATE)] == [first.pk]
+
+
+@pytest.mark.django_db
+def test_search_finds_an_account_by_handle_id_and_note() -> None:
+    account = make_account(handle="kenh_dac_biet", external_id="778899", note="Vẽ phong cảnh")
+    for text in ("kenh_dac_biet", "778899", "phong cảnh"):
+        page = search_module(text, mode=PUBLIC, module="people", tag_ids=[], limit=10)
+        assert [e.pk for e in page.items] == [account.pk], text
+
+
+@pytest.mark.django_db
+def test_the_person_shows_only_when_visible() -> None:
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    account = make_account("Kênh của bạn", person=friend)
+    public = selectors.get_account(account.pk, mode=PUBLIC)
+    private = selectors.get_account(account.pk, mode=PRIVATE)
+    assert getattr(public, selectors.ACCOUNT_PERSON) is None
+    assert getattr(private, selectors.ACCOUNT_PERSON) == friend.pk
+    assert getattr(private, selectors.ACCOUNT_PERSON_NAME) == "Bạn CANARY-PRIVATE"
+    assert list(selectors.list_accounts(mode=PUBLIC, person_id=friend.pk)) == []
+    with pytest.raises(EntryNotFound):
+        selectors.list_person_accounts(friend.pk, mode=PUBLIC)
+    with pytest.raises(EntryNotFound):  # nor can PUBLIC mode link to a hidden person
+        services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": friend.pk})
+
+
+@pytest.mark.django_db
+def test_purging_the_person_keeps_the_account() -> None:
+    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
+    account = make_account(person=idol)
+    vault.trash_entry(idol.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(idol.pk, mode=PRIVATE)
+    account.refresh_from_db()
+    assert account.holder_id is None
+
+
+@pytest.mark.django_db
+def test_public_mode_never_creates_a_private_account() -> None:
+    for extra in ({"nsfw": True}, {"sensitivity_override": Sensitivity.PRIVATE}):
+        with pytest.raises(vault.PrivateRecordNeedsPrivateMode):
+            services.create_account(
+                mode=PUBLIC, now=T0, names=[NewName("Riêng", NameLanguage.VI)],
+                platform_id=tiktok().pk, identity=AccountIdentity(handle="rieng"),
+                **extra,
+            )  # fmt: skip
+    assert not Account.objects.exists()
+
+
+# --- property: Công khai unless the owner makes it Cá nhân (override or NSFW) ---------
+
+specs = st.lists(
+    st.tuples(st.booleans(), st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE])),
+    max_size=6,
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=specs)
+def test_public_accounts_are_exactly_the_expected_ones(
+    specs: list[tuple[bool, Sensitivity | None]],
+) -> None:
+    Entry.objects.all().delete()
+    expected = set()
+    for number, (nsfw, override) in enumerate(specs):
+        shown = not nsfw and override is not Sensitivity.PRIVATE
+        name = f"Kênh {number}" if shown else f"Kênh {number} CANARY-PRIVATE"
+        account = make_account(name, handle=f"kenh_{number}", nsfw=nsfw, override=override)
+        if shown:
+            expected.add(account.pk)
+    assert {a.pk for a in selectors.list_accounts(mode=PUBLIC)} == expected

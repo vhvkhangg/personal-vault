@@ -8,9 +8,9 @@ class PeopleConfig(AppConfig):
     verbose_name = "Người"
 
     def ready(self) -> None:
-        from apps.people.exports import EXPORTER
-        from apps.people.models import PINNABLE_ROLES, PUBLIC_ROLES, Person
-        from apps.people.search_sources import person_text
+        from apps.people.exports import ACCOUNT_EXPORTER, EXPORTER
+        from apps.people.models import PINNABLE_ROLES, PUBLIC_ROLES, Account, Person
+        from apps.people.search_sources import account_text, person_text
         from apps.portability.exporters import register as register_export
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
@@ -24,3 +24,7 @@ class PeopleConfig(AppConfig):
         )
         register_source(Person.entry_kind(), person_text)
         register_export(EXPORTER)
+        # Công khai unless the owner makes it Cá nhân (override or NSFW; owner, 2026-11-27).
+        register_kind(Account.entry_kind(), public_by_default=True)
+        register_source(Account.entry_kind(), account_text)
+        register_export(ACCOUNT_EXPORTER)

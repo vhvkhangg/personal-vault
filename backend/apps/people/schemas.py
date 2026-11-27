@@ -5,11 +5,13 @@ from pydantic import Field
 
 from apps.people.models import (
     RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
+    Account,
     Gender,
     Person,
     PersonRole,
     RelationshipKind,
 )
+from apps.people.selectors import ACCOUNT_PERSON, ACCOUNT_PERSON_NAME
 from apps.vault.schemas import EntryOut, NameIn
 
 
@@ -82,3 +84,62 @@ class RelationshipOut(Schema):
     in_contact: bool
     description: str
     people: list[PersonRefOut]
+
+
+class AccountIn(Schema):
+    names: list[NameIn] = Field(max_length=20)
+    platform: UUID
+    handle: str = ""
+    external_id: str | None = None
+    url: str = ""
+    person: UUID | None = None
+    note: str = ""
+    nsfw: bool = False
+
+
+class AccountPatch(Schema):
+    """Only the keys sent are changed; sensitivity has its own vault service."""
+
+    platform: UUID | None = None
+    handle: str | None = None
+    external_id: str | None = None
+    url: str | None = None
+    person: UUID | None = None
+    note: str | None = None
+
+
+class PlatformOut(Schema):
+    id: UUID
+    name: str
+    seeded: bool
+
+
+class PlatformRefOut(Schema):
+    id: UUID
+    name: str
+
+
+class NamedRefOut(Schema):
+    id: UUID
+    name: str
+
+
+class AccountOut(EntryOut):
+    platform: PlatformRefOut
+    handle: str
+    external_id: str | None
+    url: str
+    person: NamedRefOut | None
+    note: str
+
+    @staticmethod
+    def resolve_person(account: Account) -> dict[str, object] | None:
+        # Read from the selector's annotations (the both-ends rule), never `holder_id`.
+        person_id = getattr(account, ACCOUNT_PERSON, None)
+        if person_id is None:
+            return None
+        return {"id": person_id, "name": getattr(account, ACCOUNT_PERSON_NAME, None) or ""}
+
+
+class PlatformIn(Schema):
+    name: str = Field(max_length=200)

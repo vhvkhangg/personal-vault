@@ -12,7 +12,14 @@ from django.http import HttpRequest
 from django.utils.html import format_html_join
 
 from apps.people import selectors, services
-from apps.people.models import Person, PersonRole, Relationship, RelationshipKind
+from apps.people.models import (
+    Account,
+    Person,
+    PersonRole,
+    Platform,
+    Relationship,
+    RelationshipKind,
+)
 from apps.vault import services as vault
 from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
 from apps.vault.models import NameLanguage
@@ -35,6 +42,7 @@ PERSON_FIELDS = (
 )  # fmt: skip
 FORM_FIELDS = [*PERSON_FIELDS, *SENSITIVITY_FIELDS]
 RELATIONSHIPS_ATTR = "pv_relationships"  # set by `get_object`, read by `relationships`
+ACCOUNTS_ATTR = "pv_accounts"  # set by `get_object`, read by `accounts`
 
 
 class PersonForm(NamedEntryForm):
@@ -61,7 +69,7 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
     list_display = ["primary_name", "role", "country", "birth_year"]
     list_select_related = ["country"]
     list_filter = ["role"]
-    readonly_fields = ["relationships"]
+    readonly_fields = ["relationships", "accounts"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Person]:
         # Live people with their primary name in one query; trashed ones are in the trash.
@@ -74,6 +82,8 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
         if person is not None:  # read here, where the request (and so the mode) is known
             views = selectors.list_relationships(person.pk, mode=request_mode(request))
             setattr(person, RELATIONSHIPS_ATTR, views)
+            accounts = selectors.list_person_accounts(person.pk, mode=request_mode(request))
+            setattr(person, ACCOUNTS_ATTR, list(accounts))
         return person
 
     @admin.display(description="mối quan hệ")
@@ -86,8 +96,18 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
         )  # fmt: skip
         return format_html_join("", "<p>{}: {} {}{}</p>", lines) or "—"
 
+    @admin.display(description="tài khoản")
+    def accounts(self, obj: Person) -> SafeString | str:
+        lines = (
+            (account.platform.name, account.handle or account.external_id or account.url)
+            for account in getattr(obj, ACCOUNTS_ATTR, ())
+        )
+        return format_html_join("", "<p>{}: {}</p>", lines) or "—"
+
     def get_fields(self, request: HttpRequest, obj: Person | None = None) -> tuple[str, ...]:
-        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "relationships")
+        return (
+            ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "relationships", "accounts")
+        )
 
     def save_model(self, request: HttpRequest, obj: Person, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -197,3 +217,124 @@ class RelationshipAdmin(RelationshipAdminBase):
                 relationship.pk,
                 mode=request_mode(request),
             )
+
+
+# --- accounts and platforms (slice 2) ----------------------------------------------------
+
+if TYPE_CHECKING:
+    AccountAdminBase = admin.ModelAdmin[Account]
+    PlatformAdminBase = admin.ModelAdmin[Platform]
+else:
+    AccountAdminBase = PlatformAdminBase = admin.ModelAdmin
+
+ACCOUNT_FIELDS = ("platform", "handle", "external_id", "url", "person", "note")
+ACCOUNT_FORM_FIELDS = [
+    "platform", "handle", "external_id", "url", "holder", "note", *SENSITIVITY_FIELDS,
+]  # fmt: skip
+
+
+class PlatformChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
+    def label_from_instance(self, obj: Any) -> str:
+        return str(obj.name)  # by name; `__str__` is the id only
+
+
+class AccountForm(NamedEntryForm):
+    class Meta:
+        model = Account
+        fields = ACCOUNT_FORM_FIELDS
+        labels = {"holder": "người"}
+        # Handles and ids are names too: kept out of the browser's autofill.
+        widgets = {
+            "handle": forms.TextInput(attrs={"autocomplete": "off"}),
+            "external_id": forms.TextInput(attrs={"autocomplete": "off"}),
+        }
+
+
+@admin.register(Account)
+class AccountAdmin(EntryAdminMixin, AccountAdminBase):
+    form = AccountForm
+    list_display = ["primary_name", "platform_name", "handle"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Account]:
+        return selectors.list_accounts(mode=request_mode(request))
+
+    @admin.display(description="nền tảng")
+    def platform_name(self, obj: Account) -> str:
+        return obj.platform.name
+
+    def formfield_for_foreignkey(
+        self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
+    ) -> forms.ModelChoiceField[Any]:
+        mode = request_mode(request)
+        if db_field.name == "platform":
+            kwargs["queryset"] = Platform.objects.filter(
+                pk__in=[p.pk for p in selectors.list_platforms(mode=mode)]
+            )
+            return PlatformChoiceField(**kwargs)
+        kwargs["queryset"] = selectors.list_people(mode=mode)
+        return PersonChoiceField(required=False, **kwargs)
+
+    def get_fields(self, request: HttpRequest, obj: Account | None = None) -> tuple[str, ...]:
+        return ("name", *ACCOUNT_FORM_FIELDS) if obj is None else tuple(ACCOUNT_FORM_FIELDS)
+
+    def save_model(self, request: HttpRequest, obj: Account, form: Any, change: bool) -> None:
+        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
+        values = {
+            "platform": data["platform"].pk,
+            "handle": data.get("handle") or "",
+            "external_id": data.get("external_id") or None,
+            "url": data.get("url") or "",
+            "person": data["holder"].pk if data.get("holder") else None,
+            "note": data.get("note") or "",
+        }
+        if change:
+            touched = {"holder" if k == "person" else k for k in ACCOUNT_FIELDS}
+            changes = {
+                key: values[key]
+                for key in ACCOUNT_FIELDS
+                if ("holder" if key == "person" else key) in set(form.changed_data) & touched
+            }
+            saved = services.update_account(obj.pk, mode=mode, now=now, changes=changes)
+            self.save_sensitivity(request, obj, form)
+        else:
+            saved = services.create_account(
+                mode=mode,
+                now=now,
+                names=[vault.NewName(data["name"], NameLanguage.VI)],
+                platform_id=values["platform"],
+                identity=services.AccountIdentity(
+                    handle=values["handle"], external_id=values["external_id"], url=values["url"]
+                ),
+                person_id=values["person"],
+                note=values["note"],
+                nsfw=data["nsfw"],
+                sensitivity_override=data.get("sensitivity_override") or None,
+            )
+        obj.pk = saved.pk
+
+
+class PlatformForm(forms.ModelForm):  # type: ignore[type-arg]
+    class Meta:
+        model = Platform
+        fields = ["name"]
+
+
+@admin.register(Platform)
+class PlatformAdmin(PlatformAdminBase):
+    form = PlatformForm
+    list_display = ["name", "seeded"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Platform]:
+        ids = [p.pk for p in selectors.list_platforms(mode=request_mode(request))]
+        return Platform.objects.filter(pk__in=ids)
+
+    def has_delete_permission(self, request: HttpRequest, obj: Platform | None = None) -> bool:
+        return False  # seeded platforms and platforms with accounts are never deleted
+
+    def save_model(self, request: HttpRequest, obj: Platform, form: Any, change: bool) -> None:
+        mode, name = request_mode(request), form.cleaned_data["name"]
+        if change:
+            saved = services.rename_platform(obj.pk, mode=mode, name=name)
+        else:
+            saved = services.create_platform(mode=mode, name=name)
+        obj.pk = saved.pk

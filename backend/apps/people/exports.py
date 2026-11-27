@@ -54,3 +54,38 @@ def people_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
 
 
 EXPORTER = Exporter(module="people", title="Người", columns=COLUMNS, rows=people_rows)
+
+
+ACCOUNT_COLUMNS = (
+    "Tên", "Tên khác", "Nền tảng", "Handle", "ID", "Link", "Người", "Tag", "Điểm",
+    "Yêu thích", "Ghi chú",
+)  # fmt: skip
+
+
+def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
+    accounts = selectors.list_accounts(mode=mode)
+    other_names = vault.other_names_by_entry(accounts, mode=mode)
+    tags = vault.tags_by_entry(accounts, mode=mode)
+    for account in accounts:
+        yield ExportRow(
+            cells=(
+                getattr(account, vault.PRIMARY_NAME, None) or "",
+                "; ".join(other_names.get(account.pk, [])),
+                account.platform.name,
+                account.handle,
+                account.external_id or "",
+                account.url,
+                # The person only when visible in this mode (both-ends rule, selectors).
+                getattr(account, selectors.ACCOUNT_PERSON_NAME, None) or "",
+                ", ".join(tags.get(account.pk, [])),
+                _number(account.rating),
+                "★" if account.favorite else "",
+                account.note,
+            ),
+            private=vault.annotated_sensitivity(account) is not Sensitivity.PUBLIC,
+        )
+
+
+ACCOUNT_EXPORTER = Exporter(
+    module="accounts", title="Tài khoản", columns=ACCOUNT_COLUMNS, rows=account_rows
+)

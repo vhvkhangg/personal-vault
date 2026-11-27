@@ -1,6 +1,7 @@
 """People and the links between them (docs/modules/people.md → Slice 1)."""
 
 from django.db import models
+from django.db.models.functions import Lower
 
 from apps.vault.models import Entry
 from shared.ids import new_id
@@ -116,3 +117,63 @@ class Relationship(models.Model):
 
     def __str__(self) -> str:
         return str(self.id)  # the id only: names of PRIVATE people must not reach logs
+
+
+PLATFORM_NAME_MAX_LENGTH = 50
+HANDLE_MAX_LENGTH = 100
+EXTERNAL_ID_MAX_LENGTH = 100
+URL_MAX_LENGTH = 500
+
+
+class Platform(models.Model):
+    """A social-media platform: a list, not an entry. Seeded rows have fixed ids (both
+    machines create the same rows); the owner adds more in PRIVATE mode."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    name = models.CharField(max_length=PLATFORM_NAME_MAX_LENGTH)
+    normalized = models.CharField(max_length=PLATFORM_NAME_MAX_LENGTH, unique=True, editable=False)
+    seeded = models.BooleanField(default=False, editable=False)
+
+    class Meta:
+        verbose_name = "nền tảng"
+        verbose_name_plural = "nền tảng"
+
+    def __str__(self) -> str:
+        return str(self.id)  # the id: the admin history log stores it; admin shows names
+
+
+class Account(Entry):
+    """A social-media account. Công khai / Cá nhân is its sensitivity (PUBLIC by default;
+    Cá nhân through an override or NSFW), not a field of its own."""
+
+    platform = models.ForeignKey(Platform, on_delete=models.PROTECT, related_name="+")
+    handle = models.CharField(max_length=HANDLE_MAX_LENGTH, blank=True, default="")
+    # Null when unknown, so the one-account-per-(platform, id) rule ignores it.
+    external_id = models.CharField(  # noqa: DJ001 - null keeps unknown ids out of the unique rule
+        max_length=EXTERNAL_ID_MAX_LENGTH, null=True, blank=True
+    )
+    url = models.CharField(max_length=URL_MAX_LENGTH, blank=True, default="")
+    # Chủ tài khoản: a link to another entry, shown only when the person is visible too.
+    # Not `person`: Entry already has that name (the reverse of Person's parent link).
+    holder = models.ForeignKey(
+        Person, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    note = models.TextField(blank=True, default="")
+
+    class Meta:
+        verbose_name = "tài khoản"
+        verbose_name_plural = "tài khoản"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(handle__gt="")
+                | models.Q(external_id__gt="")
+                | models.Q(url__gt=""),
+                name="people_account_has_identity",
+            ),
+            models.UniqueConstraint(
+                "platform",
+                Lower("external_id"),
+                condition=models.Q(external_id__isnull=False),
+                name="people_account_unique_external_id",
+            ),
+        ]

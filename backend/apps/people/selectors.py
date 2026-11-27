@@ -8,9 +8,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import OuterRef, Q, QuerySet, Subquery
+from django.db.models import OuterRef, Q, QuerySet, Subquery, UUIDField
 
-from apps.people.models import Person, Relationship, RelationshipKind
+from apps.people.models import Account, Person, Platform, Relationship, RelationshipKind
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 from shared.text import vietnamese_sort_key
@@ -133,3 +133,83 @@ def list_relationship_rows(*, mode: PrivacyMode) -> QuerySet[Relationship]:
 
     rows = _visible_relationships(mode=mode).order_by("kind", "id")
     return rows.annotate(**{NAME_A: name_of("person_a"), NAME_B: name_of("person_b")})
+
+
+# --- accounts and platforms (slice 2) ---------------------------------------------------
+
+# Annotations on account rows: the person behind it, only when that person is visible.
+ACCOUNT_PERSON, ACCOUNT_PERSON_NAME = "pv_holder", "pv_holder_name"
+
+
+class PlatformNotFound(vault.NotFoundError):
+    """No platform with this id that this mode may see."""
+
+
+def _visible_platforms(*, mode: PrivacyMode) -> QuerySet[Platform]:
+    """PRIVATE: every platform. PUBLIC: the seeded ones, and one the owner added only when
+    a visible account uses it, because its name alone could say something (as for tags)."""
+    if mode is PrivacyMode.PRIVATE:
+        return Platform.objects.all()
+    used = vault.visible(Account.objects.all(), mode=mode).values("platform_id")
+    return Platform.objects.filter(Q(seeded=True) | Q(pk__in=used))
+
+
+def list_platforms(*, mode: PrivacyMode) -> list[Platform]:
+    return sorted(_visible_platforms(mode=mode), key=lambda p: vietnamese_sort_key(p.name))
+
+
+def get_platform(platform_id: UUID, *, mode: PrivacyMode) -> Platform:
+    platform = _visible_platforms(mode=mode).filter(pk=platform_id).first()
+    if platform is None:
+        raise PlatformNotFound
+    return platform
+
+
+def _with_holder(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[Account]:
+    # A link between two entries: the person shows only when visible (both-ends rule).
+    holder = vault.entry_rows(Person.objects.filter(pk=OuterRef("holder")), mode=mode)
+    return accounts.annotate(
+        **{
+            ACCOUNT_PERSON: Subquery(holder.values("pk")[:1], output_field=UUIDField()),
+            ACCOUNT_PERSON_NAME: Subquery(holder.values(vault.PRIMARY_NAME)[:1]),
+        }
+    )
+
+
+def list_accounts(
+    *,
+    mode: PrivacyMode,
+    platform_id: UUID | None = None,
+    person_id: UUID | None = None,
+    tag_ids: Sequence[UUID] = (),
+) -> QuerySet[Account]:
+    """Visible live accounts, newest first, narrowed by the filters that are given; a
+    hidden person as a filter answers like an unknown one (no accounts)."""
+    accounts = Account.objects.select_related("platform").order_by("-created_at", "-id")
+    if platform_id is not None:
+        accounts = accounts.filter(platform_id=platform_id)
+    if person_id is not None:
+        seen = vault.visible(Person.objects.filter(pk=person_id), mode=mode).values("pk")
+        accounts = accounts.filter(holder__in=seen)
+    return _with_holder(vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids), mode=mode)
+
+
+def get_account(entry_id: UUID, *, mode: PrivacyMode) -> Account:
+    account = list_accounts(mode=mode).filter(pk=entry_id).first()
+    if account is None:
+        raise vault.EntryNotFound
+    return account
+
+
+def list_person_accounts(person_id: UUID, *, mode: PrivacyMode) -> QuerySet[Account]:
+    """A person's visible accounts; a hidden person answers like a missing one."""
+    person = get_person(person_id, mode=mode)
+    return list_accounts(mode=mode, person_id=person.pk)
+
+
+def any_seen(accounts: QuerySet[Account], *, mode: PrivacyMode) -> bool:
+    """Whether this mode may see any of these accounts, live or in the trash (for the
+    identity clash answer)."""
+    return (
+        vault.visible(accounts, mode=mode).exists() or vault.in_trash(accounts, mode=mode).exists()
+    )

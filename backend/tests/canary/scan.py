@@ -28,6 +28,7 @@ from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
 
+from apps.people.models import Platform
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry, EntryName, Tag, TagGroup
@@ -241,7 +242,8 @@ def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any
         for model, lookup in _entry_owned_models()
     ]
     tags = Tag.objects.filter(Q(group__in=groups) | Q(pk__in=fixtures.private_ids))
-    rows = [*owned, TagGroup.objects.filter(pk__in=groups), tags]
+    platforms = Platform.objects.filter(pk__in=fixtures.private_ids)  # owner-added, PRIVATE
+    rows = [*owned, TagGroup.objects.filter(pk__in=groups), tags, platforms]
     return [(queryset.model, list(queryset.order_by("pk").values())) for queryset in rows]
 
 
@@ -283,12 +285,35 @@ def _damaged(
     purgeable: set[Any],
 ) -> bool:
     for (model, old), (_, new) in zip(before, after, strict=True):
-        if any(row not in old for row in new):
-            return True  # a PRIVATE row added or changed
-        removed = (row for row in old if row not in new)
+        old_by_pk = {row["id"]: row for row in old if "id" in row}
+        for row in new:
+            if row in old:
+                continue
+            previous = old_by_pk.get(row.get("id"))
+            if previous is None or not _cleared_purged_link(model, previous, row, purgeable):
+                return True  # a PRIVATE row added or changed
+        kept = {row.get("id") for row in new}
+        removed = (row for row in old if row not in new and row.get("id") not in kept)
         if not all(_gone_with_a_purged_end(model, row, purgeable=purgeable) for row in removed):
             return True
     return False
+
+
+def _cleared_purged_link(
+    model: type[models.Model], old: dict[str, Any], new: dict[str, Any], purgeable: set[Any]
+) -> bool:
+    """The same exception for a link held in a column (`SET_NULL`): the only change is an
+    entry column cleared because the entry it named was purged (docs/privacy.md)."""
+    changed = {key for key in old if old[key] != new.get(key)}
+    ends = set(_link_ends(model))
+    if not changed or not changed <= ends:
+        return False
+    gone = {old[key] for key in changed}
+    return (
+        all(new[key] is None for key in changed)
+        and gone <= purgeable
+        and not (Entry.objects.filter(pk__in=gone).exists())
+    )
 
 
 def _send_watching(

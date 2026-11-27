@@ -11,11 +11,16 @@ from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.people import selectors, services
-from apps.people.models import Person, PersonRole
+from apps.people.models import Account, Person, PersonRole, Platform
 from apps.people.schemas import (
+    AccountIn,
+    AccountOut,
+    AccountPatch,
     PersonIn,
     PersonOut,
     PersonPatch,
+    PlatformIn,
+    PlatformOut,
     RelationshipIn,
     RelationshipOut,
     RelationshipPatch,
@@ -136,3 +141,84 @@ def remove_relationship(request: HttpRequest, relationship_id: UUID) -> Status[N
         mode=request_mode(request),
     )
     return Status(204, None)
+
+
+# --- accounts and platforms (slice 2) ----------------------------------------------------
+
+accounts_router = Router(tags=["people"])
+platforms_router = Router(tags=["people"])
+
+
+@accounts_router.get("", response=list[AccountOut], summary="Accounts visible in this mode")
+@paginate(LimitOffsetPagination)
+def list_accounts(
+    request: HttpRequest,
+    platform: UUID | None = None,
+    person: UUID | None = None,
+    tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
+) -> QuerySet[Account]:
+    return selectors.list_accounts(
+        mode=request_mode(request), platform_id=platform, person_id=person, tag_ids=tags
+    )
+
+
+@accounts_router.post("", response={201: AccountOut, 400: ErrorOut, 404: ErrorOut}, summary="Add")
+def create_account(request: HttpRequest, payload: AccountIn) -> Status[Account]:
+    account = services.create_account(
+        mode=request_mode(request),
+        now=vault.clock.now(),
+        names=[vault.NewName(name.text, name.language) for name in payload.names],
+        platform_id=payload.platform,
+        identity=services.AccountIdentity(
+            handle=payload.handle, external_id=payload.external_id, url=payload.url
+        ),
+        person_id=payload.person,
+        note=payload.note,
+        nsfw=payload.nsfw,
+    )
+    return Status(201, account)
+
+
+@accounts_router.get("/{entry_id}", response={200: AccountOut, 404: ErrorOut}, summary="One")
+def get_account(request: HttpRequest, entry_id: UUID) -> Account:
+    return selectors.get_account(entry_id, mode=request_mode(request))
+
+
+@accounts_router.patch(
+    "/{entry_id}", response={200: AccountOut, 400: ErrorOut, 404: ErrorOut}, summary="Change"
+)
+def update_account(request: HttpRequest, entry_id: UUID, payload: AccountPatch) -> Account:
+    return services.update_account(
+        entry_id,
+        mode=request_mode(request),
+        now=vault.clock.now(),
+        changes=payload.dict(exclude_unset=True),
+    )
+
+
+@router.get(
+    "/{entry_id}/accounts",
+    response={200: list[AccountOut], 404: ErrorOut},
+    summary="The person's visible accounts",
+)
+def list_person_accounts(request: HttpRequest, entry_id: UUID) -> QuerySet[Account]:
+    return selectors.list_person_accounts(entry_id, mode=request_mode(request))
+
+
+@platforms_router.get("", response=list[PlatformOut], summary="Platforms this mode may see")
+def list_platforms(request: HttpRequest) -> list[Platform]:
+    return selectors.list_platforms(mode=request_mode(request))
+
+
+@platforms_router.post("", response={201: PlatformOut, 400: ErrorOut}, summary="Add (PRIVATE)")
+def create_platform(request: HttpRequest, payload: PlatformIn) -> Status[Platform]:
+    return Status(201, services.create_platform(mode=request_mode(request), name=payload.name))
+
+
+@platforms_router.patch(
+    "/{platform_id}",
+    response={200: PlatformOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Rename (PRIVATE)",
+)
+def rename_platform(request: HttpRequest, platform_id: UUID, payload: PlatformIn) -> Platform:
+    return services.rename_platform(platform_id, mode=request_mode(request), name=payload.name)

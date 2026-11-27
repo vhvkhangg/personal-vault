@@ -14,7 +14,7 @@ from ninja.security import django_auth
 from apps.fiction.api import router as fiction_router
 from apps.film.api import episodes_router
 from apps.film.api import router as film_router
-from apps.people.api import relationships_router
+from apps.people.api import accounts_router, platforms_router, relationships_router
 from apps.people.api import router as people_router
 from apps.portability.api import router as export_router
 from apps.users.api import privacy_router
@@ -58,6 +58,8 @@ api.add_router("/episodes", episodes_router)
 api.add_router("/export", export_router)
 api.add_router("/people", people_router)
 api.add_router("/relationships", relationships_router)
+api.add_router("/accounts", accounts_router)
+api.add_router("/platforms", platforms_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific

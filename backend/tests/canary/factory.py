@@ -13,8 +13,15 @@ from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode
-from apps.people.models import PersonRole, RelationshipKind
-from apps.people.services import PersonDetails, add_relationship, create_person
+from apps.people.models import Person, PersonRole, Platform, RelationshipKind
+from apps.people.services import (
+    AccountIdentity,
+    PersonDetails,
+    add_relationship,
+    create_account,
+    create_person,
+    create_platform,
+)
 from apps.vault.models import Country, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
@@ -50,6 +57,7 @@ class Fixtures:
     private_names: list[str] = field(default_factory=list)  # for dedup/search bodies
     missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
     public_person: UUID | None = None  # one fixed PUBLIC person (a body's second id)
+    purgeable_person: UUID | None = None  # a trashed PUBLIC person with PRIVATE links
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
     probe_ids: dict[tuple[str, ...], list[UUID]] = field(default_factory=dict)
@@ -134,7 +142,9 @@ def build_fixtures() -> Fixtures:
         _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
         _note(fixtures, private=True, kind=JOINED_KIND),
     ]
-    stories_to_trash = _stories(fixtures) + _films(fixtures) + _people(fixtures)
+    stories_to_trash = (
+        _stories(fixtures) + _films(fixtures) + _people(fixtures) + _accounts(fixtures)
+    )
     _tag_notes(fixtures)
     for story_id in stories_to_trash:
         trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -307,6 +317,7 @@ def _people(fixtures: Fixtures) -> list[UUID]:
     trashed_public = next(p for p, private, trashed in made if trashed and not private)
     hidden = [p for p, private, _ in made if private]
     fixtures.public_person = public[0].pk
+    fixtures.purgeable_person = trashed_public.pk
     for first, second, private in (
         (public[0], public[1], False),
         (public[0], hidden[0], True),
@@ -322,6 +333,60 @@ def _people(fixtures: Fixtures) -> list[UUID]:
         )  # fmt: skip
         (fixtures.private_ids if private else fixtures.public_ids).append(link.pk)
     return [p.pk for p, _, trashed in made if trashed]
+
+
+# A fixed external id on a PRIVATE account: the clash probe sends it.
+PRIVATE_EXTERNAL_ID = f"{CANARY}-EXT"
+
+
+def _accounts(fixtures: Fixtures) -> list[UUID]:
+    """Accounts: Công khai ones (one of a PRIVATE person) and Cá nhân ones by NSFW and by
+    override, one trashed, one held by the PUBLIC person that gets purged; the canary in
+    every PRIVATE name, handle, id, link and note. A platform the owner added, used only
+    by PRIVATE accounts and named with the canary. Returns the ids to trash."""
+    now = SystemClock().now()
+    mode = PrivacyMode.PRIVATE
+    secret_platform = create_platform(mode=mode, name=f"Platform {CANARY}")
+    fixtures.private_ids.append(secret_platform.pk)
+    tiktok = Platform.objects.get(name="TikTok")
+    hidden_person = Person.objects.filter(
+        pk__in=fixtures.private_ids, role=PersonRole.ACQUAINTANCE
+    ).first()
+    assert hidden_person is not None
+    to_trash: list[UUID] = []
+    for private, platform, extra, holder, trashed in (
+        (False, tiktok, {}, None, False),
+        (False, tiktok, {}, hidden_person.pk, False),  # its person never shows in PUBLIC
+        (True, secret_platform, {"nsfw": True}, None, False),
+        (True, tiktok, {"sensitivity_override": Sensitivity.PRIVATE}, fixtures.purgeable_person,
+         False),
+        (True, tiktok, {"nsfw": True}, None, True),
+    ):  # fmt: skip
+        marker = f" {CANARY}" if private else ""
+        number = len(fixtures.public_ids) + len(fixtures.private_ids)
+        title = f"synthetic account {number}{marker}"
+        clash = private and not to_trash and platform == tiktok and holder is not None
+        account = create_account(
+            mode=mode,
+            now=now,
+            names=[NewName(title, NameLanguage.VI)],
+            platform_id=platform.pk,
+            identity=AccountIdentity(
+                handle=f"synthetic_handle_{number}{marker}",
+                external_id=PRIVATE_EXTERNAL_ID if clash else f"synthetic-id-{number}{marker}",
+                url=f"https://example.com/{number}{marker}",
+            ),
+            person_id=holder,
+            note=f"synthetic account note{marker}",
+            **extra,
+        )
+        if trashed:
+            to_trash.append(account.pk)
+        names = Entry.objects.get(pk=account.pk).names.values_list("pk", flat=True)
+        (fixtures.private_ids if private else fixtures.public_ids).extend([account.pk, *names])
+        if private:
+            fixtures.private_names.append(title)
+    return to_trash
 
 
 def delete_private(fixtures: Fixtures) -> None:

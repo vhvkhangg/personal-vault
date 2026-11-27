@@ -5,7 +5,14 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from apps.people import services
-from apps.people.models import Person, PersonRole, Relationship, RelationshipKind
+from apps.people.models import (
+    Account,
+    Person,
+    PersonRole,
+    Platform,
+    Relationship,
+    RelationshipKind,
+)
 from apps.vault.models import NameLanguage
 from apps.vault.services import NewName
 from shared.privacy import PrivacyMode, Sensitivity
@@ -50,4 +57,35 @@ def link(
         kind=kind,
         in_contact=in_contact,
         description=description,
+    )
+
+
+def tiktok() -> Platform:
+    return Platform.objects.get(name="TikTok")
+
+
+def make_account(
+    name: str = "Tài khoản thử",
+    *,
+    platform: Platform | None = None,
+    handle: str = "thu_nghiem",
+    external_id: str | None = None,
+    url: str = "",
+    person: Person | None = None,
+    note: str = "",
+    nsfw: bool = False,
+    override: Sensitivity | None = None,
+    at: datetime = T0,
+) -> Account:
+    """An account created in PRIVATE mode (any sensitivity is allowed there)."""
+    return services.create_account(
+        mode=PRIVATE,
+        now=at,
+        names=[NewName(name, NameLanguage.VI)],
+        platform_id=(platform or tiktok()).pk,
+        identity=services.AccountIdentity(handle=handle, external_id=external_id, url=url),
+        person_id=person.pk if person else None,
+        note=note,
+        nsfw=nsfw,
+        sensitivity_override=override,
     )

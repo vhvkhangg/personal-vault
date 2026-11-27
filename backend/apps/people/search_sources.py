@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from apps.people.models import Person
+from apps.people.models import Account, Person
 
 if TYPE_CHECKING:
     from apps.vault.models import Entry
@@ -16,3 +16,9 @@ if TYPE_CHECKING:
 def person_text(entry: Entry) -> Iterable[str]:
     row = Person.objects.filter(pk=entry.pk).values_list("note", flat=True).first()
     return () if row is None else (row,)
+
+
+def account_text(entry: Entry) -> Iterable[str]:
+    """Handle, platform id and note: the account's own text, never its person's."""
+    row = Account.objects.filter(pk=entry.pk).values_list("handle", "external_id", "note").first()
+    return () if row is None else tuple(text for text in row if text)

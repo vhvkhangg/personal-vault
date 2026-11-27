@@ -18,8 +18,9 @@ from django.db.models import Model
 
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
-from apps.people.models import Person, Relationship
+from apps.people.models import Account, Person, Platform, Relationship
 from apps.vault.models import Entry, EntryName, Tag
+from tests.canary.factory import PRIVATE_EXTERNAL_ID
 
 # Replaced (in the path and the body) by every PRIVATE id, every PUBLIC id and an id that
 # matches nothing.
@@ -68,6 +69,9 @@ class Probe:
     # PRIVATE id (`scan.sample_ids`) and the unknown id. Empty: every id (the default).
     targets: tuple[type[Model], ...] = ()
 
+
+TIKTOK_ID = "01a21afd-4d77-7357-b526-cc329088ca3b"  # seeded (fixed id, people 0003)
+NEW_ACCOUNT = {"names": [{"text": "synthetic", "language": "vi"}], "platform": TIKTOK_ID}
 
 PROBES = [
     Probe(endpoint=("GET", "/api/entries"), path="/api/entries", returns_data=True),
@@ -462,7 +466,7 @@ PROBES = [
             differential=True,
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
-        for module in ("fiction", "film", "people", "nothing")
+        for module in ("fiction", "film", "people", "accounts", "nothing")
     ),
     *(
         Probe(
@@ -470,7 +474,7 @@ PROBES = [
             path=f"/api/export/{module}?include_private=true",
             returns_data=True,
         )
-        for module in ("fiction", "film", "people")
+        for module in ("fiction", "film", "people", "accounts")
     ),
     # People: lists (each filter, every id as a tag), detail, writes, relationships.
     *(
@@ -570,6 +574,103 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    # Accounts and platforms: lists (each filter on every id of its kind), detail,
+    # writes, the identity clash, a person's accounts.
+    *(
+        Probe(endpoint=("GET", "/api/accounts"), path=f"/api/accounts{query}", returns_data=True)
+        for query in ("", f"?tags={ID}")
+    ),
+    Probe(
+        endpoint=("GET", "/api/accounts"),
+        path=f"/api/accounts?platform={ID}",
+        returns_data=True,
+        targets=(Platform,),
+    ),
+    Probe(
+        endpoint=("GET", "/api/accounts"),
+        path=f"/api/accounts?person={ID}",
+        returns_data=True,
+        targets=(Person,),
+    ),
+    Probe(
+        endpoint=("GET", "/api/accounts/{entry_id}"), path=f"/api/accounts/{ID}", returns_data=True
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/accounts/{entry_id}"),
+        path=f"/api/accounts/{ID}",
+        body='{"note": "synthetic"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/accounts/{entry_id}"),
+        path=f"/api/accounts/{ID}",
+        body='{"person": "' + PUBLIC_PERSON + '"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts"),
+        path="/api/accounts",
+        body=json.dumps({**NEW_ACCOUNT, "handle": "synthetic_new"}),
+        returns_data=False,  # the new account is PUBLIC; its new id differs on every call
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts"),
+        path="/api/accounts",
+        body=json.dumps({**NEW_ACCOUNT, "external_id": PRIVATE_EXTERNAL_ID}),
+        # The clash with a hidden account answers only the fixed text (scanned for the
+        # canary); not in the differential by design: without the hidden account the
+        # same request creates one, as dedup's private flags differ by design.
+        returns_data=False,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts"),
+        path="/api/accounts",
+        body='{"names": [{"text": "synthetic", "language": "vi"}], "platform": "'
+        + ID
+        + '", "handle": "x"}',
+        returns_data=False,  # every id as the platform: a hidden one is not found
+        mutates=True,
+        targets=(Platform,),
+    ),
+    Probe(
+        endpoint=("GET", "/api/people/{entry_id}/accounts"),
+        path=f"/api/people/{ID}/accounts",
+        returns_data=True,
+    ),
+    Probe(endpoint=("GET", "/api/platforms"), path="/api/platforms", returns_data=True),
+    Probe(
+        endpoint=("POST", "/api/platforms"),
+        path="/api/platforms",
+        body='{"name": "synthetic platform"}',
+        returns_data=False,  # PRIVATE mode only: refused the same way in PUBLIC mode
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/platforms/{platform_id}"),
+        path=f"/api/platforms/{ID}",
+        body='{"name": "synthetic"}',
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic account note", "module": "people"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "people.account"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",
@@ -653,8 +754,11 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/people/{entry_id}": (Person,),
     "/api/people/{entry_id}/relationships": (Person,),  # the other end in the body too
     "/api/relationships/{relationship_id}": (Relationship,),
+    "/api/accounts/{entry_id}": (Account,),
+    "/api/people/{entry_id}/accounts": (Person,),
+    "/api/platforms/{platform_id}": (Platform,),
 }
-MODULE_LISTS = ("/api/entries", "/api/fiction", "/api/film", "/api/people")
+MODULE_LISTS = ("/api/entries", "/api/fiction", "/api/film", "/api/people", "/api/accounts")
 
 
 def _targeted(probe: Probe) -> Probe:
