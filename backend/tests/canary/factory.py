@@ -309,6 +309,7 @@ def _people(fixtures: Fixtures) -> list[UUID]:
         (public[0], public[1], False),
         (public[0], hidden[0], True),
         (hidden[0], hidden[1], True),
+        (public[0], hidden[1], True),  # to "Chính tôi", pinned PUBLIC but never shown
         (public[1], made[-1][0], True),  # to the trashed person
     ):
         marker = f" {CANARY}" if private else ""

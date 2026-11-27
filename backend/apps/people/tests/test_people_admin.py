@@ -86,8 +86,9 @@ def test_admin_removes_a_relationship_through_the_service(admin_client: Client) 
     relationship = link(a, b)
     admin_client.post(f"/admin/people/relationship/{relationship.pk}/delete/", {"post": "yes"})
     assert not Relationship.objects.exists()
+    rev = a.rev
     a.refresh_from_db()
-    assert a.updated_at > T0  # stamped by the service
+    assert a.rev != rev  # a new rev from the service
 
 
 @pytest.mark.django_db
@@ -98,3 +99,11 @@ def test_name_inputs_are_kept_out_of_autofill(admin_client: Client) -> None:
         + page.split('name="name"')[1].split(">", 1)[0]
     )
     assert 'autocomplete="off"' in tag
+
+
+@pytest.mark.django_db
+def test_the_relationship_page_shows_names_not_ids(admin_client: Client) -> None:
+    a, b = make_person("Người A"), make_person("Người B")
+    relationship = link(a, b)
+    page = admin_client.get(f"/admin/people/relationship/{relationship.pk}/change/")
+    assert "Người A — Người B" in page.content.decode()  # both names, read-only

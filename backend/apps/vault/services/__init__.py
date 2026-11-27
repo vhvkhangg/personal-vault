@@ -7,6 +7,7 @@ services`), never from a submodule.
 from apps.vault.services.core import (
     PrivateRecordNeedsPrivateMode,
     PublicModeCanOnlyHide,
+    bump_rev,
     clock,
     create_entry,
     ensure_still_visible,
@@ -88,6 +89,7 @@ __all__ = [
     "PublicModeCanOnlyHide",
     "WorkData",
     "add_name",
+    "bump_rev",
     "clean_group_name",
     "clean_reference_name",
     "clean_tag_name",

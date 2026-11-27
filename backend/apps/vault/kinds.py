@@ -69,11 +69,9 @@ def register(
             f"the condition for {kind!r} must be AND/OR of plain lookups "
             "(no negation, XOR, __isnull, =None, querysets or expressions)"
         )
-    if public_pin_allowed is not None and not (
-        isinstance(public_pin_allowed, Q) and _is_positive(public_pin_allowed)
-    ):
-        if not isinstance(public_pin_allowed, Q):
-            raise TypeError(f"public_pin_allowed for {kind!r} must be a Q or None")
+    if public_pin_allowed is not None and not isinstance(public_pin_allowed, Q):
+        raise TypeError(f"public_pin_allowed for {kind!r} must be a Q or None")
+    if public_pin_allowed is not None and not _is_positive(public_pin_allowed):
         raise ValueError(f"the pin rule for {kind!r} must be AND/OR of plain lookups")
     if kind in REGISTRY:
         if (REGISTRY[kind], PUBLIC_PIN_RULES.get(kind)) == (public_by_default, public_pin_allowed):

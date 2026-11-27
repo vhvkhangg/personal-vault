@@ -59,8 +59,9 @@ in search and dedup; export them to markdown.
   `set_sensitivity`'s job.
 - `add_relationship(person_id, *, mode, now, other_id, kind, in_contact, description)`,
   `update_relationship(relationship_id, …)`, `remove_relationship(relationship_id, …)`:
-  both persons resolve by mode (a hidden one is "not found"); each write stamps both
-  persons, so sync sees it on either side.
+  both persons resolve by mode (a hidden one is "not found"); each write gives both
+  persons a new `rev`, so sync sees it on either side, but no new `updated_at` (the
+  other end may be hidden; a moved date would show that something happened).
 - Rules a person shares with works are reused, not copied: names through
   `vault.add_name`, the country through `get_reference` by mode, writes through
   `create_entry` / `save_with_stamp`.
@@ -70,7 +71,8 @@ in search and dedup; export them to markdown.
   `entry_rows`; the API pages it.
 - `get_person(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
 - `list_relationships(person_id, *, mode, in_contact)`: the person's links whose **both**
-  ends are visible and live, each with the other person's id, primary name and role;
+  ends are visible and live, each with both people's ids, primary names and roles,
+  sorted by kind and then by the other person's name;
   `in_contact` (optional) narrows them.
 - One shared rule in `vault.selectors`: `visible_links(queryset, *, mode, ends)` keeps a
   row only when every end is visible and live (privacy.md → Derived data); relationships
@@ -116,7 +118,7 @@ Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu th�
 Roles and their default sensitivity (property test over role × NSFW × override); one
 "Chính tôi"; create and update rules (ranges, birthdays that exist), PUBLIC-mode
 refusals; relationships (no self link,
-one order, duplicates refused, both ends by mode, stamps both); `visible_links`
+one order, duplicates refused, both ends by mode, a new rev for both); `visible_links`
 (property test: a link shows exactly when both ends do); hidden and trashed → 404 on
 every endpoint; search and dedup; export; admin through services; canary.
 

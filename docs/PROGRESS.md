@@ -78,7 +78,8 @@ Single place for project state. Update at every step boundary; history lives in 
   about 4 minutes; watch it as modules grow).
 - Phase 4, slice 1 **Person and Relationship**: spec approved with the owner's additions
   (gender, birthday, height, weight; "Còn liên lạc" on relationships; links between any
-  roles); plan `docs/plans/4-1-people.md`. Next: tests first.
+  roles); plan `docs/plans/4-1-people.md`. Built and reviewed once (code + privacy, no
+  blocker); round-1 findings fixed. Next: owner decides the purge exception, then round 2.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

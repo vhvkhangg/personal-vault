@@ -5,12 +5,18 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from apps.people import selectors, services
-from apps.people.models import Person, PersonRole
+from apps.people.models import Person, PersonRole, Relationship
+from apps.people.selectors import ENDS
 from apps.people.services import PersonDetails
 from apps.people.tests.factories import PRIVATE, T0, link, make_person
 from apps.vault.models import Entry, NameLanguage
-from apps.vault.selectors import EntryNotFound, NotFoundError, visible
-from apps.vault.services import NewName, PrivateRecordNeedsPrivateMode, PublicModeCanOnlyHide
+from apps.vault.selectors import EntryNotFound, NotFoundError, visible, visible_links
+from apps.vault.services import (
+    NewName,
+    PrivateRecordNeedsPrivateMode,
+    PublicModeCanOnlyHide,
+    trash_entry,
+)
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -25,7 +31,8 @@ def shown(person: Person) -> bool:
 @pytest.mark.django_db
 def test_the_role_decides_the_default() -> None:
     for role in PersonRole:
-        assert shown(make_person(f"Người {role}", role=role)) is (role in PUBLIC_ROLES)
+        marker = "" if role in PUBLIC_ROLES else " CANARY-PRIVATE"
+        assert shown(make_person(f"Người {role}{marker}", role=role)) is (role in PUBLIC_ROLES)
 
 
 @pytest.mark.django_db
@@ -124,9 +131,51 @@ def test_public_people_are_exactly_the_expected_ones(
             if me_made:
                 continue
             me_made = True
-        person = make_person(f"Người {number}", role=role, nsfw=nsfw, override=override)
         by_pin = override is Sensitivity.PUBLIC and role is not PersonRole.ME
         by_default = override is None and role in PUBLIC_ROLES
-        if not nsfw and (by_pin or by_default):
+        public = not nsfw and (by_pin or by_default)
+        name = f"Người {number}" if public else f"Người {number} CANARY-PRIVATE"
+        person = make_person(name, role=role, nsfw=nsfw, override=override)
+        if public:
             expected.add(person.pk)
     assert {p.pk for p in selectors.list_people(mode=PUBLIC)} == expected
+
+
+# --- property: a link shows exactly when both of its people do -----------------------
+
+ends = st.tuples(
+    st.sampled_from([PersonRole.CREATOR, PersonRole.ACQUAINTANCE]),
+    st.booleans(),  # nsfw
+    st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
+    st.booleans(),  # trashed
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(pairs=st.lists(st.tuples(ends, ends), max_size=4))
+def test_a_link_shows_exactly_when_both_people_do(
+    pairs: list[tuple[tuple[PersonRole, bool, Sensitivity | None, bool], ...]],
+) -> None:
+    Entry.objects.all().delete()
+    links = []
+    for number, pair in enumerate(pairs):
+        people = []
+        for side, (role, nsfw, override, _) in enumerate(pair):
+            name = f"Người {number}-{side} CANARY-PRIVATE"  # may be hidden: marked either way
+            people.append(make_person(name, role=role, nsfw=nsfw, override=override))
+        links.append((link(people[0], people[1]), people))
+        for person, (*_, trashed) in zip(people, pair, strict=True):
+            if trashed:
+                trash_entry(person.pk, mode=PRIVATE, now=T0)
+    for mode in (PUBLIC, PRIVATE):
+        live = set(visible(Entry.objects.all(), mode=mode).values_list("pk", flat=True))
+        expected = {r.pk for r, people in links if all(p.pk in live for p in people)}
+        shown_links = set(
+            visible_links(Relationship.objects.all(), mode=mode, ends=ENDS).values_list(
+                "pk", flat=True
+            )
+        )
+        assert shown_links == expected

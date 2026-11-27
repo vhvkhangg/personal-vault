@@ -105,7 +105,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (auth) | (middleware) | (views) | (exports)", "(schemas) | (forms)", "(services)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
+layers = ["(urls)", "(api) | (admin) | (admin_kit) | (auth) | (middleware) | (views) | (exports)", "(schemas) | (forms)", "(services)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers: api -> selectors -> exporters -> render (no models)"

@@ -186,6 +186,8 @@ def probe_ids(probe: Probe, fixtures: Fixtures) -> list[UUID]:
             for model in probe.targets
             for pk in model._default_manager.filter(pk__in=everything).values_list("pk", flat=True)
         }
+        if not own & set(fixtures.private_ids):
+            raise ValueError(f"targets {key} reach no PRIVATE fixture: wrong route mapping?")
         chosen = [i for i in everything if i in own] + sample_ids(fixtures)
         fixtures.probe_ids[key] = list(dict.fromkeys(chosen))
     return fixtures.probe_ids[key]

@@ -72,28 +72,41 @@ def get_relationship(relationship_id: UUID, *, mode: PrivacyMode) -> Relationshi
     return relationship
 
 
-def _views(relationships: Iterable[Relationship], *, mode: PrivacyMode) -> list[RelationshipView]:
+def _views(
+    relationships: Iterable[Relationship], *, mode: PrivacyMode, viewer: UUID | None = None
+) -> list[RelationshipView]:
+    """Each link with both people's names; sorted by kind, then by the name of the person
+    who is not `viewer`."""
     rows = list(relationships)
     ids = {pid for r in rows for pid in (r.person_a_id, r.person_b_id)}
     people = {p.pk: p for p in vault.entry_rows(Person.objects.filter(pk__in=ids), mode=mode)}
 
-    def ref(person_id: UUID) -> PersonRef:
-        person = people[person_id]  # both ends are visible: `visible_links` checked them
-        return PersonRef(person_id, getattr(person, vault.PRIMARY_NAME, None) or "", person.role)
+    def ref(person: Person) -> PersonRef:
+        return PersonRef(person.pk, getattr(person, vault.PRIMARY_NAME, None) or "", person.role)
 
-    kinds = list(RelationshipKind.values)
     views = [
         RelationshipView(
-            r.id, r.kind, r.in_contact, r.description, (ref(r.person_a_id), ref(r.person_b_id))
+            r.id, r.kind, r.in_contact, r.description,
+            (ref(people[r.person_a_id]), ref(people[r.person_b_id])),
         )
         for r in rows
-    ]
-    return sorted(views, key=lambda v: (kinds.index(v.kind), vietnamese_sort_key(v.people[1].name)))
+        # An end hidden since `visible_links` read the rows (a write in between) drops it.
+        if r.person_a_id in people and r.person_b_id in people
+    ]  # fmt: skip
+    kinds = list(RelationshipKind.values)
+
+    def key(view: RelationshipView) -> tuple[int, object]:
+        other = next((p for p in view.people if p.id != viewer), view.people[1])
+        return kinds.index(view.kind), vietnamese_sort_key(other.name)
+
+    return sorted(views, key=key)
 
 
 def view_relationship(relationship_id: UUID, *, mode: PrivacyMode) -> RelationshipView:
-    [view] = _views([get_relationship(relationship_id, mode=mode)], mode=mode)
-    return view
+    views = _views([get_relationship(relationship_id, mode=mode)], mode=mode)
+    if not views:
+        raise RelationshipNotFound
+    return views[0]
 
 
 def list_relationships(
@@ -105,7 +118,7 @@ def list_relationships(
     links = _visible_relationships(mode=mode).filter(Q(person_a=person) | Q(person_b=person))
     if in_contact is not None:
         links = links.filter(in_contact=in_contact)
-    return _views(links, mode=mode)
+    return _views(links, mode=mode, viewer=person.pk)
 
 
 NAME_A, NAME_B = "pv_name_a", "pv_name_b"  # annotations read by the admin list

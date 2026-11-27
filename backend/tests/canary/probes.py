@@ -629,19 +629,30 @@ PROBES = [
     Probe(endpoint=("GET", "/privacy/pin/"), path="/privacy/pin/", returns_data=False),
 ]
 
-# Endpoints the scan does not call, with the reason.
 # A module's own routes read its own records by id: the full id matrix there, one id
 # of every other kind (cross-kind ids must still look missing). Keeps the scan's cost
-# growing per module, not per module squared.
+# growing per module, not per module squared. Exact routes only: a new route gets
+# every id until it is listed here, and a listed probe must reach PRIVATE ids of its
+# targets (`scan.probe_ids` checks it).
+ENTRY_ROUTES = (
+    "/api/entries/{entry_id}", "/api/entries/{entry_id}/names", "/api/entries/{entry_id}/tags",
+    "/api/entries/{entry_id}/tags/{tag_id}", "/api/entries/{entry_id}/trash",
+    "/api/entries/{entry_id}/rating", "/api/entries/{entry_id}/favorite",
+    "/api/entries/{entry_id}/sensitivity", "/api/trash/{entry_id}",
+    "/api/trash/{entry_id}/restore",
+)  # fmt: skip
 ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
-    "/api/entries/{entry_id}": (Entry,),
-    "/api/trash/{entry_id}": (Entry,),
+    **dict.fromkeys(ENTRY_ROUTES, (Entry,)),
     "/api/names/{name_id}": (EntryName,),
+    "/api/names/{name_id}/primary": (EntryName,),
     "/api/fiction/{entry_id}": (Fiction,),
     "/api/film/{entry_id}": (Film,),
-    "/api/episodes/": (Episode,),
+    "/api/film/{entry_id}/episodes": (Film,),
+    "/api/film/{entry_id}/episodes/watched-up-to": (Film,),
+    "/api/episodes/{episode_id}": (Episode,),
     "/api/people/{entry_id}": (Person,),
-    "/api/relationships/": (Relationship,),
+    "/api/people/{entry_id}/relationships": (Person,),  # the other end in the body too
+    "/api/relationships/{relationship_id}": (Relationship,),
 }
 MODULE_LISTS = ("/api/entries", "/api/fiction", "/api/film", "/api/people")
 
@@ -652,9 +663,8 @@ def _targeted(probe: Probe) -> Probe:
     route = probe.endpoint[1]
     if probe.path.startswith(f"/api/entries/{PUBLIC_ENTRY}/tags/"):
         return replace(probe, targets=(Tag,))  # every id as the tag of one PUBLIC entry
-    for prefix, targets in ROUTE_TARGETS.items():
-        if route.startswith(prefix):
-            return replace(probe, targets=targets)
+    if route in ROUTE_TARGETS:
+        return replace(probe, targets=ROUTE_TARGETS[route])
     if route in MODULE_LISTS and f"tags={ID}" in probe.path:
         return replace(probe, targets=(Tag,))  # only a tag id can narrow the list
     return probe
@@ -662,6 +672,7 @@ def _targeted(probe: Probe) -> Probe:
 
 PROBES = [_targeted(probe) for probe in PROBES]
 
+# Endpoints the scan does not call, with the reason.
 ALLOWLIST_PREFIXES = {
     "/admin/": "PRIVATE-mode tool; the gate that sends PUBLIC mode to the PIN page is "
     "tested in apps/users (test_privacy_http). Its redirect may carry a record UUID.",

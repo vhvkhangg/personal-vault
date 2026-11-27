@@ -59,6 +59,7 @@ class PersonForm(NamedEntryForm):
 class PersonAdmin(EntryAdminMixin, PersonAdminBase):
     form = PersonForm
     list_display = ["primary_name", "role", "country", "birth_year"]
+    list_select_related = ["country"]
     list_filter = ["role"]
     readonly_fields = ["relationships"]
 
@@ -140,10 +141,15 @@ class RelationshipAdmin(RelationshipAdminBase):
     def get_queryset(self, request: HttpRequest) -> QuerySet[Relationship]:
         return selectors.list_relationship_rows(mode=request_mode(request))
 
+    def get_fields(self, request: HttpRequest, obj: Relationship | None = None) -> tuple[str, ...]:
+        fields = ("kind", "in_contact", "description")
+        # The two people are chosen when adding; to change them, remove and add again.
+        return ("person_a", "person_b", *fields) if obj is None else ("people", *fields)
+
     def get_readonly_fields(
         self, request: HttpRequest, obj: Relationship | None = None
     ) -> tuple[str, ...]:
-        return () if obj is None else ("person_a", "person_b")  # remove and add again instead
+        return () if obj is None else ("people",)
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any

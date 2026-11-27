@@ -102,6 +102,14 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
     setattr(entry, PUBLIC_FLAG, effective_sensitivity(entry) is Sensitivity.PUBLIC)
 
 
+def bump_rev(entry: Entry) -> None:
+    """A new `rev` only, for a write on a link this entry shares with another (a
+    relationship): sync sees the change, but `updated_at`, which is shown and orders
+    PUBLIC results, never moves because of a change whose other end may be hidden."""
+    entry.rev = new_id()
+    entry.save(update_fields=["rev"])
+
+
 @transaction.atomic
 def rebuild_search_index() -> None:
     indexing.rebuild_index()

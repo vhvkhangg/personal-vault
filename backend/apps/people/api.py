@@ -44,7 +44,6 @@ def list_people(
 
 @router.post("", response={201: PersonOut, 400: ErrorOut}, summary="Add a person")
 def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
-    values = payload.dict()
     person = services.create_person(
         mode=request_mode(request),
         now=vault.clock.now(),
@@ -53,7 +52,7 @@ def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
         nsfw=payload.nsfw,
         details=services.PersonDetails(
             country_id=payload.country,
-            gender=values["gender"] or "",
+            gender=payload.gender or "",
             birth_year=payload.birth_year,
             birth_month=payload.birth_month,
             birth_day=payload.birth_day,

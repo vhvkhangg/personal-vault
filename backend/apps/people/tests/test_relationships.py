@@ -12,7 +12,8 @@ from apps.vault import services as vault
 @pytest.mark.django_db
 def test_any_two_people_can_be_linked_and_both_are_stamped() -> None:
     writer = make_person("Nhà văn", role=PersonRole.CREATOR)
-    me = make_person("Tôi", role=PersonRole.ME)
+    me = make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME)
+    updated = (writer.updated_at, me.updated_at)
     revs = (writer.rev, me.rev)
     relationship = link(writer, me, kind=RelationshipKind.FRIEND, description=" Bạn cũ ")
     assert relationship.person_a_id == min(writer.pk, me.pk)  # one order, smaller id first
@@ -21,6 +22,8 @@ def test_any_two_people_can_be_linked_and_both_are_stamped() -> None:
     me.refresh_from_db()
     assert writer.rev != revs[0]
     assert me.rev != revs[1]
+    # A new rev for sync, but no new date: the other end may be hidden.
+    assert (writer.updated_at, me.updated_at) == updated
 
 
 @pytest.mark.django_db
@@ -61,10 +64,10 @@ def test_update_and_remove() -> None:
 
 @pytest.mark.django_db
 def test_a_person_lists_live_links_and_filters_by_contact() -> None:
-    me = make_person("Tôi", role=PersonRole.ME)
-    friend = make_person("Bạn", role=PersonRole.ACQUAINTANCE)
-    old = make_person("Bạn cũ", role=PersonRole.ACQUAINTANCE)
-    gone = make_person("Đã xóa", role=PersonRole.ACQUAINTANCE)
+    me = make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME)
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    old = make_person("Bạn cũ CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    gone = make_person("Đã xóa CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
     link(me, friend)
     link(me, old, in_contact=False)
     link(me, gone)
@@ -74,6 +77,36 @@ def test_a_person_lists_live_links_and_filters_by_contact() -> None:
         views = selectors.list_relationships(me.pk, mode=PRIVATE, **filters)  # type: ignore[arg-type]
         return {next(p.name for p in v.people if p.id != me.pk) for v in views}
 
-    assert others() == {"Bạn", "Bạn cũ"}  # a trashed end hides the link
-    assert others(in_contact=True) == {"Bạn"}
-    assert others(in_contact=False) == {"Bạn cũ"}
+    assert others() == {"Bạn CANARY-PRIVATE", "Bạn cũ CANARY-PRIVATE"}  # trashed end: hidden
+    assert others(in_contact=True) == {"Bạn CANARY-PRIVATE"}
+    assert others(in_contact=False) == {"Bạn cũ CANARY-PRIVATE"}
+
+
+@pytest.mark.django_db
+def test_update_and_remove_give_both_people_a_new_rev() -> None:
+    a, b = make_person("A"), make_person("B")
+    relationship = link(a, b)
+    for write in (
+        lambda: services.update_relationship(
+            relationship.pk, mode=PRIVATE, now=T0, changes={"in_contact": False}
+        ),
+        lambda: services.remove_relationship(relationship.pk, mode=PRIVATE, now=T0),
+    ):
+        a.refresh_from_db()
+        b.refresh_from_db()
+        revs = (a.rev, b.rev)
+        write()
+        a.refresh_from_db()
+        b.refresh_from_db()
+        assert a.rev != revs[0]
+        assert b.rev != revs[1]
+
+
+@pytest.mark.django_db
+def test_links_are_sorted_by_the_other_person() -> None:
+    me = make_person("Mai CANARY-PRIVATE", role=PersonRole.ME)
+    for name in ("Bình", "An", "Châu"):
+        link(me, make_person(name))
+    views = selectors.list_relationships(me.pk, mode=PRIVATE)
+    others = [next(p.name for p in v.people if p.id != me.pk) for v in views]
+    assert others == ["An", "Bình", "Châu"]

@@ -1,8 +1,9 @@
 """Writes for people and relationships (docs/modules/people.md → Use cases).
 
 People are written through `vault.create_entry` / `save_with_stamp` and named through
-`vault.add_name`, like every entry. A relationship write stamps both people, so sync
-sees it on either side. In PUBLIC mode no write leaves a person PRIVATE.
+`vault.add_name`, like every entry. A relationship write gives both people a new rev, so
+sync sees it on either side (not a new `updated_at`, see `_stamp`). In PUBLIC mode no
+write leaves a person PRIVATE.
 """
 
 from __future__ import annotations
@@ -187,6 +188,8 @@ def create_person(
                 **values,
             )
     except IntegrityError:
+        if role != PersonRole.ME:
+            raise
         raise OnlyOneMe from None
     vault.ensure_still_visible(person.pk, mode=mode)
     for position, name in enumerate(names):
@@ -209,7 +212,8 @@ def update_person(
     if "role" in changes:
         if changes["role"] not in PersonRole.values:
             raise InvalidPersonValue
-        _refuse_private_role(changes["role"], mode=mode)
+        if changes["role"] == PersonRole.ME:  # before the constraint can say one exists
+            _refuse_private_role(changes["role"], mode=mode)
     values = _person_values(changes, mode=mode, current=person)
     changed = [key for key, value in values.items() if getattr(person, key) != value]
     if not changed:
@@ -220,6 +224,8 @@ def update_person(
         with transaction.atomic():  # savepoint: the one-"Chính tôi" constraint
             vault.save_with_stamp(person, now=now, fields=changed)
     except IntegrityError:
+        if person.role != PersonRole.ME:
+            raise
         raise OnlyOneMe from None
     vault.ensure_still_visible(person.pk, mode=mode)
     return selectors.get_person(person.pk, mode=mode)
@@ -249,9 +255,11 @@ def _relationship_values(changes: Mapping[str, object]) -> dict[str, Any]:
     return values
 
 
-def _stamp(*people: Person, mode: PrivacyMode, now: datetime) -> None:
+def _stamp(*people: Person, mode: PrivacyMode) -> None:
+    # A new rev for sync on both sides, but no new `updated_at`: the other end may be
+    # hidden, and a moved date would show that something happened (vault.bump_rev).
     for person in people:
-        vault.save_with_stamp(person, now=now, fields=[])
+        vault.bump_rev(person)
         vault.ensure_still_visible(person.pk, mode=mode)
 
 
@@ -288,7 +296,7 @@ def add_relationship(
     first, second = sorted((person, other), key=lambda p: p.pk)
     relationship = Relationship(person_a=first, person_b=second, **values)
     _save(relationship)
-    _stamp(first, second, mode=mode, now=now)
+    _stamp(first, second, mode=mode)
     return relationship
 
 
@@ -304,7 +312,7 @@ def update_relationship(
     for key in changed:
         setattr(relationship, key, values[key])
     _save(relationship, fields=changed)
-    _stamp(relationship.person_a, relationship.person_b, mode=mode, now=now)
+    _stamp(relationship.person_a, relationship.person_b, mode=mode)
     return relationship
 
 
@@ -313,4 +321,4 @@ def remove_relationship(relationship_id: UUID, *, mode: PrivacyMode, now: dateti
     relationship = selectors.get_relationship(relationship_id, mode=mode)
     people = (relationship.person_a, relationship.person_b)
     relationship.delete()
-    _stamp(*people, mode=mode, now=now)
+    _stamp(*people, mode=mode)
