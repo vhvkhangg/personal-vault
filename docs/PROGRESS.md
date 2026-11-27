@@ -84,8 +84,9 @@ Single place for project state. Update at every step boundary; history lives in 
   canary probes target their own records). Code + privacy review: 2 rounds each, no
   blocker or important left. Spec `docs/modules/people.md`, plan
   `docs/plans/4-1-people.md`.
-- Phase 4, slice 2 **Accounts and platforms**: spec written (`docs/modules/people.md` →
-  Slice 2). Next: owner approves the spec, then the plan.
+- Phase 4, slice 2 **Accounts and platforms**: spec updated with the owner's answers
+  (Công khai / Cá nhân = sensitivity; 12 seeded platforms). Next: owner confirms, then
+  the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

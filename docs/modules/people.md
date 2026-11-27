@@ -140,22 +140,25 @@ shared admin code extracted in this slice; "Chuyển thể từ" in slice 5.
 
 ### What the owner gets
 Social-media accounts in admin and the API: the platform, the handle, the platform's
-own id, a link, the names seen on it, whether it is a public account or someone's
-personal one, and, when the owner knows, the person behind it. Platforms come seeded
-(Douyin, TikTok, Facebook, Instagram, Weibo, Xiaohongshu, Bilibili, YouTube, X) and the
-owner can add more. The follow decisions come in slice 3, the quick check in slice 4.
+own id, a link, the names seen on it, and, when the owner knows, the person behind it.
+Every account is Công khai (shown in PUBLIC mode) unless the owner makes it Cá nhân
+(only the owner sees it). Platforms come seeded (Douyin, TikTok, Facebook, Instagram,
+Weibo, Xiaohongshu, Bilibili, YouTube, X, Patreon, Pixiv, Pixiv Fanbox) and the owner
+can add more. The follow decisions come in slice 3, the quick check in slice 4.
 
 ### Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Platform` | — (a list, not an entry) | `name` (text ≤ 50, unique normalised), `seeded` (bool, read-only) | Seeded rows have fixed ids (a data migration, as for tags) |
-| `Account` | `Entry` | `platform` (FK `Platform`, PROTECT), `handle` (text ≤ 100, null), `external_id` (text ≤ 100, null), `url` (text ≤ 500, null), `audience` (`AccountAudience`), `person` (FK `Person`, SET_NULL, null), `note` (text) | Names (display names, names seen in posts), tags, rating, favourite, trash from the vault |
+| `Account` | `Entry` | `platform` (FK `Platform`, PROTECT), `handle` (text ≤ 100, null), `external_id` (text ≤ 100, null), `url` (text ≤ 500, null), `person` (FK `Person`, SET_NULL, null), `note` (text) | Names (display names, names seen in posts), tags, rating, favourite, trash from the vault |
 
-- `AccountAudience` (Loại tài khoản): Công khai (KOL, a page, a public figure's
-  account) → PUBLIC; Cá nhân (the personal account of someone the owner knows) →
-  PRIVATE. The kind's default reads it: `register("people.account",
-  public_by_default=Q(account__audience="public"))`. A personal account the owner wants
-  shown is pinned PUBLIC in PRIVATE mode, as for any entry.
+- Công khai / Cá nhân is the account's sensitivity, not a field of its own (owner,
+  2026-11-27): the kind is PUBLIC by default (`register("people.account",
+  public_by_default=True)`), whoever owns the account (a KOL, a relative); the owner
+  makes one Cá nhân with the vault's sensitivity (an override to PRIVATE), or ticks
+  NSFW for an 18+ account (a Pixiv drawing 18+, an Instagram of suggestive photos),
+  which is always PRIVATE. Hiding an account works from PUBLIC mode too; showing it
+  again needs PRIVATE mode (vault rules).
 - Identity (kept from the old repository): an account has at least one of handle,
   external id and link; one account per (platform, external id). The handle is stored
   without a leading "@" and NFC; handle and id are compared case-insensitively. A second
@@ -168,21 +171,20 @@ owner can add more. The follow decisions come in slice 3, the quick check in sli
   clears the link.
 
 ### Use cases (services)
-- `create_account(*, mode, now, names, platform_id, identity, audience, person_id, note,
-  nsfw, sensitivity_override)`: the identity rules above; platform and person by mode (a
-  hidden one is "not found"); in PUBLIC mode a personal account is refused, as for every
-  PRIVATE record. A clash on (platform, external id) answers "this account already
+- `create_account(*, mode, now, names, platform_id, identity, person_id, note, nsfw,
+  sensitivity_override)`: the identity rules above; platform and person by mode (a
+  hidden one is "not found"); in PUBLIC mode a Cá nhân or NSFW account is refused, as
+  for every PRIVATE record. A clash on (platform, external id) answers "this account already
   exists" with its id when the other account is visible, and the fixed private message
   "Đã có trong mục riêng tư" when it is hidden (privacy.md → Dedup).
 - `update_account(entry_id, *, mode, now, changes)`: only the keys given; the same
-  rules; an empty change writes nothing; a change that would hide the account in PUBLIC
-  mode (audience to personal) is refused and rolled back.
+  rules; an empty change writes nothing; sensitivity changes through the vault service.
 - `create_platform(*, mode, name)`, `rename_platform(platform_id, *, mode, name)`:
   PRIVATE mode only, like tag management; a seeded platform can be renamed but never
   deleted; a platform with accounts is never deleted.
 
 ### Reads (selectors)
-- `list_accounts(*, mode, platform_id, audience, person_id, tag_ids)`: newest first,
+- `list_accounts(*, mode, platform_id, person_id, tag_ids)`: newest first,
   through `entry_rows`; each row carries its person only when the person is visible.
 - `get_account(entry_id, *, mode)`; `list_person_accounts(person_id, *, mode)`.
 - `list_platforms(*, mode)`: seeded platforms always; one the owner added only when a
@@ -194,7 +196,7 @@ owner can add more. The follow decisions come in slice 3, the quick check in sli
 ### API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/accounts` | List (query `platform`, `audience`, `person`, `tags`) |
+| GET | `/api/accounts` | List (query `platform`, `person`, `tags`) |
 | POST | `/api/accounts` | Create |
 | GET | `/api/accounts/{id}` | Detail |
 | PATCH | `/api/accounts/{id}` | Change |
@@ -208,8 +210,9 @@ the person picked by name; platforms added and renamed there; the person page li
 their accounts.
 
 ### Export
-`accounts.md`: Tên · Tên khác · Nền tảng · Handle · ID · Link · Loại · Người (only when
-visible) · Tag · Điểm · Yêu thích · Ghi chú.
+`accounts.md`: Tên · Tên khác · Nền tảng · Handle · ID · Link · Người (only when
+visible) · Tag · Điểm · Yêu thích · Ghi chú (the "Riêng tư" column marks Cá nhân
+accounts in a `-all` file, as for every module).
 
 ### Privacy notes
 - Every read through `entry_rows` / `get_entry`; the person link through the
@@ -218,13 +221,13 @@ visible) · Tag · Điểm · Yêu thích · Ghi chú.
   marker in them, in names and in notes.
 - The identity clash answer follows the dedup rule: a hidden account is only "Đã có
   trong mục riêng tư", never its id, name or platform.
-- Canary: PUBLIC and personal accounts, NSFW and override, one trashed; a PUBLIC account
+- Canary: Công khai accounts and Cá nhân ones (NSFW, override), one trashed; a PUBLIC account
   of a PRIVATE person; an owner-added platform used only by PRIVATE accounts, named with
   the canary; probes for every endpoint and filter, writes and the clash included.
 
 ### Tests (written first)
 Identity rules (one of three, handle cleaning, unique id per platform, the clash answer
-in both modes); audience and its default sensitivity (property test); the person link
+in both modes); default sensitivity, NSFW and override (property test); the person link
 in both modes; platform rules (seeded fixed ids, PRIVATE-only management, visibility of
 added ones); hidden and trashed → 404 on every endpoint; search by handle and id;
 export; admin through services; canary.
@@ -233,16 +236,10 @@ export; admin through services; canary.
 - Avatar or screenshot (media, Phase 7); follow decisions (slice 3); the quick check by
   handle, id or link (slice 4).
 
-### Open questions
-Ranked; the default stands with "ok".
-1. "Loại tài khoản": Công khai (PUBLIC) / Cá nhân (PRIVATE), new accounts Công khai by
-   default. Default: ok.
-2. Identity: at least one of handle, id, link; one account per (platform, id); the same
-   handle twice only warns. Default: ok.
-3. The nine platforms seeded by a data migration with fixed ids (a data migration needs
-   your approval). Default: ok.
-4. Adding and renaming platforms only in PRIVATE mode; a platform you added shows in
-   PUBLIC mode only when a PUBLIC account uses it, like tags. Default: ok.
-5. An account links to at most one person; deleting the person for good keeps the
-   account. Default: ok.
-6. Avatar and screenshot wait for media (Phase 7). Default: ok.
+Decisions (owner, 2026-11-27): Công khai / Cá nhân is the account's sensitivity (PUBLIC
+by default for every account; Cá nhân by override or NSFW), not a field; at least one
+of handle, id, link, one account per (platform, id), the same handle twice only warns;
+twelve platforms seeded with fixed ids by a data migration (the nine of the brief plus
+Patreon, Pixiv, Pixiv Fanbox); platforms managed in PRIVATE mode, an added one shown
+in PUBLIC mode only when a PUBLIC account uses it; one person per account, kept when
+the person is purged; avatar and screenshot with media (Phase 7).
