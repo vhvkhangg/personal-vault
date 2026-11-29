@@ -1,17 +1,25 @@
+from datetime import date
 from uuid import UUID
 
 from ninja import Schema
 from pydantic import Field
 
 from apps.people.models import (
+    FOLLOW_TEXT_MAX_LENGTH,
     RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
     Account,
+    FollowStatus,
     Gender,
     Person,
     PersonRole,
     RelationshipKind,
 )
-from apps.people.selectors import ACCOUNT_PERSON, ACCOUNT_PERSON_NAME
+from apps.people.selectors import (
+    ACCOUNT_DECIDED_ON,
+    ACCOUNT_PERSON,
+    ACCOUNT_PERSON_NAME,
+    ACCOUNT_STATUS,
+)
 from apps.vault.schemas import EntryOut, NameIn
 
 
@@ -86,6 +94,33 @@ class RelationshipOut(Schema):
     people: list[PersonRefOut]
 
 
+class DecisionIn(Schema):
+    status: FollowStatus
+    decided_on: date | None = None  # today (Vietnam time) when left out
+    reason: str = Field("", max_length=FOLLOW_TEXT_MAX_LENGTH)
+    seen_at: str = Field("", max_length=FOLLOW_TEXT_MAX_LENGTH)
+
+
+class DecisionPatch(Schema):
+    status: FollowStatus | None = None
+    decided_on: date | None = None
+    reason: str | None = Field(None, max_length=FOLLOW_TEXT_MAX_LENGTH)
+    seen_at: str | None = Field(None, max_length=FOLLOW_TEXT_MAX_LENGTH)
+
+
+class DecisionOut(Schema):
+    id: UUID
+    status: str
+    decided_on: date
+    reason: str
+    seen_at: str
+
+
+class CurrentDecisionOut(Schema):
+    status: str
+    decided_on: date
+
+
 class AccountIn(Schema):
     names: list[NameIn] = Field(max_length=20)
     platform: UUID
@@ -95,6 +130,7 @@ class AccountIn(Schema):
     person: UUID | None = None
     note: str = ""
     nsfw: bool = False
+    decision: DecisionIn | None = None  # the first follow decision, in the same step
 
 
 class AccountPatch(Schema):
@@ -131,6 +167,14 @@ class AccountOut(EntryOut):
     url: str
     person: NamedRefOut | None
     note: str
+    decision: CurrentDecisionOut | None
+
+    @staticmethod
+    def resolve_decision(account: Account) -> dict[str, object] | None:
+        status = getattr(account, ACCOUNT_STATUS, None)  # the selector's annotation
+        if status is None:
+            return None
+        return {"status": status, "decided_on": getattr(account, ACCOUNT_DECIDED_ON, None)}
 
     @staticmethod
     def resolve_person(account: Account) -> dict[str, object] | None:

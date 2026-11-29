@@ -13,7 +13,10 @@ from django.utils.html import format_html_join
 
 from apps.people import selectors, services
 from apps.people.models import (
+    FOLLOW_TEXT_MAX_LENGTH,
     Account,
+    FollowDecision,
+    FollowStatus,
     Person,
     PersonRole,
     Platform,
@@ -228,6 +231,8 @@ else:
     AccountAdminBase = PlatformAdminBase = admin.ModelAdmin
 
 ACCOUNT_FIELDS = ("platform", "handle", "external_id", "url", "person", "note")
+NEW_DECISION_FIELDS = ("new_status", "new_decided_on", "new_reason", "new_seen_at")
+DECISIONS_ATTR = "pv_decisions"  # set by `get_object`, read by `decisions`
 ACCOUNT_FORM_FIELDS = [
     "platform", "handle", "external_id", "url", "holder", "note", *SENSITIVITY_FIELDS,
 ]  # fmt: skip
@@ -249,8 +254,36 @@ class AccountForm(NamedEntryForm):
             "external_id": forms.TextInput(attrs={"autocomplete": "off"}),
         }
 
+    # A new follow decision, saved through the service when a status is chosen.
+    new_status = forms.ChoiceField(
+        choices=[("", "---------"), *FollowStatus.choices], required=False,
+        label="quyết định mới",
+    )  # fmt: skip
+    new_decided_on = forms.DateField(required=False, label="ngày", help_text="Trống: hôm nay.")
+    new_reason = forms.CharField(max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="lý do")
+    new_seen_at = forms.CharField(
+        max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="nơi thấy"
+    )
+
+    def new_decision(self) -> services.DecisionData | None:
+        data = self.cleaned_data
+        if not data.get("new_status"):
+            return None
+        return services.DecisionData(
+            status=data["new_status"],
+            decided_on=data.get("new_decided_on"),
+            reason=data.get("new_reason") or "",
+            seen_at=data.get("new_seen_at") or "",
+        )
+
     def clean(self) -> dict[str, Any]:
         data: dict[str, Any] = super().clean() or {}
+        decision = self.new_decision()
+        if decision is not None:
+            try:  # the service's decision rule (one place), shown as a form error
+                services.check_decision(decision, now=vault.clock.now())
+            except services.InvalidDecision:
+                raise forms.ValidationError("Ngày quyết định không được sau hôm nay.") from None
         identity = services.AccountIdentity(
             handle=data.get("handle") or "",
             external_id=data.get("external_id") or None,
@@ -268,7 +301,13 @@ class AccountForm(NamedEntryForm):
 @admin.register(Account)
 class AccountAdmin(EntryAdminMixin, AccountAdminBase):
     form = AccountForm
-    list_display = ["primary_name", "platform_name", "handle"]
+    list_display = ["primary_name", "platform_name", "handle", "current_decision"]
+    readonly_fields = ["decisions"]
+
+    @admin.display(description="quyết định")
+    def current_decision(self, obj: Account) -> str:
+        status = getattr(obj, selectors.ACCOUNT_STATUS, None) or ""
+        return dict(FollowStatus.choices).get(status, "—")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Account]:
         return selectors.list_accounts(mode=request_mode(request))
@@ -289,8 +328,28 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
         kwargs["queryset"] = selectors.list_people(mode=mode)
         return PersonChoiceField(required=False, **kwargs)
 
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> Account | None:
+        account = super().get_object(request, object_id, from_field)
+        if account is not None:  # read here, where the request (and so the mode) is known
+            history = selectors.list_decisions(account.pk, mode=request_mode(request))
+            setattr(account, DECISIONS_ATTR, list(history))
+        return account
+
+    @admin.display(description="lịch sử follow")
+    def decisions(self, obj: Account) -> SafeString | str:
+        labels = dict(FollowStatus.choices)
+        lines = (
+            (d.decided_on.strftime("%d/%m/%Y"), labels.get(d.status, d.status), d.reason, d.seen_at)
+            for d in getattr(obj, DECISIONS_ATTR, ())
+        )
+        return format_html_join("", "<p>{}: {} — {} {}</p>", lines) or "—"
+
     def get_fields(self, request: HttpRequest, obj: Account | None = None) -> tuple[str, ...]:
-        return ("name", *ACCOUNT_FORM_FIELDS) if obj is None else tuple(ACCOUNT_FORM_FIELDS)
+        if obj is None:
+            return ("name", *ACCOUNT_FORM_FIELDS, *NEW_DECISION_FIELDS)
+        return (*ACCOUNT_FORM_FIELDS, "decisions", *NEW_DECISION_FIELDS)
 
     def save_model(self, request: HttpRequest, obj: Account, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -310,6 +369,9 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
             }
             saved = services.update_account(obj.pk, mode=mode, now=now, changes=changes)
             self.save_sensitivity(request, obj, form)
+            decision = form.new_decision()
+            if decision is not None:
+                services.add_decision(saved.pk, mode=mode, now=now, **vars(decision))
         else:
             saved = services.create_account(
                 mode=mode,
@@ -323,6 +385,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
                 note=values["note"],
                 nsfw=data["nsfw"],
                 sensitivity_override=data.get("sensitivity_override") or None,
+                decision=form.new_decision(),
             )
         obj.pk = saved.pk
 
@@ -365,3 +428,50 @@ class PlatformAdmin(PlatformAdminBase):
         else:
             saved = services.create_platform(mode=mode, name=name)
         obj.pk = saved.pk
+
+
+# --- follow decisions (slice 3) -----------------------------------------------------------
+
+if TYPE_CHECKING:
+    DecisionAdminBase = admin.ModelAdmin[FollowDecision]
+else:
+    DecisionAdminBase = admin.ModelAdmin
+
+
+@admin.register(FollowDecision)
+class FollowDecisionAdmin(DecisionAdminBase):
+    """Fix or remove a decision; new ones are added on the account page."""
+
+    list_display = ["account_name", "status", "decided_on"]
+    list_filter = ["status"]
+    fields = ["status", "decided_on", "reason", "seen_at"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[FollowDecision]:
+        return selectors.list_decision_rows(mode=request_mode(request))
+
+    @admin.display(description="tài khoản")
+    def account_name(self, obj: FollowDecision) -> str:
+        return getattr(obj, selectors.DECISION_ACCOUNT_NAME, None) or "—"
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def save_model(
+        self, request: HttpRequest, obj: FollowDecision, form: Any, change: bool
+    ) -> None:
+        changes = {key: form.cleaned_data[key] for key in form.changed_data if key in self.fields}
+        services.update_decision(
+            obj.pk, mode=request_mode(request), now=vault.clock.now(), changes=changes
+        )
+
+    def get_deleted_objects(
+        self, objs: Any, request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        return [str(obj) for obj in objs], {}, set(), []
+
+    def delete_model(self, request: HttpRequest, obj: FollowDecision) -> None:
+        services.remove_decision(obj.pk, mode=request_mode(request), now=vault.clock.now())
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[FollowDecision]) -> None:
+        for decision in queryset:
+            services.remove_decision(decision.pk, mode=request_mode(request), now=vault.clock.now())

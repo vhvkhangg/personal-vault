@@ -177,3 +177,35 @@ class Account(Entry):
                 name="people_account_unique_external_id",
             ),
         ]
+
+
+FOLLOW_TEXT_MAX_LENGTH = 500
+
+
+class FollowStatus(models.TextChoices):
+    FOLLOWED = "followed", "Đã follow"
+    NOT_FOLLOWING = "not_following", "Không follow"
+    CONSIDERING = "considering", "Đang cân nhắc"
+    UNFOLLOWED = "unfollowed", "Đã unfollow"
+
+
+class FollowDecision(models.Model):
+    """One decision about following an account: a child record that follows the account's
+    sensitivity. The newest one (date, then id, which grows with time) is the current."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    account = models.ForeignKey(Account, on_delete=models.CASCADE, related_name="decisions")
+    status = models.CharField(max_length=20, choices=FollowStatus.choices)
+    decided_on = models.DateField()
+    reason = models.CharField(max_length=FOLLOW_TEXT_MAX_LENGTH, blank=True, default="")
+    seen_at = models.CharField(
+        max_length=FOLLOW_TEXT_MAX_LENGTH, blank=True, default=""
+    )  # Nơi thấy
+
+    class Meta:
+        ordering = ["-decided_on", "-id"]
+        verbose_name = "quyết định follow"
+        verbose_name_plural = "quyết định follow"
+
+    def __str__(self) -> str:
+        return str(self.id)  # the id only: reasons of a Cá nhân account must not reach logs

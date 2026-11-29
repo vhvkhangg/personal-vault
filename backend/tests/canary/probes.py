@@ -18,7 +18,7 @@ from django.db.models import Model
 
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
-from apps.people.models import Account, Person, Platform, Relationship
+from apps.people.models import Account, FollowDecision, Person, Platform, Relationship
 from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import PRIVATE_EXTERNAL_ID, TRASHED_EXTERNAL_ID
 
@@ -650,6 +650,56 @@ PROBES = [
         mutates=True,
         targets=(Platform,),
     ),
+    # Follow decisions: the current-decision filter, the history, writes. Every fixture
+    # account's current decision is "followed"; the other filters must not change with
+    # PRIVATE rows (differential), as they show none in either mode.
+    Probe(
+        endpoint=("GET", "/api/accounts"), path="/api/accounts?status=followed", returns_data=True
+    ),
+    *(
+        Probe(
+            endpoint=("GET", "/api/accounts"),
+            path=f"/api/accounts?status={status}",
+            returns_data=False,
+            differential=True,
+        )
+        for status in ("considering", "unfollowed")
+    ),
+    Probe(
+        endpoint=("GET", "/api/accounts/{entry_id}/decisions"),
+        path=f"/api/accounts/{ID}/decisions",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts/{entry_id}/decisions"),
+        path=f"/api/accounts/{ID}/decisions",
+        body='{"status": "unfollowed", "reason": "synthetic"}',
+        returns_data=False,  # a new decision on a visible account, or 404 like a missing id
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/decisions/{decision_id}"),
+        path=f"/api/decisions/{ID}",
+        body='{"status": "followed"}',
+        returns_data=True,  # the decision, with its reason and place
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/decisions/{decision_id}"),
+        path=f"/api/decisions/{ID}",
+        returns_data=False,  # a bare 204 or 404
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts"),
+        path="/api/accounts",
+        body=json.dumps(
+            {**NEW_ACCOUNT, "handle": "synthetic_decided", "decision": {"status": "followed"}}
+        ),
+        returns_data=False,  # a new PUBLIC account with its first decision
+        mutates=True,
+    ),
     Probe(
         endpoint=("GET", "/api/people/{entry_id}/accounts"),
         path=f"/api/people/{ID}/accounts",
@@ -769,6 +819,8 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/people/{entry_id}/relationships": (Person,),  # the other end in the body too
     "/api/relationships/{relationship_id}": (Relationship,),
     "/api/accounts/{entry_id}": (Account,),
+    "/api/accounts/{entry_id}/decisions": (Account,),
+    "/api/decisions/{decision_id}": (FollowDecision,),
     "/api/people/{entry_id}/accounts": (Person,),
     "/api/platforms/{platform_id}": (Platform,),
 }

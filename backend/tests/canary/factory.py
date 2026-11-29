@@ -13,10 +13,11 @@ from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode
-from apps.people.models import Person, PersonRole, Platform, RelationshipKind
+from apps.people.models import FollowStatus, Person, PersonRole, Platform, RelationshipKind
 from apps.people.services import (
     AccountIdentity,
     PersonDetails,
+    add_decision,
     add_relationship,
     create_account,
     create_person,
@@ -387,10 +388,19 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
             note=f"synthetic account note{marker}",
             **extra,
         )
+        decisions = [
+            add_decision(
+                account.pk, mode=mode, now=now, status=status,
+                reason=f"synthetic reason{marker}", seen_at=f"synthetic place{marker}",
+            ).pk
+            for status in (FollowStatus.CONSIDERING, FollowStatus.FOLLOWED)
+        ]  # fmt: skip
         if trashed:
             to_trash.append(account.pk)
         names = Entry.objects.get(pk=account.pk).names.values_list("pk", flat=True)
-        (fixtures.private_ids if private else fixtures.public_ids).extend([account.pk, *names])
+        (fixtures.private_ids if private else fixtures.public_ids).extend(
+            [account.pk, *names, *decisions]
+        )
         if private:
             fixtures.private_names.append(title)
     return to_trash

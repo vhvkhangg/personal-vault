@@ -8,9 +8,16 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
+from django.db.models import DateField, Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
 
-from apps.people.models import Account, Person, Platform, Relationship, RelationshipKind
+from apps.people.models import (
+    Account,
+    FollowDecision,
+    Person,
+    Platform,
+    Relationship,
+    RelationshipKind,
+)
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 from shared.text import vietnamese_sort_key
@@ -182,11 +189,28 @@ def _with_holder(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[
     )
 
 
+# Annotations on account rows: the current (newest) follow decision.
+ACCOUNT_STATUS, ACCOUNT_DECIDED_ON, ACCOUNT_REASON = "pv_status", "pv_decided_on", "pv_reason"
+
+
+def _with_decision(accounts: QuerySet[Account]) -> QuerySet[Account]:
+    # The account's own child rows: shown whenever the account is (it is already visible).
+    newest = FollowDecision.objects.filter(account=OuterRef("pk")).order_by("-decided_on", "-id")
+    return accounts.annotate(
+        **{
+            ACCOUNT_STATUS: Subquery(newest.values("status")[:1]),
+            ACCOUNT_DECIDED_ON: Subquery(newest.values("decided_on")[:1], output_field=DateField()),
+            ACCOUNT_REASON: Subquery(newest.values("reason")[:1]),
+        }
+    )
+
+
 def list_accounts(
     *,
     mode: PrivacyMode,
     platform_id: UUID | None = None,
     person_id: UUID | None = None,
+    status: str | None = None,
     tag_ids: Sequence[UUID] = (),
 ) -> QuerySet[Account]:
     """Visible live accounts, newest first, narrowed by the filters that are given; a
@@ -197,7 +221,12 @@ def list_accounts(
     if person_id is not None:
         seen = vault.visible(Person.objects.filter(pk=person_id), mode=mode).values("pk")
         accounts = accounts.filter(holder__in=seen)
-    return _with_holder(vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids), mode=mode)
+    rows = _with_decision(
+        _with_holder(vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids), mode=mode)
+    )
+    if status is not None:
+        rows = rows.filter(**{ACCOUNT_STATUS: status})  # by the current decision
+    return rows
 
 
 def get_account(entry_id: UUID, *, mode: PrivacyMode) -> Account:
@@ -219,3 +248,39 @@ def any_seen(accounts: QuerySet[Account], *, mode: PrivacyMode) -> bool:
     return (
         vault.visible(accounts, mode=mode).exists() or vault.in_trash(accounts, mode=mode).exists()
     )
+
+
+# --- follow decisions (slice 3) ---------------------------------------------------------
+
+
+class DecisionNotFound(vault.NotFoundError):
+    """No decision with this id whose account is visible and live in this mode."""
+
+
+def list_decisions(account_id: UUID, *, mode: PrivacyMode) -> QuerySet[FollowDecision]:
+    """An account's history, newest first; a hidden or trashed account answers like a
+    missing one, so its history is never shown as empty."""
+    account = get_account(account_id, mode=mode)
+    decisions = FollowDecision.objects.filter(account=account).order_by("-decided_on", "-id")
+    return vault.visible_children(decisions, mode=mode, owner="account")
+
+
+DECISION_ACCOUNT_NAME = "pv_account_name"  # annotation read by the admin list
+
+
+def list_decision_rows(*, mode: PrivacyMode) -> QuerySet[FollowDecision]:
+    """Every visible decision with its account's primary name, in one query (admin)."""
+    account = vault.entry_rows(Account.objects.filter(pk=OuterRef("account")), mode=mode)
+    decisions = vault.visible_children(FollowDecision.objects.all(), mode=mode, owner="account")
+    return decisions.annotate(
+        **{DECISION_ACCOUNT_NAME: Subquery(account.values(vault.PRIMARY_NAME)[:1])}
+    ).order_by("-decided_on", "-id")
+
+
+def get_decision(decision_id: UUID, *, mode: PrivacyMode) -> FollowDecision:
+    decision = vault.visible_children(
+        FollowDecision.objects.filter(pk=decision_id), mode=mode, owner="account"
+    ).first()
+    if decision is None:
+        raise DecisionNotFound
+    return decision

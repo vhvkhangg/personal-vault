@@ -11,11 +11,14 @@ from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.people import selectors, services
-from apps.people.models import Account, Person, PersonRole, Platform
+from apps.people.models import Account, FollowDecision, FollowStatus, Person, PersonRole, Platform
 from apps.people.schemas import (
     AccountIn,
     AccountOut,
     AccountPatch,
+    DecisionIn,
+    DecisionOut,
+    DecisionPatch,
     PersonIn,
     PersonOut,
     PersonPatch,
@@ -155,10 +158,15 @@ def list_accounts(
     request: HttpRequest,
     platform: UUID | None = None,
     person: UUID | None = None,
+    status: FollowStatus | None = None,
     tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
 ) -> QuerySet[Account]:
     return selectors.list_accounts(
-        mode=request_mode(request), platform_id=platform, person_id=person, tag_ids=tags
+        mode=request_mode(request),
+        platform_id=platform,
+        person_id=person,
+        status=status,
+        tag_ids=tags,
     )
 
 
@@ -175,6 +183,9 @@ def create_account(request: HttpRequest, payload: AccountIn) -> Status[Account]:
         person_id=payload.person,
         note=payload.note,
         nsfw=payload.nsfw,
+        decision=None
+        if payload.decision is None
+        else services.DecisionData(**payload.decision.dict()),
     )
     return Status(201, account)
 
@@ -222,3 +233,55 @@ def create_platform(request: HttpRequest, payload: PlatformIn) -> Status[Platfor
 )
 def rename_platform(request: HttpRequest, platform_id: UUID, payload: PlatformIn) -> Platform:
     return services.rename_platform(platform_id, mode=request_mode(request), name=payload.name)
+
+
+# --- follow decisions (slice 3) -----------------------------------------------------------
+
+decisions_router = Router(tags=["people"])
+
+
+@accounts_router.get(
+    "/{entry_id}/decisions",
+    response={200: list[DecisionOut], 404: ErrorOut},
+    summary="The account's follow decisions, newest first",
+)
+def list_decisions(request: HttpRequest, entry_id: UUID) -> QuerySet[FollowDecision]:
+    return selectors.list_decisions(entry_id, mode=request_mode(request))
+
+
+@accounts_router.post(
+    "/{entry_id}/decisions",
+    response={201: DecisionOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Record a follow decision",
+)
+def add_decision(
+    request: HttpRequest, entry_id: UUID, payload: DecisionIn
+) -> Status[FollowDecision]:
+    decision = services.add_decision(
+        entry_id, mode=request_mode(request), now=vault.clock.now(), **payload.dict()
+    )
+    return Status(201, decision)
+
+
+@decisions_router.patch(
+    "/{decision_id}",
+    response={200: DecisionOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Fix a follow decision",
+)
+def update_decision(
+    request: HttpRequest, decision_id: UUID, payload: DecisionPatch
+) -> FollowDecision:
+    return services.update_decision(
+        decision_id,
+        mode=request_mode(request),
+        now=vault.clock.now(),
+        changes=payload.dict(exclude_unset=True),
+    )
+
+
+@decisions_router.delete(
+    "/{decision_id}", response={204: None, 404: ErrorOut}, summary="Remove a follow decision"
+)
+def remove_decision(request: HttpRequest, decision_id: UUID) -> Status[None]:
+    services.remove_decision(decision_id, mode=request_mode(request), now=vault.clock.now())
+    return Status(204, None)

@@ -25,6 +25,7 @@ from apps.people.models import (
     Account,
     Platform,
 )
+from apps.people.services.decisions import DecisionData, record_decision
 from apps.vault import services as vault
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, VaultError
 from shared.privacy import PrivacyMode, Sensitivity
@@ -167,7 +168,10 @@ def create_account(
     note: str = "",
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
+    decision: DecisionData | None = None,
 ) -> Account:
+    """Add an account, with its first follow decision when given (one step, one
+    transaction: a bad decision saves nothing)."""
     if not names:
         raise InvalidAccountValue
     if mode is not PrivacyMode.PRIVATE and (nsfw or sensitivity_override == Sensitivity.PRIVATE):
@@ -195,6 +199,8 @@ def create_account(
             account.pk, mode=mode, text=name.text, language=name.language,
             primary=position == 0, now=now,
         )  # fmt: skip
+    if decision is not None:
+        record_decision(account, decision, mode=mode, now=now)
     return selectors.get_account(account.pk, mode=mode)
 
 

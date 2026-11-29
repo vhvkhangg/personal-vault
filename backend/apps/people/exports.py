@@ -4,9 +4,10 @@ app's selectors with the mode the export chose; relationships are not exported."
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import date
 
 from apps.people import selectors
-from apps.people.models import Gender, Person, PersonRole
+from apps.people.models import FollowStatus, Gender, Person, PersonRole
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode, Sensitivity
@@ -57,9 +58,16 @@ EXPORTER = Exporter(module="people", title="Người", columns=COLUMNS, rows=peo
 
 
 ACCOUNT_COLUMNS = (
-    "Tên", "Tên khác", "Nền tảng", "Handle", "ID", "Link", "Người", "Tag", "Điểm",
-    "Yêu thích", "Ghi chú",
+    "Tên", "Tên khác", "Nền tảng", "Handle", "ID", "Link", "Người", "Quyết định", "Ngày",
+    "Lý do", "Tag", "Điểm", "Yêu thích", "Ghi chú",
 )  # fmt: skip
+
+
+def _day(value: object) -> str:
+    """ "1/5/2026", or empty."""
+    if not isinstance(value, date):
+        return ""
+    return f"{value.day}/{value.month}/{value.year}"
 
 
 def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
@@ -77,6 +85,12 @@ def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 account.url,
                 # The person only when visible in this mode (both-ends rule, selectors).
                 getattr(account, selectors.ACCOUNT_PERSON_NAME, None) or "",
+                # The current (newest) follow decision, annotated by the selector.
+                dict(FollowStatus.choices).get(
+                    getattr(account, selectors.ACCOUNT_STATUS, None) or "", ""
+                ),
+                _day(getattr(account, selectors.ACCOUNT_DECIDED_ON, None)),
+                getattr(account, selectors.ACCOUNT_REASON, None) or "",
                 ", ".join(tags.get(account.pk, [])),
                 _number(account.rating),
                 "★" if account.favorite else "",
