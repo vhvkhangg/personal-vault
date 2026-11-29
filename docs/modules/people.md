@@ -352,8 +352,9 @@ decision, saved in one step.
 order, every reading that fits:
 - **Link** (starts with `http://` or `https://`): the stored links compared after
   cleaning (lower-case host without `www.` or `m.`, no query, fragment or trailing
-  slash); and the link's last path part as a handle candidate (`…/@kenh_thu` →
-  `kenh_thu`). The platform is guessed from the host for the seeded ones (open
+  slash); and a handle candidate from the path: the part that starts with "@", else the
+  first part (`tiktok.com/@kenh_thu/video/1` → `kenh_thu`, `x.com/kenh/status/1` →
+  `kenh`). The platform is guessed from the host for the seeded ones (open
   question 3) when none is chosen.
 - **Handle and id**: exact, case-insensitive, a leading "@" ignored; limited to the
   platform when one is chosen or guessed.
@@ -398,16 +399,8 @@ and link.
 - A platform's link patterns kept as data the owner can edit (for added platforms); a
   browser extension or share target to paste from (not planned).
 
-### Open questions
-Ranked; the default stands with "ok".
-1. One box for a link, @handle, id or name, with an optional platform. Default: ok.
-2. Matching: links after cleaning, handle and id exact (case-insensitive), names exact
-   and similar; up to 10 results with the current decision badge, exact ones first.
-   Default: ok.
-3. The platform is guessed from the link's domain for the twelve seeded platforms (a
-   fixed list in the code, e.g. tiktok.com → TikTok, x.com and twitter.com → X); added
-   platforms are chosen by hand. Default: ok.
-4. No exact visible match → an "Thêm" form filled from the paste, with decision fields,
-   saved in one step. Default: ok.
-5. Usable now through a "Kiểm tra nhanh" page in admin; the API is ready for the UI.
-   Default: ok.
+Decisions (owner, 2026-11-30): one box for a link, @handle, id or name with an optional
+platform; links cleaned, handle and id exact (case-insensitive), names exact and
+similar, up to 10 results with the decision badge, exact first; the platform guessed
+from the domain for the twelve seeded platforms; no exact visible match → a prefilled
+"Thêm" form with decision fields; a "Kiểm tra nhanh" page in admin until the UI.
