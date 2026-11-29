@@ -447,8 +447,10 @@ class FollowDecisionForm(DecisionFormBase):
 
     def clean(self) -> dict[str, Any]:
         data: dict[str, Any] = super().clean() or {}
+        if not data.get("status"):
+            return data  # the status field shows its own error; the date rule needs one
         decision = services.DecisionData(
-            status=data.get("status") or "",  # type: ignore[arg-type]
+            status=data["status"],
             decided_on=data.get("decided_on"),
             reason=data.get("reason") or "",
             seen_at=data.get("seen_at") or "",

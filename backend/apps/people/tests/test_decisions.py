@@ -289,5 +289,6 @@ def test_the_decision_page_shows_a_later_date_as_a_form_error() -> None:
         "status": FollowStatus.FOLLOWED, "decided_on": "2999-01-01", "reason": "", "seen_at": "",
     })  # fmt: skip
     assert page.status_code == 200  # a form error, not a 500
+    assert "không được sau hôm nay" in page.content.decode()  # the date rule, not another
     decision.refresh_from_db()
     assert decision.decided_on == date(2026, 5, 1)

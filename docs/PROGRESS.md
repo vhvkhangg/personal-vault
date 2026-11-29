@@ -92,9 +92,12 @@ Single place for project state. Update at every step boundary; history lives in 
   PRIVATE mode, owner approved; export). Code + privacy review: 2 rounds each; round 1
   blocker fixed, round 2 clean. Spec `docs/modules/people.md` → Slice 2, plan
   `docs/plans/4-2-accounts.md`.
-- Phase 4, slice 3 **Follow decision log**: spec written (`docs/modules/people.md` →
-  Slice 3); approved, plan `docs/plans/4-3-follow-log.md`. Built; review round 1 (no
-  blocker) fixed. Next: round 2.
+- Phase 4, slice 3 **Follow decision log**: **done** on 2026-11-29 (a history of follow
+  decisions per account with date, reason and place seen; the newest is current, shown,
+  filterable and exported; an account saved with its first decision in one step; admin
+  history and new-decision fields, a decision page). Code + privacy review: 2 rounds
+  each, no blocker; round 2 clean. Spec `docs/modules/people.md` → Slice 3, plan
+  `docs/plans/4-3-follow-log.md`. Next: Phase 4 slice 4 (quick check) spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
