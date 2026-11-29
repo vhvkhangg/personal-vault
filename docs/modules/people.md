@@ -336,3 +336,78 @@ characters; the newest decision is the current one, shown and filterable; a new 
 may be saved with its first decision; history read-only on the account page with fields
 for a new one, a decision page to fix or remove; the export shows the current decision,
 date and reason; reasons and places are not searched.
+
+## Slice 4 — Quick check
+
+### What the owner gets
+One box (the "Kiểm tra follow" flow, brief §6.3): paste what a post shows (a profile
+link, an @handle, a platform id or a name) and see at once whether the account is
+already in the vault and what was decided about it, as a badge (Đã follow, Không
+follow, Đang cân nhắc, Đã unfollow). When nothing matches exactly, an "Thêm" form comes
+filled from what was pasted: platform, handle or id or link, name, and the first
+decision, saved in one step.
+
+### Matching (selectors)
+`check_account(text, *, mode, platform_id)` reads the pasted text once and tries, in
+order, every reading that fits:
+- **Link** (starts with `http://` or `https://`): the stored links compared after
+  cleaning (lower-case host without `www.` or `m.`, no query, fragment or trailing
+  slash); and the link's last path part as a handle candidate (`…/@kenh_thu` →
+  `kenh_thu`). The platform is guessed from the host for the seeded ones (open
+  question 3) when none is chosen.
+- **Handle and id**: exact, case-insensitive, a leading "@" ignored; limited to the
+  platform when one is chosen or guessed.
+- **Name**: the shared dedup (`vault.find_duplicates`, kind `people.account`): exact and
+  similar names.
+Results are the visible accounts that match, at most 10, each with its name, platform,
+handle, how it matched (link, handle, id, name, similar name), whether it is in the
+trash, and its current decision. Exact matches come first.
+
+### Privacy (the dedup rule, privacy.md → Dedup)
+- In PUBLIC mode a match found only among hidden accounts (Cá nhân, NSFW, or one in the
+  hidden trash) answers only the fixed texts: "Đã có trong mục riêng tư" for an exact
+  match (link, handle, id or name) and "Có thể trùng với một mục riêng tư" for a
+  similar name; never its id, name, platform, decision or which reading matched.
+- The pasted text travels in a POST body only, is never logged, and the box has
+  `autocomplete="off"`. The prefilled form echoes only what the owner pasted.
+- A visible account in the trash is shown marked "Trong thùng rác", so the owner can
+  restore it instead of adding it again.
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| POST | `/api/accounts/check` | `{text, platform?}` → `{matches, private_exact, private_similar, message, prefill}` |
+
+`prefill` is present when no visible account matches exactly: `{platform, handle,
+external_id, url, name}` taken from the pasted text, for the create call (slice 2) with
+its first decision (slice 3).
+
+Admin (until the UI, Phase 9): a "Kiểm tra nhanh" page with the box, the results with
+their badges and links to the accounts, and the prefilled "Thêm" form with decision
+fields, posting through the services.
+
+### Tests (written first)
+Each reading (link cleaning, handle from a link, @handle, id, name exact and similar);
+platform guess and the platform limit; order and the limit of 10; the badge (current
+decision); trash marks; PUBLIC mode: hidden matches only as the fixed texts, with the
+same answer whatever reading matched; prefill only without an exact visible match;
+admin page through the services; canary: the check with every PRIVATE name, handle, id
+and link.
+
+### Deferred
+- A platform's link patterns kept as data the owner can edit (for added platforms); a
+  browser extension or share target to paste from (not planned).
+
+### Open questions
+Ranked; the default stands with "ok".
+1. One box for a link, @handle, id or name, with an optional platform. Default: ok.
+2. Matching: links after cleaning, handle and id exact (case-insensitive), names exact
+   and similar; up to 10 results with the current decision badge, exact ones first.
+   Default: ok.
+3. The platform is guessed from the link's domain for the twelve seeded platforms (a
+   fixed list in the code, e.g. tiktok.com → TikTok, x.com and twitter.com → X); added
+   platforms are chosen by hand. Default: ok.
+4. No exact visible match → an "Thêm" form filled from the paste, with decision fields,
+   saved in one step. Default: ok.
+5. Usable now through a "Kiểm tra nhanh" page in admin; the API is ready for the UI.
+   Default: ok.

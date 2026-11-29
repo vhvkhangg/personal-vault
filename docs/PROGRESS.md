@@ -97,7 +97,9 @@ Single place for project state. Update at every step boundary; history lives in 
   filterable and exported; an account saved with its first decision in one step; admin
   history and new-decision fields, a decision page). Code + privacy review: 2 rounds
   each, no blocker; round 2 clean. Spec `docs/modules/people.md` → Slice 3, plan
-  `docs/plans/4-3-follow-log.md`. Next: Phase 4 slice 4 (quick check) spec.
+  `docs/plans/4-3-follow-log.md`.
+- Phase 4, slice 4 **Quick check**: spec written (`docs/modules/people.md` → Slice 4).
+  Next: owner approves the spec, then the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
