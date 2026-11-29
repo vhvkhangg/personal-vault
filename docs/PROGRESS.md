@@ -86,7 +86,8 @@ Single place for project state. Update at every step boundary; history lives in 
   `docs/plans/4-1-people.md`.
 - Phase 4, slice 2 **Accounts and platforms**: spec updated with the owner's answers
   (Công khai / Cá nhân = sensitivity; 12 seeded platforms); approved, plan
-  `docs/plans/4-2-accounts.md`. Next: tests first.
+  `docs/plans/4-2-accounts.md`. Built and committed (`1259829`, `/check` green). Next:
+  code + privacy review round 1.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
