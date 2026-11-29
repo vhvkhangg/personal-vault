@@ -183,7 +183,7 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
   The person is compared with the one this mode sees (a hidden one reads as none):
   sending back what is shown writes nothing and keeps a hidden link; any other change of
   the person needs PRIVATE mode, with the same answer whether a hidden link exists
-  (review, 2026-11-29).
+  (owner, 2026-11-29).
 - `create_platform(*, mode, name)`, `rename_platform(platform_id, *, mode, name)`:
   PRIVATE mode only, like tag management; a seeded platform can be renamed but never
   deleted; a platform with accounts is never deleted.
@@ -249,3 +249,6 @@ twelve platforms seeded with fixed ids by a data migration (the nine of the brie
 Patreon, Pixiv, Pixiv Fanbox); platforms managed in PRIVATE mode, an added one shown
 in PUBLIC mode only when a PUBLIC account uses it; one person per account, kept when
 the person is purged; avatar and screenshot with media (Phase 7).
+After review (owner, 2026-11-29): changing an account's person needs PRIVATE mode
+(resending what PUBLIC mode shows writes nothing); accounts linked to "Chính tôi" stay
+Công khai by default, the owner makes one Cá nhân by hand.

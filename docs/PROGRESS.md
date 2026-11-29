@@ -84,12 +84,14 @@ Single place for project state. Update at every step boundary; history lives in 
   canary probes target their own records). Code + privacy review: 2 rounds each, no
   blocker or important left. Spec `docs/modules/people.md`, plan
   `docs/plans/4-1-people.md`.
-- Phase 4, slice 2 **Accounts and platforms**: spec updated with the owner's answers
-  (Công khai / Cá nhân = sensitivity; 12 seeded platforms); approved, plan
-  `docs/plans/4-2-accounts.md`. Built (`1259829`); review round 1 found a blocker (a
-  PUBLIC-mode PATCH of the person could drop a hidden link), fixed with the other
-  findings; round 2 clean (code + privacy). Next: owner approves the PUBLIC-mode rule for
-  an account's person and decides accounts of "Chính tôi"; then close the slice.
+- Phase 4, slice 2 **Accounts and platforms**: **done** on 2026-11-29 (accounts with
+  platform, handle, id, link, names and a person shown only when visible; Công khai by
+  default, Cá nhân through the sensitivity; one account per (platform, id), a clash with a
+  hidden one says only the fixed text; 12 seeded platforms; owner-added ones shown in
+  PUBLIC mode only when a PUBLIC account uses them; changing an account's person needs
+  PRIVATE mode, owner approved; export). Code + privacy review: 2 rounds each; round 1
+  blocker fixed, round 2 clean. Spec `docs/modules/people.md` → Slice 2, plan
+  `docs/plans/4-2-accounts.md`. Next: Phase 4 slice 3 (follow decision log) spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
