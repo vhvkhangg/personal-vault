@@ -62,7 +62,10 @@ def test_result_is_trimmed_lower_case_nfc(text: str) -> None:
     assert result == result.strip()
     assert "  " not in result
     assert result == unicodedata.normalize("NFC", result)
-    assert result.casefold() == result
+    # Case-folded up to NFC: casefold() decomposes a few Greek letters (U+1FD6 becomes
+    # iota + U+0342),
+    # so no string is both NFC and casefold-stable; NFC after casefold is the invariant.
+    assert unicodedata.normalize("NFC", result.casefold()) == result
 
 
 # --- Vietnamese alphabet order (docs/modules/vault.md → Slice 8) ----------------------
