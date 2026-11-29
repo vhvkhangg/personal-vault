@@ -73,18 +73,25 @@ def _values(changes: Mapping[str, object], *, now: datetime) -> dict[str, Any]:
     return values
 
 
-def check_decision(decision: DecisionData, *, now: datetime) -> None:
-    """`InvalidDecision` when the decision would be refused: the admin form shows the
-    service's own rule as a form error."""
-    _values(
+def _new_values(decision: DecisionData, *, now: datetime) -> dict[str, Any]:
+    """The checked values of a new decision; no date means today (Vietnam time)."""
+    return _values(
         {"status": decision.status, "reason": decision.reason, "seen_at": decision.seen_at,
          "decided_on": decision.decided_on or timezone.localdate(now)},
         now=now,
     )  # fmt: skip
 
 
+def check_decision(decision: DecisionData, *, now: datetime) -> None:
+    """`InvalidDecision` when the decision would be refused: forms show the service's
+    own rule as a form error."""
+    _new_values(decision, now=now)
+
+
 def _stamp(account: Account, *, mode: PrivacyMode, now: datetime) -> None:
     vault.save_with_stamp(account, now=now, fields=[])
+    # Cannot fail today (no rule reads decisions); kept so every PUBLIC-mode write ends
+    # with it and a later rule cannot silently break that (vault.md → Phase 3).
     vault.ensure_still_visible(account.pk, mode=mode)
 
 
@@ -93,13 +100,7 @@ def record_decision(
 ) -> FollowDecision:
     """Add a decision to an account already resolved by mode (create_account's first
     decision, and `add_decision`)."""
-    values = _values(
-        {"status": decision.status, "reason": decision.reason, "seen_at": decision.seen_at},
-        now=now,
-    )
-    decided_on = decision.decided_on or timezone.localdate(now)
-    values.update(_values({"decided_on": decided_on}, now=now))
-    created = FollowDecision.objects.create(account=account, **values)
+    created = FollowDecision.objects.create(account=account, **_new_values(decision, now=now))
     _stamp(account, mode=mode, now=now)
     return created
 

@@ -25,7 +25,7 @@ from apps.people.models import (
     Account,
     Platform,
 )
-from apps.people.services.decisions import DecisionData, record_decision
+from apps.people.services.decisions import DecisionData, check_decision, record_decision
 from apps.vault import services as vault
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, VaultError
 from shared.privacy import PrivacyMode, Sensitivity
@@ -184,6 +184,8 @@ def create_account(
         mode=mode,
     )  # fmt: skip
     _check_identity(handle=values["handle"], external_id=values["external_id"], url=values["url"])
+    if decision is not None:
+        check_decision(decision, now=now)  # fail before anything is written
     _refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
     try:
         with transaction.atomic():  # savepoint: two requests racing for the same id

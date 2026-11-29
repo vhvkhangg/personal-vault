@@ -289,7 +289,8 @@ decision (the "Kiểm tra follow" flow, brief §6.3; the quick check itself is s
 ### Reads (selectors)
 - `list_decisions(account_id, *, mode)`: the history, newest first, through
   `visible_children(owner="account")`; a hidden or trashed account is "not found".
-- Every account row carries its current decision (status and date, one subquery);
+- Every account row carries its current decision (status, date and reason, subqueries
+  in the same query);
   `list_accounts(…, status)` filters by it ("accounts I decided not to follow").
 
 ### API

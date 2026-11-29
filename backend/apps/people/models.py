@@ -182,6 +182,10 @@ class Account(Entry):
 FOLLOW_TEXT_MAX_LENGTH = 500
 
 
+# Newest first: the history's order and the rule for the current decision (one place).
+NEWEST_FIRST = ("-decided_on", "-id")
+
+
 class FollowStatus(models.TextChoices):
     FOLLOWED = "followed", "Đã follow"
     NOT_FOLLOWING = "not_following", "Không follow"
@@ -203,7 +207,7 @@ class FollowDecision(models.Model):
     )  # Nơi thấy
 
     class Meta:
-        ordering = ["-decided_on", "-id"]
+        ordering = list(NEWEST_FIRST)
         verbose_name = "quyết định follow"
         verbose_name_plural = "quyết định follow"
 

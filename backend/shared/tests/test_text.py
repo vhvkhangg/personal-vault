@@ -63,8 +63,8 @@ def test_result_is_trimmed_lower_case_nfc(text: str) -> None:
     assert "  " not in result
     assert result == unicodedata.normalize("NFC", result)
     # Case-folded up to NFC: casefold() decomposes a few Greek letters (U+1FD6 becomes
-    # iota + U+0342),
-    # so no string is both NFC and casefold-stable; NFC after casefold is the invariant.
+    # iota + U+0342), so such a string has no form both NFC and casefold-stable; the
+    # invariant is the one normalize_name keeps, NFC after casefold.
     assert unicodedata.normalize("NFC", result.casefold()) == result
 
 

@@ -40,7 +40,8 @@ Each app under `backend/apps/<app>/` has only the files it needs from:
 ## API (django-ninja)
 - Handlers are thin: parse schema → call one service or selector → return schema.
 - Map domain exceptions to HTTP errors in one place (`config/api.py` exception handlers).
-- Paths use UUIDs only. List endpoints are paginated.
+- Paths use UUIDs only. List endpoints are paginated; a record's own short lists (its
+  relationships, accounts, follow history) may answer whole.
 - Every endpoint gets a Django test-client test and is picked up by the canary test.
 
 ## Security (adapted from ECC `django-security`)

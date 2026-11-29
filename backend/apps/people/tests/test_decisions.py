@@ -260,15 +260,34 @@ def test_a_decision_shows_exactly_when_its_account_does(
         account = make_account(
             f"Kênh {number} CANARY-PRIVATE", handle=f"k{number}", nsfw=nsfw, override=override
         )
-        decide(account, FollowStatus.FOLLOWED)
+        decision = decide(account, FollowStatus.FOLLOWED)
         if trashed:
             vault.trash_entry(account.pk, mode=PRIVATE, now=T0)
-        made.append(account)
+        made.append((account, decision))
     for mode in (PUBLIC, PRIVATE):
         seen = set(visible(Entry.objects.all(), mode=mode).values_list("pk", flat=True))
-        for account in made:
-            if account.pk in seen:
+        followed = {a.pk for a in selectors.list_accounts(mode=mode, status=FollowStatus.FOLLOWED)}
+        for account, decision in made:
+            shown = account.pk in seen
+            assert (account.pk in followed) is shown
+            if shown:
                 assert len(selectors.list_decisions(account.pk, mode=mode)) == 1
+                assert selectors.get_decision(decision.pk, mode=mode).pk == decision.pk
             else:
                 with pytest.raises(EntryNotFound):
                     selectors.list_decisions(account.pk, mode=mode)
+                with pytest.raises(NotFoundError):
+                    selectors.get_decision(decision.pk, mode=mode)
+
+
+@pytest.mark.django_db
+def test_the_decision_page_shows_a_later_date_as_a_form_error() -> None:
+    client = make_owner_client()
+    unlock(client)
+    decision = decide(make_account(), FollowStatus.FOLLOWED, decided_on=date(2026, 5, 1))
+    page = client.post(f"/admin/people/followdecision/{decision.pk}/change/", {
+        "status": FollowStatus.FOLLOWED, "decided_on": "2999-01-01", "reason": "", "seen_at": "",
+    })  # fmt: skip
+    assert page.status_code == 200  # a form error, not a 500
+    decision.refresh_from_db()
+    assert decision.decided_on == date(2026, 5, 1)

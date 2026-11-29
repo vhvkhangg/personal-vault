@@ -5,7 +5,6 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.people.models import (
-    FOLLOW_TEXT_MAX_LENGTH,
     RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
     Account,
     FollowStatus,
@@ -97,15 +96,15 @@ class RelationshipOut(Schema):
 class DecisionIn(Schema):
     status: FollowStatus
     decided_on: date | None = None  # today (Vietnam time) when left out
-    reason: str = Field("", max_length=FOLLOW_TEXT_MAX_LENGTH)
-    seen_at: str = Field("", max_length=FOLLOW_TEXT_MAX_LENGTH)
+    reason: str = ""  # lengths: the service's rule (after NFC and trimming)
+    seen_at: str = ""
 
 
 class DecisionPatch(Schema):
     status: FollowStatus | None = None
     decided_on: date | None = None
-    reason: str | None = Field(None, max_length=FOLLOW_TEXT_MAX_LENGTH)
-    seen_at: str | None = Field(None, max_length=FOLLOW_TEXT_MAX_LENGTH)
+    reason: str | None = None
+    seen_at: str | None = None
 
 
 class DecisionOut(Schema):

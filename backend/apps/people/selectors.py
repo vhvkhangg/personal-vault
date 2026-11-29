@@ -11,6 +11,7 @@ from uuid import UUID
 from django.db.models import DateField, Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
 
 from apps.people.models import (
+    NEWEST_FIRST,
     Account,
     FollowDecision,
     Person,
@@ -193,9 +194,11 @@ def _with_holder(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[
 ACCOUNT_STATUS, ACCOUNT_DECIDED_ON, ACCOUNT_REASON = "pv_status", "pv_decided_on", "pv_reason"
 
 
-def _with_decision(accounts: QuerySet[Account]) -> QuerySet[Account]:
-    # The account's own child rows: shown whenever the account is (it is already visible).
-    newest = FollowDecision.objects.filter(account=OuterRef("pk")).order_by("-decided_on", "-id")
+def _with_decision(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[Account]:
+    # The account's own child rows, through the child filter too: safe even on rows that
+    # were not filtered first.
+    decisions = FollowDecision.objects.filter(account=OuterRef("pk")).order_by(*NEWEST_FIRST)
+    newest = vault.visible_children(decisions, mode=mode, owner="account")
     return accounts.annotate(
         **{
             ACCOUNT_STATUS: Subquery(newest.values("status")[:1]),
@@ -222,7 +225,7 @@ def list_accounts(
         seen = vault.visible(Person.objects.filter(pk=person_id), mode=mode).values("pk")
         accounts = accounts.filter(holder__in=seen)
     rows = _with_decision(
-        _with_holder(vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids), mode=mode)
+        _with_holder(vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids), mode=mode), mode=mode
     )
     if status is not None:
         rows = rows.filter(**{ACCOUNT_STATUS: status})  # by the current decision
@@ -261,7 +264,7 @@ def list_decisions(account_id: UUID, *, mode: PrivacyMode) -> QuerySet[FollowDec
     """An account's history, newest first; a hidden or trashed account answers like a
     missing one, so its history is never shown as empty."""
     account = get_account(account_id, mode=mode)
-    decisions = FollowDecision.objects.filter(account=account).order_by("-decided_on", "-id")
+    decisions = FollowDecision.objects.filter(account=account).order_by(*NEWEST_FIRST)
     return vault.visible_children(decisions, mode=mode, owner="account")
 
 
@@ -274,7 +277,7 @@ def list_decision_rows(*, mode: PrivacyMode) -> QuerySet[FollowDecision]:
     decisions = vault.visible_children(FollowDecision.objects.all(), mode=mode, owner="account")
     return decisions.annotate(
         **{DECISION_ACCOUNT_NAME: Subquery(account.values(vault.PRIMARY_NAME)[:1])}
-    ).order_by("-decided_on", "-id")
+    ).order_by(*NEWEST_FIRST)
 
 
 def get_decision(decision_id: UUID, *, mode: PrivacyMode) -> FollowDecision:

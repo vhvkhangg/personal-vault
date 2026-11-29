@@ -393,7 +393,12 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
                 account.pk, mode=mode, now=now, status=status,
                 reason=f"synthetic reason{marker}", seen_at=f"synthetic place{marker}",
             ).pk
-            for status in (FollowStatus.CONSIDERING, FollowStatus.FOLLOWED)
+            # A Cá nhân account's current decision is one no Công khai account has, so a
+            # current-decision leak would show on PUBLIC rows and in the status filter.
+            for status in (
+                (FollowStatus.CONSIDERING, FollowStatus.FOLLOWED, FollowStatus.UNFOLLOWED)
+                if private else (FollowStatus.CONSIDERING, FollowStatus.FOLLOWED)
+            )
         ]  # fmt: skip
         if trashed:
             to_trash.append(account.pk)

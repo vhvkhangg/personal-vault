@@ -650,11 +650,11 @@ PROBES = [
         mutates=True,
         targets=(Platform,),
     ),
-    # Follow decisions: the current-decision filter, the history, writes. Every fixture
-    # account's current decision is "followed"; the other filters must not change with
-    # PRIVATE rows (differential), as they show none in either mode.
+    # Follow decisions: the current-decision filter, the history, writes. Cá nhân
+    # accounts end on "unfollowed" (shown in PRIVATE mode: the positive control), Công
+    # khai ones on "followed"; the others must not change with PRIVATE rows.
     Probe(
-        endpoint=("GET", "/api/accounts"), path="/api/accounts?status=followed", returns_data=True
+        endpoint=("GET", "/api/accounts"), path="/api/accounts?status=unfollowed", returns_data=True
     ),
     *(
         Probe(
@@ -663,7 +663,7 @@ PROBES = [
             returns_data=False,
             differential=True,
         )
-        for status in ("considering", "unfollowed")
+        for status in ("followed", "considering")
     ),
     Probe(
         endpoint=("GET", "/api/accounts/{entry_id}/decisions"),

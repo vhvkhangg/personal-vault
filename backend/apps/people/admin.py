@@ -434,14 +434,37 @@ class PlatformAdmin(PlatformAdminBase):
 
 if TYPE_CHECKING:
     DecisionAdminBase = admin.ModelAdmin[FollowDecision]
+    DecisionFormBase = forms.ModelForm[FollowDecision]
 else:
     DecisionAdminBase = admin.ModelAdmin
+    DecisionFormBase = forms.ModelForm
+
+
+class FollowDecisionForm(DecisionFormBase):
+    class Meta:
+        model = FollowDecision
+        fields = ["status", "decided_on", "reason", "seen_at"]
+
+    def clean(self) -> dict[str, Any]:
+        data: dict[str, Any] = super().clean() or {}
+        decision = services.DecisionData(
+            status=data.get("status") or "",  # type: ignore[arg-type]
+            decided_on=data.get("decided_on"),
+            reason=data.get("reason") or "",
+            seen_at=data.get("seen_at") or "",
+        )
+        try:  # the service's decision rule (one place), shown as a form error
+            services.check_decision(decision, now=vault.clock.now())
+        except services.InvalidDecision:
+            raise forms.ValidationError("Ngày quyết định không được sau hôm nay.") from None
+        return data
 
 
 @admin.register(FollowDecision)
 class FollowDecisionAdmin(DecisionAdminBase):
     """Fix or remove a decision; new ones are added on the account page."""
 
+    form = FollowDecisionForm
     list_display = ["account_name", "status", "decided_on"]
     list_filter = ["status"]
     fields = ["status", "decided_on", "reason", "seen_at"]
@@ -459,7 +482,11 @@ class FollowDecisionAdmin(DecisionAdminBase):
     def save_model(
         self, request: HttpRequest, obj: FollowDecision, form: Any, change: bool
     ) -> None:
-        changes = {key: form.cleaned_data[key] for key in form.changed_data if key in self.fields}
+        changes = {
+            key: form.cleaned_data[key]
+            for key in form.changed_data
+            if key in services.DECISION_FIELDS
+        }
         services.update_decision(
             obj.pk, mode=request_mode(request), now=vault.clock.now(), changes=changes
         )
