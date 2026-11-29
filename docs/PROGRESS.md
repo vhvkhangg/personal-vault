@@ -88,7 +88,8 @@ Single place for project state. Update at every step boundary; history lives in 
   (Công khai / Cá nhân = sensitivity; 12 seeded platforms); approved, plan
   `docs/plans/4-2-accounts.md`. Built (`1259829`); review round 1 found a blocker (a
   PUBLIC-mode PATCH of the person could drop a hidden link), fixed with the other
-  findings. Next: round 2.
+  findings; round 2 clean (code + privacy). Next: owner approves the PUBLIC-mode rule for
+  an account's person and decides accounts of "Chính tôi"; then close the slice.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
