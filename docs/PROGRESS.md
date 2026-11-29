@@ -91,7 +91,9 @@ Single place for project state. Update at every step boundary; history lives in 
   PUBLIC mode only when a PUBLIC account uses them; changing an account's person needs
   PRIVATE mode, owner approved; export). Code + privacy review: 2 rounds each; round 1
   blocker fixed, round 2 clean. Spec `docs/modules/people.md` → Slice 2, plan
-  `docs/plans/4-2-accounts.md`. Next: Phase 4 slice 3 (follow decision log) spec.
+  `docs/plans/4-2-accounts.md`.
+- Phase 4, slice 3 **Follow decision log**: spec written (`docs/modules/people.md` →
+  Slice 3). Next: owner approves the spec, then the plan.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

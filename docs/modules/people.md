@@ -252,3 +252,92 @@ the person is purged; avatar and screenshot with media (Phase 7).
 After review (owner, 2026-11-29): changing an account's person needs PRIVATE mode
 (resending what PUBLIC mode shows writes nothing); accounts linked to "Chính tôi" stay
 Công khai by default, the owner makes one Cá nhân by hand.
+
+## Slice 3 — Follow decision log
+
+### What the owner gets
+On every account, the decision about following it — Đã follow, Không follow, Đang cân
+nhắc, Đã unfollow — with a short history (each decision with its date), the reason and
+where the account was seen (a post link or a few words). The account shows its current
+decision, the list filters by it, and a new account can be saved together with its first
+decision (the "Kiểm tra follow" flow, brief §6.3; the quick check itself is slice 4).
+
+### Models
+| Model | Inherits | Fields | Notes |
+|:---|:---|:---|:---|
+| `FollowDecision` | — (child of `Account`) | `account` (FK `Account`, CASCADE), `status` (`FollowStatus`), `decided_on` (date), `reason` (text ≤ 500), `seen_at` (text ≤ 500) | Ordered newest first: `decided_on`, then id |
+
+- `FollowStatus` (Quyết định): Đã follow, Không follow, Đang cân nhắc, Đã unfollow. Any
+  order is allowed (the owner may record "Đã unfollow" for an account first seen long
+  ago); the history is what happened, not a workflow.
+- The current decision is the newest one (latest date, then the latest added on that
+  day). Computed from the history, never stored twice (one fact in one place).
+- `decided_on` defaults to today (Vietnam time) and may be earlier, never later than
+  today. `seen_at` (Nơi thấy) is free text: a post link or words ("nhóm Facebook…").
+- A decision is a child record: it follows its account's sensitivity (privacy.md →
+  Effective sensitivity), so a Cá nhân account's decisions never show in PUBLIC mode.
+
+### Use cases (services)
+- `add_decision(account_id, *, mode, now, status, decided_on, reason, seen_at)`: the
+  account by mode (a hidden one is "not found"); texts NFC, trimmed, within size; each
+  write stamps the account (sync sees it; it is the account's own history).
+- `update_decision(decision_id, *, mode, now, changes)` (status, date, reason, place) and
+  `remove_decision(decision_id, *, mode, now)`: to fix a mistake.
+- `create_account(…, decision=None)`: an optional first decision saved in the same
+  transaction, so "add an account and decide" is one step.
+
+### Reads (selectors)
+- `list_decisions(account_id, *, mode)`: the history, newest first, through
+  `visible_children(owner="account")`; a hidden or trashed account is "not found".
+- Every account row carries its current decision (status and date, one subquery);
+  `list_accounts(…, status)` filters by it ("accounts I decided not to follow").
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/accounts?status=followed` | Accounts by current decision (and the slice 2 filters) |
+| GET | `/api/accounts/{id}/decisions` | The history |
+| POST | `/api/accounts/{id}/decisions` | Add `{status, decided_on, reason, seen_at}` |
+| PATCH | `/api/decisions/{id}` | Change one |
+| DELETE | `/api/decisions/{id}` | Remove one |
+
+`POST /api/accounts` accepts an optional `decision`; `AccountOut` gains `decision`
+(`{status, decided_on}` or null).
+
+Admin: the account page shows the history read-only and has fields for a new decision
+(saved through the service when filled); a decision page lists, edits and removes them.
+
+### Export
+`accounts.md` gains Quyết định · Ngày · Lý do (the current decision only).
+
+### Privacy notes
+- Decisions are child records of their account (`visible_children`): no history, count
+  or current status of a Cá nhân, NSFW or trashed account shows in PUBLIC mode.
+- Reasons and places are the account's private text when the account is Cá nhân: the
+  canary puts the marker in them; they are not in the search document (open question 6).
+- Canary: decisions on Công khai and Cá nhân accounts (with the canary in reason and
+  place), a trashed account with decisions; probes for every endpoint and the status
+  filter.
+
+### Tests (written first)
+Statuses and free order; the current decision (dates, same day, after a removal);
+dates (today by default in Vietnam time, earlier allowed, later refused); text limits;
+an account created with its first decision; the status filter; hidden and trashed
+accounts → 404 on every decision endpoint, ids by mode; property test (a decision shows
+exactly when its account does); export columns; admin through services; canary.
+
+### Deferred
+- The quick check (slice 4); reminders to re-check "Đang cân nhắc" (not planned).
+
+### Open questions
+Ranked; the default stands with "ok".
+1. The four decisions of the brief, in any order. Default: ok.
+2. Each decision: date (today by default, earlier allowed, never later), reason up to 500
+   characters, "Nơi thấy" as free text up to 500 (a link or words). Default: ok.
+3. The current decision is the newest; the account shows it and the list filters by it.
+   Default: ok.
+4. A new account can be saved with its first decision in one step. Default: ok.
+5. Admin: the history read-only on the account page plus fields for a new decision; a
+   decision page to fix or remove one. Default: ok.
+6. Export: the current decision, its date and reason; reasons and places are not
+   searched. Default: ok.
