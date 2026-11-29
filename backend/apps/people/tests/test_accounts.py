@@ -17,7 +17,7 @@ from apps.people.services import (
 from apps.people.tests.factories import PRIVATE, T0, make_account, make_person, tiktok
 from apps.vault import services as vault
 from apps.vault.models import Entry, NameLanguage, Tag
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, EntryNotFound, search_module
+from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, EntryNotFound, search_module, visible
 from apps.vault.services import NewName
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -210,3 +210,72 @@ def test_public_accounts_are_exactly_the_expected_ones(
         if shown:
             expected.add(account.pk)
     assert {a.pk for a in selectors.list_accounts(mode=PUBLIC)} == expected
+
+
+@pytest.mark.django_db
+def test_public_mode_never_touches_a_hidden_person_link() -> None:
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
+    linked = make_account("Kênh có người ẩn", handle="co_nguoi", person=friend)
+    alone = make_account("Kênh không người", handle="khong_nguoi")
+    for account in (linked, alone):
+        before = Account.objects.get(pk=account.pk)
+        # What PUBLIC mode shows (no person) sent back: nothing changes, nothing is written.
+        services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": None})
+        after = Account.objects.get(pk=account.pk)
+        assert (after.holder_id, after.rev, after.updated_at) == (
+            before.holder_id, before.rev, before.updated_at,
+        )  # fmt: skip
+        # A real change needs PRIVATE mode, with the same answer whether a hidden link exists.
+        with pytest.raises(services.PersonChangeNeedsPrivateMode):
+            services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": idol.pk})
+    assert Account.objects.get(pk=linked.pk).holder_id == friend.pk
+    changed = services.update_account(linked.pk, mode=PRIVATE, now=T0, changes={"person": idol.pk})
+    assert changed.holder_id == idol.pk
+
+
+@pytest.mark.django_db
+def test_a_clash_with_a_visible_account_in_the_trash_says_it_exists() -> None:
+    gone = make_account(external_id="555")
+    vault.trash_entry(gone.pk, mode=PRIVATE, now=T0)
+    with pytest.raises(AccountExists):
+        create(PUBLIC, handle="moi", external_id="555")
+
+
+# --- property: the person shows exactly when both the account and the person do -------
+
+holder_specs = st.tuples(
+    st.booleans(),  # account nsfw
+    st.sampled_from([PersonRole.CREATOR, PersonRole.ACQUAINTANCE]),
+    st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),  # person override
+    st.booleans(),  # person trashed
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=st.lists(holder_specs, max_size=4))
+def test_the_person_shows_exactly_when_both_are_visible(
+    specs: list[tuple[bool, PersonRole, Sensitivity | None, bool]],
+) -> None:
+    Entry.objects.all().delete()
+    made = []
+    for number, (nsfw, role, override, trashed) in enumerate(specs):
+        person = make_person(f"Người {number} CANARY-PRIVATE", role=role, override=override)
+        name = f"Kênh {number} CANARY-PRIVATE"
+        account = make_account(name, handle=f"kenh_{number}", nsfw=nsfw, person=person)
+        if trashed:
+            vault.trash_entry(person.pk, mode=PRIVATE, now=T0)
+        made.append((account, person, trashed))
+    for mode in (PUBLIC, PRIVATE):
+        seen = set(visible(Entry.objects.all(), mode=mode).values_list("pk", flat=True))
+        shown = {
+            a.pk: getattr(a, selectors.ACCOUNT_PERSON) for a in selectors.list_accounts(mode=mode)
+        }
+        for account, person, _trashed in made:
+            if account.pk not in seen:
+                assert account.pk not in shown
+                continue
+            assert shown[account.pk] == (person.pk if person.pk in seen else None)

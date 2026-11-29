@@ -249,6 +249,21 @@ class AccountForm(NamedEntryForm):
             "external_id": forms.TextInput(attrs={"autocomplete": "off"}),
         }
 
+    def clean(self) -> dict[str, Any]:
+        data: dict[str, Any] = super().clean() or {}
+        identity = services.AccountIdentity(
+            handle=data.get("handle") or "",
+            external_id=data.get("external_id") or None,
+            url=data.get("url") or "",
+        )
+        try:  # the service's identity rule (one place), shown as a form error
+            services.check_identity(identity)
+        except services.InvalidAccountValue:
+            raise forms.ValidationError(
+                "Cần ít nhất một trong handle, ID, link; link bắt đầu bằng http:// hoặc https://."
+            ) from None
+        return data
+
 
 @admin.register(Account)
 class AccountAdmin(EntryAdminMixin, AccountAdminBase):
@@ -288,11 +303,10 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
             "note": data.get("note") or "",
         }
         if change:
-            touched = {"holder" if k == "person" else k for k in ACCOUNT_FIELDS}
             changes = {
                 key: values[key]
                 for key in ACCOUNT_FIELDS
-                if ("holder" if key == "person" else key) in set(form.changed_data) & touched
+                if ("holder" if key == "person" else key) in form.changed_data
             }
             saved = services.update_account(obj.pk, mode=mode, now=now, changes=changes)
             self.save_sensitivity(request, obj, form)
@@ -317,6 +331,19 @@ class PlatformForm(forms.ModelForm):  # type: ignore[type-arg]
     class Meta:
         model = Platform
         fields = ["name"]
+        help_texts = {
+            "name": "Nền tảng có sẵn luôn hiện ở chế độ công khai; nền tảng bạn thêm chỉ hiện "
+            "khi có tài khoản công khai dùng nó."
+        }
+
+    def clean_name(self) -> str:
+        exclude = None if self.instance._state.adding else self.instance.pk
+        try:  # the service's name rules (one place), shown as form errors
+            return services.check_platform_name(self.cleaned_data["name"], exclude=exclude)
+        except services.InvalidPlatformName:
+            raise forms.ValidationError("Tên cần có chữ hoặc số, tối đa 50 ký tự.") from None
+        except services.DuplicatePlatformName:
+            raise forms.ValidationError("Đã có nền tảng tên này.") from None
 
 
 @admin.register(Platform)

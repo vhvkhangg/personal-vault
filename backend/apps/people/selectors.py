@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import OuterRef, Q, QuerySet, Subquery, UUIDField
+from django.db.models import Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
 
 from apps.people.models import Account, Person, Platform, Relationship, RelationshipKind
 from apps.vault import selectors as vault
@@ -139,6 +139,9 @@ def list_relationship_rows(*, mode: PrivacyMode) -> QuerySet[Relationship]:
 
 # Annotations on account rows: the person behind it, only when that person is visible.
 ACCOUNT_PERSON, ACCOUNT_PERSON_NAME = "pv_holder", "pv_holder_name"
+# Whether the person behind the account is PUBLIC: a row that shows a non-PUBLIC person
+# takes its sensitivity (privacy.md → Derived data), e.g. the export's "Riêng tư" mark.
+ACCOUNT_PERSON_PUBLIC = "pv_holder_public"
 
 
 class PlatformNotFound(vault.NotFoundError):
@@ -172,6 +175,9 @@ def _with_holder(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[
         **{
             ACCOUNT_PERSON: Subquery(holder.values("pk")[:1], output_field=UUIDField()),
             ACCOUNT_PERSON_NAME: Subquery(holder.values(vault.PRIMARY_NAME)[:1]),
+            ACCOUNT_PERSON_PUBLIC: Exists(
+                vault.visible(Person.objects.filter(pk=OuterRef("holder")), mode=PrivacyMode.PUBLIC)
+            ),
         }
     )
 

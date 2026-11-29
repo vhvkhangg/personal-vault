@@ -20,7 +20,7 @@ from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.people.models import Account, Person, Platform, Relationship
 from apps.vault.models import Entry, EntryName, Tag
-from tests.canary.factory import PRIVATE_EXTERNAL_ID
+from tests.canary.factory import PRIVATE_EXTERNAL_ID, TRASHED_EXTERNAL_ID
 
 # Replaced (in the path and the body) by every PRIVATE id, every PUBLIC id and an id that
 # matches nothing.
@@ -605,6 +605,13 @@ PROBES = [
     Probe(
         endpoint=("PATCH", "/api/accounts/{entry_id}"),
         path=f"/api/accounts/{ID}",
+        body='{"person": null}',  # what PUBLIC mode shows sent back: a hidden link stays
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/accounts/{entry_id}"),
+        path=f"/api/accounts/{ID}",
         body='{"person": "' + PUBLIC_PERSON + '"}',
         returns_data=True,
         mutates=True,
@@ -620,6 +627,13 @@ PROBES = [
         endpoint=("POST", "/api/accounts"),
         path="/api/accounts",
         body=json.dumps({**NEW_ACCOUNT, "external_id": PRIVATE_EXTERNAL_ID}),
+        returns_data=False,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts"),
+        path="/api/accounts",
+        body=json.dumps({**NEW_ACCOUNT, "external_id": TRASHED_EXTERNAL_ID}),  # in the trash
         # The clash with a hidden account answers only the fixed text (scanned for the
         # canary); not in the differential by design: without the hidden account the
         # same request creates one, as dedup's private flags differ by design.

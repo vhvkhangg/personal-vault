@@ -82,7 +82,12 @@ def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 "★" if account.favorite else "",
                 account.note,
             ),
-            private=vault.annotated_sensitivity(account) is not Sensitivity.PUBLIC,
+            # Its own sensitivity, or its person's when the row names a non-PUBLIC person.
+            private=vault.annotated_sensitivity(account) is not Sensitivity.PUBLIC
+            or (
+                getattr(account, selectors.ACCOUNT_PERSON, None) is not None
+                and not getattr(account, selectors.ACCOUNT_PERSON_PUBLIC, False)
+            ),
         )
 
 

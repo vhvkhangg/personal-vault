@@ -180,6 +180,10 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
   Dedup).
 - `update_account(entry_id, *, mode, now, changes)`: only the keys given; the same
   rules; an empty change writes nothing; sensitivity changes through the vault service.
+  The person is compared with the one this mode sees (a hidden one reads as none):
+  sending back what is shown writes nothing and keeps a hidden link; any other change of
+  the person needs PRIVATE mode, with the same answer whether a hidden link exists
+  (review, 2026-11-29).
 - `create_platform(*, mode, name)`, `rename_platform(platform_id, *, mode, name)`:
   PRIVATE mode only, like tag management; a seeded platform can be renamed but never
   deleted; a platform with accounts is never deleted.
@@ -213,7 +217,8 @@ their accounts.
 ### Export
 `accounts.md`: Tên · Tên khác · Nền tảng · Handle · ID · Link · Người (only when
 visible) · Tag · Điểm · Yêu thích · Ghi chú (the "Riêng tư" column marks Cá nhân
-accounts in a `-all` file, as for every module).
+accounts in a `-all` file, and accounts that name a non-PUBLIC person, since the row
+shows that person).
 
 ### Privacy notes
 - Every read through `entry_rows` / `get_entry`; the person link through the

@@ -222,8 +222,12 @@ def _entry_owned_models() -> list[tuple[type[models.Model], str]]:
     for model in django_apps.get_models():
         if issubclass(model, Entry):
             found.append((model, "pk"))
-            continue
-        for field in model._meta.concrete_fields:
+            # Its links to other entries too (an account's person): a PUBLIC row that
+            # points at a PRIVATE entry belongs to that entry as well.
+            fields = [f for f in model._meta.concrete_fields if not f.primary_key]
+        else:
+            fields = list(model._meta.concrete_fields)
+        for field in fields:
             related = field.related_model
             to_one = field.many_to_one or field.one_to_one
             if to_one and isinstance(related, type) and issubclass(related, Entry):
@@ -237,14 +241,20 @@ def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any
     their tags. A row added to a PRIVATE entry or group shows up too."""
     entries = Entry.objects.filter(pk__in=fixtures.private_ids).values("pk")
     groups = TagGroup.objects.filter(pk__in=fixtures.private_ids).values("pk")
-    owned = [
-        model._default_manager.filter(**{f"{lookup}__in": entries})
-        for model, lookup in _entry_owned_models()
-    ]
+    snapshots: list[tuple[type[models.Model], list[Any]]] = []
+    for model, lookup in _entry_owned_models():
+        rows = model._default_manager.filter(**{f"{lookup}__in": entries}).order_by("pk")
+        if issubclass(model, Entry) and lookup != "pk":
+            # An entry's link column (an account's person): only the link belongs to the
+            # PRIVATE entry it names; the row's other columns are the PUBLIC entry's own.
+            snapshots.append((model, list(rows.values("id", f"{lookup}_id"))))
+        else:
+            snapshots.append((model, list(rows.values())))
     tags = Tag.objects.filter(Q(group__in=groups) | Q(pk__in=fixtures.private_ids))
     platforms = Platform.objects.filter(pk__in=fixtures.private_ids)  # owner-added, PRIVATE
-    rows = [*owned, TagGroup.objects.filter(pk__in=groups), tags, platforms]
-    return [(queryset.model, list(queryset.order_by("pk").values())) for queryset in rows]
+    for queryset in (TagGroup.objects.filter(pk__in=groups), tags, platforms):
+        snapshots.append((queryset.model, list(queryset.order_by("pk").values())))
+    return snapshots
 
 
 def _link_ends(model: type[models.Model]) -> list[str]:
@@ -265,11 +275,18 @@ def _gone_with_a_purged_end(
     PUBLIC entry deletes its links, including those to hidden entries, with the same
     answer as when there are none (docs/privacy.md → Writes in PUBLIC mode). Only an end
     that was in the PUBLIC trash before the request counts as purged."""
-    ends = _link_ends(model)
-    if len(ends) < 2:
+    ends = set(_link_ends(model))
+    # The entries this row joins: its link columns, and an entry row's own id (a row of
+    # only `id` and one link column is an entry's link snapshot, see `_private_rows`).
+    ids = {
+        value
+        for key, value in row.items()
+        if key in ends or (key == "id" and issubclass(model, Entry))
+    }
+    ids.discard(None)
+    if len(ids) < 2:
         return False
-    ids = [row[end] for end in ends]
-    gone = set(ids) - set(Entry.objects.filter(pk__in=ids).values_list("pk", flat=True))
+    gone = ids - set(Entry.objects.filter(pk__in=ids).values_list("pk", flat=True))
     return bool(gone) and gone <= purgeable
 
 

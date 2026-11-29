@@ -131,3 +131,26 @@ def test_an_account_row_in_the_export() -> None:
     private = dict(zip(ACCOUNT_COLUMNS, next(iter(account_rows(mode=PrivacyMode.PRIVATE))).cells,
                        strict=True))  # fmt: skip
     assert private["Người"] == "Bạn CANARY-PRIVATE"
+
+
+@pytest.mark.django_db
+def test_admin_shows_refusals_as_form_errors() -> None:
+    client = make_owner_client()
+    unlock(client)
+    base = {"name": "Kênh", "platform": tiktok().pk, "external_id": "", "holder": "", "note": ""}
+    for handle, url in (("@", ""), ("", "ftp://example.com"), ("", "javascript:alert(1)")):
+        page = client.post("/admin/people/account/add/", {**base, "handle": handle, "url": url})
+        assert page.status_code == 200  # a form error, not a 500
+    for name in ("tiktok", "!!!"):
+        page = client.post("/admin/people/platform/add/", {"name": name})
+        assert page.status_code == 200
+    assert not Account.objects.exists()
+
+
+@pytest.mark.django_db
+def test_the_all_export_marks_a_row_that_names_a_private_person() -> None:
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    make_account("Kênh của bạn", handle="ban", person=friend)
+    make_account("Kênh riêng", handle="rieng")
+    marks = {r.cells[0]: r.private for r in account_rows(mode=PrivacyMode.PRIVATE)}
+    assert marks == {"Kênh của bạn": True, "Kênh riêng": False}

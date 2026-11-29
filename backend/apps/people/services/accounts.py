@@ -54,6 +54,13 @@ class HiddenAccountExists(VaultError):
     public_message = PRIVATE_EXACT_MESSAGE
 
 
+class PersonChangeNeedsPrivateMode(VaultError):
+    """Who holds an account changes in PRIVATE mode only: PUBLIC mode cannot see a hidden
+    person, so it could neither keep nor replace that link without telling."""
+
+    public_message = "Unlock PRIVATE mode to change the person of an account."
+
+
 class PlatformsNeedPrivateMode(VaultError):
     """Platforms are added and renamed in PRIVATE mode only (like tags)."""
 
@@ -118,6 +125,17 @@ def _account_values(changes: Mapping[str, object], *, mode: PrivacyMode) -> dict
 def _check_identity(*, handle: str, external_id: str | None, url: str) -> None:
     if not (handle or external_id or url):
         raise InvalidAccountValue
+
+
+def check_identity(identity: AccountIdentity) -> AccountIdentity:
+    """The identity as it would be stored, or `InvalidAccountValue`: the admin form shows
+    the service's own rule as a form error."""
+    values = _account_values(
+        {"handle": identity.handle, "external_id": identity.external_id, "url": identity.url},
+        mode=PrivacyMode.PRIVATE,  # no id is resolved for these three keys
+    )
+    _check_identity(**values)
+    return AccountIdentity(**values)
 
 
 def _refuse_clash(
@@ -190,6 +208,15 @@ def update_account(
     if set(changes) - ACCOUNT_FIELDS:
         raise InvalidAccountValue
     values = _account_values(changes, mode=mode)
+    if "holder" in values:
+        # Compare with the person this mode sees (a hidden one reads as none), never the
+        # stored link: resending what is shown writes nothing and keeps a hidden link.
+        shown = getattr(account, selectors.ACCOUNT_PERSON, None)
+        wanted = values["holder"].pk if values["holder"] is not None else None
+        if wanted == shown:
+            del values["holder"]
+        elif mode is not PrivacyMode.PRIVATE:
+            raise PersonChangeNeedsPrivateMode
     changed = [key for key, value in values.items() if getattr(account, key) != value]
     if not changed:
         return account
@@ -198,7 +225,12 @@ def update_account(
     _check_identity(handle=account.handle, external_id=account.external_id, url=account.url)
     if {"platform", "external_id"} & set(changed):
         _refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
-    vault.save_with_stamp(account, now=now, fields=changed)
+    try:
+        with transaction.atomic():  # savepoint: two requests racing for the same id
+            vault.save_with_stamp(account, now=now, fields=changed)
+    except IntegrityError:
+        _refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
+        raise
     vault.ensure_still_visible(account.pk, mode=mode)
     return selectors.get_account(account.pk, mode=mode)
 
@@ -212,6 +244,18 @@ def _platform_name(name: str) -> tuple[str, str]:
     if normalized is None:
         raise InvalidPlatformName
     return cleaned, normalized
+
+
+def check_platform_name(name: str, *, exclude: UUID | None = None) -> str:
+    """The cleaned name, or `InvalidPlatformName` / `DuplicatePlatformName`: the admin form
+    shows the service's own rule as a form error."""
+    cleaned, normalized = _platform_name(name)
+    taken = Platform.objects.filter(normalized=normalized)
+    if exclude is not None:
+        taken = taken.exclude(pk=exclude)
+    if taken.exists():
+        raise DuplicatePlatformName
+    return cleaned
 
 
 def _require_private(mode: PrivacyMode) -> None:

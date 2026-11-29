@@ -42,7 +42,7 @@ def refuse_public_pin(
     *, mode: PrivacyMode, current: Sensitivity | str | None, new: Sensitivity | None
 ) -> None:
     """In PUBLIC mode an override may never newly become PUBLIC (owner, 2026-11-26): it
-    would outrank a module's rule (an account's audience) and keep the entry visible
+    would outrank a module's rule (a person's role) and keep the entry visible
     after the owner makes it private there, even when it rides along with NSFW."""
     if mode is not PrivacyMode.PRIVATE and new == Sensitivity.PUBLIC and current != new:
         raise PublicModeCanOnlyHide

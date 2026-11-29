@@ -6,7 +6,7 @@ only; ADR-0005):
     from apps.vault.kinds import register
     register(Fiction.entry_kind(), public_by_default=True)
     register(Wallet.entry_kind(), public_by_default=False)
-    register(Account.entry_kind(), public_by_default=Q(account__audience="public"))
+    register(Person.entry_kind(), public_by_default=Q(person__role__in=["creator"]))
 
 A condition (`Q`) is written from `Entry` and must positively select the PUBLIC rows:
 only AND/OR of plain lookups is accepted — negation, XOR, `__isnull`, `=None` and

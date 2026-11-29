@@ -1,7 +1,7 @@
 """The starting platforms (docs/modules/people.md → Slice 2).
 
 Data migration, approved by the owner with the spec (2026-11-27). It only inserts, and
-skips any platform whose normalised name already exists, so running it twice is
+skips any platform whose id or normalised name already exists, so running it twice is
 harmless. The reverse removes only seeded platforms no account uses.
 
 The ids are fixed so both machines create the same rows: two-way sync (Phase 5) then
@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from django.db import migrations
+from django.db.models import Q
 
 from shared.text import normalize_name
 
@@ -35,9 +36,13 @@ SEED: list[tuple[str, str]] = [
 def seed(apps: Any, schema_editor: Any) -> None:
     platform_model = apps.get_model("people", "Platform")
     for platform_id, name in SEED:
-        platform_model.objects.get_or_create(
-            normalized=normalize_name(name),
-            defaults={"id": UUID(platform_id), "name": name, "seeded": True},
+        normalized = normalize_name(name)
+        # Skip a row kept by an earlier reverse, even renamed since (same id), or a
+        # platform the owner added with this name.
+        if platform_model.objects.filter(Q(pk=UUID(platform_id)) | Q(normalized=normalized)).exists():
+            continue
+        platform_model.objects.create(
+            id=UUID(platform_id), name=name, normalized=normalized, seeded=True
         )
 
 

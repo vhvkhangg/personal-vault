@@ -3,11 +3,16 @@
 from uuid import UUID
 
 import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from apps.people import selectors, services
 from apps.people.models import Platform
-from apps.people.services import DuplicatePlatformName, PlatformsNeedPrivateMode
-from apps.people.tests.factories import PRIVATE, make_account
+from apps.people.services import AccountIdentity, DuplicatePlatformName, PlatformsNeedPrivateMode
+from apps.people.tests.factories import PRIVATE, T0, make_account
+from apps.vault import services as vault
+from apps.vault.models import Entry, NameLanguage
+from apps.vault.services import NewName
 from shared.privacy import PrivacyMode, Sensitivity
 
 PUBLIC = PrivacyMode.PUBLIC
@@ -65,12 +70,45 @@ def test_public_mode_cannot_use_a_hidden_platform() -> None:
 
 
 def make_account_public(platform: Platform) -> None:
-    from apps.people.services import AccountIdentity
-    from apps.people.tests.factories import T0
-    from apps.vault.models import NameLanguage
-    from apps.vault.services import NewName
-
     services.create_account(
         mode=PUBLIC, now=T0, names=[NewName("Mới", NameLanguage.VI)], platform_id=platform.pk,
         identity=AccountIdentity(handle="moi"),
     )  # fmt: skip
+
+
+# --- property: PUBLIC mode sees the seeded platforms and those of PUBLIC live accounts --
+
+account_specs = st.lists(
+    st.tuples(
+        st.booleans(),  # on the added platform (else TikTok)
+        st.booleans(),  # nsfw
+        st.sampled_from([None, Sensitivity.PRIVATE]),
+        st.booleans(),  # trashed
+    ),
+    max_size=5,
+)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(specs=account_specs)
+def test_public_platforms_are_exactly_the_expected_ones(
+    specs: list[tuple[bool, bool, Sensitivity | None, bool]],
+) -> None:
+    Entry.objects.all().delete()
+    Platform.objects.filter(seeded=False).delete()
+    added = services.create_platform(mode=PRIVATE, name="Nền tảng CANARY-PRIVATE")
+    shown = False
+    for number, (on_added, nsfw, override, trashed) in enumerate(specs):
+        platform = added if on_added else Platform.objects.get(name="TikTok")
+        account = make_account(
+            f"Kênh {number} CANARY-PRIVATE", platform=platform, handle=f"k{number}",
+            nsfw=nsfw, override=override,
+        )  # fmt: skip
+        if trashed:
+            vault.trash_entry(account.pk, mode=PRIVATE, now=T0)
+        shown |= on_added and not (nsfw or override or trashed)
+    names = {p.name for p in selectors.list_platforms(mode=PUBLIC)}
+    assert names == set(SEEDED) | ({added.name} if shown else set())

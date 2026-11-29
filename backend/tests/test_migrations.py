@@ -72,3 +72,21 @@ def test_name_index_migration_maps_existing_names_and_deletes_by_rowid() -> None
             "vault_name_trigram) + (SELECT count(*) FROM vault_name_document)"
         )
         assert cursor.fetchone()[0] == 0
+
+
+@pytest.mark.django_db(transaction=True)
+def test_platform_seed_reverse_keeps_used_platforms_and_forward_skips_them() -> None:
+    from apps.people.models import Platform
+    from apps.people.services import rename_platform
+    from apps.people.tests.factories import make_account
+
+    call_command("migrate", "people", "0002", verbosity=0)
+    call_command("migrate", verbosity=0)  # transaction tests start flushed: seed again
+    tiktok = Platform.objects.get(name="TikTok")
+    make_account(platform=tiktok)
+    rename_platform(tiktok.pk, mode=PrivacyMode.PRIVATE, name="TikTok VN")
+    call_command("migrate", "people", "0002", verbosity=0)
+    assert list(Platform.objects.values_list("name", flat=True)) == ["TikTok VN"]  # in use
+    call_command("migrate", verbosity=0)  # the renamed row is skipped, not inserted twice
+    assert Platform.objects.filter(pk=tiktok.pk).get().name == "TikTok VN"
+    assert Platform.objects.filter(seeded=True).count() == 12
