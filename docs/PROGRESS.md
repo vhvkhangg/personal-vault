@@ -93,7 +93,7 @@ Single place for project state. Update at every step boundary; history lives in 
   blocker fixed, round 2 clean. Spec `docs/modules/people.md` → Slice 2, plan
   `docs/plans/4-2-accounts.md`.
 - Phase 4, slice 3 **Follow decision log**: spec written (`docs/modules/people.md` →
-  Slice 3). Next: owner approves the spec, then the plan.
+  Slice 3); approved, plan `docs/plans/4-3-follow-log.md`. Next: tests first.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

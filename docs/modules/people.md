@@ -329,15 +329,9 @@ exactly when its account does); export columns; admin through services; canary.
 ### Deferred
 - The quick check (slice 4); reminders to re-check "Đang cân nhắc" (not planned).
 
-### Open questions
-Ranked; the default stands with "ok".
-1. The four decisions of the brief, in any order. Default: ok.
-2. Each decision: date (today by default, earlier allowed, never later), reason up to 500
-   characters, "Nơi thấy" as free text up to 500 (a link or words). Default: ok.
-3. The current decision is the newest; the account shows it and the list filters by it.
-   Default: ok.
-4. A new account can be saved with its first decision in one step. Default: ok.
-5. Admin: the history read-only on the account page plus fields for a new decision; a
-   decision page to fix or remove one. Default: ok.
-6. Export: the current decision, its date and reason; reasons and places are not
-   searched. Default: ok.
+Decisions (owner, 2026-11-29): the four decisions in any order; a date (today by default,
+earlier allowed, never later), a reason and a "Nơi thấy" of free text up to 500
+characters; the newest decision is the current one, shown and filterable; a new account
+may be saved with its first decision; history read-only on the account page with fields
+for a new one, a decision page to fix or remove; the export shows the current decision,
+date and reason; reasons and places are not searched.
