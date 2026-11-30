@@ -110,3 +110,83 @@ longer move their ends' revs; the login account, PIN and lock are not synced; se
 share one fixed rev and pre-sync edits of them are not carried; a reversible data
 migration gives existing rows a rev and records one change per existing record; admin
 lists the changes read-only.
+
+## Slice 2 — The bundle format and the keys
+
+### What the owner gets
+On each machine, once: `manage.py sync_setup` asks for the machine's name and the shared
+passphrase (typed twice, never shown), and keeps the passphrase in Windows Credential
+Manager. Admin shows this machine's name, whether the passphrase is set, and how many
+changes wait. Nothing is sent yet (slice 3); this slice makes the file that will be.
+
+### The `sync` app
+- A new app with the label `sync` (approved in ADR-0001). A cross-cutting app: it imports
+  `vault` (and reads every row through `vault.internal`, as indexing does: trash,
+  tombstones, PRIVATE), never a feature app.
+- `Machine` (not synced): one row, this machine's `name` (`[a-z0-9-]`, 1–20, e.g.
+  `desktop`, `laptop`) and the last bundle `sequence` (slice 3). The two machines must
+  have different names (slice 3 checks the folder).
+- The passphrase is never in the database, `.env`, settings or a log: only in Windows
+  Credential Manager (`keyring`, service "PersonalVault", entry "sync-passphrase"),
+  behind a small `KeyStore` adapter (Pattern: Adapter) that tests replace with a fake.
+
+### What a bundle holds (format version 1)
+A bundle is one file, `<machine>-<sequence>.age` (slice 3 writes it), made of:
+`age passphrase encryption (scrypt)` of `gzip` of UTF-8 JSON:
+
+```json
+{"format": "pv-sync", "version": 1, "machine": "desktop", "sequence": 42,
+ "created_at": "2026-12-01T09:00:00Z", "schema": {"vault": "0015", "people": "0008"},
+ "changes": [{"entity": "vault.entry", "id": "…", "base_rev": "…", "rev": "…",
+              "operation": "upsert", "record": {…}}]}
+```
+
+- One item per record changed since the last push: the record's **full state now**, from
+  the first unsent change's `base_rev` to its current `rev` (several changes to one
+  record travel once). A tombstone carries no record.
+- `schema`: each app's latest migration, so a machine never applies a bundle made by a
+  newer version of the app (slice 4 refuses it and says "update the app first").
+- An entry's record: its `Entry` fields, its kind's module row (story, film, person,
+  account…), and its children (names, tag links, episodes, follow decisions). Another
+  record: its fields. Values: ids as text, dates and times as ISO 8601 in UTC, links as
+  the id of the row they name, never a name.
+- Who serialises what (Pattern: Registry): `vault` gives the entry core, names, tag
+  links, tags, groups and reference rows; each feature app registers, in
+  `AppConfig.ready()`, its module row and children (`film` its episodes, `people` its
+  decisions, links and platforms). A module added later registers its own.
+
+### Use cases
+- `sync_setup` (command): the machine name (asked once; changing it later is refused
+  once a bundle was sent, slice 3) and the passphrase, typed twice, at least 12
+  characters (open question 3); `--passphrase-only` to type it again on this machine.
+- `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
+  (format, version and schema checked; a wrong passphrase or a damaged file is one
+  fixed error, never a partial read). In memory only: no plain file is ever written.
+
+### Privacy
+- A bundle holds every record, PRIVATE ones and the trash included (full two-way sync,
+  brief §5): it is only ever written encrypted, and only into the sync folder.
+- The file name carries the machine name and a number, nothing else.
+- The passphrase is typed with `getpass` (no echo, not in the shell history), kept only
+  in Credential Manager, and never logged or shown; errors never contain it or any
+  record value.
+- Records are read through `vault.internal` (every row), never through `api`, `admin`
+  or the PUBLIC/PRIVATE selectors; `sync` exposes no endpoint in this slice.
+
+### Tests (written first)
+- Round trip: every synced model (the record table of slice 1) of a populated database
+  → bundle → read back → the same values; every field of every synced model appears in
+  its record (a forgotten field fails), and a new synced model without a serialiser fails.
+- A wrong passphrase, a damaged file, an unknown format or version, a newer schema:
+  one fixed error each, nothing applied.
+- No plain text: the bundle bytes contain no record value (the canary marker) and start
+  with the age header.
+- `sync_setup`: name rules, passphrase typed twice and at least 12 characters, stored
+  through the `KeyStore` fake, never printed.
+- Architecture: `sync` imports no feature app; only `sync` and indexing read
+  `vault.internal`.
+
+### Deferred
+- Writing and reading the Drive folder, the sequence, checking both machines use the same
+  passphrase (slice 3); applying (slice 4); backups (slice 5).
+

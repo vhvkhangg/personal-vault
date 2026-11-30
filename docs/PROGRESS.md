@@ -129,7 +129,9 @@ Single place for project state. Update at every step boundary; history lives in 
   with chain checks and a record table; admin list read-only). Code + privacy review: 2
   rounds each; round-1 code findings (no-op saves, a broken chain, migration order,
   scan and table guards) fixed; round 2 clean. Spec `docs/modules/sync.md` → Slice 1,
-  plan `docs/plans/5-1-outbox.md`. Next: slice 2 spec (bundle format and keys).
+  plan `docs/plans/5-1-outbox.md`.
+- Phase 5, slice 2 **The bundle format and the keys**: spec written
+  (`docs/modules/sync.md` → Slice 2). Next: owner approval and open questions.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
