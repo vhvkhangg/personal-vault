@@ -107,8 +107,8 @@ Single place for project state. Update at every step boundary; history lives in 
   code finding (more share-link path words) fixed without a 3rd round. Spec
   `docs/modules/people.md` → Slice 4, plan `docs/plans/4-4-quick-check.md`. Later: split
   `people/selectors.py` (~470 lines) into a package.
-- Phase 4, slice 5 **Credits and "Chuyển thể từ"**: spec written
-  (`docs/modules/people.md` → Slice 5). Next: owner approval and open questions.
+- Phase 4, slice 5 **Credits and "Chuyển thể từ"**: spec approved
+  (`docs/modules/people.md` → Slice 5); plan `docs/plans/4-5-credits.md`. Next: step 1.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

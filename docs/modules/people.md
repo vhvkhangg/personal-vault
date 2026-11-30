@@ -429,7 +429,7 @@ truyện". The authors and cast typed so far become people in one step.
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Credit` (people) | — (links a work and a person) | `work` (FK `vault.Entry`, CASCADE), `person` (FK `Person`, CASCADE), `role` (`CreditRole`), `character` (text ≤ 100), `position` (small int) | Unique (work, person, role); ordered by role, then `position` |
-| `Film.adapted_from` (film) | — (a field) | FK `vault.Entry`, SET_NULL, null | Always a story; one source per film (open question 3) |
+| `Film.adapted_from` (film) | — (a field) | FK `vault.Entry`, SET_NULL, null | Always a story; one source per film |
 
 - `CreditRole` (Vai trò): Tác giả, Họa sĩ (for a story); Đạo diễn, Biên kịch, Diễn viên
   (for a film); Khác (both). A role that does not fit the work's kind is refused.
@@ -442,8 +442,8 @@ truyện". The authors and cast typed so far become people in one step.
   wrote a story, a friend acted in a short film).
 - `adapted_from` is checked through `fiction.selectors` (a story this mode can see), so
   `film` never imports `fiction` models.
-- `Work.creators_text` and `Film.cast_text` go away after the conversion below (open
-  question 1): one fact in one place.
+- `Work.creators_text` and `Film.cast_text` go away after the conversion below: one
+  fact in one place.
 
 ### Use cases (services)
 - `add_credit(work_id, *, mode, now, person_id, role, character, position=None)`,
@@ -454,7 +454,7 @@ truyện". The authors and cast typed so far become people in one step.
 - `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
   new name" path: a new Người sáng tác, then the credit, in one transaction. The new
   person is PRIVATE (an override) when the work is not PUBLIC, so a hidden 18+ story's
-  author never appears in PUBLIC mode (open question 2).
+  author never appears in PUBLIC mode.
 - `update_film(…, adapted_from=…)`: the source must be a story this mode sees. As with an
   account's person: compared with the source this mode sees; resending what is shown
   writes nothing; any other change needs PRIVATE mode, with the same answer whether a
@@ -474,7 +474,7 @@ truyện". The authors and cast typed so far become people in one step.
 - `list_adaptations(story_id, *, mode)` (fiction): the visible films made from it.
 - Search: a work's search document loses the typed authors and cast and gains no person
   name (privacy.md → Derived data: a hidden person's name would ride on a PUBLIC
-  story). Searching a name finds the person, who lists their works (open question 4).
+  story). Searching a name finds the person, who lists their works.
 
 ### API
 | Method | Path | Purpose |
@@ -495,7 +495,7 @@ fields for a new one: a person picked by name or a new name typed, the role, the
 character. A credit page edits and removes them. The film page picks its source story by
 name. The person page lists their works. All through the services.
 
-### Conversion (a data migration, owner approves)
+### Conversion (a data migration, owner approved)
 Each work's `creators_text` (role Tác giả for a story, Đạo diễn for a film) and
 `cast_text` (Diễn viên) is split on `,` `;` `、` `，` `/` and new lines; each name is
 trimmed and NFC. A name links to an existing live person with that exact name (any of
@@ -535,3 +535,10 @@ canary.
 ### Deferred
 - A person's photo (media, Phase 7); credits for other modules (`music`, Phase 10); a
   film adapted from several stories, or from another film (not planned).
+
+Decisions (owner, 2026-11-30): credits are links from a work to a person with a role,
+a character (actors only) and the owner's order; roles Tác giả, Họa sĩ, Khác for a
+story and Đạo diễn, Biên kịch, Diễn viên, Khác for a film; the typed authors and cast
+converted into people by a reversible data migration, then the two text columns
+dropped; a person created from a work that is not PUBLIC is PRIVATE; one source story
+per film; search finds the person, no longer the work by its author's name.
