@@ -24,8 +24,10 @@ outbox. Until Phase 5 the outbox is simply not written yet; services are still t
 write path, so adding it later touches one place per service: `services.create_entry`
 and `services.save_with_stamp` for entries.
 
-Synced records that are not entries (Phase 2 review, 2026-11-26) have no `rev` yet and
-get one in Phase 5.1, with a stamp helper like `save_with_stamp`:
+Synced records that are not entries (Phase 2 review, 2026-11-26) get a `rev` in Phase
+5.1, with a stamp helper like `save_with_stamp` (the records and their units:
+[modules/sync.md](modules/sync.md) → Slice 1; links such as relationships and credits
+have their own rev and leave their ends' revs alone):
 - tag groups and tags (`create_group`, `update_group`, `delete_group`, `create_tag`,
   `rename_tag`, `delete_tag`). Two machines can create the same tag name offline with
   different ids: apply treats "same group and normalized name, different id" as a

@@ -31,14 +31,14 @@ A change names one **record**; slice 3 sends the record's full state after the c
 | A platform (`people.platform`) | The row | new `rev` |
 | A reference row (`vault.country`, `vault.language`, `vault.currency`) | The owner's edits: names, "thường dùng" | new `rev` |
 
-- **Links get their own `rev`** (a change from Phase 4, open question 1): a relationship or
+- **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a relationship or
   credit write no longer gives both people (or the work) a new rev. Otherwise adding a
   credit on one machine and editing the person on the other would look like a conflict on
   the person, although they changed different things. `vault.bump_rev` goes away.
 - **Child rows** (names, tag links, episodes, decisions) have no rev: they travel with
   their entry, and every child write already stamps the entry (`save_with_stamp`).
-- **Not synced:** the login account, PIN and lock state (each machine has its own, open
-  question 2); sessions; the outbox itself; the search and name indexes (rebuilt from the
+- **Not synced:** the login account, PIN and lock state (each machine has its own, owner
+  2026-11-30); sessions; the outbox itself; the search and name indexes (rebuilt from the
   records on the receiving side).
 
 ### Model (in `vault`)
@@ -66,14 +66,14 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
   their own: the receiving machine deletes them the same way.
 - Trash and restore are ordinary changes (`deleted_at`), not tombstones.
 
-### The first changes (a data migration, owner approves)
+### The first changes (a data migration, owner approved)
 - Every existing entry gets one `upsert` change (`base_rev` empty, its current `rev`).
 - Records that get a `rev` now: rows the owner made (tags and groups not in the seed,
   added platforms, relationships, credits) get a new random rev and one `upsert` change.
 - **Seeded rows** (the fixed-id tags, groups and platforms, and the reference rows from
   `reference_data.json`) are the same on both machines: they get one fixed rev, the
   same everywhere, and no change. An owner's edit of a seeded row after today syncs
-  normally; one made before today is not carried (open question 3).
+  normally; one made before today is not carried (owner 2026-11-30).
 - Reversible: going back removes the changes and the new `rev` columns.
 
 ### Privacy
@@ -102,3 +102,10 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
 ### Deferred
 - Machine name and the bundle format (slice 2); sending, `sent_at` and pruning sent
   changes (slice 3); applying and conflicts (slice 4).
+
+Decisions (owner, 2026-11-30): the outbox in `vault`, ids and revs only; one change per
+write in the writer's transaction; links (relationships, credits) get their own rev and no
+longer move their ends' revs; the login account, PIN and lock are not synced; seeded rows
+share one fixed rev and pre-sync edits of them are not carried; a reversible data
+migration gives existing rows a rev and records one change per existing record; admin
+lists the changes read-only.
