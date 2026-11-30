@@ -42,6 +42,11 @@ class Film(Entry, Work):
     format = models.CharField(max_length=10, choices=FilmFormat.choices)
     style = models.CharField(max_length=15, choices=FilmStyle.choices)
     cast_text = models.CharField(max_length=CAST_MAX_LENGTH, blank=True, default="")
+    # Chuyển thể từ: the story this film was made from, a link to another entry shown
+    # only when the story is visible too. Always a story (checked by the services).
+    adapted_from = models.ForeignKey(
+        Entry, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
 
     class Meta(Work.Meta):
         verbose_name = "phim"

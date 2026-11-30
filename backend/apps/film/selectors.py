@@ -8,12 +8,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquery
+from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquery, UUIDField
 from django.db.models.functions import Coalesce
 
 from apps.film.models import Episode, Film
 from apps.people import selectors as people
 from apps.vault import selectors as vault
+from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
 
 
@@ -36,6 +37,21 @@ def _with_counts(films: QuerySet[Film]) -> QuerySet[Film]:
     )
 
 
+# Annotations on film rows: the source story ("Chuyển thể từ"), only when it is visible.
+SOURCE, SOURCE_NAME = "pv_source", "pv_source_name"
+
+
+def _with_source(films: QuerySet[Film], *, mode: PrivacyMode) -> QuerySet[Film]:
+    # A link between two entries: the story shows only when visible and live (both ends).
+    story = vault.entry_rows(Entry.objects.filter(pk=OuterRef("adapted_from")), mode=mode)
+    return films.annotate(
+        **{
+            SOURCE: Subquery(story.values("pk")[:1], output_field=UUIDField()),
+            SOURCE_NAME: Subquery(story.values(vault.PRIMARY_NAME)[:1]),
+        }
+    )
+
+
 def list_film(
     *,
     mode: PrivacyMode,
@@ -44,9 +60,13 @@ def list_film(
     style: str | None = None,
     country_id: UUID | None = None,
     person_id: UUID | None = None,
+    adapted: bool | None = None,
+    source_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
 ) -> QuerySet[Film]:
-    """Visible live films, newest first, narrowed by the filters that are given."""
+    """Visible live films, newest first, narrowed by the filters that are given. A film
+    whose source this mode cannot see counts as not adapted: the link vanishes, and so
+    does the filter hit."""
     films = Film.objects.order_by("-created_at", "-id")
     if status is not None:
         films = films.filter(status=status)
@@ -58,11 +78,18 @@ def list_film(
         films = films.filter(country_id=country_id)
     if person_id is not None:  # through the credits this mode sees
         films = films.filter(pk__in=people.credited_work_ids(person_id, mode=mode))
-    return _with_counts(vault.entry_rows(films, mode=mode, tag_ids=tag_ids))
+    rows = _with_source(
+        _with_counts(vault.entry_rows(films, mode=mode, tag_ids=tag_ids)), mode=mode
+    )
+    if adapted is not None:
+        rows = rows.filter(**{f"{SOURCE}__isnull": not adapted})
+    if source_id is not None:
+        rows = rows.filter(**{SOURCE: source_id})
+    return rows
 
 
 def get_film(entry_id: UUID, *, mode: PrivacyMode) -> Film:
-    film = _with_counts(vault.entry_rows(Film.objects.filter(pk=entry_id), mode=mode)).first()
+    film = list_film(mode=mode).filter(pk=entry_id).first()
     if film is None:
         raise vault.EntryNotFound
     return film

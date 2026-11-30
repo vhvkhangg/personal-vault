@@ -17,6 +17,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from apps.fiction import selectors as fiction
 from apps.film import selectors
 from apps.film.models import (
     CAST_MAX_LENGTH,
@@ -28,10 +29,11 @@ from apps.film.models import (
     FilmStyle,
 )
 from apps.vault import services as vault
+from apps.vault.models import Entry
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode, Sensitivity
 
-FILM_FIELDS = frozenset({"format", "style", "cast_text"})
+FILM_FIELDS = frozenset({"format", "style", "cast_text", "adapted_from"})
 EPISODE_FIELDS = frozenset({"title", "watched", "watched_on"})
 EPISODES_PER_ADD = 500
 
@@ -40,6 +42,14 @@ class InvalidFilmValue(VaultError, ValueError):
     """A film's format and style must be in their lists; the cast up to 500 characters."""
 
     public_message = "Unknown film format or style, or a cast over 500 characters."
+
+
+class SourceChangeNeedsPrivateMode(VaultError):
+    """A film's source story changes in PRIVATE mode only: PUBLIC mode cannot see a
+    hidden story, so it could neither keep nor replace that link without telling (as for
+    an account's person)."""
+
+    public_message = "Unlock PRIVATE mode to change the story a film was adapted from."
 
 
 class InvalidEpisodeRange(VaultError, ValueError):
@@ -58,7 +68,7 @@ class InvalidEpisodeValue(VaultError, ValueError):
     public_message = "An episode has a title up to 200 characters and a date only when watched."
 
 
-def _cleaned_own(values: Mapping[str, object]) -> dict[str, object]:
+def _cleaned_own(values: Mapping[str, object], *, mode: PrivacyMode) -> dict[str, object]:
     """The film's own fields in `values`, checked and normalised."""
     cleaned = dict(values)
     if "format" in values and values["format"] not in FilmFormat.values:
@@ -72,7 +82,18 @@ def _cleaned_own(values: Mapping[str, object]) -> dict[str, object]:
         cleaned["cast_text"] = unicodedata.normalize("NFC", cast).strip()
         if len(cleaned["cast_text"]) > CAST_MAX_LENGTH:  # type: ignore[arg-type]
             raise InvalidFilmValue
+    if "adapted_from" in values:
+        cleaned["adapted_from"] = _source(values["adapted_from"], mode=mode)
     return cleaned
+
+
+def _source(value: object, *, mode: PrivacyMode) -> Entry | None:
+    """The source story, one this mode sees (a hidden one is "not found")."""
+    if value is None:
+        return None
+    if not isinstance(value, UUID):
+        raise InvalidFilmValue
+    return fiction.get_fiction(value, mode=mode)
 
 
 def create_film(
@@ -83,11 +104,15 @@ def create_film(
     format: FilmFormat,
     style: FilmStyle,
     cast_text: str = "",
+    adapted_from: UUID | None = None,
     work: vault.WorkData = vault.WorkData(),  # noqa: B008 - frozen, never mutated
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Film:
-    own = _cleaned_own({"format": format, "style": style, "cast_text": cast_text})
+    own = _cleaned_own(
+        {"format": format, "style": style, "cast_text": cast_text, "adapted_from": adapted_from},
+        mode=mode,
+    )
     film = vault.create_work(
         Film,
         mode=mode,
@@ -104,11 +129,28 @@ def create_film(
 def update_film(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Film:
-    own = _cleaned_own({k: v for k, v in changes.items() if k in FILM_FIELDS})
+    changes = _without_shown_source(entry_id, changes, mode=mode)
+    own = _cleaned_own({k: v for k, v in changes.items() if k in FILM_FIELDS}, mode=mode)
     film = vault.update_work(
         Film, entry_id, mode=mode, now=now, changes={**changes, **own}, own_fields=FILM_FIELDS
     )
     return selectors.get_film(film.pk, mode=mode)
+
+
+def _without_shown_source(
+    entry_id: UUID, changes: Mapping[str, object], *, mode: PrivacyMode
+) -> Mapping[str, object]:
+    """The source is compared with the one this mode sees (a hidden one reads as none):
+    resending what is shown writes nothing and keeps a hidden link; any other change
+    needs PRIVATE mode, with the same answer whether a hidden link exists."""
+    if "adapted_from" not in changes:
+        return changes
+    shown = getattr(selectors.get_film(entry_id, mode=mode), selectors.SOURCE, None)
+    if changes["adapted_from"] == shown:
+        return {k: v for k, v in changes.items() if k != "adapted_from"}
+    if mode is not PrivacyMode.PRIVATE:
+        raise SourceChangeNeedsPrivateMode
+    return changes
 
 
 # --- episodes -------------------------------------------------------------------------
