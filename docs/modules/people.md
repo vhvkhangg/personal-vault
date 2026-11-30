@@ -59,9 +59,9 @@ in search and dedup; export them to markdown.
   `set_sensitivity`'s job.
 - `add_relationship(person_id, *, mode, now, other_id, kind, in_contact, description)`,
   `update_relationship(relationship_id, …)`, `remove_relationship(relationship_id, …)`:
-  both persons resolve by mode (a hidden one is "not found"); each write gives both
-  persons a new `rev`, so sync sees it on either side, but no new `updated_at` (the
-  other end may be hidden; a moved date would show that something happened).
+  both persons resolve by mode (a hidden one is "not found"); a relationship is a
+  synced record with its own `rev`, and a write leaves both persons' rev and
+  `updated_at` alone (since Phase 5, [sync.md](sync.md) → Slice 1).
 - Rules a person shares with works are reused, not copied: names through
   `vault.add_name`, the country through `get_reference` by mode, writes through
   `create_entry` / `save_with_stamp`.
@@ -118,7 +118,7 @@ Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu th�
 Roles and their default sensitivity (property test over role × NSFW × override); one
 "Chính tôi"; create and update rules (ranges, birthdays that exist), PUBLIC-mode
 refusals; relationships (no self link,
-one order, duplicates refused, both ends by mode, a new rev for both); `visible_links`
+one order, duplicates refused, both ends by mode, its own rev); `visible_links`
 (property test: a link shows exactly when both ends do); hidden and trashed → 404 on
 every endpoint; search and dedup; export; admin through services; canary.
 
@@ -448,8 +448,8 @@ truyện". The authors and cast typed so far become people in one step.
 ### Use cases (services)
 - `add_credit(work_id, *, mode, now, person_id, role, character, position=None)`,
   `update_credit(credit_id, …)` (role, character, position), `remove_credit(credit_id,
-  …)`: work and person resolve by mode (a hidden one is "not found"); each write gives
-  both a new `rev` but no new `updated_at`, as relationships do. Allowed in PUBLIC mode:
+  …)`: work and person resolve by mode (a hidden one is "not found"); a credit has its
+  own `rev` and leaves both ends alone, as relationships do ([sync.md](sync.md) → Slice 1). Allowed in PUBLIC mode:
   both ends are visible there, so the credit is too; but the order changes in PRIVATE
   mode only (Privacy notes).
 - `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
@@ -536,7 +536,7 @@ accounts do.
   writes.
 
 ### Tests (written first)
-Roles per kind; unique credit; order; ends by mode and a new rev for both; the new-person
+Roles per kind; unique credit; order; ends by mode and its own rev; the new-person
 path and its sensitivity; the source rules (a story only, PRIVATE-mode change, resend
 writes nothing); `visible_links` for credits (property test); the `person` and `adapted`
 filters in both modes; the conversion (splitting, matching, sensitivity, reverse);

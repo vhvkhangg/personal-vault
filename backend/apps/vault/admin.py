@@ -15,8 +15,8 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 
 from apps.vault import services
-from apps.vault.models import Country, Currency, Language, Tag, TagGroup
-from apps.vault.selectors import ReferenceList
+from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup
+from apps.vault.selectors import ReferenceList, list_changes
 from shared.privacy import PrivacyMode, request_mode
 
 # ModelForm and ModelAdmin are generic only in the type stubs, not at runtime.
@@ -266,3 +266,43 @@ class CurrencyAdmin(ReferenceAdmin):
     list_display = ["code", "symbol", "minor_units", "name_vi", "name_en", "common"]
     fields = ["code", "symbol", "minor_units", "name_vi", "name_en", "common"]
     readonly_fields = ["code", "symbol", "minor_units"]
+
+
+# --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------
+
+ENTITY_LABELS = {
+    "vault.entry": "Bản ghi chính", "vault.taggroup": "Nhóm tag", "vault.tag": "Tag",
+    "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
+    "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
+    "people.credit": "Người tham gia",
+}  # fmt: skip
+OPERATION_LABELS = {"upsert": "tạo / sửa", "tombstone": "xóa hẳn"}
+
+
+@admin.register(SyncChange)
+class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+    """Hộp thư đi, read-only: what kind of record, its id, what happened, when, sent.
+    Ids only, never a title (the change holds none)."""
+
+    list_display = ["record", "entity_id", "action", "created_at", "sent_at"]
+    list_filter = ["entity", "operation"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[SyncChange]:
+        return list_changes(mode=request_mode(request))
+
+    @admin.display(description="loại bản ghi", ordering="entity")
+    def record(self, obj: SyncChange) -> str:
+        return ENTITY_LABELS.get(obj.entity, obj.entity)
+
+    @admin.display(description="thay đổi", ordering="operation")
+    def action(self, obj: SyncChange) -> str:
+        return OPERATION_LABELS.get(obj.operation, obj.operation)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False

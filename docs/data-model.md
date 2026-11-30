@@ -57,3 +57,10 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
   the trash and is recorded for sync as a tombstone.
 - Media files are referenced by a path relative to the Drive media folder, never by an
   absolute path.
+
+## Sync records (Phase 5)
+Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
+reference rows, platforms, relationships and credits (a link has its own rev and leaves
+its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
+id, base rev, rev, upsert or tombstone, sent. Ids and revs only. Seeded rows share the
+fixed `SEED_REV`. Details: [modules/sync.md](modules/sync.md) → Slice 1.

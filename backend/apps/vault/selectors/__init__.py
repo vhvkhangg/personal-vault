@@ -17,6 +17,9 @@ from apps.vault.selectors.names import (
     list_names,
     other_names_by_entry,
 )
+from apps.vault.selectors.outbox import (
+    list_changes,
+)
 from apps.vault.selectors.reference import (
     REFERENCE_MODELS,
     ReferenceList,
@@ -86,6 +89,7 @@ __all__ = [
     "get_tag",
     "get_trashed_entry",
     "in_trash",
+    "list_changes",
     "list_entries",
     "list_entry_tags",
     "list_names",

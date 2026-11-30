@@ -120,7 +120,8 @@ Single place for project state. Update at every step boundary; history lives in 
 - **Phase 4 done** on 2026-11-30 (people, accounts and platforms, follow log, quick
   check, credits).
 - Phase 5, slice 1 **The outbox**: spec approved (`docs/modules/sync.md` → Slice 1);
-  plan `docs/plans/5-1-outbox.md`. Next: step 1.
+  plan `docs/plans/5-1-outbox.md`. Built (outbox model and recorder, revs and the first
+  changes, services, completeness test, admin list). Next: gate, then review.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
