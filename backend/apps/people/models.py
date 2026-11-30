@@ -100,6 +100,8 @@ class Relationship(models.Model):
     person_b = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="+")
     kind = models.CharField(max_length=20, choices=RelationshipKind.choices)
     in_contact = models.BooleanField(default=True)  # Còn liên lạc
+    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
+    rev = models.UUIDField(default=new_id, editable=False)
     description = models.CharField(
         max_length=RELATIONSHIP_DESCRIPTION_MAX_LENGTH, blank=True, default=""
     )
@@ -133,6 +135,8 @@ class Platform(models.Model):
     name = models.CharField(max_length=PLATFORM_NAME_MAX_LENGTH)
     normalized = models.CharField(max_length=PLATFORM_NAME_MAX_LENGTH, unique=True, editable=False)
     seeded = models.BooleanField(default=False, editable=False)
+    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
+    rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:
         verbose_name = "nền tảng"
@@ -248,6 +252,8 @@ class Credit(models.Model):
     role = models.CharField(max_length=20, choices=CreditRole.choices)
     character = models.CharField(max_length=CHARACTER_MAX_LENGTH, blank=True, default="")
     position = models.PositiveSmallIntegerField(default=0)  # the owner's order in the work
+    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
+    rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:
         verbose_name = "người tham gia"

@@ -208,3 +208,46 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
     # except for the name three people now share (docstring: a known limit of a re-run)
     assert Person.objects.count() == people_before + 1
     assert credited(story.pk) == [("Tác giả A", "author"), ("Tác giả B", "author")]
+
+
+BEFORE_FIRST_CHANGES = [("vault", "0013_sync_changes"), ("people", "0007_sync_revs")]
+SEEDED_TAG = UUID("01a21261-aef7-76da-9745-1528787655e6")  # "HE" (vault 0007)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_first_changes_record_every_existing_record_but_seeded_rows() -> None:
+    from apps.people.models import Platform
+    from apps.vault.models import Country, SyncChange, Tag
+    from shared.ids import SEED_REV
+
+    # transaction=True tests start from flushed tables: seed again, then step back.
+    call_command("migrate", "vault", "0006", verbosity=0)
+    call_command("migrate", verbosity=0)
+    call_command("migrate", "vault", "0013", verbosity=0)  # people 0008 goes back too
+    apps = MigrationExecutor(connection).loader.project_state(BEFORE_FIRST_CHANGES).apps
+    entry = apps.get_model("vault", "Entry").objects.create(kind="fiction.fiction")
+    group = apps.get_model("vault", "TagGroup").objects.get(name="Khác")
+    own_tag = apps.get_model("vault", "Tag").objects.create(
+        group=group, name="Tag riêng", normalized="tag riêng"
+    )
+    own_platform = apps.get_model("people", "Platform").objects.create(
+        name="Nền tảng riêng", normalized="nền tảng riêng"
+    )
+    call_command("migrate", verbosity=0)
+
+    def recorded(entity: str) -> set[UUID]:
+        return set(SyncChange.objects.filter(entity=entity).values_list("entity_id", flat=True))
+
+    assert recorded("vault.entry") == {entry.pk}
+    assert SyncChange.objects.get(entity_id=entry.pk).rev == entry.rev  # its current rev
+    assert recorded("vault.tag") == {own_tag.pk}
+    assert recorded("people.platform") == {own_platform.pk}
+    assert not SyncChange.objects.filter(base_rev__isnull=False).exists()  # all new records
+    # Seeded rows: the same fixed rev on both machines, and no change.
+    assert Tag.objects.get(pk=SEEDED_TAG).rev == SEED_REV
+    assert set(Country.objects.values_list("rev", flat=True)) == {SEED_REV}
+    assert set(Platform.objects.filter(seeded=True).values_list("rev", flat=True)) == {SEED_REV}
+    assert Tag.objects.get(pk=own_tag.pk).rev == SyncChange.objects.get(entity_id=own_tag.pk).rev
+
+    call_command("migrate", "vault", "0014", verbosity=0)  # back: the changes go
+    assert not SyncChange.objects.exists()

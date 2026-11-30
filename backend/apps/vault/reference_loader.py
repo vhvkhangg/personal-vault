@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from shared.ids import SEED_REV
+
 DATA_FILE = Path(__file__).resolve().parent / "reference_data.json"
 
 
@@ -32,8 +34,14 @@ def insert_missing(
         rows = rows_by_table[table]
         fields = {field.name for field in model._meta.concrete_fields} - {"id"}
         present = set(model.objects.values_list("code", flat=True))
+        # The same rows on both machines: the fixed seed rev, so sync sees no change.
+        seed = {"rev": SEED_REV} if "rev" in fields else {}
         model.objects.bulk_create(
-            model(**{key: value for key, value in row.items() if key in fields}, id=UUID(row["id"]))
+            model(
+                **{key: value for key, value in row.items() if key in fields},
+                **seed,
+                id=UUID(row["id"]),
+            )
             for row in rows
             if row["code"] not in present
         )

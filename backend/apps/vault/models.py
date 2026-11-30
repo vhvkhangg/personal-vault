@@ -113,6 +113,8 @@ class TagGroup(models.Model):
     # At most one tag of this group per entry (an ending is HE or BE, not both).
     single_choice = models.BooleanField(default=False)
     position = models.PositiveSmallIntegerField(default=0)
+    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
+    rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:
         ordering = ["position", "name"]
@@ -131,6 +133,8 @@ class Tag(models.Model):
     group = models.ForeignKey(TagGroup, on_delete=models.PROTECT, related_name="tags")
     name = models.CharField(max_length=TAG_NAME_MAX_LENGTH)
     normalized = models.CharField(max_length=TAG_NAME_MAX_LENGTH, editable=False)
+    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
+    rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:
         constraints = [
@@ -172,6 +176,8 @@ class ReferenceItem(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
+    rev = models.UUIDField(default=new_id, editable=False)
     name_vi = models.CharField(max_length=REFERENCE_NAME_MAX_LENGTH)
     name_en = models.CharField(max_length=REFERENCE_NAME_MAX_LENGTH)
     # Shown first in pickers ("thường dùng").
