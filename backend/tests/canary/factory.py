@@ -196,7 +196,6 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             names=[NewName(title, NameLanguage.VI)],
             format=FictionFormat.COMIC if comic else FictionFormat.TEXT,
             work=WorkData(
-                creators_text=f"synthetic author{marker}",
                 review=f"synthetic review{marker}",
                 status=ProgressStatus.IN_PROGRESS if comic else None,
                 country_id=vietnam.pk if comic else None,
@@ -220,7 +219,7 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
 
 def _films(fixtures: Fixtures) -> list[UUID]:
     """Films: one PUBLIC, and PRIVATE ones by NSFW and by override, with the canary in
-    every text field (names, directors, cast, review, episode titles). One PRIVATE film is
+    every text field (names, review, episode titles). One PRIVATE film is
     an animated series from Japan in progress (the filters), one goes to the trash. Each
     has two episodes, one watched. Returns the ids to trash."""
     now = SystemClock().now()
@@ -242,9 +241,7 @@ def _films(fixtures: Fixtures) -> list[UUID]:
             names=[NewName(title, NameLanguage.VI)],
             format=FilmFormat.SERIES if anime else FilmFormat.MOVIE,
             style=FilmStyle.ANIMATION if anime else FilmStyle.LIVE_ACTION,
-            cast_text=f"synthetic cast{marker}",
             work=WorkData(
-                creators_text=f"synthetic director{marker}",
                 review=f"synthetic film review{marker}",
                 status=ProgressStatus.IN_PROGRESS if anime else None,
                 country_id=japan.pk if anime else None,

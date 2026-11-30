@@ -15,5 +15,5 @@ if TYPE_CHECKING:
 
 
 def fiction_text(entry: Entry) -> Iterable[str]:
-    row = Fiction.objects.filter(pk=entry.pk).values_list("creators_text", "review").first()
+    row = Fiction.objects.filter(pk=entry.pk).values_list("review").first()
     return row or ()

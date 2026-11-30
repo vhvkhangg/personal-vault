@@ -25,7 +25,7 @@ def test_admin_adds_a_story_with_its_name(admin_client: Client) -> None:
     response = admin_client.post(
         "/admin/fiction/fiction/add/",
         {"name": "Truyện từ admin", "format": FictionFormat.TEXT, "progress": "", "review": "",
-         "creators_text": "", "release_status": "", "status": ""},
+         "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 302
     story = Fiction.objects.get()
@@ -39,7 +39,7 @@ def test_admin_edits_through_the_service(admin_client: Client) -> None:
     rev = story.rev
     response = admin_client.post(
         f"/admin/fiction/fiction/{story.pk}/change/",
-        {"format": FictionFormat.COMIC, "progress": "Chương 9", "review": "", "creators_text": "",
+        {"format": FictionFormat.COMIC, "progress": "Chương 9", "review": "",
          "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 302
@@ -54,7 +54,7 @@ def test_admin_shows_a_bad_year_as_a_form_error(admin_client: Client) -> None:
     response = admin_client.post(
         f"/admin/fiction/fiction/{story.pk}/change/",
         {"format": FictionFormat.TEXT, "year": 3000, "progress": "", "review": "",
-         "creators_text": "", "release_status": "", "status": ""},
+         "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 200
     story.refresh_from_db()
@@ -105,7 +105,7 @@ def test_admin_refuses_a_name_without_letters(admin_client: Client) -> None:
     response = admin_client.post(
         "/admin/fiction/fiction/add/",
         {"name": "???", "format": FictionFormat.TEXT, "progress": "", "review": "",
-         "creators_text": "", "release_status": "", "status": ""},
+         "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 200  # a form error, not a 500
     assert not Fiction.objects.exists()
@@ -114,7 +114,7 @@ def test_admin_refuses_a_name_without_letters(admin_client: Client) -> None:
 @pytest.mark.django_db
 def test_author_names_are_kept_out_of_autofill(admin_client: Client) -> None:
     page = admin_client.get("/admin/fiction/fiction/add/").content.decode()
-    for field in ("name", "creators_text"):
+    for field in ("name",):
         tag = (
             page.split(f'name="{field}"')[0].rsplit("<input", 1)[1]
             + page.split(f'name="{field}"')[1].split(">", 1)[0]
@@ -127,7 +127,7 @@ def test_admin_can_add_a_private_story(admin_client: Client) -> None:
     response = admin_client.post(
         "/admin/fiction/fiction/add/",
         {"name": "Riêng CANARY-PRIVATE", "format": FictionFormat.TEXT, "nsfw": "on",
-         "progress": "", "review": "", "creators_text": "", "release_status": "", "status": ""},
+         "progress": "", "review": "", "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 302
     story = Fiction.objects.get()

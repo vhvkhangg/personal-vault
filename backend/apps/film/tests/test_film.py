@@ -1,6 +1,5 @@
 """Films and series on the Work base (docs/modules/film.md)."""
 
-import unicodedata
 from datetime import timedelta
 from uuid import UUID
 
@@ -28,26 +27,16 @@ def test_create_keeps_the_film_fields() -> None:
         names=[NewName("Phim tổng hợp", NameLanguage.VI)],
         format=FilmFormat.MOVIE,
         style=FilmStyle.ANIMATION,
-        cast_text="  Diễn viên A, Diễn viên B ",
-        work=WorkData(country_id=japan.pk, creators_text="Đạo diễn C", year=2016),
+        work=WorkData(country_id=japan.pk, year=2016),
     )
     film.refresh_from_db()
     assert film.kind == Film.entry_kind()
     assert (film.format, film.style) == (FilmFormat.MOVIE, FilmStyle.ANIMATION)
-    assert film.cast_text == "Diễn viên A, Diễn viên B"
-    assert (film.country_id, film.creators_text, film.year) == (japan.pk, "Đạo diễn C", 2016)
-
-
-@pytest.mark.django_db
-def test_cast_text_is_stored_nfc() -> None:
-    film = make_film(cast_text=unicodedata.normalize("NFD", "Diễn viên"))
-    assert film.cast_text == unicodedata.normalize("NFC", "Diễn viên")
+    assert (film.country_id, film.year) == (japan.pk, 2016)
 
 
 @pytest.mark.django_db
 def test_film_values_are_checked() -> None:
-    with pytest.raises(services.InvalidFilmValue):
-        make_film(cast_text="x" * 501)
     film = make_film()
     with pytest.raises(services.InvalidFilmValue):
         services.update_film(film.pk, mode=PRIVATE, now=T0, changes={"style": "puppet"})
@@ -74,11 +63,10 @@ def test_update_changes_fields() -> None:
         film.pk,
         mode=PRIVATE,
         now=T0 + timedelta(days=1),
-        changes={"style": FilmStyle.OTHER, "cast_text": "Ai đó", "progress": "S2E4"},
+        changes={"style": FilmStyle.OTHER, "progress": "S2E4"},
     )
-    assert (updated.style, updated.cast_text, updated.progress) == (
+    assert (updated.style, updated.progress) == (
         FilmStyle.OTHER,
-        "Ai đó",
         "S2E4",
     )
 
@@ -121,12 +109,8 @@ def test_a_trashed_film_cannot_be_read_or_changed() -> None:
 
 
 @pytest.mark.django_db
-def test_search_finds_a_film_by_director_cast_and_review() -> None:
-    film = make_film(
-        "Phim thử",
-        cast_text="Diễn viên Ánh Dương",
-        work=WorkData(creators_text="Đạo diễn Minh Khải", review="Cảnh đẹp"),
-    )
-    for text in ("ánh dương", "minh khải", "cảnh đẹp"):
+def test_search_finds_a_film_by_its_review() -> None:
+    film = make_film("Phim thử", work=WorkData(review="Cảnh đẹp"))
+    for text in ("phim thử", "cảnh đẹp"):
         page = search_module(text, mode=PUBLIC, module="film", tag_ids=[], limit=10)
         assert [e.pk for e in page.items] == [film.pk], text

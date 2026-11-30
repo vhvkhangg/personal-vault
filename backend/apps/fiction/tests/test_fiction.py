@@ -8,6 +8,9 @@ import pytest
 from apps.fiction import selectors, services
 from apps.fiction.models import Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.people.models import CreditRole
+from apps.people.services import add_credit
+from apps.people.tests.factories import make_person
 from apps.vault import services as vault_services
 from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, ReleaseStatus, Tag
 from apps.vault.selectors import EntryNotFound, ReferenceNotFound, search_module
@@ -39,7 +42,6 @@ def test_create_keeps_every_field_and_the_names() -> None:
             release_status=ReleaseStatus.COMPLETED,
             status=ProgressStatus.IN_PROGRESS,
             progress="  Chương 15.5 ",
-            creators_text="Thiên Tằm Thổ Đậu",
             review="Hay ở đoạn đầu.",
         ),
     )
@@ -74,7 +76,6 @@ def test_a_story_needs_a_name() -> None:
         WorkData(year=999),
         WorkData(year=2101),
         WorkData(progress="x" * 51),
-        WorkData(creators_text="x" * 301),
     ],
 )
 @pytest.mark.django_db
@@ -178,10 +179,17 @@ def test_list_filters_and_order() -> None:
 
 
 @pytest.mark.django_db
-def test_search_finds_a_story_by_author_and_review() -> None:
-    story = make_fiction(
-        "Truyện thử", work=WorkData(creators_text="Mặc Hương Đồng Khứu", review="Ngược tâm")
-    )
-    for text in ("mặc hương", "ngược tâm", "truyện thử"):
+def test_search_finds_a_story_by_review_and_its_author_as_a_person() -> None:
+    story = make_fiction("Truyện thử", work=WorkData(review="Ngược tâm"))
+    writer = make_person("Mặc Hương Đồng Khứu")
+    add_credit(story.pk, mode=PRIVATE, person_id=writer.pk, role=CreditRole.AUTHOR)
+    for text in ("ngược tâm", "truyện thử"):
         page = search_module(text, mode=PUBLIC, module="fiction", tag_ids=[], limit=10)
         assert [e.pk for e in page.items] == [story.pk], text
+    # A credit is a link, not the story's text: the name finds the person (owner,
+    # 2026-11-30), so a hidden author's name never rides on a PUBLIC story.
+    assert (
+        search_module("mặc hương", mode=PUBLIC, module="fiction", tag_ids=[], limit=10).items == []
+    )
+    people = search_module("mặc hương", mode=PUBLIC, module="people", tag_ids=[], limit=10)
+    assert [e.pk for e in people.items] == [writer.pk]

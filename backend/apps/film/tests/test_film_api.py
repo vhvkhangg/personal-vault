@@ -33,7 +33,6 @@ def test_create_read_list_and_change(client_public: Client) -> None:
         "names": [{"text": "Phim thử", "language": "vi"}],
         "format": "series",
         "style": "animation",
-        "cast_text": "Diễn viên A",
         "country": str(japan.pk),
         "status": "in_progress",
     })  # fmt: skip
@@ -41,7 +40,7 @@ def test_create_read_list_and_change(client_public: Client) -> None:
     body = created.json()
     assert (body["name"], body["format"], body["style"]) == ("Phim thử", "series", "animation")
     assert (body["episode_count"], body["season_count"], body["watched_count"]) == (0, 0, 0)
-    assert (body["cast_text"], body["country"]) == ("Diễn viên A", str(japan.pk))
+    assert (body["country"], body["adapted_from"]) == (str(japan.pk), None)
     film_id = body["id"]
     assert client_public.get(f"/api/film/{film_id}").json()["status"] == "in_progress"
     listed = client_public.get("/api/film?style=animation&format=series").json()["items"]
@@ -56,7 +55,7 @@ def test_create_read_list_and_change(client_public: Client) -> None:
 def test_bad_input_is_refused(client_public: Client) -> None:
     base = {"names": [{"text": "Phim", "language": "vi"}], "format": "movie"}
     assert send(client_public, "post", "/api/film", {**base, "style": "puppet"}).status_code == 422
-    too_long = {**base, "style": "other", "cast_text": "x" * 501}
+    too_long = {**base, "style": "other", "progress": "x" * 51}
     assert send(client_public, "post", "/api/film", too_long).status_code == 400
     no_name = {**base, "names": [], "style": "other"}
     assert send(client_public, "post", "/api/film", no_name).status_code == 400

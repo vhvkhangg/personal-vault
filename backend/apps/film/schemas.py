@@ -14,7 +14,6 @@ class FilmIn(Schema):
     names: list[NameIn] = Field(max_length=20)
     format: FilmFormat
     style: FilmStyle
-    cast_text: str = ""
     adapted_from: UUID | None = None  # a story this mode sees
     nsfw: bool = False
     country: UUID | None = None
@@ -23,7 +22,6 @@ class FilmIn(Schema):
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
     progress: str = ""
-    creators_text: str = ""
     review: str = ""
 
 
@@ -32,7 +30,6 @@ class FilmPatch(Schema):
 
     format: FilmFormat | None = None
     style: FilmStyle | None = None
-    cast_text: str | None = None
     adapted_from: UUID | None = None
     country: UUID | None = None
     original_language: UUID | None = None
@@ -40,7 +37,6 @@ class FilmPatch(Schema):
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
     progress: str | None = None
-    creators_text: str | None = None
     review: str | None = None
 
 
@@ -52,7 +48,6 @@ class SourceOut(Schema):
 class FilmOut(EntryOut):
     format: str
     style: str
-    cast_text: str
     adapted_from: SourceOut | None  # only when the story is visible (both-ends rule)
     # Computed from the episode list by the selectors (docs/modules/film.md → Models).
     episode_count: int
@@ -64,7 +59,6 @@ class FilmOut(EntryOut):
     release_status: str
     status: str
     progress: str
-    creators_text: str
     review: str
 
     @staticmethod

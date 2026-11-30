@@ -12,9 +12,9 @@ from apps.people.tests.factories import PRIVATE, make_person
 from tests.helpers import make_owner_client, unlock
 
 FILM_FORM = {
-    "format": "series", "style": "live_action", "cast_text": "", "country": "",
+    "format": "series", "style": "live_action", "country": "",
     "original_language": "", "year": "", "release_status": "", "status": "", "progress": "",
-    "creators_text": "", "review": "", "sensitivity_override": "",
+    "review": "", "sensitivity_override": "",
 }  # fmt: skip
 
 
@@ -90,3 +90,14 @@ def test_admin_picks_the_source_story_by_name(admin_client: Client) -> None:
     saved = admin_client.post(url, {**FILM_FORM, "adapted_from": story.pk})
     assert saved.status_code == 302
     assert Film.objects.get(pk=movie.pk).adapted_from_id == story.pk
+
+
+@pytest.mark.django_db
+def test_person_and_character_names_are_kept_out_of_autofill(admin_client: Client) -> None:
+    page = admin_client.get("/admin/people/credit/add/").content.decode()
+    for field in ("new_person_name", "character"):
+        tag = (
+            page.split(f'name="{field}"')[0].rsplit("<input", 1)[1]
+            + page.split(f'name="{field}"')[1].split(">", 1)[0]
+        )
+        assert 'autocomplete="off"' in tag, field

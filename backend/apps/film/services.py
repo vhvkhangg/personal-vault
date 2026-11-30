@@ -20,7 +20,6 @@ from django.utils import timezone
 from apps.fiction import selectors as fiction
 from apps.film import selectors
 from apps.film.models import (
-    CAST_MAX_LENGTH,
     EPISODE_NUMBER_MAX,
     EPISODE_TITLE_MAX_LENGTH,
     Episode,
@@ -33,7 +32,7 @@ from apps.vault.models import Entry
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode, Sensitivity
 
-FILM_FIELDS = frozenset({"format", "style", "cast_text", "adapted_from"})
+FILM_FIELDS = frozenset({"format", "style", "adapted_from"})
 EPISODE_FIELDS = frozenset({"title", "watched", "watched_on"})
 EPISODES_PER_ADD = 500
 
@@ -75,13 +74,6 @@ def _cleaned_own(values: Mapping[str, object], *, mode: PrivacyMode) -> dict[str
         raise InvalidFilmValue
     if "style" in values and values["style"] not in FilmStyle.values:
         raise InvalidFilmValue
-    if "cast_text" in values:
-        cast = values["cast_text"]
-        if not isinstance(cast, str):
-            raise InvalidFilmValue
-        cleaned["cast_text"] = unicodedata.normalize("NFC", cast).strip()
-        if len(cleaned["cast_text"]) > CAST_MAX_LENGTH:  # type: ignore[arg-type]
-            raise InvalidFilmValue
     if "adapted_from" in values:
         cleaned["adapted_from"] = _source(values["adapted_from"], mode=mode)
     return cleaned
@@ -103,14 +95,13 @@ def create_film(
     names: Sequence[vault.NewName],
     format: FilmFormat,
     style: FilmStyle,
-    cast_text: str = "",
     adapted_from: UUID | None = None,
     work: vault.WorkData = vault.WorkData(),  # noqa: B008 - frozen, never mutated
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Film:
     own = _cleaned_own(
-        {"format": format, "style": style, "cast_text": cast_text, "adapted_from": adapted_from},
+        {"format": format, "style": style, "adapted_from": adapted_from},
         mode=mode,
     )
     film = vault.create_work(

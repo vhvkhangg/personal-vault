@@ -34,12 +34,12 @@ def update(story: Fiction, **changes: object) -> Fiction:
 
 @pytest.mark.django_db
 def test_texts_are_stored_nfc_and_trimmed() -> None:
-    decomposed = unicodedata.normalize("NFD", "  Thiên Tằm Thổ Đậu  ")
+    decomposed = unicodedata.normalize("NFD", "  Chương đầu  ")
     story = make_fiction(
-        work=WorkData(creators_text=decomposed, review=unicodedata.normalize("NFD", "Hay"))
+        work=WorkData(progress=decomposed, review=unicodedata.normalize("NFD", "Hay"))
     )
     story.refresh_from_db()
-    assert story.creators_text == unicodedata.normalize("NFC", "Thiên Tằm Thổ Đậu")
+    assert story.progress == unicodedata.normalize("NFC", "Chương đầu")
     assert story.review == unicodedata.normalize("NFC", "Hay")
 
 

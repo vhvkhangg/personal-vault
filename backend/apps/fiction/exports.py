@@ -7,6 +7,7 @@ from collections.abc import Iterator
 
 from apps.fiction import selectors
 from apps.fiction.models import STATUS_LABELS, FictionFormat
+from apps.people import selectors as people
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
 from apps.vault.models import ReleaseStatus
@@ -22,11 +23,21 @@ def _number(value: int | None) -> str:
     return "" if value is None else str(value)
 
 
+def _creators(credits: list[people.CreditView]) -> str:
+    # Authors by name; any other role with its label ("Tên (Họa sĩ)").
+    return "; ".join(
+        c.person.name if c.role == "author" else f"{c.person.name} ({people.ROLE_LABELS[c.role]})"
+        for c in credits
+    )
+
+
 def fiction_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
     stories = selectors.list_fiction(mode=mode).select_related("country", "original_language")
     other_names = vault.other_names_by_entry(stories, mode=mode)
     tags = vault.tags_by_entry(stories, mode=mode)
+    credits = people.credits_by_work(stories, mode=mode)
     for story in stories:
+        named = credits.get(story.pk, [])
         yield ExportRow(
             cells=(
                 getattr(story, vault.PRIMARY_NAME, None) or "",
@@ -39,13 +50,15 @@ def fiction_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 STATUS_LABELS.get(story.status, story.status),
                 story.progress,
                 _number(story.chapter_count),
-                story.creators_text,
+                _creators(named),
                 ", ".join(tags.get(story.pk, [])),
                 _number(story.rating),
                 "★" if story.favorite else "",
                 story.review,
             ),
-            private=vault.annotated_sensitivity(story) is not Sensitivity.PUBLIC,
+            # A row naming a non-PUBLIC person takes that person's sensitivity too.
+            private=vault.annotated_sensitivity(story) is not Sensitivity.PUBLIC
+            or not all(c.person_public for c in named),
         )
 
 

@@ -1,8 +1,11 @@
 from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
 
 import pytest
 from django.core.management import call_command
 from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 
 from apps.vault import services
 from apps.vault.models import Tag, TagGroup
@@ -90,3 +93,83 @@ def test_platform_seed_reverse_keeps_used_platforms_and_forward_skips_them() -> 
     call_command("migrate", verbosity=0)  # the renamed row is skipped, not inserted twice
     assert Platform.objects.filter(pk=tiktok.pk).get().name == "TikTok VN"
     assert Platform.objects.filter(seeded=True).count() == 12
+
+
+BEFORE_CONVERSION = [
+    ("people", "0005_credits"),
+    ("fiction", "0001_initial"),
+    ("film", "0002_adapted_from"),
+]
+
+
+def _typed_work(apps: Any, app: str, model: str, *, nsfw: bool = False, **fields: str) -> Any:
+    """A story or film as the conversion finds it: typed names, a primary name."""
+    work = apps.get_model(app, model).objects.create(
+        kind=f"{app}.{model.lower()}", nsfw=nsfw, format="other",
+        **({"style": "live_action"} if app == "film" else {}), **fields,
+    )  # fmt: skip
+    apps.get_model("vault", "EntryName").objects.create(
+        entry_id=work.pk, text=f"Tác phẩm {work.pk}", language="vi",
+        normalized=f"tac pham {work.pk.hex}", is_primary=True,
+    )  # fmt: skip
+    return work
+
+
+def _typed(table: str, work_id: UUID) -> tuple[str, ...]:
+    columns = "creators_text, cast_text" if table == "film_film" else "creators_text"
+    with connection.cursor() as cursor:
+        cursor.execute(f"SELECT {columns} FROM {table} WHERE entry_ptr_id = %s", [work_id.hex])  # noqa: S608 - fixed names
+        return tuple(cursor.fetchone())
+
+
+@pytest.mark.django_db(transaction=True)
+def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
+    from apps.people import selectors as people
+    from apps.people.models import Credit, Person
+    from apps.vault import selectors as vault
+
+    call_command("migrate", "people", "0005", verbosity=0)  # the drops go back first
+    apps = MigrationExecutor(connection).loader.project_state(BEFORE_CONVERSION).apps
+    known = apps.get_model("people", "Person").objects.create(kind="people.person", role="creator")
+    apps.get_model("vault", "EntryName").objects.create(
+        entry_id=known.pk, text="Đạo diễn C", language="vi", normalized="đạo diễn c",
+        is_primary=True,
+    )  # fmt: skip
+    story = _typed_work(apps, "fiction", "Fiction", creators_text="Tác giả A, Tác giả B/ Tác giả A")
+    hidden = _typed_work(apps, "fiction", "Fiction", nsfw=True, creators_text="Tác giả A")
+    film = _typed_work(
+        apps, "film", "Film", creators_text="Đạo diễn C", cast_text="Diễn viên D;\nDiễn viên E"
+    )
+    call_command("migrate", verbosity=0)
+
+    def credited(work_id: UUID, mode: PrivacyMode = PrivacyMode.PRIVATE) -> list[tuple[str, str]]:
+        return [(c.person.name, c.role) for c in people.list_credits(work_id, mode=mode)]
+
+    assert credited(story.pk) == [("Tác giả A", "author"), ("Tác giả B", "author")]
+    assert credited(film.pk) == [
+        ("Đạo diễn C", "director"), ("Diễn viên D", "actor"), ("Diễn viên E", "actor"),
+    ]  # fmt: skip
+    assert Credit.objects.get(work_id=film.pk, role="director").person_id == known.pk  # reused
+    # The same name on a hidden story is another, PRIVATE person: never shown in PUBLIC.
+    [(_, secret_id)] = [
+        (c.person.name, c.person.id)
+        for c in people.list_credits(hidden.pk, mode=PrivacyMode.PRIVATE)
+    ]
+    assert Person.objects.filter(names__normalized="tác giả a").count() == 2
+    with pytest.raises(vault.EntryNotFound):
+        people.get_person(secret_id, mode=PrivacyMode.PUBLIC)
+    # New people are in the name index (dedup) and the search index, as services would do.
+    exact = vault.find_duplicates("Tác giả B", mode=PrivacyMode.PUBLIC, kind="people.person")
+    assert len(exact.exact) == 1
+    found = vault.search_global("diễn viên e", mode=PrivacyMode.PUBLIC, tag_ids=[])
+    assert [e.pk for g in found.groups for e in g.items] == [
+        Credit.objects.get(work_id=film.pk, position=3).person_id
+    ]
+    people_before = Person.objects.count()
+
+    call_command("migrate", "people", "0005", verbosity=0)
+    assert _typed("fiction_fiction", story.pk) == ("Tác giả A, Tác giả B",)
+    assert _typed("film_film", film.pk) == ("Đạo diễn C", "Diễn viên D, Diễn viên E")
+    call_command("migrate", verbosity=0)  # and forward again: the same people, no copies
+    assert Person.objects.count() == people_before
+    assert credited(story.pk) == [("Tác giả A", "author"), ("Tác giả B", "author")]

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 else:
     AdminBase = admin.ModelAdmin
 
-FILM_FIELDS = ("format", "style", "cast_text", "adapted_from")
+FILM_FIELDS = ("format", "style", "adapted_from")
 FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
@@ -63,11 +63,6 @@ class FilmForm(NamedEntryForm):
         model = Film
         fields = FORM_FIELDS
         labels = {"adapted_from": "chuyển thể từ"}
-        # Person names: kept out of the browser's autofill (.claude/rules/privacy.md).
-        widgets = {
-            "creators_text": forms.TextInput(attrs={"autocomplete": "off"}),
-            "cast_text": forms.TextInput(attrs={"autocomplete": "off"}),
-        }
 
 
 @admin.register(Film)
@@ -140,7 +135,6 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
                 names=[vault.NewName(data["name"], NameLanguage.VI)],
                 format=values["format"],
                 style=values["style"],
-                cast_text=values["cast_text"],
                 adapted_from=values["adapted_from"],
                 nsfw=data["nsfw"],
                 sensitivity_override=data.get("sensitivity_override") or None,

@@ -381,7 +381,7 @@ PROBES = [
     Probe(
         endpoint=("PATCH", "/api/film/{entry_id}"),
         path=f"/api/film/{ID}",
-        body='{"cast_text": "synthetic"}',
+        body='{"progress": "synthetic"}',
         returns_data=True,
         mutates=True,
     ),

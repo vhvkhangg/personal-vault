@@ -64,7 +64,6 @@ def create_film(request: HttpRequest, payload: FilmIn) -> Status[Film]:
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         format=payload.format,
         style=payload.style,
-        cast_text=payload.cast_text,
         adapted_from=payload.adapted_from,
         nsfw=payload.nsfw,
         work=vault.work_data(payload.dict()),

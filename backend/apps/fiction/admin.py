@@ -54,8 +54,6 @@ class FictionForm(NamedEntryForm):
     class Meta:
         model = Fiction
         fields = FORM_FIELDS
-        # Person names: kept out of the browser's autofill (.claude/rules/privacy.md).
-        widgets = {"creators_text": forms.TextInput(attrs={"autocomplete": "off"})}
 
 
 @admin.register(Fiction)

@@ -17,7 +17,6 @@ from uuid import UUID
 from django.db import transaction
 
 from apps.vault.models import (
-    WORK_CREATORS_MAX_LENGTH,
     WORK_FIELD_ORDER,
     WORK_PROGRESS_MAX_LENGTH,
     WORK_YEAR_MAX,
@@ -64,7 +63,6 @@ class WorkData:
     release_status: str | None = None
     status: str | None = None
     progress: str = ""
-    creators_text: str = ""
     review: str = ""
 
     def as_changes(self) -> dict[str, object]:
@@ -88,7 +86,6 @@ def work_data(values: Mapping[str, Any]) -> WorkData:
         release_status=values.get("release_status") or None,
         status=values.get("status") or None,
         progress=values.get("progress") or "",
-        creators_text=values.get("creators_text") or "",
         review=values.get("review") or "",
     )
 
@@ -139,8 +136,6 @@ def _work_values(changes: Mapping[str, object], *, mode: PrivacyMode) -> dict[st
             values[key] = _choice(value, ProgressStatus)
         elif key == "progress":
             values[key] = _text(value, max_length=WORK_PROGRESS_MAX_LENGTH)
-        elif key == "creators_text":
-            values[key] = _text(value, max_length=WORK_CREATORS_MAX_LENGTH)
         elif key == "review":
             values[key] = _text(value, max_length=None)
         else:

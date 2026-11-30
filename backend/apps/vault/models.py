@@ -210,7 +210,6 @@ class Currency(ReferenceItem):
 
 WORK_YEAR_MIN, WORK_YEAR_MAX = 1000, 2100
 WORK_PROGRESS_MAX_LENGTH = 50
-WORK_CREATORS_MAX_LENGTH = 300
 
 
 class ReleaseStatus(models.TextChoices):
@@ -235,7 +234,7 @@ class ProgressStatus(models.TextChoices):
 # change may use (`services.works.WORK_FIELDS`). Reference fields take ids.
 WORK_FIELD_ORDER = (
     "status", "progress", "release_status", "year", "country", "original_language",
-    "creators_text", "review",
+    "review",
 )  # fmt: skip
 
 
@@ -258,8 +257,6 @@ class Work(models.Model):
     )
     status = models.CharField(max_length=20, choices=ProgressStatus.choices, blank=True, default="")
     progress = models.CharField(max_length=WORK_PROGRESS_MAX_LENGTH, blank=True, default="")
-    # Author(s) or director(s) as typed, until Person links (Phase 4).
-    creators_text = models.CharField(max_length=WORK_CREATORS_MAX_LENGTH, blank=True, default="")
     review = models.TextField(blank=True, default="")
 
     class Meta:

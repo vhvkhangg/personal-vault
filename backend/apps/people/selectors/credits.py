@@ -40,6 +40,9 @@ class CreditView:
     position: int
     work: WorkRef
     person: PersonRef
+    # Whether the person is PUBLIC: a row that names a non-PUBLIC person takes its
+    # sensitivity (privacy.md → Derived data), e.g. the export's "Riêng tư" mark.
+    person_public: bool
 
 
 def get_work(work_id: UUID, *, mode: PrivacyMode) -> Entry:
@@ -81,6 +84,12 @@ def _views(credits: QuerySet[Credit], *, mode: PrivacyMode) -> list[CreditView]:
         for w in vault.entry_rows(Entry.objects.filter(pk__in={c.work_id for c in rows}), mode=mode)
     }
 
+    public = set(
+        vault.visible(
+            Person.objects.filter(pk__in=list(people)), mode=PrivacyMode.PUBLIC
+        ).values_list("pk", flat=True)
+    )
+
     def name(entry: Entry) -> str:
         return getattr(entry, vault.PRIMARY_NAME, None) or ""
 
@@ -89,6 +98,7 @@ def _views(credits: QuerySet[Credit], *, mode: PrivacyMode) -> list[CreditView]:
             c.id, c.role, c.character, c.position,
             WorkRef(c.work_id, works[c.work_id].kind, name(works[c.work_id])),
             PersonRef(c.person_id, name(people[c.person_id]), people[c.person_id].role),
+            c.person_id in public,
         )
         for c in rows
         # An end hidden since `visible_links` read the rows (a write in between) drops it.
@@ -109,6 +119,16 @@ def list_credits(work_id: UUID, *, mode: PrivacyMode) -> list[CreditView]:
     work = get_work(work_id, mode=mode)
     views = _views(_visible_credits(mode=mode).filter(work=work), mode=mode)
     return sorted(views, key=lambda v: (ROLE_ORDER[v.role], v.position, v.id))
+
+
+def credits_by_work(works: QuerySet[Any], *, mode: PrivacyMode) -> dict[UUID, list[CreditView]]:
+    """The visible credits of these (already visible) works, each list by role, then in
+    the owner's order: one query for a whole export."""
+    rows = _visible_credits(mode=mode).filter(work__in=works.values("pk"))
+    found: dict[UUID, list[CreditView]] = {}
+    for view in sorted(_views(rows, mode=mode), key=lambda v: (ROLE_ORDER[v.role], v.position)):
+        found.setdefault(view.work.id, []).append(view)
+    return found
 
 
 def list_person_works(person_id: UUID, *, mode: PrivacyMode) -> list[CreditView]:

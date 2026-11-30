@@ -5,7 +5,6 @@ from django.db import models
 from apps.vault.models import Entry, ProgressStatus, Work
 from shared.ids import new_id
 
-CAST_MAX_LENGTH = 500
 EPISODE_TITLE_MAX_LENGTH = 200
 EPISODE_NUMBER_MAX = 32_767  # fits a small integer column, for seasons and numbers
 
@@ -41,7 +40,6 @@ class FilmStyle(models.TextChoices):
 class Film(Entry, Work):
     format = models.CharField(max_length=10, choices=FilmFormat.choices)
     style = models.CharField(max_length=15, choices=FilmStyle.choices)
-    cast_text = models.CharField(max_length=CAST_MAX_LENGTH, blank=True, default="")
     # Chuyển thể từ: the story this film was made from, a link to another entry shown
     # only when the story is visible too. Always a story (checked by the services).
     adapted_from = models.ForeignKey(

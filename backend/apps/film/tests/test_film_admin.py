@@ -13,8 +13,7 @@ from apps.vault.services import WorkData
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
-EMPTY_WORK = {"progress": "", "review": "", "creators_text": "", "release_status": "",
-              "status": "", "cast_text": ""}  # fmt: skip
+EMPTY_WORK = {"progress": "", "review": "", "release_status": "", "status": ""}
 
 
 @pytest.fixture
@@ -127,7 +126,7 @@ def test_admin_refuses_a_name_without_letters(admin_client: Client) -> None:
 @pytest.mark.django_db
 def test_person_names_are_kept_out_of_autofill(admin_client: Client) -> None:
     page = admin_client.get("/admin/film/film/add/").content.decode()
-    for field in ("name", "creators_text", "cast_text"):
+    for field in ("name",):
         assert f'name="{field}"' in page
         tag = (
             page.split(f'name="{field}"')[0].rsplit("<input", 1)[1]

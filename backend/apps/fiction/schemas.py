@@ -19,7 +19,6 @@ class FictionIn(Schema):
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
     progress: str = ""
-    creators_text: str = ""
     review: str = ""
 
 
@@ -34,7 +33,6 @@ class FictionPatch(Schema):
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
     progress: str | None = None
-    creators_text: str | None = None
     review: str | None = None
 
 
@@ -47,7 +45,6 @@ class FictionOut(EntryOut):
     release_status: str
     status: str
     progress: str
-    creators_text: str
     review: str
 
     @staticmethod
