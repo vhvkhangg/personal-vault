@@ -6,6 +6,7 @@ from django.test import Client
 from apps.people.models import Person, PersonRole, Relationship, RelationshipKind
 from apps.people.tests.factories import T0, link, make_person
 from apps.vault import services as vault
+from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
@@ -86,9 +87,8 @@ def test_admin_removes_a_relationship_through_the_service(admin_client: Client) 
     relationship = link(a, b)
     admin_client.post(f"/admin/people/relationship/{relationship.pk}/delete/", {"post": "yes"})
     assert not Relationship.objects.exists()
-    rev = a.rev
-    a.refresh_from_db()
-    assert a.rev != rev  # a new rev from the service
+    # Through the service: the relationship's own tombstone, the people unchanged.
+    assert SyncChange.objects.filter(entity_id=relationship.pk, operation="tombstone").exists()
 
 
 @pytest.mark.django_db

@@ -8,7 +8,8 @@ here; one account per (platform, id). Platforms are managed in PRIVATE mode only
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -270,20 +271,23 @@ def _require_private(mode: PrivacyMode) -> None:
         raise PlatformsNeedPrivateMode
 
 
-def _save_platform(platform: Platform) -> Platform:
+@contextmanager
+def _unique_platform_name() -> Iterator[None]:
     try:
         with transaction.atomic():  # savepoint: the unique normalised name
-            platform.save()
+            yield
     except IntegrityError:
         raise DuplicatePlatformName from None
-    return platform
 
 
 @transaction.atomic
 def create_platform(*, mode: PrivacyMode, name: str) -> Platform:
     _require_private(mode)
     cleaned, normalized = _platform_name(name)
-    return _save_platform(Platform(name=cleaned, normalized=normalized))
+    platform = Platform(name=cleaned, normalized=normalized)
+    with _unique_platform_name():
+        vault.insert_record(platform)
+    return platform
 
 
 @transaction.atomic
@@ -291,4 +295,6 @@ def rename_platform(platform_id: UUID, *, mode: PrivacyMode, name: str) -> Platf
     _require_private(mode)
     platform = selectors.get_platform(platform_id, mode=mode)
     platform.name, platform.normalized = _platform_name(name)
-    return _save_platform(platform)
+    with _unique_platform_name():
+        vault.save_record(platform, fields=["name", "normalized"])
+    return platform

@@ -13,6 +13,7 @@ from apps.vault import indexing
 from apps.vault.models import TAG_NAME_MAX_LENGTH, Entry, EntryTag, Tag, TagGroup
 from apps.vault.selectors import NotFoundError, VaultError, get_entry, get_tag
 from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
+from apps.vault.services.outbox import delete_record, insert_record, save_record
 from shared.privacy import PrivacyMode
 from shared.text import capitalize_words, normalize_name
 
@@ -116,12 +117,14 @@ def create_group(
         position = TagGroup.objects.count()
     try:
         with transaction.atomic():  # savepoint: a parallel create of the same name
-            return TagGroup.objects.create(
+            group = TagGroup(
                 name=cleaned,
                 normalized=normalize_name(cleaned),
                 single_choice=single_choice,
                 position=position,
             )
+            insert_record(group)
+            return group
     except IntegrityError:
         raise DuplicateTagName from None
 
@@ -143,7 +146,7 @@ def update_group(
     group.position = position
     try:
         with transaction.atomic():
-            group.save()
+            save_record(group, fields=["name", "normalized", "single_choice", "position"])
     except IntegrityError:
         raise DuplicateTagName from None
     return group
@@ -154,7 +157,9 @@ def delete_group(group_id: UUID, *, mode: PrivacyMode) -> None:
     _require_private(mode)
     if Tag.objects.filter(group_id=group_id).exists():
         raise GroupNotEmpty
-    TagGroup.objects.filter(pk=group_id).delete()
+    group = TagGroup.objects.filter(pk=group_id).first()
+    if group is not None:
+        delete_record(group)
 
 
 def create_tag(group_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
@@ -164,9 +169,9 @@ def create_tag(group_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
     cleaned = clean_tag_name(group_id, name, mode=mode)
     try:
         with transaction.atomic():
-            return Tag.objects.create(
-                group_id=group_id, name=cleaned, normalized=normalize_name(cleaned)
-            )
+            tag = Tag(group_id=group_id, name=cleaned, normalized=normalize_name(cleaned))
+            insert_record(tag)
+            return tag
     except IntegrityError:
         raise DuplicateTagName from None
 
@@ -179,7 +184,7 @@ def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
     tag.normalized = normalize_name(tag.name)
     try:
         with transaction.atomic():
-            tag.save(update_fields=["name", "normalized"])
+            save_record(tag, fields=["name", "normalized"])
     except IntegrityError:
         raise DuplicateTagName from None
     # The tag's text is in the search document of every entry that has it. No stamp:
@@ -193,7 +198,9 @@ def delete_tag(tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
     """Delete a tag; every entry that had it is untagged and stamped (sync)."""
     _require_private(mode)
     entry_ids = list(EntryTag.objects.filter(tag_id=tag_id).values_list("entry_id", flat=True))
-    Tag.objects.filter(pk=tag_id).delete()
+    tag = Tag.objects.filter(pk=tag_id).first()
+    if tag is not None:
+        delete_record(tag)  # its links go with it, on both machines
     for entry in Entry.objects.filter(pk__in=entry_ids):
         save_with_stamp(entry, now=now, fields=[])
 

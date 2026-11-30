@@ -10,7 +10,7 @@ from apps.vault import services as vault
 
 
 @pytest.mark.django_db
-def test_any_two_people_can_be_linked_and_both_are_stamped() -> None:
+def test_any_two_people_can_be_linked_and_both_are_left_alone() -> None:
     writer = make_person("Nhà văn", role=PersonRole.CREATOR)
     me = make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME)
     updated = (writer.updated_at, me.updated_at)
@@ -20,9 +20,8 @@ def test_any_two_people_can_be_linked_and_both_are_stamped() -> None:
     assert (relationship.in_contact, relationship.description) == (True, "Bạn cũ")
     writer.refresh_from_db()
     me.refresh_from_db()
-    assert writer.rev != revs[0]
-    assert me.rev != revs[1]
-    # A new rev for sync, but no new date: the other end may be hidden.
+    # The relationship is its own synced record (docs/modules/sync.md → Slice 1).
+    assert (writer.rev, me.rev) == revs
     assert (writer.updated_at, me.updated_at) == updated
 
 
@@ -84,7 +83,7 @@ def test_a_person_lists_live_links_and_filters_by_contact() -> None:
 
 
 @pytest.mark.django_db
-def test_update_and_remove_give_both_people_a_new_rev() -> None:
+def test_update_and_remove_leave_both_people_alone() -> None:
     a, b = make_person("A"), make_person("B")
     relationship = link(a, b)
     for write in (
@@ -102,8 +101,7 @@ def test_update_and_remove_give_both_people_a_new_rev() -> None:
         write()
         a.refresh_from_db()
         b.refresh_from_db()
-        assert a.rev != revs[0]
-        assert b.rev != revs[1]
+        assert (a.rev, b.rev) == revs
 
 
 @pytest.mark.django_db

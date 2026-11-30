@@ -1,16 +1,17 @@
 """Writes for people and relationships (docs/modules/people.md → Use cases).
 
 People are written through `vault.create_entry` / `save_with_stamp` and named through
-`vault.add_name`, like every entry. A relationship write gives both people a new rev, so
-sync sees it on either side (not a new `updated_at`, see `_stamp`). In PUBLIC mode no
-write leaves a person PRIVATE.
+`vault.add_name`, like every entry. A relationship is a synced record of its own: a write
+gives it a new rev and leaves both people alone (docs/modules/sync.md → Slice 1). In
+PUBLIC mode no write leaves a person PRIVATE.
 """
 
 from __future__ import annotations
 
 import calendar
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Any
@@ -255,21 +256,11 @@ def _relationship_values(changes: Mapping[str, object]) -> dict[str, Any]:
     return values
 
 
-def _stamp(*people: Person, mode: PrivacyMode) -> None:
-    # A new rev for sync on both sides, but no new `updated_at`: the other end may be
-    # hidden, and a moved date would show that something happened (vault.bump_rev).
-    for person in people:
-        vault.bump_rev(person)
-        vault.ensure_still_visible(person.pk, mode=mode)
-
-
-def _save(relationship: Relationship, *, fields: Sequence[str] | None = None) -> None:
+@contextmanager
+def _one_per_kind() -> Iterator[None]:
     try:
         with transaction.atomic():  # savepoint: one relationship per pair and kind
-            if fields is None:
-                relationship.save(force_insert=True)
-            else:
-                relationship.save(update_fields=fields)
+            yield
     except IntegrityError:
         raise DuplicateRelationship from None
 
@@ -294,8 +285,8 @@ def add_relationship(
     )
     first, second = sorted((person, other), key=lambda p: p.pk)
     relationship = Relationship(person_a=first, person_b=second, **values)
-    _save(relationship)
-    _stamp(first, second, mode=mode)
+    with _one_per_kind():
+        vault.insert_record(relationship)
     return relationship
 
 
@@ -310,8 +301,8 @@ def update_relationship(
         return relationship
     for key in changed:
         setattr(relationship, key, values[key])
-    _save(relationship, fields=changed)
-    _stamp(relationship.person_a, relationship.person_b, mode=mode)
+    with _one_per_kind():
+        vault.save_record(relationship, fields=changed)
     return relationship
 
 
@@ -321,7 +312,4 @@ def remove_relationship(
     *,
     mode: PrivacyMode,
 ) -> None:
-    relationship = selectors.get_relationship(relationship_id, mode=mode)
-    people = (relationship.person_a, relationship.person_b)
-    relationship.delete()
-    _stamp(*people, mode=mode)
+    vault.delete_record(selectors.get_relationship(relationship_id, mode=mode))

@@ -11,6 +11,7 @@ from apps.vault import reference_loader
 from apps.vault.models import REFERENCE_NAME_MAX_LENGTH, ReferenceItem
 from apps.vault.selectors import REFERENCE_MODELS, ReferenceList, VaultError, get_reference
 from apps.vault.services.core import normalized_if_valid
+from apps.vault.services.outbox import save_record
 from shared.privacy import PrivacyMode
 
 # Ids resolve through the mode-aware selector, like every service, so owner-added rows
@@ -44,7 +45,7 @@ def rename_reference(
 ) -> ReferenceItem:
     item = get_reference(kind, item_id, mode=mode)
     item.name_vi, item.name_en = clean_reference_name(name_vi), clean_reference_name(name_en)
-    item.save(update_fields=["name_vi", "name_en"])
+    save_record(item, fields=["name_vi", "name_en"])
     return item
 
 
@@ -54,5 +55,5 @@ def set_reference_common(
 ) -> ReferenceItem:
     item = get_reference(kind, item_id, mode=mode)
     item.common = common
-    item.save(update_fields=["common"])
+    save_record(item, fields=["common"])
     return item

@@ -10,8 +10,22 @@ import pytest
 
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.people.models import CreditRole, Platform
+from apps.people.services import (
+    add_credit,
+    add_relationship,
+    create_platform,
+    remove_credit,
+    remove_relationship,
+    rename_platform,
+    update_credit,
+    update_relationship,
+)
+from apps.people.tests.factories import make_person
 from apps.vault import services as vault
-from apps.vault.models import Entry, NameLanguage, SyncChange, SyncOperation
+from apps.vault.models import Country, Entry, NameLanguage, SyncChange, SyncOperation
+from apps.vault.selectors import ReferenceList
+from shared.ids import SEED_REV
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -106,3 +120,84 @@ def test_a_change_holds_ids_and_revs_only() -> None:
     assert fields == {
         "id", "entity", "entity_id", "base_rev", "rev", "operation", "created_at", "sent_at",
     }  # fmt: skip
+
+
+# --- records that are not entries ------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_tag_groups_and_tags_record_their_own_changes() -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm thử")
+    vault.update_group(group.pk, mode=PRIVATE, name="Nhóm đổi", single_choice=False, position=9)
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag thử")
+    vault.rename_tag(tag.pk, mode=PRIVATE, name="Tag đổi")
+    story = make_fiction()
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
+    before = len(changes_of(story.pk))
+    vault.delete_tag(tag.pk, mode=PRIVATE, now=T0)
+    vault.delete_group(group.pk, mode=PRIVATE)
+    assert [(e, op) for e, _, _, op in changes_of(group.pk)] == [
+        ("vault.taggroup", "upsert"), ("vault.taggroup", "upsert"),
+        ("vault.taggroup", "tombstone"),
+    ]  # fmt: skip
+    assert [op for *_, op in changes_of(tag.pk)] == ["upsert", "upsert", "tombstone"]
+    assert_chain(group.pk)
+    assert_chain(tag.pk)
+    assert len(changes_of(story.pk)) == before + 1  # the entry lost the tag: stamped
+
+
+@pytest.mark.django_db
+def test_an_edit_of_a_seeded_row_starts_from_the_seed_rev() -> None:
+    vietnam = Country.objects.get(code="VN")
+    assert vietnam.rev == SEED_REV
+    vault.rename_reference(
+        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi="Việt Nam", name_en="Viet Nam"
+    )
+    vault.set_reference_common(ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, common=True)
+    rows = changes_of(vietnam.pk)
+    assert rows[0][:2] == ("vault.country", SEED_REV)
+    assert rows[1][1] == rows[0][2]
+
+
+@pytest.mark.django_db
+def test_platforms_record_their_own_changes() -> None:
+    added = create_platform(mode=PRIVATE, name="Nền tảng thử")
+    rename_platform(added.pk, mode=PRIVATE, name="Nền tảng đổi")
+    tiktok = Platform.objects.get(name="TikTok")
+    rename_platform(tiktok.pk, mode=PRIVATE, name="TikTok VN")
+    assert [b is None for _, b, _, _ in changes_of(added.pk)] == [True, False]
+    assert changes_of(tiktok.pk)[0][1] == SEED_REV
+
+
+@pytest.mark.django_db
+def test_links_record_themselves_and_leave_their_ends_alone() -> None:
+    a, b = make_person("A"), make_person("B")
+    story = make_fiction()
+    ends = {e.pk: e.rev for e in Entry.objects.filter(pk__in=[a.pk, b.pk, story.pk])}
+    counts = {pk: len(changes_of(pk)) for pk in ends}
+    link = add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
+    update_relationship(link.pk, mode=PRIVATE, changes={"in_contact": False})
+    credit = add_credit(story.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.AUTHOR)
+    update_credit(credit.pk, mode=PRIVATE, changes={"role": CreditRole.ARTIST})
+    remove_relationship(link.pk, mode=PRIVATE)
+    remove_credit(credit.pk, mode=PRIVATE)
+    assert [op for *_, op in changes_of(link.pk)] == ["upsert", "upsert", "tombstone"]
+    assert [e for e, *_ in changes_of(credit.pk)] == ["people.credit"] * 3
+    assert_chain(link.pk)
+    assert_chain(credit.pk)
+    # The ends did not change: no new rev, no change of theirs (no false conflict).
+    assert {e.pk: e.rev for e in Entry.objects.filter(pk__in=ends)} == ends
+    assert {pk: len(changes_of(pk)) for pk in ends} == counts
+
+
+@pytest.mark.django_db
+def test_a_move_records_every_credit_it_renumbers() -> None:
+    story = make_fiction()
+    credits = [
+        add_credit(story.pk, mode=PRIVATE, person_id=make_person(f"P{n}").pk, role="author")
+        for n in range(3)
+    ]
+    update_credit(credits[2].pk, mode=PRIVATE, changes={"position": 1})  # all three move
+    for credit in credits:
+        assert len(changes_of(credit.pk)) == 2
+        assert_chain(credit.pk)

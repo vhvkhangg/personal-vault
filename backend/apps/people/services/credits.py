@@ -1,13 +1,16 @@
 """Writes for credits (docs/modules/people.md → Slice 5).
 
-Work and person resolve by mode (a hidden one is "not found"); like a relationship, each
-write gives both ends a new rev but no new `updated_at` (`_stamp`).
+Work and person resolve by mode (a hidden one is "not found"). A credit is a synced record
+of its own (`vault.insert_record` / `save_record` / `delete_record`): a write gives it a
+new rev and leaves its ends alone, so it never looks like a change to the work or the
+person (docs/modules/sync.md → Slice 1).
 """
 
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -20,13 +23,12 @@ from apps.people.models import (
     CREDIT_ROLES,
     Credit,
     CreditRole,
-    Person,
     PersonRole,
 )
 from apps.people.services.people import create_person
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
-from apps.vault.models import Entry, NameLanguage
+from apps.vault.models import NameLanguage
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -78,18 +80,15 @@ def _rank(value: object) -> int:
     return value
 
 
-def _move(credit: Credit, rank: int, *, mode: PrivacyMode) -> set[UUID]:
+def _move(credit: Credit, rank: int, *, mode: PrivacyMode) -> None:
     """Put the credit at this rank (PRIVATE mode) and number the work's credits 1, 2, 3…
-    again; returns the people whose credits moved."""
+    again; each credit that moves records its change."""
     order = [c for c in selectors.credits_in_order(credit.work_id, mode=mode) if c.pk != credit.pk]
     order.insert(min(rank, len(order) + 1) - 1, credit)
-    moved = set()
     for number, each in enumerate(order, start=1):
         if each.position != number:
             each.position = number
-            each.save(update_fields=["position"])
-            moved.add(each.person_id)
-    return moved
+            vault.save_record(each, fields=["position"])
 
 
 def _refuse_public_move(*, mode: PrivacyMode) -> None:
@@ -97,24 +96,11 @@ def _refuse_public_move(*, mode: PrivacyMode) -> None:
         raise CreditOrderNeedsPrivateMode
 
 
-def _people(ids: set[UUID], *, mode: PrivacyMode) -> list[Person]:
-    return [selectors.get_person(pk, mode=mode) for pk in sorted(ids)]
-
-
-def _stamp(work: Entry, *people: Person, mode: PrivacyMode) -> None:
-    # A new rev for sync on both sides, but no new date: the other end may be hidden.
-    for entry in (work, *people):
-        vault.bump_rev(entry)
-        vault.ensure_still_visible(entry.pk, mode=mode)
-
-
-def _save(credit: Credit, *, fields: list[str] | None = None) -> None:
+@contextmanager
+def _one_per_role() -> Iterator[None]:
     try:
         with transaction.atomic():  # savepoint: one credit per work, person and role
-            if fields is None:
-                credit.save(force_insert=True)
-            else:
-                credit.save(update_fields=fields)
+            yield
     except IntegrityError:
         raise DuplicateCredit from None
 
@@ -145,9 +131,10 @@ def add_credit(
         character=cleaned,
         position=selectors.next_position(work.pk, mode=mode),
     )
-    _save(credit)
-    moved = _move(credit, rank, mode=mode) if rank < last else set()
-    _stamp(work, person, *_people(moved - {person.pk}, mode=mode), mode=mode)
+    with _one_per_role():
+        vault.insert_record(credit)
+    if rank < last:
+        _move(credit, rank, mode=mode)
     return credit
 
 
@@ -206,16 +193,13 @@ def update_credit(credit_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, o
     for key in changed:
         setattr(credit, key, values[key])
     if changed:
-        _save(credit, fields=changed)
-    moved = set() if rank is None else _move(credit, rank, mode=mode)
-    _stamp(work, *_people({credit.person_id} | moved, mode=mode), mode=mode)
+        with _one_per_role():
+            vault.save_record(credit, fields=changed)
+    if rank is not None:
+        _move(credit, rank, mode=mode)
     return credit
 
 
 @transaction.atomic
 def remove_credit(credit_id: UUID, *, mode: PrivacyMode) -> None:
-    credit = selectors.get_credit(credit_id, mode=mode)
-    work = selectors.get_work(credit.work_id, mode=mode)
-    person = selectors.get_person(credit.person_id, mode=mode)
-    credit.delete()
-    _stamp(work, person, mode=mode)
+    vault.delete_record(selectors.get_credit(credit_id, mode=mode))

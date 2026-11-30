@@ -35,7 +35,7 @@ def shown(work: Entry, *, mode: PrivacyMode) -> list[tuple[str, str, int]]:
 
 
 @pytest.mark.django_db
-def test_a_story_credits_its_author_and_both_are_stamped() -> None:
+def test_a_story_credits_its_author_and_leaves_both_ends_alone() -> None:
     story = make_fiction("Truyện A")
     writer = make_person("Tác giả A")
     before = {e.pk: (e.rev, e.updated_at) for e in (story, writer)}
@@ -43,10 +43,10 @@ def test_a_story_credits_its_author_and_both_are_stamped() -> None:
     assert (made.work_id, made.person_id, made.character, made.position) == (
         story.pk, writer.pk, "", 1,
     )  # fmt: skip
-    for entry in Entry.objects.filter(pk__in=before):
-        rev, updated_at = before[entry.pk]
-        assert entry.rev != rev  # sync sees it on both sides
-        assert entry.updated_at == updated_at  # no new date: the other end may be hidden
+    # The credit is its own synced record (docs/modules/sync.md → Slice 1): its ends
+    # get no new rev or date, so a change to them is never a false conflict.
+    assert {e.pk: (e.rev, e.updated_at) for e in Entry.objects.filter(pk__in=before)} == before
+    assert made.rev is not None
     assert shown(story, mode=PUBLIC) == [("Tác giả A", CreditRole.AUTHOR, 1)]
 
 
@@ -115,7 +115,7 @@ def test_update_and_remove() -> None:
     rev = Entry.objects.get(pk=movie.pk).rev
     services.remove_credit(played.pk, mode=PRIVATE)
     assert not Credit.objects.exists()
-    assert Entry.objects.get(pk=movie.pk).rev != rev
+    assert Entry.objects.get(pk=movie.pk).rev == rev  # the tombstone is the credit's own
 
 
 @pytest.mark.django_db
