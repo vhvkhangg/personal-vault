@@ -3,13 +3,21 @@
 Each work's `creators_text` (Tác giả for a story, Đạo diễn for a film) and `cast_text`
 (Diễn viên) is split into names. A name links to the one live person with that name and
 the same visibility as the work (PUBLIC with PUBLIC, the rest with the rest); otherwise a
-new Người sáng tác is made, PRIVATE when the work is not PUBLIC, so a hidden work's text
-never becomes a PUBLIC person (docs/modules/people.md → Slice 5 → Conversion).
+new Người sáng tác is made once per name and visibility, PRIVATE when the work is not
+PUBLIC (a trashed work counts as not PUBLIC), so a hidden work's text never becomes a
+PUBLIC person (docs/modules/people.md → Slice 5 → Conversion).
 
 Plain functions on the historical models (`/migration-review`): no app models or
-services. New names get their name-index and search rows here, as `vault.adapters` would
-write them; the works' own search documents keep the typed names until
-`manage.py rebuild_search_index` runs. Running it twice changes nothing more.
+services. So the visibility rules (kind defaults, role defaults, the "Chính tôi" pin
+rule) and the index writes of `vault.adapters` are copied here as they were on
+2026-11-30, frozen with this migration; whoever changes the FTS tables of vault 0004,
+0009 or 0012 must check that this migration still runs on a fresh database. New people
+get their name-index and search rows, and each converted work's search document is
+rewritten without the typed names (its names, tags and review, as its search source).
+
+Back (`restore`): the credits of the converted roles become typed text again and go;
+the people made stay (they are entries now), and a second forward run reuses them,
+except for a name that two people or more already share.
 """
 
 from __future__ import annotations
@@ -21,7 +29,7 @@ from typing import Any
 from django.db import migrations
 
 from shared.ids import new_id
-from shared.text import normalize_name
+from shared.text import has_letter_or_digit, normalize_name
 
 SEPARATORS = re.compile(r"[,;、，/\n]+")
 TYPED = {  # work kind -> (text field, role) pairs, in display order
@@ -29,6 +37,7 @@ TYPED = {  # work kind -> (text field, role) pairs, in display order
     "film.film": (("creators_text", "director"), ("cast_text", "actor")),
 }
 PUBLIC_ROLES = ("creator", "public_figure")
+NAME_MAX_LENGTH = 500  # vault.EntryName.text
 
 
 def split_names(text: str) -> list[str]:
@@ -36,13 +45,17 @@ def split_names(text: str) -> list[str]:
     names: list[str] = []
     for piece in SEPARATORS.split(unicodedata.normalize("NFC", text)):
         name = piece.strip()
-        if normalize_name(name) and name not in names:
+        normalized = normalize_name(name)
+        # The vault's name rule: a letter or digit, at most 500 characters.
+        valid = has_letter_or_digit(normalized) and len(name) <= NAME_MAX_LENGTH
+        if valid and name not in names:
             names.append(name)
     return names
 
 
 def _public_work(work: Any) -> bool:
-    return not work.nsfw and work.sensitivity_override in (None, "PUBLIC")
+    live = work.deleted_at is None
+    return live and not work.nsfw and work.sensitivity_override in (None, "PUBLIC")
 
 
 def _public_person(person: Any) -> bool:
@@ -68,8 +81,8 @@ def _index_name(cursor: Any, name_id_hex: str, normalized: str) -> None:
         )
 
 
-def _index_document(cursor: Any, entry_id_hex: str, names: str) -> None:
-    # As `vault.adapters.replace_document` for a new person: its name, nothing else.
+def _index_document(cursor: Any, entry_id_hex: str, names: str, other: str = "") -> None:
+    # As `vault.adapters.replace_document`.
     cursor.execute(
         "INSERT INTO vault_search_document (entry_id) VALUES (%s) "
         "ON CONFLICT(entry_id) DO UPDATE SET entry_id = excluded.entry_id RETURNING id",
@@ -79,17 +92,34 @@ def _index_document(cursor: Any, entry_id_hex: str, names: str) -> None:
     for table in ("vault_search_words", "vault_search_trigram"):
         cursor.execute(f"DELETE FROM {table} WHERE rowid = %s", [rowid])  # noqa: S608 - fixed table names
         cursor.execute(
-            f"INSERT INTO {table} (rowid, names, other, entry_id) VALUES (%s, %s, '', %s)",  # noqa: S608 - fixed table names
-            [rowid, names, entry_id_hex],
+            f"INSERT INTO {table} (rowid, names, other, entry_id) VALUES (%s, %s, %s, %s)",  # noqa: S608 - fixed table names
+            [rowid, names, other, entry_id_hex],
         )
 
 
-def _person_for(apps: Any, cursor: Any, name: str, *, public: bool) -> Any:
+def _index_work(apps: Any, cursor: Any, work: Any) -> None:
+    """As `vault.indexing.index_entry` with the work apps' search sources of this date:
+    names (primary first), then tag names and the review; no person's name."""
+    EntryName = apps.get_model("vault", "EntryName")
+    names = EntryName.objects.filter(entry_id=work.pk).order_by("-is_primary", "id")
+    tags = apps.get_model("vault", "Tag").objects.filter(entry_tags__entry_id=work.pk)
+    texts = [*tags.order_by("name").values_list("name", flat=True), work.review]
+    other = [normalized for text in texts if (normalized := normalize_name(text))]
+    joined = " ".join(names.values_list("normalized", flat=True))
+    _index_document(cursor, work.pk.hex, joined, " ".join(other))
+
+
+def _person_for(
+    apps: Any, cursor: Any, name: str, *, public: bool, made: dict[tuple[str, bool], Any]
+) -> Any:
     Person = apps.get_model("people", "Person")
     normalized = normalize_name(name)
+    if (normalized, public) in made:  # one person per name and visibility in this run
+        return made[normalized, public]
     same_name = Person.objects.filter(deleted_at__isnull=True, names__normalized=normalized)
     matches = [p for p in same_name.distinct() if _public_person(p) is public]
     if len(matches) == 1:
+        made[normalized, public] = matches[0]
         return matches[0]
     person = Person.objects.create(
         kind="people.person",
@@ -101,6 +131,7 @@ def _person_for(apps: Any, cursor: Any, name: str, *, public: bool) -> Any:
     )
     _index_name(cursor, entry_name.pk.hex, normalized)
     _index_document(cursor, person.pk.hex, normalized)
+    made[normalized, public] = person
     return person
 
 
@@ -108,22 +139,28 @@ def convert(apps: Any, schema_editor: Any) -> None:
     Credit = apps.get_model("people", "Credit")
     Entry = apps.get_model("vault", "Entry")
     models = {"fiction.fiction": ("fiction", "Fiction"), "film.film": ("film", "Film")}
+    made: dict[tuple[str, bool], Any] = {}
     with schema_editor.connection.cursor() as cursor:
         for kind, fields in TYPED.items():
             for work in apps.get_model(*models[kind]).objects.order_by("pk"):
                 position = Credit.objects.filter(work_id=work.pk).count()
-                added = False
+                touched = set()
                 for field, role in fields:
                     for name in split_names(getattr(work, field)):
-                        person = _person_for(apps, cursor, name, public=_public_work(work))
+                        person = _person_for(
+                            apps, cursor, name, public=_public_work(work), made=made
+                        )
                         _, created = Credit.objects.get_or_create(
                             work_id=work.pk, person_id=person.pk, role=role,
                             defaults={"position": position + 1},
                         )  # fmt: skip
                         position += created
-                        added |= created
-                if added:  # a new rev for sync, no new date (as every link write)
-                    Entry.objects.filter(pk=work.pk).update(rev=new_id())
+                        if created:
+                            touched.add(person.pk)
+                if touched:  # a new rev for sync on both ends, no new date (link writes)
+                    for pk in (work.pk, *touched):
+                        Entry.objects.filter(pk=pk).update(rev=new_id())
+                    _index_work(apps, cursor, work)
 
 
 def restore(apps: Any, schema_editor: Any) -> None:

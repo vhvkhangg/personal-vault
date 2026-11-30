@@ -152,6 +152,17 @@ def test_a_new_position_counts_only_the_credits_this_mode_sees() -> None:
 
 
 @pytest.mark.django_db
+def test_positions_read_are_ranks_among_the_credits_this_mode_sees() -> None:
+    movie = make_film()
+    hidden = make_person("Bí mật CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    credit(movie, hidden, CreditRole.ACTOR)  # stored position 1
+    credit(movie, make_person("Công khai"), CreditRole.ACTOR)  # stored position 2
+    # No gap: a PUBLIC answer of 2 would tell that a hidden credit comes first.
+    assert shown(movie, mode=PUBLIC) == [("Công khai", CreditRole.ACTOR, 1)]
+    assert [p for _, _, p in shown(movie, mode=PRIVATE)] == [1, 2]
+
+
+@pytest.mark.django_db
 def test_credits_show_only_when_both_ends_do() -> None:
     story, movie = make_fiction("Truyện"), make_film("Phim")
     writer = make_person("Tác giả")
@@ -175,7 +186,7 @@ def test_credits_show_only_when_both_ends_do() -> None:
     assert [f.pk for f in film.list_film(mode=PRIVATE, person_id=secret.pk)] == [movie.pk]
     # A trashed end hides the credit too.
     vault.trash_entry(writer.pk, mode=PRIVATE, now=T0)
-    assert shown(story, mode=PRIVATE) == [("Bạn CANARY-PRIVATE", CreditRole.ARTIST, 2)]
+    assert shown(story, mode=PRIVATE) == [("Bạn CANARY-PRIVATE", CreditRole.ARTIST, 1)]
 
 
 @pytest.mark.django_db

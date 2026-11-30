@@ -5,6 +5,7 @@ Episodes are shown read-only, as a count per season; they change through the API
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django import forms
 from django.contrib import admin
@@ -40,6 +41,40 @@ SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 
 
+class AdaptedFilter(admin.SimpleListFilter):
+    """Chuyển thể từ truyện (what the owner calls live action): read from the selector's
+    source annotation, so a story this mode cannot see counts as none."""
+
+    title = "chuyển thể từ truyện"
+    parameter_name = "adapted"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [("yes", "Có"), ("no", "Không")]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Film]) -> QuerySet[Film]:
+        if self.value() not in ("yes", "no"):
+            return queryset
+        return queryset.filter(**{f"{selectors.SOURCE}__isnull": self.value() == "no"})
+
+
+class SourceFilter(admin.SimpleListFilter):
+    """The films made from one story (the story page links here with `?source=<id>`)."""
+
+    title = "từ truyện"
+    parameter_name = "source"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        chosen = request.GET.get(self.parameter_name)
+        return [(chosen, "Truyện đang chọn")] if chosen else []
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Film]) -> QuerySet[Film]:
+        try:
+            source = UUID(self.value() or "")
+        except ValueError:
+            return queryset
+        return queryset.filter(**{selectors.SOURCE: source})
+
+
 class StatusFilter(admin.SimpleListFilter):
     """The status filter with this module's labels ("xem")."""
 
@@ -69,7 +104,7 @@ class FilmForm(NamedEntryForm):
 class FilmAdmin(EntryAdminMixin, AdminBase):
     form = FilmForm
     list_display = ["primary_name", "format", "style", "status_label", "year"]
-    list_filter = ["format", "style", StatusFilter]
+    list_filter = ["format", "style", StatusFilter, AdaptedFilter, SourceFilter]
     readonly_fields = ["episodes", "credits"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Film]:

@@ -12,6 +12,7 @@ from apps.vault.models import Tag, TagGroup
 from apps.vault.tests.factories import make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.text import normalize_name
 
 
 @pytest.mark.django_db(transaction=True)
@@ -130,15 +131,35 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
 
     call_command("migrate", "people", "0005", verbosity=0)  # the drops go back first
     apps = MigrationExecutor(connection).loader.project_state(BEFORE_CONVERSION).apps
-    known = apps.get_model("people", "Person").objects.create(kind="people.person", role="creator")
-    apps.get_model("vault", "EntryName").objects.create(
-        entry_id=known.pk, text="Đạo diễn C", language="vi", normalized="đạo diễn c",
-        is_primary=True,
+
+    def person(name: str) -> Any:
+        made = apps.get_model("people", "Person").objects.create(
+            kind="people.person", role="creator"
+        )
+        apps.get_model("vault", "EntryName").objects.create(
+            entry_id=made.pk, text=name, language="vi", normalized=normalize_name(name),
+            is_primary=True,
+        )  # fmt: skip
+        return made
+
+    known = person("Đạo diễn C")
+    person("Nguyễn Văn A")
+    person("Nguyễn Văn A")  # two namesakes: neither is chosen, one new person is made
+    story = _typed_work(
+        apps, "fiction", "Fiction", creators_text="Tác giả A, Tác giả B/ Tác giả A", review="Hay"
+    )
+    hidden = _typed_work(
+        apps, "fiction", "Fiction", nsfw=True, creators_text="Tác giả A",
+        review="synthetic CANARY-PRIVATE",
     )  # fmt: skip
-    story = _typed_work(apps, "fiction", "Fiction", creators_text="Tác giả A, Tác giả B/ Tác giả A")
-    hidden = _typed_work(apps, "fiction", "Fiction", nsfw=True, creators_text="Tác giả A")
     film = _typed_work(
-        apps, "film", "Film", creators_text="Đạo diễn C", cast_text="Diễn viên D;\nDiễn viên E"
+        apps, "film", "Film", creators_text="Đạo diễn C", cast_text="Diễn viên D;\nDiễn viên E; ★"
+    )  # "★" has no letter or digit: no person
+    for _ in range(2):
+        _typed_work(apps, "fiction", "Fiction", creators_text="Nguyễn Văn A")
+    trashed = _typed_work(apps, "fiction", "Fiction", creators_text="Tác giả T")
+    apps.get_model("vault", "Entry").objects.filter(pk=trashed.pk).update(
+        deleted_at=datetime(2026, 6, 1, tzinfo=UTC)
     )
     call_command("migrate", verbosity=0)
 
@@ -149,6 +170,10 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
     assert credited(film.pk) == [
         ("Đạo diễn C", "director"), ("Diễn viên D", "actor"), ("Diễn viên E", "actor"),
     ]  # fmt: skip
+    assert Person.objects.filter(names__normalized=normalize_name("Nguyễn Văn A")).count() == 3
+    trashed_author = Credit.objects.get(work_id=trashed.pk)
+    with pytest.raises(vault.EntryNotFound):  # a trashed work's names make PRIVATE people
+        people.get_person(trashed_author.person_id, mode=PrivacyMode.PUBLIC)
     assert Credit.objects.get(work_id=film.pk, role="director").person_id == known.pk  # reused
     # The same name on a hidden story is another, PRIVATE person: never shown in PUBLIC.
     [(_, secret_id)] = [
@@ -161,15 +186,25 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
     # New people are in the name index (dedup) and the search index, as services would do.
     exact = vault.find_duplicates("Tác giả B", mode=PrivacyMode.PUBLIC, kind="people.person")
     assert len(exact.exact) == 1
-    found = vault.search_global("diễn viên e", mode=PrivacyMode.PUBLIC, tag_ids=[])
-    assert [e.pk for g in found.groups for e in g.items] == [
-        Credit.objects.get(work_id=film.pk, position=3).person_id
-    ]
+    found = vault.search_global("diễn viên d", mode=PrivacyMode.PUBLIC, tag_ids=[])
+    actor = Credit.objects.get(work_id=film.pk, position=2).person_id
+    assert actor in [e.pk for g in found.groups for e in g.items]
+
+    # The work's own document is rewritten: its review, no longer the typed names.
+    def in_fiction(text: str) -> list[UUID]:
+        page = vault.search_module(
+            text, mode=PrivacyMode.PUBLIC, module="fiction", tag_ids=[], limit=10
+        )
+        return [e.pk for e in page.items]
+
+    assert in_fiction("hay") == [story.pk]
+    assert in_fiction("tác giả b") == []
     people_before = Person.objects.count()
 
     call_command("migrate", "people", "0005", verbosity=0)
     assert _typed("fiction_fiction", story.pk) == ("Tác giả A, Tác giả B",)
     assert _typed("film_film", film.pk) == ("Đạo diễn C", "Diễn viên D, Diễn viên E")
-    call_command("migrate", verbosity=0)  # and forward again: the same people, no copies
-    assert Person.objects.count() == people_before
+    call_command("migrate", verbosity=0)  # and forward again: the same people, no copies,
+    # except for the name three people now share (docstring: a known limit of a re-run)
+    assert Person.objects.count() == people_before + 1
     assert credited(story.pk) == [("Tác giả A", "author"), ("Tác giả B", "author")]

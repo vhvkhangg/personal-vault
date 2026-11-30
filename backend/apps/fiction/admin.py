@@ -61,7 +61,7 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
     form = FictionForm
     list_display = ["primary_name", "format", "status_label", "year"]
     list_filter = ["format", StatusFilter]
-    readonly_fields = ["credits"]
+    readonly_fields = ["credits", "adaptations"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Fiction]:
         # Live stories with their primary name in one query; trashed ones are in the trash.
@@ -91,8 +91,14 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
         listed = format_html_join("", "<p>{}: {}{}</p>", lines)
         return format_html('{}<p><a href="{}">Thêm người tham gia</a></p>', listed, add)
 
+    @admin.display(description="phim chuyển thể")
+    def adaptations(self, obj: Fiction) -> SafeString:
+        # A link to the film list filtered by this story: the film app's URL name, no import.
+        films = reverse("admin:film_film_changelist") + f"?source={obj.pk}"
+        return format_html('<a href="{}">Các phim chuyển thể từ truyện này</a>', films)
+
     def get_fields(self, request: HttpRequest, obj: Fiction | None = None) -> tuple[str, ...]:
-        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "credits")
+        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "credits", "adaptations")
 
     def save_model(self, request: HttpRequest, obj: Fiction, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()

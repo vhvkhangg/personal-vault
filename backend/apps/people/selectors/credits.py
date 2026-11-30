@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from django.db.models import Max, OuterRef, QuerySet, Subquery
+from django.db.models import Count, IntegerField, Max, OuterRef, Q, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 
 from apps.people.models import CREDIT_ROLES, Credit, CreditRole, Person
 from apps.people.selectors.people import PersonRef, get_person
@@ -37,6 +38,8 @@ class CreditView:
     id: UUID
     role: str
     character: str
+    # The rank among the work's credits this mode sees (1, 2, 3…), never the stored
+    # number: a gap there would tell PUBLIC mode a hidden credit sits before this one.
     position: int
     work: WorkRef
     person: PersonRef
@@ -71,8 +74,30 @@ def next_position(work_id: UUID, *, mode: PrivacyMode) -> int:
     return 1 if last is None else last + 1
 
 
+RANK = "pv_rank"
+
+
+def _ranked(credits: QuerySet[Credit], *, mode: PrivacyMode) -> QuerySet[Credit]:
+    """Each credit's rank among the work's credits this mode sees, in the owner's order
+    (stored position, then id)."""
+    before = Q(position__lt=OuterRef("position")) | Q(
+        position=OuterRef("position"), id__lt=OuterRef("id")
+    )
+    earlier = (
+        _visible_credits(mode=mode)
+        .filter(before, work=OuterRef("work"))
+        .order_by()
+        .values("work")
+        .annotate(n=Count("pk"))
+        .values("n")
+    )
+    return credits.annotate(
+        **{RANK: Coalesce(Subquery(earlier, output_field=IntegerField()), 0) + 1}
+    )
+
+
 def _views(credits: QuerySet[Credit], *, mode: PrivacyMode) -> list[CreditView]:
-    rows = list(credits)
+    rows = list(_ranked(credits, mode=mode))
     people = {
         p.pk: p
         for p in vault.entry_rows(
@@ -95,7 +120,7 @@ def _views(credits: QuerySet[Credit], *, mode: PrivacyMode) -> list[CreditView]:
 
     return [
         CreditView(
-            c.id, c.role, c.character, c.position,
+            c.id, c.role, c.character, getattr(c, RANK),
             WorkRef(c.work_id, works[c.work_id].kind, name(works[c.work_id])),
             PersonRef(c.person_id, name(people[c.person_id]), people[c.person_id].role),
             c.person_id in public,
@@ -126,7 +151,8 @@ def credits_by_work(works: QuerySet[Any], *, mode: PrivacyMode) -> dict[UUID, li
     the owner's order: one query for a whole export."""
     rows = _visible_credits(mode=mode).filter(work__in=works.values("pk"))
     found: dict[UUID, list[CreditView]] = {}
-    for view in sorted(_views(rows, mode=mode), key=lambda v: (ROLE_ORDER[v.role], v.position)):
+    views = _views(rows, mode=mode)
+    for view in sorted(views, key=lambda v: (ROLE_ORDER[v.role], v.position, v.id)):
         found.setdefault(view.work.id, []).append(view)
     return found
 

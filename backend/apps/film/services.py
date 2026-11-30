@@ -38,9 +38,9 @@ EPISODES_PER_ADD = 500
 
 
 class InvalidFilmValue(VaultError, ValueError):
-    """A film's format and style must be in their lists; the cast up to 500 characters."""
+    """A film's format and style must be in their lists; its source is a story id."""
 
-    public_message = "Unknown film format or style, or a cast over 500 characters."
+    public_message = "Unknown film format or style, or a source that is not a story id."
 
 
 class SourceChangeNeedsPrivateMode(VaultError):

@@ -504,9 +504,10 @@ their names, normalised) and the same visibility as the work (PUBLIC with PUBLIC
 rest with the rest) when exactly one exists; otherwise a new Người sáng tác is made,
 name language "Khác", with a PRIVATE override when the work is not PUBLIC. The migration
 calls plain functions (`/migration-review`), is reversible (names joined back into the
-text) and is tested forward and back. Then the two columns are dropped. New people
-get their name-index and search rows in the migration; the works' own search documents
-keep the typed names until `manage.py rebuild_search_index` runs (an owner step).
+text) and is tested forward and back. Then the two columns are dropped. A trashed
+work counts as not PUBLIC; one person is made per name and visibility in a run (two
+namesakes already there: neither is chosen). New people get their name-index and search
+rows, and each converted work's search document is rewritten without the typed names.
 
 ### Export
 `fiction.md`: "Tác giả" lists the visible credits ("Tên"; other roles "Tên (Họa sĩ)").
@@ -521,8 +522,9 @@ accounts do.
   hidden end leaves no name, count or placeholder.
 - `character` is the credit's own text, with the most restrictive sensitivity of its
   two ends; the canary puts the marker in it.
-- A new credit's position counts only the credits this mode sees: a gap would tell
-  PUBLIC mode a hidden credit exists.
+- Positions read are ranks among the credits this mode sees (1, 2, 3…), and a new
+  credit goes after the last one this mode sees: a gap would tell PUBLIC mode a hidden
+  credit exists.
 - Purging a work or a person removes its credits; purging a story clears its films'
   source (as for relationships and account persons, owner 2026-11-27).
 - Canary: credits public–public, PUBLIC work–PRIVATE person, PRIVATE work–PUBLIC person,

@@ -433,3 +433,21 @@ def test_cross_cutting_apps_import_no_feature_app() -> None:
         if extra
     ]
     assert violations == []
+
+
+# Credits and sources point at works by kind strings and through selectors, so the
+# dependency only runs work app -> people and film -> fiction (docs/modules/people.md →
+# Slice 5): a cycle would make every work app need every other.
+FORBIDDEN_APP_IMPORTS = {"people": {"fiction", "film"}, "fiction": {"film"}}
+
+
+def test_people_imports_no_work_app_and_fiction_no_film() -> None:
+    violations = [
+        f"{path.relative_to(APPS_DIR).as_posix()}: {', '.join(sorted(found))}"
+        for app, forbidden in FORBIDDEN_APP_IMPORTS.items()
+        for path in (APPS_DIR / app).glob("**/*.py")
+        if "tests" not in path.relative_to(APPS_DIR).parts
+        for found in [imported_apps(path.read_text(encoding="utf-8")) & forbidden]
+        if found
+    ]
+    assert violations == []

@@ -124,15 +124,14 @@ def credit_new_person(
     name: str,
     role: CreditRole | str,
     character: str = "",
+    position: int | None = None,
 ) -> Credit:
     """A new Người sáng tác typed on the work's page, then the credit. The person is
     PRIVATE when the work is not PUBLIC, so a hidden work's author never shows in PUBLIC
     mode (owner, 2026-11-30)."""
     work = selectors.get_work(work_id, mode=mode)
     check_credit(kind=work.kind, role=role, character=character)
-    hidden_work = not vault_selectors.visible(
-        Entry.objects.filter(pk=work.pk), mode=PrivacyMode.PUBLIC
-    ).exists()
+    hidden_work = vault_selectors.annotated_sensitivity(work) is not Sensitivity.PUBLIC
     person = create_person(
         mode=mode,
         now=now,
@@ -140,7 +139,10 @@ def credit_new_person(
         role=PersonRole.CREATOR,
         sensitivity_override=Sensitivity.PRIVATE if hidden_work else None,
     )
-    return add_credit(work.pk, mode=mode, person_id=person.pk, role=role, character=character)
+    return add_credit(
+        work.pk, mode=mode, person_id=person.pk, role=role, character=character,
+        position=position,
+    )  # fmt: skip
 
 
 @transaction.atomic

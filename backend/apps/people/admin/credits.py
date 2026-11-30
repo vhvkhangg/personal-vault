@@ -147,6 +147,7 @@ class CreditAdmin(CreditAdminBase):
                 name=data["new_person_name"],
                 role=data["role"],
                 character=character,
+                position=data.get("position"),
             )
         obj.pk = saved.pk
 

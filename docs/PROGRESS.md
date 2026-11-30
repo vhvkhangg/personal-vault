@@ -116,10 +116,6 @@ Single place for project state. Update at every step boundary; history lives in 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it. Admin has no vault data yet.
-- [ ] After updating to Phase 4 slice 5, if stories or films were already entered: run
-      `$env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python
-      backend/manage.py rebuild_search_index` once, after `scripts\start.cmd` has
-      migrated (the works' search documents hold the typed names until then).
 
 ## Phase 1 — repo, harness, docs, runnable skeleton (done)
 1. [x] Tools installed and recorded in `docs/tech-stack.md`.

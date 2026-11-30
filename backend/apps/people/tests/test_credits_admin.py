@@ -4,8 +4,9 @@ import pytest
 from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
+from apps.film import services as film_services
 from apps.film.models import Film
-from apps.film.tests.factories import make_film
+from apps.film.tests.factories import T0, make_film
 from apps.people import services
 from apps.people.models import Credit, CreditRole, Person
 from apps.people.tests.factories import PRIVATE, make_person
@@ -101,3 +102,23 @@ def test_person_and_character_names_are_kept_out_of_autofill(admin_client: Clien
             + page.split(f'name="{field}"')[1].split(">", 1)[0]
         )
         assert 'autocomplete="off"' in tag, field
+
+
+@pytest.mark.django_db
+def test_admin_lists_the_films_made_from_a_story(admin_client: Client) -> None:
+    story, other = make_fiction("Truyện gốc A"), make_fiction("Truyện B")
+    from_story, plain = make_film("Phim chuyển thể"), make_film("Phim gốc")
+    for film, source in ((from_story, story), (make_film("Phim từ B"), other)):
+        film_services.update_film(
+            film.pk, mode=PRIVATE, now=T0, changes={"adapted_from": source.pk}
+        )
+    story_page = admin_client.get(f"/admin/fiction/fiction/{story.pk}/change/").content.decode()
+    assert f"/admin/film/film/?source={story.pk}" in story_page
+    listed = admin_client.get(f"/admin/film/film/?source={story.pk}").content.decode()
+    assert "Phim chuyển thể" in listed
+    assert "Phim từ B" not in listed
+    adapted = admin_client.get("/admin/film/film/?adapted=yes").content.decode()
+    assert "Phim chuyển thể" in adapted
+    assert "Phim gốc" not in adapted
+    assert plain.pk  # listed under ?adapted=no
+    assert "Phim gốc" in admin_client.get("/admin/film/film/?adapted=no").content.decode()
