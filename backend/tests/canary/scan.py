@@ -32,7 +32,7 @@ from apps.people.links import read
 from apps.people.models import Platform
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
-from apps.vault.models import Entry, EntryName, Tag, TagGroup
+from apps.vault.models import Entry, EntryName, SyncChange, Tag, TagGroup
 from apps.vault.selectors import in_trash
 from config.api import api
 from shared.privacy import PrivacyMode
@@ -343,14 +343,20 @@ def _cleared_purged_link(
 def _send_watching(
     client: Client, probe: Probe, request: Request, fixtures: Fixtures
 ) -> tuple[Any, bool]:
-    """Like `send`, and for a write also whether it changed any PRIVATE row: a PUBLIC-mode
-    write must leave PRIVATE data alone, and the rollback would otherwise hide it."""
+    """Like `send`, and for a write also whether it changed any PRIVATE row, or recorded
+    a sync change naming a PRIVATE record: a PUBLIC-mode write must leave PRIVATE data
+    alone, and the rollback would otherwise hide it."""
     if not probe.mutates:
         return _request(client, probe, request), False
     with transaction.atomic():
         before, purgeable = _private_rows(fixtures), _purgeable()
+        known = set(SyncChange.objects.values_list("id", flat=True))
         response = _request(client, probe, request)
         changed = _damaged(before, _private_rows(fixtures), purgeable=purgeable)
+        recorded = SyncChange.objects.exclude(id__in=known).filter(
+            entity_id__in=fixtures.private_ids
+        )
+        changed = changed or recorded.exists()
         transaction.set_rollback(True)
     return response, changed
 

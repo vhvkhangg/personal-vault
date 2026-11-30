@@ -233,13 +233,27 @@ def test_first_changes_record_every_existing_record_but_seeded_rows() -> None:
     own_platform = apps.get_model("people", "Platform").objects.create(
         name="Nền tảng riêng", normalized="nền tảng riêng"
     )
+    person = apps.get_model("people", "Person")
+    a, b = (person.objects.create(kind="people.person", role="creator") for _ in range(2))
+    link = apps.get_model("people", "Relationship").objects.create(
+        person_a=min(a, b, key=lambda p: p.pk), person_b=max(a, b, key=lambda p: p.pk),
+        kind="friend",
+    )  # fmt: skip
+    credit = apps.get_model("people", "Credit").objects.create(
+        work_id=entry.pk, person=a, role="author", position=1
+    )
+    # An entry made after vault 0015 ran (as people 0006 can): people 0008 records it.
+    call_command("migrate", "vault", verbosity=0)
+    late = apps.get_model("vault", "Entry").objects.create(kind="fiction.fiction")
     call_command("migrate", verbosity=0)
 
     def recorded(entity: str) -> set[UUID]:
         return set(SyncChange.objects.filter(entity=entity).values_list("entity_id", flat=True))
 
-    assert recorded("vault.entry") == {entry.pk}
+    assert recorded("vault.entry") == {entry.pk, a.pk, b.pk, late.pk}
     assert SyncChange.objects.get(entity_id=entry.pk).rev == entry.rev  # its current rev
+    assert recorded("people.relationship") == {link.pk}
+    assert recorded("people.credit") == {credit.pk}
     assert recorded("vault.tag") == {own_tag.pk}
     assert recorded("people.platform") == {own_platform.pk}
     assert not SyncChange.objects.filter(base_rev__isnull=False).exists()  # all new records
@@ -251,3 +265,14 @@ def test_first_changes_record_every_existing_record_but_seeded_rows() -> None:
 
     call_command("migrate", "vault", "0014", verbosity=0)  # back: the changes go
     assert not SyncChange.objects.exists()
+    call_command("migrate", "vault", "0012", verbosity=0)  # and the rev columns
+    call_command("migrate", "people", "0006", verbosity=0)
+    tables = {
+        table: {
+            c.name
+            for c in connection.introspection.get_table_description(connection.cursor(), table)
+        }
+        for table in ("vault_tag", "people_credit")
+    }
+    assert all("rev" not in columns for columns in tables.values())
+    call_command("migrate", verbosity=0)

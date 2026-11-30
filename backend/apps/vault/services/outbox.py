@@ -13,6 +13,8 @@ from collections.abc import Iterable
 from typing import Any, ClassVar, Protocol
 from uuid import UUID
 
+from django.db import transaction
+
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
 from shared.ids import new_id
 
@@ -54,6 +56,7 @@ def record_tombstone(entity: str, entity_id: UUID, *, base_rev: UUID | None) -> 
     )
 
 
+@transaction.atomic  # a row and its change together, whoever calls it
 def insert_record(row: SyncedRow) -> None:
     """Insert a new synced row (not an entry) with a fresh rev, and record it."""
     row.rev = new_id()
@@ -61,6 +64,7 @@ def insert_record(row: SyncedRow) -> None:
     record_change(entity_of(row), row.pk, base_rev=None, rev=row.rev)
 
 
+@transaction.atomic
 def save_record(row: SyncedRow, *, fields: Iterable[str]) -> None:
     """Save changed `fields` of a synced row (not an entry) with a new rev, and record it."""
     base = row.rev
@@ -69,6 +73,7 @@ def save_record(row: SyncedRow, *, fields: Iterable[str]) -> None:
     record_change(entity_of(row), row.pk, base_rev=base, rev=row.rev)
 
 
+@transaction.atomic
 def delete_record(row: SyncedRow) -> None:
     """Delete a synced row (an entry too) and record its tombstone first."""
     record_tombstone(entity_of(row), row.pk, base_rev=row.rev)

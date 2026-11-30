@@ -8,12 +8,12 @@ the same transaction; existing records are recorded once; nothing visible change
 
 ## Steps (each ends green and committed)
 1. `vault.SyncChange` model; the recorder (`record_change`, `record_tombstone`,
-   `stamp_record`) in `vault.services`; `create_entry` and `save_with_stamp` record.
+   `insert_record`, `save_record`, `delete_record`) in `vault.services`; `create_entry` and `save_with_stamp` record.
 2. `rev` on tag groups, tags, platforms, relationships, credits and reference rows; a
    data migration: the fixed seed rev on seeded rows, a new rev on owner-made rows, one
    change per existing entry and owner-made row; reversible.
 3. Services: tags and groups, reference edits, platforms, relationships and credits
-   through `stamp_record` (`bump_rev` removed); tombstones on purge, empty trash, tag and
+   through the recorder (`bump_rev` removed); tombstones on purge, empty trash, tag and
    group delete, link removal.
 4. The outbox completeness test (every write service, every synced table) and the
    synced-model registry check; admin read-only list.

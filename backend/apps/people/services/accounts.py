@@ -202,7 +202,8 @@ def create_account(
             primary=position == 0, now=now,
         )  # fmt: skip
     if decision is not None:
-        record_decision(account, decision, mode=mode, now=now)
+        # A fresh copy: the names above stamped the account, so this one carries its rev.
+        record_decision(selectors.get_account(account.pk, mode=mode), decision, mode=mode, now=now)
     return selectors.get_account(account.pk, mode=mode)
 
 
@@ -294,7 +295,10 @@ def create_platform(*, mode: PrivacyMode, name: str) -> Platform:
 def rename_platform(platform_id: UUID, *, mode: PrivacyMode, name: str) -> Platform:
     _require_private(mode)
     platform = selectors.get_platform(platform_id, mode=mode)
-    platform.name, platform.normalized = _platform_name(name)
+    cleaned, normalized = _platform_name(name)
+    if platform.name == cleaned:
+        return platform  # nothing to change: no write, no sync churn
+    platform.name, platform.normalized = cleaned, normalized
     with _unique_platform_name():
         vault.save_record(platform, fields=["name", "normalized"])
     return platform

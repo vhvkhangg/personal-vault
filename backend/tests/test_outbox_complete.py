@@ -2,19 +2,20 @@
 
 A scripted run calls every write service of every module once. After each call, every
 row added, changed or deleted in a synced table must be covered by a change of the right
-record: an entry (any kind, with its module row and child rows), or a record with its own
-`rev` (tags, platforms, links, reference rows). Rows that go with a tombstoned record by
-cascade (its children, its links, a column that pointed at it) need no change of their
-own: the receiving machine deletes or clears them the same way.
+record (the record table below), and each record's changes in the call must form one
+chain: from the rev it had before, each change starting where the last ended, to the rev
+it has now. Rows that go with a tombstoned record (deleted by cascade, or a column that
+named it set to null) need no change of their own: the other machine does the same.
 
-Two guards keep it complete as the code grows: every model of every app is classified
-(record, child of an entry, or not synced with a reason), and every public function of a
-module's services is either called below or listed as not a write.
+Guards that keep it complete as the code grows: the record table must list every model
+of every app; every app with a `services` module is scanned (unless not synced, with the
+reason); every public service function is either called below or listed as not a write.
 """
 
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import inspect
 from collections.abc import Callable
 from typing import Any
@@ -39,16 +40,33 @@ from apps.vault.services import NewName, WorkData
 from shared.privacy import PrivacyMode, Sensitivity
 
 PRIVATE = PrivacyMode.PRIVATE
-SERVICE_APPS = ("vault", "fiction", "film", "people")
-# Models that are not synced, with the reason (docs/modules/sync.md → Slice 1).
-NOT_SYNCED = {
-    "users.user": "each machine has its own login and PIN (owner, 2026-11-30)",
-    "vault.syncchange": "the outbox itself",
-}
+ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
+
+# The record table (docs/modules/sync.md → Slice 1): what each model is for sync.
+# - ENTRY: an entry's own table (the entry and its module row travel as `vault.entry`);
+# - RECORD: a record with its own `rev` (a link is one: it never stamps its ends);
+# - ("child", column): a row that travels with the entry the column names;
+# - (NOT_SYNCED, reason).
+# A new model must be added here on purpose, so slice 3 knows how to send it.
+SYNC_TABLE: dict[str, str | tuple[str, str]] = {
+    "vault.entry": ENTRY, "fiction.fiction": ENTRY, "film.film": ENTRY,
+    "people.person": ENTRY, "people.account": ENTRY,
+    "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
+    "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
+    "people.relationship": RECORD, "people.credit": RECORD,
+    "vault.entryname": ("child", "entry_id"), "vault.entrytag": ("child", "entry_id"),
+    "film.episode": ("child", "film_id"), "people.followdecision": ("child", "account_id"),
+    "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
+    "vault.syncchange": (NOT_SYNCED, "the outbox itself"),
+}  # fmt: skip
+# Apps whose services write nothing synced, with the reason.
+NOT_SYNCED_APPS = {"users": "the login and PIN of this machine only"}
 # Public service functions that write nothing to sync, with the reason.
 NOT_WRITES = {
     "clean_group_name": "a check", "clean_reference_name": "a check",
     "clean_tag_name": "a check", "normalized_if_valid": "a check",
+    "check_birthday": "a check", "check_credit": "a check", "check_decision": "a check",
+    "check_identity": "a check", "check_platform_name": "a check",
     "refuse_public_pin": "a check", "ensure_still_visible": "a check",
     "group_has_multi_tag_entries": "a read", "work_data": "a value builder",
     "rebuild_search_index": "the local search index, not a record",
@@ -65,32 +83,24 @@ def _our_models() -> list[type[models.Model]]:
     return [m for m in django_apps.get_models() if m.__module__.startswith("apps.")]
 
 
-def _entry_fk(model: type[models.Model]) -> str | None:
-    """The column naming the entry a child row belongs to (its first link to an entry)."""
-    for field in model._meta.concrete_fields:
-        related = field.related_model
-        if field.many_to_one and isinstance(related, type) and issubclass(related, Entry):
-            return field.attname
-    return None
-
-
-def _has_rev(model: type[models.Model]) -> bool:
-    return any(f.name == "rev" for f in model._meta.concrete_fields)
-
-
-def _record_of(model: type[models.Model], row: dict[str, Any]) -> tuple[str, UUID]:
-    """The record whose change must cover a change to this row."""
-    if issubclass(model, Entry):
-        return ENTRY_ENTITY, row["pk"]
-    if _has_rev(model):
-        return model._meta.label_lower, row["pk"]
-    fk = _entry_fk(model)
-    assert fk is not None, model
-    return ENTRY_ENTITY, row[fk]
+def _kind(model: type[models.Model]) -> str | tuple[str, str]:
+    return SYNC_TABLE[model._meta.label_lower]
 
 
 def _synced_models() -> list[type[models.Model]]:
-    return [m for m in _our_models() if m._meta.label_lower not in NOT_SYNCED]
+    return [
+        m for m in _our_models() if not (isinstance(_kind(m), tuple) and _kind(m)[0] == NOT_SYNCED)
+    ]
+
+
+def _record_of(model: type[models.Model], row: dict[str, Any]) -> tuple[str, Any]:
+    """The record whose change must cover a change to this row."""
+    kind = _kind(model)
+    if kind == ENTRY:
+        return ENTRY_ENTITY, row["pk"]
+    if kind == RECORD:
+        return model._meta.label_lower, row["pk"]
+    return ENTRY_ENTITY, row[kind[1]]
 
 
 def _snapshot() -> dict[tuple[str, Any], tuple[type[models.Model], dict[str, Any]]]:
@@ -103,8 +113,38 @@ def _snapshot() -> dict[tuple[str, Any], tuple[type[models.Model], dict[str, Any
     return rows
 
 
-def _links_of(row: dict[str, Any]) -> set[Any]:
-    return {value for key, value in row.items() if key.endswith("_id") or key == "pk"}
+def _went_with(old: dict[str, Any], new: dict[str, Any] | None, tombstoned: set[Any]) -> bool:
+    """Deleted with a tombstoned record, or only its columns naming one set to null."""
+    links = {key for key, value in old.items() if key.endswith("_id") or key == "pk"}
+    if new is None:
+        return any(old[key] in tombstoned for key in links)
+    changed = {key for key in old if old[key] != new.get(key)}
+    return bool(changed) and all(
+        key in links and new[key] is None and old[key] in tombstoned for key in changed
+    )
+
+
+def _rev_of(rows: dict[tuple[str, Any], Any], entity: str, entity_id: Any) -> Any:
+    found = rows.get((entity, entity_id))
+    return None if found is None else found[1]["rev"]
+
+
+def _broken_chains(
+    before: dict[tuple[str, Any], Any], after: dict[tuple[str, Any], Any], known: set[UUID]
+) -> list[str]:
+    """Each record's changes in the call: from its old rev, no gap, to its rev now."""
+    broken = []
+    by_record: dict[tuple[str, Any], list[SyncChange]] = {}
+    for change in SyncChange.objects.exclude(id__in=known).order_by("id"):
+        by_record.setdefault((change.entity, change.entity_id), []).append(change)
+    for (entity, entity_id), changes in by_record.items():
+        revs = [_rev_of(before, entity, entity_id)] + [c.rev for c in changes]
+        bases = [c.base_rev for c in changes]
+        last = changes[-1]
+        end = None if last.operation == "tombstone" else _rev_of(after, entity, entity_id)
+        if bases != revs[:-1] or (last.operation != "tombstone" and revs[-1] != end):
+            broken.append(f"{entity} chain")
+    return broken
 
 
 def _uncovered(
@@ -118,12 +158,12 @@ def _uncovered(
         old, new = before.get(key), after.get(key)
         if old is not None and new is not None and old[1] == new[1]:
             continue
-        model, row = new if new is not None else old  # type: ignore[misc]
-        if old is not None and _links_of(old[1]) & tombstoned:
+        if old is not None and _went_with(old[1], None if new is None else new[1], tombstoned):
             continue  # gone or cleared with a tombstoned record, on both machines alike
+        model, row = new if new is not None else old  # type: ignore[misc]
         if _record_of(model, row) not in recorded:
             missing.append(f"{key[0]} {'added' if old is None else 'changed or deleted'}")
-    return missing
+    return missing + _broken_chains(before, after, known)
 
 
 def _steps() -> list[tuple[str, Callable[[], object]]]:
@@ -220,7 +260,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             vault.delete_tag(ctx["tag"].pk, mode=PRIVATE, now=T0)]),
         ("delete_group", lambda: vault.delete_group(ctx["group"].pk, mode=PRIVATE)),
         ("rename_reference", lambda: vault.rename_reference(
-            ReferenceList.COUNTRY, _vietnam(), mode=PRIVATE, name_vi="Việt Nam",
+            ReferenceList.COUNTRY, _vietnam(), mode=PRIVATE, name_vi="Việt Nam (đổi)",
             name_en="Viet Nam")),
         ("set_reference_common", lambda: vault.set_reference_common(
             ReferenceList.COUNTRY, _vietnam(), mode=PRIVATE, common=True)),
@@ -241,29 +281,50 @@ def _vietnam() -> UUID:
     return Country.objects.get(code="VN").pk
 
 
+def _service_modules() -> list[Any]:
+    """Every app's `services` (module or package), but the apps not synced."""
+    found = []
+    for config in django_apps.get_app_configs():
+        if not config.name.startswith("apps.") or config.label in NOT_SYNCED_APPS:
+            continue
+        if importlib.util.find_spec(f"{config.name}.services") is not None:
+            found.append(importlib.import_module(f"{config.name}.services"))
+    return found
+
+
 def _service_functions() -> set[str]:
     names = set()
-    for app in SERVICE_APPS:
-        module = importlib.import_module(f"apps.{app}.services")
-        exported = getattr(module, "__all__", None) or dir(module)
-        for name in exported:
+    for module in _service_modules():
+        exported = getattr(module, "__all__", None)
+        for name in exported if exported is not None else dir(module):
             value = getattr(module, name, None)
-            public = not name.startswith("_") and not name.startswith("check_")
-            if public and inspect.isfunction(value) and value.__module__.startswith("apps."):
+            if name.startswith("_") or not inspect.isfunction(value):
+                continue
+            # A module without `__all__`: only the functions it defines, not its imports.
+            if exported is not None or value.__module__ == module.__name__:
                 names.add(name)
     return names
 
 
-def test_every_model_is_a_record_a_child_or_not_synced_on_purpose() -> None:
-    unclassified = [
-        m._meta.label_lower
-        for m in _our_models()
-        if m._meta.label_lower not in NOT_SYNCED
-        and not issubclass(m, Entry)
-        and not _has_rev(m)
-        and _entry_fk(m) is None
-    ]
-    assert unclassified == []
+def test_the_record_table_lists_every_model_as_it_is() -> None:
+    labels = {m._meta.label_lower for m in _our_models()}
+    assert set(SYNC_TABLE) == labels
+    for model in _our_models():
+        kind = _kind(model)
+        has_rev = any(f.name == "rev" for f in model._meta.concrete_fields)
+        if kind == ENTRY:
+            assert issubclass(model, Entry), model
+        elif kind == RECORD:
+            assert has_rev, model
+            assert not issubclass(model, Entry), model
+        elif kind[0] == "child":
+            assert not has_rev, model  # a child travels with its entry, never on its own
+            assert kind[1] in {f.attname for f in model._meta.concrete_fields}, model
+
+
+def test_every_app_with_services_is_scanned() -> None:
+    scanned = {m.__name__.split(".")[1] for m in _service_modules()}
+    assert {"vault", "fiction", "film", "people"} <= scanned
 
 
 def test_every_write_service_is_in_the_scripted_run() -> None:
@@ -300,3 +361,15 @@ def test_the_check_catches_a_write_that_skips_the_recorder() -> None:
         before = _snapshot()
         raw()
         assert _uncovered(before, _snapshot(), known) != []
+
+
+@pytest.mark.django_db
+def test_the_check_catches_a_change_from_a_stale_rev() -> None:
+    """Negative control: two changes from the same base leave a gap in the chain."""
+    group = vault.create_group(mode=PRIVATE, name="Nhóm thử")
+    known = set(SyncChange.objects.values_list("id", flat=True))
+    before = _snapshot()
+    stale = type(group).objects.get(pk=group.pk)
+    vault.save_record(group, fields=["position"])
+    vault.save_record(stale, fields=["position"])  # from the old rev again
+    assert _uncovered(before, _snapshot(), known) != []

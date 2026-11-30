@@ -56,9 +56,10 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
 - Entries: `create_entry` records `upsert` with `base_rev` empty; `save_with_stamp`
   records `upsert` from the old rev to the new one. Every entry write already goes
   through one of the two, so modules change nowhere for entries.
-- Other records: one helper, `stamp_record(row)`, gives the row a new rev, saves it and
-  records the change; the tag, platform, relationship, credit and reference services call
-  it instead of `save()`.
+- Other records: `insert_record(row)`, `save_record(row, fields=…)` and
+  `delete_record(row)` give the row a new rev (or a tombstone), save or delete it and
+  record the change; the tag, platform, relationship, credit and reference services call
+  them instead of `save()` and `delete()`. A save that changes nothing records nothing.
 - Deletes: `record_tombstone(entity, id, base_rev)` before the row goes:
   `purge_entry`, `empty_trash` (one tombstone per entry: it collects the ids first),
   `delete_tag`, `delete_group`, `remove_relationship`, `remove_credit`. Rows that go with

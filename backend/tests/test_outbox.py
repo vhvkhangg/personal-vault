@@ -151,9 +151,15 @@ def test_an_edit_of_a_seeded_row_starts_from_the_seed_rev() -> None:
     vietnam = Country.objects.get(code="VN")
     assert vietnam.rev == SEED_REV
     vault.rename_reference(
-        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi="Việt Nam", name_en="Viet Nam"
+        ReferenceList.COUNTRY,
+        vietnam.pk,
+        mode=PRIVATE,
+        name_vi="Việt Nam (đổi)",
+        name_en="Viet Nam (renamed)",
     )
-    vault.set_reference_common(ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, common=True)
+    vault.set_reference_common(
+        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, common=not vietnam.common
+    )
     rows = changes_of(vietnam.pk)
     assert rows[0][:2] == ("vault.country", SEED_REV)
     assert rows[1][1] == rows[0][2]
@@ -201,3 +207,29 @@ def test_a_move_records_every_credit_it_renumbers() -> None:
     for credit in credits:
         assert len(changes_of(credit.pk)) == 2
         assert_chain(credit.pk)
+
+
+@pytest.mark.django_db
+def test_saving_unchanged_values_records_nothing_and_keeps_the_seed_rev() -> None:
+    vietnam = Country.objects.get(code="VN")
+    tiktok = Platform.objects.get(name="TikTok")
+    group = vault.create_group(mode=PRIVATE, name="Nhóm thử")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag thử")
+    count = SyncChange.objects.count()
+    vault.rename_reference(
+        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, name_vi=vietnam.name_vi,
+        name_en=vietnam.name_en,
+    )  # fmt: skip
+    vault.set_reference_common(
+        ReferenceList.COUNTRY, vietnam.pk, mode=PRIVATE, common=vietnam.common
+    )
+    rename_platform(tiktok.pk, mode=PRIVATE, name="TikTok")
+    vault.update_group(
+        group.pk, mode=PRIVATE, name=group.name, single_choice=group.single_choice,
+        position=group.position,
+    )  # fmt: skip
+    vault.rename_tag(tag.pk, mode=PRIVATE, name=tag.name)
+    # Both machines saving an untouched seeded row would otherwise conflict.
+    assert SyncChange.objects.count() == count
+    assert Country.objects.get(pk=vietnam.pk).rev == SEED_REV
+    assert Platform.objects.get(pk=tiktok.pk).rev == SEED_REV

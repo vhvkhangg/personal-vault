@@ -44,7 +44,10 @@ def rename_reference(
     kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode, name_vi: str, name_en: str
 ) -> ReferenceItem:
     item = get_reference(kind, item_id, mode=mode)
-    item.name_vi, item.name_en = clean_reference_name(name_vi), clean_reference_name(name_en)
+    names = clean_reference_name(name_vi), clean_reference_name(name_en)
+    if (item.name_vi, item.name_en) == names:  # nothing to change: no write, no sync churn
+        return item
+    item.name_vi, item.name_en = names
     save_record(item, fields=["name_vi", "name_en"])
     return item
 
@@ -54,6 +57,8 @@ def set_reference_common(
     kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode, common: bool
 ) -> ReferenceItem:
     item = get_reference(kind, item_id, mode=mode)
+    if item.common == common:  # nothing to change: no write, no sync churn
+        return item
     item.common = common
     save_record(item, fields=["common"])
     return item

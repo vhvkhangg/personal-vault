@@ -4,7 +4,10 @@ changes; data migration approved by the owner, 2026-11-30).
 - Seeded platforms (people 0003, fixed ids) get the fixed `SEED_REV` and no change; an
   owner's rename of one made before this migration is not carried (owner, 2026-11-30).
 - Platforms the owner added, relationships and credits get a new rev and one change
-  each (a new record). People and accounts are entries: vault 0015 records them.
+  each (a new record).
+- People and accounts are entries, which vault 0015 records. Django may run vault 0015
+  before people 0006, whose conversion makes new people: so any entry still without a
+  change gets one here, and a credit never names a person the other machine lacks.
 
 Plain functions on the historical models (`/migration-review`). Back: these changes go.
 """
@@ -32,9 +35,14 @@ def first_changes(apps: Any, schema_editor: Any) -> None:
             row.rev = new_id()
             row.save(update_fields=["rev"])
             change.objects.create(entity=entity, entity_id=row.pk, rev=row.rev, operation="upsert")
+    recorded = change.objects.filter(entity="vault.entry").values("entity_id")
+    entries = apps.get_model("vault", "Entry").objects.exclude(pk__in=recorded).order_by("pk")
+    for entry_id, rev in entries.values_list("pk", "rev"):
+        change.objects.create(entity="vault.entry", entity_id=entry_id, rev=rev, operation="upsert")
 
 
 def forget_changes(apps: Any, schema_editor: Any) -> None:
+    # The entry changes stay for vault 0015 to remove on its own way back.
     entities = [entity for _, entity in RECORDS]
     apps.get_model("vault", "SyncChange").objects.filter(entity__in=entities).delete()
 

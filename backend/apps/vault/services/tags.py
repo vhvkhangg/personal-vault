@@ -140,10 +140,12 @@ def update_group(
     turning_on = single_choice and not group.single_choice
     if turning_on and group_has_multi_tag_entries(group_id, mode=mode):
         raise GroupHasMultiTagEntries
-    group.name = clean_group_name(name, mode=mode, exclude_id=group_id)
+    cleaned = clean_group_name(name, mode=mode, exclude_id=group_id)
+    values = (cleaned, single_choice, position)
+    if (group.name, group.single_choice, group.position) == values:
+        return group  # nothing to change: no write, no sync churn
+    group.name, group.single_choice, group.position = values
     group.normalized = normalize_name(group.name)
-    group.single_choice = single_choice
-    group.position = position
     try:
         with transaction.atomic():
             save_record(group, fields=["name", "normalized", "single_choice", "position"])
@@ -180,7 +182,10 @@ def create_tag(group_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
 def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
     _require_private(mode)
     tag = get_tag(tag_id, mode=mode)
-    tag.name = clean_tag_name(tag.group_id, name, mode=mode, exclude_id=tag_id)
+    cleaned = clean_tag_name(tag.group_id, name, mode=mode, exclude_id=tag_id)
+    if tag.name == cleaned:
+        return tag  # nothing to change: no write, no sync churn
+    tag.name = cleaned
     tag.normalized = normalize_name(tag.name)
     try:
         with transaction.atomic():

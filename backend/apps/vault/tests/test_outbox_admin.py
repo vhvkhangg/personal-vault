@@ -29,3 +29,11 @@ def test_public_mode_lists_no_change() -> None:
     make_fiction()
     assert not list_changes(mode=PrivacyMode.PUBLIC).exists()
     assert list_changes(mode=PrivacyMode.PRIVATE).exists()
+
+
+@pytest.mark.django_db
+def test_the_outbox_page_needs_private_mode() -> None:
+    client = make_owner_client()  # PUBLIC mode
+    response = client.get("/admin/vault/syncchange/")
+    assert response.status_code == 302
+    assert "/admin/vault/syncchange/" not in response["Location"].split("?")[0]
