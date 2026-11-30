@@ -20,6 +20,7 @@ from apps.vault.services.core import (
     refuse_public_pin,
     save_with_stamp,
 )
+from apps.vault.services.outbox import delete_record
 from shared.privacy import PrivacyMode, Sensitivity
 
 
@@ -102,11 +103,12 @@ def restore_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
 @transaction.atomic
 def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
     """Delete a trashed entry for good, with its child records (cascade)."""
-    get_trashed_entry(entry_id, mode=mode).delete()
+    delete_record(get_trashed_entry(entry_id, mode=mode))
 
 
 @transaction.atomic
 def empty_trash(*, mode: PrivacyMode) -> None:
     """Purge every trashed entry this mode can see; returns nothing, so PUBLIC mode never
     learns how many PRIVATE entries stay behind."""
-    in_trash(Entry.objects.all(), mode=mode).delete()
+    for entry in in_trash(Entry.objects.all(), mode=mode):  # one tombstone each (sync)
+        delete_record(entry)

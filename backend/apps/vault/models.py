@@ -268,3 +268,38 @@ class Work(models.Model):
                 name="%(app_label)s_%(class)s_year_range",
             ),
         ]
+
+
+# --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------
+
+ENTRY_ENTITY = "vault.entry"  # every entry kind is one record type for sync
+
+
+class SyncOperation(models.TextChoices):
+    UPSERT = "upsert"  # created or changed: the record's state travels
+    TOMBSTONE = "tombstone"  # deleted for good
+
+
+class SyncChange(models.Model):
+    """Hộp thư đi: one write to one synced record, waiting to be sent (slice 3).
+
+    Ids and revs only, never a field value, so it can say nothing about a PRIVATE record
+    beyond its id. Written in the writer's transaction; never edited except `sent_at`.
+    """
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)  # the order
+    entity = models.CharField(max_length=50)  # "vault.entry", "vault.tag", "people.credit"…
+    entity_id = models.UUIDField(db_index=True)
+    base_rev = models.UUIDField(null=True, blank=True)  # null: a new record
+    rev = models.UUIDField()
+    operation = models.CharField(max_length=10, choices=SyncOperation.choices)
+    created_at = models.DateTimeField(default=timezone.now)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "thay đổi chờ đồng bộ"
+        verbose_name_plural = "thay đổi chờ đồng bộ"
+
+    def __str__(self) -> str:
+        return str(self.id)

@@ -1,7 +1,7 @@
 """What every entry write goes through (docs/modules/vault.md → Slices 3 and 7).
 
 `create_entry` is the one way to insert an entry and `save_with_stamp` the one way to
-update it, so no write can skip the sync revision, the search index or (Phase 5) the
+update it, so no write can skip the sync revision, the search index or the
 outbox. `clock` is the one clock of `vault`; tests replace it with a fake.
 """
 
@@ -14,9 +14,10 @@ from uuid import UUID
 from django.db import transaction
 
 from apps.vault import indexing
-from apps.vault.models import Entry
+from apps.vault.models import ENTRY_ENTITY, Entry
 from apps.vault.selectors import VaultError, visible
 from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
+from apps.vault.services.outbox import record_change
 from shared.clock import Clock, SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
@@ -73,8 +74,8 @@ def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -
 
     Sets `kind` from the model (an entry without it would be PRIVATE, fail-closed, but
     wrongly), `created_at` and `updated_at` from `now` (the caller's clock), and a fresh
-    `rev`. A module's create service calls this inside its own transaction, then returns
-    the row through `selectors.entry_rows`; the outbox hooks in here in Phase 5.
+    `rev`, and records it in the outbox (a new record). A module's create service calls
+    this inside its own transaction, then returns the row through `selectors.entry_rows`.
 
     `fields` are not checked against the mode: a module's create service resolves every
     related id through its mode-aware selector first (`get_entry` for a series or a
@@ -82,6 +83,7 @@ def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -
     link to a hidden record is made.
     """
     entry = model.objects.create(kind=model.entry_kind(), created_at=now, updated_at=now, **fields)
+    record_change(ENTRY_ENTITY, entry.pk, base_rev=None, rev=entry.rev)
     indexing.index_entry(entry.pk)
     return entry
 
@@ -91,12 +93,14 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
 
     Every update service of every module saves through this, so no update can skip the
     sync revision (docs/sync-backup.md) or the search index, and the returned entry
-    carries a current `pv_effective_public` flag; the outbox hooks in here in Phase 5.
-    Create services use `create_entry` instead.
+    carries a current `pv_effective_public` flag; it records the change in the outbox,
+    from the old rev to the new one. Create services use `create_entry` instead.
     """
+    base = entry.rev
     entry.updated_at = now
     entry.rev = new_id()
     entry.save(update_fields=[*fields, "updated_at", "rev"])
+    record_change(ENTRY_ENTITY, entry.pk, base_rev=base, rev=entry.rev)
     indexing.index_entry(entry.pk)
     # Keep the `pv_effective_public` flag that serialisers read in step with what was just saved.
     setattr(entry, PUBLIC_FLAG, effective_sensitivity(entry) is Sensitivity.PUBLIC)
