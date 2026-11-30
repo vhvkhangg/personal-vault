@@ -16,6 +16,8 @@ from apps.people.schemas import (
     AccountIn,
     AccountOut,
     AccountPatch,
+    CheckIn,
+    CheckOut,
     DecisionIn,
     DecisionOut,
     DecisionPatch,
@@ -28,7 +30,7 @@ from apps.people.schemas import (
     RelationshipOut,
     RelationshipPatch,
 )
-from apps.people.selectors import RelationshipView
+from apps.people.selectors import CheckResult, RelationshipView
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
 from shared.privacy import request_mode
@@ -188,6 +190,16 @@ def create_account(request: HttpRequest, payload: AccountIn) -> Status[Account]:
         else services.DecisionData(**payload.decision.dict()),
     )
     return Status(201, account)
+
+
+@accounts_router.post(
+    "/check", response={200: CheckOut, 404: ErrorOut}, summary="Is this account already here?"
+)
+def check_account(request: HttpRequest, payload: CheckIn) -> CheckResult:
+    # POST so the pasted text never appears in a URL, browser history or server log.
+    return selectors.check_account(
+        payload.text, mode=request_mode(request), platform_id=payload.platform
+    )
 
 
 @accounts_router.get("/{entry_id}", response={200: AccountOut, 404: ErrorOut}, summary="One")

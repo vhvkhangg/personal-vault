@@ -18,6 +18,8 @@ from apps.people.selectors import (
     ACCOUNT_PERSON,
     ACCOUNT_PERSON_NAME,
     ACCOUNT_STATUS,
+    AccountMatch,
+    Prefill,
 )
 from apps.vault.schemas import EntryOut, NameIn
 
@@ -186,3 +188,45 @@ class AccountOut(EntryOut):
 
 class PlatformIn(Schema):
     name: str = Field(max_length=200)
+
+
+class CheckIn(Schema):
+    """POST only: what was pasted never goes into a URL or a log."""
+
+    text: str = Field(max_length=500)
+    platform: UUID | None = None
+
+
+class AccountMatchOut(Schema):
+    id: UUID
+    name: str
+    platform: str
+    handle: str
+    matched_by: str
+    in_trash: bool
+    status: str | None
+    decided_on: date | None
+
+    @staticmethod
+    def resolve_id(match: AccountMatch) -> UUID:
+        return match.account_id
+
+
+class PrefillOut(Schema):
+    platform: UUID | None
+    handle: str | None
+    external_id: str | None
+    url: str | None
+    name: str | None
+
+    @staticmethod
+    def resolve_platform(prefill: Prefill) -> UUID | None:
+        return prefill.platform_id
+
+
+class CheckOut(Schema):
+    matches: list[AccountMatchOut]
+    private_exact: bool
+    private_similar: bool
+    message: str | None
+    prefill: PrefillOut | None

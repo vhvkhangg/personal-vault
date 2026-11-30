@@ -20,7 +20,12 @@ from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.people.models import Account, FollowDecision, Person, Platform, Relationship
 from apps.vault.models import Entry, EntryName, Tag
-from tests.canary.factory import PRIVATE_EXTERNAL_ID, TRASHED_EXTERNAL_ID
+from tests.canary.factory import (
+    PRIVATE_EXTERNAL_ID,
+    PRIVATE_HANDLE,
+    PRIVATE_LINK,
+    TRASHED_EXTERNAL_ID,
+)
 
 # Replaced (in the path and the body) by every PRIVATE id, every PUBLIC id and an id that
 # matches nothing.
@@ -68,8 +73,13 @@ class Probe:
     # Models this probe reads by id. Their ids are all sent; of every other model one
     # PRIVATE id (`scan.sample_ids`) and the unknown id. Empty: every id (the default).
     targets: tuple[type[Model], ...] = ()
+    # The answer repeats the body's "text" (the quick check's prefill): that echo of the
+    # request is removed before scanning. Ids stay secrets, so a leaked match still shows.
+    echoes_input: bool = False
 
 
+# Keys of the quick check that differ by design with hidden matches (privacy.md → Dedup).
+CHECK_BY_DESIGN = ("private_exact", "private_similar", "message", "prefill")
 TIKTOK_ID = "01a21afd-4d77-7357-b526-cc329088ca3b"  # seeded (fixed id, people 0003)
 NEW_ACCOUNT = {"names": [{"text": "synthetic", "language": "vi"}], "platform": TIKTOK_ID}
 
@@ -699,6 +709,34 @@ PROBES = [
         ),
         returns_data=False,  # a new PUBLIC account with its first decision
         mutates=True,
+    ),
+    # Quick check: every PRIVATE name, and the PRIVATE handle, link and id pasted. In
+    # PUBLIC mode a hidden match is only the fixed flags, which (with the prefill they
+    # leave out) differ by design, as for dedup.
+    *(
+        Probe(
+            endpoint=("POST", "/api/accounts/check"),
+            path="/api/accounts/check",
+            body=body,
+            returns_data=True,
+            differential_ignore=CHECK_BY_DESIGN,
+            echoes_input=True,
+        )
+        for body in (
+            '{"text": "' + NAME + '"}',
+            json.dumps({"text": f"@{PRIVATE_HANDLE}"}),
+            json.dumps({"text": PRIVATE_LINK}),
+            json.dumps({"text": PRIVATE_EXTERNAL_ID}),
+        )
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts/check"),
+        path="/api/accounts/check",
+        body='{"text": "synthetic_handle", "platform": "' + ID + '"}',
+        returns_data=False,  # every id as the platform: a hidden one is not found
+        differential=True,
+        echoes_input=True,
+        targets=(Platform,),
     ),
     Probe(
         endpoint=("GET", "/api/people/{entry_id}/accounts"),

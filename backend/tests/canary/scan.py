@@ -356,6 +356,17 @@ def _request(client: Client, probe: Probe, request: Request) -> Any:
     return getattr(client, method)(request.path, data=data, content_type="application/json")
 
 
+def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> str:
+    """The response text to search for secrets, without the request's own echoed text."""
+    text = _text(response)
+    if probe.echoes_input and request.body:
+        echoed = str(json.loads(request.body).get("text", ""))
+        if echoed:
+            for form in (echoed, json.dumps(echoed)[1:-1]):  # as written and \u-escaped
+                text = text.replace(form, "")
+    return text
+
+
 def _text(response: HttpResponseBase) -> str:
     """Headers, cookies and body; a JSON body also re-encoded without \\u escapes, so
     PRIVATE text in any script (CJK aliases) is found as written."""
@@ -417,7 +428,7 @@ def scan_public(
                 if request.probe_id is not None:
                     answers[request.probe_id] = (response.status_code, response.content)
                 label = f"{probe.endpoint[0]} {request.path} {request.body or ''}".rstrip()
-                text = _text(response)
+                text = _scanned(probe, request, response)
                 leaks += [Leak(state, label, f"contains {s!r}") for s in secrets if s in text]
                 if damaged:
                     leaks.append(Leak(state, label, WRITE_LEAK))
@@ -465,7 +476,10 @@ def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client)
     for probe in probes:
         if not probe.returns_data:
             continue
-        texts = (_text(send(owner, probe, request)) for request in all_requests(probe, fixtures))
+        texts = (
+            _scanned(probe, request, send(owner, probe, request))
+            for request in all_requests(probe, fixtures)
+        )
         if not any(secret in text for text in texts for secret in secrets):
             blind.append(" ".join(probe.endpoint))
     return blind

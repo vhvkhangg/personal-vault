@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+The quick check (docs/modules/people.md → Slice 4). The pasted text is posted, never put
+in the URL; in PUBLIC mode admin is not reachable at all (PRIVATE-mode tool).
+{% endcomment %}
+{% block content %}
+<div id="content-main">
+  <form method="post">{% csrf_token %}
+    {{ check_form.as_p }}
+    <input type="submit" value="Kiểm tra">
+  </form>
+
+  {% if result %}
+    {% if result.message %}<p class="errornote">{{ result.message }}</p>{% endif %}
+    {% if matches %}
+    <table>
+      <thead><tr><th>Tên</th><th>Nền tảng</th><th>Handle</th><th>Khớp theo</th><th>Quyết định</th></tr></thead>
+      <tbody>
+      {% for match, badge, url in matches %}
+        <tr>
+          <td><a href="{{ url }}">{{ match.name }}</a>{% if match.in_trash %} (Trong thùng rác){% endif %}</td>
+          <td>{{ match.platform }}</td>
+          <td>{{ match.handle }}</td>
+          <td>{{ match.matched_by }}</td>
+          <td>{{ badge|default:"—" }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% elif not result.message %}
+    <p>Chưa có tài khoản nào khớp.</p>
+    {% endif %}
+  {% endif %}
+
+  {% if add_form %}
+  <h2>Thêm</h2>
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="add" value="1">
+    {{ add_form.as_p }}
+    <input type="submit" value="Thêm">
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

@@ -339,6 +339,9 @@ def _people(fixtures: Fixtures) -> list[UUID]:
 # A fixed external id on a PRIVATE account: the clash probe sends it.
 PRIVATE_EXTERNAL_ID = f"{CANARY}-EXT"
 TRASHED_EXTERNAL_ID = f"{CANARY}-TRASHED-EXT"  # a hidden account in the trash
+# The same PRIVATE account's handle and link: the quick check probes paste them.
+PRIVATE_HANDLE = f"{CANARY}-handle"
+PRIVATE_LINK = f"https://example.com/@{CANARY}-link"
 
 
 def _accounts(fixtures: Fixtures) -> list[UUID]:
@@ -374,7 +377,7 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
             names=[NewName(title, NameLanguage.VI)],
             platform_id=platform.pk,
             identity=AccountIdentity(
-                handle=f"synthetic_handle_{number}{marker}",
+                handle=PRIVATE_HANDLE if clash else f"synthetic_handle_{number}{marker}",
                 external_id=(
                     PRIVATE_EXTERNAL_ID
                     if clash
@@ -382,7 +385,7 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
                     if trashed
                     else f"synthetic-id-{number}{marker}"
                 ),
-                url=f"https://example.com/{number}{marker}",
+                url=PRIVATE_LINK if clash else f"https://example.com/{number}{marker}",
             ),
             person_id=holder,
             note=f"synthetic account note{marker}",

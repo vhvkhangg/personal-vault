@@ -4,11 +4,14 @@ for people and relationships, vault's for sensitivity and the trash (hard rule 4
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django import forms
 from django.contrib import admin
 from django.db.models import ForeignKey, QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
 from django.utils.html import format_html_join
 
 from apps.people import selectors, services
@@ -25,9 +28,9 @@ from apps.people.models import (
 )
 from apps.vault import services as vault
 from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
-from apps.vault.models import NameLanguage
+from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
 from apps.vault.selectors import PRIMARY_NAME
-from shared.privacy import request_mode
+from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     from django.utils.safestring import SafeString
@@ -298,11 +301,161 @@ class AccountForm(NamedEntryForm):
         return data
 
 
+NO_AUTOFILL = {"autocomplete": "off"}  # pasted names and handles: not kept by the browser
+
+
+def _platform_choices(platforms: list[Platform]) -> list[tuple[str, str]]:
+    return [(str(p.pk), p.name) for p in platforms]
+
+
+def _initial(prefill: selectors.Prefill) -> dict[str, object]:
+    return {
+        "name": prefill.name or "",
+        "platform": str(prefill.platform_id) if prefill.platform_id else "",
+        "handle": prefill.handle or "",
+        "external_id": prefill.external_id or "",
+        "url": prefill.url or "",
+    }
+
+
+def _set_choices(form: forms.Form, choices: list[tuple[str, str]]) -> None:
+    field = form.fields["platform"]
+    assert isinstance(field, forms.ChoiceField)  # noqa: S101 - declared as one just above
+    field.choices = choices
+
+
+class CheckForm(forms.Form):
+    text = forms.CharField(
+        max_length=500, label="dán link, @handle, ID hoặc tên",
+        widget=forms.TextInput(attrs=NO_AUTOFILL),
+    )  # fmt: skip
+    platform = forms.ChoiceField(required=False, label="nền tảng")
+
+    def __init__(self, *args: Any, platforms: list[Platform], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        _set_choices(self, [("", "(đoán từ link)"), *_platform_choices(platforms)])
+
+
+class QuickAddForm(forms.Form):
+    """The prefilled "Thêm" form: an account with its first decision, in one step."""
+
+    name = forms.CharField(max_length=500, label="tên", widget=forms.TextInput(attrs=NO_AUTOFILL))
+    platform = forms.ChoiceField(label="nền tảng")
+    handle = forms.CharField(
+        required=False, label="handle", widget=forms.TextInput(attrs=NO_AUTOFILL)
+    )
+    external_id = forms.CharField(
+        required=False, label="ID", widget=forms.TextInput(attrs=NO_AUTOFILL)
+    )
+    url = forms.CharField(required=False, label="link")
+    status = forms.ChoiceField(
+        required=False, label="quyết định", choices=[("", "---------"), *FollowStatus.choices]
+    )
+    reason = forms.CharField(required=False, label="lý do")
+    seen_at = forms.CharField(required=False, label="nơi thấy")
+
+    def __init__(self, *args: Any, platforms: list[Platform], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        _set_choices(self, _platform_choices(platforms))
+
+    def _identity(self) -> services.AccountIdentity:
+        data = self.cleaned_data
+        return services.AccountIdentity(
+            handle=data.get("handle") or "",
+            external_id=data.get("external_id") or None,
+            url=data.get("url") or "",
+        )
+
+    def _decision(self) -> services.DecisionData | None:
+        data = self.cleaned_data
+        if not data.get("status"):
+            return None
+        return services.DecisionData(
+            status=data["status"],
+            reason=data.get("reason") or "",
+            seen_at=data.get("seen_at") or "",
+        )
+
+    def clean(self) -> dict[str, Any]:
+        data: dict[str, Any] = super().clean() or {}
+        try:  # the services' rules (one place), shown as form errors
+            services.check_identity(self._identity())
+            decision = self._decision()
+            if decision is not None:
+                services.check_decision(decision, now=vault.clock.now())
+        except services.InvalidAccountValue, services.InvalidDecision:
+            raise forms.ValidationError(
+                "Cần ít nhất một trong handle, ID, link (http:// hoặc https://); lý do và nơi "
+                "thấy tối đa 500 ký tự."
+            ) from None
+        if (
+            vault.normalized_if_valid(data.get("name", "").strip(), max_length=NAME_MAX_LENGTH)
+            is None
+        ):
+            raise forms.ValidationError("Tên cần có chữ hoặc số.")
+        return data
+
+    def save(self, *, mode: PrivacyMode) -> Account:
+        data = self.cleaned_data
+        return services.create_account(
+            mode=mode,
+            now=vault.clock.now(),
+            names=[vault.NewName(data["name"].strip(), NameLanguage.VI)],
+            platform_id=UUID(data["platform"]),
+            identity=self._identity(),
+            decision=self._decision(),
+        )
+
+
 @admin.register(Account)
 class AccountAdmin(EntryAdminMixin, AccountAdminBase):
     form = AccountForm
     list_display = ["primary_name", "platform_name", "handle", "current_decision"]
     readonly_fields = ["decisions"]
+    change_list_template = "people/account_change_list.html"  # a "Kiểm tra nhanh" link
+
+    def get_urls(self) -> list[Any]:
+        check = path("check/", self.admin_site.admin_view(self.check_view), name="people_check")
+        return [check, *super().get_urls()]
+
+    def check_view(self, request: HttpRequest) -> HttpResponse:
+        """The quick check (docs/modules/people.md → Slice 4): paste, see, add."""
+        mode = request_mode(request)
+        platforms = selectors.list_platforms(mode=mode)
+        check_form, add_form, result = CheckForm(platforms=platforms), None, None
+        if request.method == "POST" and "add" in request.POST:
+            add_form = QuickAddForm(request.POST, platforms=platforms)
+            if add_form.is_valid():
+                account = add_form.save(mode=mode)
+                url = reverse("admin:people_account_change", args=[account.pk])
+                return HttpResponseRedirect(url)
+        elif request.method == "POST":
+            check_form = CheckForm(request.POST, platforms=platforms)
+            if check_form.is_valid():
+                result = selectors.check_account(
+                    check_form.cleaned_data["text"],
+                    mode=mode,
+                    platform_id=check_form.cleaned_data["platform"] or None,
+                )
+                if result.prefill is not None:
+                    add_form = QuickAddForm(initial=_initial(result.prefill), platforms=platforms)
+        labels = dict(FollowStatus.choices)
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Kiểm tra nhanh",
+            "check_form": check_form,
+            "add_form": add_form,
+            "result": result,
+            "matches": [
+                (
+                    m,
+                    labels.get(m.status or "", ""),
+                    reverse("admin:people_account_change", args=[m.account_id]),
+                )
+                for m in (result.matches if result else [])
+            ],
+        }
+        return TemplateResponse(request, "people/quick_check.html", context)
 
     @admin.display(description="quyết định")
     def current_decision(self, obj: Account) -> str:

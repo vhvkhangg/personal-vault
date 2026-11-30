@@ -379,9 +379,11 @@ trash, and its current decision. Exact matches come first.
 |:---|:---|:---|
 | POST | `/api/accounts/check` | `{text, platform?}` → `{matches, private_exact, private_similar, message, prefill}` |
 
-`prefill` is present when no visible account matches exactly: `{platform, handle,
-external_id, url, name}` taken from the pasted text, for the create call (slice 2) with
-its first decision (slice 3).
+`prefill` is present when nothing matches exactly: `{platform, handle, external_id, url,
+name}` taken from the pasted text, for the create call (slice 2) with its first decision
+(slice 3). An exact match among hidden accounts also leaves it out: the fixed text
+already says one exists, so this tells nothing more, and the owner unlocks to see it
+rather than adding a duplicate.
 
 Admin (until the UI, Phase 9): a "Kiểm tra nhanh" page with the box, the results with
 their badges and links to the accounts, and the prefilled "Thêm" form with decision
@@ -391,7 +393,7 @@ fields, posting through the services.
 Each reading (link cleaning, handle from a link, @handle, id, name exact and similar);
 platform guess and the platform limit; order and the limit of 10; the badge (current
 decision); trash marks; PUBLIC mode: hidden matches only as the fixed texts, with the
-same answer whatever reading matched; prefill only without an exact visible match;
+same answer whatever reading matched; prefill only without any exact match;
 admin page through the services; canary: the check with every PRIVATE name, handle, id
 and link.
 
