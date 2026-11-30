@@ -1,9 +1,9 @@
 # People (`people`)
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 4 builds this module in
-slices ([roadmap.md](../roadmap.md) → Phase 4); this file holds slice 1 now and grows
-with each slice: accounts and platforms (2), the follow log (3), the quick check (4),
-creators and cast of works as Person links (5).
+slices ([roadmap.md](../roadmap.md) → Phase 4), one section each: people and
+relationships (1), accounts and platforms (2), the follow log (3), the quick check (4),
+credits of works and "Chuyển thể từ" (5).
 
 ## Purpose
 The people in the owner's life and media: the creators of stories and films, public
@@ -414,3 +414,124 @@ platform; links cleaned, handle and id exact (case-insensitive), names exact and
 similar, up to 10 results with the decision badge, exact first; the platform guessed
 from the domain for the twelve seeded platforms; no exact visible match → a prefilled
 "Thêm" form with decision fields; a "Kiểm tra nhanh" page in admin until the UI.
+
+## Slice 5 — Credits and "Chuyển thể từ"
+
+### What the owner gets
+A story's authors and artists, a film's directors, screenwriters and cast are people in
+the vault, not typed text: open a person and see every work they made or played in,
+with the character they played; filter stories and films by a person. A film (a live
+action, in the owner's sense) points to the story it was adapted from ("Chuyển thể
+từ"); the story lists the films made from it; the film list filters "chuyển thể từ
+truyện". The authors and cast typed so far become people in one step.
+
+### Models
+| Model | Inherits | Fields | Notes |
+|:---|:---|:---|:---|
+| `Credit` (people) | — (links a work and a person) | `work` (FK `vault.Entry`, CASCADE), `person` (FK `Person`, CASCADE), `role` (`CreditRole`), `character` (text ≤ 100), `position` (small int) | Unique (work, person, role); ordered by role, then `position` |
+| `Film.adapted_from` (film) | — (a field) | FK `vault.Entry`, SET_NULL, null | Always a story; one source per film (open question 3) |
+
+- `CreditRole` (Vai trò): Tác giả, Họa sĩ (for a story); Đạo diễn, Biên kịch, Diễn viên
+  (for a film); Khác (both). A role that does not fit the work's kind is refused.
+  `character` (Nhân vật) only for Diễn viên. `position` keeps the order the owner gave
+  (main cast first); a new credit goes last.
+- `Credit` lives in `people` with `work` pointing at the work's entry, so `people` never
+  imports `fiction` or `film`; the kinds a credit may point to and their roles are one
+  table in `people` (a later `music` adds a line). `fiction` and `film` read credits
+  through `people.selectors` (ADR-0005). Any person role may be credited ("Chính tôi"
+  wrote a story, a friend acted in a short film).
+- `adapted_from` is checked through `fiction.selectors` (a story this mode can see), so
+  `film` never imports `fiction` models.
+- `Work.creators_text` and `Film.cast_text` go away after the conversion below (open
+  question 1): one fact in one place.
+
+### Use cases (services)
+- `add_credit(work_id, *, mode, now, person_id, role, character, position=None)`,
+  `update_credit(credit_id, …)` (role, character, position), `remove_credit(credit_id,
+  …)`: work and person resolve by mode (a hidden one is "not found"); each write gives
+  both a new `rev` but no new `updated_at`, as relationships do. Allowed in PUBLIC mode:
+  both ends are visible there, so the credit is too.
+- `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
+  new name" path: a new Người sáng tác, then the credit, in one transaction. The new
+  person is PRIVATE (an override) when the work is not PUBLIC, so a hidden 18+ story's
+  author never appears in PUBLIC mode (open question 2).
+- `update_film(…, adapted_from=…)`: the source must be a story this mode sees. As with an
+  account's person: compared with the source this mode sees; resending what is shown
+  writes nothing; any other change needs PRIVATE mode, with the same answer whether a
+  hidden source exists.
+
+### Reads (selectors)
+- `list_credits(work_id, *, mode)`: the work's credits whose both ends are visible and
+  live (`visible_links(ends=("work", "person"))`), each with the person's id, primary
+  name and role, sorted by role and position.
+- `list_person_works(person_id, *, mode)`: the person's visible credits with each
+  work's id, kind, primary name and year, newest first.
+- `credited_work_ids(person_id, *, mode)`: for the new `person` filter of
+  `list_fiction` and `list_films`.
+- `FilmOut.adapted_from` (`{id, name}` or null) only when the story is visible and live;
+  `list_films(…, adapted)`: `true` = has a visible source. In PUBLIC mode a film whose
+  source is hidden counts as not adapted: the link vanishes, and so does the filter hit.
+- `list_adaptations(story_id, *, mode)` (fiction): the visible films made from it.
+- Search: a work's search document loses the typed authors and cast and gains no person
+  name (privacy.md → Derived data: a hidden person's name would ride on a PUBLIC
+  story). Searching a name finds the person, who lists their works (open question 4).
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/works/{id}/credits` | A story's or film's visible credits |
+| POST | `/api/works/{id}/credits` | Add `{person, role, character, position}` |
+| PATCH | `/api/credits/{id}` | Change `role`, `character`, `position` |
+| DELETE | `/api/credits/{id}` | Remove |
+| GET | `/api/people/{id}/works` | The person's visible works with their roles |
+| GET | `/api/fiction/{id}/adaptations` | Films adapted from the story |
+| GET | `/api/fiction?person=…`, `/api/film?person=…&adapted=true` | New list filters |
+
+`PATCH /api/film/{id}` accepts `adapted_from`; `creators_text` and `cast_text` leave the
+work schemas.
+
+Admin: the story and film pages list their credits (read-only, with links) and have
+fields for a new one: a person picked by name or a new name typed, the role, the
+character. A credit page edits and removes them. The film page picks its source story by
+name. The person page lists their works. All through the services.
+
+### Conversion (a data migration, owner approves)
+Each work's `creators_text` (role Tác giả for a story, Đạo diễn for a film) and
+`cast_text` (Diễn viên) is split on `,` `;` `、` `，` `/` and new lines; each name is
+trimmed and NFC. A name links to an existing live person with that exact name (any of
+their names, normalised) and the same visibility as the work (PUBLIC with PUBLIC, the
+rest with the rest) when exactly one exists; otherwise a new Người sáng tác is made,
+name language "Khác", with a PRIVATE override when the work is not PUBLIC. The migration
+calls plain functions (`/migration-review`), is reversible (names joined back into the
+text) and is tested forward and back. Then the two columns are dropped.
+
+### Export
+`fiction.md`: "Tác giả" lists the visible credits ("Tên"; other roles "Tên (Họa sĩ)").
+`film.md`: "Đạo diễn", "Diễn viên" ("Tên (vai X)") and a new "Chuyển thể từ". In a
+`-all` file, "Riêng tư" also marks a row that names a non-PUBLIC person or source, as
+accounts do.
+
+### Privacy notes
+- A credit and a source are links between two entries (privacy.md → Derived data):
+  shown, counted, filtered and exported only when both ends are visible and live; a
+  hidden end leaves no name, count or placeholder.
+- `character` is the credit's own text, with the most restrictive sensitivity of its
+  two ends; the canary puts the marker in it.
+- Purging a work or a person removes its credits; purging a story clears its films'
+  source (as for relationships and account persons, owner 2026-11-27).
+- Canary: credits public–public, PUBLIC work–PRIVATE person, PRIVATE work–PUBLIC person,
+  one with a trashed end; a PUBLIC film adapted from a PRIVATE story and one from a
+  trashed story; probes for every endpoint, the `person` and `adapted` filters and the
+  writes.
+
+### Tests (written first)
+Roles per kind; unique credit; order; ends by mode and a new rev for both; the new-person
+path and its sensitivity; the source rules (a story only, PRIVATE-mode change, resend
+writes nothing); `visible_links` for credits (property test); the `person` and `adapted`
+filters in both modes; the conversion (splitting, matching, sensitivity, reverse);
+hidden and trashed → 404 on every endpoint; export columns; admin through services;
+canary.
+
+### Deferred
+- A person's photo (media, Phase 7); credits for other modules (`music`, Phase 10); a
+  film adapted from several stories, or from another film (not planned).
