@@ -98,10 +98,15 @@ Single place for project state. Update at every step boundary; history lives in 
   history and new-decision fields, a decision page). Code + privacy review: 2 rounds
   each, no blocker; round 2 clean. Spec `docs/modules/people.md` → Slice 3, plan
   `docs/plans/4-3-follow-log.md`.
-- Phase 4, slice 4 **Quick check**: spec approved (`docs/modules/people.md` → Slice 4);
-  plan `docs/plans/4-4-quick-check.md`. Built; review round 1 (2 privacy blockers: an
-  unreadable link crashed the check; a hidden flag beside a visible match) fixed. Next:
-  round 2.
+- Phase 4, slice 4 **Quick check**: **done** on 2026-11-30 (paste a link, handle, id or
+  name and see the matching accounts, live or in the trash, with how each matched; the
+  fixed private text only when the exact matches are hidden ones alone; a prefilled
+  "Thêm" form when nothing exact exists; API `POST /api/accounts/check`, admin page).
+  Code + privacy review: 2 rounds each; round-1 blockers (an unreadable link crashed the
+  check; a hidden flag beside a visible match) fixed; round 2 privacy clean; the last
+  code finding (more share-link path words) fixed without a 3rd round. Spec
+  `docs/modules/people.md` → Slice 4, plan `docs/plans/4-4-quick-check.md`. Later: split
+  `people/selectors.py` (~470 lines) into a package.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

@@ -440,8 +440,10 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
             if add_form.is_valid():
                 try:
                     account = add_form.save(mode=mode)
-                except (services.AccountExists, services.HiddenAccountExists) as clash:
-                    add_form.add_error(None, clash.public_message)
+                except services.AccountExists:
+                    add_form.add_error(None, "Nền tảng này đã có tài khoản với ID này.")
+                except services.HiddenAccountExists as clash:
+                    add_form.add_error(None, clash.public_message)  # the fixed private text
                 else:
                     url = reverse("admin:people_account_change", args=[account.pk])
                     return HttpResponseRedirect(url)

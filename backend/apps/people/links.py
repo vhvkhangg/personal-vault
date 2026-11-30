@@ -32,11 +32,16 @@ PLATFORM_DOMAINS: dict[UUID, tuple[str, ...]] = {
     UUID("01a21afd-4d77-7357-b526-cc3c605b0305"): ("fanbox.cc",),  # Pixiv Fanbox
 }
 # Short links and video links name a post, not an account: no handle from them.
-NO_HANDLE_HOSTS = ("youtu.be", "b23.tv", "xhslink.com", "v.douyin.com", "vm.tiktok.com")
-# Path words profile links put before the account part (`douyin.com/user/…`).
+NO_HANDLE_HOSTS = (
+    "youtu.be", "b23.tv", "xhslink.com", "v.douyin.com", "vm.tiktok.com", "vt.tiktok.com",
+)  # fmt: skip
+# Path words share and profile links put before (or instead of) the account part
+# (`douyin.com/user/…`, `youtube.com/shorts/…`). A stop list is never complete: the
+# prefilled form is shown, so the owner sees and fixes what was read.
 NOT_HANDLES = frozenset(
-    {"user", "users", "u", "profile", "profile.php", "channel", "c", "space", "watch",
-     "video", "videos", "posts", "post", "status", "p", "reel", "explore", "artworks", "en"}
+    {"user", "users", "u", "n", "i", "t", "profile", "profile.php", "people", "channel",
+     "c", "space", "watch", "video", "videos", "shorts", "live", "playlist", "posts", "post",
+     "status", "p", "reel", "reels", "stories", "share", "explore", "artworks", "en"}
 )  # fmt: skip
 
 
@@ -116,7 +121,12 @@ def read(text: str) -> Reading:
             platform_id=_platform_for(_host(parts)),
         )
     token = cleaned.lstrip("@").strip()
-    one_word = bool(token) and not any(char.isspace() for char in token)
+    # An unreadable link is no handle or id (it would be the whole link); only a name.
+    one_word = (
+        bool(token)
+        and not any(char.isspace() for char in token)
+        and not cleaned.lower().startswith(URL_SCHEMES)
+    )
     return Reading(
         link=None,
         url=None,
@@ -131,4 +141,4 @@ def read(text: str) -> Reading:
 
 def looks_like_id(value: str | None) -> bool:
     """ASCII digits only: what the "Thêm" form puts in the id field, not the handle."""
-    return bool(value) and value.isascii() and value.isdigit()  # type: ignore[union-attr]
+    return value is not None and value.isascii() and value.isdigit()

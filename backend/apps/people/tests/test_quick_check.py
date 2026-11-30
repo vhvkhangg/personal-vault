@@ -240,3 +240,10 @@ def test_public_answer_is_the_visible_part_of_the_private_one(
         assert {m.account_id for m in private.matches} == {a.pk for a, h, _x in made if h == handle}
         assert public.private_exact is (any_hidden and not visible)
         assert (public.prefill is None) is bool(visible or any_hidden)
+
+
+@pytest.mark.django_db
+def test_digits_read_from_a_link_fill_the_id_field() -> None:
+    prefill = check_account("https://weibo.com/1234567890", mode=PUBLIC, platform_id=None).prefill
+    assert prefill is not None
+    assert (prefill.handle, prefill.external_id) == (None, "1234567890")

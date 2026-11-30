@@ -38,6 +38,10 @@ def test_links_are_compared_after_cleaning(pasted: str, cleaned: str) -> None:
         ("https://ten.fanbox.cc/posts/1", None, FANBOX),  # "posts" is not a handle
         ("https://www.douyin.com/user/MS4wLjAB", None, DOUYIN),
         ("https://weibo.com/u/123", None, WEIBO),
+        ("https://weibo.com/n/ten", None, WEIBO),
+        ("https://www.youtube.com/shorts/abc", None, YOUTUBE),
+        ("https://vt.tiktok.com/ZSabc/", None, TIKTOK),
+        ("https://www.tiktok.com/t/ZTabc/", None, TIKTOK),
         ("https://www.youtube.com/channel/UCabc", None, YOUTUBE),
         ("https://example.com/kenh", "kenh", None),
         ("https://notpixiv.net/kenh", "kenh", None),  # a host must end on a dot boundary
@@ -84,3 +88,8 @@ def test_the_domains_name_the_seeded_platforms() -> None:
 
     seeded = set(Platform.objects.filter(seeded=True).values_list("pk", flat=True))
     assert set(PLATFORM_DOMAINS) == seeded
+
+
+def test_an_unreadable_link_is_no_handle_or_id() -> None:
+    odd = read("https://weibo.com\uff0fu\uff0fkenh")
+    assert (odd.handle, odd.external_id) == (None, None)
