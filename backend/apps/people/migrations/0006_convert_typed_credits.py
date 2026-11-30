@@ -17,7 +17,8 @@ rewritten without the typed names (its names, tags and review, as its search sou
 
 Back (`restore`): the credits of the converted roles become typed text again and go;
 the people made stay (they are entries now), and a second forward run reuses them,
-except for a name that two people or more already share.
+except for a name that two people or more already share. The works' search documents
+are not rewritten back (development only: `manage.py rebuild_search_index`).
 """
 
 from __future__ import annotations

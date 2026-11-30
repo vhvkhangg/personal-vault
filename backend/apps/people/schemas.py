@@ -238,7 +238,9 @@ class CreditIn(Schema):
     person: UUID
     role: CreditRole
     character: str = Field("", max_length=CHARACTER_MAX_LENGTH * 2)  # the rule: the service's
-    position: int | None = None  # after the last one when left out
+    # A rank among the credits this mode sees (1 is the first), as answers show it;
+    # after the last one when left out. Another place needs PRIVATE mode.
+    position: int | None = None
 
 
 class CreditPatch(Schema):
@@ -246,7 +248,7 @@ class CreditPatch(Schema):
 
     role: CreditRole | None = None
     character: str | None = Field(None, max_length=CHARACTER_MAX_LENGTH * 2)
-    position: int | None = None
+    position: int | None = None  # a rank, as answers show it; a move needs PRIVATE mode
 
 
 class WorkRefOut(Schema):

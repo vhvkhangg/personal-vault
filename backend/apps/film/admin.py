@@ -64,8 +64,12 @@ class SourceFilter(admin.SimpleListFilter):
     parameter_name = "source"
 
     def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
-        chosen = request.GET.get(self.parameter_name)
-        return [(chosen, "Truyện đang chọn")] if chosen else []
+        chosen = request.GET.get(self.parameter_name) or ""
+        try:
+            UUID(chosen)
+        except ValueError:
+            return []  # not an id: no choice to show, and the filter ignores it
+        return [(chosen, "Truyện đang chọn")]
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Film]) -> QuerySet[Film]:
         try:

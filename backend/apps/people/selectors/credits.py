@@ -96,6 +96,19 @@ def _ranked(credits: QuerySet[Credit], *, mode: PrivacyMode) -> QuerySet[Credit]
     )
 
 
+def credits_in_order(work_id: UUID, *, mode: PrivacyMode) -> list[Credit]:
+    """A work's credits this mode sees, in the owner's order (what ranks count)."""
+    return list(_visible_credits(mode=mode).filter(work_id=work_id).order_by("position", "id"))
+
+
+def rank_of(credit_id: UUID, *, mode: PrivacyMode) -> int:
+    found = _ranked(_visible_credits(mode=mode).filter(pk=credit_id), mode=mode).first()
+    if found is None:
+        raise CreditNotFound
+    rank: int = getattr(found, RANK)
+    return rank
+
+
 def _views(credits: QuerySet[Credit], *, mode: PrivacyMode) -> list[CreditView]:
     rows = list(_ranked(credits, mode=mode))
     people = {
@@ -187,7 +200,7 @@ def list_credit_rows(*, mode: PrivacyMode) -> QuerySet[Credit]:
     work = vault.entry_rows(Entry.objects.filter(pk=OuterRef("work")), mode=mode)
     person = vault.entry_rows(Person.objects.filter(pk=OuterRef("person")), mode=mode)
     return (
-        _visible_credits(mode=mode)
+        _ranked(_visible_credits(mode=mode), mode=mode)
         .annotate(
             **{
                 CREDIT_WORK_NAME: Subquery(work.values(vault.PRIMARY_NAME)[:1]),

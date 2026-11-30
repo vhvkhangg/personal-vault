@@ -93,10 +93,10 @@ def test_credits_keep_the_owners_order() -> None:
         ("An", CreditRole.ACTOR, 2),
     ]  # fmt: skip
     first = Credit.objects.get(person=a)
-    services.update_credit(first.pk, mode=PRIVATE, changes={"position": 0})
+    services.update_credit(first.pk, mode=PRIVATE, changes={"position": 1})
     assert [name for name, _, _ in shown(movie, mode=PRIVATE)] == ["Chi", "An", "Bình"]
     with pytest.raises(InvalidCredit):
-        services.update_credit(first.pk, mode=PRIVATE, changes={"position": -1})
+        services.update_credit(first.pk, mode=PRIVATE, changes={"position": 0})
 
 
 @pytest.mark.django_db
@@ -149,6 +149,35 @@ def test_a_new_position_counts_only_the_credits_this_mode_sees() -> None:
         movie.pk, mode=PUBLIC, person_id=make_person("Công khai").pk, role=CreditRole.ACTOR
     )
     assert seen.position == 1  # a gap would tell PUBLIC mode a hidden credit exists
+
+
+@pytest.mark.django_db
+def test_resending_the_shown_rank_writes_nothing_and_a_move_needs_private_mode() -> None:
+    movie = make_film()
+    credit(movie, make_person("Bí mật CANARY-PRIVATE", override=Sensitivity.PRIVATE), "actor")
+    first, second = make_person("A"), make_person("B")
+    shown_first = credit(movie, first, CreditRole.ACTOR)  # stored 2, shown 1 in PUBLIC
+    credit(movie, second, CreditRole.ACTOR)
+    revs = {e.pk: e.rev for e in Entry.objects.filter(pk__in=[movie.pk, first.pk])}
+    services.update_credit(shown_first.pk, mode=PUBLIC, changes={"position": 1})
+    assert Credit.objects.get(pk=shown_first.pk).position == 2  # not moved before the hidden one
+    assert {e.pk: e.rev for e in Entry.objects.filter(pk__in=revs)} == revs  # no write
+    with pytest.raises(services.CreditOrderNeedsPrivateMode):
+        services.update_credit(shown_first.pk, mode=PUBLIC, changes={"position": 2})
+    with pytest.raises(services.CreditOrderNeedsPrivateMode):  # a new one: only at the end
+        services.add_credit(
+            movie.pk, mode=PUBLIC, person_id=make_person("C").pk, role="actor", position=1
+        )
+    services.add_credit(
+        movie.pk, mode=PUBLIC, person_id=make_person("D").pk, role="actor", position=3
+    )
+    # PRIVATE mode moves a credit and numbers them again in the new order.
+    services.update_credit(shown_first.pk, mode=PRIVATE, changes={"position": 4})
+    assert [name for name, _, _ in shown(movie, mode=PRIVATE)] == [
+        "Bí mật CANARY-PRIVATE", "B", "D", "A",
+    ]  # fmt: skip
+    assert [p for _, _, p in shown(movie, mode=PRIVATE)] == [1, 2, 3, 4]
+    assert sorted(Credit.objects.values_list("position", flat=True)) == [1, 2, 3, 4]
 
 
 @pytest.mark.django_db

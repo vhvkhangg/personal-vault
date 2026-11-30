@@ -48,14 +48,20 @@ class CreditForm(CreditFormBase):
         widget=forms.TextInput(attrs=NO_AUTOFILL),
     )  # fmt: skip
     position = forms.IntegerField(
-        required=False, min_value=0, max_value=services.POSITION_MAX, label="thứ tự",
-        help_text="Trống: sau người cuối.",
+        required=False, min_value=1, max_value=services.POSITION_MAX, label="thứ tự",
+        help_text="1 là người đầu tiên. Trống: sau người cuối.",
     )  # fmt: skip
 
     class Meta:
         model = Credit
         fields = ["work", "person", "role", "character", "position"]
         labels = {"work": "tác phẩm", "person": "người", "role": "vai trò"}
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        rank = getattr(self.instance, selectors.RANK, None)
+        if rank is not None:  # the rank shown, as the service reads a position
+            self.initial["position"] = rank
 
     def _kind(self, data: dict[str, Any]) -> str | None:
         if self.instance._state.adding:

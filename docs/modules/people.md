@@ -450,7 +450,8 @@ truyện". The authors and cast typed so far become people in one step.
   `update_credit(credit_id, …)` (role, character, position), `remove_credit(credit_id,
   …)`: work and person resolve by mode (a hidden one is "not found"); each write gives
   both a new `rev` but no new `updated_at`, as relationships do. Allowed in PUBLIC mode:
-  both ends are visible there, so the credit is too.
+  both ends are visible there, so the credit is too; but the order changes in PRIVATE
+  mode only (Privacy notes).
 - `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
   new name" path: a new Người sáng tác, then the credit, in one transaction. The new
   person is PRIVATE (an override) when the work is not PUBLIC, so a hidden 18+ story's
@@ -522,9 +523,11 @@ accounts do.
   hidden end leaves no name, count or placeholder.
 - `character` is the credit's own text, with the most restrictive sensitivity of its
   two ends; the canary puts the marker in it.
-- Positions read are ranks among the credits this mode sees (1, 2, 3…), and a new
-  credit goes after the last one this mode sees: a gap would tell PUBLIC mode a hidden
-  credit exists.
+- A position is a rank among the credits this mode sees (1, 2, 3…), read and written:
+  a gap would tell PUBLIC mode a hidden credit exists. A new credit goes after the last
+  one this mode sees; resending the rank shown writes nothing; any other place, new or
+  moved, needs PRIVATE mode (PUBLIC mode cannot see the hidden credits it would pass),
+  which numbers the work's credits again in the new order.
 - Purging a work or a person removes its credits; purging a story clears its films'
   source (as for relationships and account persons, owner 2026-11-27).
 - Canary: credits public–public, PUBLIC work–PRIVATE person, PRIVATE work–PUBLIC person,

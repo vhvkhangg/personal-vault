@@ -75,10 +75,10 @@ def test_admin_edits_and_removes_a_credit(admin_client: Client) -> None:
     url = f"/admin/people/credit/{credit.pk}/change/"
     wrong = admin_client.post(url, {"role": "director", "character": "Vai A", "position": 1})
     assert wrong.status_code == 200  # a director plays no character: a form error
-    edited = admin_client.post(url, {"role": "actor", "character": "Vai B", "position": 3})
+    edited = admin_client.post(url, {"role": "actor", "character": "Vai B", "position": 1})
     assert edited.status_code == 302
     credit.refresh_from_db()
-    assert (credit.character, credit.position) == ("Vai B", 3)
+    assert (credit.character, credit.position) == ("Vai B", 1)
     admin_client.post(f"/admin/people/credit/{credit.pk}/delete/", {"post": "yes"})
     assert not Credit.objects.exists()
 

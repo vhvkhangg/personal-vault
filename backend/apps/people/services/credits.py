@@ -44,6 +44,14 @@ class InvalidCredit(VaultError, ValueError):
     )
 
 
+class CreditOrderNeedsPrivateMode(VaultError):
+    """The order of a work's credits changes in PRIVATE mode only: PUBLIC mode cannot see
+    the hidden credits, so a move there would reorder them without telling (as for a
+    film's source)."""
+
+    public_message = "Unlock PRIVATE mode to change the order of credits."
+
+
 class DuplicateCredit(VaultError):
     """This person already has this role in this work."""
 
@@ -63,15 +71,39 @@ def check_credit(*, kind: str, role: object, character: object) -> str:
     return cleaned
 
 
-def _position(value: object) -> int:
-    if type(value) is not int or not 0 <= value <= POSITION_MAX:
+def _rank(value: object) -> int:
+    """A position sent in: a rank among the credits this mode sees (1 is the first)."""
+    if type(value) is not int or not 1 <= value <= POSITION_MAX:
         raise InvalidCredit
     return value
 
 
-def _stamp(work: Entry, person: Person, *, mode: PrivacyMode) -> None:
+def _move(credit: Credit, rank: int, *, mode: PrivacyMode) -> set[UUID]:
+    """Put the credit at this rank (PRIVATE mode) and number the work's credits 1, 2, 3…
+    again; returns the people whose credits moved."""
+    order = [c for c in selectors.credits_in_order(credit.work_id, mode=mode) if c.pk != credit.pk]
+    order.insert(min(rank, len(order) + 1) - 1, credit)
+    moved = set()
+    for number, each in enumerate(order, start=1):
+        if each.position != number:
+            each.position = number
+            each.save(update_fields=["position"])
+            moved.add(each.person_id)
+    return moved
+
+
+def _refuse_public_move(*, mode: PrivacyMode) -> None:
+    if mode is not PrivacyMode.PRIVATE:
+        raise CreditOrderNeedsPrivateMode
+
+
+def _people(ids: set[UUID], *, mode: PrivacyMode) -> list[Person]:
+    return [selectors.get_person(pk, mode=mode) for pk in sorted(ids)]
+
+
+def _stamp(work: Entry, *people: Person, mode: PrivacyMode) -> None:
     # A new rev for sync on both sides, but no new date: the other end may be hidden.
-    for entry in (work, person):
+    for entry in (work, *people):
         vault.bump_rev(entry)
         vault.ensure_still_visible(entry.pk, mode=mode)
 
@@ -97,21 +129,25 @@ def add_credit(
     character: str = "",
     position: int | None = None,
 ) -> Credit:
-    """Credit a person of any role in a story or a film."""
+    """Credit a person of any role in a story or a film, after the last credit this
+    mode sees, or at `position` (a rank; another place than the last needs PRIVATE mode)."""
     work = selectors.get_work(work_id, mode=mode)
     person = selectors.get_person(person_id, mode=mode)
     cleaned = check_credit(kind=work.kind, role=role, character=character)
+    last = len(selectors.credits_in_order(work.pk, mode=mode)) + 1
+    rank = last if position is None else _rank(position)
+    if rank < last:
+        _refuse_public_move(mode=mode)
     credit = Credit(
         work=work,
         person=person,
         role=role,
         character=cleaned,
-        position=(
-            selectors.next_position(work.pk, mode=mode) if position is None else _position(position)
-        ),
+        position=selectors.next_position(work.pk, mode=mode),
     )
     _save(credit)
-    _stamp(work, person, mode=mode)
+    moved = _move(credit, rank, mode=mode) if rank < last else set()
+    _stamp(work, person, *_people(moved - {person.pk}, mode=mode), mode=mode)
     return credit
 
 
@@ -150,21 +186,29 @@ def update_credit(credit_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, o
     credit = selectors.get_credit(credit_id, mode=mode)
     if set(changes) - CREDIT_FIELDS:
         raise InvalidCredit
-    values: dict[str, Any] = {}
+    # The position is a rank, compared with the one this mode sees: resending what is
+    # shown writes nothing; a move needs PRIVATE mode (`_move`).
+    rank = None
     if "position" in changes:
-        values["position"] = _position(changes["position"])
+        rank = _rank(changes["position"])
+        if rank == selectors.rank_of(credit.pk, mode=mode):
+            rank = None
+        else:
+            _refuse_public_move(mode=mode)
     role = changes.get("role", credit.role)
     character = changes.get("character", credit.character)
     work = selectors.get_work(credit.work_id, mode=mode)
     cleaned = check_credit(kind=work.kind, role=role, character=character)
-    values.update(role=role, character=cleaned)
+    values: dict[str, Any] = {"role": role, "character": cleaned}
     changed = [key for key, value in values.items() if getattr(credit, key) != value]
-    if not changed:  # nothing to change: no write, no sync churn
+    if not changed and rank is None:  # nothing to change: no write, no sync churn
         return credit
     for key in changed:
         setattr(credit, key, values[key])
-    _save(credit, fields=changed)
-    _stamp(work, selectors.get_person(credit.person_id, mode=mode), mode=mode)
+    if changed:
+        _save(credit, fields=changed)
+    moved = set() if rank is None else _move(credit, rank, mode=mode)
+    _stamp(work, *_people({credit.person_id} | moved, mode=mode), mode=mode)
     return credit
 
 

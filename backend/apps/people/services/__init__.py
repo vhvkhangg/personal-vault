@@ -24,6 +24,7 @@ from apps.people.services.accounts import (
 from apps.people.services.credits import (
     CREDIT_FIELDS,
     POSITION_MAX,
+    CreditOrderNeedsPrivateMode,
     DuplicateCredit,
     InvalidCredit,
     add_credit,
@@ -70,6 +71,7 @@ __all__ = [
     "RELATIONSHIP_FIELDS",
     "AccountExists",
     "AccountIdentity",
+    "CreditOrderNeedsPrivateMode",
     "DecisionData",
     "DuplicateCredit",
     "DuplicatePlatformName",

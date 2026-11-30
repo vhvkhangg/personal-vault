@@ -45,8 +45,10 @@ def test_credit_a_person_and_read_it_from_both_ends(client_public: Client) -> No
     assert [w["work"]["id"] for w in works] == [str(movie.pk)]
     films = client_public.get(f"/api/film?person={actor.pk}").json()["items"]
     assert [f["id"] for f in films] == [str(movie.pk)]
-    changed = send(client_public, "patch", f"/api/credits/{body['id']}", {"position": 4})
-    assert (changed.status_code, changed.json()["position"]) == (200, 1)  # its rank
+    changed = send(client_public, "patch", f"/api/credits/{body['id']}", {"character": "Vai phụ"})
+    assert (changed.status_code, changed.json()["character"]) == (200, "Vai phụ")
+    moved = send(client_public, "patch", f"/api/credits/{body['id']}", {"position": 4})
+    assert moved.status_code == 400  # the order changes in PRIVATE mode only
     assert client_public.delete(f"/api/credits/{body['id']}").status_code == 204
     assert client_public.get(f"/api/works/{movie.pk}/credits").json() == []
 
