@@ -106,10 +106,19 @@ Single place for project state. Update at every step boundary; history lives in 
   check; a hidden flag beside a visible match) fixed; round 2 privacy clean; the last
   code finding (more share-link path words) fixed without a 3rd round. Spec
   `docs/modules/people.md` → Slice 4, plan `docs/plans/4-4-quick-check.md`.
-- Phase 4, slice 5 **Credits and "Chuyển thể từ"**: spec approved
-  (`docs/modules/people.md` → Slice 5); plan `docs/plans/4-5-credits.md`. Built (steps
-  1–6: selectors and admin split into packages, credits, source story, API and admin,
-  conversion migration and column drop, docs). Next: canary and gate, then review.
+- Phase 4, slice 5 **Credits and "Chuyển thể từ"**: **done** on 2026-11-30 (a story's
+  authors and artists, a film's directors, screenwriters and cast as credits to people,
+  with characters and the owner's order; a film's source story, the "chuyển thể từ
+  truyện" filter and a story's films; both shown only when both ends are; positions are
+  ranks among visible credits and a move needs PRIVATE mode; the typed names converted
+  by a reversible data migration and the text columns dropped, owner approved; export
+  columns; admin credit page and filters; people selectors and admin split into
+  packages). Code + privacy review: 3 rounds each; round-1 blocker (a position gap
+  showing a hidden credit) fixed; round 3 clean. Spec `docs/modules/people.md` → Slice 5,
+  plan `docs/plans/4-5-credits.md`. Known: a credit with a trashed end keeps its old
+  number when others move (order only).
+- **Phase 4 done** on 2026-11-30 (people, accounts and platforms, follow log, quick
+  check, credits). Next: Phase 5 (sync and backup), slice 1 spec.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

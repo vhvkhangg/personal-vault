@@ -40,7 +40,7 @@ class InvalidCredit(VaultError, ValueError):
     public_message = (
         "A credit needs a role that fits the work (a story: author, artist, other; a film:"
         " director, screenwriter, actor, other); only an actor has a character, up to 100"
-        " characters; the position is 0 or more."
+        " characters; the position is 1 or more."
     )
 
 

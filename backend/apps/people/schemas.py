@@ -239,7 +239,7 @@ class CreditIn(Schema):
     role: CreditRole
     character: str = Field("", max_length=CHARACTER_MAX_LENGTH * 2)  # the rule: the service's
     # A rank among the credits this mode sees (1 is the first), as answers show it;
-    # after the last one when left out. Another place needs PRIVATE mode.
+    # after the last one when left out or past the end. Another place needs PRIVATE mode.
     position: int | None = None
 
 

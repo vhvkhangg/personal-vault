@@ -90,7 +90,7 @@ class CreditForm(CreditFormBase):
 @admin.register(Credit)
 class CreditAdmin(CreditAdminBase):
     form = CreditForm
-    list_display = ["work_name", "person_name", "role", "character", "position"]
+    list_display = ["work_name", "person_name", "role", "character", "rank"]
     list_filter = ["role"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Credit]:
@@ -123,6 +123,10 @@ class CreditAdmin(CreditAdminBase):
     @admin.display(description="người")
     def person_name(self, obj: Credit) -> str:
         return getattr(obj, selectors.CREDIT_PERSON_NAME, None) or "—"
+
+    @admin.display(description="thứ tự")
+    def rank(self, obj: Credit) -> int | None:
+        return getattr(obj, selectors.RANK, None)  # as the form and the API show it
 
     def save_model(self, request: HttpRequest, obj: Credit, form: Any, change: bool) -> None:
         data, mode = form.cleaned_data, request_mode(request)
