@@ -118,7 +118,9 @@ Single place for project state. Update at every step boundary; history lives in 
   plan `docs/plans/4-5-credits.md`. Known: a credit with a trashed end keeps its old
   number when others move (order only).
 - **Phase 4 done** on 2026-11-30 (people, accounts and platforms, follow log, quick
-  check, credits). Next: Phase 5 (sync and backup), slice 1 spec.
+  check, credits).
+- Phase 5, slice 1 **The outbox**: spec written (`docs/modules/sync.md` → Slice 1).
+  Next: owner approval and open questions.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
