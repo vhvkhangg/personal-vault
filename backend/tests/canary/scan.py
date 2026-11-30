@@ -38,7 +38,7 @@ from config.api import api
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
-from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, PUBLIC_PERSON, Probe
+from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, PUBLIC_PERSON, PUBLIC_WORK, Probe
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "restart", "public")
@@ -146,6 +146,7 @@ def requests(
     names: Sequence[str],
     public_entry: UUID,
     public_person: UUID | None,
+    public_work: UUID | None = None,
 ) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
@@ -155,6 +156,10 @@ def requests(
         person = str(public_person)  # `{public_person}`: one fixed PUBLIC person
         body = probe.body.replace(PUBLIC_PERSON, person) if probe.body else None
         probe = replace(probe, path=probe.path.replace(PUBLIC_PERSON, person), body=body)
+    if PUBLIC_WORK in f"{probe.path} {probe.body}":
+        work = str(public_work)  # `{public_work}`: one fixed PUBLIC story
+        body = probe.body.replace(PUBLIC_WORK, work) if probe.body else None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_WORK, work), body=body)
     template = f"{probe.path} {probe.body}"
     takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
@@ -204,6 +209,7 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         names=fixtures.private_names,
         public_entry=fixtures.public_ids[0],
         public_person=fixtures.public_person,
+        public_work=fixtures.public_work,
     )
 
 
@@ -435,6 +441,7 @@ def scan_public(
                 names=names,
                 public_entry=fixtures.public_ids[0],
                 public_person=fixtures.public_person,
+                public_work=fixtures.public_work,
             )
             for request in sampled:
                 client = set_state(state, owner)

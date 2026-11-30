@@ -465,13 +465,14 @@ truyện". The authors and cast typed so far become people in one step.
   live (`visible_links(ends=("work", "person"))`), each with the person's id, primary
   name and role, sorted by role and position.
 - `list_person_works(person_id, *, mode)`: the person's visible credits with each
-  work's id, kind, primary name and year, newest first.
+  work's id, kind and primary name, newest work first.
 - `credited_work_ids(person_id, *, mode)`: for the new `person` filter of
   `list_fiction` and `list_films`.
 - `FilmOut.adapted_from` (`{id, name}` or null) only when the story is visible and live;
   `list_films(…, adapted)`: `true` = has a visible source. In PUBLIC mode a film whose
   source is hidden counts as not adapted: the link vanishes, and so does the filter hit.
-- `list_adaptations(story_id, *, mode)` (fiction): the visible films made from it.
+- `list_film(…, source_id)`: the visible films made from a story (in `film`, which
+  reads stories through `fiction.selectors`; `fiction` never imports `film`).
 - Search: a work's search document loses the typed authors and cast and gains no person
   name (privacy.md → Derived data: a hidden person's name would ride on a PUBLIC
   story). Searching a name finds the person, who lists their works.
@@ -484,15 +485,15 @@ truyện". The authors and cast typed so far become people in one step.
 | PATCH | `/api/credits/{id}` | Change `role`, `character`, `position` |
 | DELETE | `/api/credits/{id}` | Remove |
 | GET | `/api/people/{id}/works` | The person's visible works with their roles |
-| GET | `/api/fiction/{id}/adaptations` | Films adapted from the story |
-| GET | `/api/fiction?person=…`, `/api/film?person=…&adapted=true` | New list filters |
+| GET | `/api/fiction?person=…`, `/api/film?person=…&adapted=true&source=…` | New list filters (`source`: the films made from a story) |
 
 `PATCH /api/film/{id}` accepts `adapted_from`; `creators_text` and `cast_text` leave the
 work schemas.
 
-Admin: the story and film pages list their credits (read-only, with links) and have
-fields for a new one: a person picked by name or a new name typed, the role, the
-character. A credit page edits and removes them. The film page picks its source story by
+Admin: the story and film pages list their credits read-only with a "Thêm người
+tham gia" link to the credit page with the work chosen; there a person is picked by
+name or a new name typed, with the role, the character and the order. The credit page
+edits and removes them. The film page picks its source story by
 name. The person page lists their works. All through the services.
 
 ### Conversion (a data migration, owner approved)
@@ -503,11 +504,14 @@ their names, normalised) and the same visibility as the work (PUBLIC with PUBLIC
 rest with the rest) when exactly one exists; otherwise a new Người sáng tác is made,
 name language "Khác", with a PRIVATE override when the work is not PUBLIC. The migration
 calls plain functions (`/migration-review`), is reversible (names joined back into the
-text) and is tested forward and back. Then the two columns are dropped.
+text) and is tested forward and back. Then the two columns are dropped. New people
+get their name-index and search rows in the migration; the works' own search documents
+keep the typed names until `manage.py rebuild_search_index` runs (an owner step).
 
 ### Export
 `fiction.md`: "Tác giả" lists the visible credits ("Tên"; other roles "Tên (Họa sĩ)").
-`film.md`: "Đạo diễn", "Diễn viên" ("Tên (vai X)") and a new "Chuyển thể từ". In a
+`film.md`: "Đạo diễn", "Diễn viên" ("Tên (vai X)"), "Người tham gia khác" ("Tên
+(Biên kịch)") and "Chuyển thể từ". In a
 `-all` file, "Riêng tư" also marks a row that names a non-PUBLIC person or source, as
 accounts do.
 
@@ -517,6 +521,8 @@ accounts do.
   hidden end leaves no name, count or placeholder.
 - `character` is the credit's own text, with the most restrictive sensitivity of its
   two ends; the canary puts the marker in it.
+- A new credit's position counts only the credits this mode sees: a gap would tell
+  PUBLIC mode a hidden credit exists.
 - Purging a work or a person removes its credits; purging a story clears its films'
   source (as for relationships and account persons, owner 2026-11-27).
 - Canary: credits public–public, PUBLIC work–PRIVATE person, PRIVATE work–PUBLIC person,

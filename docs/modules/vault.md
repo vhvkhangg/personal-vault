@@ -681,7 +681,6 @@ other apps may import exactly `apps.vault.models.Work` (and its enums), as they 
 | `release_status` | `ReleaseStatus`, "" = not set | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn |
 | `status` | `ProgressStatus`, "" = not set | The owner's own: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở |
 | `progress` | text ≤ 50 | Free text where the owner is: "15.5", "Extra 2", "S2E4" |
-| `creators_text` | text ≤ 300 | Author(s) or director(s) as typed, until Person links (Phase 4) |
 | `review` | text | The owner's review (plain text; markdown rendering with the UI) |
 
 Names, tags, rating, favourite, NSFW, sensitivity and the trash come from `Entry` and
@@ -695,7 +694,7 @@ rules every work keeps:
 - at least one name, the first is primary (vault names, slice 4);
 - `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
   (an unknown id is "not found");
-- `year` in range; `progress`, `creators_text` and `review` trimmed, NFC;
+- `year` in range; `progress` and `review` trimmed, NFC;
 - every write through `create_entry` / `save_with_stamp` (sync, search index);
 - in PUBLIC mode a work that would be PRIVATE is refused (`PrivateRecordNeedsPrivateMode`,
   a fixed 400): PUBLIC mode never handles a PRIVATE record;
@@ -704,5 +703,5 @@ rules every work keeps:
 
 A module's own service first checks its own fields, then calls these with them,
 so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).
-Its selectors use `selectors.entry_rows`; its search source adds `creators_text` and
-`review` to the search document.
+Its selectors use `selectors.entry_rows`; its search source adds `review` to the
+search document. Authors, directors and cast are credits ([people.md](people.md) → Slice 5).

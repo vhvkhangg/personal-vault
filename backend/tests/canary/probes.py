@@ -18,7 +18,14 @@ from django.db.models import Model
 
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
-from apps.people.models import Account, FollowDecision, Person, Platform, Relationship
+from apps.people.models import (
+    Account,
+    Credit,
+    FollowDecision,
+    Person,
+    Platform,
+    Relationship,
+)
 from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import (
     PRIVATE_EXTERNAL_ID,
@@ -35,6 +42,7 @@ SHARED_TAG_ID = "01a21261-aef7-76da-9745-152c72905837"
 NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the canary)
 PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
 PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
+PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 
 
 def _country_id(code: str) -> str:
@@ -196,7 +204,7 @@ PROBES = [
             '{"text": "花园"}',
             '{"text": "花园日"}',
             '{"text": "synthetic body"}',
-            '{"text": "synthetic cast"}',  # a film's own document text
+            '{"text": "synthetic film review"}',  # a film's own document text
         )
     ),
     Probe(
@@ -361,7 +369,7 @@ PROBES = [
         )
         for body in (
             '{"text": "synthetic review", "module": "fiction"}',
-            '{"text": "synthetic author", "module": "fiction", "tags": ["' + SHARED_TAG_ID + '"]}',
+            '{"text": "synthetic review", "module": "fiction", "tags": ["' + SHARED_TAG_ID + '"]}',
         )
     ),
     # Film: lists (with every id as a tag filter, and each filter), detail, writes, and
@@ -375,6 +383,8 @@ PROBES = [
             "?style=animation",
             f"?country={JAPAN_ID}",
             f"?tags={ID}",
+            "?adapted=true",  # PRIVATE mode: the film adapted from the PRIVATE story
+            "?adapted=false",
         )
     ),
     Probe(endpoint=("GET", "/api/film/{entry_id}"), path=f"/api/film/{ID}", returns_data=True),
@@ -454,9 +464,11 @@ PROBES = [
             returns_data=True,
         )
         for body in (
-            '{"text": "synthetic cast", "module": "film"}',
+            '{"text": "synthetic film alias", "module": "film"}',
             '{"text": "synthetic film review", "module": "film"}',
-            '{"text": "synthetic director", "module": "film", "tags": ["' + SHARED_TAG_ID + '"]}',
+            '{"text": "synthetic film review", "module": "film", "tags": ["'
+            + SHARED_TAG_ID
+            + '"]}',
         )
     ),
     # Export: the module list, and every module's file. The default file is PUBLIC
@@ -564,6 +576,76 @@ PROBES = [
         returns_data=False,  # a bare 204 or 404
         mutates=True,
         differential=True,
+    ),
+    # Credits and "Chuyển thể từ": both ends of every credit, writes on every id, the
+    # person, adapted and source filters, the source sent back as PUBLIC mode shows it.
+    Probe(
+        endpoint=("GET", "/api/works/{work_id}/credits"),
+        path=f"/api/works/{ID}/credits",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/works/{work_id}/credits"),
+        path=f"/api/works/{ID}/credits",
+        body='{"person": "' + PUBLIC_PERSON + '", "role": "other"}',
+        returns_data=False,  # a new credit on a visible work, or 404 like a missing id
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/works/{work_id}/credits"),
+        path=f"/api/works/{PUBLIC_WORK}/credits",
+        body='{"person": "' + ID + '", "role": "other"}',  # every person as the other end
+        returns_data=False,
+        mutates=True,
+        targets=(Person,),
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/credits/{credit_id}"),
+        path=f"/api/credits/{ID}",
+        body='{"position": 9}',
+        returns_data=True,  # both ends' names and the character
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/credits/{credit_id}"),
+        path=f"/api/credits/{ID}",
+        returns_data=False,  # a bare 204 or 404
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/people/{entry_id}/works"),
+        path=f"/api/people/{ID}/works",
+        returns_data=True,
+    ),
+    *(
+        Probe(
+            endpoint=("GET", f"/api/{module}"),
+            path=f"/api/{module}?person={ID}",
+            returns_data=True,
+            targets=(Person,),
+        )
+        for module in ("fiction", "film")
+    ),
+    Probe(
+        endpoint=("GET", "/api/film"),
+        path=f"/api/film?source={ID}",
+        returns_data=True,
+        targets=(Fiction,),
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/film/{entry_id}"),
+        path=f"/api/film/{ID}",
+        body='{"adapted_from": null}',  # what PUBLIC mode shows sent back: a hidden link stays
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/film/{entry_id}"),
+        path=f"/api/film/{ID}",
+        body='{"adapted_from": "' + PUBLIC_WORK + '"}',
+        returns_data=True,  # the same answer whether a hidden source exists
+        mutates=True,
     ),
     Probe(
         endpoint=("POST", "/api/search/module"),
@@ -858,6 +940,9 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/people/{entry_id}": (Person,),
     "/api/people/{entry_id}/relationships": (Person,),  # the other end in the body too
     "/api/relationships/{relationship_id}": (Relationship,),
+    "/api/works/{work_id}/credits": (Fiction, Film),
+    "/api/credits/{credit_id}": (Credit,),
+    "/api/people/{entry_id}/works": (Person,),
     "/api/accounts/{entry_id}": (Account,),
     "/api/accounts/{entry_id}/decisions": (Account,),
     "/api/decisions/{decision_id}": (FollowDecision,),

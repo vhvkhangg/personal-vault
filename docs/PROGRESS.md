@@ -105,16 +105,21 @@ Single place for project state. Update at every step boundary; history lives in 
   Code + privacy review: 2 rounds each; round-1 blockers (an unreadable link crashed the
   check; a hidden flag beside a visible match) fixed; round 2 privacy clean; the last
   code finding (more share-link path words) fixed without a 3rd round. Spec
-  `docs/modules/people.md` → Slice 4, plan `docs/plans/4-4-quick-check.md`. Later: split
-  `people/selectors.py` (~470 lines) into a package.
+  `docs/modules/people.md` → Slice 4, plan `docs/plans/4-4-quick-check.md`.
 - Phase 4, slice 5 **Credits and "Chuyển thể từ"**: spec approved
-  (`docs/modules/people.md` → Slice 5); plan `docs/plans/4-5-credits.md`. Next: step 1.
+  (`docs/modules/people.md` → Slice 5); plan `docs/plans/4-5-credits.md`. Built (steps
+  1–6: selectors and admin split into packages, credits, source story, API and admin,
+  conversion migration and column drop, docs). Next: canary and gate, then review.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
 ## Owner actions
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it. Admin has no vault data yet.
+- [ ] After updating to Phase 4 slice 5, if stories or films were already entered: run
+      `$env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python
+      backend/manage.py rebuild_search_index` once, after `scripts\start.cmd` has
+      migrated (the works' search documents hold the typed names until then).
 
 ## Phase 1 — repo, harness, docs, runnable skeleton (done)
 1. [x] Tools installed and recorded in `docs/tech-stack.md`.

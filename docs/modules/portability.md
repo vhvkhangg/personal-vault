@@ -61,11 +61,15 @@ Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục · chỉ mục công 
 
 Columns:
 - **Truyện** (`fiction.md`): Tên · Tên khác · Định dạng · Quốc gia · Ngôn ngữ gốc · Năm
-  · Phát hành · Trạng thái (Muốn đọc…) · Tiến độ · Số chương · Tác giả · Tag · Điểm (1–10)
+  · Phát hành · Trạng thái (Muốn đọc…) · Tiến độ · Số chương · Tác giả (the visible
+  credits; other roles as "Tên (Họa sĩ)") · Tag · Điểm (1–10)
   · Yêu thích (★) · Nhận xét.
 - **Phim** (`film.md`): Tên · Tên khác · Định dạng · Hình thức · Quốc gia · Ngôn ngữ gốc
   · Năm · Phát hành · Trạng thái (Muốn xem…) · Tiến độ · Tập ("đã xem 8/12", empty for
-  none) · Đạo diễn · Diễn viên · Tag · Điểm · Yêu thích · Nhận xét. Not every episode.
+  none) · Đạo diễn · Diễn viên ("Tên (vai X)") · Người tham gia khác ("Tên (Biên
+  kịch)") · Chuyển thể từ · Tag · Điểm · Yêu thích · Nhận xét. Not every episode.
+- A row that names a non-PUBLIC person or source story is marked "Riêng tư" in a
+  `-all` file, as an account naming a non-PUBLIC person is.
 
 ## Use cases
 - `export_module(module, *, mode, include_private, now) -> ExportFile` (file name and

@@ -12,11 +12,19 @@ from uuid import UUID
 from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
-from apps.film.services import add_episodes, create_film, update_episode
-from apps.people.models import FollowStatus, Person, PersonRole, Platform, RelationshipKind
+from apps.film.services import add_episodes, create_film, update_episode, update_film
+from apps.people.models import (
+    CreditRole,
+    FollowStatus,
+    Person,
+    PersonRole,
+    Platform,
+    RelationshipKind,
+)
 from apps.people.services import (
     AccountIdentity,
     PersonDetails,
+    add_credit,
     add_decision,
     add_relationship,
     create_account,
@@ -59,6 +67,7 @@ class Fixtures:
     missing_id: UUID = field(default_factory=new_id)  # an id that matches nothing
     public_person: UUID | None = None  # one fixed PUBLIC person (a body's second id)
     purgeable_person: UUID | None = None  # a trashed PUBLIC person with PRIVATE links
+    public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
     probe_ids: dict[tuple[str, ...], list[UUID]] = field(default_factory=dict)
@@ -146,6 +155,7 @@ def build_fixtures() -> Fixtures:
     stories_to_trash = (
         _stories(fixtures) + _films(fixtures) + _people(fixtures) + _accounts(fixtures)
     )
+    _credits(fixtures)
     _tag_notes(fixtures)
     for story_id in stories_to_trash:
         trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -409,6 +419,55 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
         if private:
             fixtures.private_names.append(title)
     return to_trash
+
+
+def _credits(fixtures: Fixtures) -> None:
+    """Credits public-public, PUBLIC work-PRIVATE person, PRIVATE work-PUBLIC person and
+    one with a trashed end, the canary in the characters of hidden ones; films adapted
+    from a PUBLIC, a PRIVATE and a trashed story (docs/modules/people.md → Slice 5)."""
+    now = SystemClock().now()
+    mode = PrivacyMode.PRIVATE
+    entries = Entry.objects.order_by("pk")
+
+    def first(ids: list[UUID], kind: str, **more: object) -> UUID:
+        found = entries.filter(pk__in=ids, kind=kind, **more).values_list("pk", flat=True)
+        return found[0]
+
+    story, film = (
+        first(fixtures.public_ids, "fiction.fiction"),
+        first(fixtures.public_ids, "film.film"),
+    )
+    hidden_story = first(fixtures.private_ids, "fiction.fiction")
+    trashed_story = entries.filter(pk__in=fixtures.private_ids, kind="fiction.fiction").values_list(
+        "pk", flat=True
+    )[2]  # the NSFW one that goes to the trash
+    creator = fixtures.public_person
+    star = first(fixtures.public_ids, "people.person", person__role=PersonRole.PUBLIC_FIGURE)
+    friend = first(fixtures.private_ids, "people.person", person__role=PersonRole.ACQUAINTANCE)
+    assert creator is not None
+    assert fixtures.purgeable_person is not None
+    fixtures.public_work = story
+    for work, person, role, private in (
+        (story, creator, CreditRole.AUTHOR, False),
+        (film, star, CreditRole.ACTOR, False),
+        (story, friend, CreditRole.ARTIST, True),
+        (film, friend, CreditRole.ACTOR, True),
+        (hidden_story, creator, CreditRole.AUTHOR, True),
+        (film, fixtures.purgeable_person, CreditRole.DIRECTOR, True),  # a trashed end
+    ):
+        marker = f" {CANARY}" if private else ""
+        character = f"synthetic character{marker}" if role == CreditRole.ACTOR else ""
+        made = add_credit(work, mode=mode, person_id=person, role=role, character=character)
+        (fixtures.private_ids if private else fixtures.public_ids).append(made.pk)
+    update_film(film, mode=mode, now=now, changes={"adapted_from": hidden_story})
+    for number, source in enumerate((story, trashed_story)):
+        adapted = create_film(
+            mode=mode, now=now, format=FilmFormat.MOVIE, style=FilmStyle.LIVE_ACTION,
+            names=[NewName(f"synthetic adapted film {number}", NameLanguage.VI)],
+            adapted_from=source,
+        )  # fmt: skip
+        names = Entry.objects.get(pk=adapted.pk).names.values_list("pk", flat=True)
+        fixtures.public_ids.extend([adapted.pk, *names])
 
 
 def delete_private(fixtures: Fixtures) -> None:

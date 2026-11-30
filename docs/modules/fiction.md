@@ -34,16 +34,17 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
   — which moves the story to the trash; it lists live stories only.
 
 ## Reads (selectors)
-- `list_fiction(*, mode, status, format, country_id, tag_ids)`: newest first, through
+- `list_fiction(*, mode, status, format, country_id, person_id, tag_ids)`: newest
+  first, through
   `selectors.entry_rows` (tag filter with the vault rule); the API pages it.
 - `get_fiction(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
-- Search: module search with `module="fiction"`; the search source adds
-  `creators_text` and `review`.
+- Search: module search with `module="fiction"`; the search source adds the
+  `review`. Authors and artists are credits ([people.md](people.md) → Slice 5); `person_id` filters by them.
 
 ## API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/fiction` | List with filters (query: `status`, `format`, `country`, `tags`) |
+| GET | `/api/fiction` | List with filters (query: `status`, `format`, `country`, `person`, `tags`) |
 | POST | `/api/fiction` | Create (body: names, format, work fields) |
 | GET | `/api/fiction/{id}` | Detail: the work and story fields (names and tags: `/api/entries/{id}/names`, `/tags`) |
 | PATCH | `/api/fiction/{id}` | Change work or fiction fields |
@@ -52,21 +53,20 @@ Admin (PRIVATE mode) lists, creates and edits through the same services.
 
 ## Privacy notes
 - Every read through `selectors.entry_rows` / `get_entry`; the canary factory gains
-  PRIVATE stories (NSFW, override) with the canary in their names, `creators_text` and
-  `review`, and probes for every endpoint above, writes included.
+  PRIVATE stories (NSFW, override) with the canary in their names and `review`, and probes for every endpoint above, writes included.
 - `country` and `original_language` are public reference rows; they reveal nothing.
-- `creators_text` and `review` are the story's own text: they follow its sensitivity
-  (search document, canary), never another entry's.
+- `review` is the story's own text: it follows its sensitivity (search document,
+  canary), never another entry's; a credited person's name is never in it.
 
 ## Tests (written first)
 Work rules (names, year, references by mode); create/update; formats; filters and tags;
-hidden/trashed → 404 on every endpoint; search finds a story by author and review;
+hidden/trashed → 404 on every endpoint; search finds a story by its review;
 admin goes through services; canary over every endpoint; hypothesis property for the
 list filters (PUBLIC equals "without hidden entries").
 
 ## Deferred
-- Author as a link to a Person (Phase 4): `creators_text` is converted then, in a data
-  migration the owner approves.
+- Authors as links to people: done in Phase 4 slice 5 ([people.md](people.md) → Slice 5); the typed
+  `creators_text` was converted by a data migration and dropped.
 - Poster image (media, Phase 7). Export (`portability`, Phase 3 slice 3).
 
 Decisions (owner, 2026-11-26): roadmap slices 1 and 2 merged (Work + fiction), so the
