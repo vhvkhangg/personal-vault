@@ -2,7 +2,8 @@
 API): the primary-name field when adding, the name column, sensitivity changes, and
 deleting by moving to the trash. Extracted when people made the third copy.
 
-Other apps import `NamedEntryForm`, `EntryAdminMixin` and `SENSITIVITY_FIELDS` only
+Other apps import `NamedEntryForm`, `EntryAdminMixin`, `EntryChoiceField` and
+`SENSITIVITY_FIELDS` only
 (architecture test, ADR-0005).
 """
 
@@ -48,6 +49,14 @@ class NamedEntryForm(FormBase):
         if services.normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH) is None:
             raise forms.ValidationError("Tên cần có chữ hoặc số.")
         return cleaned
+
+
+class EntryChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
+    """Pick an entry by its primary name (`__str__` is the id only). The caller passes a
+    queryset from its selectors, so only entries this mode sees are offered."""
+
+    def label_from_instance(self, obj: Any) -> str:
+        return getattr(obj, PRIMARY_NAME, None) or "—"
 
 
 class EntryAdminMixin:

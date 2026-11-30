@@ -18,9 +18,13 @@ from apps.people.models import (
     RelationshipKind,
 )
 from apps.vault import services as vault
-from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_kit import (
+    SENSITIVITY_FIELDS,
+    EntryAdminMixin,
+    EntryChoiceField,
+    NamedEntryForm,
+)
 from apps.vault.models import NameLanguage
-from apps.vault.selectors import PRIMARY_NAME
 from shared.privacy import request_mode
 
 if TYPE_CHECKING:
@@ -40,6 +44,7 @@ PERSON_FIELDS = (
 FORM_FIELDS = [*PERSON_FIELDS, *SENSITIVITY_FIELDS]
 RELATIONSHIPS_ATTR = "pv_relationships"  # set by `get_object`, read by `relationships`
 ACCOUNTS_ATTR = "pv_accounts"  # set by `get_object`, read by `accounts`
+WORKS_ATTR = "pv_works"  # set by `get_object`, read by `works`
 
 
 class PersonForm(NamedEntryForm):
@@ -66,7 +71,7 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
     list_display = ["primary_name", "role", "country", "birth_year"]
     list_select_related = ["country"]
     list_filter = ["role"]
-    readonly_fields = ["relationships", "accounts"]
+    readonly_fields = ["relationships", "accounts", "works"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Person]:
         # Live people with their primary name in one query; trashed ones are in the trash.
@@ -81,6 +86,8 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
             setattr(person, RELATIONSHIPS_ATTR, views)
             accounts = selectors.list_person_accounts(person.pk, mode=request_mode(request))
             setattr(person, ACCOUNTS_ATTR, list(accounts))
+            works = selectors.list_person_works(person.pk, mode=request_mode(request))
+            setattr(person, WORKS_ATTR, works)
         return person
 
     @admin.display(description="mối quan hệ")
@@ -101,10 +108,19 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
         )
         return format_html_join("", "<p>{}: {}</p>", lines) or "—"
 
+    @admin.display(description="tác phẩm")
+    def works(self, obj: Person) -> SafeString | str:
+        lines = (
+            (selectors.WORK_KIND_LABELS.get(v.work.kind, ""), v.work.name,
+             selectors.ROLE_LABELS.get(v.role, v.role), f" ({v.character})" if v.character else "")
+            for v in getattr(obj, WORKS_ATTR, ())
+        )  # fmt: skip
+        return format_html_join("", "<p>{}: {} — {}{}</p>", lines) or "—"
+
     def get_fields(self, request: HttpRequest, obj: Person | None = None) -> tuple[str, ...]:
-        return (
-            ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "relationships", "accounts")
-        )
+        if obj is None:
+            return ("name", *FORM_FIELDS)
+        return (*FORM_FIELDS, "relationships", "accounts", "works")
 
     def save_model(self, request: HttpRequest, obj: Person, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -128,11 +144,6 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
                 sensitivity_override=data.get("sensitivity_override") or None,
             )
         obj.pk = saved.pk
-
-
-class PersonChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
-    def label_from_instance(self, obj: Any) -> str:
-        return getattr(obj, PRIMARY_NAME, None) or "—"  # by name; `__str__` is the id only
 
 
 class RelationshipForm(RelationshipFormBase):
@@ -172,7 +183,7 @@ class RelationshipAdmin(RelationshipAdminBase):
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
     ) -> forms.ModelChoiceField[Any]:
         kwargs["queryset"] = selectors.list_people(mode=request_mode(request))
-        return PersonChoiceField(**kwargs)
+        return EntryChoiceField(**kwargs)
 
     @admin.display(description="hai người")
     def people(self, obj: Relationship) -> str:

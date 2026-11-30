@@ -235,6 +235,8 @@ CREDIT_ROLES: dict[str, tuple[CreditRole, ...]] = {
     "film.film": (CreditRole.DIRECTOR, CreditRole.SCREENWRITER, CreditRole.ACTOR, CreditRole.OTHER),
 }
 
+WORK_KIND_LABELS = {"fiction.fiction": "Truyện", "film.film": "Phim"}
+
 
 class Credit(models.Model):
     """A person's part in a work (a story's author, a film's actor): a link between two

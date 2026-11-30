@@ -18,6 +18,7 @@ from shared.privacy import PrivacyMode
 
 CREDIT_ENDS = ("work", "person")
 ROLE_ORDER = {role: index for index, role in enumerate(CreditRole.values)}
+ROLE_LABELS: dict[str, str] = dict(CreditRole.choices)
 
 
 class CreditNotFound(vault.NotFoundError):
@@ -126,6 +127,13 @@ def credited_work_ids(person_id: UUID, *, mode: PrivacyMode) -> QuerySet[Credit,
 
 
 CREDIT_WORK_NAME, CREDIT_PERSON_NAME = "pv_work_name", "pv_person_name"  # admin list
+CREDIT_WORK_KIND = "pv_work_kind"  # the admin form checks the role against it
+
+
+def list_works(*, mode: PrivacyMode) -> QuerySet[Entry]:
+    """The stories and films this mode sees, newest first: what a credit may point to."""
+    works = Entry.objects.filter(kind__in=list(CREDIT_ROLES)).order_by("-created_at", "-id")
+    return vault.entry_rows(works, mode=mode)
 
 
 def list_credit_rows(*, mode: PrivacyMode) -> QuerySet[Credit]:
@@ -138,6 +146,7 @@ def list_credit_rows(*, mode: PrivacyMode) -> QuerySet[Credit]:
             **{
                 CREDIT_WORK_NAME: Subquery(work.values(vault.PRIMARY_NAME)[:1]),
                 CREDIT_PERSON_NAME: Subquery(person.values(vault.PRIMARY_NAME)[:1]),
+                CREDIT_WORK_KIND: Subquery(work.values("kind")[:1]),
             }
         )
         .order_by("-work_id", "role", "position", "id")

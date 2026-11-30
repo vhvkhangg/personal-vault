@@ -23,6 +23,7 @@ from apps.people.services.accounts import (
 )
 from apps.people.services.credits import (
     CREDIT_FIELDS,
+    POSITION_MAX,
     DuplicateCredit,
     InvalidCredit,
     add_credit,
@@ -64,6 +65,7 @@ __all__ = [
     "DECISION_FIELDS",
     "LEAP_YEAR",
     "PERSON_FIELDS",
+    "POSITION_MAX",
     "RANGES",
     "RELATIONSHIP_FIELDS",
     "AccountExists",

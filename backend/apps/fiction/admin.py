@@ -9,21 +9,27 @@ from django import forms
 from django.contrib import admin
 from django.db.models import QuerySet
 from django.http import HttpRequest
+from django.urls import reverse
+from django.utils.html import format_html, format_html_join
 
 from apps.fiction import selectors, services
 from apps.fiction.models import STATUS_LABELS, Fiction
+from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
 if TYPE_CHECKING:
+    from django.utils.safestring import SafeString
+
     AdminBase = admin.ModelAdmin[Fiction]
 else:
     AdminBase = admin.ModelAdmin
 
 STORY_FIELDS = ("format", "chapter_count")
 FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
+CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 
 
 class StatusFilter(admin.SimpleListFilter):
@@ -57,6 +63,7 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
     form = FictionForm
     list_display = ["primary_name", "format", "status_label", "year"]
     list_filter = ["format", StatusFilter]
+    readonly_fields = ["credits"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Fiction]:
         # Live stories with their primary name in one query; trashed ones are in the trash.
@@ -66,8 +73,28 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
     def status_label(self, obj: Fiction) -> str:
         return STATUS_LABELS.get(obj.status, "—")
 
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> Fiction | None:
+        story = super().get_object(request, object_id, from_field)
+        if story is not None:  # read here, where the request (and so the mode) is known
+            credits = selectors_people.list_credits(story.pk, mode=request_mode(request))
+            setattr(story, CREDITS_ATTR, credits)
+        return story
+
+    @admin.display(description="người tham gia")
+    def credits(self, obj: Fiction) -> SafeString:
+        lines = (
+            (selectors_people.ROLE_LABELS.get(c.role, c.role), c.person.name,
+             f" ({c.character})" if c.character else "")
+            for c in getattr(obj, CREDITS_ATTR, ())
+        )  # fmt: skip
+        add = reverse("admin:people_credit_add") + f"?work={obj.pk}"
+        listed = format_html_join("", "<p>{}: {}{}</p>", lines)
+        return format_html('{}<p><a href="{}">Thêm người tham gia</a></p>', listed, add)
+
     def get_fields(self, request: HttpRequest, obj: Fiction | None = None) -> tuple[str, ...]:
-        return ("name", *FORM_FIELDS) if obj is None else tuple(FORM_FIELDS)
+        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "credits")
 
     def save_model(self, request: HttpRequest, obj: Fiction, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()

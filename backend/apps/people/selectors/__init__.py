@@ -4,6 +4,7 @@ A package, split by topic; other apps import from here only (`from apps.people i
 selectors`), never from a submodule.
 """
 
+from apps.people.models import WORK_KIND_LABELS  # labels the work apps' admin shows
 from apps.people.selectors.accounts import (
     ACCOUNT_DECIDED_ON,
     ACCOUNT_PERSON,
@@ -36,7 +37,9 @@ from apps.people.selectors.check import (
 from apps.people.selectors.credits import (
     CREDIT_ENDS,
     CREDIT_PERSON_NAME,
+    CREDIT_WORK_KIND,
     CREDIT_WORK_NAME,
+    ROLE_LABELS,
     CreditNotFound,
     CreditView,
     WorkRef,
@@ -46,6 +49,7 @@ from apps.people.selectors.credits import (
     list_credit_rows,
     list_credits,
     list_person_works,
+    list_works,
     next_position,
     view_credit,
 )
@@ -74,12 +78,15 @@ __all__ = [
     "CHECK_LIMIT",
     "CREDIT_ENDS",
     "CREDIT_PERSON_NAME",
+    "CREDIT_WORK_KIND",
     "CREDIT_WORK_NAME",
     "DECISION_ACCOUNT_NAME",
     "ENDS",
     "EXACT_READINGS",
     "NAME_A",
     "NAME_B",
+    "ROLE_LABELS",
+    "WORK_KIND_LABELS",
     "AccountMatch",
     "CheckResult",
     "CreditNotFound",
@@ -113,6 +120,7 @@ __all__ = [
     "list_platforms",
     "list_relationship_rows",
     "list_relationships",
+    "list_works",
     "next_position",
     "view_credit",
     "view_relationship",

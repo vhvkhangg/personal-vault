@@ -15,7 +15,6 @@ from django.urls import path, reverse
 from django.utils.html import format_html_join
 
 from apps.people import selectors, services
-from apps.people.admin.people import PersonChoiceField
 from apps.people.models import (
     FOLLOW_TEXT_MAX_LENGTH,
     Account,
@@ -23,7 +22,12 @@ from apps.people.models import (
     Platform,
 )
 from apps.vault import services as vault
-from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_kit import (
+    SENSITIVITY_FIELDS,
+    EntryAdminMixin,
+    EntryChoiceField,
+    NamedEntryForm,
+)
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
 from shared.privacy import PrivacyMode, request_mode
 
@@ -302,7 +306,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
             )
             return PlatformChoiceField(**kwargs)
         kwargs["queryset"] = selectors.list_people(mode=mode)
-        return PersonChoiceField(required=False, **kwargs)
+        return EntryChoiceField(required=False, **kwargs)
 
     def get_object(
         self, request: HttpRequest, object_id: str, from_field: str | None = None
