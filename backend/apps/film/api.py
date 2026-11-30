@@ -38,6 +38,9 @@ def list_film(
     format: FilmFormat | None = None,
     style: FilmStyle | None = None,
     country: UUID | None = None,
+    person: UUID | None = None,
+    adapted: bool | None = None,
+    source: UUID | None = None,
     tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
 ) -> QuerySet[Film]:
     return selectors.list_film(
@@ -46,6 +49,9 @@ def list_film(
         format=format,
         style=style,
         country_id=country,
+        person_id=person,
+        adapted=adapted,
+        source_id=source,
         tag_ids=tags,
     )
 
@@ -59,6 +65,7 @@ def create_film(request: HttpRequest, payload: FilmIn) -> Status[Film]:
         format=payload.format,
         style=payload.style,
         cast_text=payload.cast_text,
+        adapted_from=payload.adapted_from,
         nsfw=payload.nsfw,
         work=vault.work_data(payload.dict()),
     )

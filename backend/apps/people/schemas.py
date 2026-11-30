@@ -5,8 +5,10 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.people.models import (
+    CHARACTER_MAX_LENGTH,
     RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
     Account,
+    CreditRole,
     FollowStatus,
     Gender,
     Person,
@@ -230,3 +232,33 @@ class CheckOut(Schema):
     private_similar: bool
     message: str | None
     prefill: PrefillOut | None
+
+
+class CreditIn(Schema):
+    person: UUID
+    role: CreditRole
+    character: str = Field("", max_length=CHARACTER_MAX_LENGTH * 2)  # the rule: the service's
+    position: int | None = None  # after the last one when left out
+
+
+class CreditPatch(Schema):
+    """Only the keys sent are changed."""
+
+    role: CreditRole | None = None
+    character: str | None = Field(None, max_length=CHARACTER_MAX_LENGTH * 2)
+    position: int | None = None
+
+
+class WorkRefOut(Schema):
+    id: UUID
+    kind: str  # "fiction.fiction" or "film.film"
+    name: str
+
+
+class CreditOut(Schema):
+    id: UUID
+    role: str
+    character: str
+    position: int
+    work: WorkRefOut
+    person: PersonRefOut

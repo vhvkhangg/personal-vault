@@ -28,10 +28,16 @@ def list_fiction(
     status: ProgressStatus | None = None,
     format: FictionFormat | None = None,
     country: UUID | None = None,
+    person: UUID | None = None,
     tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
 ) -> QuerySet[Fiction]:
     return selectors.list_fiction(
-        mode=request_mode(request), status=status, format=format, country_id=country, tag_ids=tags
+        mode=request_mode(request),
+        status=status,
+        format=format,
+        country_id=country,
+        person_id=person,
+        tag_ids=tags,
     )
 
 

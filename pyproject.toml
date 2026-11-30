@@ -61,6 +61,7 @@ known-first-party = ["config", "apps", "shared"]
 # Django `Meta.constraints` lists are the framework's own pattern.
 "**/models.py" = ["RUF012"]
 "**/admin.py" = ["RUF012"]
+"**/admin/*.py" = ["RUF012"]
 "scripts/check.py" = ["S603", "S607", "T201"]
 # String paths on purpose: normpath resolves ".." without touching the filesystem.
 ".claude/hooks/*.py" = ["S603", "S607", "PTH111", "PTH118"]

@@ -95,6 +95,13 @@ def _views(credits: QuerySet[Credit], *, mode: PrivacyMode) -> list[CreditView]:
     ]  # fmt: skip
 
 
+def view_credit(credit_id: UUID, *, mode: PrivacyMode) -> CreditView:
+    views = _views(_visible_credits(mode=mode).filter(pk=credit_id), mode=mode)
+    if not views:
+        raise CreditNotFound
+    return views[0]
+
+
 def list_credits(work_id: UUID, *, mode: PrivacyMode) -> list[CreditView]:
     """A work's visible credits by role, then in the owner's order; a hidden work answers
     like a missing one."""

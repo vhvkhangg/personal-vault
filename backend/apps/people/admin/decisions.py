@@ -1,0 +1,90 @@
+"""Admin for follow decisions (PRIVATE-mode tool); writes through the services."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from django import forms
+from django.contrib import admin
+from django.db.models import QuerySet
+from django.http import HttpRequest
+
+from apps.people import selectors, services
+from apps.people.models import (
+    FollowDecision,
+)
+from apps.vault import services as vault
+from shared.privacy import request_mode
+
+if TYPE_CHECKING:
+    DecisionAdminBase = admin.ModelAdmin[FollowDecision]
+    DecisionFormBase = forms.ModelForm[FollowDecision]
+else:
+    DecisionAdminBase = admin.ModelAdmin
+    DecisionFormBase = forms.ModelForm
+
+
+class FollowDecisionForm(DecisionFormBase):
+    class Meta:
+        model = FollowDecision
+        fields = ["status", "decided_on", "reason", "seen_at"]
+
+    def clean(self) -> dict[str, Any]:
+        data: dict[str, Any] = super().clean() or {}
+        if not data.get("status"):
+            return data  # the status field shows its own error; the date rule needs one
+        decision = services.DecisionData(
+            status=data["status"],
+            decided_on=data.get("decided_on"),
+            reason=data.get("reason") or "",
+            seen_at=data.get("seen_at") or "",
+        )
+        try:  # the service's decision rule (one place), shown as a form error
+            services.check_decision(decision, now=vault.clock.now())
+        except services.InvalidDecision:
+            raise forms.ValidationError("Ngày quyết định không được sau hôm nay.") from None
+        return data
+
+
+@admin.register(FollowDecision)
+class FollowDecisionAdmin(DecisionAdminBase):
+    """Fix or remove a decision; new ones are added on the account page."""
+
+    form = FollowDecisionForm
+    list_display = ["account_name", "status", "decided_on"]
+    list_filter = ["status"]
+    fields = ["status", "decided_on", "reason", "seen_at"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[FollowDecision]:
+        return selectors.list_decision_rows(mode=request_mode(request))
+
+    @admin.display(description="tài khoản")
+    def account_name(self, obj: FollowDecision) -> str:
+        return getattr(obj, selectors.DECISION_ACCOUNT_NAME, None) or "—"
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def save_model(
+        self, request: HttpRequest, obj: FollowDecision, form: Any, change: bool
+    ) -> None:
+        changes = {
+            key: form.cleaned_data[key]
+            for key in form.changed_data
+            if key in services.DECISION_FIELDS
+        }
+        services.update_decision(
+            obj.pk, mode=request_mode(request), now=vault.clock.now(), changes=changes
+        )
+
+    def get_deleted_objects(
+        self, objs: Any, request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        return [str(obj) for obj in objs], {}, set(), []
+
+    def delete_model(self, request: HttpRequest, obj: FollowDecision) -> None:
+        services.remove_decision(obj.pk, mode=request_mode(request), now=vault.clock.now())
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[FollowDecision]) -> None:
+        for decision in queryset:
+            services.remove_decision(decision.pk, mode=request_mode(request), now=vault.clock.now())

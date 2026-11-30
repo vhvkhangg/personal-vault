@@ -18,6 +18,9 @@ from apps.people.schemas import (
     AccountPatch,
     CheckIn,
     CheckOut,
+    CreditIn,
+    CreditOut,
+    CreditPatch,
     DecisionIn,
     DecisionOut,
     DecisionPatch,
@@ -30,7 +33,7 @@ from apps.people.schemas import (
     RelationshipOut,
     RelationshipPatch,
 )
-from apps.people.selectors import CheckResult, RelationshipView
+from apps.people.selectors import CheckResult, CreditView, RelationshipView
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
 from shared.privacy import request_mode
@@ -297,3 +300,64 @@ def update_decision(
 def remove_decision(request: HttpRequest, decision_id: UUID) -> Status[None]:
     services.remove_decision(decision_id, mode=request_mode(request), now=vault.clock.now())
     return Status(204, None)
+
+
+# --- credits (slice 5) ------------------------------------------------------------------
+
+works_router = Router(tags=["people"])
+credits_router = Router(tags=["people"])
+
+
+@works_router.get(
+    "/{work_id}/credits",
+    response={200: list[CreditOut], 404: ErrorOut},
+    summary="A story's or film's visible credits",
+)
+def list_credits(request: HttpRequest, work_id: UUID) -> list[CreditView]:
+    return selectors.list_credits(work_id, mode=request_mode(request))
+
+
+@works_router.post(
+    "/{work_id}/credits",
+    response={201: CreditOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Credit a person in a story or film",
+)
+def add_credit(request: HttpRequest, work_id: UUID, payload: CreditIn) -> Status[CreditView]:
+    mode = request_mode(request)
+    credit = services.add_credit(
+        work_id,
+        mode=mode,
+        person_id=payload.person,
+        role=payload.role,
+        character=payload.character,
+        position=payload.position,
+    )
+    return Status(201, selectors.view_credit(credit.pk, mode=mode))
+
+
+@credits_router.patch(
+    "/{credit_id}",
+    response={200: CreditOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Change a credit",
+)
+def update_credit(request: HttpRequest, credit_id: UUID, payload: CreditPatch) -> CreditView:
+    mode = request_mode(request)
+    credit = services.update_credit(credit_id, mode=mode, changes=payload.dict(exclude_unset=True))
+    return selectors.view_credit(credit.pk, mode=mode)
+
+
+@credits_router.delete(
+    "/{credit_id}", response={204: None, 404: ErrorOut}, summary="Remove a credit"
+)
+def remove_credit(request: HttpRequest, credit_id: UUID) -> Status[None]:
+    services.remove_credit(credit_id, mode=request_mode(request))
+    return Status(204, None)
+
+
+@router.get(
+    "/{entry_id}/works",
+    response={200: list[CreditOut], 404: ErrorOut},
+    summary="The person's visible works with their roles",
+)
+def list_person_works(request: HttpRequest, entry_id: UUID) -> list[CreditView]:
+    return selectors.list_person_works(entry_id, mode=request_mode(request))

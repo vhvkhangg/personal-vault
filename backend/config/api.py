@@ -16,9 +16,11 @@ from apps.film.api import episodes_router
 from apps.film.api import router as film_router
 from apps.people.api import (
     accounts_router,
+    credits_router,
     decisions_router,
     platforms_router,
     relationships_router,
+    works_router,
 )
 from apps.people.api import router as people_router
 from apps.portability.api import router as export_router
@@ -66,6 +68,8 @@ api.add_router("/relationships", relationships_router)
 api.add_router("/accounts", accounts_router)
 api.add_router("/platforms", platforms_router)
 api.add_router("/decisions", decisions_router)
+api.add_router("/works", works_router)
+api.add_router("/credits", credits_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific

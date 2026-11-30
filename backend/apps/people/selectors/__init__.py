@@ -47,6 +47,7 @@ from apps.people.selectors.credits import (
     list_credits,
     list_person_works,
     next_position,
+    view_credit,
 )
 from apps.people.selectors.people import (
     ENDS,
@@ -113,5 +114,6 @@ __all__ = [
     "list_relationship_rows",
     "list_relationships",
     "next_position",
+    "view_credit",
     "view_relationship",
 ]
