@@ -119,9 +119,17 @@ Single place for project state. Update at every step boundary; history lives in 
   number when others move (order only).
 - **Phase 4 done** on 2026-11-30 (people, accounts and platforms, follow log, quick
   check, credits).
-- Phase 5, slice 1 **The outbox**: spec approved (`docs/modules/sync.md` → Slice 1);
-  plan `docs/plans/5-1-outbox.md`. Built (outbox model and recorder, revs and the first
-  changes, services, completeness test, admin list). Next: gate, then review.
+- Phase 5, slice 1 **The outbox**: **done** on 2026-11-30 (`vault.SyncChange`: one change
+  per write, ids and revs only, in the writer's transaction; entries record through
+  `create_entry` / `save_with_stamp`, other records through `insert_record` /
+  `save_record` / `delete_record`; `rev` on tag groups, tags, reference rows, platforms,
+  relationships and credits; links no longer move their ends' revs and `bump_rev` is
+  gone; a save that changes nothing records nothing; seeded rows share `SEED_REV`; data
+  migrations record every existing record, owner approved; the outbox completeness test
+  with chain checks and a record table; admin list read-only). Code + privacy review: 2
+  rounds each; round-1 code findings (no-op saves, a broken chain, migration order,
+  scan and table guards) fixed; round 2 clean. Spec `docs/modules/sync.md` → Slice 1,
+  plan `docs/plans/5-1-outbox.md`. Next: slice 2 spec (bundle format and keys).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

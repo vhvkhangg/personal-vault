@@ -319,7 +319,10 @@ def test_the_record_table_lists_every_model_as_it_is() -> None:
             assert not issubclass(model, Entry), model
         elif kind[0] == "child":
             assert not has_rev, model  # a child travels with its entry, never on its own
-            assert kind[1] in {f.attname for f in model._meta.concrete_fields}, model
+            column = next(f for f in model._meta.concrete_fields if f.attname == kind[1])
+            related = column.related_model
+            assert isinstance(related, type), model
+            assert issubclass(related, Entry), model  # names its entry
 
 
 def test_every_app_with_services_is_scanned() -> None:

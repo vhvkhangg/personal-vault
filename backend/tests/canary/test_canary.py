@@ -146,6 +146,8 @@ def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> Non
     assert "PRIVATE id answers differently from an unknown id" in reasons
     # A write that damages PRIVATE rows is caught although its answer is a bare 204.
     assert any(leak.reason == WRITE_LEAK and "empty-trash" in leak.request for leak in leaks)
+    # A sync change naming a PRIVATE record, with no row changed (docs/modules/sync.md).
+    assert any(leak.reason == WRITE_LEAK and "record-change" in leak.request for leak in leaks)
 
 
 def test_routes_hidden_from_the_schema_are_still_listed() -> None:

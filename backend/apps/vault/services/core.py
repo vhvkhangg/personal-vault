@@ -88,6 +88,7 @@ def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -
     return entry
 
 
+@transaction.atomic  # the row, its change and its index together
 def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> None:
     """Save the changed `fields` plus a new `updated_at` and `rev`.
 

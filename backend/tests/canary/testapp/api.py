@@ -11,8 +11,10 @@ from ninja import Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.vault.models import Entry
+from apps.vault.models import ENTRY_ENTITY, Entry
 from apps.vault.selectors import visible, visible_children
+from apps.vault.services import record_change
+from shared.ids import new_id
 from shared.privacy import request_mode
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
@@ -82,4 +84,13 @@ def leaky_empty_trash(request: HttpRequest) -> Status[None]:
     # WRONG ON PURPOSE: empties the whole trash, PRIVATE entries too, and still answers a
     # bare 204. The scan must flag the change to PRIVATE rows despite the rollback.
     Entry.objects.filter(deleted_at__isnull=False).delete()
+    return Status(204, None)
+
+
+@leaky_router.post("/record-change", response={204: None})
+def leaky_record_change(request: HttpRequest) -> Status[None]:
+    # WRONG ON PURPOSE: records a sync change for every note, PRIVATE ones too, and still
+    # answers a bare 204. The scan must flag the change naming a PRIVATE record.
+    for note in CanaryNote.objects.all():
+        record_change(ENTRY_ENTITY, note.pk, base_rev=note.rev, rev=new_id())
     return Status(204, None)

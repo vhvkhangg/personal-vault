@@ -892,6 +892,13 @@ PROBES = [
         leaky=True,
     ),
     Probe(
+        endpoint=("POST", "/api/canary-leaky/record-change"),
+        path="/api/canary-leaky/record-change",
+        returns_data=False,
+        mutates=True,
+        leaky=True,
+    ),
+    Probe(
         endpoint=("GET", "/api/canary-leaky/count"),
         path="/api/canary-leaky/count",
         returns_data=False,
