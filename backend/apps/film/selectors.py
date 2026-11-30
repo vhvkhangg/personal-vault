@@ -12,6 +12,7 @@ from django.db.models import Count, IntegerField, OuterRef, Q, QuerySet, Subquer
 from django.db.models.functions import Coalesce
 
 from apps.film.models import Episode, Film
+from apps.people import selectors as people
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
@@ -42,6 +43,7 @@ def list_film(
     format: str | None = None,
     style: str | None = None,
     country_id: UUID | None = None,
+    person_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
 ) -> QuerySet[Film]:
     """Visible live films, newest first, narrowed by the filters that are given."""
@@ -54,6 +56,8 @@ def list_film(
         films = films.filter(style=style)
     if country_id is not None:
         films = films.filter(country_id=country_id)
+    if person_id is not None:  # through the credits this mode sees
+        films = films.filter(pk__in=people.credited_work_ids(person_id, mode=mode))
     return _with_counts(vault.entry_rows(films, mode=mode, tag_ids=tag_ids))
 
 

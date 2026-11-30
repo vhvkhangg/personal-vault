@@ -213,3 +213,50 @@ class FollowDecision(models.Model):
 
     def __str__(self) -> str:
         return str(self.id)  # the id only: reasons of a Cá nhân account must not reach logs
+
+
+CHARACTER_MAX_LENGTH = 100
+
+
+class CreditRole(models.TextChoices):
+    # In display order: a work's credits are sorted by role, then by position.
+    AUTHOR = "author", "Tác giả"
+    ARTIST = "artist", "Họa sĩ"
+    DIRECTOR = "director", "Đạo diễn"
+    SCREENWRITER = "screenwriter", "Biên kịch"
+    ACTOR = "actor", "Diễn viên"
+    OTHER = "other", "Khác"
+
+
+# The entry kinds a credit may point to, and the roles each takes. Kinds are strings
+# (`app_label.model`), so `people` never imports the work apps; a new work app adds a line.
+CREDIT_ROLES: dict[str, tuple[CreditRole, ...]] = {
+    "fiction.fiction": (CreditRole.AUTHOR, CreditRole.ARTIST, CreditRole.OTHER),
+    "film.film": (CreditRole.DIRECTOR, CreditRole.SCREENWRITER, CreditRole.ACTOR, CreditRole.OTHER),
+}
+
+
+class Credit(models.Model):
+    """A person's part in a work (a story's author, a film's actor): a link between two
+    entries, shown only when both are visible (`vault.selectors.visible_links`)."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    work = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="+")
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=20, choices=CreditRole.choices)
+    character = models.CharField(max_length=CHARACTER_MAX_LENGTH, blank=True, default="")
+    position = models.PositiveSmallIntegerField(default=0)  # the owner's order in the work
+
+    class Meta:
+        verbose_name = "người tham gia"
+        verbose_name_plural = "người tham gia"
+        constraints = [
+            models.UniqueConstraint(fields=["work", "person", "role"], name="people_credit_unique"),
+            models.CheckConstraint(
+                condition=models.Q(character="") | models.Q(role="actor"),
+                name="people_credit_character_only_for_actors",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)  # the id only: names and characters must not reach logs

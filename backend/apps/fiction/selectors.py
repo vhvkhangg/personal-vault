@@ -9,6 +9,7 @@ from uuid import UUID
 from django.db.models import QuerySet
 
 from apps.fiction.models import Fiction
+from apps.people import selectors as people
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
@@ -19,6 +20,7 @@ def list_fiction(
     status: str | None = None,
     format: str | None = None,
     country_id: UUID | None = None,
+    person_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
 ) -> QuerySet[Fiction]:
     """Visible live stories, newest first, narrowed by the filters that are given."""
@@ -29,6 +31,8 @@ def list_fiction(
         stories = stories.filter(format=format)
     if country_id is not None:
         stories = stories.filter(country_id=country_id)
+    if person_id is not None:  # through the credits this mode sees
+        stories = stories.filter(pk__in=people.credited_work_ids(person_id, mode=mode))
     return vault.entry_rows(stories, mode=mode, tag_ids=tag_ids)
 
 
