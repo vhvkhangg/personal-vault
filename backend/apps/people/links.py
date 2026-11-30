@@ -1,14 +1,15 @@
 """Reading what the owner pastes into the quick check (docs/modules/people.md → Slice 4).
 
-Pure functions: no models, no mode. A pasted text is a link, an @handle, a bare token
-(a handle or a platform id) or a name.
+Pure functions: no models, no mode, and they never raise: a link Python cannot parse
+(a full-width solidus U+FF0F from a share text) reads as plain text and matches no stored link. A
+pasted text is a link, an @handle, a bare token (a handle or a platform id) or a name.
 """
 
 from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, unquote, urlsplit
 from uuid import UUID
 
 URL_SCHEMES = ("http://", "https://")
@@ -30,6 +31,13 @@ PLATFORM_DOMAINS: dict[UUID, tuple[str, ...]] = {
     UUID("01a21afd-4d77-7357-b526-cc3b9b7ef493"): ("pixiv.net",),  # Pixiv
     UUID("01a21afd-4d77-7357-b526-cc3c605b0305"): ("fanbox.cc",),  # Pixiv Fanbox
 }
+# Short links and video links name a post, not an account: no handle from them.
+NO_HANDLE_HOSTS = ("youtu.be", "b23.tv", "xhslink.com", "v.douyin.com", "vm.tiktok.com")
+# Path words profile links put before the account part (`douyin.com/user/…`).
+NOT_HANDLES = frozenset(
+    {"user", "users", "u", "profile", "profile.php", "channel", "c", "space", "watch",
+     "video", "videos", "posts", "post", "status", "p", "reel", "explore", "artworks", "en"}
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -44,18 +52,36 @@ class Reading:
     platform_id: UUID | None  # guessed from the link's domain
 
 
-def _host(url: str) -> str:
-    host = (urlsplit(url).hostname or "").lower()
+def _split(url: str) -> SplitResult | None:
+    try:
+        return urlsplit(url.strip())
+    except ValueError:  # e.g. a full-width solidus (U+FF0F) in the host after NFKC
+        return None
+
+
+def _host(parts: SplitResult) -> str:
+    try:
+        host = (parts.hostname or "").lower()
+    except ValueError:  # a bracketed host that is not an IP address
+        return ""
     for prefix in HOST_PREFIXES:
         host = host.removeprefix(prefix)
     return host
 
 
 def clean_link(url: str) -> str:
-    """A link without scheme, `www.`/`m.`, query, fragment or trailing slash, lower case,
-    so two forms of the same profile link compare equal."""
-    parts = urlsplit(url.strip())
-    return f"{_host(url.strip())}{parts.path.rstrip('/')}".lower()
+    """A link without scheme, `www.`/`m.`, query, fragment or trailing slash, decoded
+    and lower case, so two forms of the same profile link compare equal. "" when the
+    link cannot be read (it then matches nothing)."""
+    parts = _split(url)
+    if parts is None or not _host(parts):
+        return ""
+    return f"{_host(parts)}{unquote(parts.path).rstrip('/')}".lower()
+
+
+def is_readable_link(url: str) -> bool:
+    """A link the quick check can read (the account services refuse the others)."""
+    return url.strip().lower().startswith(URL_SCHEMES) and clean_link(url) != ""
 
 
 def _platform_for(host: str) -> UUID | None:
@@ -65,23 +91,29 @@ def _platform_for(host: str) -> UUID | None:
     return None
 
 
-def _handle_from_path(path: str) -> str | None:
-    parts = [part for part in path.split("/") if part]
-    marked = [part for part in parts if part.startswith("@")]
-    chosen = marked[0] if marked else (parts[0] if parts else None)
-    return chosen.lstrip("@") or None if chosen else None
+def _handle_from(parts: SplitResult) -> str | None:
+    segments = [s for s in unquote(parts.path).split("/") if s]
+    marked = [s for s in segments if s.startswith("@")]
+    if marked:  # an explicit "@handle" wins, even in a short link
+        return marked[0].lstrip("@") or None
+    host = _host(parts)
+    if any(host == short or host.endswith(f".{short}") for short in NO_HANDLE_HOSTS):
+        return None
+    first = segments[0] if segments else None
+    return None if first is None or first.lower() in NOT_HANDLES else first
 
 
 def read(text: str) -> Reading:
     cleaned = unicodedata.normalize("NFC", text).strip()
-    if cleaned.lower().startswith(URL_SCHEMES):
+    parts = _split(cleaned) if cleaned.lower().startswith(URL_SCHEMES) else None
+    if parts is not None and _host(parts):
         return Reading(
             link=clean_link(cleaned),
             url=cleaned,
-            handle=_handle_from_path(urlsplit(cleaned).path),
+            handle=_handle_from(parts),
             external_id=None,
             name=None,
-            platform_id=_platform_for(_host(cleaned)),
+            platform_id=_platform_for(_host(parts)),
         )
     token = cleaned.lstrip("@").strip()
     one_word = bool(token) and not any(char.isspace() for char in token)
@@ -95,3 +127,8 @@ def read(text: str) -> Reading:
         name=token or None,
         platform_id=None,
     )
+
+
+def looks_like_id(value: str | None) -> bool:
+    """ASCII digits only: what the "Thêm" form puts in the id field, not the handle."""
+    return bool(value) and value.isascii() and value.isdigit()  # type: ignore[union-attr]

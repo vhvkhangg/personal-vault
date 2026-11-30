@@ -109,6 +109,6 @@ def test_public_platforms_are_exactly_the_expected_ones(
         )  # fmt: skip
         if trashed:
             vault.trash_entry(account.pk, mode=PRIVATE, now=T0)
-        shown |= on_added and not (nsfw or override or trashed)
+        shown |= on_added and not (nsfw or override)  # in the trash too: PUBLIC sees it there
     names = {p.name for p in selectors.list_platforms(mode=PUBLIC)}
     assert names == set(SEEDED) | ({added.name} if shown else set())

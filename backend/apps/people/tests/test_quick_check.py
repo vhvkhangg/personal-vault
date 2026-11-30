@@ -5,13 +5,15 @@ from typing import Any
 
 import pytest
 from django.test import Client
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from apps.people import selectors, services
 from apps.people.models import Account, FollowStatus, Platform
 from apps.people.selectors import check_account
 from apps.people.tests.factories import PRIVATE, T0, make_account, tiktok
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage
+from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
@@ -158,3 +160,83 @@ def test_the_admin_page_checks_and_adds_with_a_decision() -> None:
     )
     assert new.names.get().text == "Kênh mới"
     assert new.names.get().language == NameLanguage.VI
+
+
+@pytest.mark.django_db
+def test_a_hidden_match_beside_a_visible_one_raises_no_flag() -> None:
+    shown = make_account("Công khai", handle="lan")
+    make_account(
+        "Riêng CANARY-PRIVATE", platform=Platform.objects.get(name="Instagram"), handle="lan",
+        override=Sensitivity.PRIVATE,
+    )  # fmt: skip
+    answer = check_account("@lan", mode=PUBLIC, platform_id=None)
+    assert [m.account_id for m in answer.matches] == [shown.pk]
+    assert (answer.private_exact, answer.message) == (False, None)  # nothing more is told
+
+
+@pytest.mark.django_db
+def test_a_hidden_account_in_the_trash_answers_the_fixed_text() -> None:
+    hidden = make_account("Riêng CANARY-PRIVATE", handle="da_xoa", nsfw=True)
+    vault.trash_entry(hidden.pk, mode=PRIVATE, now=T0)
+    answer = check_account("@da_xoa", mode=PUBLIC, platform_id=None)
+    assert (answer.matches, answer.private_exact) == ([], True)
+
+
+@pytest.mark.django_db
+def test_a_hidden_similar_name_answers_its_fixed_text_and_keeps_the_form() -> None:
+    make_account("Bí mật riêng CANARY-PRIVATE", handle="bm", override=Sensitivity.PRIVATE)
+    answer = check_account("bí mật", mode=PUBLIC, platform_id=None)
+    assert (answer.matches, answer.private_exact, answer.private_similar) == ([], False, True)
+    assert answer.message == "Có thể trùng với một mục riêng tư"
+    assert answer.prefill is not None  # no exact match: adding stays one step
+
+
+@pytest.mark.django_db
+def test_the_form_fills_what_was_read() -> None:
+    assert check_account("  @ ", mode=PUBLIC, platform_id=None).prefill is None  # nothing read
+    digits = check_account("123456", mode=PUBLIC, platform_id=None).prefill
+    assert digits is not None
+    assert (digits.handle, digits.external_id) == (None, "123456")  # digits: the id field
+
+
+@pytest.mark.django_db
+def test_the_admin_add_shows_a_clash_as_a_form_error() -> None:
+    client = make_owner_client()
+    unlock(client)
+    make_account(external_id="555")
+    page = client.post("/admin/people/account/check/", {
+        "add": "1", "name": "Trùng", "platform": tiktok().pk, "handle": "", "external_id": "555",
+        "url": "", "status": "", "reason": "", "seen_at": "",
+    })  # fmt: skip
+    assert page.status_code == 200  # a form error, not a 500
+    assert Account.objects.count() == 1
+
+
+# --- property: PUBLIC sees exactly the visible matches; the flag only for hidden alone --
+
+pool = st.lists(st.tuples(st.sampled_from(["a", "b"]), st.booleans()), max_size=5)
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(accounts=pool)
+def test_public_answer_is_the_visible_part_of_the_private_one(
+    accounts: list[tuple[str, bool]],
+) -> None:
+    Entry.objects.all().delete()
+    made = []
+    for number, (handle, hidden) in enumerate(accounts):
+        name = f"Kênh {number} CANARY-PRIVATE" if hidden else f"Kênh {number}"
+        override = Sensitivity.PRIVATE if hidden else None
+        made.append((make_account(name, handle=handle, override=override), handle, hidden))
+    for handle in ("a", "b"):
+        public = check_account(f"@{handle}", mode=PUBLIC, platform_id=None)
+        private = check_account(f"@{handle}", mode=PRIVATE, platform_id=None)
+        visible = {a.pk for a, h, hidden in made if h == handle and not hidden}
+        any_hidden = any(h == handle and hidden for _a, h, hidden in made)
+        assert {m.account_id for m in public.matches} == visible
+        assert {m.account_id for m in private.matches} == {a.pk for a, h, _x in made if h == handle}
+        assert public.private_exact is (any_hidden and not visible)
+        assert (public.prefill is None) is bool(visible or any_hidden)

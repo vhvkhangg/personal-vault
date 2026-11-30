@@ -16,7 +16,7 @@ from uuid import UUID
 
 from django.db import IntegrityError, transaction
 
-from apps.people import selectors
+from apps.people import links, selectors
 from apps.people.models import (
     EXTERNAL_ID_MAX_LENGTH,
     HANDLE_MAX_LENGTH,
@@ -31,7 +31,6 @@ from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, VaultError
 from shared.privacy import PrivacyMode, Sensitivity
 
 ACCOUNT_FIELDS = frozenset({"platform", "handle", "external_id", "url", "person", "note"})
-URL_SCHEMES = ("http://", "https://")
 
 
 class InvalidAccountValue(VaultError, ValueError):
@@ -111,7 +110,7 @@ def _account_values(changes: Mapping[str, object], *, mode: PrivacyMode) -> dict
             values[key] = cleaned or None
         elif key == "url":
             url = _text(value, max_length=URL_MAX_LENGTH)
-            if url and not url.lower().startswith(URL_SCHEMES):
+            if url and not links.is_readable_link(url):  # http(s), and a host Python can read
                 raise InvalidAccountValue
             values[key] = url
         elif key == "note":

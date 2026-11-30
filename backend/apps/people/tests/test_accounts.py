@@ -279,3 +279,9 @@ def test_the_person_shows_exactly_when_both_are_visible(
                 assert account.pk not in shown
                 continue
             assert shown[account.pk] == (person.pk if person.pk in seen else None)
+
+
+@pytest.mark.django_db
+def test_a_link_python_cannot_read_is_refused() -> None:
+    with pytest.raises(InvalidAccountValue):
+        create(PRIVATE, handle="", url="https://weibo.com\uff0fu\uff0fkenh")

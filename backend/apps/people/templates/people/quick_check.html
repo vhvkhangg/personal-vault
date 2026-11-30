@@ -16,12 +16,12 @@ in the URL; in PUBLIC mode admin is not reachable at all (PRIVATE-mode tool).
     <table>
       <thead><tr><th>Tên</th><th>Nền tảng</th><th>Handle</th><th>Khớp theo</th><th>Quyết định</th></tr></thead>
       <tbody>
-      {% for match, badge, url in matches %}
+      {% for match, how, badge, url in matches %}
         <tr>
           <td><a href="{{ url }}">{{ match.name }}</a>{% if match.in_trash %} (Trong thùng rác){% endif %}</td>
           <td>{{ match.platform }}</td>
           <td>{{ match.handle }}</td>
-          <td>{{ match.matched_by }}</td>
+          <td>{{ how }}</td>
           <td>{{ badge|default:"—" }}</td>
         </tr>
       {% endfor %}

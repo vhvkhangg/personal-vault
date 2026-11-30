@@ -167,8 +167,9 @@ The screen and the browser's memory are part of the threat model:
     PRIVATE aliases without the canary, JSON with and without `\uXXXX` escapes. Write
     probes run in a rolled-back savepoint, and any change to a row that belongs to a
     PRIVATE entry (in any app) is a leak.
-  - A probe whose answer repeats its own input (the quick check's prefill) has that
-    echo removed before the search; ids stay secrets, so a leaked match is still found.
+  - A probe whose answer repeats its own input (the quick check's prefill) has only the
+    prefill values read from that input blanked before the search; every other field is
+    searched as is, so a leaked match is still found.
   - RAG uses a fake LLM adapter that echoes its retrieved context.
 - **Property tests** (hypothesis) for the sensitivity resolution and the visibility
   filter.

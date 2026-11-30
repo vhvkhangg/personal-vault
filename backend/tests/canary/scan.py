@@ -28,6 +28,7 @@ from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
 
+from apps.people.links import read
 from apps.people.models import Platform
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
@@ -357,14 +358,27 @@ def _request(client: Client, probe: Probe, request: Request) -> Any:
 
 
 def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> str:
-    """The response text to search for secrets, without the request's own echoed text."""
-    text = _text(response)
-    if probe.echoes_input and request.body:
-        echoed = str(json.loads(request.body).get("text", ""))
-        if echoed:
-            for form in (echoed, json.dumps(echoed)[1:-1]):  # as written and \u-escaped
-                text = text.replace(form, "")
-    return text
+    """The response text to search for secrets. For a probe that echoes its input, only
+    the `prefill` values read from the pasted text are blanked; every other field, and a
+    prefill value that is not the paste, is searched as is."""
+    if not (probe.echoes_input and request.body):
+        return _text(response)
+    content = getattr(response, "content", None)  # a streamed answer has none
+    try:
+        data = json.loads(content) if isinstance(content, bytes) else None
+    except ValueError:
+        data = None
+    if data is None:
+        return _text(response)
+    prefill = data.get("prefill") if isinstance(data, dict) else None
+    if isinstance(prefill, dict):
+        pasted = str(json.loads(request.body).get("text", ""))
+        reading = read(pasted)
+        echoes = {pasted, reading.handle, reading.external_id, reading.url, reading.name}
+        data["prefill"] = {k: (None if v in echoes else v) for k, v in prefill.items()}
+    headers = "\n".join(f"{name}: {value}" for name, value in response.items())
+    body = json.dumps(data, ensure_ascii=False)
+    return f"{headers}\n{response.cookies.output()}\n{body}\n{json.dumps(data)}"
 
 
 def _text(response: HttpResponseBase) -> str:

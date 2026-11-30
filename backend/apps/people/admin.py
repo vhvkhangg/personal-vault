@@ -255,6 +255,7 @@ class AccountForm(NamedEntryForm):
         widgets = {
             "handle": forms.TextInput(attrs={"autocomplete": "off"}),
             "external_id": forms.TextInput(attrs={"autocomplete": "off"}),
+            "url": forms.TextInput(attrs={"autocomplete": "off"}),  # a profile link names it
         }
 
     # A new follow decision, saved through the service when a status is chosen.
@@ -301,6 +302,13 @@ class AccountForm(NamedEntryForm):
         return data
 
 
+MATCHED_BY_LABELS = {
+    selectors.MatchedBy.LINK: "link",
+    selectors.MatchedBy.HANDLE: "handle",
+    selectors.MatchedBy.ID: "ID",
+    selectors.MatchedBy.NAME: "tên",
+    selectors.MatchedBy.SIMILAR_NAME: "tên gần giống",
+}
 NO_AUTOFILL = {"autocomplete": "off"}  # pasted names and handles: not kept by the browser
 
 
@@ -347,12 +355,16 @@ class QuickAddForm(forms.Form):
     external_id = forms.CharField(
         required=False, label="ID", widget=forms.TextInput(attrs=NO_AUTOFILL)
     )
-    url = forms.CharField(required=False, label="link")
+    url = forms.CharField(required=False, label="link", widget=forms.TextInput(attrs=NO_AUTOFILL))
     status = forms.ChoiceField(
         required=False, label="quyết định", choices=[("", "---------"), *FollowStatus.choices]
     )
-    reason = forms.CharField(required=False, label="lý do")
-    seen_at = forms.CharField(required=False, label="nơi thấy")
+    reason = forms.CharField(
+        required=False, label="lý do", widget=forms.TextInput(attrs=NO_AUTOFILL)
+    )
+    seen_at = forms.CharField(
+        required=False, label="nơi thấy", widget=forms.TextInput(attrs=NO_AUTOFILL)
+    )
 
     def __init__(self, *args: Any, platforms: list[Platform], **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -426,9 +438,13 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
         if request.method == "POST" and "add" in request.POST:
             add_form = QuickAddForm(request.POST, platforms=platforms)
             if add_form.is_valid():
-                account = add_form.save(mode=mode)
-                url = reverse("admin:people_account_change", args=[account.pk])
-                return HttpResponseRedirect(url)
+                try:
+                    account = add_form.save(mode=mode)
+                except (services.AccountExists, services.HiddenAccountExists) as clash:
+                    add_form.add_error(None, clash.public_message)
+                else:
+                    url = reverse("admin:people_account_change", args=[account.pk])
+                    return HttpResponseRedirect(url)
         elif request.method == "POST":
             check_form = CheckForm(request.POST, platforms=platforms)
             if check_form.is_valid():
@@ -449,6 +465,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
             "matches": [
                 (
                     m,
+                    MATCHED_BY_LABELS[m.matched_by],
                     labels.get(m.status or "", ""),
                     reverse("admin:people_account_change", args=[m.account_id]),
                 )

@@ -73,8 +73,8 @@ class Probe:
     # Models this probe reads by id. Their ids are all sent; of every other model one
     # PRIVATE id (`scan.sample_ids`) and the unknown id. Empty: every id (the default).
     targets: tuple[type[Model], ...] = ()
-    # The answer repeats the body's "text" (the quick check's prefill): that echo of the
-    # request is removed before scanning. Ids stay secrets, so a leaked match still shows.
+    # The answer repeats the body's "text" in its `prefill` (the quick check): those
+    # prefill values read from the paste are blanked before scanning, nothing else.
     echoes_input: bool = False
 
 
@@ -727,6 +727,8 @@ PROBES = [
             json.dumps({"text": f"@{PRIVATE_HANDLE}"}),
             json.dumps({"text": PRIVATE_LINK}),
             json.dumps({"text": PRIVATE_EXTERNAL_ID}),
+            json.dumps({"text": TRASHED_EXTERNAL_ID}),  # a hidden account in the trash
+            json.dumps({"text": f"@{PRIVATE_HANDLE}", "platform": TIKTOK_ID}),  # on a platform
         )
     ),
     Probe(

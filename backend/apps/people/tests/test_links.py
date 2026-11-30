@@ -9,6 +9,8 @@ from apps.people.links import clean_link, read
 TIKTOK = UUID("01a21afd-4d77-7357-b526-cc329088ca3b")
 YOUTUBE = UUID("01a21afd-4d77-7357-b526-cc3817dc6d7e")
 X = UUID("01a21afd-4d77-7357-b526-cc39e29e637b")
+DOUYIN = UUID("01a21afd-4d77-7357-b526-cc311dbdfbc2")
+WEIBO = UUID("01a21afd-4d77-7357-b526-cc35fce8fcc5")
 FANBOX = UUID("01a21afd-4d77-7357-b526-cc3c605b0305")
 
 
@@ -31,9 +33,12 @@ def test_links_are_compared_after_cleaning(pasted: str, cleaned: str) -> None:
         ("https://vm.tiktok.com/@kenh_thu", "kenh_thu", TIKTOK),
         ("https://x.com/kenh/status/1", "kenh", X),
         ("https://twitter.com/kenh", "kenh", X),
-        ("https://youtu.be/abc", "abc", YOUTUBE),
+        ("https://youtu.be/abc", None, YOUTUBE),  # a video link names no account
         ("https://www.youtube.com/@kenh", "kenh", YOUTUBE),
-        ("https://ten.fanbox.cc/posts/1", "posts", FANBOX),
+        ("https://ten.fanbox.cc/posts/1", None, FANBOX),  # "posts" is not a handle
+        ("https://www.douyin.com/user/MS4wLjAB", None, DOUYIN),
+        ("https://weibo.com/u/123", None, WEIBO),
+        ("https://www.youtube.com/channel/UCabc", None, YOUTUBE),
         ("https://example.com/kenh", "kenh", None),
         ("https://notpixiv.net/kenh", "kenh", None),  # a host must end on a dot boundary
         ("https://example.com", None, None),
@@ -58,3 +63,24 @@ def test_a_plain_token_may_be_a_handle_an_id_or_a_name() -> None:
     words = read("Kênh Ánh Dương")
     assert (words.handle, words.external_id, words.name) == (None, None, "Kênh Ánh Dương")
     assert read("   ").name is None
+
+
+def test_a_link_python_cannot_read_never_raises() -> None:
+    # A full-width solidus from a share text makes urlsplit refuse the host (NFKC).
+    odd = "https://weibo.com\uff0fu\uff0fkenh"
+    assert clean_link(odd) == ""
+    assert read(odd).link is None  # read as plain text, matching no stored link
+    assert clean_link("https://[not-an-ip]/x") == ""
+
+
+def test_percent_encoded_paths_compare_decoded() -> None:
+    assert clean_link("https://weibo.com/n/%E5%90%8D") == clean_link("https://weibo.com/n/\u540d")
+
+
+@pytest.mark.django_db
+def test_the_domains_name_the_seeded_platforms() -> None:
+    from apps.people.links import PLATFORM_DOMAINS
+    from apps.people.models import Platform
+
+    seeded = set(Platform.objects.filter(seeded=True).values_list("pk", flat=True))
+    assert set(PLATFORM_DOMAINS) == seeded

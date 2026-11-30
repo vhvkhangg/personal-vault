@@ -202,7 +202,7 @@ class AccountMatchOut(Schema):
     name: str
     platform: str
     handle: str
-    matched_by: str
+    matched_by: str  # MatchedBy
     in_trash: bool
     status: str | None
     decided_on: date | None

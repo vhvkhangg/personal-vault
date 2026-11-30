@@ -99,8 +99,9 @@ Single place for project state. Update at every step boundary; history lives in 
   each, no blocker; round 2 clean. Spec `docs/modules/people.md` → Slice 3, plan
   `docs/plans/4-3-follow-log.md`.
 - Phase 4, slice 4 **Quick check**: spec approved (`docs/modules/people.md` → Slice 4);
-  plan `docs/plans/4-4-quick-check.md`. Built, `/check` green (about 13 min). Next: code +
-  privacy review.
+  plan `docs/plans/4-4-quick-check.md`. Built; review round 1 (2 privacy blockers: an
+  unreadable link crashed the check; a hidden flag beside a visible match) fixed. Next:
+  round 2.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
