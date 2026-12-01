@@ -1,0 +1,15 @@
+{% extends "admin/change_form.html" %}
+{% block after_field_sets %}
+<h2>{{ conflict_detail.kind }}</h2>
+<p>Bản ghi ở máy này vẫn giữ nguyên. Giải quyết xung đột sẽ có ở bản sau; chỉ giải quyết ở một máy.</p>
+<table>
+  <thead><tr><th>Trường</th><th>Máy này</th><th>Máy {{ conflict_detail.conflict.machine }}</th></tr></thead>
+  <tbody>
+  {% for row in conflict_detail.rows %}
+    <tr{% if row.differs %} style="background: var(--message-warning-bg, #ffc)"{% endif %}>
+      <td>{{ row.field }}</td><td>{{ row.here }}</td><td>{{ row.there }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

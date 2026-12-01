@@ -69,11 +69,13 @@ NOT_SYNCED = frozenset(
         "sync.machine",
         "sync.receivedbundle",
         "sync.syncproblem",
+        "sync.conflict",
+        "sync.tombstone",
     }
 )
 
 
-def _has_rev(model: type[models.Model]) -> bool:
+def has_rev(model: type[models.Model]) -> bool:
     return any(field.name == "rev" for field in model._meta.concrete_fields)
 
 
@@ -111,7 +113,7 @@ class RecordShapes:
             children=[
                 (m, link)
                 for m in synced
-                if not issubclass(m, Entry) and not _has_rev(m)
+                if not issubclass(m, Entry) and not has_rev(m)
                 if (link := entry_link(m)) is not None
             ],
         )

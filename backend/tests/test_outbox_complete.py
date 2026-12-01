@@ -61,6 +61,8 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
     "sync.receivedbundle": (NOT_SYNCED, "what this machine received; each keeps its own"),
     "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
+    "sync.conflict": (NOT_SYNCED, "this machine's queue; resolving it writes a change"),
+    "sync.tombstone": (NOT_SYNCED, "what this machine deleted on the other's word"),
 }  # fmt: skip
 # Apps whose services write nothing synced, with the reason.
 NOT_SYNCED_APPS = {

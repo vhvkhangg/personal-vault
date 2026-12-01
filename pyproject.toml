@@ -108,7 +108,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (admin_kit) | (auth) | (middleware) | (views) | (exports)", "(schemas) | (forms)", "(services)", "(bundle)", "(records)", "(indexing)", "(selectors)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
+layers = ["(urls)", "(api) | (admin) | (admin_kit) | (auth) | (middleware) | (views) | (exports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers: api -> selectors -> exporters -> render (no models)"
@@ -125,6 +125,7 @@ forbidden_modules = ["apps.vault.internal"]
 ignore_imports = [
     "apps.vault.indexing -> apps.vault.internal",
     "apps.sync.records -> apps.vault.internal",
+    "apps.vault.replica -> apps.vault.internal",
     "apps.sync.tests.** -> apps.vault.internal",
 ]
 # Direct imports only: services reach indexing, and indexing returns nothing.
@@ -139,8 +140,21 @@ forbidden_modules = ["apps.sync.records", "apps.sync.bundle"]
 ignore_imports = [
     "apps.sync.services.transfer -> apps.sync.records",
     "apps.sync.services.transfer -> apps.sync.bundle",
+    "apps.sync.services.apply -> apps.sync.bundle",
+    # The conflict page shows this machine's version beside the other's (PRIVATE only).
+    "apps.sync.selectors -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.bundle",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only sync apply writes through vault.replica (records written as received, no outbox)"
+type = "forbidden"
+source_modules = ["apps.**", "config.**"]
+forbidden_modules = ["apps.vault.replica"]
+ignore_imports = [
+    "apps.sync.services.apply -> apps.vault.replica",
 ]
 allow_indirect_imports = true
 

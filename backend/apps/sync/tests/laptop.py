@@ -1,0 +1,108 @@
+"""Test helpers for sync: a populated database, and "laptop", the other machine, played
+in the same test database by writing its bundles into the temporary folder.
+
+Two databases are out of reach in one process, so a laptop change is built from a
+record of this database (`record_now`) and delivered as a sealed bundle (`deliver`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+from apps.fiction.tests.factories import T0, make_fiction
+from apps.film import services as film
+from apps.film.tests.factories import make_film
+from apps.people import services as people
+from apps.people.models import CreditRole, FollowStatus
+from apps.people.tests.factories import make_person
+from apps.sync import bundle, services
+from apps.vault import internal
+from apps.vault import services as vault
+from apps.vault.models import Country, Entry, NameLanguage, SyncChange
+from apps.vault.selectors import ReferenceList
+from shared.privacy import PrivacyMode, Sensitivity
+
+PRIVATE = PrivacyMode.PRIVATE
+SECRET = "một câu thật dài để thử"
+NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
+LAPTOP_ID = uuid4()
+
+
+def populate() -> None:
+    """At least one row of every synced model, with the canary in PRIVATE text."""
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
+                   primary=False, now=T0)  # fmt: skip
+    group = vault.create_group(mode=PRIVATE, name="Nhóm")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag")
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
+    movie = make_film("Phim")
+    film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": story.pk})
+    film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)
+    a, b = make_person("A"), make_person("B")
+    people.add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
+    people.add_credit(movie.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.DIRECTOR)
+    platform = people.create_platform(mode=PRIVATE, name="Nền tảng")
+    account = people.create_account(
+        mode=PRIVATE, now=T0, names=[vault.NewName("Kênh", NameLanguage.VI)],
+        platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
+        person_id=a.pk,
+    )  # fmt: skip
+    people.add_decision(account.pk, mode=PRIVATE, now=T0, status=FollowStatus.FOLLOWED)
+    vault.set_reference_common(
+        ReferenceList.COUNTRY, Country.objects.get(code="VN").pk, mode=PRIVATE,
+        common=not Country.objects.get(code="VN").common,
+    )  # fmt: skip
+
+
+def record_now(entity: str, entity_id: UUID) -> dict[str, Any] | None:
+    """A record's full state in this database, as a bundle carries it."""
+    return internal.record_of(entity, entity_id, internal.RecordShapes.now())
+
+
+def item(
+    entity: str,
+    entity_id: UUID,
+    *,
+    base: UUID | None,
+    rev: UUID,
+    record: dict[str, Any] | None,
+    operation: str = "upsert",
+) -> dict[str, Any]:
+    return {"entity": entity, "id": entity_id, "base_rev": base, "rev": rev,
+            "operation": operation, "record": record}  # fmt: skip
+
+
+def with_rev(record: dict[str, Any], rev: UUID) -> dict[str, Any]:
+    """The record as the laptop wrote it: its own rev on its row."""
+    row = record["entry"] if "entry" in record else record["row"]
+    row["rev"] = rev
+    return record
+
+
+def forget(entry_id: UUID) -> None:
+    """Make this machine never have seen an entry: gone, with no tombstone either."""
+    Entry.objects.filter(pk=entry_id).delete()
+    SyncChange.objects.filter(entity_id=entry_id).delete()
+
+
+def deliver(drive: Path, *bundles: Sequence[dict[str, Any]], now: datetime = NOW) -> None:
+    """Laptop writes its next bundles (one per list of items); this machine receives them."""
+    drive.mkdir(parents=True, exist_ok=True)
+    machine_file = drive / "laptop.machine.age"
+    if not machine_file.exists():
+        sealed = bundle.make_machine_file(machine="laptop", machine_id=LAPTOP_ID, secret=SECRET)
+        machine_file.write_bytes(sealed)
+    taken = [bundle.parse_bundle_file_name(p.name) for p in drive.iterdir()]
+    sequence = max((t[1] for t in taken if t and t[0] == "laptop"), default=0)
+    for items in bundles:
+        sequence += 1
+        data = bundle.make_bundle(
+            items, machine="laptop", sequence=sequence, now=now, secret=SECRET
+        )
+        (drive / bundle.bundle_file_name("laptop", sequence)).write_bytes(data)
+    services.pull(now=now)

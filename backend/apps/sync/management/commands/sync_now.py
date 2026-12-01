@@ -24,7 +24,10 @@ class Command(BaseCommand):
             self.stdout.write("Không có thay đổi chờ gửi.")
         else:
             self.stdout.write(f"Đã gửi gói số {result.sent}.")
-        self.stdout.write(f"Đã nhận {result.received} gói mới (chờ áp dụng ở bản sau).")
+        self.stdout.write(f"Đã nhận {result.received} gói mới, áp dụng {result.applied} gói.")
         # The owner's own command in their own terminal: the PRIVATE status view.
-        for problem in selectors.machine_status(mode=PrivacyMode.PRIVATE).problems:
+        status = selectors.machine_status(mode=PrivacyMode.PRIVATE)
+        if status.open_conflicts:
+            self.stdout.write(f"Xung đột đang chờ: {status.open_conflicts} (xem trong admin).")
+        for problem in status.problems:
             self.stdout.write(f"{problem.machine}: {problem.message}")

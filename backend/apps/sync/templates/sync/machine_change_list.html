@@ -8,6 +8,7 @@
 {% for other in sync_status.others %}
 <p>Từ {{ other.name }}: đã nhận {{ other.received }} gói, {{ other.waiting }} gói chờ áp dụng.</p>
 {% endfor %}
+<p><a href="{% url 'admin:sync_conflict_changelist' %}?closed_at__isempty=1">xung đột đang chờ: {{ sync_status.open_conflicts }}</a></p>
 {% for problem in sync_status.problems %}
 <p class="errornote">{{ problem.machine }}: {{ problem.message }} ({{ problem.seen_at }})</p>
 {% endfor %}

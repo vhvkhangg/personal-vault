@@ -98,3 +98,10 @@ def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
     if record["module"] is not None:
         rows[record["module"]["model"]] = [record["module"]["row"]]
     return rows
+
+
+@sensitive_variables()
+def current_record(entity: str, entity_id: UUID) -> dict[str, Any] | None:
+    """A record's full state here now (the conflict page shows it beside the other
+    machine's; admin is PRIVATE-only)."""
+    return record_of(entity, entity_id, RecordShapes.now())

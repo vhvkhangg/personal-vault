@@ -1,15 +1,29 @@
-"""This machine's sync status for admin and the command (docs/modules/sync.md → Slices 2
-and 3): names, numbers, times, counts and fixed messages only, never a record value."""
+"""This machine's sync status for admin and the command (docs/modules/sync.md → Slices
+2-4): names, numbers, times, counts and fixed messages only, never a record value; and
+the conflict queue, whose records are shown in PRIVATE mode only (admin)."""
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from typing import Any
+from uuid import UUID
 
-from django.db.models import Count, Q
+from django.apps import apps as django_apps
+from django.core.exceptions import ValidationError
+from django.db.models import Count, Field, Q
+from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters
-from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync import adapters, records
+from apps.sync.models import (
+    Conflict,
+    ConflictKind,
+    Machine,
+    ProblemKind,
+    ReceivedBundle,
+    SyncProblem,
+)
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
@@ -38,6 +52,7 @@ class MachineStatus:
     last_push_at: datetime | None = None
     others: list[OtherMachine] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
+    open_conflicts: int = 0
 
 
 # The fixed text admin and the command show for each problem: a number at most, never a
@@ -57,6 +72,11 @@ PROBLEM_MESSAGES = {
         " passphrase cũ bằng sync_setup --passphrase-only"
     ),
     ProblemKind.FOLDER: "không đọc hoặc ghi được thư mục đồng bộ",
+    ProblemKind.CANNOT_APPLY: (
+        "gói số {sequence} không áp dụng được (file không còn, hoặc dữ liệu app này không"
+        " nhận); các gói sau đang chờ"
+    ),
+    ProblemKind.UNEXPECTED: "lần đồng bộ tự động gặp lỗi không lường trước; thử lại bằng nút",
 }
 
 
@@ -100,4 +120,83 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
         last_push_at=machine.last_push_at,
         others=_others(),
         problems=_problems(),
+        open_conflicts=Conflict.objects.filter(closed_at__isnull=True).count(),
     )
+
+
+# --- the conflict queue (slice 4) ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ConflictRow:
+    field: str
+    here: str
+    there: str
+    differs: bool
+
+
+@dataclass(frozen=True)
+class ConflictDetail:
+    conflict: Conflict
+    kind: str
+    rows: list[ConflictRow]
+
+
+def list_conflicts(*, mode: PrivacyMode) -> list[Conflict]:
+    """Open conflicts, oldest first; nothing in PUBLIC mode (not even how many)."""
+    if mode is not PrivacyMode.PRIVATE:
+        return []
+    return list(Conflict.objects.filter(closed_at__isnull=True).order_by("detected_at"))
+
+
+def _text(column: Field[Any, Any], value: object) -> str:
+    """A value as text, the same whether it came from this database or a bundle."""
+    with suppress(ValidationError):  # shown as it came
+        value = column.to_python(value)
+    return "" if value is None else str(value)
+
+
+def _row_fields(label: str, row: dict[str, Any]) -> dict[str, str]:
+    model = django_apps.get_model(label)
+    return {
+        column.attname: _text(column, row[column.attname])
+        for column in model._meta.local_concrete_fields
+        if column.attname in row
+    }
+
+
+@sensitive_variables()
+def _flat(record: dict[str, Any] | None) -> dict[str, str]:
+    """A record as field → text: an entry's own and module fields, then one line per
+    kind of child row."""
+    if record is None:
+        return {}
+    if "entry" not in record:
+        return _row_fields(record["model"], record["row"])
+    flat = _row_fields("vault.entry", record["entry"])
+    if record["module"] is not None:
+        flat |= _row_fields(record["module"]["model"], record["module"]["row"])
+    for label, rows in sorted(record["children"].items()):
+        lines = sorted(", ".join(f"{k}={v}" for k, v in sorted(_row_fields(label, r).items()))
+                       for r in rows)  # fmt: skip
+        flat[label] = " | ".join(lines)
+    return flat
+
+
+@sensitive_variables()
+def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail | None:
+    """Both versions field by field: this machine's now, and the other machine's."""
+    if mode is not PrivacyMode.PRIVATE:
+        return None
+    conflict = Conflict.objects.filter(pk=conflict_id).first()
+    if conflict is None:
+        return None
+    here = _flat(records.current_record(conflict.entity, conflict.entity_id))
+    there = _flat(conflict.incoming_item()["record"])
+    rows = [
+        ConflictRow(
+            name, here.get(name, ""), there.get(name, ""), here.get(name) != there.get(name)
+        )
+        for name in sorted(set(here) | set(there))
+    ]
+    return ConflictDetail(conflict, ConflictKind(conflict.kind).label, rows)

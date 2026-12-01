@@ -2,6 +2,7 @@
 
 import os
 
+from django.conf import settings
 from django.core.wsgi import get_wsgi_application
 
 # Dev by default: real use sets DJANGO_SETTINGS_MODULE explicitly in scripts\start.cmd,
@@ -9,3 +10,10 @@ from django.core.wsgi import get_wsgi_application
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.dev")
 
 application = get_wsgi_application()
+
+# Automatic sync runs in the real app only (prod settings); development and tests sync
+# on the button or the command.
+if settings.SYNC_AUTOMATIC:
+    from apps.sync import timer
+
+    timer.start()

@@ -12,48 +12,19 @@ import pytest
 from django.apps import apps as django_apps
 
 from apps.fiction.tests.factories import T0, make_fiction
-from apps.film import services as film
-from apps.film.tests.factories import make_film
 from apps.people import services as people
-from apps.people.models import CreditRole, FollowStatus
+from apps.people.models import CreditRole
 from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, records
+from apps.sync.tests.laptop import populate
 from apps.vault import internal
 from apps.vault import services as vault
-from apps.vault.models import Country, NameLanguage, SyncChange
-from apps.vault.selectors import ReferenceList
+from apps.vault.models import SyncChange
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 SECRET = "một câu thật dài để thử"
-
-
-def _populate() -> None:
-    """At least one row of every synced model, with the canary in PRIVATE text."""
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
-    vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
-                   primary=False, now=T0)  # fmt: skip
-    group = vault.create_group(mode=PRIVATE, name="Nhóm")
-    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag")
-    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
-    movie = make_film("Phim")
-    film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": story.pk})
-    film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)
-    a, b = make_person("A"), make_person("B")
-    people.add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
-    people.add_credit(movie.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.DIRECTOR)
-    platform = people.create_platform(mode=PRIVATE, name="Nền tảng")
-    account = people.create_account(
-        mode=PRIVATE, now=T0, names=[vault.NewName("Kênh", NameLanguage.VI)],
-        platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
-        person_id=a.pk,
-    )  # fmt: skip
-    people.add_decision(account.pk, mode=PRIVATE, now=T0, status=FollowStatus.FOLLOWED)
-    vault.set_reference_common(
-        ReferenceList.COUNTRY, Country.objects.get(code="VN").pk, mode=PRIVATE,
-        common=not Country.objects.get(code="VN").common,
-    )  # fmt: skip
 
 
 def _seal_all() -> tuple[bytes, list[dict[str, Any]]]:
@@ -64,7 +35,7 @@ def _seal_all() -> tuple[bytes, list[dict[str, Any]]]:
 
 @pytest.mark.django_db
 def test_every_synced_row_and_field_comes_back_from_a_bundle() -> None:
-    _populate()
+    populate()
     data, items = _seal_all()
     opened = bundle.read_bundle(data, secret=SECRET)
     assert (opened.machine, opened.sequence) == ("desktop", 1)
@@ -114,7 +85,7 @@ def test_a_record_made_and_deleted_before_sending_travels_not_at_all() -> None:
 
 @pytest.mark.django_db
 def test_no_plain_text_in_the_file() -> None:
-    _populate()
+    populate()
     data, _ = _seal_all()
     assert data.startswith(b"age-encryption.org/v1")
     for secret in (b"CANARY-PRIVATE", "Truyện".encode(), SECRET.encode()):

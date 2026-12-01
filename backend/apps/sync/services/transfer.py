@@ -23,6 +23,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync.services.apply import apply_received
 from apps.vault import services as vault
 
 
@@ -57,6 +58,7 @@ class SyncFolderFailed(SyncError):
 class SyncResult:
     sent: int | None  # the bundle number written, None when nothing waited
     received: int
+    applied: int = 0  # received bundles applied (slice 4)
 
 
 @dataclass(frozen=True)
@@ -247,14 +249,23 @@ def pull(*, now: datetime) -> int:
 
 @sensitive_variables()
 def sync_now(*, now: datetime) -> SyncResult:
-    """Push, then pull. A problem with this machine or the folder is kept for admin."""
+    """Push, pull, then apply. A problem with this machine or the folder is kept for admin."""
     machine = Machine.objects.first()
     try:
         session = _open_session()
-        result = SyncResult(sent=_push(session, now=now), received=_pull(session, now=now))
+        sent, received = _push(session, now=now), _pull(session, now=now)
+        result = SyncResult(sent=sent, received=received, applied=apply_received(now=now))
     except (SameMachineName, PassphraseChanged, SyncFolderFailed) as error:
         if machine is not None:
             _set_problem(machine.name, _OWN_PROBLEMS[type(error)], sequence=None, now=now)
         raise
     SyncProblem.objects.filter(kind__in=_OWN_PROBLEMS.values()).delete()
     return result
+
+
+def note_unexpected_failure(*, now: datetime) -> None:
+    """An automatic run failed on something not foreseen: kept for admin, never shown
+    as more than the fixed message."""
+    machine = Machine.objects.first()
+    name = "?" if machine is None else machine.name
+    _set_problem(name, ProblemKind.UNEXPECTED, sequence=None, now=now)

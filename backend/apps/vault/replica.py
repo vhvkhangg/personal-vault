@@ -1,0 +1,240 @@
+"""The write side of the sync scope (docs/modules/sync.md → Slice 4): a record received
+from the other machine is checked against this app's models and written as stored.
+
+Only `sync.services.apply` may import it (an import-linter allow-list). It writes no
+outbox change (the other machine already has what it sent) and runs no service rule:
+rows are saved as stored (`save_base(raw=True)`, as Django's `loaddata` does), because
+the other machine applied the rules when it wrote them. The search index is kept in
+step, as a local write does.
+
+Everything here works by the record table's rules (`vault.internal`): an entry is its
+`Entry` row, its kind's module row and its children; any other synced record is its own
+row. No feature app is imported.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import UUID
+
+from django.apps import apps as django_apps
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from apps.vault import indexing, internal
+from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
+
+TAG_ENTITY = "vault.tag"
+
+# The models a record is made of, worked out once per bundle.
+Shapes = internal.RecordShapes
+
+
+def current_shapes() -> Shapes:
+    return internal.RecordShapes.now()
+
+
+class RefusedRecord(Exception):
+    """The record does not fit this app's models: the whole bundle is refused. The
+    message is fixed: never a value."""
+
+
+@dataclass(frozen=True)
+class Link:
+    """A row this record points at: it must exist once the bundle is applied."""
+
+    entity: str  # the record type that holds the row (`vault.entry` for any entry row)
+    model: type[models.Model]
+    pk: Any
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A record checked and turned into unsaved model instances, ready to write."""
+
+    entity: str
+    entity_id: UUID
+    rows: list[models.Model]  # in write order: entry, module row; or the record's row
+    children: dict[type[models.Model], tuple[str, list[models.Model]]] = field(
+        default_factory=dict
+    )  # child model → (its entry column, its rows)
+    links: frozenset[Link] = frozenset()
+
+
+def _model_of(label: object) -> type[models.Model]:
+    if not isinstance(label, str):
+        raise RefusedRecord
+    try:
+        model = django_apps.get_model(label)
+    except LookupError, ValueError:
+        raise RefusedRecord from None
+    if model not in internal.synced_models():
+        raise RefusedRecord
+    return model
+
+
+def record_model(entity: str) -> type[models.Model]:
+    """The model a record type is stored in, or RefusedRecord: `vault.entry`, or a
+    synced model with its own rev that is neither an entry nor a child."""
+    if entity == ENTRY_ENTITY:
+        return Entry
+    model = _model_of(entity)
+    if issubclass(model, Entry) or not internal.has_rev(model):
+        raise RefusedRecord
+    return model
+
+
+def _instance(model: type[models.Model], row: object) -> models.Model:
+    """One row as an unsaved instance of `model`: its own columns only, each parsed and
+    validated by its field (links are checked separately, against the whole bundle)."""
+    if not isinstance(row, dict) or not set(row) <= internal.columns(model):
+        raise RefusedRecord
+    values = {}
+    for column in model._meta.local_concrete_fields:
+        if column.attname in row:  # a column missing because the sender is older: default
+            try:
+                values[column.attname] = column.to_python(row[column.attname])
+            except ValidationError:
+                raise RefusedRecord from None
+    instance = model(**values)
+    local = {f.name for f in model._meta.local_concrete_fields}
+    skip = [f.name for f in model._meta.fields if f.name not in local or f.is_relation]
+    try:
+        instance.clean_fields(exclude=skip)
+    except ValidationError:
+        raise RefusedRecord from None
+    return instance
+
+
+def _entity_of_model(model: type[models.Model]) -> str:
+    return ENTRY_ENTITY if issubclass(model, Entry) else model._meta.label_lower
+
+
+def _links_of(instance: models.Model) -> set[Link]:
+    found = set()
+    for column in instance._meta.local_concrete_fields:
+        related = column.related_model
+        if not column.is_relation or not isinstance(related, type):
+            continue
+        if getattr(column.remote_field, "parent_link", False):
+            continue  # a module row's link to its own entry row
+        value = getattr(instance, column.attname)
+        if value is not None:
+            found.add(Link(_entity_of_model(related), related, value))
+    return found
+
+
+def _prepare_entry(entity_id: UUID, rev: UUID, record: dict[str, Any], shapes: Shapes) -> Prepared:
+    if set(record) != {"entry", "module", "children"}:
+        raise RefusedRecord
+    entry = _instance(Entry, record["entry"])
+    if entry.pk != entity_id or entry.rev != rev:  # type: ignore[attr-defined]
+        raise RefusedRecord
+    rows: list[models.Model] = [entry]
+    module_model = shapes.modules.get(entry.kind)  # type: ignore[attr-defined]
+    module = record["module"]
+    if module_model is None:
+        if module is not None:
+            raise RefusedRecord
+    else:
+        if not isinstance(module, dict) or module.get("model") != entry.kind:  # type: ignore[attr-defined]
+            raise RefusedRecord
+        row = _instance(module_model, module.get("row"))
+        if row.pk != entity_id:
+            raise RefusedRecord
+        rows.append(row)
+    children = record["children"]
+    allowed = {m._meta.label_lower: (m, link) for m, link in shapes.children}
+    if not isinstance(children, dict) or not set(children) <= set(allowed):
+        raise RefusedRecord
+    prepared_children: dict[type[models.Model], tuple[str, list[models.Model]]] = {}
+    for model, link in shapes.children:
+        child_rows = children.get(model._meta.label_lower, [])
+        if not isinstance(child_rows, list):
+            raise RefusedRecord
+        instances = [_instance(model, r) for r in child_rows]
+        if any(getattr(i, link) != entity_id for i in instances):
+            raise RefusedRecord  # a child names another entry
+        prepared_children[model] = (link, instances)
+    links = set().union(*(_links_of(r) for r in rows))
+    for _, instances in prepared_children.values():
+        links |= set().union(*(_links_of(i) for i in instances))
+    links = {link for link in links if not (link.entity == ENTRY_ENTITY and link.pk == entity_id)}
+    return Prepared(ENTRY_ENTITY, entity_id, rows, prepared_children, frozenset(links))
+
+
+def prepare_received(
+    entity: str,
+    entity_id: UUID,
+    rev: UUID,
+    record: object,
+    shapes: Shapes,
+) -> Prepared:
+    """Check a received record and turn it into rows, or RefusedRecord."""
+    if not isinstance(record, dict):
+        raise RefusedRecord
+    if entity == ENTRY_ENTITY:
+        return _prepare_entry(entity_id, rev, record, shapes)
+    model = record_model(entity)
+    if set(record) != {"model", "row"} or record["model"] != entity:
+        raise RefusedRecord
+    row = _instance(model, record["row"])
+    if row.pk != entity_id or row.rev != rev:  # type: ignore[attr-defined]
+        raise RefusedRecord
+    return Prepared(entity, entity_id, [row], links=frozenset(_links_of(row)))
+
+
+def local_rev(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
+    """(present, rev): the record's rev here; for a record deleted here, the rev of its
+    last tombstone in the outbox; (False, None) for one never seen."""
+    model = record_model(entity)
+    rev = model._base_manager.filter(pk=entity_id).values_list("rev", flat=True).first()
+    if rev is not None:
+        return True, rev
+    last = (
+        SyncChange.objects.filter(
+            entity=entity, entity_id=entity_id, operation=SyncOperation.TOMBSTONE
+        )
+        .order_by("-id")
+        .values_list("rev", flat=True)
+        .first()
+    )
+    return False, last
+
+
+def link_exists(link: Link) -> bool:
+    return link.model._base_manager.filter(pk=link.pk).exists()
+
+
+def _save(instance: models.Model) -> None:
+    present = type(instance)._base_manager.filter(pk=instance.pk).exists()
+    instance.save_base(raw=True, force_insert=not present, force_update=present)
+
+
+def write_received(prepared: Prepared) -> None:
+    """Write a record as received: its rows, and an entry's children made equal to it."""
+    for row in prepared.rows:
+        _save(row)
+    for model, (link, rows) in prepared.children.items():
+        # Replaced whole: no row points at a child, and re-inserting avoids passing
+        # through a state that breaks a rule (two primary names for a moment).
+        model._base_manager.filter(**{link: prepared.entity_id}).delete()
+        for row in rows:
+            row.save_base(raw=True, force_insert=True)
+    if prepared.entity == ENTRY_ENTITY:
+        indexing.index_entry(prepared.entity_id)
+    elif prepared.entity == TAG_ENTITY:
+        indexing.reindex_tag(prepared.entity_id)
+
+
+def delete_received(entity: str, entity_id: UUID) -> None:
+    """Delete a record with the same cascade as a local delete (its children and links
+    go with it on both machines)."""
+    reindex: Iterable[UUID] = ()
+    if entity == TAG_ENTITY:
+        reindex = internal.entry_ids_with_tag(entity_id)
+    record_model(entity)._base_manager.filter(pk=entity_id).delete()
+    for entry_id in reindex:
+        indexing.index_entry(entry_id)

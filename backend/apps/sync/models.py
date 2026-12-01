@@ -1,7 +1,9 @@
 """Sync bookkeeping (docs/modules/sync.md → Slices 2 and 3). Never synced itself: each
 machine keeps its own."""
 
+import json
 import uuid
+from typing import Any
 
 from django.db import models
 
@@ -60,6 +62,8 @@ class ProblemKind(models.TextChoices):
     SAME_NAME = "same_name", "trùng tên máy"
     OWN_PASSPHRASE = "own_passphrase", "passphrase máy này đã đổi"
     FOLDER = "folder", "lỗi thư mục"
+    CANNOT_APPLY = "cannot_apply", "gói không áp dụng được"
+    UNEXPECTED = "unexpected", "lỗi không lường trước"
 
 
 class SyncProblem(models.Model):
@@ -78,3 +82,75 @@ class SyncProblem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.machine}: {self.kind}"
+
+
+class ConflictKind(models.TextChoices):
+    BOTH_EDITED = "both_edited", "cả hai máy cùng sửa"
+    DELETED_HERE = "deleted_here", "máy này đã xoá, máy kia sửa"
+    DELETED_THERE = "deleted_there", "máy kia đã xoá, máy này sửa"
+    NEVER_HERE = "never_here", "máy này chưa từng có bản ghi này"
+    CLASH = "clash", "trùng với một bản ghi ở máy này"
+    MISSING_LINK = "missing_link", "thiếu bản ghi liên kết"
+
+
+class ConflictClosed(models.TextChoices):
+    RESOLVED_THERE = "resolved_there", "giải quyết ở máy kia"
+    APPLIED = "applied", "đã áp dụng khi đủ liên kết"
+
+
+class Conflict(models.Model):
+    """A record the other machine changed that cannot be applied here as it is: this
+    machine's version stays untouched until the owner chooses (slice 5) or the other
+    machine resolves it. `incoming` is the other machine's item (its record included):
+    read only through the PRIVATE-mode selectors."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    entity = models.CharField(max_length=100)
+    entity_id = models.UUIDField()
+    kind = models.CharField(max_length=20, choices=ConflictKind.choices)
+    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField()
+    local_rev = models.UUIDField(null=True, blank=True)
+    incoming = models.TextField()  # the item as JSON text (`incoming_item`)
+    detected_at = models.DateTimeField()
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_how = models.CharField(max_length=20, choices=ConflictClosed.choices, blank=True)
+
+    class Meta:
+        verbose_name = "xung đột"
+        verbose_name_plural = "xung đột"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entity", "entity_id"],
+                condition=models.Q(closed_at__isnull=True),
+                name="sync_one_open_conflict",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)  # the record may be PRIVATE: its id only
+
+    def incoming_item(self) -> dict[str, Any]:
+        item: dict[str, Any] = json.loads(self.incoming)
+        return item
+
+
+class Tombstone(models.Model):
+    """The rev of a record deleted by an applied bundle, so a later change based on that
+    deletion (a restore) applies. Records deleted here keep theirs in the outbox."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    entity = models.CharField(max_length=100)
+    entity_id = models.UUIDField()
+    rev = models.UUIDField()
+    deleted_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "bản ghi đã xoá"
+        verbose_name_plural = "bản ghi đã xoá"
+        constraints = [
+            models.UniqueConstraint(fields=["entity", "entity_id"], name="sync_one_tombstone")
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)

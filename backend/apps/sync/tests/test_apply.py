@@ -1,0 +1,359 @@
+"""Apply: the other machine's received bundles, in order, a bundle at a time, by the
+rule table; a record changed on both sides waits as a conflict
+(docs/modules/sync.md → Slice 4)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+from apps.fiction.tests.factories import T0, make_fiction
+from apps.sync import services
+from apps.sync.models import (
+    Conflict,
+    ConflictClosed,
+    ConflictKind,
+    ProblemKind,
+    ReceivedBundle,
+    SyncProblem,
+    Tombstone,
+)
+from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.laptop import NOW, SECRET, deliver, forget, item, record_now, with_rev
+from apps.vault import selectors as vault_selectors
+from apps.vault import services as vault
+from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
+from shared.ids import new_id
+from shared.privacy import PrivacyMode, Sensitivity
+
+PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
+
+
+@pytest.fixture
+def desktop(keys: FakeKeys, drive: Path) -> Path:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    return drive
+
+
+def _laptop_edit(entry_id: UUID, **entry_fields: Any) -> tuple[UUID, dict[str, Any]]:
+    """An edit the laptop made to an entry both machines had: (its base, its item)."""
+    record = record_now(ENTRY_ENTITY, entry_id)
+    assert record is not None
+    base = record["entry"]["rev"]
+    record["entry"].update(entry_fields)
+    rev = new_id()
+    return base, item(ENTRY_ENTITY, entry_id, base=base, rev=rev, record=with_rev(record, rev))
+
+
+def _open_conflict(entry_id: UUID) -> Conflict:
+    return Conflict.objects.get(entity_id=entry_id, closed_at__isnull=True)
+
+
+def _applied() -> list[int]:
+    rows = ReceivedBundle.objects.filter(applied_at__isnull=False).order_by("sequence")
+    return list(rows.values_list("sequence", flat=True))
+
+
+# --- the rule table ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_a_new_record_is_written_as_the_laptop_has_it(desktop: Path) -> None:
+    story = make_fiction("Truyện mới")
+    record = record_now(ENTRY_ENTITY, story.pk)
+    forget(story.pk)  # this machine never had it
+    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=record)])
+    changes_before = SyncChange.objects.count()
+    assert services.apply_received(now=NOW) == 1
+    assert record_now(ENTRY_ENTITY, story.pk) == record
+    assert SyncChange.objects.count() == changes_before  # applying records no change
+    found = vault_selectors.search_global("Truyện mới", mode=PRIVATE, tag_ids=())
+    assert story.pk in [e.pk for group in found.groups for e in group.items]
+
+
+@pytest.mark.django_db
+def test_a_record_already_here_is_skipped(desktop: Path) -> None:
+    story = make_fiction()
+    record = record_now(ENTRY_ENTITY, story.pk)
+    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=record)])
+    assert services.apply_received(now=NOW) == 1
+    assert _applied() == [1]
+    assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db
+def test_an_edit_on_the_agreed_version_is_applied(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    story.refresh_from_db()
+    assert (story.rating, story.rev) == (5, edit["rev"])
+
+
+@pytest.mark.django_db
+def test_both_edited_waits_as_a_conflict_and_keeps_this_machines_version(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)  # edited here too
+    story.refresh_from_db()
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    assert Entry.objects.get(pk=story.pk).rating == 2
+    conflict = _open_conflict(story.pk)
+    assert (conflict.kind, conflict.local_rev) == (ConflictKind.BOTH_EDITED, story.rev)
+    assert conflict.incoming_item()["rev"] == str(edit["rev"])
+    assert (conflict.machine, conflict.sequence) == ("laptop", 1)
+    assert _applied() == [1]  # the bundle is done; the conflict waits on its own
+
+
+@pytest.mark.django_db
+def test_a_later_edit_of_a_conflicted_record_updates_the_conflict(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    later = dict(edit, base_rev=edit["rev"], rev=new_id())
+    later["record"] = with_rev(record_now(ENTRY_ENTITY, story.pk) or {}, later["rev"])
+    deliver(desktop, [edit], [later])
+    services.apply_received(now=NOW)
+    assert Conflict.objects.filter(entity_id=story.pk).count() == 1
+    assert _open_conflict(story.pk).incoming_item()["rev"] == str(later["rev"])
+
+
+@pytest.mark.django_db
+def test_a_change_made_on_this_machines_version_closes_the_conflict(desktop: Path) -> None:
+    """The laptop resolved it: its new version is based on this machine's rev."""
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    _, resolved = _laptop_edit(story.pk, rating=4)  # based on this machine's rev now
+    deliver(desktop, [resolved])
+    services.apply_received(now=NOW)
+    assert Entry.objects.get(pk=story.pk).rating == 4
+    conflict = Conflict.objects.get(entity_id=story.pk)
+    assert conflict.closed_how == ConflictClosed.RESOLVED_THERE
+    assert conflict.closed_at == NOW
+
+
+@pytest.mark.django_db
+def test_a_delete_on_the_agreed_version_is_applied_and_remembered(desktop: Path) -> None:
+    story = make_fiction()
+    gone = item(ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None,
+                operation="tombstone")  # fmt: skip
+    deliver(desktop, [gone])
+    services.apply_received(now=NOW)
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert Tombstone.objects.get(entity_id=story.pk).rev == gone["rev"]
+
+
+@pytest.mark.django_db
+def test_a_record_restored_after_its_delete_comes_back(desktop: Path) -> None:
+    story = make_fiction()
+    record = record_now(ENTRY_ENTITY, story.pk) or {}
+    tombstone_rev = new_id()
+    gone = item(ENTRY_ENTITY, story.pk, base=story.rev, rev=tombstone_rev, record=None,
+                operation="tombstone")  # fmt: skip
+    back_rev = new_id()
+    back = item(ENTRY_ENTITY, story.pk, base=tombstone_rev, rev=back_rev,
+                record=with_rev(record, back_rev))  # fmt: skip
+    deliver(desktop, [gone], [back])
+    services.apply_received(now=NOW)
+    assert Entry.objects.get(pk=story.pk).rev == back_rev
+    assert not Tombstone.objects.filter(entity_id=story.pk).exists()
+    assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_delete_of_a_record_never_here_is_skipped(desktop: Path) -> None:
+    gone = item(ENTRY_ENTITY, uuid4(), base=new_id(), rev=new_id(), record=None,
+                operation="tombstone")  # fmt: skip
+    deliver(desktop, [gone])
+    assert services.apply_received(now=NOW) == 1
+    assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db
+def test_deleted_there_but_edited_here_is_a_conflict(desktop: Path) -> None:
+    story = make_fiction()
+    base = story.rev
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    gone = item(ENTRY_ENTITY, story.pk, base=base, rev=new_id(), record=None,
+                operation="tombstone")  # fmt: skip
+    deliver(desktop, [gone])
+    services.apply_received(now=NOW)
+    assert Entry.objects.filter(pk=story.pk).exists()
+    assert _open_conflict(story.pk).kind == ConflictKind.DELETED_THERE
+
+
+@pytest.mark.django_db
+def test_deleted_here_but_edited_there_is_a_conflict(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    vault.trash_entry(story.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert _open_conflict(story.pk).kind == ConflictKind.DELETED_HERE
+
+
+@pytest.mark.django_db
+def test_an_edit_of_a_record_never_here_is_a_conflict(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    forget(story.pk)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert _open_conflict(story.pk).kind == ConflictKind.NEVER_HERE
+
+
+@pytest.mark.django_db
+def test_a_sensitivity_change_applies_and_hides_the_record_in_public_mode(desktop: Path) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    _, edit = _laptop_edit(story.pk, sensitivity_override=Sensitivity.PRIVATE)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+    assert story.pk in [e.pk for e in vault_selectors.list_entries(mode=PRIVATE)]
+
+
+# --- order and units --------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_bundles_apply_in_order_and_once(desktop: Path) -> None:
+    story = make_fiction()
+    _, first = _laptop_edit(story.pk, rating=3)
+    second_rev = new_id()
+    record = record_now(ENTRY_ENTITY, story.pk) or {}
+    record["entry"]["rating"] = 4
+    second = item(ENTRY_ENTITY, story.pk, base=first["rev"], rev=second_rev,
+                  record=with_rev(record, second_rev))  # fmt: skip
+    deliver(desktop, [first], [second])
+    assert services.apply_received(now=NOW) == 2
+    assert Entry.objects.get(pk=story.pk).rating == 4
+    assert services.apply_received(now=NOW) == 0  # a duplicate run applies nothing
+    assert _applied() == [1, 2]
+    assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "spoil",
+    [
+        lambda i: i.update(entity="vault.nothing"),
+        lambda i: i["record"]["entry"].update(colour="red"),  # a column this app lacks
+        lambda i: i["record"]["entry"].update(rating="năm"),  # not a number
+        lambda i: i["record"]["entry"].update(kind="x" * 300),  # too long
+        lambda i: i["record"]["entry"].update(id=str(uuid4())),  # another record's id
+        lambda i: i["record"]["children"].update(
+            {
+                "vault.entryname": [
+                    dict(i["record"]["children"]["vault.entryname"][0], entry_id=str(uuid4()))
+                ]
+            }
+        ),  # a child of another entry
+    ],
+)
+def test_a_bundle_this_app_refuses_applies_nothing_and_stops(desktop: Path, spoil: Any) -> None:
+    story, other = make_fiction("Một"), make_fiction("Hai")
+    _, good = _laptop_edit(other.pk, rating=5)
+    _, bad = _laptop_edit(story.pk, rating=4)
+    spoil(bad)
+    deliver(desktop, [good, bad], [])
+    assert services.apply_received(now=NOW) == 0
+    assert Entry.objects.get(pk=other.pk).rating is None  # not half applied
+    problem = SyncProblem.objects.get(machine="laptop")
+    assert (problem.kind, problem.sequence) == (ProblemKind.CANNOT_APPLY, 1)
+    assert _applied() == []  # bundle 2 waits
+
+
+@pytest.mark.django_db
+def test_a_bundle_whose_file_is_gone_stops_that_machine(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    deliver(desktop, [edit])
+    (desktop / "laptop-000001.age").unlink()
+    assert services.apply_received(now=NOW) == 0
+    assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
+
+
+# --- held back --------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_a_tag_with_a_name_taken_here_waits_and_the_rest_applies(desktop: Path) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    mine = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    theirs = Tag(id=uuid4(), group=group, name=mine.name, normalized=mine.normalized, rev=new_id())
+    row = {f.attname: getattr(theirs, f.attname) for f in Tag._meta.local_concrete_fields}
+    tag_record = {"model": "vault.tag", "row": row}
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    deliver(desktop, [item("vault.tag", theirs.pk, base=None, rev=theirs.rev,
+                           record=tag_record), edit])  # fmt: skip
+    services.apply_received(now=NOW)
+    assert _open_conflict(theirs.pk).kind == ConflictKind.CLASH
+    assert Entry.objects.get(pk=story.pk).rating == 5
+    assert Tag.objects.filter(group=group).count() == 1
+
+
+@pytest.mark.django_db
+def test_a_record_pointing_at_a_missing_one_waits_until_it_arrives(desktop: Path) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    story = make_fiction()
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
+    tag_item = item("vault.tag", tag.pk, base=None, rev=tag.rev,
+                    record=record_now("vault.tag", tag.pk))  # fmt: skip
+    story_item = item(ENTRY_ENTITY, story.pk, base=None, rev=Entry.objects.get(pk=story.pk).rev,
+                      record=record_now(ENTRY_ENTITY, story.pk))  # fmt: skip
+    forget(story.pk)
+    Tag.objects.filter(pk=tag.pk).delete()
+    SyncChange.objects.filter(entity_id=tag.pk).delete()
+    deliver(desktop, [story_item])  # the tag has not come yet
+    services.apply_received(now=NOW)
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert _open_conflict(story.pk).kind == ConflictKind.MISSING_LINK
+    deliver(desktop, [tag_item])
+    services.apply_received(now=NOW)
+    assert Entry.objects.filter(pk=story.pk).exists()  # tried again, now whole
+    assert Conflict.objects.get(entity_id=story.pk).closed_how == ConflictClosed.APPLIED
+
+
+@pytest.mark.django_db
+def test_links_inside_one_bundle_apply_in_any_order(desktop: Path) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    story = make_fiction()
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
+    tag_item = item("vault.tag", tag.pk, base=None, rev=tag.rev,
+                    record=record_now("vault.tag", tag.pk))  # fmt: skip
+    story_item = item(ENTRY_ENTITY, story.pk, base=None, rev=Entry.objects.get(pk=story.pk).rev,
+                      record=record_now(ENTRY_ENTITY, story.pk))  # fmt: skip
+    forget(story.pk)
+    Tag.objects.filter(pk=tag.pk).delete()
+    deliver(desktop, [story_item, tag_item])  # the entry first, its tag after
+    services.apply_received(now=NOW)
+    assert Entry.objects.filter(pk=story.pk).exists()
+    assert not Conflict.objects.exists()
+
+
+# --- sync_now and status -----------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_sync_now_applies_what_it_receives(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    deliver(desktop, [edit])
+    result = services.sync_now(now=NOW)
+    assert result.applied == 1
+    assert Entry.objects.get(pk=story.pk).rating == 5

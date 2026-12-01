@@ -1,0 +1,334 @@
+"""Apply received bundles (docs/modules/sync.md → Slice 4).
+
+Each machine's received bundles are applied in sequence order, one bundle in one
+transaction that also marks it applied: a bundle applies whole or not at all, and never
+twice. Each item follows the rule table (docs/sync-backup.md → Pull and apply): applied
+when it is based on what this machine has, skipped when this machine already has it, and
+otherwise kept as a conflict with this machine's version untouched. Nothing here writes
+an outbox change: the other machine already has what it sent.
+
+The bundles hold every record, PRIVATE ones too: the functions that hold them hide
+their locals from Django's error reports (honoured when DEBUG is off, as in real use).
+Logs carry machine names, numbers and ids only.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from django.db import DatabaseError, IntegrityError, transaction
+from django.db.models import ProtectedError, RestrictedError
+from django.views.decorators.debug import sensitive_variables
+
+from apps.sync import adapters, bundle
+from apps.sync.models import (
+    Conflict,
+    ConflictClosed,
+    ConflictKind,
+    ProblemKind,
+    ReceivedBundle,
+    SyncProblem,
+    Tombstone,
+)
+from apps.vault.replica import (
+    Prepared,
+    RefusedRecord,
+    Shapes,
+    current_shapes,
+    delete_received,
+    link_exists,
+    local_rev,
+    prepare_received,
+    record_model,
+    write_received,
+)
+
+logger = logging.getLogger("sync.apply")
+
+UPSERT, TOMBSTONE = "upsert", "tombstone"
+
+
+class CannotApply(Exception):
+    """This bundle cannot be applied: its file is gone or it holds what this app refuses."""
+
+
+class _Outcome(StrEnum):
+    APPLY = "apply"
+    SKIP = "skip"
+    CONFLICT = "conflict"
+
+
+@dataclass
+class _Item:
+    """One incoming change, checked: what it is, its rows, and what to do with it."""
+
+    raw: dict[str, Any]  # as it arrived (the JSON kept in a conflict)
+    entity: str
+    entity_id: UUID
+    base: UUID | None
+    rev: UUID
+    operation: str
+    prepared: Prepared | None  # None for a tombstone
+    outcome: _Outcome = _Outcome.SKIP
+    kind: ConflictKind | None = None
+    local_rev: UUID | None = None
+    conflict: Conflict | None = None  # the open conflict on its record, if any
+
+
+def _uuid(value: object) -> UUID:
+    if not isinstance(value, str):
+        raise RefusedRecord
+    try:
+        return UUID(value)
+    except ValueError:
+        raise RefusedRecord from None
+
+
+@sensitive_variables()
+def _check(raw: object, shapes: Shapes) -> _Item:
+    """An item of a bundle, checked against this app, or RefusedRecord."""
+    if not isinstance(raw, dict) or set(raw) != {
+        "entity", "id", "base_rev", "rev", "operation", "record"
+    }:  # fmt: skip
+        raise RefusedRecord
+    entity, operation = raw["entity"], raw["operation"]
+    if not isinstance(entity, str) or operation not in (UPSERT, TOMBSTONE):
+        raise RefusedRecord
+    record_model(entity)  # a record type this app syncs
+    entity_id, rev = _uuid(raw["id"]), _uuid(raw["rev"])
+    base = None if raw["base_rev"] is None else _uuid(raw["base_rev"])
+    if operation == TOMBSTONE:
+        if raw["record"] is not None:
+            raise RefusedRecord
+        prepared = None
+    else:
+        prepared = prepare_received(entity, entity_id, rev, raw["record"], shapes)
+    return _Item(raw, entity, entity_id, base, rev, operation, prepared)
+
+
+def _here(item: _Item) -> tuple[bool, UUID | None]:
+    """(present, rev) of the record on this machine; a record deleted by an applied
+    bundle has the rev of that tombstone."""
+    present, rev = local_rev(item.entity, item.entity_id)
+    if not present:
+        applied = Tombstone.objects.filter(entity=item.entity, entity_id=item.entity_id).first()
+        if applied is not None:
+            rev = applied.rev
+    return present, rev
+
+
+def _decide(item: _Item) -> None:
+    """The rule table, for one item."""
+    item.conflict = Conflict.objects.filter(
+        entity=item.entity, entity_id=item.entity_id, closed_at__isnull=True
+    ).first()
+    if item.conflict is not None and str(item.base) == item.conflict.incoming_item()["rev"]:
+        # A later change to a record already waiting: it continues the waiting one, so
+        # it is judged from where that one started (as several changes travel as one).
+        stored = item.conflict.incoming_item()["base_rev"]
+        item.base = None if stored is None else UUID(stored)
+        item.raw = dict(item.raw, base_rev=stored)
+    present, here = _here(item)
+    item.local_rev = here
+    if item.rev == here:
+        item.outcome = _Outcome.SKIP
+    elif item.operation == UPSERT and item.base == here:
+        item.outcome = _Outcome.APPLY
+    elif item.operation == UPSERT:
+        item.outcome, item.kind = (
+            _Outcome.CONFLICT,
+            (
+                ConflictKind.BOTH_EDITED
+                if present
+                else ConflictKind.DELETED_HERE
+                if here is not None
+                else ConflictKind.NEVER_HERE
+            ),
+        )
+    elif not present:
+        item.outcome = _Outcome.SKIP  # deleted on both machines, or never here
+    elif item.base == here:
+        item.outcome = _Outcome.APPLY
+    else:
+        item.outcome, item.kind = _Outcome.CONFLICT, ConflictKind.DELETED_THERE
+
+
+def _hold(item: _Item, kind: ConflictKind) -> None:
+    item.outcome, item.kind = _Outcome.CONFLICT, kind
+
+
+def _hold_missing_links(items: list[_Item]) -> None:
+    """Hold back every item that points at a record this machine will not have after
+    the bundle (not here and not written by it, or deleted by it), until none is left."""
+    changed = True
+    while changed:
+        changed = False
+        applying = [i for i in items if i.outcome == _Outcome.APPLY]
+        written = {(i.entity, i.entity_id) for i in applying if i.operation == UPSERT}
+        deleted = {(i.entity, i.entity_id) for i in applying if i.operation == TOMBSTONE}
+        for item in applying:
+            if item.prepared is None:
+                continue
+            for link in item.prepared.links:
+                key = (link.entity, link.pk)
+                if key in written or (key not in deleted and link_exists(link)):
+                    continue
+                _hold(item, ConflictKind.MISSING_LINK)
+                changed = True
+                break
+
+
+class _Clash(Exception):
+    def __init__(self, item: _Item) -> None:
+        self.item = item
+
+
+def _write_all(items: list[_Item], *, now: datetime) -> None:
+    """Write the items to apply; the first one that breaks a rule enforced here (a
+    unique name, a protected link) raises _Clash after undoing its own savepoint."""
+    for item in items:
+        if item.outcome != _Outcome.APPLY:
+            continue
+        try:
+            with transaction.atomic():
+                if item.prepared is None:
+                    delete_received(item.entity, item.entity_id)
+                    Tombstone.objects.update_or_create(
+                        entity=item.entity, entity_id=item.entity_id,
+                        defaults={"rev": item.rev, "deleted_at": now},
+                    )  # fmt: skip
+                else:
+                    write_received(item.prepared)
+                    Tombstone.objects.filter(entity=item.entity, entity_id=item.entity_id).delete()
+        except IntegrityError, ProtectedError, RestrictedError:
+            raise _Clash(item) from None
+
+
+def _apply_items(items: list[_Item], *, now: datetime) -> None:
+    """Write what applies; a clash is held back and the rest written again, so no item
+    is left half-applied or pointing at a held one."""
+    while True:
+        _hold_missing_links(items)
+        try:
+            with transaction.atomic():
+                _write_all(items, now=now)
+            return
+        except _Clash as clash:
+            _hold(clash.item, ConflictKind.CLASH)
+
+
+def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) -> None:
+    if item.outcome == _Outcome.CONFLICT and item.kind is not None:
+        fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
+                  "local_rev": item.local_rev, "incoming": json.dumps(item.raw),
+                  "detected_at": now}  # fmt: skip
+        if item.conflict is None:
+            Conflict.objects.create(entity=item.entity, entity_id=item.entity_id, **fields)
+        else:
+            Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
+        return
+    if item.operation == TOMBSTONE and item.outcome == _Outcome.SKIP and item.local_rev:
+        # Deleted on both machines: remember theirs too, so a restore based on it applies.
+        Tombstone.objects.update_or_create(
+            entity=item.entity, entity_id=item.entity_id,
+            defaults={"rev": item.rev, "deleted_at": now},
+        )  # fmt: skip
+    if item.conflict is not None:  # applied or already here: nothing waits any more
+        how = (
+            ConflictClosed.APPLIED
+            if item.conflict.kind == ConflictKind.MISSING_LINK
+            else ConflictClosed.RESOLVED_THERE
+        )
+        Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
+
+
+@sensitive_variables()
+def _apply_bundle(received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str,
+                  now: datetime) -> None:  # fmt: skip
+    with transaction.atomic():
+        # Checked again inside the transaction (it holds the write lock): two syncs at
+        # once never apply a bundle twice.
+        if ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=False).exists():
+            return
+        name = bundle.bundle_file_name(received.machine, received.sequence)
+        try:
+            opened = bundle.read_bundle(folder.read(name), secret=secret)
+        except OSError, bundle.BundleError:
+            raise CannotApply from None
+        if (opened.machine, opened.sequence) != (received.machine, received.sequence):
+            raise CannotApply
+        shapes = current_shapes()
+        try:
+            items = [_check(raw, shapes) for raw in opened.changes]
+        except RefusedRecord:
+            raise CannotApply from None
+        for item in items:
+            _decide(item)
+        _apply_items(items, now=now)
+        for item in items:
+            _record_outcome(item, machine=received.machine, sequence=received.sequence, now=now)
+        ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now)
+
+
+def _waiting_by_machine() -> Iterator[tuple[str, list[ReceivedBundle]]]:
+    waiting = ReceivedBundle.objects.filter(applied_at__isnull=True).order_by("machine", "sequence")
+    by_machine: dict[str, list[ReceivedBundle]] = {}
+    for received in waiting:
+        by_machine.setdefault(received.machine, []).append(received)
+    yield from by_machine.items()
+
+
+@sensitive_variables()
+def apply_received(*, now: datetime) -> int:
+    """Apply every received bundle not applied yet, each machine's in order; how many.
+    Then try again the records held back for a missing link."""
+    secret = adapters.keys.get()
+    folder = adapters.sync_folder()
+    if secret is None or folder is None:
+        return 0
+    applied = 0
+    for machine, waiting in _waiting_by_machine():
+        for received in waiting:
+            try:
+                _apply_bundle(received, folder=folder, secret=secret, now=now)
+            except CannotApply, DatabaseError:
+                logger.warning("bundle %s-%s not applied", machine, received.sequence)
+                SyncProblem.objects.update_or_create(
+                    machine=machine,
+                    defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
+                              "seen_at": now},
+                )  # fmt: skip
+                break
+            applied += 1
+        else:
+            SyncProblem.objects.filter(machine=machine, kind=ProblemKind.CANNOT_APPLY).delete()
+    _retry_missing_links(now=now)
+    return applied
+
+
+@sensitive_variables()
+def _retry_missing_links(*, now: datetime) -> None:
+    """A record held back for a missing link is applied once what it needs is here."""
+    held = Conflict.objects.filter(kind=ConflictKind.MISSING_LINK, closed_at__isnull=True)
+    if not held.exists():
+        return
+    shapes = current_shapes()
+    with transaction.atomic():
+        items = []
+        for conflict in held:
+            try:
+                item = _check(conflict.incoming_item(), shapes)
+            except RefusedRecord:
+                continue  # it was checked on arrival; a later app change: left waiting
+            _decide(item)
+            items.append((conflict, item))
+        _apply_items([item for _, item in items], now=now)
+        for conflict, item in items:
+            _record_outcome(item, machine=conflict.machine, sequence=conflict.sequence, now=now)
