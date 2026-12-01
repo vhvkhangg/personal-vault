@@ -74,9 +74,9 @@ flowchart BT
 - An app may import another app's `services` and `selectors` only, never its models.
 - `vault` and `shared` never import feature apps.
 - Cross-cutting apps never import feature apps. Feature apps register their handlers
-  (exporter, sync serialiser, RAG source) into the cross-cutting app's registry in
-  `AppConfig.ready()` (Registry pattern). The exact registry shape is decided in the
-  slice that first needs it.
+  (exporter, RAG source) into the cross-cutting app's registry in `AppConfig.ready()`
+  (Registry pattern). `sync` needs none: it reads every synced model by the record
+  table's rules ([modules/sync.md](modules/sync.md) → Slice 2).
 
 ## Settings
 

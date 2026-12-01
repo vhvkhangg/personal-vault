@@ -151,10 +151,12 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   account…), and its children (names, tag links, episodes, follow decisions). Another
   record: its fields. Values: ids as text, dates and times as ISO 8601 in UTC, links as
   the id of the row they name, never a name.
-- Who serialises what (Pattern: Registry): `vault` gives the entry core, names, tag
-  links, tags, groups and reference rows; each feature app registers, in
-  `AppConfig.ready()`, its module row and children (`film` its episodes, `people` its
-  decisions, links and platforms). A module added later registers its own.
+- Who serialises what: `sync.records` reads every column of every synced model by the
+  record table's rules (slice 1): an entry's row, its kind's module row and the rows
+  that link to it without a `rev`; any other model with a `rev` as its own record. No
+  module registers anything and none can forget a column; a module added later travels
+  with no code in `sync`, and a test fails if a model fits no rule. `sync` reads models
+  through Django's app registry, never importing a feature app.
 
 ### Use cases
 - `sync_setup` (command): the machine name (asked once; changing it later is refused

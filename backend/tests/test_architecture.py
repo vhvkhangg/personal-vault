@@ -27,6 +27,10 @@ ALLOWED_NAMES = {
         "NameLanguage",
         "NAME_MAX_LENGTH",
         "WORK_FIELD_ORDER",
+        # The outbox, read by `sync` (docs/modules/sync.md → Slice 2).
+        "ENTRY_ENTITY",
+        "SyncChange",
+        "SyncOperation",
     },
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},

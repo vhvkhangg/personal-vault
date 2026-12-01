@@ -380,3 +380,19 @@ def test_the_check_catches_a_change_from_a_stale_rev() -> None:
     vault.save_record(group, fields=["position"])
     vault.save_record(stale, fields=["position"])  # from the old rev again
     assert _uncovered(before, _snapshot(), known) != []
+
+
+def test_what_sync_carries_is_the_record_table() -> None:
+    """The rules `sync` reads records by agree with the table, model by model."""
+    from apps.sync import records
+
+    synced = {m._meta.label_lower for m in records.synced_models()}
+    assert synced == {
+        label
+        for label, kind in SYNC_TABLE.items()
+        if not (isinstance(kind, tuple) and kind[0] == NOT_SYNCED)
+    }
+    for model in records.synced_models():
+        kind = _kind(model)
+        if isinstance(kind, tuple):  # a child: travels with the entry its column names
+            assert records.entry_link(model) == kind[1], model

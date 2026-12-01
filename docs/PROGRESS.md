@@ -131,7 +131,8 @@ Single place for project state. Update at every step boundary; history lives in 
   scan and table guards) fixed; round 2 clean. Spec `docs/modules/sync.md` → Slice 1,
   plan `docs/plans/5-1-outbox.md`.
 - Phase 5, slice 2 **The bundle format and the keys**: spec approved
-  (`docs/modules/sync.md` → Slice 2); plan `docs/plans/5-2-bundle.md`. Next: step 1.
+  (`docs/modules/sync.md` → Slice 2); plan `docs/plans/5-2-bundle.md`. Built (pyrage and
+  keyring, the sync app and setup, record reading, bundle make and read). Next: gate, review.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
