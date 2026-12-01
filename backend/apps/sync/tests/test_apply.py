@@ -124,6 +124,37 @@ def test_both_edited_waits_as_a_conflict_and_keeps_this_machines_version(desktop
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("hide", [{"sensitivity_override": Sensitivity.PRIVATE}, {"nsfw": True}])
+def test_a_hide_from_the_other_machine_wins_at_once_in_a_conflict(
+    desktop: Path, hide: dict[str, Any]
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    _, edit = _laptop_edit(story.pk, rating=5, **hide)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    story.refresh_from_db()
+    changes_before = SyncChange.objects.count()
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+    here = Entry.objects.get(pk=story.pk)
+    assert (here.rating, here.rev) == (2, story.rev)  # the rest still waits
+    assert _open_conflict(story.pk).kind == ConflictKind.BOTH_EDITED
+    assert SyncChange.objects.count() == changes_before
+
+
+@pytest.mark.django_db
+def test_a_conflict_without_a_hide_changes_nothing_here(desktop: Path) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5, sensitivity_override=Sensitivity.PUBLIC)
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=T0)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    here = Entry.objects.get(pk=story.pk)
+    assert here.sensitivity_override == Sensitivity.PRIVATE  # never un-hidden by a conflict
+    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+
+
+@pytest.mark.django_db
 def test_a_later_edit_of_a_conflicted_record_updates_the_conflict(desktop: Path) -> None:
     story = make_fiction()
     _, edit = _laptop_edit(story.pk, rating=5)

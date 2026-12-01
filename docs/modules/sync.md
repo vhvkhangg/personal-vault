@@ -348,8 +348,12 @@ rev of its tombstone (kept, below); a record never seen has none.
 | tombstone | never seen | skip |
 | upsert or tombstone | anything else | conflict: local untouched |
 
-- A record with an open conflict stays untouched by later items too: the conflict keeps
-  the newest incoming version. An item that applies by the rule (the other machine
+- A record with an open conflict stays untouched by later items too, with one exception:
+  a hide wins at once (owner, 2026-12-01). When the incoming version of an entry is
+  PRIVATE or NSFW and this machine's is not, this machine's entry takes that hide
+  straight away (override PRIVATE, NSFW), with its rev unchanged so the conflict still
+  waits; keeping this machine's version later keeps the hide. The conflict keeps the
+  newest incoming version. An item that applies by the rule (the other machine
   resolved it) closes the open conflict on its record as "giải quyết ở máy kia".
 - Writing a record: an entry's row, its kind's module row, and its children made equal
   to the record (children not in it are deleted); another record: its row. Rows are
@@ -429,4 +433,5 @@ per field later if needed), backups slice 6, the real run slice 7; automatic syn
 and every 15 minutes in the real app process, never in development or tests; the queue
 keeps the other machine's version in the database until resolved; the second machine
 starts empty (records made separately on both before the first sync would become
-duplicates); a conflict is resolved on one machine only (admin says so).
+duplicates); a conflict is resolved on one machine only (admin says so); a hide made on
+the other machine applies at once even while its record waits in a conflict.

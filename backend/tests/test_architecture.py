@@ -54,6 +54,7 @@ ALLOWED_NAMES = {
         "Shapes",
         "current_shapes",
         "delete_received",
+        "hide_as_there",
         "link_exists",
         "local_rev",
         "prepare_received",

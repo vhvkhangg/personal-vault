@@ -24,8 +24,9 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.views.decorators.debug import sensitive_variables
 
-from apps.vault import adapters, indexing, internal
+from apps.vault import adapters, indexing, internal, sensitivity
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange, SyncOperation
+from shared.privacy import Sensitivity
 
 TAG_ENTITY = "vault.tag"
 
@@ -263,6 +264,28 @@ def write_received(prepared: Prepared) -> None:
         indexing.index_entry(prepared.entity_id)
     elif prepared.entity == TAG_ENTITY:
         indexing.reindex_tag(prepared.entity_id)
+
+
+@sensitive_variables()
+def hide_as_there(prepared: Prepared) -> bool:
+    """A hide wins at once (owner, 2026-12-01): when the other machine's version of an
+    entry waiting in a conflict is PRIVATE and this machine's is PUBLIC, this machine's
+    entry takes the hide (NSFW as it came, else the PRIVATE override). Its rev stays, so
+    the conflict still waits, and nothing is ever made more visible here. Whether it hid."""
+    if prepared.entity != ENTRY_ENTITY:
+        return False
+    there = prepared.rows[0]
+    here = Entry._base_manager.filter(pk=prepared.entity_id).first()
+    if here is None or not isinstance(there, Entry):
+        return False
+    hidden_there = sensitivity.effective_sensitivity(there) == Sensitivity.PRIVATE
+    if not hidden_there or sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE:
+        return False
+    if there.nsfw:
+        Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
+    else:
+        Entry._base_manager.filter(pk=here.pk).update(sensitivity_override=Sensitivity.PRIVATE)
+    return True
 
 
 def delete_received(entity: str, entity_id: UUID) -> None:

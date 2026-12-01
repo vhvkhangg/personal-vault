@@ -43,6 +43,7 @@ from apps.vault.replica import (
     Shapes,
     current_shapes,
     delete_received,
+    hide_as_there,
     link_exists,
     local_rev,
     prepare_received,
@@ -246,6 +247,8 @@ def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) 
             Conflict.objects.create(entity=item.entity, entity_id=item.entity_id, **fields)
         else:
             Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
+        if item.prepared is not None:
+            hide_as_there(item.prepared)  # a hide never waits for the owner
         return
     if item.operation == TOMBSTONE and item.outcome == _Outcome.SKIP and item.local_rev:
         # Deleted on both machines: remember theirs too, so a restore based on it applies.
