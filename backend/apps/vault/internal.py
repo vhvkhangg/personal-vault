@@ -16,8 +16,19 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.db import models
+from django.db.models import QuerySet
 
-from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, EntryTag, SyncChange, Tag
+from apps.vault.models import (
+    ENTRY_ENTITY as ENTRY_ENTITY,  # re-exported for sync.records
+)
+from apps.vault.models import (
+    Entry,
+    EntryName,
+    EntryTag,
+    SyncChange,
+    SyncOperation,
+    Tag,
+)
 
 
 def entry_or_none(entry_id: UUID) -> Entry | None:
@@ -139,5 +150,9 @@ def record_of(entity: str, entity_id: Any, shapes: RecordShapes) -> dict[str, An
     return None if row is None else {"model": entity, "row": row}
 
 
-def unsent_changes() -> list[SyncChange]:
-    return list(SyncChange.objects.filter(sent_at__isnull=True).order_by("id"))
+def unsent_changes() -> QuerySet[SyncChange]:
+    """Not evaluated here: the push reads it inside the transaction that reads the records."""
+    return SyncChange.objects.filter(sent_at__isnull=True).order_by("id")
+
+
+TOMBSTONE = SyncOperation.TOMBSTONE

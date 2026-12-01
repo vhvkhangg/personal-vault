@@ -131,12 +131,15 @@ ignore_imports = [
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "Only the sync push reads sync.records (every record, PRIVATE included, for a bundle)"
+name = "Only sync push and pull use sync.records and sync.bundle (every record, PRIVATE included)"
 type = "forbidden"
 source_modules = ["apps.**", "config.**"]
-forbidden_modules = ["apps.sync.records"]
-# Allow-list: the push of slice 3 joins it; no admin page, endpoint or other app may.
-ignore_imports = ["apps.sync.tests.** -> apps.sync.records"]
+forbidden_modules = ["apps.sync.records", "apps.sync.bundle"]
+# Allow-list: the push and pull of slice 3 join it; no admin page, endpoint or other app.
+ignore_imports = [
+    "apps.sync.tests.** -> apps.sync.records",
+    "apps.sync.tests.** -> apps.sync.bundle",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

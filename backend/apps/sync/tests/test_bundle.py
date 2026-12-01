@@ -150,7 +150,7 @@ def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
         with pytest.raises(bundle.UnknownBundleFormat):
             bundle.read_bundle(_sealed({**good, **wrong}), secret=SECRET)
     newer = {**good["schema"], "vault": "9999_from_the_future"}  # type: ignore[dict-item]
-    # Known as a file is not enough: only what this database has applied counts.
+    # A migration this database has not applied (here not even a file) is refused.
     with pytest.raises(bundle.NewerSchema):
         bundle.read_bundle(_sealed({**good, "schema": newer}), secret=SECRET)
     unknown_app = {**good["schema"], "finance": "0001_initial"}  # type: ignore[dict-item]
@@ -193,3 +193,16 @@ def test_a_link_gone_with_a_purged_person_does_not_travel() -> None:
     items = records.pending_items(SyncChange.objects.filter(sent_at__isnull=True))
     assert [(i["entity"], i["operation"]) for i in items] == [("vault.entry", "tombstone")]
     assert items[0]["id"] == str(person.pk)
+
+
+def test_a_chain_follows_its_revs_not_its_ids() -> None:
+    """Ids order changes only within one process; base_rev → rev is the write order."""
+    from types import SimpleNamespace
+
+    r0, r1, r2 = UUID(int=10), UUID(int=11), UUID(int=12)
+    first = SimpleNamespace(id=UUID(int=3), base_rev=None, rev=r0)
+    second = SimpleNamespace(id=UUID(int=1), base_rev=r0, rev=r1)  # a smaller id, later
+    third = SimpleNamespace(id=UUID(int=2), base_rev=r1, rev=r2)
+    assert records._chain([third, first, second]) == [first, second, third]
+    stale = SimpleNamespace(id=UUID(int=4), base_rev=r0, rev=UUID(int=13))  # two from r0
+    assert records._chain([first, second, stale]) == [second, first, stale]  # by id

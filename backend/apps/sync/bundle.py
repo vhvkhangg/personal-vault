@@ -70,13 +70,14 @@ def _applied() -> set[tuple[str, str]]:
 def local_schema() -> dict[str, str]:
     """Each app's latest applied migration."""
     latest: dict[str, str] = {}
+    ours = _our_apps()
     for app, name in _applied():
-        if app in _our_apps() and name > latest.get(app, ""):
+        if app in ours and name > latest.get(app, ""):
             latest[app] = name
     return latest
 
 
-@sensitive_variables("secret", "text")
+@sensitive_variables()  # every local: the secret and plain records
 def make_bundle(
     changes: Sequence[dict[str, Any]], *, machine: str, sequence: int, now: datetime, secret: str
 ) -> bytes:
@@ -105,7 +106,7 @@ def _shape_ok(payload: dict[str, Any]) -> bool:
     )
 
 
-@sensitive_variables("secret", "payload")
+@sensitive_variables()
 def read_bundle(data: bytes, *, secret: str) -> Bundle:
     try:
         payload = json.loads(gzip.decompress(adapters.unseal(data, secret)).decode("utf-8"))

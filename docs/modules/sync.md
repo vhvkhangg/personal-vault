@@ -128,7 +128,8 @@ changes wait. Nothing is sent yet (slice 3); this slice makes the file that will
   have different names (slice 3 checks the folder).
 - The passphrase is never in the database, `.env`, settings or a log: only in Windows
   Credential Manager (`keyring`, entry "sync-passphrase" under `SYNC_KEY_SERVICE`:
-  "PersonalVault" for real use, "PersonalVault-dev" for development, so development
+  "PersonalVault" only in `prod`, "PersonalVault-dev" for development and a harmless
+  default elsewhere, so development
   never reads or overwrites the real one), behind a small `KeyStore` adapter (Pattern:
   Adapter) that tests replace with a fake; test settings make any real use fail loudly.
   It is NFC-normalised wherever it is used, so composed or decomposed Vietnamese accents
@@ -166,8 +167,9 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   a column; a module added later travels with no code, and a test fails if a model fits
   no rule. Models are reached through Django's app registry: no feature app is imported.
 - Who may hold what it reads: only `sync.records` imports that read scope, and only the
-  push (slice 3) may import `sync.records` (import-linter allow-lists), so no admin page,
-  endpoint or other app can show a record from it.
+  push and pull (slice 3) may import `sync.records` or `sync.bundle` (which opens the
+  other machine's records), by import-linter allow-lists, so no admin page, endpoint or
+  other app can show a record from them.
 
 ### Use cases
 - `sync_setup` (command): the machine name (asked once; changing it later is refused

@@ -8,16 +8,14 @@ endpoint or other app can show what it returns.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import QuerySet
+from django.views.decorators.debug import sensitive_variables
 
-from apps.vault.internal import RecordShapes, record_of
-
-ENTRY = "vault.entry"
-TOMBSTONE = "tombstone"
+from apps.vault.internal import ENTRY_ENTITY, TOMBSTONE, RecordShapes, record_of
 
 
 def _chain(changes: list[Any]) -> list[Any]:
@@ -37,14 +35,16 @@ def _chain(changes: list[Any]) -> list[Any]:
     return chain if len(chain) == len(by_id) else by_id
 
 
+@sensitive_variables()  # plain records: never on an error page
 @transaction.atomic  # the changes and the records read as one consistent state
-def pending_items(changes: Iterable[Any]) -> list[dict[str, Any]]:
+def pending_items(changes: QuerySet[Any]) -> list[dict[str, Any]]:
     """One item per record from its unsent changes: the first change's base, the last
     change's rev and operation, and the record's state now. A record made and deleted
     before sending, or gone with another (a cascade), travels not at all.
 
-    Called inside one transaction, so no write can slip between reading the changes and
-    reading the records: an item's `rev` is always the rev its record carries."""
+    `changes` is a query not run yet (`vault.internal.unsent_changes()`): it runs here,
+    inside the same transaction as the record reads, so no write can slip between them
+    and an item's `rev` is always the rev its record carries."""
     by_record: dict[tuple[str, UUID], list[Any]] = {}
     for change in changes:
         by_record.setdefault((change.entity, change.entity_id), []).append(change)
@@ -78,7 +78,7 @@ def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
         return {}
     if "entry" not in record:
         return {record["model"]: [record["row"]]}
-    rows = {ENTRY: [record["entry"]], **record["children"]}
+    rows = {ENTRY_ENTITY: [record["entry"]], **record["children"]}
     if record["module"] is not None:
         rows[record["module"]["model"]] = [record["module"]["row"]]
     return rows

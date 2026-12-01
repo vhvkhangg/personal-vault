@@ -119,5 +119,6 @@ LOGGING = {
 }
 
 # The Windows Credential Manager entry that holds the sync passphrase
-# (docs/modules/sync.md → Slice 2). Development uses its own, never the real one.
-SYNC_KEY_SERVICE = "PersonalVault"
+# (docs/modules/sync.md → Slice 2). Only `prod` names the real one; any other settings
+# module that forgets to set it gets an entry of its own, never the real passphrase.
+SYNC_KEY_SERVICE = "PersonalVault-unset"
