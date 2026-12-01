@@ -149,8 +149,9 @@ Single place for project state. Update at every step boundary; history lives in 
   file checks the passphrase and the name; "Đồng bộ ngay" in admin and `sync_now`; the
   guard hook protects the real sync folder and the real passphrase). Code + privacy
   review: 2 rounds each, round 2 clean. Spec `docs/modules/sync.md`, plan
-  `docs/plans/5-3-push-pull.md`. Next: slice 4 spec (apply received bundles, conflicts,
-  automatic sync).
+  `docs/plans/5-3-push-pull.md`.
+- Phase 5, slice 4 **Apply and conflict queue**: spec written (`docs/modules/sync.md`
+  → Slice 4). Next: owner approval and open questions.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

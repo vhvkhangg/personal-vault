@@ -314,3 +314,106 @@ command, automatic sync comes with applying (slice 4); a `<machine>.machine.age`
 proves the shared passphrase and refuses a second machine with the same name; the app
 never deletes or rewrites a bundle (clearing old ones later, with backups); a missing
 number waits and is shown, never skipped.
+
+## Slice 4 — Apply received bundles and the conflict queue
+
+### What the owner gets
+After "Đồng bộ ngay" (and automatically, open question 2), what the other machine wrote
+appears on this one: new and edited records, the trash, deletions, sensitivity. When
+both machines changed the same record since they last agreed, nothing is overwritten:
+the record waits in a conflict queue in admin, which shows both versions side by side
+(resolving it is slice 5, open question 1). Admin shows how many bundles are applied and
+how many conflicts are open.
+
+### Order and units
+- `sync_now` becomes push → pull → apply. Apply takes each machine's received, not yet
+  applied bundles in sequence order and opens each file again (slice 3 keeps no content).
+- One bundle is applied in one transaction, which also sets its `applied_at`: a bundle
+  applies whole or not at all, and never twice (the transaction checks `applied_at`
+  again, so the button, the timer and the command can overlap safely).
+- A bundle that cannot be applied (its file is gone, or it holds data this app refuses,
+  below) stops that machine's apply at it, shown as a problem ("gói số N không áp dụng
+  được"); later bundles wait.
+- Apply writes no outbox change: the other machine already has what it sent.
+
+### One item: the rule ([sync-backup.md](../sync-backup.md) → Pull and apply)
+Here "local rev" is the record's `rev` on this machine; a record deleted here has the
+rev of its tombstone (kept, below); a record never seen has none.
+
+| Incoming | Local | Result |
+|:---|:---|:---|
+| any | rev = incoming rev | already here: skip |
+| upsert | rev = incoming base (none = none) | apply: write the record |
+| tombstone | rev = incoming base | apply: delete the record (cascade as a local delete) |
+| tombstone | never seen | skip |
+| upsert or tombstone | anything else | conflict: local untouched |
+
+- A record with an open conflict stays untouched by later items too: the conflict keeps
+  the newest incoming version. An item that applies by the rule (the other machine
+  resolved it) closes the open conflict on its record as "giải quyết ở máy kia".
+- Writing a record: an entry's row, its kind's module row, and its children made equal
+  to the record (children not in it are deleted); another record: its row. Rows are
+  saved as stored (`save_base(raw=True)`, as Django's `loaddata` does): no `save()`
+  override, signal or service rule runs, because the other machine already applied them.
+  Then the search index is updated for every entry touched (a tag's entries when a tag
+  changed), as a local write does.
+- Tombstones: this machine keeps the rev of every record deleted here or by an applied
+  bundle (`sync.Tombstone`, not synced), so a later change based on that deletion
+  ("restore it") applies instead of conflicting.
+
+### What apply refuses (a trust boundary)
+Bundles open only with the shared passphrase (age is authenticated encryption), but a
+bundle is still checked before anything is written:
+- the entity, module and child labels must be synced models of this app; columns must be
+  that model's columns (a newer app is already refused by schema; a column missing
+  because the sender is older takes the field's default);
+- every value goes through its field's own parser and validation (`clean_fields`:
+  types, lengths, choices);
+- a value that does not fit refuses the whole bundle (above), never a part of it.
+
+### Held back with a conflict
+- A rule the database enforces (a unique name: two tags of the same name in one group
+  made offline on both machines; one relationship per kind…) that the incoming record
+  would break here: a conflict ("trùng với một bản ghi ở máy này"), never a silent merge.
+- An item that points at a record this machine does not have after the bundle (held as a
+  conflict, or never received): a conflict ("thiếu bản ghi liên kết"), so no bundle
+  half-applies. It is tried again when the record it needs arrives or is resolved.
+
+### Model (in `sync`, not synced)
+| Model | Fields | Notes |
+|:---|:---|:---|
+| `Conflict` | `entity`, `entity_id`, `kind` (both edited, deleted here, deleted there, clash, missing link), `machine`, `sequence`, `local_rev`, `incoming` (base, rev, operation, record as JSON), `detected_at`, `closed_at`, `closed_how` | One open per record (unique while open) |
+| `Tombstone` | `entity`, `entity_id`, `rev`, `deleted_at` | The latest per record |
+
+### Automatic sync
+At app start and every 15 minutes while the app runs (open question 2): one background
+thread in the real app process (the start script), never in development or tests,
+calling the same `sync_now`; a failed run is a problem in admin, never a crash.
+
+### Privacy
+- `Conflict.incoming` holds a record's content (PRIVATE ones too), like the database
+  itself; it is read only through a PRIVATE-mode selector and shown only in admin
+  (PRIVATE-only). No count or name of conflicts appears in PUBLIC mode.
+- Applied records follow their own sensitivity at once (a record made PRIVATE on the
+  other machine is PRIVATE here after apply); search rows are rebuilt from them.
+- The writer is a new `vault` module (the write side of `vault.internal`) that only the
+  sync apply may import (an import-linter allow-list), like the read scope.
+- Logs carry ids and numbers only.
+
+### Tests (written first)
+- The rule table, one test per row; both edited; delete vs edit both ways; a sensitivity
+  change; out of order (applies in sequence once the gap fills); a duplicate bundle
+  (applied once); a restore after a delete.
+- Round trip: every synced model written by a bundle equals the sender's rows (the
+  slice 2 round trip, now applied to an empty database).
+- Refused bundles: unknown model, unknown column, bad value; nothing applied, problem
+  shown, later bundles wait.
+- Held back: a same-name tag, a missing link; nothing else in the bundle is lost.
+- The search finds an applied entry; a PRIVATE applied entry stays out of PUBLIC mode
+  (canary); conflicts never appear in PUBLIC mode.
+- Automatic sync: the timer calls `sync_now` (a fake clock and timer); a failure is kept
+  as a problem.
+
+### Deferred
+- Resolving conflicts (slice 5 if split, open question 1); backups; clearing old bundles
+  and sent outbox rows; changing the passphrase once bundles exist.
