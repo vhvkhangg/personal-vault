@@ -142,8 +142,8 @@ Single place for project state. Update at every step boundary; history lives in 
   source, consistent reads) and round-2 importants (an evaluated change list, an
   unguarded opened bundle) fixed; round 3 clean. Spec `docs/modules/sync.md` → Slice 2,
   plan `docs/plans/5-2-bundle.md`.
-- Phase 5, slice 3 **Push and pull**: spec written (`docs/modules/sync.md` → Slice 3).
-  Next: owner approval and open questions.
+- Phase 5, slice 3 **Push and pull**: spec approved 2026-12-01 (all defaults), plan
+  `docs/plans/5-3-push-pull.md`. Next: tests first, then plan steps 1–5.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

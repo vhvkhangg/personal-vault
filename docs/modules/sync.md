@@ -229,15 +229,15 @@ uses another passphrase", "waiting for laptop's bundle 12"). Nothing is applied 
 ### The folder
 - `PV_SYNC_DIR` in `.env`: the folder inside Google Drive for desktop (for example
   `G:\My Drive\PersonalVault`); the app uses `PV-Sync\` in it and creates it if missing.
-  Not set: the button says so and does nothing (open question 1). Development uses its
+  Not set: the button says so and does nothing. Development uses its
   own folder under the dev data dir unless `PV_DEV_SYNC_DIR` is set; tests a temp dir.
-  The app never deletes, renames or rewrites a bundle there (open question 4).
+  The app never deletes, renames or rewrites a bundle there.
 - Files the app reads: `<machine>-<6-digit sequence>.age` and `<machine>.machine.age`.
   Any other name is ignored, never opened.
 - `<machine>.machine.age`: this machine's random id, sealed with the passphrase. Written
   at the first push. Reading the other machine's proves both use the same passphrase;
   finding this machine's own name with another id means two machines took the same name,
-  and sync stops with that message (open question 3).
+  and sync stops with that message.
 
 ### Push
 In one call (Pattern: Unit of Work around the database part):
@@ -256,7 +256,7 @@ In one call (Pattern: Unit of Work around the database part):
 For the other machine's files, in sequence order:
 - A bundle already received is skipped (no duplicate, whatever the order Drive delivers).
 - A missing number stops that machine's pull at the gap, shown as "waiting for N"
-  (Drive may still be uploading it); later numbers wait (open question 5).
+  (Drive may still be uploading it); later numbers wait.
 - Each new bundle is opened and checked (passphrase, format, shape, schema). A good one
   is recorded as received; a bad one stops that machine's pull at it, with the fixed
   message. Received bundles keep no content in the database: slice 4 opens the file
@@ -267,7 +267,7 @@ For the other machine's files, in sequence order:
 |:---|:---|:---|
 | `Machine` (slice 2) | + `machine_id` (UUID, random once), `last_push_at` | This machine |
 | `ReceivedBundle` | `machine` (text), `sequence` (int), `received_at`, `applied_at` (null until slice 4) | Unique (machine, sequence) |
-| `SyncProblem` | `machine`, `kind` (gap, unreadable, other passphrase, newer app, same name), `sequence`, `seen_at` | The latest per machine; cleared when it is gone |
+| `SyncProblem` | `machine`, `kind` (gap, unreadable, unknown format, other passphrase, newer app, same name, folder), `sequence`, `seen_at` | The latest per machine; cleared when it is gone |
 
 ### Use cases
 - `push(*, now)`, `pull(*, now)`, `sync_now(*, now)` (push then pull) in `sync.services`;
@@ -275,7 +275,7 @@ For the other machine's files, in sequence order:
   and passphrase) and the folder set; otherwise one fixed message.
 - They run in PRIVATE mode only (admin is PRIVATE-only; the command is the owner's).
 - When automatic sync runs (at start and every 15 minutes): with slice 4, once applying
-  exists (open question 2).
+  exists.
 
 ### Privacy
 - The folder holds only sealed files; file names carry the machine name and a number.
@@ -304,3 +304,9 @@ For the other machine's files, in sequence order:
   (slice 4); backups (slice 5); clearing old bundles from the folder (later, with
   backups).
 
+Decisions (owner, 2026-12-01): the folder is `PV_SYNC_DIR` in `.env`, filled in by the
+owner for real use (slice 6), with `PV-Sync` inside; slice 3 syncs on the button and the
+command, automatic sync comes with applying (slice 4); a `<machine>.machine.age` file
+proves the shared passphrase and refuses a second machine with the same name; the app
+never deletes or rewrites a bundle (clearing old ones later, with backups); a missing
+number waits and is shown, never skipped.
