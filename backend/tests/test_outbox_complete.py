@@ -384,15 +384,15 @@ def test_the_check_catches_a_change_from_a_stale_rev() -> None:
 
 def test_what_sync_carries_is_the_record_table() -> None:
     """The rules `sync` reads records by agree with the table, model by model."""
-    from apps.sync import records
+    from apps.vault import internal
 
-    synced = {m._meta.label_lower for m in records.synced_models()}
+    synced = {m._meta.label_lower for m in internal.synced_models()}
     assert synced == {
         label
         for label, kind in SYNC_TABLE.items()
         if not (isinstance(kind, tuple) and kind[0] == NOT_SYNCED)
     }
-    for model in records.synced_models():
+    for model in internal.synced_models():
         kind = _kind(model)
         if isinstance(kind, tuple):  # a child: travels with the entry its column names
-            assert records.entry_link(model) == kind[1], model
+            assert internal.entry_link(model) == kind[1], model

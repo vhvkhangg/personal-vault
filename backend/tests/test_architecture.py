@@ -27,10 +27,6 @@ ALLOWED_NAMES = {
         "NameLanguage",
         "NAME_MAX_LENGTH",
         "WORK_FIELD_ORDER",
-        # The outbox, read by `sync` (docs/modules/sync.md → Slice 2).
-        "ENTRY_ENTITY",
-        "SyncChange",
-        "SyncOperation",
     },
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},
@@ -43,6 +39,8 @@ ALLOWED_NAMES = {
         "SENSITIVITY_FIELDS",
     },
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
+    # The sync read scope (every row): import-linter lets only `sync.records` use it.
+    "apps.vault.internal": {"RecordShapes", "record_of"},
     # A module registers its markdown exporter (docs/modules/portability.md).
     "apps.portability.exporters": {"Exporter", "ExportRow", "register"},
 }

@@ -117,13 +117,26 @@ containers = ["apps.portability"]
 layers = ["(api) | (templatetags)", "selectors", "exporters", "render"]
 
 [[tool.importlinter.contracts]]
-name = "Only vault indexing reads through vault.internal (it sees PRIVATE and trashed rows)"
+name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"
 type = "forbidden"
 source_modules = ["apps.**", "config.**"]
 forbidden_modules = ["apps.vault.internal"]
 # Allow-list: everything else is refused, selectors and every other app included.
-ignore_imports = ["apps.vault.indexing -> apps.vault.internal"]
+ignore_imports = [
+    "apps.vault.indexing -> apps.vault.internal",
+    "apps.sync.records -> apps.vault.internal",
+    "apps.sync.tests.** -> apps.vault.internal",
+]
 # Direct imports only: services reach indexing, and indexing returns nothing.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only the sync push reads sync.records (every record, PRIVATE included, for a bundle)"
+type = "forbidden"
+source_modules = ["apps.**", "config.**"]
+forbidden_modules = ["apps.sync.records"]
+# Allow-list: the push of slice 3 joins it; no admin page, endpoint or other app may.
+ignore_imports = ["apps.sync.tests.** -> apps.sync.records"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

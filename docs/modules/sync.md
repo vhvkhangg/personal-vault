@@ -127,8 +127,12 @@ changes wait. Nothing is sent yet (slice 3); this slice makes the file that will
   `desktop`, `laptop`) and the last bundle `sequence` (slice 3). The two machines must
   have different names (slice 3 checks the folder).
 - The passphrase is never in the database, `.env`, settings or a log: only in Windows
-  Credential Manager (`keyring`, service "PersonalVault", entry "sync-passphrase"),
-  behind a small `KeyStore` adapter (Pattern: Adapter) that tests replace with a fake.
+  Credential Manager (`keyring`, entry "sync-passphrase" under `SYNC_KEY_SERVICE`:
+  "PersonalVault" for real use, "PersonalVault-dev" for development, so development
+  never reads or overwrites the real one), behind a small `KeyStore` adapter (Pattern:
+  Adapter) that tests replace with a fake; test settings make any real use fail loudly.
+  It is NFC-normalised wherever it is used, so composed or decomposed Vietnamese accents
+  (Unikey settings on the two machines) give the same key.
 
 ### What a bundle holds (format version 1)
 A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
@@ -145,18 +149,25 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - One item per record changed since the last push: the record's **full state now**, from
   the first unsent change's `base_rev` to its current `rev` (several changes to one
   record travel once). A tombstone carries no record.
-- `schema`: each app's latest migration, so a machine never applies a bundle made by a
-  newer version of the app (slice 4 refuses it and says "update the app first").
+- `schema`: each app's latest applied migration; a machine reads a bundle only when its
+  own database has applied all of them (the same source on both sides: new code not yet
+  migrated is not enough), else "update the app first".
+- A record that existed before the outbox (slice 1's first changes) has no base rev: the
+  second machine starts empty and receives it as new (slice 3, assumption: it is not set
+  up as a copy of the first).
 - An entry's record: its `Entry` fields, its kind's module row (story, film, person,
   account…), and its children (names, tag links, episodes, follow decisions). Another
   record: its fields. Values: ids as text, dates and times as ISO 8601 in UTC, links as
   the id of the row they name, never a name.
-- Who serialises what: `sync.records` reads every column of every synced model by the
-  record table's rules (slice 1): an entry's row, its kind's module row and the rows
-  that link to it without a `rev`; any other model with a `rev` as its own record. No
-  module registers anything and none can forget a column; a module added later travels
-  with no code in `sync`, and a test fails if a model fits no rule. `sync` reads models
-  through Django's app registry, never importing a feature app.
+- Who serialises what: `vault.internal` (the one read scope that sees every row) reads
+  every column of every synced model by the record table's rules (slice 1): an entry's
+  row, its kind's module row and the rows that link to it without a `rev`; any other
+  model with a `rev` as its own record. No module registers anything and none can forget
+  a column; a module added later travels with no code, and a test fails if a model fits
+  no rule. Models are reached through Django's app registry: no feature app is imported.
+- Who may hold what it reads: only `sync.records` imports that read scope, and only the
+  push (slice 3) may import `sync.records` (import-linter allow-lists), so no admin page,
+  endpoint or other app can show a record from it.
 
 ### Use cases
 - `sync_setup` (command): the machine name (asked once; changing it later is refused
@@ -174,7 +185,9 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   in Credential Manager, and never logged or shown; errors never contain it or any
   record value.
 - Records are read through `vault.internal` (every row), never through `api`, `admin`
-  or the PUBLIC/PRIVATE selectors; `sync` exposes no endpoint in this slice.
+  or the PUBLIC/PRIVATE selectors; only `sync.records` may read it and only the push may
+  read `sync.records`; `sync` exposes no endpoint in this slice. The secret and the plain
+  text are marked `sensitive_variables`, so an error page never shows them.
 
 ### Tests (written first)
 - Round trip: every synced model (the record table of slice 1) of a populated database

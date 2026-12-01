@@ -18,6 +18,7 @@ from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, records
+from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import Country, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
@@ -67,22 +68,22 @@ def test_every_synced_row_and_field_comes_back_from_a_bundle() -> None:
     data, items = _seal_all()
     opened = bundle.read_bundle(data, secret=SECRET)
     assert (opened.machine, opened.sequence) == ("desktop", 1)
-    assert opened.changes == json.loads(json.dumps(items, default=records.encode))
+    assert opened.changes == json.loads(json.dumps(items, default=bundle.encode))
     seen: set[str] = set()
     for item in opened.changes:
         for label, rows in records.rows_of(item["record"]).items():
             model = django_apps.get_model(label)
             seen.add(label)
             for row in rows:
-                stored = records.read_row(model, row[model._meta.pk.attname])
+                stored = internal.read_row(model, row[model._meta.pk.attname])
                 assert stored is not None
-                assert set(row) == records.columns(model)  # no field left out
+                assert set(row) == internal.columns(model)  # no field left out
                 for field in model._meta.local_concrete_fields:
                     if field.attname in row:  # every value back as the same Python value
                         value = field.to_python(row[field.attname])
                         assert value == stored[field.attname], (label, field.attname)
     # Every synced model of the record table travelled (Platform: the owner's one).
-    assert seen >= {m._meta.label_lower for m in records.synced_models()} - {
+    assert seen >= {m._meta.label_lower for m in internal.synced_models()} - {
         "vault.language",
         "vault.currency",  # only edited rows travel; none edited here
     }
@@ -149,6 +150,7 @@ def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
         with pytest.raises(bundle.UnknownBundleFormat):
             bundle.read_bundle(_sealed({**good, **wrong}), secret=SECRET)
     newer = {**good["schema"], "vault": "9999_from_the_future"}  # type: ignore[dict-item]
+    # Known as a file is not enough: only what this database has applied counts.
     with pytest.raises(bundle.NewerSchema):
         bundle.read_bundle(_sealed({**good, "schema": newer}), secret=SECRET)
     unknown_app = {**good["schema"], "finance": "0001_initial"}  # type: ignore[dict-item]
@@ -157,8 +159,37 @@ def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
 
 
 def test_values_travel_as_text_never_as_python_objects() -> None:
-    assert records.encode(UUID(int=1)) == "00000000-0000-0000-0000-000000000001"
-    assert records.encode(T0) == T0.isoformat()
+    assert bundle.encode(UUID(int=1)) == "00000000-0000-0000-0000-000000000001"
+    assert bundle.encode(T0) == T0.isoformat()
     with pytest.raises(TypeError):
-        records.encode(object())
+        bundle.encode(object())
     assert new_id()  # ids stay UUIDv7 on both sides
+
+
+@pytest.mark.django_db
+def test_a_bundle_of_the_wrong_shape_is_one_fixed_error() -> None:
+    good = {"format": "pv-sync", "version": 1, "machine": "laptop", "sequence": 3,
+            "created_at": "2026-12-01T00:00:00+00:00", "schema": bundle.local_schema(),
+            "changes": []}  # fmt: skip
+    for broken in (
+        {k: v for k, v in good.items() if k != "schema"},
+        {**good, "schema": ["vault"]},
+        {**good, "sequence": "3"},
+        {k: v for k, v in good.items() if k != "changes"},
+        {**good, "machine": None},
+    ):
+        with pytest.raises(bundle.UnknownBundleFormat):
+            bundle.read_bundle(_sealed(broken), secret=SECRET)
+
+
+@pytest.mark.django_db
+def test_a_link_gone_with_a_purged_person_does_not_travel() -> None:
+    story, person = make_fiction(), make_person("Sẽ xóa")
+    credit = people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role="author")
+    SyncChange.objects.update(sent_at=T0)  # the other side has them all
+    people.update_credit(credit.pk, mode=PRIVATE, changes={"role": CreditRole.ARTIST})
+    vault.trash_entry(person.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(person.pk, mode=PRIVATE)  # its credit goes by cascade
+    items = records.pending_items(SyncChange.objects.filter(sent_at__isnull=True))
+    assert [(i["entity"], i["operation"]) for i in items] == [("vault.entry", "tombstone")]
+    assert items[0]["id"] == str(person.pk)

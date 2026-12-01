@@ -117,3 +117,7 @@ LOGGING = {
     # SQL logging would print parameters (titles of PRIVATE records); keep it off.
     "loggers": {"django.db.backends": {"level": "WARNING"}},
 }
+
+# The Windows Credential Manager entry that holds the sync passphrase
+# (docs/modules/sync.md → Slice 2). Development uses its own, never the real one.
+SYNC_KEY_SERVICE = "PersonalVault"

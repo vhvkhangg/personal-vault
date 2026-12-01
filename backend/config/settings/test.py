@@ -24,3 +24,4 @@ INSTALLED_APPS = [*INSTALLED_APPS, "tests.canary.testapp"]  # noqa: F405
 # Tests never reach the real Windows Credential Manager: any use outside a fake key store
 # fails loudly (keyring reads this when it first picks a backend).
 os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
+SYNC_KEY_SERVICE = "PersonalVault-test"

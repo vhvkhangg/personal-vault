@@ -6,11 +6,12 @@ from __future__ import annotations
 import re
 
 from django.db import transaction
+from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
-from apps.sync.models import Machine
+from apps.sync.models import MACHINE_NAME_MAX_LENGTH, Machine
 
-MACHINE_NAME = re.compile(r"[a-z0-9-]{1,20}")
+MACHINE_NAME = re.compile(rf"[a-z0-9][a-z0-9-]{{0,{MACHINE_NAME_MAX_LENGTH - 1}}}")
 PASSPHRASE_MIN_LENGTH = 12  # owner, 2026-12-01
 
 
@@ -19,7 +20,10 @@ class SetupError(Exception):
 
 
 class InvalidMachineName(SetupError):
-    public_message = "A machine name is 1-20 of a-z, 0-9 and '-' (e.g. desktop, laptop)."
+    public_message = (
+        "A machine name is 1-20 of a-z, 0-9 and '-', starting with a letter or digit"
+        " (e.g. desktop, laptop)."
+    )
 
 
 class MachineNameLocked(SetupError):
@@ -47,8 +51,15 @@ def set_machine_name(name: str) -> Machine:
     return machine
 
 
+def check_passphrase(secret: str) -> str:
+    """The passphrase as kept (NFC), or PassphraseTooShort."""
+    cleaned = adapters.normalized(secret)
+    if len(cleaned) < PASSPHRASE_MIN_LENGTH:
+        raise PassphraseTooShort
+    return cleaned
+
+
+@sensitive_variables("secret")
 def set_passphrase(secret: str) -> None:
     """Keep the shared passphrase in the key store; it is never written anywhere else."""
-    if len(secret) < PASSPHRASE_MIN_LENGTH:
-        raise PassphraseTooShort
-    adapters.keys.set(secret)
+    adapters.keys.set(check_passphrase(secret))

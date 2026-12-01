@@ -14,3 +14,4 @@ DEBUG = True
 DATA_DIR = env.dev_data_dir()
 SECRET_KEY = env.load_or_create_secret_key(DATA_DIR)
 DATABASES = {"default": sqlite_database(DATA_DIR / "vault.sqlite3")}
+SYNC_KEY_SERVICE = "PersonalVault-dev"  # never the real passphrase

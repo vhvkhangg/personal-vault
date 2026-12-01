@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from django.core.management import CommandError, call_command
@@ -15,6 +16,11 @@ from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 PASSPHRASE = "một câu thật dài để thử"
+
+
+class _Console:
+    def isatty(self) -> bool:
+        return True
 
 
 @pytest.fixture
@@ -65,6 +71,7 @@ def test_setup_asks_the_name_and_the_passphrase_twice(
     keys: FakeKeys, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     answers = iter([PASSPHRASE, PASSPHRASE + " khác"])
+    monkeypatch.setattr("sys.stdin", _Console())  # a real console window
     monkeypatch.setattr("builtins.input", lambda prompt="": "desktop")
     monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
     with pytest.raises(CommandError):  # typed twice, differently
@@ -90,3 +97,40 @@ def test_admin_shows_this_machine_read_only(keys: FakeKeys) -> None:
     assert "desktop" in page
     assert PASSPHRASE not in page
     assert client.get("/admin/sync/machine/add/").status_code == 403
+
+
+@pytest.mark.django_db
+def test_setup_refuses_a_window_that_cannot_hide_typing(
+    keys: FakeKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("sys.stdin", type("NotAConsole", (), {"isatty": lambda self: False})())
+    with pytest.raises(CommandError):
+        call_command("sync_setup")
+    assert keys.get() is None
+    assert not Machine.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_passphrase_typed_with_decomposed_accents_is_the_same(keys: FakeKeys) -> None:
+    import unicodedata
+
+    services.set_passphrase(unicodedata.normalize("NFD", PASSPHRASE))
+    assert keys.get() == unicodedata.normalize("NFC", PASSPHRASE)
+    sealed = adapters.seal(b"thu", unicodedata.normalize("NFD", PASSPHRASE))
+    assert adapters.unseal(sealed, unicodedata.normalize("NFC", PASSPHRASE)) == b"thu"
+
+
+@pytest.mark.django_db
+def test_public_mode_counts_no_waiting_change(keys: FakeKeys) -> None:
+    make_fiction()
+    assert selectors.machine_status(mode=PrivacyMode.PUBLIC).waiting == 0
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).waiting > 0
+
+
+def test_development_never_uses_the_real_key_entry() -> None:
+    from django.conf import settings
+
+    assert settings.SYNC_KEY_SERVICE != "PersonalVault"  # the test settings
+    # Read, not imported: apps never import `config` (import-linter).
+    dev = (Path(__file__).resolve().parents[3] / "config/settings/dev.py").read_text("utf-8")
+    assert 'SYNC_KEY_SERVICE = "PersonalVault-dev"' in dev

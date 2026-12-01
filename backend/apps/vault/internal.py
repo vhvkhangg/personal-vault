@@ -1,17 +1,23 @@
 """Reads that see every row, PRIVATE and trashed (docs/privacy.md → Sync, backup and
 indexing).
 
-Only `vault.indexing` may import it (an allow-list contract in pyproject.toml), and
-indexing returns nothing; sync and backup join the list in Phase 5. Selectors, services,
+Only `vault.indexing` and `sync.records` may import it (an allow-list contract in
+pyproject.toml): indexing returns nothing, and sync seals what it reads in a bundle
+(docs/modules/sync.md); backup joins the list later. Selectors, services,
 endpoints and every other app read through `selectors`, so nothing here reaches a
 response.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
-from apps.vault.models import Entry, EntryName, EntryTag, Tag
+from django.apps import apps as django_apps
+from django.db import models
+
+from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, EntryTag, SyncChange, Tag
 
 
 def entry_or_none(entry_id: UUID) -> Entry | None:
@@ -35,3 +41,103 @@ def tag_names_of(entry_id: UUID) -> list[str]:
 
 def entry_ids_with_tag(tag_id: UUID) -> list[UUID]:
     return list(EntryTag.objects.filter(tag_id=tag_id).values_list("entry_id", flat=True))
+
+
+# --- the sync read scope (docs/modules/sync.md → Slices 1-2) ---------------------------
+# Every column of every synced model, by the record table's rules, so no column can be
+# forgotten and a module added later is carried with no code here: an entry's row, its
+# kind's module row and its children (rows linking to an entry, without a `rev`); any
+# other model with a `rev` as its own record. Models are reached through Django's app
+# registry: `vault` imports no other app.
+
+# Models that never travel, with the reason in the record table (tests/test_outbox_complete).
+NOT_SYNCED = frozenset({"users.user", "vault.syncchange", "sync.machine"})
+
+
+def _has_rev(model: type[models.Model]) -> bool:
+    return any(field.name == "rev" for field in model._meta.concrete_fields)
+
+
+def entry_link(model: type[models.Model]) -> str | None:
+    """The column naming the entry a child row belongs to (its first link to an entry)."""
+    for field in model._meta.concrete_fields:
+        related = field.related_model
+        if field.many_to_one and isinstance(related, type) and issubclass(related, Entry):
+            return field.attname
+    return None
+
+
+def synced_models() -> list[type[models.Model]]:
+    return [
+        m
+        for m in django_apps.get_models()
+        if m.__module__.startswith("apps.") and m._meta.label_lower not in NOT_SYNCED
+    ]
+
+
+@dataclass(frozen=True)
+class RecordShapes:
+    """The models a record is read from, worked out once per read."""
+
+    modules: dict[str, type[models.Model]]  # entry kind → its module model
+    children: list[tuple[type[models.Model], str]]  # child model and its entry column
+
+    @classmethod
+    def now(cls) -> RecordShapes:
+        synced = synced_models()
+        return cls(
+            modules={
+                m._meta.label_lower: m for m in synced if issubclass(m, Entry) and m is not Entry
+            },
+            children=[
+                (m, link)
+                for m in synced
+                if not issubclass(m, Entry) and not _has_rev(m)
+                if (link := entry_link(m)) is not None
+            ],
+        )
+
+
+def columns(model: type[models.Model]) -> set[str]:
+    return {field.attname for field in model._meta.local_concrete_fields}
+
+
+def read_row(model: type[models.Model], pk: Any) -> dict[str, Any] | None:
+    """Every column of one row, as stored: no visibility filter."""
+    found: dict[str, Any] | None = (
+        model._base_manager.filter(pk=pk).values(*sorted(columns(model))).first()
+    )
+    return found
+
+
+def _entry_record(entry_id: Any, shapes: RecordShapes) -> dict[str, Any] | None:
+    entry = read_row(Entry, entry_id)
+    if entry is None:
+        return None
+    module_model = shapes.modules.get(entry["kind"])
+    module = None if module_model is None else read_row(module_model, entry_id)
+    children = {
+        model._meta.label_lower: list(
+            model._base_manager.filter(**{link: entry_id})
+            .order_by("pk")
+            .values(*sorted(columns(model)))
+        )
+        for model, link in shapes.children
+    }
+    return {
+        "entry": entry,
+        "module": None if module is None else {"model": entry["kind"], "row": module},
+        "children": {label: rows for label, rows in children.items() if rows},
+    }
+
+
+def record_of(entity: str, entity_id: Any, shapes: RecordShapes) -> dict[str, Any] | None:
+    """A record's full state now (PRIVATE and trashed too), or None when it is gone."""
+    if entity == ENTRY_ENTITY:
+        return _entry_record(entity_id, shapes)
+    row = read_row(django_apps.get_model(entity), entity_id)
+    return None if row is None else {"model": entity, "row": row}
+
+
+def unsent_changes() -> list[SyncChange]:
+    return list(SyncChange.objects.filter(sent_at__isnull=True).order_by("id"))
