@@ -257,6 +257,9 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 - Giao diện tiếng Việt, đẹp và trực quan. Phong cách và bố cục chốt ở phase UI.
 - Stack: React + Vite + TypeScript + Tailwind + shadcn/ui. Kiểu TypeScript sinh từ OpenAPI.
 - Cần có: thẻ poster, bộ lọc, ô kiểm trùng nhanh, dashboard có biểu đồ, Reader markdown (chỉ xem, không soạn), màn hình giải quyết xung đột, nút và phím tắt chế độ riêng tư.
+- **App Windows, không dùng trình duyệt** (chủ dự án, 2026-12-01): giao diện React hiển thị trong một cửa sổ app riêng (đề xuất pywebview, dùng WebView2 có sẵn trong Windows 11), lõi Python chạy trong cùng tiến trình; đóng cửa sổ là dừng app. Chạy thử pywebview trên phiên bản Python đang dùng rồi mới chốt, ghi ADR. Trước phase 9 vẫn mở Django admin bằng trình duyệt.
+- Trong app: trạng thái đồng bộ luôn hiện; khi đóng app, nếu còn thay đổi chưa gửi thì tự gửi rồi mới thoát, kèm nhắc xem Google Drive đã tải lên xong chưa trước khi tắt máy.
+- Đầu phase 9: dựng thử 2–3 hướng thiết kế (màu, kiểu chữ, bố cục thẻ poster) để chủ dự án chọn. Thêm thư viện hiệu ứng chuyển động và biểu đồ; phiên bản chốt lúc đó.
 
 ---
 

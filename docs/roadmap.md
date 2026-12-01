@@ -75,9 +75,11 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 6. Evaluation set (20–30 Vietnamese questions) and model choice.
 
 ## Phase 9 — UI
-React + Vite + TypeScript + Tailwind + shadcn/ui: shell and privacy-mode control, poster
-cards and filters, quick dedup box, Reader, conflict screen, dashboard with charts,
-Playwright flows.
+A Windows desktop app (owner, 2026-12-01): the React UI in a native window
+([PROJECT-BRIEF.md §9](PROJECT-BRIEF.md)). First: 2–3 design directions for the owner to
+pick. React + Vite + TypeScript + Tailwind + shadcn/ui: window and privacy-mode control,
+sync status and the close-time reminder, poster cards and filters, quick dedup box,
+Reader, conflict screen, dashboard with charts, Playwright flows.
 
 ## Phase 10 — extensions
 `journal`, `music`, `shopping`, `software`, `vocabulary`.
