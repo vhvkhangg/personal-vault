@@ -159,7 +159,13 @@ Single place for project state. Update at every step boundary; history lives in 
   `docs/plans/5-4-apply.md`. The Windows desktop app is decided for Phase 9 (brief §9).
   Owner decision (2026-12-01): a hide made on the other machine applies at once even
   while its record waits in a conflict (judged on the other machine's own rows); review
-  round 3 found and fixed the person-role case. Next: slice 5 spec (resolve conflicts).
+  round 3 found and fixed the person-role case.
+- Gate speed (measured 2026-12-01, gate ~27 min): the canary scan is ~10.5 min in three
+  tests (414 s, 111 s, 104 s); each sync test 10–16 s (real age/scrypt). Proposed, waiting
+  for the owner: `pytest-xdist` (a new dependency) with the canary scan split per probe,
+  and a fast fake cipher in most sync tests (a few keep the real one).
+- Working rule (owner, 2026-12-01): each slice starts in a fresh session with `/resume`.
+  Next: the gate speed-up if approved, then the slice 5 spec (resolve conflicts).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
