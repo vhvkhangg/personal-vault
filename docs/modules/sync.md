@@ -216,3 +216,91 @@ names such as `desktop` and `laptop`; bundle format version 1 as above (age of g
 JSON, the full state of each changed record); the file name is the machine and the
 sequence only, no date or time (Drive keeps each file's time, the bundle its own).
 
+## Slice 3 — Push and pull through the Drive folder
+
+### What the owner gets
+A "Đồng bộ ngay" button in admin (and `manage.py sync_now`): this machine writes its
+waiting changes as one bundle into the Google Drive for desktop folder, and reads the
+bundles the other machine left there, checking each one opens and fits this app. Admin
+shows, per machine, how many bundles arrived and wait to be applied (slice 4 applies
+them), what this machine last sent, and any problem in plain words ("the other machine
+uses another passphrase", "waiting for laptop's bundle 12"). Nothing is applied yet.
+
+### The folder
+- `PV_SYNC_DIR` in `.env`: the folder inside Google Drive for desktop (for example
+  `G:\My Drive\PersonalVault`); the app uses `PV-Sync\` in it and creates it if missing.
+  Not set: the button says so and does nothing (open question 1). Development uses its
+  own folder under the dev data dir unless `PV_DEV_SYNC_DIR` is set; tests a temp dir.
+  The app never deletes, renames or rewrites a bundle there (open question 4).
+- Files the app reads: `<machine>-<6-digit sequence>.age` and `<machine>.machine.age`.
+  Any other name is ignored, never opened.
+- `<machine>.machine.age`: this machine's random id, sealed with the passphrase. Written
+  at the first push. Reading the other machine's proves both use the same passphrase;
+  finding this machine's own name with another id means two machines took the same name,
+  and sync stops with that message (open question 3).
+
+### Push
+In one call (Pattern: Unit of Work around the database part):
+1. Read the unsent changes and their records in one transaction (`sync.records`).
+   Nothing waiting: nothing written.
+2. Number N = one more than the highest of this machine's sequence and its own files in
+   the folder (a file written before a crash is never overwritten).
+3. Seal the bundle and write it as a temporary file in `PV-Sync\`, then rename it to
+   `<machine>-<N>.age`; the rename refuses an existing name, so Drive never uploads half
+   a file and no bundle is ever replaced.
+4. Mark those changes sent and store N, in one transaction. A crash between 3 and 4
+   leaves the changes unsent: the next push sends them again in N+1, and the other
+   machine skips what it already has (same rev, slice 4).
+
+### Pull
+For the other machine's files, in sequence order:
+- A bundle already received is skipped (no duplicate, whatever the order Drive delivers).
+- A missing number stops that machine's pull at the gap, shown as "waiting for N"
+  (Drive may still be uploading it); later numbers wait (open question 5).
+- Each new bundle is opened and checked (passphrase, format, shape, schema). A good one
+  is recorded as received; a bad one stops that machine's pull at it, with the fixed
+  message. Received bundles keep no content in the database: slice 4 opens the file
+  again to apply it.
+
+### Model (in `sync`, not synced)
+| Model | Fields | Notes |
+|:---|:---|:---|
+| `Machine` (slice 2) | + `machine_id` (UUID, random once), `last_push_at` | This machine |
+| `ReceivedBundle` | `machine` (text), `sequence` (int), `received_at`, `applied_at` (null until slice 4) | Unique (machine, sequence) |
+| `SyncProblem` | `machine`, `kind` (gap, unreadable, other passphrase, newer app, same name), `sequence`, `seen_at` | The latest per machine; cleared when it is gone |
+
+### Use cases
+- `push(*, now)`, `pull(*, now)`, `sync_now(*, now)` (push then pull) in `sync.services`;
+  the command and the admin button call `sync_now`. Each needs `sync_setup` done (name
+  and passphrase) and the folder set; otherwise one fixed message.
+- They run in PRIVATE mode only (admin is PRIVATE-only; the command is the owner's).
+- When automatic sync runs (at start and every 15 minutes): with slice 4, once applying
+  exists (open question 2).
+
+### Privacy
+- The folder holds only sealed files; file names carry the machine name and a number.
+- Push and pull are the only code allowed to import `sync.records` and `sync.bundle`
+  (added by name to both import allow-lists) and carry `@sensitive_variables()`.
+- No record content is stored on receipt, logged or shown: admin shows machine names,
+  numbers, times, counts and the fixed messages only.
+- The folder paths come from `.env`/settings; Claude never reads or writes the real
+  Drive folder (as for the real data dir); development and tests use their own.
+
+### Tests (written first)
+- Push: nothing waiting writes nothing; numbers follow on; a leftover file from a crash
+  is not overwritten and the changes go again; changes marked sent only after the file
+  is in place; the file opens back to the same items.
+- Pull: in order; a gap stops and is reported, then continues once the file appears; a
+  duplicate or an already-received bundle is skipped; an unreadable file, another
+  passphrase, a newer app and a stranger's file name each stop or are ignored with the
+  right message; two machines with the same name are refused.
+- Two machines in one test: two databases are out of reach in one process, so the test
+  plays "laptop" by writing its bundles with the bundle functions (a machine name and a
+  passphrase), then pulls them on "desktop".
+- Admin button and command through the services; PUBLIC mode never reaches them.
+
+### Deferred
+- Applying received bundles and the conflict queue (slice 4); automatic sync timing
+  (slice 4); backups (slice 5); clearing old bundles from the folder (later, with
+  backups).
+

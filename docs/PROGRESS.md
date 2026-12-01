@@ -141,8 +141,9 @@ Single place for project state. Update at every step boundary; history lives in 
   importants (shared dev/prod key entry, an unguarded read scope, NFC, shapes, schema
   source, consistent reads) and round-2 importants (an evaluated change list, an
   unguarded opened bundle) fixed; round 3 clean. Spec `docs/modules/sync.md` → Slice 2,
-  plan `docs/plans/5-2-bundle.md`. Next: slice 3 spec (push and pull through the Drive
-  folder).
+  plan `docs/plans/5-2-bundle.md`.
+- Phase 5, slice 3 **Push and pull**: spec written (`docs/modules/sync.md` → Slice 3).
+  Next: owner approval and open questions.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
