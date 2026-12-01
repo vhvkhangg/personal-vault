@@ -21,7 +21,8 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import IntegrityError, models, transaction
+from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.vault import adapters, indexing, internal, sensitivity
@@ -266,6 +267,29 @@ def write_received(prepared: Prepared) -> None:
         indexing.reindex_tag(prepared.entity_id)
 
 
+class _TrialDone(Exception):
+    """Ends a trial write: its savepoint is rolled back."""
+
+    def __init__(self, result: Sensitivity) -> None:
+        self.result = result
+
+
+@sensitive_variables()
+def _sensitivity_there(prepared: Prepared) -> Sensitivity:
+    """The other machine's version's effective sensitivity, judged on its own rows (a
+    person's role is in its module row): written for a moment, read, then undone. A
+    version that cannot be written here is treated as PRIVATE (fail closed)."""
+    try:
+        with transaction.atomic():
+            write_received(prepared)
+            trial = Entry._base_manager.get(pk=prepared.entity_id)
+            raise _TrialDone(sensitivity.effective_sensitivity(trial))
+    except _TrialDone as done:
+        return done.result
+    except IntegrityError, ProtectedError, RestrictedError:
+        return Sensitivity.PRIVATE
+
+
 @sensitive_variables()
 def hide_as_there(prepared: Prepared) -> bool:
     """A hide wins at once (owner, 2026-12-01): when the other machine's version of an
@@ -278,8 +302,9 @@ def hide_as_there(prepared: Prepared) -> bool:
     here = Entry._base_manager.filter(pk=prepared.entity_id).first()
     if here is None or not isinstance(there, Entry):
         return False
-    hidden_there = sensitivity.effective_sensitivity(there) == Sensitivity.PRIVATE
-    if not hidden_there or sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE:
+    if sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE:
+        return False  # already hidden here
+    if _sensitivity_there(prepared) != Sensitivity.PRIVATE:
         return False
     if there.nsfw:
         Entry._base_manager.filter(pk=here.pk).update(nsfw=True)

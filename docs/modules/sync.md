@@ -420,7 +420,9 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
   as a problem.
 
 ### Deferred
-- Resolving conflicts (slice 5); backups (slice 6); clearing old bundles
+- Resolving conflicts (slice 5): a hide kept here has this machine's rev unchanged, so
+  either choice must keep the hide-wins rule (never un-hide by resolving); backups
+  (slice 6); clearing old bundles
   and sent outbox rows (keeping each record's latest tombstone); changing the passphrase
   once bundles exist.
 - Known limits: one sync at a time per process (a second one does nothing); a sync

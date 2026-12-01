@@ -11,6 +11,8 @@ from uuid import UUID, uuid4
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.people.models import Person, PersonRole
+from apps.people.tests.factories import make_person
 from apps.sync import services
 from apps.sync.models import (
     Conflict,
@@ -140,6 +142,29 @@ def test_a_hide_from_the_other_machine_wins_at_once_in_a_conflict(
     assert (here.rating, here.rev) == (2, story.rev)  # the rest still waits
     assert _open_conflict(story.pk).kind == ConflictKind.BOTH_EDITED
     assert SyncChange.objects.count() == changes_before
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("override", "role_there"),
+    [(None, PersonRole.ACQUAINTANCE), (Sensitivity.PUBLIC, PersonRole.ME)],
+)
+def test_a_person_hidden_by_a_role_change_there_is_hidden_here(
+    desktop: Path, override: Sensitivity | None, role_there: PersonRole
+) -> None:
+    """A person's visibility follows its role (in the module row), not only the entry row:
+    the other machine's version is judged on its own rows."""
+    person = make_person("Người CANARY-PRIVATE", role=PersonRole.CREATOR, override=override)
+    record = record_now(ENTRY_ENTITY, person.pk) or {}
+    base, rev = record["entry"]["rev"], new_id()
+    record["module"]["row"]["role"] = role_there
+    edit = item(ENTRY_ENTITY, person.pk, base=base, rev=rev, record=with_rev(record, rev))
+    vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)  # edited here too
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    assert _open_conflict(person.pk).kind == ConflictKind.BOTH_EDITED
+    assert person.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+    assert Person.objects.get(pk=person.pk).role == PersonRole.CREATOR  # the rest waits
 
 
 @pytest.mark.django_db

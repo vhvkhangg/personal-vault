@@ -157,8 +157,9 @@ Single place for project state. Update at every step boundary; history lives in 
   automatic sync at start and every 15 minutes in the real app). Code + privacy review:
   2 rounds each, round 2 clean. Spec `docs/modules/sync.md`, plan
   `docs/plans/5-4-apply.md`. The Windows desktop app is decided for Phase 9 (brief §9).
-  Owner question pending: should a hide (PRIVATE/NSFW) made on the other machine apply
-  even while that record waits in a conflict? Next: slice 5 spec (resolve conflicts).
+  Owner decision (2026-12-01): a hide made on the other machine applies at once even
+  while its record waits in a conflict (judged on the other machine's own rows); review
+  round 3 found and fixed the person-role case. Next: slice 5 spec (resolve conflicts).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
