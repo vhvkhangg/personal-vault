@@ -382,7 +382,7 @@ bundle is still checked before anything is written:
 ### Model (in `sync`, not synced)
 | Model | Fields | Notes |
 |:---|:---|:---|
-| `Conflict` | `entity`, `entity_id`, `kind` (both edited, deleted here, deleted there, clash, missing link), `machine`, `sequence`, `local_rev`, `incoming` (base, rev, operation, record as JSON), `detected_at`, `closed_at`, `closed_how` | One open per record (unique while open) |
+| `Conflict` | `entity`, `entity_id`, `kind` (both edited, deleted here, deleted there, never here, clash, missing link), `machine`, `sequence`, `local_rev`, `incoming` (base, rev, operation, record as JSON), `detected_at`, `closed_at`, `closed_how` | One open per record (unique while open) |
 | `Tombstone` | `entity`, `entity_id`, `rev`, `deleted_at` | The latest per record |
 
 ### Automatic sync
