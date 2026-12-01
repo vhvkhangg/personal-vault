@@ -13,6 +13,7 @@ command. Errors are fixed texts, never a record value or the passphrase.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -48,6 +49,10 @@ class PassphraseChanged(SyncError):
         "File nhận diện của máy này không mở được bằng passphrase hiện tại: nhập lại"
         " passphrase cũ bằng sync_setup --passphrase-only."
     )
+
+
+class SyncBusy(SyncError):
+    public_message = "Đang đồng bộ; thử lại sau ít giây."
 
 
 class SyncFolderFailed(SyncError):
@@ -247,9 +252,24 @@ def pull(*, now: datetime) -> int:
     return _pull(_open_session(), now=now)
 
 
+# One sync at a time in this process: the timer and the button would otherwise both
+# number the next bundle the same (the second write is refused, never overwritten).
+_running = threading.Lock()
+
+
 @sensitive_variables()
 def sync_now(*, now: datetime) -> SyncResult:
     """Push, pull, then apply. A problem with this machine or the folder is kept for admin."""
+    if not _running.acquire(blocking=False):
+        raise SyncBusy
+    try:
+        return _sync_now(now=now)
+    finally:
+        _running.release()
+
+
+@sensitive_variables()
+def _sync_now(*, now: datetime) -> SyncResult:
     machine = Machine.objects.first()
     try:
         session = _open_session()
@@ -259,7 +279,7 @@ def sync_now(*, now: datetime) -> SyncResult:
         if machine is not None:
             _set_problem(machine.name, _OWN_PROBLEMS[type(error)], sequence=None, now=now)
         raise
-    SyncProblem.objects.filter(kind__in=_OWN_PROBLEMS.values()).delete()
+    SyncProblem.objects.filter(kind__in=[*_OWN_PROBLEMS.values(), ProblemKind.UNEXPECTED]).delete()
     return result
 
 

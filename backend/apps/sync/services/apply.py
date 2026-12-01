@@ -124,6 +124,7 @@ def _here(item: _Item) -> tuple[bool, UUID | None]:
     return present, rev
 
 
+@sensitive_variables()
 def _decide(item: _Item) -> None:
     """The rule table, for one item."""
     item.conflict = Conflict.objects.filter(
@@ -190,6 +191,7 @@ class _Clash(Exception):
         self.item = item
 
 
+@sensitive_variables()
 def _write_all(items: list[_Item], *, now: datetime) -> None:
     """Write the items to apply; the first one that breaks a rule enforced here (a
     unique name, a protected link) raises _Clash after undoing its own savepoint."""
@@ -211,19 +213,30 @@ def _write_all(items: list[_Item], *, now: datetime) -> None:
             raise _Clash(item) from None
 
 
+@sensitive_variables()
 def _apply_items(items: list[_Item], *, now: datetime) -> None:
     """Write what applies; a clash is held back and the rest written again, so no item
     is left half-applied or pointing at a held one."""
+    order, deferred = list(items), set()
     while True:
-        _hold_missing_links(items)
+        _hold_missing_links(order)
         try:
             with transaction.atomic():
-                _write_all(items, now=now)
+                _write_all(order, now=now)
             return
         except _Clash as clash:
-            _hold(clash.item, ConflictKind.CLASH)
+            if id(clash.item) in deferred:
+                _hold(clash.item, ConflictKind.CLASH)
+            else:
+                # Items come in the order of each record's first change, not of what
+                # depends on what (a rename that frees a name, a move off a platform
+                # being deleted): try it once more after every other item.
+                deferred.add(id(clash.item))
+                order.remove(clash.item)
+                order.append(clash.item)
 
 
+@sensitive_variables()
 def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) -> None:
     if item.outcome == _Outcome.CONFLICT and item.kind is not None:
         fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
@@ -243,7 +256,7 @@ def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) 
     if item.conflict is not None:  # applied or already here: nothing waits any more
         how = (
             ConflictClosed.APPLIED
-            if item.conflict.kind == ConflictKind.MISSING_LINK
+            if item.conflict.kind == ConflictKind.MISSING_LINK and item.outcome == _Outcome.APPLY
             else ConflictClosed.RESOLVED_THERE
         )
         Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
@@ -251,12 +264,13 @@ def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) 
 
 @sensitive_variables()
 def _apply_bundle(received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str,
-                  now: datetime) -> None:  # fmt: skip
+                  now: datetime) -> bool:  # fmt: skip
+    """Apply one bundle; False when another run applied it first."""
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at
         # once never apply a bundle twice.
         if ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=False).exists():
-            return
+            return False
         name = bundle.bundle_file_name(received.machine, received.sequence)
         try:
             opened = bundle.read_bundle(folder.read(name), secret=secret)
@@ -275,6 +289,7 @@ def _apply_bundle(received: ReceivedBundle, *, folder: adapters.SyncFolder, secr
         for item in items:
             _record_outcome(item, machine=received.machine, sequence=received.sequence, now=now)
         ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now)
+    return True
 
 
 def _waiting_by_machine() -> Iterator[tuple[str, list[ReceivedBundle]]]:
@@ -297,7 +312,7 @@ def apply_received(*, now: datetime) -> int:
     for machine, waiting in _waiting_by_machine():
         for received in waiting:
             try:
-                _apply_bundle(received, folder=folder, secret=secret, now=now)
+                done = _apply_bundle(received, folder=folder, secret=secret, now=now)
             except CannotApply, DatabaseError:
                 logger.warning("bundle %s-%s not applied", machine, received.sequence)
                 SyncProblem.objects.update_or_create(
@@ -306,10 +321,13 @@ def apply_received(*, now: datetime) -> int:
                               "seen_at": now},
                 )  # fmt: skip
                 break
-            applied += 1
+            applied += done
         else:
             SyncProblem.objects.filter(machine=machine, kind=ProblemKind.CANNOT_APPLY).delete()
-    _retry_missing_links(now=now)
+    try:
+        _retry_missing_links(now=now)
+    except DatabaseError:  # tried again at the next run; the bundles above are applied
+        logger.warning("records waiting for a link not retried")
     return applied
 
 

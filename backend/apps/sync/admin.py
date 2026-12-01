@@ -15,8 +15,11 @@ from uuid import UUID
 
 from django.contrib import admin
 from django.core.exceptions import PermissionDenied
+from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import URLPattern, path, reverse
+from django.utils.decorators import method_decorator
+from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
 
 from apps.sync import selectors, services
@@ -67,6 +70,10 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
               "closed_at", "closed_how"]  # fmt: skip
     change_form_template = "sync/conflict_change_form.html"
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Conflict]:
+        return selectors.list_conflicts(mode=request_mode(request))
+
+    @method_decorator(sensitive_variables())
     def change_view(
         self,
         request: HttpRequest,

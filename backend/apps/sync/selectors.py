@@ -12,10 +12,10 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Field, Q
+from django.db.models import Count, F, Field, Q, QuerySet
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters, records
+from apps.sync import adapters
 from apps.sync.models import (
     Conflict,
     ConflictKind,
@@ -24,6 +24,7 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
 )
+from apps.sync.records import current_record
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
@@ -142,13 +143,14 @@ class ConflictDetail:
     rows: list[ConflictRow]
 
 
-def list_conflicts(*, mode: PrivacyMode) -> list[Conflict]:
-    """Open conflicts, oldest first; nothing in PUBLIC mode (not even how many)."""
+def list_conflicts(*, mode: PrivacyMode) -> QuerySet[Conflict]:
+    """Every conflict, open ones first; nothing in PUBLIC mode (not even how many)."""
     if mode is not PrivacyMode.PRIVATE:
-        return []
-    return list(Conflict.objects.filter(closed_at__isnull=True).order_by("detected_at"))
+        return Conflict.objects.none()
+    return Conflict.objects.order_by(F("closed_at").desc(nulls_first=True), "detected_at")
 
 
+@sensitive_variables()
 def _text(column: Field[Any, Any], value: object) -> str:
     """A value as text, the same whether it came from this database or a bundle."""
     with suppress(ValidationError):  # shown as it came
@@ -156,6 +158,7 @@ def _text(column: Field[Any, Any], value: object) -> str:
     return "" if value is None else str(value)
 
 
+@sensitive_variables()
 def _row_fields(label: str, row: dict[str, Any]) -> dict[str, str]:
     model = django_apps.get_model(label)
     return {
@@ -191,7 +194,7 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
     conflict = Conflict.objects.filter(pk=conflict_id).first()
     if conflict is None:
         return None
-    here = _flat(records.current_record(conflict.entity, conflict.entity_id))
+    here = _flat(current_record(conflict.entity, conflict.entity_id))
     there = _flat(conflict.incoming_item()["record"])
     rows = [
         ConflictRow(

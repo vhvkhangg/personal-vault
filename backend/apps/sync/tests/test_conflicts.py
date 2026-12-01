@@ -39,7 +39,7 @@ def _a_conflict(keys: FakeKeys, drive: Path) -> Conflict:
 def test_conflicts_are_listed_in_private_mode_only(keys: FakeKeys, drive: Path) -> None:
     conflict = _a_conflict(keys, drive)
     assert [c.id for c in selectors.list_conflicts(mode=PRIVATE)] == [conflict.id]
-    assert selectors.list_conflicts(mode=PUBLIC) == []
+    assert not selectors.list_conflicts(mode=PUBLIC).exists()
     assert selectors.machine_status(mode=PRIVATE).open_conflicts == 1
     assert selectors.machine_status(mode=PUBLIC).open_conflicts == 0
 

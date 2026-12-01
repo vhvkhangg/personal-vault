@@ -357,9 +357,10 @@ rev of its tombstone (kept, below); a record never seen has none.
   override, signal or service rule runs, because the other machine already applied them.
   Then the search index is updated for every entry touched (a tag's entries when a tag
   changed), as a local write does.
-- Tombstones: this machine keeps the rev of every record deleted here or by an applied
-  bundle (`sync.Tombstone`, not synced), so a later change based on that deletion
-  ("restore it") applies instead of conflicting.
+- Tombstones: this machine keeps the rev of every record deleted here (its tombstone in
+  the outbox) or by an applied bundle (`sync.Tombstone`, not synced), so a later change
+  based on that deletion ("restore it") applies instead of conflicting. Pruning sent
+  outbox rows (later) must keep the latest tombstone of each record.
 
 ### What apply refuses (a trust boundary)
 Bundles open only with the shared passphrase (age is authenticated encryption), but a
@@ -416,7 +417,11 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
 
 ### Deferred
 - Resolving conflicts (slice 5); backups (slice 6); clearing old bundles
-  and sent outbox rows; changing the passphrase once bundles exist.
+  and sent outbox rows (keeping each record's latest tombstone); changing the passphrase
+  once bundles exist.
+- Known limits: one sync at a time per process (a second one does nothing); a sync
+  from the command while the app syncs may report a folder problem once, never losing
+  data. The first full sync is one large bundle applied in one transaction.
 
 Decisions (owner, 2026-12-01): applying and the conflict queue are slice 4, resolving
 conflicts slice 5 (keep this machine's version or take the other's, for the whole record;

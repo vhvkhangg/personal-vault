@@ -52,6 +52,36 @@ def test_a_failed_run_is_kept_as_a_problem_never_a_crash(keys: FakeKeys, drive: 
 
 
 @pytest.mark.django_db
+def test_a_good_run_clears_an_earlier_failure(keys: FakeKeys, drive: Path) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    services.note_unexpected_failure(now=NOW)
+    SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1)).loop()
+    assert not SyncProblem.objects.exists()
+
+
+@pytest.mark.django_db
+def test_one_sync_at_a_time(keys: FakeKeys, drive: Path) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    tried: list[bool] = []
+    real_get = keys.get
+
+    def get_while_syncing() -> str | None:
+        """A second sync starts while the first one reads the passphrase."""
+        if not tried:
+            tried.append(True)
+            with pytest.raises(services.SyncBusy):
+                services.sync_now(now=NOW)
+        return real_get()
+
+    keys.get = get_while_syncing  # type: ignore[method-assign]
+    services.sync_now(now=NOW)
+    assert tried
+    services.sync_now(now=NOW)  # free again once the first one ended
+
+
+@pytest.mark.django_db
 def test_a_machine_not_set_up_is_not_a_problem(keys: FakeKeys, drive: Path) -> None:
     SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1)).loop()
     assert not SyncProblem.objects.exists()

@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Protocol
 
-from django.db import close_old_connections
+from django.db import DatabaseError, close_old_connections
 
 from apps.sync import services
 from apps.vault import services as vault
@@ -47,7 +47,10 @@ class SyncTimer:
         except Exception as error:  # a bug must not end automatic sync for good
             # The type only: an exception's text could hold a value.
             logger.error("automatic sync failed (%s)", type(error).__name__)
-            services.note_unexpected_failure(now=self._now())
+            try:
+                services.note_unexpected_failure(now=self._now())
+            except DatabaseError:
+                logger.error("automatic sync could not keep its problem")  # next run tries
         finally:
             close_old_connections()
 

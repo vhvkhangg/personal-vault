@@ -96,6 +96,18 @@ def test_an_edit_on_the_agreed_version_is_applied(desktop: Path) -> None:
 
 
 @pytest.mark.django_db
+def test_a_column_the_older_sender_lacks_keeps_this_machines_value(desktop: Path) -> None:
+    story = make_fiction()
+    vault.set_rating(story.pk, mode=PRIVATE, rating=3, now=T0)
+    _, edit = _laptop_edit(story.pk, favorite=True)
+    del edit["record"]["entry"]["rating"]  # the laptop's app has no such column yet
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    story.refresh_from_db()
+    assert (story.favorite, story.rating) == (True, 3)
+
+
+@pytest.mark.django_db
 def test_both_edited_waits_as_a_conflict_and_keeps_this_machines_version(desktop: Path) -> None:
     story = make_fiction()
     _, edit = _laptop_edit(story.pk, rating=5)
@@ -303,6 +315,30 @@ def test_a_tag_with_a_name_taken_here_waits_and_the_rest_applies(desktop: Path) 
     assert _open_conflict(theirs.pk).kind == ConflictKind.CLASH
     assert Entry.objects.get(pk=story.pk).rating == 5
     assert Tag.objects.filter(group=group).count() == 1
+
+
+@pytest.mark.django_db
+def test_a_name_freed_later_in_the_same_bundle_is_no_clash(desktop: Path) -> None:
+    """On the laptop: a new tag "Cũ" after renaming the old "Cũ" to "Cũ Hai". The new
+    tag comes first in the bundle, while the old one is still "Cũ" here."""
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    old = vault.create_tag(group.pk, mode=PRIVATE, name="Cũ")
+    renamed = record_now("vault.tag", old.pk) or {}
+    renamed["row"].update(name="Cũ Hai", normalized="cu hai")
+    rename_rev = new_id()
+    new_tag = Tag(id=uuid4(), group=group, name=old.name, normalized=old.normalized,
+                  rev=new_id())  # fmt: skip
+    row = {f.attname: getattr(new_tag, f.attname) for f in Tag._meta.local_concrete_fields}
+    deliver(desktop, [
+        item("vault.tag", new_tag.pk, base=None, rev=new_tag.rev,
+             record={"model": "vault.tag", "row": row}),
+        item("vault.tag", old.pk, base=old.rev, rev=rename_rev,
+             record=with_rev(renamed, rename_rev)),
+    ])  # fmt: skip
+    services.apply_received(now=NOW)
+    assert not Conflict.objects.exists()
+    assert sorted(Tag.objects.filter(group=group).values_list("name", flat=True)) == [
+        "Cũ", "Cũ Hai"]  # fmt: skip
 
 
 @pytest.mark.django_db

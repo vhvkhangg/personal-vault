@@ -22,9 +22,10 @@ from uuid import UUID
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.views.decorators.debug import sensitive_variables
 
-from apps.vault import indexing, internal
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
+from apps.vault import adapters, indexing, internal
+from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange, SyncOperation
 
 TAG_ENTITY = "vault.tag"
 
@@ -61,6 +62,9 @@ class Prepared:
         default_factory=dict
     )  # child model → (its entry column, its rows)
     links: frozenset[Link] = frozenset()
+    # Columns the sender's (older) app does not have, per model: a row already here keeps
+    # its own values for them; a new row takes the field's default.
+    missing: dict[type[models.Model], frozenset[str]] = field(default_factory=dict)
 
 
 def _model_of(label: object) -> type[models.Model]:
@@ -86,6 +90,7 @@ def record_model(entity: str) -> type[models.Model]:
     return model
 
 
+@sensitive_variables()
 def _instance(model: type[models.Model], row: object) -> models.Model:
     """One row as an unsaved instance of `model`: its own columns only, each parsed and
     validated by its field (links are checked separately, against the whole bundle)."""
@@ -103,9 +108,16 @@ def _instance(model: type[models.Model], row: object) -> models.Model:
     skip = [f.name for f in model._meta.fields if f.name not in local or f.is_relation]
     try:
         instance.clean_fields(exclude=skip)
+        for constraint in model._meta.constraints:  # the row's own checks (ranges…)
+            if isinstance(constraint, models.CheckConstraint):
+                constraint.validate(model, instance, exclude=set(skip))
     except ValidationError:
         raise RefusedRecord from None
     return instance
+
+
+def _missing(model: type[models.Model], row: dict[str, Any]) -> frozenset[str]:
+    return frozenset(internal.columns(model) - set(row))
 
 
 def _entity_of_model(model: type[models.Model]) -> str:
@@ -126,6 +138,7 @@ def _links_of(instance: models.Model) -> set[Link]:
     return found
 
 
+@sensitive_variables()
 def _prepare_entry(entity_id: UUID, rev: UUID, record: dict[str, Any], shapes: Shapes) -> Prepared:
     if set(record) != {"entry", "module", "children"}:
         raise RefusedRecord
@@ -133,6 +146,7 @@ def _prepare_entry(entity_id: UUID, rev: UUID, record: dict[str, Any], shapes: S
     if entry.pk != entity_id or entry.rev != rev:  # type: ignore[attr-defined]
         raise RefusedRecord
     rows: list[models.Model] = [entry]
+    raw_rows: list[dict[str, Any]] = [record["entry"]]
     module_model = shapes.modules.get(entry.kind)  # type: ignore[attr-defined]
     module = record["module"]
     if module_model is None:
@@ -145,6 +159,7 @@ def _prepare_entry(entity_id: UUID, rev: UUID, record: dict[str, Any], shapes: S
         if row.pk != entity_id:
             raise RefusedRecord
         rows.append(row)
+        raw_rows.append(module["row"])
     children = record["children"]
     allowed = {m._meta.label_lower: (m, link) for m, link in shapes.children}
     if not isinstance(children, dict) or not set(children) <= set(allowed):
@@ -162,9 +177,14 @@ def _prepare_entry(entity_id: UUID, rev: UUID, record: dict[str, Any], shapes: S
     for _, instances in prepared_children.values():
         links |= set().union(*(_links_of(i) for i in instances))
     links = {link for link in links if not (link.entity == ENTRY_ENTITY and link.pk == entity_id)}
-    return Prepared(ENTRY_ENTITY, entity_id, rows, prepared_children, frozenset(links))
+    missing = {type(r): _missing(type(r), raw) for r, raw in zip(rows, raw_rows, strict=True)}
+    for model, _ in shapes.children:
+        for raw in children.get(model._meta.label_lower, []):
+            missing[model] = _missing(model, raw)
+    return Prepared(ENTRY_ENTITY, entity_id, rows, prepared_children, frozenset(links), missing)
 
 
+@sensitive_variables()
 def prepare_received(
     entity: str,
     entity_id: UUID,
@@ -183,7 +203,10 @@ def prepare_received(
     row = _instance(model, record["row"])
     if row.pk != entity_id or row.rev != rev:  # type: ignore[attr-defined]
         raise RefusedRecord
-    return Prepared(entity, entity_id, [row], links=frozenset(_links_of(row)))
+    return Prepared(
+        entity, entity_id, [row], links=frozenset(_links_of(row)),
+        missing={model: _missing(model, record["row"])},
+    )  # fmt: skip
 
 
 def local_rev(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
@@ -208,21 +231,34 @@ def link_exists(link: Link) -> bool:
     return link.model._base_manager.filter(pk=link.pk).exists()
 
 
-def _save(instance: models.Model) -> None:
-    present = type(instance)._base_manager.filter(pk=instance.pk).exists()
-    instance.save_base(raw=True, force_insert=not present, force_update=present)
+def _keep_local(instance: models.Model, missing: frozenset[str]) -> bool:
+    """Fill the columns the sender lacks from the row already here; whether it is here."""
+    model = type(instance)
+    if not missing:
+        return model._base_manager.filter(pk=instance.pk).exists()
+    local = model._base_manager.filter(pk=instance.pk).values(*sorted(missing)).first()
+    for column, value in (local or {}).items():
+        setattr(instance, column, value)
+    return local is not None
 
 
+@sensitive_variables()
 def write_received(prepared: Prepared) -> None:
     """Write a record as received: its rows, and an entry's children made equal to it."""
+    empty: frozenset[str] = frozenset()
     for row in prepared.rows:
-        _save(row)
+        present = _keep_local(row, prepared.missing.get(type(row), empty))
+        row.save_base(raw=True, force_insert=not present, force_update=present)
     for model, (link, rows) in prepared.children.items():
+        for row in rows:
+            _keep_local(row, prepared.missing.get(model, empty))
         # Replaced whole: no row points at a child, and re-inserting avoids passing
         # through a state that breaks a rule (two primary names for a moment).
         model._base_manager.filter(**{link: prepared.entity_id}).delete()
         for row in rows:
             row.save_base(raw=True, force_insert=True)
+            if isinstance(row, EntryName):  # the name index is kept by hand, as add_name does
+                adapters.index_name(row.pk.hex, row.normalized)
     if prepared.entity == ENTRY_ENTITY:
         indexing.index_entry(prepared.entity_id)
     elif prepared.entity == TAG_ENTITY:

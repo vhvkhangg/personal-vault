@@ -70,3 +70,10 @@ def test_a_populated_database_comes_back_whole(keys: FakeKeys, drive: Path) -> N
     assert found.groups  # the search index was rebuilt for what arrived
     hidden = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PUBLIC, tag_ids=())
     assert not hidden.groups
+    # The name index too: a similar name finds the applied entry (PRIVATE: a bare flag
+    # in PUBLIC mode, the match in PRIVATE mode).
+    similar = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PRIVATE, kind=None)
+    assert similar.similar
+    flagged = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PUBLIC, kind=None)
+    assert not flagged.similar
+    assert flagged.private_similar
