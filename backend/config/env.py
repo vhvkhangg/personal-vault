@@ -53,6 +53,17 @@ def dev_data_dir() -> Path:
     return Path(get("PV_DEV_DATA_DIR") or _local_app_data() / "PersonalVault-dev")
 
 
+def prod_sync_dir() -> Path | None:
+    """The real sync folder inside Google Drive for desktop; None until the owner sets it."""
+    value = get("PV_SYNC_DIR")
+    return Path(value) if value else None
+
+
+def dev_sync_dir() -> Path:
+    """Sync folder for development; never the real one."""
+    return Path(get("PV_DEV_SYNC_DIR") or dev_data_dir() / "sync-folder")
+
+
 def ideaverse_path() -> Path:
     """The Obsidian vault read by Reader and RAG (read only)."""
     return Path(get("IDEAVERSE_PATH") or Path.home() / "Downloads" / "Ideaverse")

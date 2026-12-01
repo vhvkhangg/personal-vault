@@ -22,6 +22,7 @@ class Guard:
         self.local = home / "AppData" / "Local"
         self.ideaverse = home / "Downloads" / "Ideaverse"
         self.data = self.local / "PersonalVault"
+        self.sync = home / "Drive" / "PersonalVault"
 
     def __call__(self, tool: str, tool_input: dict[str, str] | str) -> str | None:
         env = {
@@ -32,6 +33,7 @@ class Guard:
             "LOCALAPPDATA": str(self.local),
             "IDEAVERSE_PATH": str(self.ideaverse),
             "PV_DATA_DIR": str(self.data),
+            "PV_SYNC_DIR": str(self.sync),
         }
         payload = (
             tool_input
@@ -68,6 +70,15 @@ def test_writes_into_protected_dirs_are_denied(guard: Guard) -> None:
     assert guard("Write", {"file_path": str(guard.ideaverse / "CORE" / "a.md")}) == "deny"
     assert guard("Edit", {"file_path": str(guard.data / "vault.sqlite3")}) == "deny"
     assert guard("Write", {"file_path": bash_style(guard.ideaverse / "x.md")}) == "deny"
+
+
+def test_the_real_sync_folder_is_guarded_like_the_data_dir(guard: Guard) -> None:
+    bundle = guard.sync / "PV-Sync" / "desktop-000001.age"
+    assert guard("Write", {"file_path": str(bundle)}) == "deny"
+    assert guard("Read", {"file_path": str(bundle)}) == "ask"
+    assert guard("Glob", {"pattern": "*", "path": str(guard.sync.parent)}) == "ask"
+    assert guard("Bash", {"command": f"rm {bash_style(bundle)}"}) == "deny"
+    assert guard("Bash", {"command": f"ls {bash_style(guard.sync)}"}) == "ask"
 
 
 def test_dot_dot_segments_are_resolved(guard: Guard) -> None:

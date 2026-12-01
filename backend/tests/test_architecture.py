@@ -40,7 +40,13 @@ ALLOWED_NAMES = {
     },
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
-    "apps.vault.internal": {"ENTRY_ENTITY", "TOMBSTONE", "RecordShapes", "record_of"},
+    "apps.vault.internal": {
+        "ENTRY_ENTITY",
+        "TOMBSTONE",
+        "RecordShapes",
+        "record_of",
+        "unsent_changes",
+    },
     # A module registers its markdown exporter (docs/modules/portability.md).
     "apps.portability.exporters": {"Exporter", "ExportRow", "register"},
 }

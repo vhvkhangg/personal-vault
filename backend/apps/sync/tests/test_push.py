@@ -1,0 +1,155 @@
+"""Push: this machine's waiting changes become one bundle in the sync folder
+(docs/modules/sync.md → Slice 3)."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from pytest_django.fixtures import Settings
+
+from apps.fiction.tests.factories import make_fiction
+from apps.sync import bundle, records, services
+from apps.sync.models import Machine
+from apps.sync.tests.fakes import FakeKeys
+from apps.vault.models import SyncChange
+
+SECRET = "một câu thật dài để thử"
+NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
+
+
+def _set_up(keys: FakeKeys, name: str = "desktop") -> Machine:
+    keys.set(SECRET)
+    return services.set_machine_name(name)
+
+
+def _bundles(drive: Path) -> list[str]:
+    return sorted(
+        p.name for p in drive.iterdir() if p.name.endswith(".age") and ".machine" not in p.name
+    )
+
+
+def _unsent() -> int:
+    return SyncChange.objects.filter(sent_at__isnull=True).count()
+
+
+@pytest.mark.django_db
+def test_nothing_waiting_writes_no_bundle(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    assert services.push(now=NOW) is None
+    assert _bundles(drive) == []
+    assert Machine.objects.get().sequence == 0
+
+
+@pytest.mark.django_db
+def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    make_fiction("Truyện CANARY-PRIVATE")
+    _, expected = records.unsent_items()
+    assert services.push(now=NOW) == 1
+    assert _bundles(drive) == ["desktop-000001.age"]
+    sent = bundle.read_bundle((drive / "desktop-000001.age").read_bytes(), secret=SECRET)
+    assert (sent.machine, sent.sequence) == ("desktop", 1)
+    assert sent.changes == json.loads(json.dumps(expected, default=bundle.encode))
+    assert b"CANARY-PRIVATE" not in (drive / "desktop-000001.age").read_bytes()
+    assert _unsent() == 0
+    machine = Machine.objects.get()
+    assert (machine.sequence, machine.last_push_at) == (1, NOW)
+    assert SyncChange.objects.filter(sent_at=NOW).count() == SyncChange.objects.count()
+
+
+@pytest.mark.django_db
+def test_numbers_follow_on(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    make_fiction("Một")
+    services.push(now=NOW)
+    make_fiction("Hai")
+    assert services.push(now=NOW + timedelta(minutes=1)) == 2
+    assert _bundles(drive) == ["desktop-000001.age", "desktop-000002.age"]
+
+
+@pytest.mark.django_db
+def test_a_file_left_by_a_crash_is_never_overwritten(keys: FakeKeys, drive: Path) -> None:
+    """A crash after writing bundle 1 but before marking its changes sent: the file is
+    there, the changes still wait. The next push sends them again as bundle 2."""
+    _set_up(keys)
+    make_fiction("Một")
+    drive.mkdir(parents=True)
+    (drive / "desktop-000001.age").write_bytes(b"left by a crash")
+    assert services.push(now=NOW) == 2
+    assert (drive / "desktop-000001.age").read_bytes() == b"left by a crash"
+    assert _unsent() == 0
+
+
+@pytest.mark.django_db
+def test_changes_stay_waiting_when_the_file_cannot_be_written(
+    keys: FakeKeys, tmp_path: Path, settings: Settings
+) -> None:
+    _set_up(keys)
+    make_fiction("Một")
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("a file where the folder should be", encoding="utf-8")
+    settings.SYNC_DIR = blocked
+    with pytest.raises(services.SyncFolderFailed):
+        services.push(now=NOW)
+    assert _unsent() > 0
+    assert Machine.objects.get().sequence == 0
+
+
+@pytest.mark.django_db
+def test_a_change_written_after_the_read_waits_for_the_next_push(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_up(keys)
+    make_fiction("Một")
+    real = records.unsent_items
+
+    def read_then_someone_writes() -> tuple[list, list]:  # type: ignore[type-arg]
+        result = real()
+        make_fiction("Hai")  # lands after the read, before the bundle is marked sent
+        return result
+
+    monkeypatch.setattr(records, "unsent_items", read_then_someone_writes)
+    services.push(now=NOW)
+    assert _unsent() > 0  # the late change was not in bundle 1, so it is not marked
+    monkeypatch.undo()
+    assert services.push(now=NOW) == 2
+
+
+@pytest.mark.django_db
+def test_sync_needs_a_name_a_passphrase_and_a_folder(
+    keys: FakeKeys, drive: Path, settings: Settings
+) -> None:
+    with pytest.raises(services.NotSetUp):
+        services.push(now=NOW)
+    services.set_machine_name("desktop")
+    with pytest.raises(services.NotSetUp):  # no passphrase yet
+        services.push(now=NOW)
+    keys.set(SECRET)
+    settings.SYNC_DIR = None
+    with pytest.raises(services.NoSyncFolder):
+        services.push(now=NOW)
+
+
+@pytest.mark.django_db
+def test_the_first_sync_leaves_this_machines_sealed_id(keys: FakeKeys, drive: Path) -> None:
+    machine = _set_up(keys)
+    services.push(now=NOW)
+    data = (drive / "desktop.machine.age").read_bytes()
+    assert bundle.read_machine_file(data, secret=SECRET) == ("desktop", machine.machine_id)
+
+
+@pytest.mark.django_db
+def test_a_second_machine_with_the_same_name_is_refused(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    make_fiction("Một")
+    drive.mkdir(parents=True)
+    other = bundle.make_machine_file(machine="desktop", machine_id=uuid4(), secret=SECRET)
+    (drive / "desktop.machine.age").write_bytes(other)
+    with pytest.raises(services.SameMachineName):
+        services.push(now=NOW)
+    assert _bundles(drive) == []
+    assert _unsent() > 0

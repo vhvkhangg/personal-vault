@@ -8,6 +8,7 @@ endpoint or other app can show what it returns.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
@@ -15,7 +16,13 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
-from apps.vault.internal import ENTRY_ENTITY, TOMBSTONE, RecordShapes, record_of
+from apps.vault.internal import (
+    ENTRY_ENTITY,
+    TOMBSTONE,
+    RecordShapes,
+    record_of,
+    unsent_changes,
+)
 
 
 def _chain(changes: list[Any]) -> list[Any]:
@@ -37,7 +44,7 @@ def _chain(changes: list[Any]) -> list[Any]:
 
 @sensitive_variables()  # plain records: never on an error page
 @transaction.atomic  # the changes and the records read as one consistent state
-def pending_items(changes: QuerySet[Any]) -> list[dict[str, Any]]:
+def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]]:
     """One item per record from its unsent changes: the first change's base, the last
     change's rev and operation, and the record's state now. A record made and deleted
     before sending, or gone with another (a cascade), travels not at all.
@@ -70,6 +77,15 @@ def pending_items(changes: QuerySet[Any]) -> list[dict[str, Any]]:
             }
         )
     return items
+
+
+@sensitive_variables()
+@transaction.atomic
+def unsent_items() -> tuple[list[UUID], list[dict[str, Any]]]:
+    """The unsent changes' ids and their items, read as one state: the push marks exactly
+    these ids sent, never a change written after this read."""
+    changes = list(unsent_changes())
+    return [change.id for change in changes], pending_items(changes)
 
 
 def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:

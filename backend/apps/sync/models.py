@@ -1,19 +1,26 @@
-"""This machine, for sync (docs/modules/sync.md → Slice 2). Not synced itself."""
+"""Sync bookkeeping (docs/modules/sync.md → Slices 2 and 3). Never synced itself: each
+machine keeps its own."""
+
+import uuid
 
 from django.db import models
 
 from shared.ids import new_id
 
 MACHINE_NAME_MAX_LENGTH = 20
+# A machine name: a-z, 0-9 and "-", starting with a letter or digit (in file names).
+MACHINE_NAME_PATTERN = rf"[a-z0-9][a-z0-9-]{{0,{MACHINE_NAME_MAX_LENGTH - 1}}}"
 
 
 class Machine(models.Model):
-    """This machine: its name (in the bundle file names) and the last bundle number it
-    wrote (slice 3). One row; each machine has its own."""
+    """This machine: its name (in the bundle file names), a random id that tells two
+    machines of the same name apart, and the last bundle number it wrote. One row."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     name = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
+    machine_id = models.UUIDField(default=uuid.uuid4, editable=False)
     sequence = models.PositiveIntegerField(default=0, editable=False)
+    last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "máy này"
@@ -21,3 +28,52 @@ class Machine(models.Model):
 
     def __str__(self) -> str:
         return self.name  # a machine name, chosen by the owner: no record data
+
+
+class ReceivedBundle(models.Model):
+    """A bundle from another machine, opened and checked. Its content stays in the
+    folder (slice 4 opens the file again to apply it), never here."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField()
+    received_at = models.DateTimeField()
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "gói đã nhận"
+        verbose_name_plural = "gói đã nhận"
+        constraints = [
+            models.UniqueConstraint(fields=["machine", "sequence"], name="sync_received_once")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.machine}-{self.sequence}"
+
+
+class ProblemKind(models.TextChoices):
+    GAP = "gap", "thiếu gói"
+    UNREADABLE = "unreadable", "gói không mở được"
+    UNKNOWN_FORMAT = "unknown_format", "gói lạ"
+    OTHER_PASSPHRASE = "other_passphrase", "passphrase khác"
+    NEWER_APP = "newer_app", "app mới hơn"
+    SAME_NAME = "same_name", "trùng tên máy"
+    FOLDER = "folder", "lỗi thư mục"
+
+
+class SyncProblem(models.Model):
+    """The latest problem with one machine's bundles (or this machine's own); gone once
+    the next sync no longer meets it."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
+    kind = models.CharField(max_length=20, choices=ProblemKind.choices)
+    sequence = models.PositiveIntegerField(null=True, blank=True)
+    seen_at = models.DateTimeField()
+
+    class Meta:
+        verbose_name = "vấn đề đồng bộ"
+        verbose_name_plural = "vấn đề đồng bộ"
+
+    def __str__(self) -> str:
+        return f"{self.machine}: {self.kind}"

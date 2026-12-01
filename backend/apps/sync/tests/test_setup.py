@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -21,14 +20,6 @@ PASSPHRASE = "một câu thật dài để thử"
 class _Console:
     def isatty(self) -> bool:
         return True
-
-
-@pytest.fixture
-def keys() -> Iterator[FakeKeys]:
-    fake, real = FakeKeys(), adapters.keys
-    adapters.keys = fake
-    yield fake
-    adapters.keys = real
 
 
 @pytest.mark.django_db

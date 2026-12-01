@@ -2,5 +2,15 @@
 {% block content_title %}{{ block.super }}
 <p>Máy này: {{ sync_status.name|default:"chưa đặt tên (chạy sync_setup)" }}
  · passphrase: {% if sync_status.passphrase_set %}đã đặt{% else %}chưa đặt{% endif %}
+ · thư mục đồng bộ: {% if sync_status.folder_set %}đã đặt{% else %}chưa đặt (PV_SYNC_DIR){% endif %}
  · thay đổi chờ gửi: {{ sync_status.waiting }}</p>
+<p>Gói gửi gần nhất: {% if sync_status.sequence %}số {{ sync_status.sequence }}, lúc {{ sync_status.last_push_at }}{% else %}chưa có{% endif %}</p>
+{% for other in sync_status.others %}
+<p>Từ {{ other.name }}: đã nhận {{ other.received }} gói, {{ other.waiting }} gói chờ áp dụng.</p>
+{% endfor %}
+{% for problem in sync_status.problems %}
+<p class="errornote">{{ problem.machine }}: {{ problem.message }} ({{ problem.seen_at }})</p>
+{% endfor %}
+<form method="post" action="{% url 'admin:sync_sync_now' %}">{% csrf_token %}
+<input type="submit" value="Đồng bộ ngay"></form>
 {% endblock %}

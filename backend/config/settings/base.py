@@ -122,3 +122,8 @@ LOGGING = {
 # (docs/modules/sync.md → Slice 2). Only `prod` names the real one; any other settings
 # module that forgets to set it gets an entry of its own, never the real passphrase.
 SYNC_KEY_SERVICE = "PersonalVault-unset"
+
+# The folder that holds `PV-Sync` (docs/modules/sync.md → Slice 3). None: sync is not
+# set up; only `prod` names the real one in Google Drive, `dev` has its own, tests set a
+# temp dir where they need one.
+SYNC_DIR: Path | None = None

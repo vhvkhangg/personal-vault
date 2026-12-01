@@ -1,7 +1,8 @@
 """PreToolUse guard for CLAUDE.md hard rules 3, 5 and 6.
 
-- Ideaverse vault and the real app data dir: never written by Claude.
-- Real app data dir: reading it asks first (its contents would leave the machine).
+- Ideaverse vault, the real app data dir and the real sync folder: never written by Claude.
+- Real app data dir and sync folder: reading asks first (the contents would leave the
+  machine).
 - Running against real data (`config.settings.prod`, `start.cmd`, waitress): denied;
   that is the owner's job.
 - `.env` files: never read or written (secrets).
@@ -91,12 +92,17 @@ HARNESS_EXACT = (".mcp.json",)
 Decision = tuple[str, str] | None
 
 
-def protected_dirs() -> tuple[str, str]:
-    """Return (ideaverse, real data dir), resolved exactly as the app resolves them."""
+def protected_dirs() -> tuple[str, tuple[str, ...]]:
+    """Return (ideaverse, real dirs), resolved exactly as the app resolves them. The real
+    dirs are the real app data dir and, once the owner sets it, the real sync folder in
+    Google Drive: both hold the owner's data."""
     sys.path.insert(0, str(PROJECT_DIR / "backend"))
     from config import env  # stdlib-only module shared with the app
 
-    return normalise(str(env.ideaverse_path())), normalise(str(env.prod_data_dir()))
+    real = (env.prod_data_dir(), env.prod_sync_dir())
+    return normalise(str(env.ideaverse_path())), tuple(
+        normalise(str(d)) for d in real if d is not None
+    )
 
 
 def absolute(raw: str, base: Path = PROJECT_DIR) -> str:
@@ -119,6 +125,10 @@ def is_under(path: str, directory: str) -> bool:
     return path == directory or path.startswith(directory + "/")
 
 
+def is_under_any(path: str, directories: tuple[str, ...]) -> bool:
+    return any(is_under(path, directory) for directory in directories)
+
+
 def _is_committed_migration(path: str) -> bool:
     parts = path.split("/")
     if "migrations" not in parts or not path.endswith(".py") or path.endswith("__init__.py"):
@@ -134,11 +144,11 @@ def _is_committed_migration(path: str) -> bool:
 
 def check_file_write(raw_path: str) -> Decision:
     path = normalise(raw_path)
-    ideaverse, data_dir = protected_dirs()
+    ideaverse, real_dirs = protected_dirs()
     if is_under(path, ideaverse):
         return "deny", "Writing to the Ideaverse vault is forbidden (CLAUDE.md hard rule 3)."
-    if is_under(path, data_dir):
-        return "deny", "Writing to the real app data dir is forbidden (CLAUDE.md hard rule 3)."
+    if is_under_any(path, real_dirs):
+        return "deny", "Writing to the real data or sync folder is forbidden (hard rule 3)."
     if ENV_FILE.search("/" + path.rsplit("/", 1)[-1]):
         return "deny", "`.env` files hold secrets; the owner edits them (CLAUDE.md hard rule 5)."
     project = normalise(str(PROJECT_DIR))
@@ -156,8 +166,8 @@ def check_file_read(raw_path: str) -> Decision:
     path = normalise(raw_path)
     if ENV_FILE.search("/" + path.rsplit("/", 1)[-1]):
         return "deny", "`.env` files hold secrets and must not be read."
-    _, data_dir = protected_dirs()
-    if is_under(path, data_dir):
+    _, real_dirs = protected_dirs()
+    if is_under_any(path, real_dirs):
         return "ask", "This reads the owner's real data, which would leave the machine."
     return None
 
@@ -169,8 +179,8 @@ def check_search(tool_input: dict[str, object], *, pattern_is_path: bool) -> Dec
         decision = check_file_read(root)
         if decision:
             return decision
-        _, data_dir = protected_dirs()
-        if is_under(data_dir, normalise(root)):
+        _, real_dirs = protected_dirs()
+        if any(is_under(real, normalise(root)) for real in real_dirs):
             return "ask", "This search covers a folder that contains the owner's real data."
     base = Path(absolute(root)) if root else PROJECT_DIR
     for key in ("glob", "pattern") if pattern_is_path else ("glob",):
@@ -201,9 +211,9 @@ def _mentions_ideaverse(text: str, ideaverse: str) -> bool:
     return bool(exact.search(text) or RELATIVE_IDEAVERSE.search(text))
 
 
-def _mentions_data_dir(text: str, data_dir: str) -> bool:
-    exact = re.compile(re.escape(data_dir) + r"(?![\w.-])")
-    return bool(exact.search(text) or RELATIVE_DATA_DIR.search(text))
+def _mentions_real_dir(text: str, real_dirs: tuple[str, ...]) -> bool:
+    exact = (re.compile(re.escape(real) + r"(?![\w.-])") for real in real_dirs)
+    return any(e.search(text) for e in exact) or bool(RELATIVE_DATA_DIR.search(text))
 
 
 def _first_word(segment: str) -> str:
@@ -214,7 +224,7 @@ def _first_word(segment: str) -> str:
     return name.removesuffix(".exe")
 
 
-def check_git(segment: str, ideaverse: str, data_dir: str) -> Decision:
+def check_git(segment: str, ideaverse: str, real_dirs: tuple[str, ...]) -> Decision:
     """Git writes only inside its own work tree, so only `-C`/`--git-dir` targets matter.
 
     Commit messages are ignored: they are text, and naturally name guarded topics.
@@ -230,15 +240,15 @@ def check_git(segment: str, ideaverse: str, data_dir: str) -> Decision:
         in_ideaverse = is_under(where, ideaverse) or RELATIVE_IDEAVERSE.search(spelled)
         if in_ideaverse and GIT_WRITES.search(text):
             return "deny", "This git command writes to the Ideaverse vault, which is forbidden."
-        if is_under(where, data_dir):
-            return "ask", "This git command touches the real app data dir."
+        if is_under_any(where, real_dirs):
+            return "ask", "This git command touches the real data or sync folder."
     return None
 
 
-def check_segment(segment: str, ideaverse: str, data_dir: str) -> Decision:
+def check_segment(segment: str, ideaverse: str, real_dirs: tuple[str, ...]) -> Decision:
     first = _first_word(segment)
     if first == "git":
-        return check_git(segment, ideaverse, data_dir)
+        return check_git(segment, ideaverse, real_dirs)
     if re.search(r"(?<![\w./-])git\s", segment) and HISTORY_REWRITE.search(segment):
         # git started indirectly: `(git push -f)`, `bash -c "git push -f"`.
         return "deny", "Force-push, remote deletion and `reset --hard` need the owner."
@@ -250,15 +260,15 @@ def check_segment(segment: str, ideaverse: str, data_dir: str) -> Decision:
     looks_like_write = bool(WRITE_HINTS.search(HARMLESS_REDIRECTS.sub(" ", segment)))
     if looks_like_write and _mentions_ideaverse(text, ideaverse):
         return "deny", "This command seems to write to the Ideaverse vault, which is forbidden."
-    if _mentions_data_dir(text, data_dir):
+    if _mentions_real_dir(text, real_dirs):
         if looks_like_write:
-            return "deny", "This command seems to write to the real app data dir."
+            return "deny", "This command seems to write to the real data or sync folder."
         return "ask", "This command reads the owner's real data, which would leave the machine."
     return None
 
 
 def check_command(command: str) -> Decision:
-    ideaverse, data_dir = protected_dirs()
+    ideaverse, real_dirs = protected_dirs()
     # Drop commit-message text before splitting, so `;` or `|` inside a message does not
     # create fake segments.
     text = GIT_HEREDOC.sub(r"\1", command)
@@ -267,7 +277,7 @@ def check_command(command: str) -> Decision:
         previous, text = text, GIT_QUOTED_MESSAGE.sub(r"\1''", text, count=1)
     segments = [segment.strip() for segment in SEGMENT_SPLIT.split(text)]
     for segment in segments:
-        decision = check_segment(segment, ideaverse, data_dir)
+        decision = check_segment(segment, ideaverse, real_dirs)
         if decision:
             return decision
     # A multi-line script can name the vault on one line and write on another, so check

@@ -10,6 +10,7 @@ ids and revs only, never a field value.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import datetime
 from typing import Any, ClassVar, Protocol
 from uuid import UUID
 
@@ -78,3 +79,16 @@ def delete_record(row: SyncedRow) -> None:
     """Delete a synced row (an entry too) and record its tombstone first."""
     record_tombstone(entity_of(row), row.pk, base_rev=row.rev)
     row.delete()
+
+
+MARK_SENT_CHUNK = 500  # well under SQLite's limit of parameters per statement
+
+
+@transaction.atomic
+def mark_sent(change_ids: Iterable[UUID], *, at: datetime) -> None:
+    """Mark exactly these changes sent (the ones sealed in a bundle), never a change
+    written since: that one waits for the next push."""
+    ids = list(change_ids)
+    for start in range(0, len(ids), MARK_SENT_CHUNK):
+        chunk = ids[start : start + MARK_SENT_CHUNK]
+        SyncChange.objects.filter(id__in=chunk, sent_at__isnull=True).update(sent_at=at)

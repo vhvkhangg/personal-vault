@@ -36,6 +36,7 @@ from apps.vault.services.names import (
 from apps.vault.services.outbox import (
     delete_record,
     insert_record,
+    mark_sent,
     record_change,
     record_tombstone,
     save_record,
@@ -111,6 +112,7 @@ __all__ = [
     "group_has_multi_tag_entries",
     "insert_record",
     "load_reference_data",
+    "mark_sent",
     "normalized_if_valid",
     "purge_entry",
     "rebuild_search_index",

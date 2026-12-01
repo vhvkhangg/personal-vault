@@ -62,7 +62,15 @@ def entry_ids_with_tag(tag_id: UUID) -> list[UUID]:
 # registry: `vault` imports no other app.
 
 # Models that never travel, with the reason in the record table (tests/test_outbox_complete).
-NOT_SYNCED = frozenset({"users.user", "vault.syncchange", "sync.machine"})
+NOT_SYNCED = frozenset(
+    {
+        "users.user",
+        "vault.syncchange",
+        "sync.machine",
+        "sync.receivedbundle",
+        "sync.syncproblem",
+    }
+)
 
 
 def _has_rev(model: type[models.Model]) -> bool:

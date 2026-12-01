@@ -59,6 +59,8 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
     "vault.syncchange": (NOT_SYNCED, "the outbox itself"),
     "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
+    "sync.receivedbundle": (NOT_SYNCED, "what this machine received; each keeps its own"),
+    "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
 }  # fmt: skip
 # Apps whose services write nothing synced, with the reason.
 NOT_SYNCED_APPS = {
@@ -80,6 +82,7 @@ NOT_WRITES = {
     "update_work": "through the work modules", "insert_record": "the recorder itself",
     "save_record": "the recorder itself", "delete_record": "the recorder itself",
     "record_change": "the recorder itself", "record_tombstone": "the recorder itself",
+    "mark_sent": "the push marks the outbox itself, never a synced record",
 }  # fmt: skip
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import re
 import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,8 +22,16 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
+from apps.sync.models import MACHINE_NAME_PATTERN
 
 FORMAT, VERSION = "pv-sync", 1
+MACHINE_FORMAT = "pv-sync-machine"  # the machine file (slice 3), same version
+
+# File names in the sync folder (slice 3): a bundle, `desktop-000042.age`; a machine
+# file, `desktop.machine.age`. Anything else is never opened.
+_NAME = rf"(?P<machine>{MACHINE_NAME_PATTERN})"
+_BUNDLE_FILE = re.compile(_NAME + r"-(?P<sequence>[0-9]{6,})\.age")
+_MACHINE_FILE = re.compile(_NAME + r"\.machine\.age")
 
 
 class BundleError(Exception):
@@ -48,6 +57,29 @@ class Bundle:
     created_at: str
     schema: dict[str, str]
     changes: list[dict[str, Any]]
+
+
+def bundle_file_name(machine: str, sequence: int) -> str:
+    return f"{machine}-{sequence:06d}.age"
+
+
+def machine_file_name(machine: str) -> str:
+    return f"{machine}.machine.age"
+
+
+def parse_bundle_file_name(name: str) -> tuple[str, int] | None:
+    """(machine, sequence) of a bundle file name written by this app, else None."""
+    match = _BUNDLE_FILE.fullmatch(name)
+    if match is None:
+        return None
+    machine, sequence = match["machine"], int(match["sequence"])
+    # One spelling per number: `desktop-0000042.age` is not bundle 42.
+    return (machine, sequence) if bundle_file_name(machine, sequence) == name else None
+
+
+def parse_machine_file_name(name: str) -> str | None:
+    match = _MACHINE_FILE.fullmatch(name)
+    return None if match is None else match["machine"]
 
 
 def encode(value: object) -> object:
@@ -108,10 +140,7 @@ def _shape_ok(payload: dict[str, Any]) -> bool:
 
 @sensitive_variables()
 def read_bundle(data: bytes, *, secret: str) -> Bundle:
-    try:
-        payload = json.loads(gzip.decompress(adapters.unseal(data, secret)).decode("utf-8"))
-    except adapters.CannotOpen, OSError, EOFError, zlib.error, ValueError, RecursionError:
-        raise UnreadableBundle from None
+    payload = _open(data, secret)
     if not isinstance(payload, dict):
         raise UnreadableBundle
     if payload.get("format") != FORMAT or payload.get("version") != VERSION:
@@ -129,3 +158,39 @@ def read_bundle(data: bytes, *, secret: str) -> Bundle:
         schema=payload["schema"],
         changes=payload["changes"],
     )
+
+
+def _open(data: bytes, secret: str) -> object:
+    try:
+        return json.loads(gzip.decompress(adapters.unseal(data, secret)).decode("utf-8"))
+    except adapters.CannotOpen, OSError, EOFError, zlib.error, ValueError, RecursionError:
+        raise UnreadableBundle from None
+
+
+@sensitive_variables("secret")
+def make_machine_file(*, machine: str, machine_id: UUID, secret: str) -> bytes:
+    """This machine's name and random id, sealed: whoever opens it shares the passphrase."""
+    payload = {
+        "format": MACHINE_FORMAT,
+        "version": VERSION,
+        "machine": machine,
+        "machine_id": str(machine_id),
+    }
+    return adapters.seal(gzip.compress(json.dumps(payload).encode("utf-8")), secret)
+
+
+@sensitive_variables("secret")
+def read_machine_file(data: bytes, *, secret: str) -> tuple[str, UUID]:
+    """(machine, machine_id), or UnreadableBundle / UnknownBundleFormat."""
+    payload = _open(data, secret)
+    if not isinstance(payload, dict):
+        raise UnreadableBundle
+    if payload.get("format") != MACHINE_FORMAT or payload.get("version") != VERSION:
+        raise UnknownBundleFormat
+    machine, machine_id = payload.get("machine"), payload.get("machine_id")
+    if not isinstance(machine, str) or not isinstance(machine_id, str):
+        raise UnknownBundleFormat
+    try:
+        return machine, UUID(machine_id)
+    except ValueError:
+        raise UnknownBundleFormat from None

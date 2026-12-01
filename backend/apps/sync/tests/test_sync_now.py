@@ -1,0 +1,108 @@
+"""The "Đồng bộ ngay" button, `manage.py sync_now` and the status they show
+(docs/modules/sync.md → Slice 3)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from django.core.management import CommandError, call_command
+
+from apps.fiction.tests.factories import make_fiction
+from apps.sync import bundle, selectors, services
+from apps.sync.models import ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync.tests.fakes import FakeKeys
+from shared.privacy import PrivacyMode
+from tests.helpers import make_owner_client, unlock
+
+SECRET = "một câu thật dài để thử"
+NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
+BUTTON = "/admin/sync/machine/sync-now/"
+
+
+def _set_up(keys: FakeKeys) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+
+
+@pytest.mark.django_db
+def test_the_button_syncs_in_private_mode_only(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    make_fiction("Truyện CANARY-PRIVATE")
+    client = make_owner_client()
+    response = client.post(BUTTON)
+    assert response.status_code == 302  # to the PIN screen
+    assert not drive.exists()  # PUBLIC mode: sent to the PIN, nothing ran
+    unlock(client)
+    assert client.get(BUTTON).status_code == 405  # a write: POST only
+    response = client.post(BUTTON)
+    assert response["Location"] == "/admin/sync/machine/"
+    assert (drive / "desktop-000001.age").exists()
+    page = client.get("/admin/sync/machine/").content.decode()
+    assert "Đồng bộ ngay" in page
+    assert "số 1" in page
+    assert "CANARY-PRIVATE" not in page
+
+
+@pytest.mark.django_db
+def test_the_button_before_set_up_changes_nothing(keys: FakeKeys, drive: Path) -> None:
+    client = make_owner_client()
+    unlock(client)
+    assert client.post(BUTTON).status_code == 302
+    assert not drive.exists()
+    assert "chưa đặt tên" in client.get("/admin/sync/machine/").content.decode()
+
+
+@pytest.mark.django_db
+def test_admin_shows_what_arrived_and_the_problems(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW)
+    ReceivedBundle.objects.create(machine="laptop", sequence=2, received_at=NOW, applied_at=NOW)
+    SyncProblem.objects.create(machine="laptop", kind=ProblemKind.GAP, sequence=3, seen_at=NOW)
+    status = selectors.machine_status(mode=PrivacyMode.PRIVATE)
+    assert [(o.name, o.received, o.waiting) for o in status.others] == [("laptop", 2, 1)]
+    assert [p.machine for p in status.problems] == ["laptop"]
+    assert "3" in status.problems[0].message
+    client = make_owner_client()
+    unlock(client)
+    page = client.get("/admin/sync/machine/").content.decode()
+    assert "đang chờ gói số 3" in page
+
+
+@pytest.mark.django_db
+def test_public_mode_status_shows_no_sync_history(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW)
+    SyncProblem.objects.create(machine="laptop", kind=ProblemKind.GAP, sequence=2, seen_at=NOW)
+    status = selectors.machine_status(mode=PrivacyMode.PUBLIC)
+    assert (status.others, status.problems, status.sequence) == ([], [], 0)
+
+
+@pytest.mark.django_db
+def test_the_command_reports_numbers_and_problems(
+    keys: FakeKeys, drive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _set_up(keys)
+    make_fiction("Truyện CANARY-PRIVATE")
+    call_command("sync_now")
+    out = capsys.readouterr().out
+    assert "Đã gửi gói số 1." in out
+    assert "CANARY-PRIVATE" not in out
+    assert SECRET not in out
+    (drive / "laptop-000002.age").write_bytes(b"x")  # 1 has not arrived
+    call_command("sync_now")
+    assert "laptop: đang chờ gói số 1" in capsys.readouterr().out
+
+
+@pytest.mark.django_db
+def test_the_command_says_what_is_missing(keys: FakeKeys, drive: Path) -> None:
+    with pytest.raises(CommandError, match="sync_setup"):
+        call_command("sync_now")
+    _set_up(keys)
+    drive.mkdir(parents=True)
+    other = bundle.make_machine_file(machine="desktop", machine_id=uuid4(), secret=SECRET)
+    (drive / "desktop.machine.age").write_bytes(other)
+    with pytest.raises(CommandError, match="tên máy"):
+        call_command("sync_now")

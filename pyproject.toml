@@ -135,8 +135,10 @@ name = "Only sync push and pull use sync.records and sync.bundle (every record, 
 type = "forbidden"
 source_modules = ["apps.**", "config.**"]
 forbidden_modules = ["apps.sync.records", "apps.sync.bundle"]
-# Allow-list: the push and pull of slice 3 join it; no admin page, endpoint or other app.
+# Allow-list: the push and pull only; no admin page, endpoint or other app.
 ignore_imports = [
+    "apps.sync.services.transfer -> apps.sync.records",
+    "apps.sync.services.transfer -> apps.sync.bundle",
     "apps.sync.tests.** -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.bundle",
 ]

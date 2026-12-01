@@ -9,9 +9,9 @@ from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
-from apps.sync.models import MACHINE_NAME_MAX_LENGTH, Machine
+from apps.sync.models import MACHINE_NAME_PATTERN, Machine
 
-MACHINE_NAME = re.compile(rf"[a-z0-9][a-z0-9-]{{0,{MACHINE_NAME_MAX_LENGTH - 1}}}")
+MACHINE_NAME = re.compile(MACHINE_NAME_PATTERN)
 PASSPHRASE_MIN_LENGTH = 12  # owner, 2026-12-01
 
 
