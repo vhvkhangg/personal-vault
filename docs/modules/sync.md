@@ -205,6 +205,8 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   `vault.internal`.
 
 ### Deferred
+- For slice 3: the push and pull functions get their own `@sensitive_variables()` and
+  are added by name to both import allow-lists (never by loosening them).
 - Writing and reading the Drive folder, the sequence, checking both machines use the same
   passphrase (slice 3); applying (slice 4); backups (slice 5).
 

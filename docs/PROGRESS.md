@@ -130,9 +130,19 @@ Single place for project state. Update at every step boundary; history lives in 
   rounds each; round-1 code findings (no-op saves, a broken chain, migration order,
   scan and table guards) fixed; round 2 clean. Spec `docs/modules/sync.md` → Slice 1,
   plan `docs/plans/5-1-outbox.md`.
-- Phase 5, slice 2 **The bundle format and the keys**: spec approved
-  (`docs/modules/sync.md` → Slice 2); plan `docs/plans/5-2-bundle.md`. Built (pyrage and
-  keyring, the sync app and setup, record reading, bundle make and read). Next: gate, review.
+- Phase 5, slice 2 **The bundle format and the keys**: **done** on 2026-12-01 (`pyrage`
+  1.4.0 and `keyring` 25.7.0, owner approved; the `sync` app: this machine's name,
+  `manage.py sync_setup`, the passphrase (12+ characters, NFC) only in Windows Credential
+  Manager under a per-environment entry, admin status; `vault.internal` reads every
+  column of every synced model by the record table's rules; `sync.records` collapses
+  unsent changes per record in one transaction; `sync.bundle` format v1 = age(gzip(JSON))
+  with fixed errors, shape and applied-schema checks; import-linter lets only the
+  push/pull use records and bundles). Code + privacy review: 3 rounds each; round-1
+  importants (shared dev/prod key entry, an unguarded read scope, NFC, shapes, schema
+  source, consistent reads) and round-2 importants (an evaluated change list, an
+  unguarded opened bundle) fixed; round 3 clean. Spec `docs/modules/sync.md` → Slice 2,
+  plan `docs/plans/5-2-bundle.md`. Next: slice 3 spec (push and pull through the Drive
+  folder).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
