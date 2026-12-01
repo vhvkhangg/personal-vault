@@ -28,6 +28,8 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 | argon2-cffi | 25.1.0 | Argon2 password hashing |
 | waitress | 3.0.2 | WSGI server for Windows, bound to 127.0.0.1 |
 | whitenoise | 6.12.0 | Serves static files (`WHITENOISE_USE_FINDERS`, no collectstatic) |
+| pyrage | 1.4.0 | age passphrase encryption (scrypt) for sync bundles, backups, PRIVATE media (brief §4.4). MIT; Rust `abi3` wheel for win_amd64, runs on 3.14 (tested 2026-12-01). Released 2026-08-23. Owner approved 2026-12-01 |
+| keyring | 25.7.0 | The passphrase in Windows Credential Manager (brief §4.4). MIT; pulls pywin32-ctypes 0.2.3, jaraco.classes 3.4.0, jaraco.functools 4.6.0, jaraco.context 6.1.2, more-itertools 11.2.1 (checked 2026-11-30). Owner approved 2026-12-01 |
 | ruff (dev) | 0.17.4 | Format + lint incl. `S` and `T20`. 0.17.5/0.17.6 were < 2 weeks old |
 | mypy (dev) | 2.4.1 | Strict type checking |
 | django-stubs (dev) | 6.1.2 | Django types for mypy |
