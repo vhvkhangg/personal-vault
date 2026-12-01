@@ -58,9 +58,13 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "film.episode": ("child", "film_id"), "people.followdecision": ("child", "account_id"),
     "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
     "vault.syncchange": (NOT_SYNCED, "the outbox itself"),
+    "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
 }  # fmt: skip
 # Apps whose services write nothing synced, with the reason.
-NOT_SYNCED_APPS = {"users": "the login and PIN of this machine only"}
+NOT_SYNCED_APPS = {
+    "users": "the login and PIN of this machine only",
+    "sync": "this machine's own setup, and the bundles themselves",
+}
 # Public service functions that write nothing to sync, with the reason.
 NOT_WRITES = {
     "clean_group_name": "a check", "clean_reference_name": "a check",

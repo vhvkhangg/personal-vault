@@ -31,6 +31,7 @@ INSTALLED_APPS = [
     "apps.fiction",
     "apps.film",
     "apps.people",
+    "apps.sync",
 ]
 
 MIDDLEWARE = [

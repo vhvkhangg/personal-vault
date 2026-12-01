@@ -394,7 +394,7 @@ def test_only_users_decides_the_privacy_mode() -> None:
 
 # Cross-cutting apps sit beside the feature apps; feature apps register into them
 # (docs/architecture.md → Dependencies between apps).
-CROSS_CUTTING = {"portability"}
+CROSS_CUTTING = {"portability", "sync"}
 CROSS_CUTTING_MAY_IMPORT = {"vault"}
 
 

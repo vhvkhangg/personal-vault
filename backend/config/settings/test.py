@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -19,3 +20,7 @@ PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 # Test-only app: entries with text fields and endpoints for the canary scan
 # (backend/tests/canary). Never installed outside tests.
 INSTALLED_APPS = [*INSTALLED_APPS, "tests.canary.testapp"]  # noqa: F405
+
+# Tests never reach the real Windows Credential Manager: any use outside a fake key store
+# fails loudly (keyring reads this when it first picks a backend).
+os.environ["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"
