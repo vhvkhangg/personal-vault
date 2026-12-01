@@ -94,7 +94,8 @@ def _open_session() -> _Session:
 @sensitive_variables()
 def _claim_name(session: _Session) -> None:
     """Leave this machine's sealed id in the folder, or check the one there is ours: the
-    same name with another id (or another passphrase) is a second machine."""
+    same name with another id is a second machine; a file that no longer opens was sealed
+    with this machine's earlier passphrase (or, rarely, by a same-named machine)."""
     machine = session.machine
     name = bundle.machine_file_name(machine.name)
     if name not in session.names:

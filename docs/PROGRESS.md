@@ -142,12 +142,21 @@ Single place for project state. Update at every step boundary; history lives in 
   source, consistent reads) and round-2 importants (an evaluated change list, an
   unguarded opened bundle) fixed; round 3 clean. Spec `docs/modules/sync.md` → Slice 2,
   plan `docs/plans/5-2-bundle.md`.
-- Phase 5, slice 3 **Push and pull**: spec approved 2026-12-01 (all defaults), plan
-  `docs/plans/5-3-push-pull.md`. Next: tests first, then plan steps 1–5.
+- Phase 5, slice 3 **Push and pull**: **done** on 2026-12-01 (`PV_SYNC_DIR` →
+  `PV-Sync`; push seals the waiting changes into the next numbered bundle, temp file then
+  rename, never replacing a file, marks exactly those changes sent; pull receives the
+  other machine's bundles in order, waits at a gap, keeps no content; a sealed machine
+  file checks the passphrase and the name; "Đồng bộ ngay" in admin and `sync_now`; the
+  guard hook protects the real sync folder and the real passphrase). Code + privacy
+  review: 2 rounds each, round 2 clean. Spec `docs/modules/sync.md`, plan
+  `docs/plans/5-3-push-pull.md`. Next: slice 4 spec (apply received bundles, conflicts,
+  automatic sync).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
 ## Owner actions
+- [ ] For real sync (slice 6, not needed yet): add `PV_SYNC_DIR` (a folder inside
+      Google Drive for desktop) to `.env` on both machines.
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it. Admin has no vault data yet.
 
