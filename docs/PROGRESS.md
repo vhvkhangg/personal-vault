@@ -161,11 +161,14 @@ Single place for project state. Update at every step boundary; history lives in 
   while its record waits in a conflict (judged on the other machine's own rows); review
   round 3 found and fixed the person-role case.
 - Gate speed (measured 2026-12-01, gate ~27 min): the canary scan is ~10.5 min in three
-  tests (414 s, 111 s, 104 s); each sync test 10–16 s (real age/scrypt). Proposed, waiting
-  for the owner: `pytest-xdist` (a new dependency) with the canary scan split per probe,
-  and a fast fake cipher in most sync tests (a few keep the real one).
+  tests (414 s, 111 s, 104 s); each sync test 10–16 s (real age/scrypt); tests run on one
+  core of 16. Approved by the owner (2026-12-01): add `pytest-xdist` (3.8.0 on PyPI,
+  2025-07-01; check it on Python 3.14 and with pytest-cov, record it in
+  `docs/tech-stack.md`), split the canary scan per probe so it runs in parallel (same
+  checks), and a fast fake cipher in most sync tests (a few keep the real one). Target:
+  gate ~6–8 min (estimate).
 - Working rule (owner, 2026-12-01): each slice starts in a fresh session with `/resume`.
-  Next: the gate speed-up if approved, then the slice 5 spec (resolve conflicts).
+  Next: the gate speed-up (approved, above), then the slice 5 spec (resolve conflicts).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
