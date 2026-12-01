@@ -200,6 +200,10 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   one fixed error each, nothing applied.
 - No plain text: the bundle bytes contain no record value (the canary marker) and start
   with the age header.
+- The cipher is an adapter too (`Cipher`): age's scrypt takes about a second per call on
+  purpose, so most sync tests use a fast fake with the same contract (a wrong passphrase
+  or a damaged file does not open). The file, wrong-passphrase, accent and whole-database
+  round-trip tests keep the real age cipher.
 - `sync_setup`: name rules, passphrase typed twice and at least 12 characters, stored
   through the `KeyStore` fake, never printed.
 - Architecture: `sync` imports no feature app; only `sync` and indexing read

@@ -38,6 +38,7 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 | pytest (dev) | 9.2.0 | Test runner |
 | pytest-django (dev) | 4.14.0 | Django integration |
 | pytest-cov (dev) | 7.1.0 | Branch coverage |
+| pytest-xdist (dev) | 3.8.0 | Parallel tests in the gate (`-n auto`), with `execnet` 2.1.2. MIT. Released 2025-07-01; PyPI lists Python ≥3.9 (no 3.14 classifier), tested on 3.14 with pytest-cov 2026-12-01. Owner approved 2026-12-01 |
 | hypothesis (dev) | 6.170.15 | Property tests. 6.170.16/17 were < 2 weeks old |
 
 ## CI

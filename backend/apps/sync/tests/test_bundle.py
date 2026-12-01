@@ -84,7 +84,7 @@ def test_a_record_made_and_deleted_before_sending_travels_not_at_all() -> None:
 
 
 @pytest.mark.django_db
-def test_no_plain_text_in_the_file() -> None:
+def test_no_plain_text_in_the_file(real_cipher: None) -> None:
     populate()
     data, _ = _seal_all()
     assert data.startswith(b"age-encryption.org/v1")
@@ -93,7 +93,7 @@ def test_no_plain_text_in_the_file() -> None:
 
 
 @pytest.mark.django_db
-def test_a_bundle_that_cannot_be_read_says_so_and_nothing_more() -> None:
+def test_a_bundle_that_cannot_be_read_says_so_and_nothing_more(real_cipher: None) -> None:
     make_fiction("Truyện CANARY-PRIVATE")
     data, _ = _seal_all()
     with pytest.raises(bundle.UnreadableBundle) as wrong:

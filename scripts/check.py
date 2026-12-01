@@ -30,6 +30,9 @@ LINT_TARGETS = ["backend", "scripts", ".claude/hooks"]
 # Brief §13: branch coverage ≥ 90% for users, vault, sync and privacy code, ≥ 80% overall.
 CORE_COVERAGE = "*/apps/users/*,*/apps/vault/*,*/apps/sync/*"
 MAX_OUTPUT_LINES = 200
+# pytest-xdist: one test process per CPU core. The canary scan is one test per probe, so
+# it spreads over them; a single test file run by hand stays in one process.
+PARALLEL = ["-n", "auto"]
 
 
 def tool(name: str) -> str:
@@ -90,9 +93,9 @@ STEPS = [
     Step(
         "tests",
         lambda fast: (
-            [tool("pytest")]
+            [tool("pytest"), *PARALLEL]
             if fast
-            else [tool("pytest"), "--cov", "--cov-report=", "--cov-fail-under=80"]
+            else [tool("pytest"), *PARALLEL, "--cov", "--cov-report=", "--cov-fail-under=80"]
         ),
     ),
     Step(

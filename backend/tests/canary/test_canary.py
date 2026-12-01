@@ -1,4 +1,7 @@
-"""The canary scan over every endpoint (docs/privacy.md → How it is tested)."""
+"""The canary scan over every endpoint (docs/privacy.md → How it is tested).
+
+The scan runs as one test per probe, each on freshly built fixtures, so the gate can
+spread the probes over several processes (pytest-xdist)."""
 
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
-from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES
+from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES, Probe
 from tests.canary.scan import (
     WRITE_LEAK,
     all_requests,
@@ -30,6 +33,22 @@ from tests.helpers import make_owner_client, unlock
 
 REAL_PROBES = [probe for probe in PROBES if not probe.leaky]
 LEAKY_PROBES = [probe for probe in PROBES if probe.leaky]
+# Data endpoints only in the differential check: pages embed a fresh CSRF token on every
+# render.
+DATA_PROBES = [probe for probe in REAL_PROBES if probe.returns_data or probe.differential]
+WRITE_PROBES = [probe for probe in REAL_PROBES if probe.mutates]
+CONTROL_PROBES = [probe for probe in REAL_PROBES if probe.returns_data]
+# Writes that really delete PRIVATE rows in PRIVATE mode (then rolled back).
+PURGES = {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
+
+
+def probe_name(probe: Probe) -> str:
+    """The test id: method and path as requested (several probes share an endpoint)."""
+    return f"{probe.endpoint[0]} {probe.path}"
+
+
+def each(probes: list[Probe]) -> pytest.MarkDecorator:
+    return pytest.mark.parametrize("probe", probes, ids=probe_name)
 
 
 @pytest.fixture
@@ -62,11 +81,12 @@ def test_every_endpoint_is_probed_or_allowlisted() -> None:
 
 
 @pytest.mark.django_db
+@each(REAL_PROBES)
 def test_public_mode_never_shows_private_data(
-    owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture
+    probe: Probe, owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    leaks = scan_public(REAL_PROBES, fixtures, owner)
+    leaks = scan_public([probe], fixtures, owner)
     assert [str(leak) for leak in leaks] == []
     # Logs may carry ids (hard rule 2; Django echoes request paths), never content.
     assert CANARY not in caplog.text
@@ -74,41 +94,46 @@ def test_public_mode_never_shows_private_data(
 
 
 @pytest.mark.django_db
-def test_public_responses_ignore_private_data(owner: Client, fixtures: Fixtures) -> None:
+@each(DATA_PROBES)
+def test_public_responses_ignore_private_data(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
     # Differential check: counts, totals and pages must not change with PRIVATE rows.
-    # Data endpoints only: pages embed a fresh CSRF token on every render.
-    data_probes = [probe for probe in REAL_PROBES if probe.returns_data or probe.differential]
-    with_private = snapshot_public(data_probes, fixtures, owner)
+    with_private = snapshot_public([probe], fixtures, owner)
     delete_private(fixtures)
-    without_private = snapshot_public(data_probes, fixtures, owner)
+    without_private = snapshot_public([probe], fixtures, owner)
     changed = [path for path in with_private if with_private[path] != without_private[path]]
     assert changed == []
 
 
+def test_the_purges_are_write_probes() -> None:
+    assert {probe.endpoint for probe in WRITE_PROBES} >= PURGES
+
+
 @pytest.mark.django_db
-def test_write_probes_leave_the_fixtures_as_they_were(owner: Client, fixtures: Fixtures) -> None:
+@each(WRITE_PROBES)
+def test_write_probes_leave_the_fixtures_as_they_were(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
     def state() -> list[tuple[object, ...]]:
         return list(Entry.objects.order_by("pk").values_list("pk", "deleted_at", "rev"))
 
     before = state()
-    writes = [probe for probe in REAL_PROBES if probe.mutates]
-    assert writes, "the trash probes are writes"
-    scan_public(writes, fixtures, owner, states=("public",))  # the main scan does all states
+    scan_public([probe], fixtures, owner, states=("public",))  # the main scan does all states
     unlock(owner)  # PRIVATE mode: purge and empty really delete PRIVATE rows here
-    deleted = set()
-    for probe in writes:
-        for request in all_requests(probe, fixtures):
-            if send(owner, probe, request).status_code == 204:
-                deleted.add(probe.endpoint)
-    # Purge and empty really ran (and were rolled back), not only answered "not found".
-    assert {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")} <= deleted
+    statuses = {
+        send(owner, probe, request).status_code for request in all_requests(probe, fixtures)
+    }
+    if probe.endpoint in PURGES:
+        # Purge and empty really ran (and were rolled back), not only answered "not found".
+        assert 204 in statuses
     assert state() == before
 
 
 def test_every_write_probe_is_marked_as_one() -> None:
-    # An unmarked write would keep its changes for later probes and skip the PRIVATE-row
-    # check. Dedup, search and the quick check are POST only to keep words out of URLs:
-    # they read.
+    # An unmarked write would keep its changes for the probe's later requests and skip the
+    # PRIVATE-row check. Dedup, search and the quick check are POST only to keep words out
+    # of URLs: they read.
     reads_by_post = {
         ("POST", "/api/dedup"),
         ("POST", "/api/search"),
@@ -124,12 +149,13 @@ def test_every_write_probe_is_marked_as_one() -> None:
 
 
 @pytest.mark.django_db
+@each(CONTROL_PROBES)
 def test_private_mode_shows_private_data(
-    owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture
+    probe: Probe, owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture
 ) -> None:
     # Positive control: proves the scan looks where PRIVATE data would appear.
     caplog.set_level(logging.DEBUG)
-    assert positive_control(REAL_PROBES, fixtures, owner) == []
+    assert positive_control([probe], fixtures, owner) == []
     # Logs carry ids only, in PRIVATE mode too (hard rule 2).
     assert CANARY not in caplog.text
     assert normalize_name(CANARY) not in caplog.text

@@ -14,7 +14,7 @@ from pytest_django.fixtures import Settings
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import bundle, records, services
 from apps.sync.models import Machine, ProblemKind, SyncProblem
-from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 
@@ -56,7 +56,8 @@ def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Pa
     assert (sent.machine, sent.sequence) == ("desktop", 1)
     assert sent.changes == json.loads(json.dumps(expected, default=bundle.encode))
     for path in drive.iterdir():  # the bundle, the machine file, no temporary file left
-        assert b"CANARY-PRIVATE" not in path.read_bytes()
+        # Sealed through the cipher adapter (secrecy itself: test_bundle, real cipher).
+        assert path.read_bytes().startswith(FakeCipher.HEADER)
     assert sorted(p.name for p in drive.iterdir()) == ["desktop-000001.age", "desktop.machine.age"]
     assert _unsent() == 0
     machine = Machine.objects.get()

@@ -102,7 +102,9 @@ def test_setup_refuses_a_window_that_cannot_hide_typing(
 
 
 @pytest.mark.django_db
-def test_a_passphrase_typed_with_decomposed_accents_is_the_same(keys: FakeKeys) -> None:
+def test_a_passphrase_typed_with_decomposed_accents_is_the_same(
+    keys: FakeKeys, real_cipher: None
+) -> None:
     import unicodedata
 
     services.set_passphrase(unicodedata.normalize("NFD", PASSPHRASE))

@@ -25,6 +25,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-django==4.14.0",
     "pytest-cov==7.1.0",
+    "pytest-xdist==3.8.0",
     "hypothesis==6.170.15",
 ]
 
@@ -87,6 +88,8 @@ pythonpath = ["backend"]
 testpaths = ["backend", ".claude/hooks/tests"]
 addopts = ["-q", "--strict-markers", "-p", "no:cacheprovider", "--ds=config.settings.test"]
 filterwarnings = ["error"]
+# A probe list that turns empty fails instead of silently skipping its canary test.
+empty_parameter_set_mark = "fail_at_collect"
 
 [tool.coverage.run]
 branch = true

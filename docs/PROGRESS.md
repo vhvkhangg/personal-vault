@@ -166,9 +166,12 @@ Single place for project state. Update at every step boundary; history lives in 
   2025-07-01; check it on Python 3.14 and with pytest-cov, record it in
   `docs/tech-stack.md`), split the canary scan per probe so it runs in parallel (same
   checks), and a fast fake cipher in most sync tests (a few keep the real one). Target:
-  gate ~6–8 min (estimate).
+  gate ~6–8 min (estimate). **Done** on 2026-12-01: `pytest-xdist` 3.8.0 with `-n auto`
+  in the gate; the `Cipher` adapter and a fast fake (four sync tests keep the app's age
+  cipher); the canary as one test per probe (466 tests, each on fresh fixtures, same
+  checks). Gate ~27 min → 5.5 min (verified, desktop, 16 cores). Code + privacy review.
 - Working rule (owner, 2026-12-01): each slice starts in a fresh session with `/resume`.
-  Next: the gate speed-up (approved, above), then the slice 5 spec (resolve conflicts).
+  Next: the slice 5 spec (resolve conflicts), in a fresh session.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

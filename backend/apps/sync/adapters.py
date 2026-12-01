@@ -1,7 +1,7 @@
 """External systems behind small adapters (Pattern: Adapter; docs/modules/sync.md →
 Slices 2 and 3): the key store (Windows Credential Manager through `keyring`), the cipher
 (age passphrase encryption through `pyrage`) and the sync folder in Google Drive for
-desktop. Tests pass a fake key store and a temporary folder.
+desktop. Tests pass a fake key store, a fake cipher and a temporary folder.
 
 The key store's entry name comes from settings (`SYNC_KEY_SERVICE`): real use and
 development never share a passphrase. A passphrase is NFC-normalised wherever it is
@@ -55,20 +55,44 @@ class CannotOpen(Exception):
     """A wrong passphrase or a damaged file: nothing in the message, on purpose."""
 
 
+class Cipher(Protocol):
+    """Passphrase encryption; `decrypt` raises CannotOpen for a wrong passphrase or a
+    damaged file."""
+
+    def encrypt(self, data: bytes, secret: str) -> bytes: ...
+    def decrypt(self, data: bytes, secret: str) -> bytes: ...
+
+
+class AgeCipher:
+    """age passphrase (scrypt) encryption. scrypt is slow by design (about a second per
+    call), so most tests use a fast fake (`apps/sync/tests/fakes.py`)."""
+
+    @sensitive_variables("data", "secret")
+    def encrypt(self, data: bytes, secret: str) -> bytes:
+        sealed: bytes = passphrase.encrypt(data, secret)
+        return sealed
+
+    @sensitive_variables("secret", "opened")
+    def decrypt(self, data: bytes, secret: str) -> bytes:
+        try:
+            opened: bytes = passphrase.decrypt(data, secret)
+        except DecryptError, ValueError, TypeError:
+            raise CannotOpen from None
+        return opened
+
+
+# The one cipher; most tests replace it with a fake.
+cipher: Cipher = AgeCipher()
+
+
 @sensitive_variables("data", "secret")
 def seal(data: bytes, secret: str) -> bytes:
-    """age passphrase (scrypt) encryption."""
-    sealed: bytes = passphrase.encrypt(data, normalized(secret))
-    return sealed
+    return cipher.encrypt(data, normalized(secret))
 
 
-@sensitive_variables("secret", "opened")
+@sensitive_variables("secret")
 def unseal(data: bytes, secret: str) -> bytes:
-    try:
-        opened: bytes = passphrase.decrypt(data, normalized(secret))
-    except DecryptError, ValueError, TypeError:
-        raise CannotOpen from None
-    return opened
+    return cipher.decrypt(data, normalized(secret))
 
 
 FOLDER_NAME = "PV-Sync"
