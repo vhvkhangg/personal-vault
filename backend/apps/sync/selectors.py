@@ -24,7 +24,7 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
 )
-from apps.sync.records import current_record
+from apps.sync.records import current_record as _current_record
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
@@ -194,7 +194,7 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
     conflict = Conflict.objects.filter(pk=conflict_id).first()
     if conflict is None:
         return None
-    here = _flat(current_record(conflict.entity, conflict.entity_id))
+    here = _flat(_current_record(conflict.entity, conflict.entity_id))
     there = _flat(conflict.incoming_item()["record"])
     rows = [
         ConflictRow(

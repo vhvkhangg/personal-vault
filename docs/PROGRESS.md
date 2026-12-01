@@ -150,10 +150,15 @@ Single place for project state. Update at every step boundary; history lives in 
   guard hook protects the real sync folder and the real passphrase). Code + privacy
   review: 2 rounds each, round 2 clean. Spec `docs/modules/sync.md`, plan
   `docs/plans/5-3-push-pull.md`.
-- Phase 5, slice 4 **Apply and conflict queue**: spec approved 2026-12-01 (all
-  defaults; Phase 5 now has 7 slices). Next: plan `docs/plans/5-4-apply.md`, then tests
-  first. The Windows desktop app is decided for Phase 9 (brief §9); backend and RAG
-  come first.
+- Phase 5, slice 4 **Apply and conflict queue**: **done** on 2026-12-01 (received
+  bundles apply in order, one per transaction, by the rule table; records checked
+  against the models and written as stored by `vault.replica`; clashes and missing
+  links wait as conflicts; admin shows the queue with both versions, PRIVATE only;
+  automatic sync at start and every 15 minutes in the real app). Code + privacy review:
+  2 rounds each, round 2 clean. Spec `docs/modules/sync.md`, plan
+  `docs/plans/5-4-apply.md`. The Windows desktop app is decided for Phase 9 (brief §9).
+  Owner question pending: should a hide (PRIVATE/NSFW) made on the other machine apply
+  even while that record waits in a conflict? Next: slice 5 spec (resolve conflicts).
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
