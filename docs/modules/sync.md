@@ -209,7 +209,7 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - For slice 3: the push and pull functions get their own `@sensitive_variables()` and
   are added by name to both import allow-lists (never by loosening them).
 - Writing and reading the Drive folder, the sequence, checking both machines use the same
-  passphrase (slice 3); applying (slice 4); backups (slice 5).
+  passphrase (slice 3); applying (slice 4); backups (slice 6).
 
 Decisions (owner, 2026-12-01): `pyrage` and `keyring` added; the `sync` app created; a
 passphrase of at least 12 characters, kept only in Windows Credential Manager; machine
@@ -302,14 +302,14 @@ For the other machine's files, in sequence order:
 
 ### Deferred
 - Applying received bundles and the conflict queue (slice 4); automatic sync timing
-  (slice 4); backups (slice 5); clearing old bundles from the folder (later, with
+  (slice 4); backups (slice 6); clearing old bundles from the folder (later, with
   backups);
   changing the passphrase once bundles exist (this slice reports the own machine file
   that no longer opens and asks for the old passphrase); a temporary file left by a
   crash mid-write stays in the folder, sealed and ignored.
 
 Decisions (owner, 2026-12-01): the folder is `PV_SYNC_DIR` in `.env`, filled in by the
-owner for real use (slice 6), with `PV-Sync` inside; slice 3 syncs on the button and the
+owner for real use (slice 7), with `PV-Sync` inside; slice 3 syncs on the button and the
 command, automatic sync comes with applying (slice 4); a `<machine>.machine.age` file
 proves the shared passphrase and refuses a second machine with the same name; the app
 never deletes or rewrites a bundle (clearing old ones later, with backups); a missing
@@ -318,11 +318,11 @@ number waits and is shown, never skipped.
 ## Slice 4 — Apply received bundles and the conflict queue
 
 ### What the owner gets
-After "Đồng bộ ngay" (and automatically, open question 2), what the other machine wrote
+After "Đồng bộ ngay" (and automatically, below), what the other machine wrote
 appears on this one: new and edited records, the trash, deletions, sensitivity. When
 both machines changed the same record since they last agreed, nothing is overwritten:
 the record waits in a conflict queue in admin, which shows both versions side by side
-(resolving it is slice 5, open question 1). Admin shows how many bundles are applied and
+(resolving it is slice 5). Admin shows how many bundles are applied and
 how many conflicts are open.
 
 ### Order and units
@@ -386,7 +386,7 @@ bundle is still checked before anything is written:
 | `Tombstone` | `entity`, `entity_id`, `rev`, `deleted_at` | The latest per record |
 
 ### Automatic sync
-At app start and every 15 minutes while the app runs (open question 2): one background
+At app start and every 15 minutes while the app runs: one background
 thread in the real app process (the start script), never in development or tests,
 calling the same `sync_now`; a failed run is a problem in admin, never a crash.
 
@@ -415,5 +415,13 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
   as a problem.
 
 ### Deferred
-- Resolving conflicts (slice 5 if split, open question 1); backups; clearing old bundles
+- Resolving conflicts (slice 5); backups (slice 6); clearing old bundles
   and sent outbox rows; changing the passphrase once bundles exist.
+
+Decisions (owner, 2026-12-01): applying and the conflict queue are slice 4, resolving
+conflicts slice 5 (keep this machine's version or take the other's, for the whole record;
+per field later if needed), backups slice 6, the real run slice 7; automatic sync at start
+and every 15 minutes in the real app process, never in development or tests; the queue
+keeps the other machine's version in the database until resolved; the second machine
+starts empty (records made separately on both before the first sync would become
+duplicates); a conflict is resolved on one machine only (admin says so).

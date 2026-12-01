@@ -49,9 +49,10 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 1. Outbox written by every service; `rev` per write.
 2. Bundle format and encryption (age passphrase, keyring).
 3. Push and pull through the Drive folder; applied-bundle tracking.
-4. Apply with conflict queue; conflict resolution in admin.
-5. Daily encrypted backup with retention; restore command; restore test.
-6. Real run between the two machines.
+4. Apply received bundles; conflict queue; automatic sync.
+5. Conflict resolution in admin (keep this machine's version or take the other's).
+6. Daily encrypted backup with retention; restore command; restore test.
+7. Real run between the two machines.
 
 ## Phase 6 — finance
 1. Wallets, currencies, categories.

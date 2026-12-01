@@ -150,13 +150,14 @@ Single place for project state. Update at every step boundary; history lives in 
   guard hook protects the real sync folder and the real passphrase). Code + privacy
   review: 2 rounds each, round 2 clean. Spec `docs/modules/sync.md`, plan
   `docs/plans/5-3-push-pull.md`.
-- Phase 5, slice 4 **Apply and conflict queue**: spec written (`docs/modules/sync.md`
-  → Slice 4). Next: owner approval and open questions.
+- Phase 5, slice 4 **Apply and conflict queue**: spec approved 2026-12-01 (all
+  defaults; Phase 5 now has 7 slices). Next: plan `docs/plans/5-4-apply.md`, then tests
+  first. Owner question pending: a Windows desktop app instead of the browser.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
 ## Owner actions
-- [ ] For real sync (slice 6, not needed yet): add `PV_SYNC_DIR` (a folder inside
+- [ ] For real sync (slice 7, not needed yet): add `PV_SYNC_DIR` (a folder inside
       Google Drive for desktop) to `.env` on both machines.
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it. Admin has no vault data yet.
