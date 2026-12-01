@@ -131,7 +131,8 @@ changes wait. Nothing is sent yet (slice 3); this slice makes the file that will
   behind a small `KeyStore` adapter (Pattern: Adapter) that tests replace with a fake.
 
 ### What a bundle holds (format version 1)
-A bundle is one file, `<machine>-<sequence>.age` (slice 3 writes it), made of:
+A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
+(`desktop-000042.age`, so a sort by name is the order; slice 3 writes it), made of:
 `age passphrase encryption (scrypt)` of `gzip` of UTF-8 JSON:
 
 ```json
@@ -158,7 +159,7 @@ A bundle is one file, `<machine>-<sequence>.age` (slice 3 writes it), made of:
 ### Use cases
 - `sync_setup` (command): the machine name (asked once; changing it later is refused
   once a bundle was sent, slice 3) and the passphrase, typed twice, at least 12
-  characters (open question 3); `--passphrase-only` to type it again on this machine.
+  characters (owner, 2026-12-01); `--passphrase-only` to type it again on this machine.
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
   (format, version and schema checked; a wrong passphrase or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
@@ -189,4 +190,10 @@ A bundle is one file, `<machine>-<sequence>.age` (slice 3 writes it), made of:
 ### Deferred
 - Writing and reading the Drive folder, the sequence, checking both machines use the same
   passphrase (slice 3); applying (slice 4); backups (slice 5).
+
+Decisions (owner, 2026-12-01): `pyrage` and `keyring` added; the `sync` app created; a
+passphrase of at least 12 characters, kept only in Windows Credential Manager; machine
+names such as `desktop` and `laptop`; bundle format version 1 as above (age of gzip of
+JSON, the full state of each changed record); the file name is the machine and the
+sequence only, no date or time (Drive keeps each file's time, the bundle its own).
 
