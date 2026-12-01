@@ -17,6 +17,7 @@ from apps.sync.services.setup import (
 from apps.sync.services.transfer import (
     NoSyncFolder,
     NotSetUp,
+    PassphraseChanged,
     SameMachineName,
     SyncError,
     SyncFolderFailed,
@@ -32,6 +33,7 @@ __all__ = [
     "MachineNameLocked",
     "NoSyncFolder",
     "NotSetUp",
+    "PassphraseChanged",
     "PassphraseTooShort",
     "SameMachineName",
     "SetupError",

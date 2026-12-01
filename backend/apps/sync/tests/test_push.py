@@ -13,8 +13,9 @@ from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import bundle, records, services
-from apps.sync.models import Machine
+from apps.sync.models import Machine, ProblemKind, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
+from apps.vault import services as vault
 from apps.vault.models import SyncChange
 
 SECRET = "một câu thật dài để thử"
@@ -54,7 +55,9 @@ def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Pa
     sent = bundle.read_bundle((drive / "desktop-000001.age").read_bytes(), secret=SECRET)
     assert (sent.machine, sent.sequence) == ("desktop", 1)
     assert sent.changes == json.loads(json.dumps(expected, default=bundle.encode))
-    assert b"CANARY-PRIVATE" not in (drive / "desktop-000001.age").read_bytes()
+    for path in drive.iterdir():  # the bundle, the machine file, no temporary file left
+        assert b"CANARY-PRIVATE" not in path.read_bytes()
+    assert sorted(p.name for p in drive.iterdir()) == ["desktop-000001.age", "desktop.machine.age"]
     assert _unsent() == 0
     machine = Machine.objects.get()
     assert (machine.sequence, machine.last_push_at) == (1, NOW)
@@ -100,23 +103,15 @@ def test_changes_stay_waiting_when_the_file_cannot_be_written(
 
 
 @pytest.mark.django_db
-def test_a_change_written_after_the_read_waits_for_the_next_push(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _set_up(keys)
-    make_fiction("Một")
-    real = records.unsent_items
-
-    def read_then_someone_writes() -> tuple[list, list]:  # type: ignore[type-arg]
-        result = real()
-        make_fiction("Hai")  # lands after the read, before the bundle is marked sent
-        return result
-
-    monkeypatch.setattr(records, "unsent_items", read_then_someone_writes)
-    services.push(now=NOW)
-    assert _unsent() > 0  # the late change was not in bundle 1, so it is not marked
-    monkeypatch.undo()
-    assert services.push(now=NOW) == 2
+def test_only_the_changes_read_for_the_bundle_are_marked_sent() -> None:
+    """More than one chunk of ids, and a change written after the read stays unsent."""
+    for _ in range(505):  # past one chunk of 500 ids
+        vault.record_change("vault.tag", uuid4(), base_rev=None, rev=uuid4())
+    sealed, _ = records.unsent_items()
+    late = SyncChange.objects.create(entity="vault.tag", entity_id=uuid4(), rev=uuid4())
+    vault.mark_sent(sealed, at=NOW)
+    assert SyncChange.objects.filter(sent_at=NOW).count() == len(sealed)
+    assert list(SyncChange.objects.filter(sent_at__isnull=True)) == [late]
 
 
 @pytest.mark.django_db
@@ -153,3 +148,17 @@ def test_a_second_machine_with_the_same_name_is_refused(keys: FakeKeys, drive: P
         services.push(now=NOW)
     assert _bundles(drive) == []
     assert _unsent() > 0
+
+
+@pytest.mark.django_db
+def test_a_changed_passphrase_is_not_taken_for_another_machine(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    services.push(now=NOW)  # this machine's id file, sealed with SECRET
+    keys.set("một passphrase mới hoàn toàn")
+    with pytest.raises(services.PassphraseChanged):
+        services.sync_now(now=NOW)
+    problem = SyncProblem.objects.get()
+    assert (problem.machine, problem.kind) == ("desktop", ProblemKind.OWN_PASSPHRASE)
+    keys.set(SECRET)  # the old one typed again
+    services.sync_now(now=NOW)
+    assert not SyncProblem.objects.exists()

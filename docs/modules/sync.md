@@ -189,7 +189,8 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - Records are read through `vault.internal` (every row), never through `api`, `admin`
   or the PUBLIC/PRIVATE selectors; only `sync.records` may read it and only the push may
   read `sync.records`; `sync` exposes no endpoint in this slice. The secret and the plain
-  text are marked `sensitive_variables`, so an error page never shows them.
+  text are marked `sensitive_variables`, so an error report never shows them (Django
+  honours that only with DEBUG off, as in real use; development data is synthetic).
 
 ### Tests (written first)
 - Round trip: every synced model (the record table of slice 1) of a populated database
@@ -302,7 +303,10 @@ For the other machine's files, in sequence order:
 ### Deferred
 - Applying received bundles and the conflict queue (slice 4); automatic sync timing
   (slice 4); backups (slice 5); clearing old bundles from the folder (later, with
-  backups).
+  backups);
+  changing the passphrase once bundles exist (this slice reports the own machine file
+  that no longer opens and asks for the old passphrase); a temporary file left by a
+  crash mid-write stays in the folder, sealed and ignored.
 
 Decisions (owner, 2026-12-01): the folder is `PV_SYNC_DIR` in `.env`, filled in by the
 owner for real use (slice 6), with `PV-Sync` inside; slice 3 syncs on the button and the

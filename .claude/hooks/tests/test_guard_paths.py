@@ -81,6 +81,34 @@ def test_the_real_sync_folder_is_guarded_like_the_data_dir(guard: Guard) -> None
     assert guard("Bash", {"command": f"ls {bash_style(guard.sync)}"}) == "ask"
 
 
+def test_a_sync_folder_with_a_space_is_guarded_in_git_bash_spelling(tmp_path: Path) -> None:
+    guard = Guard(tmp_path / "Users" / "someone")
+    guard.sync = tmp_path / "My Drive" / "PersonalVault"
+    escaped = bash_style(guard.sync / "PV-Sync").replace(" ", "\\ ")
+    assert guard("Bash", {"command": f"rm {escaped}/desktop-000001.age"}) == "deny"
+    assert guard("Bash", {"command": f"ls {escaped}"}) == "ask"
+    assert guard("Bash", {"command": f'ls "{bash_style(guard.sync)}"'}) == "ask"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run python -c \"import keyring; keyring.get_password('PersonalVault', 'x')\"",
+        "uv run python - <<'EOF'\nimport keyring\nprint(keyring.get_password(\n"
+        "    'PersonalVault', 'sync-passphrase'))\nEOF",
+        "cmdkey /list:PersonalVault",
+    ],
+)
+def test_reading_the_real_passphrase_is_denied(guard: Guard, command: str) -> None:
+    assert guard("Bash", {"command": command}) == "deny"
+
+
+def test_the_development_key_entry_and_plain_searches_are_allowed(guard: Guard) -> None:
+    dev = "uv run python -c \"import keyring; keyring.get_password('PersonalVault-dev', 'x')\""
+    assert guard("Bash", {"command": dev}) is None
+    assert guard("Bash", {"command": "grep -rn keyring backend | grep PersonalVault"}) is None
+
+
 def test_dot_dot_segments_are_resolved(guard: Guard) -> None:
     sneaky = guard.ideaverse.parent / "elsewhere" / ".." / "Ideaverse" / "x.md"
     assert guard("Write", {"file_path": str(sneaky)}) == "deny"

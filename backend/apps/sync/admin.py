@@ -10,6 +10,7 @@ from contextlib import suppress
 from typing import Any
 
 from django.contrib import admin
+from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import URLPattern, path, reverse
 from django.views.decorators.http import require_POST
@@ -17,7 +18,7 @@ from django.views.decorators.http import require_POST
 from apps.sync import selectors, services
 from apps.sync.models import Machine
 from apps.vault import services as vault
-from shared.privacy import request_mode
+from shared.privacy import PrivacyMode, request_mode
 
 
 @admin.register(Machine)
@@ -36,6 +37,8 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return [path("sync-now/", sync_now, name="sync_sync_now"), *super().get_urls()]
 
     def sync_now_view(self, request: HttpRequest) -> HttpResponse:
+        if request_mode(request) is not PrivacyMode.PRIVATE:
+            raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
         # A problem is kept for the status page; set-up gaps show there too.
         with suppress(services.SyncError):
             services.sync_now(now=vault.clock.now())

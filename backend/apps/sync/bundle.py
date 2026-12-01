@@ -10,7 +10,7 @@ import json
 import re
 import zlib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
@@ -56,7 +56,7 @@ class Bundle:
     sequence: int
     created_at: str
     schema: dict[str, str]
-    changes: list[dict[str, Any]]
+    changes: list[dict[str, Any]] = field(repr=False)  # plain records
 
 
 def bundle_file_name(machine: str, sequence: int) -> str:

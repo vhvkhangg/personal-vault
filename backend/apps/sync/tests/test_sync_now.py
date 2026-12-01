@@ -44,6 +44,7 @@ def test_the_button_syncs_in_private_mode_only(keys: FakeKeys, drive: Path) -> N
     assert "Đồng bộ ngay" in page
     assert "số 1" in page
     assert "CANARY-PRIVATE" not in page
+    assert SECRET not in page
 
 
 @pytest.mark.django_db
@@ -106,3 +107,21 @@ def test_the_command_says_what_is_missing(keys: FakeKeys, drive: Path) -> None:
     (drive / "desktop.machine.age").write_bytes(other)
     with pytest.raises(CommandError, match="tên máy"):
         call_command("sync_now")
+
+
+@pytest.mark.django_db
+def test_nothing_of_a_received_record_is_kept_or_shown(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    item = {"entity": "vault.tag", "id": str(uuid4()), "base_rev": None, "rev": str(uuid4()),
+            "operation": "upsert", "record": {"name": "Tag CANARY-PRIVATE"}}  # fmt: skip
+    drive.mkdir(parents=True)
+    laptop = bundle.make_bundle([item], machine="laptop", sequence=1, now=NOW, secret=SECRET)
+    (drive / "laptop-000001.age").write_bytes(laptop)
+    (drive / "laptop-000003.age").write_bytes(laptop)  # a gap, so a problem is kept too
+    assert services.pull(now=NOW) == 1
+    kept = [str(vars(row)) for row in [*ReceivedBundle.objects.all(), *SyncProblem.objects.all()]]
+    assert kept
+    assert not any("CANARY-PRIVATE" in row for row in kept)
+    client = make_owner_client()
+    unlock(client)
+    assert "CANARY-PRIVATE" not in client.get("/admin/sync/machine/").content.decode()

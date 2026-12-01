@@ -4,7 +4,8 @@ Push: this machine's waiting changes become one sealed bundle in the folder. Pul
 other machine's bundles are opened, checked and recorded as received, in order (slice 4
 applies them). Push and pull are the only code that may use `sync.records` and
 `sync.bundle` (import-linter allow-lists): they hold every record, PRIVATE ones too, so
-every function here hides its locals from Django's error pages.
+the functions that hold the secret or records hide their locals from Django's error
+reports (which honour that only when DEBUG is off, as in real use).
 
 They run in PRIVATE mode only: from the admin (a PRIVATE-mode tool) or the owner's
 command. Errors are fixed texts, never a record value or the passphrase.
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from django.db import transaction
@@ -41,6 +42,13 @@ class SameMachineName(SyncError):
     public_message = "Một máy khác cũng dùng tên máy này: đặt tên khác bằng sync_setup."
 
 
+class PassphraseChanged(SyncError):
+    public_message = (
+        "File nhận diện của máy này không mở được bằng passphrase hiện tại: nhập lại"
+        " passphrase cũ bằng sync_setup --passphrase-only."
+    )
+
+
 class SyncFolderFailed(SyncError):
     public_message = "Không đọc hoặc ghi được thư mục đồng bộ."
 
@@ -54,7 +62,7 @@ class SyncResult:
 @dataclass(frozen=True)
 class _Session:
     machine: Machine
-    secret: str
+    secret: str = field(repr=False)
     folder: adapters.SyncFolder
     names: list[str]
 
@@ -97,6 +105,9 @@ def _claim_name(session: _Session) -> None:
         return
     try:
         found = bundle.read_machine_file(session.folder.read(name), secret=session.secret)
+    except bundle.UnreadableBundle:
+        # Our own file, sealed with the passphrase this machine used before.
+        raise PassphraseChanged from None
     except bundle.BundleError:
         raise SameMachineName from None
     if found != (machine.name, machine.machine_id):
@@ -138,6 +149,14 @@ def _set_problem(machine: str, kind: ProblemKind, *, sequence: int | None, now: 
 
 def _clear_problem(machine: str) -> None:
     SyncProblem.objects.filter(machine=machine).delete()
+
+
+# Problems with this machine itself, whatever name it had when they were recorded.
+_OWN_PROBLEMS = {
+    SameMachineName: ProblemKind.SAME_NAME,
+    PassphraseChanged: ProblemKind.OWN_PASSPHRASE,
+    SyncFolderFailed: ProblemKind.FOLDER,
+}
 
 
 _PROBLEM_OF = {
@@ -232,13 +251,9 @@ def sync_now(*, now: datetime) -> SyncResult:
     try:
         session = _open_session()
         result = SyncResult(sent=_push(session, now=now), received=_pull(session, now=now))
-    except SameMachineName:
+    except (SameMachineName, PassphraseChanged, SyncFolderFailed) as error:
         if machine is not None:
-            _set_problem(machine.name, ProblemKind.SAME_NAME, sequence=None, now=now)
+            _set_problem(machine.name, _OWN_PROBLEMS[type(error)], sequence=None, now=now)
         raise
-    except SyncFolderFailed:
-        if machine is not None:
-            _set_problem(machine.name, ProblemKind.FOLDER, sequence=None, now=now)
-        raise
-    _clear_problem(session.machine.name)
+    SyncProblem.objects.filter(kind__in=_OWN_PROBLEMS.values()).delete()
     return result

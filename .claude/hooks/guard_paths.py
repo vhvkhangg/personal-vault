@@ -86,6 +86,14 @@ GIT_HEREDOC = re.compile(
 # Relative spellings of the protected dirs that the exact-path check cannot see.
 RELATIVE_IDEAVERSE = re.compile(r"(\.\./)+ideaverse(?![\w-])|downloads/ideaverse(?![\w-])")
 RELATIVE_DATA_DIR = re.compile(r"appdata/local/personalvault(?![\w-])")
+# The real sync passphrase lives in Windows Credential Manager under "PersonalVault"
+# (prod settings); development uses "PersonalVault-dev". A command that names a key-store
+# tool and the real entry would put the key to every real bundle into Claude's context.
+KEY_STORE_TOOLS = re.compile(
+    r"keyring|cmdkey|credread|get-storedcredential|credentialmanager|passwordvault",
+    re.IGNORECASE,
+)
+REAL_KEY_ENTRY = re.compile(r"personalvault(?![\w-])", re.IGNORECASE)
 HARNESS_FILES = (".claude/hooks/", ".claude/settings.json", ".claude/settings.local.json")
 HARNESS_EXACT = (".mcp.json",)
 
@@ -195,7 +203,8 @@ def _expand_shell_text(command: str) -> str:
     """Lower-case the command and expand the env-var and home spellings of paths."""
     home = str(Path.home())
     local = os.environ.get("LOCALAPPDATA") or str(Path(home) / "AppData" / "Local")
-    text = command.replace("\\", "/").lower()
+    # A Git Bash escaped space (`My\ Drive`) is a space, not a path separator.
+    text = command.replace("\\ ", " ").replace("\\", "/").lower()
     for name, value in (("localappdata", local), ("userprofile", home), ("home", home)):
         value = value.replace("\\", "/").lower()
         for spelling in (f"%{name}%", f"$env:{name}", f"${{{name}}}", f"${name}"):
@@ -283,6 +292,11 @@ def check_command(command: str) -> Decision:
     # A multi-line script can name the vault on one line and write on another, so check
     # the non-git part as a whole too (a rare false deny is the safe side).
     rest = "\n".join(s for s in segments if _first_word(s) != "git")
+    # Across lines too: a script may import the key store on one line and name the entry
+    # on another. Commands that only print text are left out.
+    runs = "\n".join(s for s in segments if _first_word(s) not in {"git", *TEXT_ONLY_COMMANDS})
+    if KEY_STORE_TOOLS.search(runs) and REAL_KEY_ENTRY.search(runs):
+        return "deny", "Reading the real sync passphrase is the owner's job (key store)."
     writes = WRITE_HINTS.search(HARMLESS_REDIRECTS.sub(" ", rest))
     if writes and _mentions_ideaverse(_expand_shell_text(rest), ideaverse):
         return "deny", "This command seems to write to the Ideaverse vault, which is forbidden."

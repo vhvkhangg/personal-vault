@@ -52,6 +52,10 @@ PROBLEM_MESSAGES = {
     ),
     ProblemKind.NEWER_APP: "gói số {sequence} do bản app mới hơn tạo: cập nhật app máy này",
     ProblemKind.SAME_NAME: "một máy khác cũng dùng tên này; đặt tên khác bằng sync_setup",
+    ProblemKind.OWN_PASSPHRASE: (
+        "file nhận diện của máy này không mở được bằng passphrase hiện tại: nhập lại"
+        " passphrase cũ bằng sync_setup --passphrase-only"
+    ),
     ProblemKind.FOLDER: "không đọc hoặc ghi được thư mục đồng bộ",
 }
 

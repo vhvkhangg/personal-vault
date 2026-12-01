@@ -97,6 +97,9 @@ def test_an_unreadable_bundle_stops_that_machine(keys: FakeKeys, drive: Path) ->
     assert services.pull(now=NOW) == 0
     assert _problem() == (ProblemKind.UNREADABLE, 1)
     assert _received() == []
+    _laptop_writes(drive, 1)  # Drive finishes the download
+    assert services.pull(now=NOW) == 2
+    assert _problem() is None
 
 
 @pytest.mark.django_db

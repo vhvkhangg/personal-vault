@@ -31,7 +31,8 @@ mode refused), the outbox-table test (new models not synced), the hook test.
 
 ## Risks
 - Google Drive for desktop may hold a conflict copy (`name (1).age`) if both machines
-  write the same name at once: such names never match and are ignored (inference).
+  write the same name at once: such names never match and are ignored (inference), so
+  two machines that claim one name before Drive copies either file go unnoticed.
 - A file Drive has not finished downloading may read as damaged: it is reported and
   read again at the next sync, never marked received (inference).
 - The rename refuses an existing name on Windows (Python docs, verified); elsewhere the

@@ -37,6 +37,7 @@ class KeyStore(Protocol):
 class CredentialManagerKeys:
     """The passphrase in Windows Credential Manager, never in a file or the database."""
 
+    @sensitive_variables("value")
     def get(self) -> str | None:
         value: str | None = keyring.get_password(settings.SYNC_KEY_SERVICE, KEY_ENTRY)
         return value

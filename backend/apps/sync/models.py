@@ -58,6 +58,7 @@ class ProblemKind(models.TextChoices):
     OTHER_PASSPHRASE = "other_passphrase", "passphrase khác"
     NEWER_APP = "newer_app", "app mới hơn"
     SAME_NAME = "same_name", "trùng tên máy"
+    OWN_PASSPHRASE = "own_passphrase", "passphrase máy này đã đổi"
     FOLDER = "folder", "lỗi thư mục"
 
 
