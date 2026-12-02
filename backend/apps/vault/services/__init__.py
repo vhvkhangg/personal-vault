@@ -38,6 +38,7 @@ from apps.vault.services.outbox import (
     insert_record,
     mark_sent,
     record_change,
+    record_resolution,
     record_tombstone,
     save_record,
 )
@@ -117,6 +118,7 @@ __all__ = [
     "purge_entry",
     "rebuild_search_index",
     "record_change",
+    "record_resolution",
     "record_tombstone",
     "refuse_public_pin",
     "remove_name",

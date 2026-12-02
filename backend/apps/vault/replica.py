@@ -1,7 +1,8 @@
 """The write side of the sync scope (docs/modules/sync.md → Slice 4): a record received
 from the other machine is checked against this app's models and written as stored.
 
-Only `sync.services.apply` may import it (an import-linter allow-list). It writes no
+Only `sync.services.apply` and `sync.services.resolve` (Slice 5: the owner's choice in a
+conflict) may import it (an import-linter allow-list). It writes no
 outbox change (the other machine already has what it sent) and runs no service rule:
 rows are saved as stored (`save_base(raw=True)`, as Django's `loaddata` does), because
 the other machine applied the rules when it wrote them. The search index is kept in
@@ -26,7 +27,10 @@ from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.vault import adapters, indexing, internal, sensitivity
-from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange, SyncOperation
+from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange
+from apps.vault.models import (
+    SyncOperation as SyncOperation,  # re-exported for sync.services.resolve
+)
 from shared.privacy import Sensitivity
 
 TAG_ENTITY = "vault.tag"
@@ -311,6 +315,35 @@ def hide_as_there(prepared: Prepared) -> bool:
     else:
         Entry._base_manager.filter(pk=here.pk).update(sensitivity_override=Sensitivity.PRIVATE)
     return True
+
+
+def restamp(entity: str, entity_id: UUID, *, rev: UUID) -> None:
+    """A new rev on a record kept as it is here (a conflict resolved by keeping it)."""
+    record_model(entity)._base_manager.filter(pk=entity_id).update(rev=rev)
+
+
+@sensitive_variables()
+def write_chosen(prepared: Prepared, *, rev: UUID) -> None:
+    """The other machine's version, chosen by the owner, written as received with a new
+    rev. Resolving never un-hides (owner, 2026-12-02): an entry hidden here stays hidden
+    (NSFW as it was here, else the PRIVATE override)."""
+    prepared.rows[0].rev = rev  # type: ignore[attr-defined]
+    here = None
+    if prepared.entity == ENTRY_ENTITY:
+        here = Entry._base_manager.filter(pk=prepared.entity_id).first()
+    hidden_here = (
+        here is not None and sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE
+    )
+    write_received(prepared)
+    if here is None or not hidden_here:
+        return
+    written = Entry._base_manager.get(pk=prepared.entity_id)
+    if sensitivity.effective_sensitivity(written) == Sensitivity.PRIVATE:
+        return
+    if here.nsfw:
+        Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
+    else:
+        Entry._base_manager.filter(pk=here.pk).update(sensitivity_override=Sensitivity.PRIVATE)
 
 
 def delete_received(entity: str, entity_id: UUID) -> None:

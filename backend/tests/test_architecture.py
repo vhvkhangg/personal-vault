@@ -47,7 +47,8 @@ ALLOWED_NAMES = {
         "record_of",
         "unsent_changes",
     },
-    # The sync write side: import-linter lets only `sync.services.apply` use it.
+    # The sync write side: import-linter lets only `sync.services.apply` and
+    # `sync.services.resolve` use it.
     "apps.vault.replica": {
         "Prepared",
         "RefusedRecord",
@@ -59,6 +60,9 @@ ALLOWED_NAMES = {
         "local_rev",
         "prepare_received",
         "record_model",
+        "restamp",
+        "SyncOperation",
+        "write_chosen",
         "write_received",
     },
     # A module registers its markdown exporter (docs/modules/portability.md).

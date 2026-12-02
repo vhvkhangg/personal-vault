@@ -187,6 +187,14 @@ def _hold_missing_links(items: list[_Item]) -> None:
                 break
 
 
+# A record held back only until something here changes is retried after every apply;
+# once it applies, its conflict closes this way.
+_CLOSED_WHEN_APPLIED = {
+    ConflictKind.MISSING_LINK: ConflictClosed.APPLIED,
+    ConflictKind.CLASH: ConflictClosed.APPLIED_AFTER_CLASH,
+}
+
+
 class _Clash(Exception):
     def __init__(self, item: _Item) -> None:
         self.item = item
@@ -257,11 +265,9 @@ def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) 
             defaults={"rev": item.rev, "deleted_at": now},
         )  # fmt: skip
     if item.conflict is not None:  # applied or already here: nothing waits any more
-        how = (
-            ConflictClosed.APPLIED
-            if item.conflict.kind == ConflictKind.MISSING_LINK and item.outcome == _Outcome.APPLY
-            else ConflictClosed.RESOLVED_THERE
-        )
+        how = ConflictClosed.RESOLVED_THERE
+        if item.outcome == _Outcome.APPLY:
+            how = _CLOSED_WHEN_APPLIED.get(ConflictKind(item.conflict.kind), how)
         Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
 
 
@@ -306,7 +312,7 @@ def _waiting_by_machine() -> Iterator[tuple[str, list[ReceivedBundle]]]:
 @sensitive_variables()
 def apply_received(*, now: datetime) -> int:
     """Apply every received bundle not applied yet, each machine's in order; how many.
-    Then try again the records held back for a missing link."""
+    Then try again the records held back for a missing link or a clash."""
     secret = adapters.keys.get()
     folder = adapters.sync_folder()
     if secret is None or folder is None:
@@ -328,16 +334,17 @@ def apply_received(*, now: datetime) -> int:
         else:
             SyncProblem.objects.filter(machine=machine, kind=ProblemKind.CANNOT_APPLY).delete()
     try:
-        _retry_missing_links(now=now)
+        _retry_held(now=now)
     except DatabaseError:  # tried again at the next run; the bundles above are applied
-        logger.warning("records waiting for a link not retried")
+        logger.warning("records held back not retried")
     return applied
 
 
 @sensitive_variables()
-def _retry_missing_links(*, now: datetime) -> None:
-    """A record held back for a missing link is applied once what it needs is here."""
-    held = Conflict.objects.filter(kind=ConflictKind.MISSING_LINK, closed_at__isnull=True)
+def _retry_held(*, now: datetime) -> None:
+    """A record held back for a missing link or a clash is applied once what it needs is
+    here, or the clash is gone (renamed or deleted here)."""
+    held = Conflict.objects.filter(kind__in=list(_CLOSED_WHEN_APPLIED), closed_at__isnull=True)
     if not held.exists():
         return
     shapes = current_shapes()

@@ -96,13 +96,16 @@ class ConflictKind(models.TextChoices):
 class ConflictClosed(models.TextChoices):
     RESOLVED_THERE = "resolved_there", "giải quyết ở máy kia"
     APPLIED = "applied", "đã áp dụng khi đủ liên kết"
+    APPLIED_AFTER_CLASH = "applied_after_clash", "đã áp dụng khi hết trùng"
+    KEPT_HERE = "kept_here", "giữ bản máy này"
+    TOOK_THERE = "took_there", "lấy bản máy kia"
 
 
 class Conflict(models.Model):
     """A record the other machine changed that cannot be applied here as it is: this
-    machine's version stays untouched until the owner chooses (slice 5) or the other
-    machine resolves it. `incoming` is the other machine's item (its record included):
-    read only through the PRIVATE-mode selectors."""
+    machine's version stays untouched until the owner chooses (slice 5: keep it or take
+    the other) or the other machine resolves it. `incoming` is the other machine's item
+    (its record included): read only through the PRIVATE-mode selectors."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     entity = models.CharField(max_length=100)

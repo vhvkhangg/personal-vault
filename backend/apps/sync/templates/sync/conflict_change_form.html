@@ -1,7 +1,20 @@
 {% extends "admin/change_form.html" %}
 {% block after_field_sets %}
 <h2>{{ conflict_detail.kind }}</h2>
-<p>Bản ghi ở máy này vẫn giữ nguyên. Giải quyết xung đột sẽ có ở bản sau; chỉ giải quyết ở một máy.</p>
+{% if conflict_detail.conflict.closed_at %}
+<p>Xung đột đã đóng: {{ conflict_detail.conflict.get_closed_how_display }}.</p>
+{% else %}
+<p>Bản ghi ở máy này vẫn giữ nguyên cho đến khi bạn chọn. Chỉ giải quyết ở một máy: máy kia tự đóng xung đột này khi đồng bộ.</p>
+<div class="submit-row">
+{% for choice, deletes in conflict_choices %}
+<form method="post" action="{% url 'admin:sync_conflict_'|add:choice.name conflict_detail.conflict.pk %}">{% csrf_token %}
+<input type="hidden" name="here_rev" value="{{ conflict_detail.here_rev|default_if_none:'' }}">
+<input type="hidden" name="there_rev" value="{{ conflict_detail.there_rev }}">
+<input type="submit" value="{{ choice.label }}">{% if deletes %} (xoá hẳn ở cả hai máy){% endif %}
+</form>
+{% endfor %}
+</div>
+{% endif %}
 <table>
   <thead><tr><th>Trường</th><th>Máy này</th><th>Máy {{ conflict_detail.conflict.machine }}</th></tr></thead>
   <tbody>

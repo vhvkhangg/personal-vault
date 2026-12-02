@@ -105,3 +105,11 @@ def current_record(entity: str, entity_id: UUID) -> dict[str, Any] | None:
     """A record's full state here now (the conflict page shows it beside the other
     machine's; admin is PRIVATE-only)."""
     return record_of(entity, entity_id, RecordShapes.now())
+
+
+def record_rev(record: dict[str, Any] | None) -> UUID | None:
+    """The rev a record carries (None for an absent one)."""
+    if record is None:
+        return None
+    rev: UUID = record["entry"]["rev"] if "entry" in record else record["row"]["rev"]
+    return rev

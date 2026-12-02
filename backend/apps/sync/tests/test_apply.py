@@ -374,6 +374,26 @@ def test_a_tag_with_a_name_taken_here_waits_and_the_rest_applies(desktop: Path) 
 
 
 @pytest.mark.django_db
+def test_a_tag_held_for_a_clash_applies_once_the_name_is_free(desktop: Path) -> None:
+    """Slice 5: retried by itself, like a missing link."""
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    mine = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    theirs = Tag(id=uuid4(), group=group, name=mine.name, normalized=mine.normalized, rev=new_id())
+    row = {f.attname: getattr(theirs, f.attname) for f in Tag._meta.local_concrete_fields}
+    deliver(desktop, [item("vault.tag", theirs.pk, base=None, rev=theirs.rev,
+                           record={"model": "vault.tag", "row": row})])  # fmt: skip
+    services.apply_received(now=NOW)
+    assert _open_conflict(theirs.pk).kind == ConflictKind.CLASH
+    services.apply_received(now=NOW)  # still taken: still waiting
+    assert _open_conflict(theirs.pk).kind == ConflictKind.CLASH
+    vault.rename_tag(mine.pk, mode=PRIVATE, name="Khác")
+    services.apply_received(now=NOW)
+    assert Tag.objects.get(pk=theirs.pk).rev == theirs.rev
+    conflict = Conflict.objects.get(entity_id=theirs.pk)
+    assert conflict.closed_how == ConflictClosed.APPLIED_AFTER_CLASH
+
+
+@pytest.mark.django_db
 def test_a_name_freed_later_in_the_same_bundle_is_no_clash(desktop: Path) -> None:
     """On the laptop: a new tag "Cũ" after renaming the old "Cũ" to "Cũ Hai". The new
     tag comes first in the bundle, while the old one is still "Cũ" here."""

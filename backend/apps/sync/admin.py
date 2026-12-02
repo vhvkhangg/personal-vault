@@ -4,19 +4,23 @@ outlive a lock), so it shows before set-up too, and nothing is kept on the share
 object between requests. The "Đồng bộ ngay" button (slice 3) shows its outcome through
 that same status: the last bundle sent, what arrived, any problem.
 
-The conflict queue (slice 4) is read-only here: both versions side by side, from the
-PRIVATE-mode selector; resolving it is slice 5."""
+The conflict queue (slice 4): both versions side by side, from the PRIVATE-mode
+selector, and (slice 5) two POST views that resolve it, "Giữ bản máy này" and "Lấy bản máy
+kia", with a confirmation page for a choice that deletes the record on both machines. Their
+messages are fixed texts, never a record value."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import suppress
 from typing import Any
 from uuid import UUID
 
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
+from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_variables
@@ -61,6 +65,35 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return False
 
 
+class _Choice:
+    """One of the two buttons: its label, its outcome message and when it deletes."""
+
+    def __init__(
+        self,
+        *,
+        name: str,
+        label: str,
+        done: str,
+        resolve: Callable[..., None],
+        deletes: Callable[[selectors.ConflictDetail], bool],
+    ) -> None:
+        self.name, self.label, self.done = name, label, done
+        self.resolve, self.deletes = resolve, deletes
+
+
+_KEEP = _Choice(name="keep", label="Giữ bản máy này", done="Đã giữ bản máy này.",
+                resolve=services.keep_here, deletes=lambda d: d.keep_deletes)  # fmt: skip
+_TAKE = _Choice(name="take", label="Lấy bản máy kia", done="Đã lấy bản máy kia.",
+                resolve=services.take_there, deletes=lambda d: d.take_deletes)  # fmt: skip
+
+
+def _seen(request: HttpRequest) -> services.Seen:
+    """The revs the page showed, from the form; ValueError when they are not revs."""
+    here = request.POST.get("here_rev", "")
+    return services.Seen(here=UUID(here) if here else None,
+                         there=UUID(request.POST.get("there_rev", "")))  # fmt: skip
+
+
 @admin.register(Conflict)
 class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     list_display = ["entity", "kind", "machine", "sequence", "detected_at", "closed_how"]
@@ -72,6 +105,46 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Conflict]:
         return selectors.list_conflicts(mode=request_mode(request))
+
+    def get_urls(self) -> list[URLPattern]:
+        keep = self.admin_site.admin_view(require_POST(self.keep_view))
+        take = self.admin_site.admin_view(require_POST(self.take_view))
+        return [
+            path("<uuid:conflict_id>/keep/", keep, name="sync_conflict_keep"),
+            path("<uuid:conflict_id>/take/", take, name="sync_conflict_take"),
+            *super().get_urls(),
+        ]
+
+    def keep_view(self, request: HttpRequest, conflict_id: UUID) -> HttpResponse:
+        return self._resolve(request, conflict_id, _KEEP)
+
+    def take_view(self, request: HttpRequest, conflict_id: UUID) -> HttpResponse:
+        return self._resolve(request, conflict_id, _TAKE)
+
+    def _resolve(self, request: HttpRequest, conflict_id: UUID, choice: _Choice) -> HttpResponse:
+        mode = request_mode(request)
+        if mode is not PrivacyMode.PRIVATE:
+            raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
+        detail = selectors.conflict_detail(conflict_id, mode=mode)
+        if detail is None:
+            raise Http404
+        change_page = reverse("admin:sync_conflict_change", args=[conflict_id])
+        try:
+            seen = _seen(request)
+        except ValueError:
+            messages.error(request, services.ConflictStale.message)
+            return HttpResponseRedirect(change_page)
+        if choice.deletes(detail) and request.POST.get("confirmed") != "1":
+            context = {**self.admin_site.each_context(request), "title": choice.label,
+                       "detail": detail, "choice": choice, "seen": seen}  # fmt: skip
+            return TemplateResponse(request, "sync/conflict_confirm.html", context)
+        try:
+            choice.resolve(conflict_id, mode=mode, seen=seen, now=vault.clock.now())
+        except services.ResolveError as refused:
+            messages.error(request, refused.message)
+            return HttpResponseRedirect(change_page)
+        messages.success(request, choice.done)
+        return HttpResponseRedirect(reverse("admin:sync_conflict_changelist"))
 
     @method_decorator(sensitive_variables())
     def change_view(
@@ -88,7 +161,8 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         detail = selectors.conflict_detail(conflict_id, mode=request_mode(request))
         if detail is None:
             raise Http404
-        context = {**(extra_context or {}), "conflict_detail": detail}
+        choices = [(choice, choice.deletes(detail)) for choice in (_KEEP, _TAKE)]
+        context = {**(extra_context or {}), "conflict_detail": detail, "conflict_choices": choices}
         return super().change_view(request, object_id, form_url, context)
 
     def has_add_permission(self, request: HttpRequest) -> bool:

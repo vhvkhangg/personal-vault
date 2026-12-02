@@ -1,19 +1,21 @@
 """The conflict queue in admin and the status: both versions side by side, in PRIVATE
-mode only (docs/modules/sync.md → Slice 4)."""
+mode only (docs/modules/sync.md → Slice 4), and the two choices that resolve it (Slice 5)."""
 
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
+from django.test import Client
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.sync import selectors, services
-from apps.sync.models import Conflict
+from apps.sync.models import Conflict, ConflictClosed
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, item, record_now, with_rev
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY
+from apps.vault.models import ENTRY_ENTITY, Entry, Tag
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
@@ -68,3 +70,105 @@ def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> N
     assert client.get("/admin/sync/conflict/add/").status_code == 403
     status = client.get("/admin/sync/machine/").content.decode()
     assert "xung đột đang chờ: 1" in status
+
+
+# --- resolving (slice 5) ----------------------------------------------------------------
+
+
+def _private_client() -> Client:
+    client = make_owner_client()
+    unlock(client)
+    return client
+
+
+def _form(conflict: Conflict, **extra: str) -> dict[str, str]:
+    detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
+    assert detail is not None
+    here = "" if detail.here_rev is None else str(detail.here_rev)
+    return {"here_rev": here, "there_rev": str(detail.there_rev), **extra}
+
+
+def _url(conflict_id: UUID, choice: str) -> str:
+    return f"/admin/sync/conflict/{conflict_id}/{choice}/"
+
+
+@pytest.mark.django_db
+def test_an_open_conflict_offers_both_choices(keys: FakeKeys, drive: Path) -> None:
+    conflict = _a_conflict(keys, drive)
+    page = _private_client().get(f"/admin/sync/conflict/{conflict.id}/change/").content.decode()
+    assert "Giữ bản máy này" in page
+    assert "Lấy bản máy kia" in page
+    assert _url(conflict.id, "keep") in page
+
+
+@pytest.mark.django_db
+def test_keeping_from_admin_resolves_it_and_says_so(keys: FakeKeys, drive: Path) -> None:
+    conflict = _a_conflict(keys, drive)
+    client = _private_client()
+    response = client.post(_url(conflict.id, "keep"), _form(conflict), follow=True)
+    assert response.redirect_chain[-1][0] == "/admin/sync/conflict/"
+    page = response.content.decode()
+    assert "Đã giữ bản máy này" in page
+    assert "CANARY" not in page
+    conflict.refresh_from_db()
+    assert conflict.closed_how == ConflictClosed.KEPT_HERE
+    closed = client.get(f"/admin/sync/conflict/{conflict.id}/change/").content.decode()
+    assert _url(conflict.id, "keep") not in closed  # no button on a closed conflict
+
+
+@pytest.mark.django_db
+def test_a_choice_that_deletes_asks_first(keys: FakeKeys, drive: Path) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    story = make_fiction()
+    gone = item(ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None,
+                operation="tombstone")  # fmt: skip
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    deliver(drive, [gone])
+    services.apply_received(now=NOW)
+    conflict = Conflict.objects.get()
+    client = _private_client()
+    asked = client.post(_url(conflict.id, "take"), _form(conflict))
+    assert asked.status_code == 200
+    assert "xoá hẳn" in asked.content.decode()
+    assert Entry.objects.filter(pk=story.pk).exists()
+    done = client.post(_url(conflict.id, "take"), _form(conflict, confirmed="1"))
+    assert done.status_code == 302
+    assert not Entry.objects.filter(pk=story.pk).exists()
+
+
+@pytest.mark.django_db
+def test_a_stale_page_shows_a_fixed_message(keys: FakeKeys, drive: Path) -> None:
+    conflict = _a_conflict(keys, drive)
+    form = _form(conflict, there_rev=str(uuid4()))
+    response = _private_client().post(_url(conflict.id, "keep"), form, follow=True)
+    assert "xem lại" in response.content.decode().lower()
+    conflict.refresh_from_db()
+    assert conflict.closed_at is None
+
+
+@pytest.mark.django_db
+def test_a_refused_take_shows_why(keys: FakeKeys, drive: Path) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    mine = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    theirs = Tag(id=uuid4(), group=group, name=mine.name, normalized=mine.normalized, rev=new_id())
+    row = {f.attname: getattr(theirs, f.attname) for f in Tag._meta.local_concrete_fields}
+    deliver(drive, [item("vault.tag", theirs.pk, base=None, rev=theirs.rev,
+                         record={"model": "vault.tag", "row": row})])  # fmt: skip
+    services.apply_received(now=NOW)
+    conflict = Conflict.objects.get()
+    response = _private_client().post(_url(conflict.id, "take"), _form(conflict), follow=True)
+    assert "chưa lấy được" in response.content.decode().lower()  # admin capitalises it
+    assert not Tag.objects.filter(pk=theirs.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+def test_public_mode_cannot_resolve_from_admin(keys: FakeKeys, drive: Path, choice: str) -> None:
+    conflict = _a_conflict(keys, drive)
+    response = make_owner_client().post(_url(conflict.id, choice), _form(conflict))
+    assert response.status_code == 302  # to the PIN screen
+    conflict.refresh_from_db()
+    assert conflict.closed_at is None

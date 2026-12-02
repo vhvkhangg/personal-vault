@@ -81,6 +81,28 @@ def delete_record(row: SyncedRow) -> None:
     row.delete()
 
 
+@transaction.atomic
+def record_resolution(
+    entity: str,
+    entity_id: UUID,
+    *,
+    base_rev: UUID,
+    rev: UUID,
+    operation: SyncOperation,
+    now: datetime,
+) -> None:
+    """A conflict resolved here (docs/modules/sync.md → Slice 5): the one change whose base
+    is the other machine's rev, not this machine's previous one, so the other machine
+    applies it by the usual rule. It carries the record's whole state, so the record's
+    changes not sent yet go with it (marked sent now) and never travel on their own."""
+    SyncChange.objects.filter(entity=entity, entity_id=entity_id, sent_at__isnull=True).update(
+        sent_at=now
+    )
+    SyncChange.objects.create(
+        entity=entity, entity_id=entity_id, base_rev=base_rev, rev=rev, operation=operation
+    )
+
+
 MARK_SENT_CHUNK = 500  # well under SQLite's limit of parameters per statement
 
 

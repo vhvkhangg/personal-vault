@@ -25,6 +25,7 @@ from apps.sync.models import (
     SyncProblem,
 )
 from apps.sync.records import current_record as _current_record
+from apps.sync.records import record_rev as _record_rev
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 
@@ -141,6 +142,12 @@ class ConflictDetail:
     conflict: Conflict
     kind: str
     rows: list[ConflictRow]
+    # What the resolve form sends back (slice 5): the record's rev here (None: absent)
+    # and the incoming rev; and which choice deletes the record on both machines.
+    here_rev: UUID | None
+    there_rev: UUID
+    keep_deletes: bool
+    take_deletes: bool
 
 
 def list_conflicts(*, mode: PrivacyMode) -> QuerySet[Conflict]:
@@ -188,18 +195,25 @@ def _flat(record: dict[str, Any] | None) -> dict[str, str]:
 
 @sensitive_variables()
 def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail | None:
-    """Both versions field by field: this machine's now, and the other machine's."""
+    """Both versions field by field: this machine's now, and the other machine's; and
+    what the resolve form needs."""
     if mode is not PrivacyMode.PRIVATE:
         return None
     conflict = Conflict.objects.filter(pk=conflict_id).first()
     if conflict is None:
         return None
-    here = _flat(_current_record(conflict.entity, conflict.entity_id))
-    there = _flat(conflict.incoming_item()["record"])
+    here_record = _current_record(conflict.entity, conflict.entity_id)
+    incoming = conflict.incoming_item()
+    here, there = _flat(here_record), _flat(incoming["record"])
     rows = [
         ConflictRow(
             name, here.get(name, ""), there.get(name, ""), here.get(name) != there.get(name)
         )
         for name in sorted(set(here) | set(there))
     ]
-    return ConflictDetail(conflict, ConflictKind(conflict.kind).label, rows)
+    return ConflictDetail(
+        conflict, ConflictKind(conflict.kind).label, rows,
+        here_rev=_record_rev(here_record), there_rev=UUID(incoming["rev"]),
+        keep_deletes=here_record is None and incoming["record"] is not None,
+        take_deletes=here_record is not None and incoming["record"] is None,
+    )  # fmt: skip

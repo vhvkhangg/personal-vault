@@ -84,6 +84,7 @@ NOT_WRITES = {
     "update_work": "through the work modules", "insert_record": "the recorder itself",
     "save_record": "the recorder itself", "delete_record": "the recorder itself",
     "record_change": "the recorder itself", "record_tombstone": "the recorder itself",
+    "record_resolution": "the recorder itself (sync resolve: test_resolve checks it)",
     "mark_sent": "the push marks the outbox itself, never a synced record",
 }  # fmt: skip
 
