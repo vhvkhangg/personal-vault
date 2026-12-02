@@ -441,3 +441,96 @@ keeps the other machine's version in the database until resolved; the second mac
 starts empty (records made separately on both before the first sync would become
 duplicates); a conflict is resolved on one machine only (admin says so); a hide made on
 the other machine applies at once even while its record waits in a conflict.
+
+## Slice 5 — Resolving conflicts in admin
+
+### What the owner gets
+The conflict page (admin, PRIVATE only) gets two buttons: **"Giữ bản máy này"** and
+**"Lấy bản máy kia"**, for the whole record (per field later, if needed). The choice is
+applied here at once, the conflict closes with how it was resolved, and the next sync
+carries the result to the other machine, where the same record's conflict (if it has one)
+closes by itself as "giải quyết ở máy kia". A choice that deletes a record asks once more
+on a confirmation page, because the deletion is permanent on both machines.
+
+### One resolution: the rule
+"This machine's version" is the record here now (absent if deleted here or never here);
+"the other machine's version" is the conflict's newest incoming item (a record, or a
+tombstone), whose rev is the **incoming rev**. Either choice is one transaction that:
+1. makes the record here equal to the chosen version, with a **new rev** (absent stays
+   absent; a record becomes absent by the same cascade as a local delete);
+2. records one outbox change whose `base_rev` is the **incoming rev** (upsert, or
+   tombstone when the result is absent), so the other machine, which is at that rev,
+   applies it by the slice 4 rule; this machine's earlier unsent changes of that record
+   are marked sent with it: the resolution carries the record's whole state;
+3. keeps `sync.Tombstone` in step (gone when the record exists, the new rev when absent);
+4. closes the conflict (`closed_how`: "giữ bản máy này" / "lấy bản máy kia").
+
+| Kind | Giữ bản máy này | Lấy bản máy kia |
+|:---|:---|:---|
+| cả hai máy cùng sửa | this version wins on both | the other version wins on both |
+| máy này đã xoá, máy kia sửa | deleted on both (confirm) | restored here from theirs |
+| máy kia đã xoá, máy này sửa | restored there from this one | deleted on both (confirm) |
+| máy này chưa từng có | deleted there (confirm) | added here |
+| trùng với một bản ghi ở máy này | this version (often absent: deleted there, confirm) | only once the clash is gone |
+| thiếu bản ghi liên kết | this version (often absent: deleted there, confirm) | only once the link is here |
+
+- "Lấy bản máy kia" writes the stored record as received (`vault.replica`, as apply
+  does). When it cannot be written here (a missing link, a clash) nothing changes and
+  the page says so with a fixed text ("chưa lấy được: thiếu bản ghi liên kết" / "…: trùng
+  với một bản ghi ở máy này"; change or delete that record here first, or keep this one).
+- Never un-hide by resolving: the result is PRIVATE when either version is (the hide
+  wins, as in slice 4). "Giữ bản máy này" already holds the other machine's hide (slice 4
+  applies it on arrival); "Lấy bản máy kia" keeps this machine's hide (NSFW as it was
+  here, else the PRIVATE override), and the other machine receives the hidden result.
+  The owner can un-hide afterwards with the normal sensitivity edit.
+- Stale page: the form carries the two revs it showed (here, incoming). If either has
+  changed (an edit here, a newer item, a sync that closed it), nothing is written and the
+  page says "bản ghi vừa thay đổi, xem lại".
+- Held back by a clash, retried by itself: like a missing link, a record held for a clash
+  is tried again after every apply and applies once the clash is gone (renamed or deleted
+  here), closing as "đã áp dụng khi hết trùng".
+- Resolve on one machine only (the page says so). Resolving the same record on both
+  before they sync makes a new "cả hai máy cùng sửa" conflict; resolving it once on one
+  machine ends it.
+
+### Code
+- `sync.services.resolve`: `keep_here(conflict_id, *, mode, seen, now)` and
+  `take_there(conflict_id, *, mode, seen, now)` (two functions, no flag); PRIVATE mode
+  only (`ConflictNotFound` otherwise, like a hidden id); domain errors with fixed texts.
+- `vault.replica` gains the pieces it needs (a new rev on a record written here, the
+  hide kept) and the import-linter allow-list adds `sync.services.resolve`.
+- `vault.services.outbox.record_resolution(entity, entity_id, *, base_rev, rev,
+  operation, now)`: marks the record's unsent changes sent and records the resolution's
+  change. It is the one outbox write whose base is not this machine's previous rev.
+- `ConflictClosed` gains `kept_here`, `took_there`, `applied_after_clash` (a choices-only
+  migration). No new model.
+- Admin: two POST buttons on the conflict page, a confirmation page for a choice that
+  deletes, the outcome as a fixed message; no button on a closed conflict. No API
+  endpoint (the UI comes in Phase 9).
+
+### Privacy
+- Resolving is a PRIVATE-mode action: the views refuse PUBLIC mode on their own (not only
+  through admin's gate), and the services take `mode`.
+- Messages and logs carry ids, kinds and fixed texts only; the confirmation page shows
+  the record's id, the kind and the field table already shown on the conflict page.
+- The result is a normal record here: its own sensitivity decides what PUBLIC mode sees;
+  search rows are rebuilt for every entry touched (a tag's entries for a tag).
+
+### Tests (written first)
+- Each kind × each choice (table above): the record here, the outbox change (base =
+  incoming rev, the earlier unsent changes marked sent), the conflict closed.
+- Round trip with two machines (the test laptop): after one resolution and one sync both
+  machines hold the same record and rev, and the other machine's own conflict closes as
+  "giải quyết ở máy kia"; resolving on both makes one new conflict.
+- "Lấy bản máy kia" refused for a missing link and a clash: nothing changes.
+- Hide: taking a PUBLIC version over a PRIVATE (and an NSFW) one stays hidden on both
+  machines; keeping a version keeps the other machine's hide.
+- Stale revs refused; a closed conflict cannot be resolved again.
+- PUBLIC mode: the views refuse, the services raise not found; the canary stays green.
+- A clash held back applies by itself once the local record is renamed.
+- The outbox completeness test calls both services and knows the resolution's base.
+
+### Deferred
+- Per-field choice; resolving many conflicts at once.
+- Closed conflicts keep the other machine's version until old bundles and sent outbox rows
+  are cleared (a later slice), which clears both.
