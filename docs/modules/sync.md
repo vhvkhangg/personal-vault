@@ -462,7 +462,8 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
    tombstone when the result is absent), so the other machine, which is at that rev,
    applies it by the slice 4 rule; this machine's earlier unsent changes of that record
    are marked sent with it: the resolution carries the record's whole state;
-3. keeps `sync.Tombstone` in step (gone when the record exists, the new rev when absent);
+3. removes the record's `sync.Tombstone` row: the resolution's own outbox change now
+   gives this machine's rev of it;
 4. closes the conflict (`closed_how`: "giữ bản máy này" / "lấy bản máy kia").
 
 | Kind | Giữ bản máy này | Lấy bản máy kia |
@@ -512,25 +513,32 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 - Resolving is a PRIVATE-mode action: the views refuse PUBLIC mode on their own (not only
   through admin's gate), and the services take `mode`.
 - Messages and logs carry ids, kinds and fixed texts only; the confirmation page shows
-  the record's id, the kind and the field table already shown on the conflict page.
+  the record's id and the conflict's kind.
 - The result is a normal record here: its own sensitivity decides what PUBLIC mode sees;
   search rows are rebuilt for every entry touched (a tag's entries for a tag).
 
 ### Tests (written first)
 - Each kind × each choice (table above): the record here, the outbox change (base =
   incoming rev, the earlier unsent changes marked sent), the conflict closed.
-- Round trip with two machines (the test laptop): after one resolution and one sync both
-  machines hold the same record and rev, and the other machine's own conflict closes as
-  "giải quyết ở máy kia"; resolving on both makes one new conflict.
+- With the test laptop: the pushed bundle carries one item for the record (base = the
+  incoming rev, the new rev, the result); the laptop's answer based on that rev applies
+  here; the laptop resolving the same conflict too makes one new conflict.
 - "Lấy bản máy kia" refused for a missing link and a clash: nothing changes.
 - Hide: taking a PUBLIC version over a PRIVATE (and an NSFW) one stays hidden on both
   machines; keeping a version keeps the other machine's hide.
 - Stale revs refused; a closed conflict cannot be resolved again.
 - PUBLIC mode: the views refuse, the services raise not found; the canary stays green.
 - A clash held back applies by itself once the local record is renamed.
-- The outbox completeness test calls both services and knows the resolution's base.
+- `record_resolution` is listed as a recorder in the outbox completeness test; the
+  resolve tests check every change it writes.
 
 ### Deferred
 - Per-field choice; resolving many conflicts at once.
 - Closed conflicts keep the other machine's version until old bundles and sent outbox rows
   are cleared (a later slice), which clears both.
+
+Decisions (owner, 2026-12-02): the spec as written; resolving never un-hides (the result
+is PRIVATE when either version is); a choice that deletes is permanent on both machines
+after a confirmation page; a record held for a clash is retried by itself; no bulk
+resolution yet; closed conflicts keep the other machine's version until the cleanup
+slice.
