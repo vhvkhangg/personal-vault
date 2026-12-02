@@ -171,9 +171,10 @@ Single place for project state. Update at every step boundary; history lives in 
   cipher); the canary as one test per probe (466 tests, each on fresh fixtures, same
   checks). Gate ~27 min → 5.5 min (verified, desktop, 16 cores). Code + privacy review.
 - Working rule (owner, 2026-12-01): each slice starts in a fresh session with `/resume`.
-- Phase 5, slice 5 **Resolve conflicts**: spec written 2026-12-02 (`docs/modules/sync.md`
-  → Slice 5); **next: owner approves the spec and answers its questions**, then the plan
-  `docs/plans/5-5-resolve.md`.
+- Phase 5, slice 5 **Resolve conflicts**: spec approved 2026-12-02 (`docs/modules/sync.md`
+  → Slice 5), plan `docs/plans/5-5-resolve.md`; implemented with tests, `/check` green
+  (commit `2ad13b5`, not pushed). **Next: code + privacy review round 1**, then push and
+  docs.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 
