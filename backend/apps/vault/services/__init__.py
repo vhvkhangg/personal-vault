@@ -4,6 +4,7 @@ A package, split by topic; other apps import from here only (`from apps.vault im
 services`), never from a submodule.
 """
 
+from apps.vault.models import SyncOperation
 from apps.vault.services.core import (
     PrivateRecordNeedsPrivateMode,
     PublicModeCanOnlyHide,
@@ -95,6 +96,7 @@ __all__ = [
     "PrivateModeRequired",
     "PrivateRecordNeedsPrivateMode",
     "PublicModeCanOnlyHide",
+    "SyncOperation",
     "WorkData",
     "add_name",
     "clean_group_name",

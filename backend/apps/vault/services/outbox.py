@@ -86,15 +86,16 @@ def record_resolution(
     entity: str,
     entity_id: UUID,
     *,
-    base_rev: UUID,
+    base_rev: UUID | None,
     rev: UUID,
     operation: SyncOperation,
     now: datetime,
 ) -> None:
-    """A conflict resolved here (docs/modules/sync.md → Slice 5): the one change whose base
-    is the other machine's rev, not this machine's previous one, so the other machine
-    applies it by the usual rule. It carries the record's whole state, so the record's
-    changes not sent yet go with it (marked sent now) and never travel on their own."""
+    """A change based on the other machine's rev of the record, not this machine's previous
+    one (docs/modules/sync.md → Slice 5): a resolved conflict (base = the incoming rev), or
+    a record sent again because the other machine's delete removed it (base = none), so
+    the other machine applies it by the usual rule. It carries the record's whole state, so
+    the record's changes not sent yet go with it (marked sent now)."""
     SyncChange.objects.filter(entity=entity, entity_id=entity_id, sent_at__isnull=True).update(
         sent_at=now
     )

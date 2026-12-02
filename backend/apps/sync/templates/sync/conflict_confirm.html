@@ -1,6 +1,6 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
-<p>Xung đột {{ detail.conflict.pk }} ({{ detail.kind }}): "{{ choice.label }}" sẽ xoá hẳn bản ghi này ở cả hai máy, không khôi phục được.</p>
+<p>Bản ghi {{ detail.conflict.entity_id }} ({{ detail.kind }}): "{{ choice.label }}" sẽ xoá hẳn bản ghi này ở cả hai máy, không khôi phục được.</p>
 <form method="post" action="{% url 'admin:sync_conflict_'|add:choice.name detail.conflict.pk %}">{% csrf_token %}
 <input type="hidden" name="here_rev" value="{{ seen.here|default_if_none:'' }}">
 <input type="hidden" name="there_rev" value="{{ seen.there }}">

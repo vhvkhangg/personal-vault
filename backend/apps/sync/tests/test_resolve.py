@@ -4,6 +4,7 @@ record; the result is written here and sent based on the other machine's rev
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -11,13 +12,25 @@ from uuid import UUID, uuid4
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.people import services as people
+from apps.people.models import Credit, CreditRole, Person, PersonRole, Relationship
+from apps.people.tests.factories import make_person
 from apps.sync import bundle, selectors, services
 from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Tombstone
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, forget, item, record_now, with_rev
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation, Tag
+from apps.vault.models import (
+    ENTRY_ENTITY,
+    Entry,
+    EntryTag,
+    NameLanguage,
+    SyncChange,
+    SyncOperation,
+    Tag,
+    TagGroup,
+)
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -86,8 +99,10 @@ def _closed(entity_id: UUID, how: ConflictClosed) -> None:
     assert (conflict.closed_how, conflict.closed_at) == (how, NOW)
 
 
-def _both_edited(drive: Path, **there: Any) -> tuple[Entry, dict[str, Any]]:
-    story = make_fiction()
+def _both_edited(
+    drive: Path, name: str = "Truyện thử", **there: Any
+) -> tuple[Entry, dict[str, Any]]:
+    story = make_fiction(name)
     edit = _laptop_edit(story.pk, rating=5, **there)
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
     _arrive(drive, edit)
@@ -308,7 +323,8 @@ def test_taking_a_visible_version_keeps_this_machines_hide(
 
 @pytest.mark.django_db
 def test_keeping_a_version_unhidden_here_takes_the_other_machines_hide(desktop: Path) -> None:
-    story, _ = _both_edited(desktop, sensitivity_override=Sensitivity.PRIVATE)
+    story, _ = _both_edited(desktop, "Truyện CANARY-PRIVATE",
+                            sensitivity_override=Sensitivity.PRIVATE)  # fmt: skip
     # Hidden on arrival (slice 4); the owner then shows it again here.
     vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0)
     _keep(_conflict(story.pk))
@@ -396,3 +412,208 @@ def test_resolving_on_both_machines_makes_one_new_conflict(desktop: Path) -> Non
                           record=with_rev(record, rev)))  # fmt: skip
     assert _conflict(story.pk).kind == ConflictKind.BOTH_EDITED
     assert Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).count() == 1
+
+
+# --- never un-hide: every pair of states, each choice -------------------------------------
+# An exhaustive table over a small finite space (stronger than sampling it): "the result is
+# PRIVATE when either version is"; a version deleted on one machine has an unknown
+# sensitivity, so it counts as PRIVATE; two PUBLIC versions stay PUBLIC (positive control).
+
+STATES = ["public", "private", "nsfw", "deleted"]
+_SENSITIVITY: dict[str, dict[str, Any]] = {
+    "public": {"sensitivity_override": None, "nsfw": False},
+    "private": {"sensitivity_override": Sensitivity.PRIVATE, "nsfw": False},
+    "nsfw": {"sensitivity_override": None, "nsfw": True},
+}
+
+
+def _make_here(story: Entry, state: str) -> None:
+    if state == "deleted":
+        vault.trash_entry(story.pk, mode=PRIVATE, now=T0)
+        vault.purge_entry(story.pk, mode=PRIVATE)
+        return
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    if state != "public":
+        fields = _SENSITIVITY[state]
+        vault.set_sensitivity(story.pk, mode=PRIVATE, override=fields["sensitivity_override"],
+                              nsfw=fields["nsfw"], now=T0)  # fmt: skip
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+@pytest.mark.parametrize("there", STATES)
+@pytest.mark.parametrize("here", STATES)
+def test_resolving_never_unhides(desktop: Path, here: str, there: str, choice: str) -> None:
+    if here == there == "deleted":
+        pytest.skip("deleted on both machines: no conflict")
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    base = Entry.objects.get(pk=story.pk).rev
+    incoming = (
+        _laptop_delete(story.pk, base=base) if there == "deleted"
+        else _laptop_edit(story.pk, rating=5, **_SENSITIVITY[there])
+    )  # fmt: skip
+    _make_here(story, here)
+    _arrive(desktop, incoming)
+    conflict = _conflict(story.pk)
+    (_keep if choice == "keep" else _take)(conflict)
+    result = Entry.objects.filter(pk=story.pk).first()
+    if result is None:
+        return  # deleted on both machines: nothing to show
+    shown = story.pk in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+    assert shown == (here == "public" and there == "public")
+    if here == "nsfw":
+        assert result.nsfw  # this machine's NSFW mark is kept, not only a hide
+
+
+@pytest.mark.django_db
+def test_taking_a_public_role_keeps_a_person_hidden_by_its_role_here(desktop: Path) -> None:
+    person = make_person("Người CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    record = record_now(ENTRY_ENTITY, person.pk) or {}
+    base, rev = record["entry"]["rev"], new_id()
+    record["module"]["row"]["role"] = PersonRole.CREATOR  # PUBLIC by its role there
+    edit = item(ENTRY_ENTITY, person.pk, base=base, rev=rev, record=with_rev(record, rev))
+    vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
+    _arrive(desktop, edit)
+    _take(_conflict(person.pk))
+    assert Person.objects.get(pk=person.pk).role == PersonRole.CREATOR
+    assert person.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+
+
+# --- a record brought back: what the delete took with it travels again ---------------------
+
+
+def _person_with_links() -> tuple[Person, Credit, Relationship, Entry]:
+    """A person with a credit, a relationship and an account it holds."""
+    person, friend = make_person("P"), make_person("Q")
+    story = make_fiction()
+    credit = people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk,
+                               role=CreditRole.AUTHOR)  # fmt: skip
+    link = people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
+    platform = people.create_platform(mode=PRIVATE, name="Nền tảng")
+    account = people.create_account(
+        mode=PRIVATE, now=T0, names=[vault.NewName("Kênh", NameLanguage.VI)],
+        platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
+        person_id=person.pk,
+    )  # fmt: skip
+    return person, credit, link, account
+
+
+def _sent_as_new(entity_id: UUID) -> SyncChange:
+    [change] = _unsent(entity_id)
+    assert change.base_rev is None
+    return change
+
+
+@pytest.mark.django_db
+def test_keeping_a_record_deleted_there_sends_what_its_delete_took(desktop: Path) -> None:
+    person, credit, link, account = _person_with_links()
+    account_rev = Entry.objects.get(pk=account.pk).rev
+    gone = _laptop_delete(person.pk, base=Entry.objects.get(pk=person.pk).rev)
+    vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
+    _arrive(desktop, gone)
+    _keep(_conflict(person.pk))
+    assert _sent_as_new(credit.pk).rev == Credit.objects.get(pk=credit.pk).rev
+    assert _sent_as_new(link.pk).rev == Relationship.objects.get(pk=link.pk).rev
+    last = SyncChange.objects.filter(entity_id=account.pk).order_by("-id").first()
+    assert last is not None
+    assert (last.base_rev, last.rev) == (account_rev, Entry.objects.get(pk=account.pk).rev)
+
+
+@pytest.mark.django_db
+def test_a_record_the_laptop_brought_back_sends_what_its_delete_took(desktop: Path) -> None:
+    """The laptop deleted P, this machine edited it, and the laptop resolved it by taking
+    this machine's version: applying that here sends P's links again."""
+    person, credit, _, _ = _person_with_links()
+    gone = _laptop_delete(person.pk, base=Entry.objects.get(pk=person.pk).rev)
+    vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
+    _arrive(desktop, gone)
+    assert _conflict(person.pk).kind == ConflictKind.DELETED_THERE
+    _arrive(desktop, _laptop_edit(person.pk, rating=3))  # based on this machine's rev
+    assert Conflict.objects.get(entity_id=person.pk).closed_how == ConflictClosed.RESOLVED_THERE
+    assert _sent_as_new(credit.pk).rev == Credit.objects.get(pk=credit.pk).rev
+
+
+@pytest.mark.django_db
+def test_taking_drops_a_tag_link_to_a_tag_deleted_here(desktop: Path) -> None:
+    """The laptop's new tag clashed here and its story waits for it; keeping this machine's
+    side deletes the tag there (and its links, by the cascade): taking the story then
+    writes it without that link, as the laptop will have it."""
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    mine = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    theirs = Tag(id=uuid4(), group=group, name=mine.name, normalized=mine.normalized, rev=new_id())
+    row = {f.attname: getattr(theirs, f.attname) for f in Tag._meta.local_concrete_fields}
+    story = make_fiction()
+    record = record_now(ENTRY_ENTITY, story.pk) or {}
+    tag_link = {"id": str(uuid4()), "entry_id": str(story.pk), "tag_id": str(theirs.pk)}
+    record["children"]["vault.entrytag"] = [tag_link]
+    rev = new_id()
+    forget(story.pk)
+    tag_item = item("vault.tag", theirs.pk, base=None, rev=theirs.rev,
+                    record={"model": "vault.tag", "row": row})  # fmt: skip
+    story_item = item(ENTRY_ENTITY, story.pk, base=None, rev=rev, record=with_rev(record, rev))
+    _arrive(desktop, tag_item, story_item)
+    assert _conflict(story.pk).kind == ConflictKind.MISSING_LINK
+    _keep(_conflict(theirs.pk))
+    _take(_conflict(story.pk))
+    assert Entry.objects.filter(pk=story.pk).exists()
+    assert not EntryTag.objects.filter(entry_id=story.pk).exists()
+
+
+@pytest.mark.django_db
+def test_taking_a_record_whose_own_link_was_deleted_here_is_refused(desktop: Path) -> None:
+    person, story = make_person("P"), make_fiction()
+    credit = people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk,
+                               role=CreditRole.AUTHOR)  # fmt: skip
+    record = record_now("people.credit", credit.pk)
+    vault.trash_entry(person.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(person.pk, mode=PRIVATE)  # its credit goes with it here
+    SyncChange.objects.filter(entity_id=credit.pk).delete()
+    _arrive(desktop, item("people.credit", credit.pk, base=None, rev=credit.rev, record=record))
+    with pytest.raises(services.TakeLinkDeleted):
+        _take(_conflict(credit.pk))
+    _keep(_conflict(credit.pk))  # deleted there too, as the cascade will do
+    _only_change(credit.pk, base=credit.rev, operation=SyncOperation.TOMBSTONE)
+
+
+@pytest.mark.django_db
+def test_taking_a_clash_applies_the_records_waiting_for_it_at_once(desktop: Path) -> None:
+    mine, theirs = _clash(desktop)
+    story = make_fiction()
+    record = record_now(ENTRY_ENTITY, story.pk) or {}
+    record["children"]["vault.entrytag"] = [
+        {"id": str(uuid4()), "entry_id": str(story.pk), "tag_id": str(theirs.pk)}]  # fmt: skip
+    rev = new_id()
+    forget(story.pk)
+    _arrive(desktop, item(ENTRY_ENTITY, story.pk, base=None, rev=rev,
+                          record=with_rev(record, rev)))  # fmt: skip
+    assert _conflict(story.pk).kind == ConflictKind.MISSING_LINK
+    vault.rename_tag(mine.pk, mode=PRIVATE, name="Khác")
+    _take(_conflict(theirs.pk))
+    assert EntryTag.objects.filter(entry_id=story.pk, tag_id=theirs.pk).exists()
+
+
+@pytest.mark.django_db
+def test_taking_a_delete_blocked_here_is_refused(desktop: Path) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")  # keeps the group here
+    base = TagGroup.objects.get(pk=group.pk).rev
+    vault.update_group(group.pk, mode=PRIVATE, name="Nhóm Mới", single_choice=False, position=0)
+    _arrive(desktop, item("vault.taggroup", group.pk, base=base, rev=new_id(), record=None,
+                          operation="tombstone"))  # fmt: skip
+    with pytest.raises(services.TakeClash):
+        _take(_conflict(group.pk))
+    assert TagGroup.objects.filter(pk=group.pk).exists()
+
+
+@pytest.mark.django_db
+def test_a_stored_version_this_app_no_longer_reads(desktop: Path) -> None:
+    """Taking it is refused; keeping this version still works and hides it (unknown)."""
+    story, _ = _both_edited(desktop, "Truyện CANARY-PRIVATE")
+    conflict = _conflict(story.pk)
+    spoiled = conflict.incoming_item()
+    spoiled["record"]["entry"]["rating"] = "năm"
+    Conflict.objects.filter(pk=conflict.pk).update(incoming=json.dumps(spoiled))
+    with pytest.raises(services.IncomingRefused):
+        _take(conflict)
+    _keep(conflict)
+    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]

@@ -22,23 +22,28 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
+from apps.sync import selectors
 from apps.sync.models import Conflict, ConflictClosed, Tombstone
+from apps.sync.services.apply import resend_dependents, retry_held
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
     RefusedRecord,
-    SyncOperation,
     current_shapes,
     delete_received,
     hide_as_there,
+    hide_entry,
     link_exists,
     local_rev,
     prepare_received,
     restamp,
+    without_links,
     write_chosen,
 )
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+
+SyncOperation = vault.SyncOperation
 
 logger = logging.getLogger("sync.resolve")
 
@@ -62,8 +67,13 @@ class CannotTake(ResolveError):
 
 
 class TakeMissingLink(CannotTake):
+    message = "chưa lấy được: thiếu bản ghi liên kết ở máy này; chờ bản ghi đó đến"
+
+
+class TakeLinkDeleted(CannotTake):
     message = (
-        "chưa lấy được: thiếu bản ghi liên kết ở máy này; chờ bản ghi đó, hoặc giữ bản máy này"
+        "chưa lấy được: nó liên kết tới một bản ghi đã xoá ở máy này; giữ bản máy này để"
+        " xoá nó ở máy kia"
     )
 
 
@@ -95,40 +105,44 @@ class _Open:
     incoming: dict[str, Any]
     incoming_rev: UUID
     present: bool  # the record is here now
+    deleted_here: bool  # absent, and this machine knows it deleted it
 
 
-def _rev_here(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
+def _deleted_here(entity: str, entity_id: UUID) -> bool:
+    """Absent here with a known deletion: its tombstone in the outbox, or one applied."""
     present, rev = local_rev(entity, entity_id)
-    return present, rev if present else None
+    if present:
+        return False
+    return rev is not None or Tombstone.objects.filter(entity=entity, entity_id=entity_id).exists()
 
 
 @sensitive_variables()
 def _open(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen) -> _Open:
     """The conflict, still open and still as the page showed it (inside the IMMEDIATE
     transaction, so nothing can change it before the choice is written)."""
-    if mode is not PrivacyMode.PRIVATE:
-        raise ConflictNotFound  # a PRIVATE-mode action: hidden, like a hidden id
-    conflict = Conflict.objects.filter(pk=conflict_id).first()
+    conflict = selectors.get_conflict(conflict_id, mode=mode)
     if conflict is None:
-        raise ConflictNotFound
+        raise ConflictNotFound  # PUBLIC mode included: hidden, like a hidden id
     incoming = conflict.incoming_item()
-    present, here = _rev_here(conflict.entity, conflict.entity_id)
+    present, rev = local_rev(conflict.entity, conflict.entity_id)
+    here = rev if present else None
     incoming_rev = UUID(incoming["rev"])
     if conflict.closed_at is not None or (here, incoming_rev) != (seen.here, seen.there):
         raise ConflictStale
-    return _Open(conflict, incoming, incoming_rev, present)
+    deleted = not present and _deleted_here(conflict.entity, conflict.entity_id)
+    return _Open(conflict, incoming, incoming_rev, present, deleted)
 
 
 @sensitive_variables()
 def _prepared(found: _Open) -> Prepared:
+    """The other machine's version as rows, or RefusedRecord (it was checked on arrival;
+    only a later app change can refuse it now)."""
     conflict = found.conflict
-    try:
-        return prepare_received(conflict.entity, conflict.entity_id, found.incoming_rev,
-                                found.incoming["record"], current_shapes())  # fmt: skip
-    except RefusedRecord:
-        raise IncomingRefused from None
+    return prepare_received(conflict.entity, conflict.entity_id, found.incoming_rev,
+                            found.incoming["record"], current_shapes())  # fmt: skip
 
 
+@sensitive_variables()
 def _finish(found: _Open, *, rev: UUID, operation: SyncOperation, how: ConflictClosed,
             now: datetime) -> None:  # fmt: skip
     """Send the result based on the incoming rev, and close the conflict."""
@@ -146,16 +160,33 @@ def keep_here(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetime
     """This machine's version wins on both machines (absent here: deleted there)."""
     with transaction.atomic():
         found = _open(conflict_id, mode=mode, seen=seen)
-        rev = new_id()
+        conflict, rev = found.conflict, new_id()
         if not found.present:
             _finish(found, rev=rev, operation=SyncOperation.TOMBSTONE,
                     how=ConflictClosed.KEPT_HERE, now=now)  # fmt: skip
             return
-        if found.incoming["record"] is not None:
-            hide_as_there(_prepared(found))  # the other machine's hide, again: never un-hide
-        restamp(found.conflict.entity, found.conflict.entity_id, rev=rev)
+        _keep_hidden(found)
+        restamp(conflict.entity, conflict.entity_id, rev=rev)
         _finish(found, rev=rev, operation=SyncOperation.UPSERT, how=ConflictClosed.KEPT_HERE,
                 now=now)  # fmt: skip
+        if found.incoming["record"] is None:
+            # Brought back on the other machine: what its delete took with it goes too.
+            resend_dependents(conflict.entity, conflict.entity_id, now=now)
+
+
+@sensitive_variables()
+def _keep_hidden(found: _Open) -> None:
+    """Never un-hide: the other machine's hide again (the owner may have shown the record
+    here since); a version deleted there, or one this app no longer reads, has an
+    unknown sensitivity: PRIVATE (fail closed)."""
+    conflict = found.conflict
+    if found.incoming["record"] is None:
+        hide_entry(conflict.entity, conflict.entity_id)
+        return
+    try:
+        hide_as_there(_prepared(found))
+    except RefusedRecord:
+        hide_entry(conflict.entity, conflict.entity_id)
 
 
 @sensitive_variables()
@@ -171,8 +202,10 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
             _write_there(found, rev=rev)
             operation = SyncOperation.UPSERT
         _finish(found, rev=rev, operation=operation, how=ConflictClosed.TOOK_THERE, now=now)
+    retry_held(now=now)  # records held back for a link to this one may apply now
 
 
+@sensitive_variables()
 def _delete_here(found: _Open) -> None:
     conflict = found.conflict
     try:
@@ -184,11 +217,26 @@ def _delete_here(found: _Open) -> None:
 
 @sensitive_variables()
 def _write_there(found: _Open, *, rev: UUID) -> None:
-    prepared = _prepared(found)
-    if not all(link_exists(link) for link in prepared.links):
+    conflict = found.conflict
+    try:
+        prepared = _prepared(found)
+    except RefusedRecord:
+        raise IncomingRefused from None
+    missing = frozenset(link for link in prepared.links if not link_exists(link))
+    deleted = frozenset(link for link in missing if _deleted_here(link.entity, link.pk))
+    if missing - deleted:
         raise TakeMissingLink
+    if deleted:
+        # Deleted here: that delete reaches the other machine and cascades there, so the
+        # version taken is the one that will remain.
+        cut = without_links(prepared, deleted)
+        if cut is None:
+            raise TakeLinkDeleted
+        prepared = cut
     try:
         with transaction.atomic():
             write_chosen(prepared, rev=rev)
     except IntegrityError, ProtectedError, RestrictedError:
         raise TakeClash from None
+    if found.deleted_here:
+        hide_entry(conflict.entity, conflict.entity_id)  # this machine's version: unknown

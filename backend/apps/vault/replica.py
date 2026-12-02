@@ -16,7 +16,7 @@ row. No feature app is imported.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from uuid import UUID
 
@@ -27,10 +27,7 @@ from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.vault import adapters, indexing, internal, sensitivity
-from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange
-from apps.vault.models import (
-    SyncOperation as SyncOperation,  # re-exported for sync.services.resolve
-)
+from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange, SyncOperation
 from shared.privacy import Sensitivity
 
 TAG_ENTITY = "vault.tag"
@@ -335,15 +332,138 @@ def write_chosen(prepared: Prepared, *, rev: UUID) -> None:
         here is not None and sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE
     )
     write_received(prepared)
-    if here is None or not hidden_here:
-        return
-    written = Entry._base_manager.get(pk=prepared.entity_id)
-    if sensitivity.effective_sensitivity(written) == Sensitivity.PRIVATE:
+    if here is None:
         return
     if here.nsfw:
         Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
-    else:
-        Entry._base_manager.filter(pk=here.pk).update(sensitivity_override=Sensitivity.PRIVATE)
+    elif hidden_here:
+        hide_entry(ENTRY_ENTITY, here.pk)
+
+
+def hide_entry(entity: str, entity_id: UUID) -> None:
+    """Fail closed: an entry not PRIVATE now gets the PRIVATE override (used when a
+    version's sensitivity is unknown, as for a version deleted on one machine). Other
+    records have no sensitivity of their own."""
+    if entity != ENTRY_ENTITY:
+        return
+    entry = Entry._base_manager.filter(pk=entity_id).first()
+    if entry is not None and sensitivity.effective_sensitivity(entry) != Sensitivity.PRIVATE:
+        Entry._base_manager.filter(pk=entity_id).update(sensitivity_override=Sensitivity.PRIVATE)
+
+
+def _columns_naming(instance: models.Model, gone: frozenset[Link]) -> list[Any]:
+    """The link columns of a row that name one of `gone`."""
+    return [
+        column
+        for column in instance._meta.local_concrete_fields
+        if column.is_relation
+        and isinstance(column.related_model, type)
+        and not getattr(column.remote_field, "parent_link", False)
+        and Link(
+            _entity_of_model(column.related_model),
+            column.related_model,
+            getattr(instance, column.attname),
+        )
+        in gone
+    ]
+
+
+def _cut(instance: models.Model, gone: frozenset[Link]) -> bool:
+    """Set to null the row's links to `gone` (SET_NULL); False when one of them would
+    delete the row with it (CASCADE, PROTECT…)."""
+    for column in _columns_naming(instance, gone):
+        if column.remote_field.on_delete is not models.SET_NULL:
+            return False
+        setattr(instance, column.attname, None)
+    return True
+
+
+@sensitive_variables()
+def without_links(prepared: Prepared, gone: frozenset[Link]) -> Prepared | None:
+    """The record as the other machine will have it once this machine's deletion of the
+    records in `gone` reaches it: a child row naming one is dropped and a nullable link set
+    to null, as that delete's cascade does there. None when the record itself would go with
+    it (a link that deletes it)."""
+    if not all(_cut(row, gone) for row in prepared.rows):
+        return None
+    children: dict[type[models.Model], tuple[str, list[models.Model]]] = {}
+    for model, (link, rows) in prepared.children.items():
+        children[model] = (link, [row for row in rows if _cut(row, gone)])
+    links: set[Link] = set()
+    for row in [*prepared.rows, *(r for _, rows in children.values() for r in rows)]:
+        links |= _links_of(row)
+    links = {
+        link for link in links
+        if not (link.entity == prepared.entity and link.pk == prepared.entity_id)
+    }  # fmt: skip
+    return replace(prepared, children=children, links=frozenset(links))
+
+
+@dataclass(frozen=True)
+class Dependent:
+    """A record that a delete of another record changed by the cascade alone, so no change
+    of its own told the other machine: it was deleted with it (`gone_there`) or its link
+    to it was set to null (an entry's child row deleted counts for that entry)."""
+
+    entity: str
+    entity_id: UUID
+    rev: UUID
+    gone_there: bool
+
+
+def _target(entity: str) -> type[models.Model]:
+    return Entry if entity == ENTRY_ENTITY else record_model(entity)
+
+
+def _dependent_of(model: type[models.Model], column: Any, row: models.Model,
+                  child_link: str | None) -> Dependent | None:  # fmt: skip
+    if child_link is not None:  # a child row of another entry: that entry travels again
+        owner = Entry._base_manager.get(pk=getattr(row, child_link))
+        return Dependent(ENTRY_ENTITY, owner.pk, owner.rev, gone_there=False)
+    on_delete = column.remote_field.on_delete
+    if on_delete not in (models.CASCADE, models.SET_NULL):
+        return None  # PROTECT/RESTRICT: no such row could exist where it was deleted
+    return Dependent(_entity_of_model(model), row.pk, row.rev,  # type: ignore[attr-defined]
+                     gone_there=on_delete is models.CASCADE)  # fmt: skip
+
+
+def dependents(entity: str, entity_id: UUID) -> list[Dependent]:
+    """What a delete of this record changed through the cascade on the machine that
+    deleted it, read here (where it was not deleted): sent again when the record comes
+    back there, so both machines agree (docs/modules/sync.md → Slice 5)."""
+    found: dict[tuple[str, UUID], Dependent] = {}
+    _collect(entity, entity_id, found, root=(entity, entity_id))
+    return list(found.values())
+
+
+def _collect(
+    entity: str,
+    entity_id: UUID,
+    found: dict[tuple[str, UUID], Dependent],
+    *,
+    root: tuple[str, UUID],
+) -> None:
+    target = _target(entity)
+    for model in internal.synced_models():
+        child_link = None if internal.has_rev(model) else internal.entry_link(model)
+        for column in model._meta.local_concrete_fields:
+            related = column.related_model
+            if (
+                not column.is_relation
+                or not isinstance(related, type)
+                or not issubclass(related, target)
+                or getattr(column.remote_field, "parent_link", False)
+                or column.attname == child_link  # the record's own children travel with it
+            ):
+                continue
+            for row in model._base_manager.filter(**{column.attname: entity_id}):
+                dependent = _dependent_of(model, column, row, child_link)
+                key = None if dependent is None else (dependent.entity, dependent.entity_id)
+                if dependent is None or key is None or key in found or key == root:
+                    continue
+                found[key] = dependent
+                if dependent.gone_there:  # what went with it went with its own links too
+                    _collect(dependent.entity, dependent.entity_id, found, root=root)
 
 
 def delete_received(entity: str, entity_id: UUID) -> None:

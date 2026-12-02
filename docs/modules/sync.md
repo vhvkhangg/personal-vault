@@ -338,7 +338,8 @@ how many conflicts are open.
 - A bundle that cannot be applied (its file is gone, or it holds data this app refuses,
   below) stops that machine's apply at it, shown as a problem ("gói số N không áp dụng
   được"); later bundles wait.
-- Apply writes no outbox change: the other machine already has what it sent.
+- Apply writes no outbox change: the other machine already has what it sent (one
+  exception since slice 5: a record the other machine brought back, below).
 
 ### One item: the rule ([sync-backup.md](../sync-backup.md) → Pull and apply)
 Here "local rev" is the record's `rev` on this machine; a record deleted here has the
@@ -476,14 +477,31 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 | thiếu bản ghi liên kết | this version (often absent: deleted there, confirm) | only once the link is here |
 
 - "Lấy bản máy kia" writes the stored record as received (`vault.replica`, as apply
-  does). When it cannot be written here (a missing link, a clash) nothing changes and
-  the page says so with a fixed text ("chưa lấy được: thiếu bản ghi liên kết" / "…: trùng
-  với một bản ghi ở máy này"; change or delete that record here first, or keep this one).
+  does). A link to a record deleted here is cut as that delete's cascade will cut it on
+  the other machine (a child row naming it dropped, a nullable link set to null), so
+  the version taken is the one that will remain. When it still cannot be written here
+  nothing changes and the page says so with a fixed text: a link not here yet ("chưa
+  lấy được: thiếu bản ghi liên kết…; chờ bản ghi đó đến"), a record that goes with a
+  record deleted here ("…: liên kết tới một bản ghi đã xoá ở máy này; giữ bản máy này
+  để xoá nó ở máy kia"), a clash or a protected link ("…: trùng hoặc vướng một bản ghi
+  ở máy này"). After a take, records held back for a link to it are retried at once.
 - Never un-hide by resolving: the result is PRIVATE when either version is (the hide
-  wins, as in slice 4). "Giữ bản máy này" already holds the other machine's hide (slice 4
-  applies it on arrival); "Lấy bản máy kia" keeps this machine's hide (NSFW as it was
-  here, else the PRIVATE override), and the other machine receives the hidden result.
-  The owner can un-hide afterwards with the normal sensitivity edit.
+  wins, as in slice 4), and a version deleted on one machine counts as PRIVATE (its
+  sensitivity is unknown: fail closed). "Giữ bản máy này" takes the other machine's hide
+  again; "Lấy bản máy kia" keeps this machine's hide (NSFW stays NSFW, else the PRIVATE
+  override); a record brought back from a delete gets the PRIVATE override; a stored
+  version this app no longer reads cannot be taken, and keeping hides the record. The
+  other machine receives the hidden result. The owner can un-hide afterwards with the
+  normal sensitivity edit.
+- What a delete took with it travels again when the record comes back: a delete
+  cascades on the machine that made it with no change of its own (credits and
+  relationships deleted, an account's holder or a film's source set to null, an entry's
+  child rows such as its tag links). So when a record deleted on the other machine is
+  brought back (kept here, or taken there and applied here), this machine sends again,
+  in the same transaction, every record its delete changed that way: one deleted with it
+  as new (`base_rev` none: the other machine has neither it nor a tombstone for it), one
+  only changed with a new rev from the one both share. This is the one outbox write
+  apply makes.
 - Stale page: the form carries the two revs it showed (here, incoming). If either has
   changed (an edit here, a newer item, a sync that closed it), nothing is written and the
   page says "bản ghi vừa thay đổi, xem lại".
@@ -498,13 +516,16 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 - `sync.services.resolve`: `keep_here(conflict_id, *, mode, seen, now)` and
   `take_there(conflict_id, *, mode, seen, now)` (two functions, no flag); PRIVATE mode
   only (`ConflictNotFound` otherwise, like a hidden id); domain errors with fixed texts.
-- `vault.replica` gains the pieces it needs (a new rev on a record written here, the
-  hide kept) and the import-linter allow-list adds `sync.services.resolve`.
+- `vault.replica` gains the pieces it needs (a new rev on a record kept here, the other
+  version written with the hide kept, a hide when unknown, links cut to records deleted
+  here, the records a delete changed by its cascade) and the import-linter allow-list
+  adds `sync.services.resolve`.
 - `vault.services.outbox.record_resolution(entity, entity_id, *, base_rev, rev,
-  operation, now)`: marks the record's unsent changes sent and records the resolution's
-  change. It is the one outbox write whose base is not this machine's previous rev.
+  operation, now)`: marks the record's unsent changes sent and records one change based
+  on the other machine's rev (the incoming rev, or none for a record sent again as new).
 - `ConflictClosed` gains `kept_here`, `took_there`, `applied_after_clash` (a choices-only
-  migration). No new model.
+  migration); "đã áp dụng…" only when the held version itself applies, "giải quyết ở máy
+  kia" when a newer one from the other machine does. No new model.
 - Admin: two POST buttons on the conflict page, a confirmation page for a choice that
   deletes, the outcome as a fixed message; no button on a closed conflict. No API
   endpoint (the UI comes in Phase 9).
@@ -513,7 +534,8 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 - Resolving is a PRIVATE-mode action: the views refuse PUBLIC mode on their own (not only
   through admin's gate), and the services take `mode`.
 - Messages and logs carry ids, kinds and fixed texts only; the confirmation page shows
-  the record's id and the conflict's kind.
+  the record's id and the conflict's kind. The views and services that hold both
+  versions hide their locals from error reports.
 - The result is a normal record here: its own sensitivity decides what PUBLIC mode sees;
   search rows are rebuilt for every entry touched (a tag's entries for a tag).
 
@@ -524,8 +546,14 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   incoming rev, the new rev, the result); the laptop's answer based on that rev applies
   here; the laptop resolving the same conflict too makes one new conflict.
 - "Lấy bản máy kia" refused for a missing link and a clash: nothing changes.
-- Hide: taking a PUBLIC version over a PRIVATE (and an NSFW) one stays hidden on both
-  machines; keeping a version keeps the other machine's hide.
+- Never un-hide: every pair of states (PUBLIC, PRIVATE, NSFW, deleted) × each choice
+  (an exhaustive table, stronger than sampling this small space); a person hidden here
+  by its role stays hidden when its PUBLIC role is taken.
+- A record brought back sends what its delete took (credit, relationship, account
+  holder), both when kept here and when the other machine's resolution applies here; a
+  tag link to a tag deleted here is cut on take; a credit whose person was deleted here
+  cannot be taken; a protected delete cannot be taken; a stored version this app no
+  longer reads.
 - Stale revs refused; a closed conflict cannot be resolved again.
 - PUBLIC mode: the views refuse, the services raise not found; the canary stays green.
 - A clash held back applies by itself once the local record is renamed.

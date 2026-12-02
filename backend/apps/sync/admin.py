@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import suppress
-from typing import Any
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Protocol
 from uuid import UUID
 
 from django.contrib import admin, messages
@@ -65,20 +67,21 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return False
 
 
+class _Resolve(Protocol):
+    def __call__(
+        self, conflict_id: UUID, *, mode: PrivacyMode, seen: services.Seen, now: datetime
+    ) -> None: ...
+
+
+@dataclass(frozen=True)
 class _Choice:
     """One of the two buttons: its label, its outcome message and when it deletes."""
 
-    def __init__(
-        self,
-        *,
-        name: str,
-        label: str,
-        done: str,
-        resolve: Callable[..., None],
-        deletes: Callable[[selectors.ConflictDetail], bool],
-    ) -> None:
-        self.name, self.label, self.done = name, label, done
-        self.resolve, self.deletes = resolve, deletes
+    name: str
+    label: str
+    done: str
+    resolve: _Resolve
+    deletes: Callable[[selectors.ConflictDetail], bool]
 
 
 _KEEP = _Choice(name="keep", label="Giữ bản máy này", done="Đã giữ bản máy này.",
@@ -121,6 +124,7 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     def take_view(self, request: HttpRequest, conflict_id: UUID) -> HttpResponse:
         return self._resolve(request, conflict_id, _TAKE)
 
+    @method_decorator(sensitive_variables())  # `detail` holds both versions
     def _resolve(self, request: HttpRequest, conflict_id: UUID, choice: _Choice) -> HttpResponse:
         mode = request_mode(request)
         if mode is not PrivacyMode.PRIVATE:

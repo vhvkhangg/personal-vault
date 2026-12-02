@@ -7,10 +7,15 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from django.test import Client
+from django.contrib import admin
+from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponse
+from django.test import Client, RequestFactory
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.sync import selectors, services
+from apps.sync.admin import ConflictAdmin
 from apps.sync.models import Conflict, ConflictClosed
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, item, record_now, with_rev
@@ -99,6 +104,9 @@ def test_an_open_conflict_offers_both_choices(keys: FakeKeys, drive: Path) -> No
     assert "Giữ bản máy này" in page
     assert "Lấy bản máy kia" in page
     assert _url(conflict.id, "keep") in page
+    # Outside admin's own form (forms cannot be nested): after it closes.
+    admin_form_end = page.index("</form>", page.index('id="conflict_form"'))
+    assert page.index(_url(conflict.id, "keep")) > admin_form_end
 
 
 @pytest.mark.django_db
@@ -120,7 +128,7 @@ def test_keeping_from_admin_resolves_it_and_says_so(keys: FakeKeys, drive: Path)
 def test_a_choice_that_deletes_asks_first(keys: FakeKeys, drive: Path) -> None:
     keys.set(SECRET)
     services.set_machine_name("desktop")
-    story = make_fiction()
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     gone = item(ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None,
                 operation="tombstone")  # fmt: skip
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
@@ -131,6 +139,7 @@ def test_a_choice_that_deletes_asks_first(keys: FakeKeys, drive: Path) -> None:
     asked = client.post(_url(conflict.id, "take"), _form(conflict))
     assert asked.status_code == 200
     assert "xoá hẳn" in asked.content.decode()
+    assert "CANARY" not in asked.content.decode()
     assert Entry.objects.filter(pk=story.pk).exists()
     done = client.post(_url(conflict.id, "take"), _form(conflict, confirmed="1"))
     assert done.status_code == 302
@@ -170,5 +179,21 @@ def test_public_mode_cannot_resolve_from_admin(keys: FakeKeys, drive: Path, choi
     conflict = _a_conflict(keys, drive)
     response = make_owner_client().post(_url(conflict.id, choice), _form(conflict))
     assert response.status_code == 302  # to the PIN screen
+    conflict.refresh_from_db()
+    assert conflict.closed_at is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep_view", "take_view"])
+def test_the_resolve_views_refuse_public_mode_on_their_own(
+    keys: FakeKeys, drive: Path, choice: str
+) -> None:
+    """Behind admin's own gate: a request that reaches the view in PUBLIC mode is refused."""
+    conflict = _a_conflict(keys, drive)
+    request = RequestFactory().post(_url(conflict.id, choice), _form(conflict))
+    SessionMiddleware(lambda r: HttpResponse()).process_request(request)
+    view = getattr(ConflictAdmin(Conflict, admin.site), choice)
+    with pytest.raises(PermissionDenied):
+        view(request, conflict.id)
     conflict.refresh_from_db()
     assert conflict.closed_at is None

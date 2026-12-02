@@ -150,6 +150,11 @@ class ConflictDetail:
     take_deletes: bool
 
 
+def get_conflict(conflict_id: UUID, *, mode: PrivacyMode) -> Conflict | None:
+    """One conflict, in PRIVATE mode only (it holds the other machine's record)."""
+    return list_conflicts(mode=mode).filter(pk=conflict_id).first()
+
+
 def list_conflicts(*, mode: PrivacyMode) -> QuerySet[Conflict]:
     """Every conflict, open ones first; nothing in PUBLIC mode (not even how many)."""
     if mode is not PrivacyMode.PRIVATE:
@@ -197,9 +202,7 @@ def _flat(record: dict[str, Any] | None) -> dict[str, str]:
 def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail | None:
     """Both versions field by field: this machine's now, and the other machine's; and
     what the resolve form needs."""
-    if mode is not PrivacyMode.PRIVATE:
-        return None
-    conflict = Conflict.objects.filter(pk=conflict_id).first()
+    conflict = get_conflict(conflict_id, mode=mode)
     if conflict is None:
         return None
     here_record = _current_record(conflict.entity, conflict.entity_id)

@@ -5,7 +5,9 @@ transaction that also marks it applied: a bundle applies whole or not at all, an
 twice. Each item follows the rule table (docs/sync-backup.md → Pull and apply): applied
 when it is based on what this machine has, skipped when this machine already has it, and
 otherwise kept as a conflict with this machine's version untouched. Nothing here writes
-an outbox change: the other machine already has what it sent.
+an outbox change (the other machine already has what it sent), but one: when the other
+machine brings back a record it had deleted, what its delete removed by the cascade alone
+is sent again from here (slice 5).
 
 The bundles hold every record, PRIVATE ones too: the functions that hold them hide
 their locals from Django's error reports (honoured when DEBUG is off, as in real use).
@@ -37,19 +39,23 @@ from apps.sync.models import (
     SyncProblem,
     Tombstone,
 )
+from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
     RefusedRecord,
     Shapes,
     current_shapes,
     delete_received,
+    dependents,
     hide_as_there,
     link_exists,
     local_rev,
     prepare_received,
     record_model,
+    restamp,
     write_received,
 )
+from shared.ids import new_id
 
 logger = logging.getLogger("sync.apply")
 
@@ -265,10 +271,33 @@ def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) 
             defaults={"rev": item.rev, "deleted_at": now},
         )  # fmt: skip
     if item.conflict is not None:  # applied or already here: nothing waits any more
+        kind = ConflictKind(item.conflict.kind)
         how = ConflictClosed.RESOLVED_THERE
-        if item.outcome == _Outcome.APPLY:
-            how = _CLOSED_WHEN_APPLIED.get(ConflictKind(item.conflict.kind), how)
+        if item.outcome == _Outcome.APPLY and str(item.rev) == item.conflict.incoming_item()["rev"]:
+            how = _CLOSED_WHEN_APPLIED.get(kind, how)  # the held version itself, retried
         Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
+        if kind == ConflictKind.DELETED_THERE and item.outcome == _Outcome.APPLY:
+            # The other machine deleted it, then brought it back by resolving: what its
+            # delete removed by the cascade alone travels again from here.
+            resend_dependents(item.entity, item.entity_id, now=now)
+
+
+def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
+    """Send again what the other machine's delete of this record changed through the
+    cascade alone (docs/modules/sync.md → Slice 5): a record deleted with it travels as
+    new (base none: the other machine has neither it nor a tombstone for it); a record
+    whose link to it was set to null, or an entry that lost a child row, travels with a
+    new rev from the one both machines share."""
+    for dependent in dependents(entity, entity_id):
+        if dependent.gone_there:
+            vault.record_resolution(dependent.entity, dependent.entity_id, base_rev=None,
+                                    rev=dependent.rev, operation=vault.SyncOperation.UPSERT,
+                                    now=now)  # fmt: skip
+            continue
+        rev = new_id()
+        restamp(dependent.entity, dependent.entity_id, rev=rev)
+        vault.record_change(dependent.entity, dependent.entity_id, base_rev=dependent.rev,
+                            rev=rev)  # fmt: skip
 
 
 @sensitive_variables()
@@ -334,14 +363,14 @@ def apply_received(*, now: datetime) -> int:
         else:
             SyncProblem.objects.filter(machine=machine, kind=ProblemKind.CANNOT_APPLY).delete()
     try:
-        _retry_held(now=now)
+        retry_held(now=now)
     except DatabaseError:  # tried again at the next run; the bundles above are applied
         logger.warning("records held back not retried")
     return applied
 
 
 @sensitive_variables()
-def _retry_held(*, now: datetime) -> None:
+def retry_held(*, now: datetime) -> None:
     """A record held back for a missing link or a clash is applied once what it needs is
     here, or the clash is gone (renamed or deleted here)."""
     held = Conflict.objects.filter(kind__in=list(_CLOSED_WHEN_APPLIED), closed_at__isnull=True)
