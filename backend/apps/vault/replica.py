@@ -230,6 +230,14 @@ def local_rev(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
     return False, last
 
 
+def delete_not_sent(entity: str, entity_id: UUID) -> bool:
+    """Whether this machine deleted the record and that delete has not travelled yet."""
+    return SyncChange.objects.filter(
+        entity=entity, entity_id=entity_id, operation=SyncOperation.TOMBSTONE,
+        sent_at__isnull=True,
+    ).exists()  # fmt: skip
+
+
 def link_exists(link: Link) -> bool:
     return link.model._base_manager.filter(pk=link.pk).exists()
 

@@ -484,7 +484,10 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   lấy được: thiếu bản ghi liên kết…; chờ bản ghi đó đến"), a record that goes with a
   record deleted here ("…: liên kết tới một bản ghi đã xoá ở máy này; giữ bản máy này
   để xoá nó ở máy kia"), a clash or a protected link ("…: trùng hoặc vướng một bản ghi
-  ở máy này"). After a take, records held back for a link to it are retried at once.
+  ở máy này"), a record deleted here whose delete has not been sent yet ("…: máy này
+  vừa xoá nó và chưa gửi đi; đồng bộ trước rồi chọn lại": that delete's cascade must
+  reach the other machine first, so that bringing it back there sends the links again).
+  After a take, records held back for a link to it are retried at once.
 - Never un-hide by resolving: the result is PRIVATE when either version is (the hide
   wins, as in slice 4), and a version deleted on one machine counts as PRIVATE (its
   sensitivity is unknown: fail closed). "Giữ bản máy này" takes the other machine's hide
@@ -499,9 +502,10 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   child rows such as its tag links). So when a record deleted on the other machine is
   brought back (kept here, or taken there and applied here), this machine sends again,
   in the same transaction, every record its delete changed that way: one deleted with it
-  as new (`base_rev` none: the other machine has neither it nor a tombstone for it), one
-  only changed with a new rev from the one both share. This is the one outbox write
-  apply makes.
+  as new (`base_rev` none: the other machine has neither it nor a tombstone for it, and
+  hidden if it is an entry: deleted there, its sensitivity there is unknown), one only
+  changed with a new rev from the one both share. This is the one outbox write apply
+  makes.
 - Stale page: the form carries the two revs it showed (here, incoming). If either has
   changed (an edit here, a newer item, a sync that closed it), nothing is written and the
   page says "bản ghi vừa thay đổi, xem lại".

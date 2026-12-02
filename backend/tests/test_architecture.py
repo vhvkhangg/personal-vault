@@ -60,6 +60,7 @@ ALLOWED_NAMES = {
         "local_rev",
         "prepare_received",
         "Link",
+        "delete_not_sent",
         "dependents",
         "hide_entry",
         "record_model",

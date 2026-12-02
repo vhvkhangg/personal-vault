@@ -144,6 +144,7 @@ def _deleted_here(drive: Path) -> tuple[Entry, dict[str, Any]]:
     edit = _laptop_edit(story.pk, rating=5)
     vault.trash_entry(story.pk, mode=PRIVATE, now=T0)
     vault.purge_entry(story.pk, mode=PRIVATE)
+    services.push(now=NOW)  # a sync pushes before it applies: the delete has travelled
     _arrive(drive, edit)
     assert _conflict(story.pk).kind == ConflictKind.DELETED_HERE
     return story, edit
@@ -431,6 +432,7 @@ def _make_here(story: Entry, state: str) -> None:
     if state == "deleted":
         vault.trash_entry(story.pk, mode=PRIVATE, now=T0)
         vault.purge_entry(story.pk, mode=PRIVATE)
+        services.push(now=NOW)  # a sync pushes before it applies
         return
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
     if state != "public":
@@ -463,6 +465,44 @@ def test_resolving_never_unhides(desktop: Path, here: str, there: str, choice: s
     assert shown == (here == "public" and there == "public")
     if here == "nsfw":
         assert result.nsfw  # this machine's NSFW mark is kept, not only a hide
+
+
+@pytest.mark.django_db
+def test_a_record_brought_back_from_a_delete_here_is_sent_hidden(desktop: Path) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    edit = _laptop_edit(story.pk, rating=5)
+    vault.trash_entry(story.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    services.push(now=NOW)  # the delete has travelled
+    _arrive(desktop, edit)
+    _take(_conflict(story.pk))
+    sequence = services.push(now=NOW)
+    assert sequence is not None
+    sealed = (desktop / bundle.bundle_file_name("desktop", sequence)).read_bytes()
+    [sent] = [c for c in bundle.read_bundle(sealed, secret=SECRET).changes
+              if c["id"] == str(story.pk)]  # fmt: skip
+    assert sent["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
+
+
+@pytest.mark.django_db
+def test_taking_over_a_delete_not_sent_yet_waits_for_a_sync(desktop: Path) -> None:
+    """A purge here after the conflict opened: its cascade has not travelled, so taking
+    waits until it has (then bringing it back there sends the links again)."""
+    person, credit, _, _ = _person_with_links()
+    _arrive(desktop, _laptop_edit(person.pk, rating=5))  # no conflict: applied
+    edit = _laptop_edit(person.pk, rating=4)
+    vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
+    _arrive(desktop, edit)  # both edited
+    vault.trash_entry(person.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(person.pk, mode=PRIVATE)
+    conflict = _conflict(person.pk)
+    with pytest.raises(services.TakeDeleteNotSent):
+        _take(conflict)
+    assert not Entry.objects.filter(pk=person.pk).exists()
+    services.push(now=NOW)
+    _take(conflict)
+    assert Entry.objects.filter(pk=person.pk).exists()
+    assert not Credit.objects.filter(pk=credit.pk).exists()  # comes back from the laptop
 
 
 @pytest.mark.django_db

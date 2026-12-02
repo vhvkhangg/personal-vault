@@ -63,8 +63,10 @@ flowchart TD
 
 - Delete on one side and edit on the other is a conflict.
 - A sensitivity change is just a field change and follows the same rule.
-- The conflict screen shows both versions field by field; the owner picks A, B or per
-  field, which becomes a new local write (and so a new outbox change).
+- The conflict screen shows both versions field by field; the owner keeps this
+  machine's version or takes the other's (whole record; per field later if needed),
+  which becomes a new local write sent based on the other machine's rev
+  ([modules/sync.md](modules/sync.md) → Slice 5).
 
 ## Backup and restore
 

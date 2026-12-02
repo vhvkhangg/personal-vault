@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
@@ -30,6 +30,7 @@ from apps.vault.replica import (
     Prepared,
     RefusedRecord,
     current_shapes,
+    delete_not_sent,
     delete_received,
     hide_as_there,
     hide_entry,
@@ -68,6 +69,10 @@ class CannotTake(ResolveError):
 
 class TakeMissingLink(CannotTake):
     message = "chưa lấy được: thiếu bản ghi liên kết ở máy này; chờ bản ghi đó đến"
+
+
+class TakeDeleteNotSent(CannotTake):
+    message = "chưa lấy được: máy này vừa xoá nó và chưa gửi đi; đồng bộ trước rồi chọn lại"
 
 
 class TakeLinkDeleted(CannotTake):
@@ -202,7 +207,10 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
             _write_there(found, rev=rev)
             operation = SyncOperation.UPSERT
         _finish(found, rev=rev, operation=operation, how=ConflictClosed.TOOK_THERE, now=now)
-    retry_held(now=now)  # records held back for a link to this one may apply now
+    try:
+        retry_held(now=now)  # records held back for a link to this one may apply now
+    except DatabaseError:  # the take is done; they are tried again at the next apply
+        logger.warning("records held back not retried after conflict %s", conflict_id)
 
 
 @sensitive_variables()
@@ -218,6 +226,11 @@ def _delete_here(found: _Open) -> None:
 @sensitive_variables()
 def _write_there(found: _Open, *, rev: UUID) -> None:
     conflict = found.conflict
+    if found.deleted_here and delete_not_sent(conflict.entity, conflict.entity_id):
+        # Its cascade here (links deleted or set to null) travels with nothing of its
+        # own: once the delete has reached the other machine, bringing it back there
+        # sends those links again (apply → resend_dependents).
+        raise TakeDeleteNotSent
     try:
         prepared = _prepared(found)
     except RefusedRecord:

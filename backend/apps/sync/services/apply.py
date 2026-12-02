@@ -48,6 +48,7 @@ from apps.vault.replica import (
     delete_received,
     dependents,
     hide_as_there,
+    hide_entry,
     link_exists,
     local_rev,
     prepare_received,
@@ -276,7 +277,11 @@ def _record_outcome(item: _Item, *, machine: str, sequence: int, now: datetime) 
         if item.outcome == _Outcome.APPLY and str(item.rev) == item.conflict.incoming_item()["rev"]:
             how = _CLOSED_WHEN_APPLIED.get(kind, how)  # the held version itself, retried
         Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
-        if kind == ConflictKind.DELETED_THERE and item.outcome == _Outcome.APPLY:
+        if (
+            kind == ConflictKind.DELETED_THERE
+            and item.outcome == _Outcome.APPLY
+            and item.operation == UPSERT
+        ):
             # The other machine deleted it, then brought it back by resolving: what its
             # delete removed by the cascade alone travels again from here.
             resend_dependents(item.entity, item.entity_id, now=now)
@@ -290,6 +295,8 @@ def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
     new rev from the one both machines share."""
     for dependent in dependents(entity, entity_id):
         if dependent.gone_there:
+            # Deleted on the other machine: its sensitivity there is unknown (fail closed).
+            hide_entry(dependent.entity, dependent.entity_id)
             vault.record_resolution(dependent.entity, dependent.entity_id, base_rev=None,
                                     rev=dependent.rev, operation=vault.SyncOperation.UPSERT,
                                     now=now)  # fmt: skip
