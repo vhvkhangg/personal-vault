@@ -179,9 +179,9 @@ Single place for project state. Update at every step boundary; history lives in 
   by itself). Code + privacy review: 2 rounds each; round-1 blockers (un-hide after a
   delete, links lost on a restore, nested admin forms) fixed; round 2 privacy clean, the
   last code finding (an unsent delete) fixed without a 3rd round. Spec
-  `docs/modules/sync.md` → Slice 5, plan `docs/plans/5-5-resolve.md`. **Waiting: the
-  owner's OK on the fail-closed restore rule, then push.** Next: slice 6 (backups), in a
-  fresh session.
+  `docs/modules/sync.md` → Slice 5, plan `docs/plans/5-5-resolve.md`. Owner approved the
+  fail-closed restore and exhaustive tables for small visibility spaces. **Done** on
+  2026-12-02. Next: the slice 6 spec (backups), in a fresh session.
 - Phase review (owner, 2026-11-25): whole-code review at the end of Phase 2, then after
   Phases 5, 8 and 10 (`docs/workflow.md`).
 

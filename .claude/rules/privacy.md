@@ -56,6 +56,7 @@ dashboard, aggregate count, thumbnail, export, RAG answer or citation, conflict,
 ## Tests (see `testing.md` and `docs/privacy.md` → How it is tested)
 - Every new endpoint, search path, export or RAG source is covered by the canary scan
   (with real inputs, positive control in PRIVATE mode, differential check).
-- Visibility rules get a hypothesis property test.
+- Visibility rules get a hypothesis property test, or a test over every combination
+  when the space of states is small and finite (owner, 2026-12-02).
 - Run `/privacy-audit` and the `privacy-reviewer` agent when a diff touches selectors,
   API, search, export, sync or RAG.

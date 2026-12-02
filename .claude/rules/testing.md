@@ -31,7 +31,8 @@ Plumbing (settings, admin registration) needs no test-first.
 
 ## Required kinds of tests
 - Privacy: canary scan over every registered endpoint in PUBLIC mode; hypothesis property
-  test for visibility rules; 404 (not 403) for PRIVATE detail in PUBLIC mode.
+  test for visibility rules (or every combination of a small finite space, see
+  `privacy.md`); 404 (not 403) for PRIVATE detail in PUBLIC mode.
 - Sync (Phase 5): both-edited, delete-vs-edit, sensitivity change, out-of-order bundle,
   duplicate bundle.
 - Migrations: forward and backward (`/migration-review`).

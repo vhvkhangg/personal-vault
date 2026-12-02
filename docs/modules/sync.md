@@ -573,4 +573,5 @@ Decisions (owner, 2026-12-02): the spec as written; resolving never un-hides (th
 is PRIVATE when either version is); a choice that deletes is permanent on both machines
 after a confirmation page; a record held for a clash is retried by itself; no bulk
 resolution yet; closed conflicts keep the other machine's version until the cleanup
-slice.
+slice. After review (owner, same day): a version deleted on one machine counts as
+PRIVATE, so a record brought back from a delete comes back PRIVATE on both machines.
