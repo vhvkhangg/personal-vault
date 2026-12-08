@@ -43,7 +43,10 @@ WRITE_HINTS = re.compile(
     r"|sed\s+-i|>>?"
     r"|\b(set-content|add-content|out-file|remove-item|move-item|copy-item|new-item"
     r"|rename-item|clear-content)\b"
-    r"|\b(open|write_text|write_bytes|unlink|rmtree|remove|rename|replace)\s*\(",
+    r"|\b(open|write_text|write_bytes|unlink|rmtree|remove|rename|replace)\s*\("
+    # Serena's REPL facades (`s.fs`, `s.edit`, `s.lsp`) that write files.
+    r"|\b(create_text_file|replace_content|replace_in_files|replace_symbol_body"
+    r"|insert_after_symbol|insert_before_symbol|rename_symbol|safe_delete_symbol)\s*\(",
     re.IGNORECASE,
 )
 GIT_WRITES = re.compile(
@@ -323,12 +326,15 @@ def check_patch(patch: str, base: Path) -> Decision:
 
 
 def check_other_tool(tool: str, tool_input: dict[str, object], base: Path) -> Decision:
-    """MCP tools (Serena and others): a `command` is shell text; every argument whose
-    name holds "path" is a read, or a write when the tool's name says it writes."""
-    if isinstance(tool_input.get("command"), str):
-        decision = check_command(str(tool_input["command"]))
-        if decision:
-            return decision
+    """MCP tools (Serena and others): a `command` or `code` argument is checked like shell
+    text (Serena 2.x is one Python REPL tool that runs shell commands and edits files);
+    every argument whose name holds "path" is a read, or a write when the tool's name
+    says it writes."""
+    for key in ("command", "code"):
+        if isinstance(tool_input.get(key), str):
+            decision = check_command(str(tool_input[key]))
+            if decision:
+                return decision
     writes = WRITE_VERBS.search(tool.rsplit("__", 1)[-1].lower())
     check = check_file_write if writes else check_file_read
     for key, value in tool_input.items():

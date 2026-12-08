@@ -390,3 +390,18 @@ def test_mcp_file_tools_are_guarded_by_their_path_arguments(guard: Guard) -> Non
     assert guard("mcp__serena__read_file", read) == "ask"
     assert guard("mcp__serena__read_file", read, codex=True) == "deny"
     assert guard("mcp__serena__find_symbol", {"relative_path": "backend/apps"}) is None
+
+
+def test_mcp_code_arguments_are_checked_like_shell_text(guard: Guard) -> None:
+    """Serena 2.x has one tool, a Python REPL with shell, file and edit facades."""
+    tool = "mcp__serena__serena_repl"
+    write = f"s.fs.create_text_file(r'{guard.ideaverse / 'a.md'}', 'x')"
+    assert guard(tool, {"session": "1", "code": write}) == "deny"
+    shell = "s.shell.execute_shell_command('uv run python backend/manage.py shell "
+    shell += "--settings=config.settings.prod')"
+    assert guard(tool, {"session": "1", "code": shell}) == "deny"
+    read = f"s.fs.read_file(r'{guard.data / 'notes.txt'}')"
+    assert guard(tool, {"session": "1", "code": read}) == "ask"
+    assert guard(tool, {"session": "1", "code": read}, codex=True) == "deny"
+    lookup = "s.lsp.find_symbol('backup_now')"
+    assert guard(tool, {"session": "1", "code": lookup}) is None
