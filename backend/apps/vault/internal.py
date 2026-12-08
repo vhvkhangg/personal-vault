@@ -3,7 +3,7 @@ indexing).
 
 Only `vault.indexing` and `sync.records` may import it (an allow-list contract in
 pyproject.toml): indexing returns nothing, and sync seals what it reads in a bundle
-(docs/modules/sync.md); backup joins the list later. Selectors, services,
+(docs/modules/sync.md). Backup seals a consistent database file copy. Selectors, services,
 endpoints and every other app read through `selectors`, so nothing here reaches a
 response.
 """

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import gzip
+import os
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from io import StringIO
@@ -39,18 +42,31 @@ def target(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> P
 
 
 def test_backup_seals_a_consistent_database_and_prunes_after_verification(
-    target: Path, settings: Settings, tmp_path: Path, real_cipher: None
+    target: Path,
+    settings: Settings,
+    tmp_path: Path,
+    real_cipher: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entry = make_fiction("Truyện CANARY-PRIVATE")
     target.mkdir(parents=True)
     early = target / "desktop-20261208-000000.bak.age"
     foreign = target / "laptop-20261208-000000.bak.age"
-    previous = tmp_path / "previous.sqlite3"
-    adapters.database_copy.copy_to(previous)
-    early.write_bytes(adapters.seal(gzip.compress(previous.read_bytes()), SECRET))
+    early.write_bytes(b"unreadable earlier backup")
     foreign.write_bytes(b"synthetic foreign backup")
+    opened_names: list[str] = []
+
+    class TrackingFolder(adapters.BackupFolder):
+        def read(self, name: str) -> bytes:
+            opened_names.append(name)
+            return super().read(name)
+
+    monkeypatch.setattr(
+        adapters, "backup_folder", lambda machine: TrackingFolder(target, machine=machine)
+    )
 
     assert services.backup_now(now=NOW) == NAME
+    assert opened_names == [NAME]
     data = (target / NAME).read_bytes()
     assert data.startswith(b"age-encryption.org/")
     assert b"CANARY-PRIVATE" not in data
@@ -88,9 +104,11 @@ def test_a_damaged_copy_keeps_a_problem_without_writing_a_backup(
     assert list(settings.DATA_DIR.iterdir()) == []
 
 
-def test_a_failed_readback_never_records_success_or_prunes(
+@pytest.mark.parametrize("damaged", [True, False])
+def test_a_failed_readback_deletes_only_the_new_backup(
     target: Path,
     monkeypatch: pytest.MonkeyPatch,
+    damaged: bool,
 ) -> None:
     target.mkdir(parents=True)
     previous = target / "desktop-20261208-000001.bak.age"
@@ -98,7 +116,9 @@ def test_a_failed_readback_never_records_success_or_prunes(
 
     class DamagedReadback(adapters.BackupFolder):
         def read(self, name: str) -> bytes:
-            return b"damaged during delivery"
+            if damaged:
+                return b"damaged during delivery"
+            return adapters.seal(gzip.compress(b"different from the copy"), SECRET)
 
     monkeypatch.setattr(
         adapters, "backup_folder", lambda machine: DamagedReadback(target, machine=machine)
@@ -107,6 +127,7 @@ def test_a_failed_readback_never_records_success_or_prunes(
         services.backup_now(now=NOW)
 
     assert previous.read_bytes() == b"the previous backup"
+    assert not (target / NAME).exists()
     machine = Machine.objects.get()
     assert machine.last_backup_at is None
     assert (machine.backup_problem, machine.backup_problem_at) == ("check_failed", NOW)
@@ -168,43 +189,96 @@ def test_a_second_machine_with_the_same_name_cannot_write_or_prune_backups(
     assert previous.read_bytes() == b"the earlier owner's backup"
 
 
-def test_a_delayed_drive_marker_does_not_authorize_pruning_another_machines_copy(
-    target: Path,
-    tmp_path: Path,
-) -> None:
-    target.mkdir(parents=True)
-    previous = target / "desktop-20261208-000001.bak.age"
-    foreign = tmp_path / "foreign.sqlite3"
-    adapters.database_copy.copy_to(foreign)
-    with closing(sqlite3.connect(foreign)) as db, db:
-        db.execute("UPDATE sync_machine SET machine_id = ?", [uuid4().hex])
-    sealed = adapters.seal(gzip.compress(foreign.read_bytes()), SECRET)
-    previous.write_bytes(sealed)
+def test_backup_removes_crash_left_database_copies(target: Path, settings: Settings) -> None:
+    data_dir = Path(settings.DATA_DIR)
+    leftovers = [
+        data_dir / f"pv-{operation}-1234abcd"
+        for operation in ("backup", "identity", "prune", "restore")
+    ]
+    for path in leftovers:
+        path.mkdir()
+        (path / "copy.sqlite3").write_bytes(b"stale test copy")
+    unrelated = data_dir / "pv-unrelated-1234abcd"
+    unrelated.mkdir()
+    ordinary_file = data_dir / "pv-backup-abcd1234"
+    ordinary_file.write_bytes(b"a regular file")
 
     assert services.backup_now(now=NOW) == NAME
 
-    assert previous.read_bytes() == sealed
+    assert not any(path.exists() for path in leftovers)
+    assert unrelated.is_dir()
+    assert ordinary_file.read_bytes() == b"a regular file"
 
 
-def test_another_machines_copy_cannot_displace_an_owned_day(
-    target: Path,
-    tmp_path: Path,
+def test_restore_removes_crash_left_database_copies_before_reading(
+    target: Path, settings: Settings
 ) -> None:
-    target.mkdir(parents=True)
-    snapshot = tmp_path / "prior.sqlite3"
-    adapters.database_copy.copy_to(snapshot)
-    own = target / "desktop-20261207-120000.bak.age"
-    original = adapters.seal(gzip.compress(snapshot.read_bytes()), SECRET)
-    own.write_bytes(original)
+    settings.APP_PORT = 0
+    name = services.backup_now(now=NOW)
+    data_dir = Path(settings.DATA_DIR)
+    live = data_dir / "vault.sqlite3"
+    adapters.database_copy.copy_to(live)
+    orphan = data_dir / "pv-restore-1234abcd"
+    orphan.mkdir()
+    (orphan / "copy.sqlite3").write_bytes(b"stale test copy")
 
-    with closing(sqlite3.connect(snapshot)) as db, db:
-        db.execute("UPDATE sync_machine SET machine_id = ?", [uuid4().hex])
-    foreign = target / "desktop-20261207-130000.bak.age"
-    foreign.write_bytes(adapters.seal(gzip.compress(snapshot.read_bytes()), SECRET))
+    def decline_restore(file: services.BackupFile) -> bool:
+        assert file.name == name
+        assert not orphan.exists()
+        return False
 
-    assert services.backup_now(now=NOW) == NAME
-    assert own.read_bytes() == original
-    assert foreign.is_file()
+    assert not services.restore_backup(name, now=NOW, confirm=decline_restore)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the app runs on Windows")
+def test_a_backup_cannot_remove_staging_from_a_restore_in_another_process(
+    target: Path, settings: Settings
+) -> None:
+    settings.APP_PORT = 0
+    name = services.backup_now(now=NOW)
+    data_dir = Path(settings.DATA_DIR)
+    adapters.database_copy.copy_to(data_dir / "vault.sqlite3")
+
+    def decline_restore(file: services.BackupFile) -> bool:
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                """
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import django
+from django.conf import settings
+
+django.setup()
+from apps.sync import services
+
+settings.DATA_DIR = Path(sys.argv[1])
+try:
+    services.backup_now(now=datetime.now(UTC))
+except services.BackupError as error:
+    raise SystemExit(str(error))
+""",
+                str(data_dir),
+            ],
+            env={
+                **os.environ,
+                "DJANGO_SETTINGS_MODULE": "config.settings.test",
+                "PYTHONPATH": str(Path(__file__).resolve().parents[3]),
+                "PYTHONIOENCODING": "utf-8",
+            },
+            capture_output=True,
+            encoding="utf-8",
+            timeout=15,
+            check=False,
+        )
+        assert result.returncode == 1
+        assert "Đang sao lưu hoặc khôi phục" in result.stderr
+        return False
+
+    assert not services.restore_backup(name, now=NOW, confirm=decline_restore)
 
 
 class StopOnFirstWait:

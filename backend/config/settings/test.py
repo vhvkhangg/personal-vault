@@ -13,7 +13,7 @@ from config.settings.base import sqlite_database
 # leave a new temp dir behind each time. The test database itself is in memory.
 DATA_DIR = Path(tempfile.gettempdir()) / "pv-test"
 SECRET_KEY = "test-only-secret-key-not-used-anywhere-else"  # noqa: S105
-DATABASES = {"default": sqlite_database(DATA_DIR / "test.sqlite3")}
+DATABASES = {"default": sqlite_database(Path(":memory:"))}
 # Argon2 is slow by design; tests use a fast hasher. Real hashing is set in base.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 

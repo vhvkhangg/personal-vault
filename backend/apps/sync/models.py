@@ -28,6 +28,8 @@ class Machine(models.Model):
     name = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
     machine_id = models.UUIDField(default=uuid.uuid4, editable=False)
     sequence = models.PositiveIntegerField(default=0, editable=False)
+    # A forced restore can know about newer bundles before it can receive them.
+    restore_through = models.PositiveIntegerField(default=0, editable=False)
     last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_backup_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_backup_name = models.CharField(max_length=44, blank=True, editable=False)
@@ -53,6 +55,8 @@ class ReceivedBundle(models.Model):
     sequence = models.PositiveIntegerField()
     received_at = models.DateTimeField()
     applied_at = models.DateTimeField(null=True, blank=True)
+    # Entry UUID to NSFW flag for verified hides in a bundle that is still waiting.
+    pending_hides = models.JSONField(default=dict, blank=True)
 
     class Meta:
         verbose_name = "gói đã nhận"

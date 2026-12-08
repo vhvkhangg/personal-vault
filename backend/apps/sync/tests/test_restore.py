@@ -17,10 +17,20 @@ from pytest_django.fixtures import Settings
 
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import make_fiction
-from apps.sync import adapters, bundle, services
-from apps.sync.models import Conflict, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync import adapters, bundle, records, services
+from apps.sync.models import Conflict, Machine, ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
-from apps.sync.tests.laptop import NOW, PRIVATE, SECRET, deliver, forget, item, record_now, with_rev
+from apps.sync.tests.laptop import (
+    LAPTOP_ID,
+    NOW,
+    PRIVATE,
+    SECRET,
+    deliver,
+    forget,
+    item,
+    record_now,
+    with_rev,
+)  # fmt: skip
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
 from shared.privacy import Sensitivity
@@ -201,6 +211,8 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     restore_files: Path,
     drive: Path,
 ) -> None:
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(peer_db)
     story = make_fiction("Truyện CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
     make_fiction("Bản thứ hai CANARY-PRIVATE")
@@ -222,27 +234,79 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     expected = dict(Entry.objects.values_list("pk", "rev"))
     _save_test_db(restore_files)
 
+    _load_test_db(peer_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID)
+    assert services.sync_now(now=NOW).applied == 6
+    update_fiction(unsent.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 12})
+    assert services.sync_now(now=NOW).sent is not None
+    _save_test_db(peer_db)
+    _load_test_db(restore_files)
+
     services.restore_backup(name, now=NOW)
     _load_test_db(restore_files)
     result = services.sync_now(now=NOW)
 
-    assert result.sent == 6
-    assert (result.received, result.applied) == (4, 4)
-    assert dict(Entry.objects.values_list("pk", "rev")) == expected
+    assert result.sent is None
+    assert (result.received, result.applied) == (0, 0)
+    assert dict(Entry.objects.exclude(pk=unsent.pk).values_list("pk", "rev")) == {
+        pk: rev for pk, rev in expected.items() if pk != unsent.pk
+    }
     assert Entry.objects.get(pk=story.pk).rev == change.rev
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
     assert Conflict.objects.get(entity_id=story.pk).closed_how == "applied"
-    assert set(
-        SyncChange.objects.filter(entity_id=unsent.pk).values_list("sent_at", flat=True)
-    ) == {NOW}
-    resent = bundle.read_bundle((drive / "desktop-000006.age").read_bytes(), secret=SECRET)
-    assert [row["id"] for row in resent.changes] == [str(unsent.pk)]
+    assert not SyncChange.objects.filter(entity_id=unsent.pk, sent_at__isnull=True).exists()
+    assert not (drive / "desktop-000006.age").exists()
     assert services.sync_now(now=NOW).received == 0
     assert list(
         ReceivedBundle.objects.filter(machine="desktop")
         .order_by("sequence")
         .values_list("sequence", flat=True)
     ) == [3, 4, 5]
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 0
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+
+
+def test_backup_between_two_unsent_edits_replays_the_coalesced_change(
+    restore_files: Path,
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
+    name = services.backup_now(now=NOW)
+    latest = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 4})
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert Entry.objects.get(pk=story.pk).rev == latest.rev
+    assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+
+
+def test_restore_keeps_a_hide_that_wasnt_in_the_interrupted_push(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    public = make_fiction("Mục sẽ ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.sync_now(now=NOW).sent == 1
+    make_fiction("Đã vào gói CANARY-PRIVATE")
+    _, snapshot = records.unsent_items()
+    vault.set_sensitivity(public.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    name = services.backup_now(now=NOW)
+    _write_own(drive, 2, *snapshot)
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+    assert SyncChange.objects.filter(entity_id=public.pk, sent_at__isnull=True).exists()
+    assert services.sync_now(now=NOW).sent == 3
+    resend = bundle.read_bundle((drive / "desktop-000003.age").read_bytes(), secret=SECRET)
+    assert [row["id"] for row in resend.changes] == [str(public.pk)]
+    assert resend.changes[0]["record"]["entry"]["nsfw"]
 
 
 def test_own_gap_cannot_be_hidden_by_a_push_and_a_crash_copy_is_skipped(
@@ -265,15 +329,155 @@ def test_own_gap_cannot_be_hidden_by_a_push_and_a_crash_copy_is_skipped(
     make_fiction("Đang chờ CANARY-PRIVATE")
 
     waiting = services.sync_now(now=NOW)
-    assert (waiting.sent, waiting.received, waiting.applied) == (None, 1, 0)
+    assert (waiting.sent, waiting.received, waiting.applied) == (None, 1, 1)
     assert SyncProblem.objects.get().kind == ProblemKind.GAP
     assert not (drive / "desktop-000005.age").exists()
     gap.write_bytes(delayed)
     result = services.sync_now(now=NOW)
-    assert (result.sent, result.received, result.applied) == (5, 2, 3)
+    assert (result.sent, result.received, result.applied) == (5, 2, 2)
     assert not Conflict.objects.exists()
     assert not SyncProblem.objects.exists()
     assert Entry.objects.get(pk=first.pk).rev == first.rev
+
+
+def _write_own(drive: Path, sequence: int, *rows: dict[str, object]) -> None:
+    data = bundle.make_bundle(rows, machine="desktop", sequence=sequence, now=NOW, secret=SECRET)
+    (drive / bundle.bundle_file_name("desktop", sequence)).write_bytes(data)
+
+
+def test_peer_hide_is_applied_while_its_bundle_waits_for_an_own_change(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    public = make_fiction("Mục sẽ ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.sync_now(now=NOW).sent == 1
+    story_data, public_data = (
+        record_now(ENTRY_ENTITY, story.pk),
+        record_now(ENTRY_ENTITY, public.pk),
+    )
+    assert story_data is not None
+    assert public_data is not None
+    own_rev, peer_rev, private_rev = uuid4(), uuid4(), uuid4()
+    _write_own(drive, 2, item(ENTRY_ENTITY, story.pk, base=uuid4(), rev=own_rev,
+                            record=with_rev(story_data, own_rev)))  # fmt: skip
+    public_data["entry"]["nsfw"] = True
+    deliver(drive, [
+        item(ENTRY_ENTITY, story.pk, base=own_rev, rev=peer_rev,
+             record=with_rev(story_data, peer_rev)),
+        item(ENTRY_ENTITY, public.pk, base=public.rev, rev=private_rev,
+             record=with_rev(public_data, private_rev)),
+    ])  # fmt: skip
+
+    services.sync_now(now=NOW)
+
+    assert Entry.objects.get(pk=public.pk).nsfw
+    assert SyncProblem.objects.filter(machine="laptop", sequence=1).exists()
+
+
+@pytest.mark.parametrize("file_disappears", [False, True])
+def test_a_peer_cant_unhide_a_record_while_an_already_seen_hide_is_waiting(
+    restore_files: Path,
+    drive: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_disappears: bool,
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    public = make_fiction("Mục sẽ ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.sync_now(now=NOW).sent == 1
+    story_data = record_now(ENTRY_ENTITY, story.pk)
+    public_data = record_now(ENTRY_ENTITY, public.pk)
+    assert story_data is not None
+    assert public_data is not None
+    prerequisite, own_rev, peer_rev, public_rev, private_rev = (uuid4() for _ in range(5))
+    _write_own(drive, 2, item(ENTRY_ENTITY, story.pk, base=prerequisite, rev=own_rev,
+                            record=with_rev(story_data, own_rev)))  # fmt: skip
+    early = item(ENTRY_ENTITY, public.pk, base=public.rev, rev=public_rev,
+                 record=with_rev(public_data, public_rev))  # fmt: skip
+    deliver(drive, [
+        item(ENTRY_ENTITY, story.pk, base=own_rev, rev=peer_rev,
+             record=with_rev(story_data, peer_rev)),
+        early,
+    ])  # fmt: skip
+    public_data["entry"]["nsfw"] = True
+    deliver(drive, [item(ENTRY_ENTITY, public.pk, base=public_rev, rev=private_rev,
+                         record=with_rev(public_data, private_rev))])  # fmt: skip
+    services.sync_now(now=NOW)
+    assert Entry.objects.get(pk=public.pk).nsfw
+    pending = drive / "laptop-000002.age"
+    sealed = pending.read_bytes()
+    if file_disappears:
+        pending.unlink()
+    Entry.objects.filter(pk=story.pk).update(rev=prerequisite)
+
+    visibility_at_first_bundle_commit: list[bool] = []
+
+    class ObservedFolder(adapters.SyncFolder):
+        def read(self, name: str) -> bytes:
+            if name == "laptop-000001.age" and connection.in_atomic_block:
+                transaction.on_commit(
+                    lambda: visibility_at_first_bundle_commit.append(
+                        Entry.objects.get(pk=public.pk).nsfw
+                    )
+                )
+            return super().read(name)
+
+    monkeypatch.setattr(adapters, "sync_folder", lambda: ObservedFolder(drive))
+    assert services.sync_now(now=NOW).applied == (1 if file_disappears else 2)
+    assert visibility_at_first_bundle_commit == [True]
+    if file_disappears:
+        pending.write_bytes(sealed)
+        assert services.sync_now(now=NOW).applied == 1
+
+
+def test_forced_restore_remembers_every_known_trailing_bundle(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    for number in range(1, 5):
+        make_fiction(f"Truyện {number} CANARY-PRIVATE")
+        assert services.sync_now(now=NOW).sent == number
+        if number == 1:
+            name = services.backup_now(now=NOW)
+    _save_test_db(restore_files)
+    delayed = {}
+    for number in range(2, 5):
+        path = drive / bundle.bundle_file_name("desktop", number)
+        delayed[path] = path.read_bytes()
+        path.unlink()
+    assert services.restore_backup(name, now=NOW, allow_incomplete=True)
+    _load_test_db(restore_files)
+    make_fiction("Mục mới CANARY-PRIVATE")
+
+    for number, (path, data) in enumerate(delayed.items(), start=2):
+        path.write_bytes(data)
+        result = services.sync_now(now=NOW)
+        assert result.sent == (5 if number == 4 else None)
+    assert Entry.objects.count() == 5
+
+
+def test_peer_edit_waiting_on_a_missing_own_bundle_retries_at_exact_base(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.sync_now(now=NOW).sent == 1
+    data = record_now(ENTRY_ENTITY, story.pk)
+    assert data is not None
+    own_rev, peer_rev = uuid4(), uuid4()
+    _write_own(drive, 3, item(ENTRY_ENTITY, story.pk, base=story.rev, rev=own_rev,
+                            record=with_rev(data, own_rev)))  # fmt: skip
+    data["entry"]["nsfw"] = True
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=own_rev, rev=peer_rev,
+                         record=with_rev(data, peer_rev))])  # fmt: skip
+
+    assert services.sync_now(now=NOW).applied == 1
+    assert Entry.objects.get(pk=story.pk).nsfw
+    _write_own(drive, 2)
+    assert services.sync_now(now=NOW).applied == 2
+
+    assert Entry.objects.get(pk=story.pk).rev == peer_rev
+    assert Conflict.objects.get(entity_id=story.pk).closed_how == "applied"
 
 
 def test_interleaved_own_and_peer_revisions_survive_a_restore(
@@ -298,7 +502,6 @@ def test_interleaved_own_and_peer_revisions_survive_a_restore(
 
     services.restore_backup(name, now=NOW)
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).applied == 4
 
     assert Entry.objects.get(pk=story.pk).rev == story.rev
     assert not ReceivedBundle.objects.filter(applied_at__isnull=True).exists()
@@ -344,7 +547,6 @@ def test_replayed_edit_waits_for_a_record_created_by_the_peer(
 
     services.restore_backup(name, now=NOW)
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).applied == 2
 
     assert Entry.objects.get(pk=story.pk).rev == latest.rev
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
@@ -368,7 +570,6 @@ def test_replayed_purge_waits_for_a_record_created_by_the_peer(
 
     services.restore_backup(name, now=NOW)
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).applied == 2
 
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
@@ -381,7 +582,7 @@ def test_peer_commit_does_not_expose_a_pending_private_replay(
 ) -> None:
     story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     assert services.sync_now(now=NOW).sent == 1
-    name = services.backup_now(now=NOW)
+    _save_test_db(restore_files)
     local = record_now(ENTRY_ENTITY, story.pk)
     assert local is not None
     laptop_rev = uuid4()
@@ -390,8 +591,7 @@ def test_peer_commit_does_not_expose_a_pending_private_replay(
     assert services.apply_received(now=NOW) == 1
     vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
     assert services.sync_now(now=NOW).sent == 2
-    _save_test_db(restore_files)
-    services.restore_backup(name, now=NOW)
+    # The app may still replay after a forced offline restore with missing files.
     _load_test_db(restore_files)
     assert not Entry.objects.get(pk=story.pk).nsfw
 

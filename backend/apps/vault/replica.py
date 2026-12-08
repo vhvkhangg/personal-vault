@@ -230,6 +230,24 @@ def local_rev(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
     return False, last
 
 
+def outbox_ancestors(entity: str, entity_id: UUID, *, rev: UUID) -> dict[UUID | None, UUID]:
+    """Follow this machine's revisions backwards, keeping the id of each outbox edge."""
+    parents = {
+        revision: (base, change_id)
+        for revision, base, change_id in SyncChange.objects.filter(
+            entity=entity, entity_id=entity_id
+        ).values_list("rev", "base_rev", "id")
+    }
+    ancestors: dict[UUID | None, UUID] = {}
+    current: UUID | None = rev
+    while current is not None and current in parents:
+        current, change_id = parents[current]
+        if current in ancestors:
+            break
+        ancestors[current] = change_id
+    return ancestors
+
+
 def delete_not_sent(entity: str, entity_id: UUID) -> bool:
     """Whether this machine deleted the record and that delete has not travelled yet."""
     return SyncChange.objects.filter(
@@ -305,17 +323,25 @@ def hide_as_there(prepared: Prepared) -> bool:
     entry waiting in a conflict is PRIVATE and this machine's is PUBLIC, this machine's
     entry takes the hide (NSFW as it came, else the PRIVATE override). Its rev stays, so
     the conflict still waits, and nothing is ever made more visible here. Whether it hid."""
-    if prepared.entity != ENTRY_ENTITY:
-        return False
-    there = prepared.rows[0]
-    here = Entry._base_manager.filter(pk=prepared.entity_id).first()
-    if here is None or not isinstance(there, Entry):
+    nsfw = received_hide(prepared)
+    return nsfw is not None and apply_hide(prepared.entity_id, nsfw=nsfw)
+
+
+def received_hide(prepared: Prepared) -> bool | None:
+    """NSFW flag for a received PRIVATE entry, or None when it requests no hide."""
+    row = prepared.rows[0]
+    if isinstance(row, Entry) and _sensitivity_there(prepared) == Sensitivity.PRIVATE:
+        return row.nsfw
+    return None
+
+
+def apply_hide(entity_id: UUID, *, nsfw: bool) -> bool:
+    here = Entry._base_manager.filter(pk=entity_id).first()
+    if here is None:
         return False
     if sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE:
         return False  # already hidden here
-    if _sensitivity_there(prepared) != Sensitivity.PRIVATE:
-        return False
-    if there.nsfw:
+    if nsfw:
         Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
     else:
         Entry._base_manager.filter(pk=here.pk).update(sensitivity_override=Sensitivity.PRIVATE)

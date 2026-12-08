@@ -17,13 +17,17 @@ from tempfile import TemporaryDirectory
 
 from django.apps import apps
 from django.conf import settings
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import DatabaseError
+from django.db.migrations.exceptions import InconsistentMigrationHistory
 from django.db.migrations.loader import MigrationLoader
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, backups
 from apps.sync.models import BackupProblem, Machine
+from apps.sync.services import transfer
 from apps.sync.services.transfer import (
     SameMachineName,
     SyncError,
@@ -33,6 +37,7 @@ from apps.sync.services.transfer import (
 
 logger = logging.getLogger("sync.backup")
 _running = threading.Lock()
+_BUSY_MESSAGE = "Đang sao lưu hoặc khôi phục; thử lại sau ít giây."
 
 
 class BackupError(Exception):
@@ -57,11 +62,25 @@ def _problem(kind: BackupProblem) -> BackupError:
 @contextmanager
 def _one_backup_operation() -> Iterator[None]:
     if not _running.acquire(blocking=False):
-        raise BackupError("Đang sao lưu hoặc khôi phục; thử lại sau ít giây.")
+        raise BackupError(_BUSY_MESSAGE)
     try:
-        yield
+        with adapters.backup_operation_lock():
+            yield
+    except adapters.BackupAlreadyRunning:
+        raise BackupError(_BUSY_MESSAGE) from None
+    except adapters.BackupLockFailed:
+        raise BackupError("Không khóa được thư mục dữ liệu để sao lưu hoặc khôi phục.") from None
     finally:
         _running.release()
+
+
+def _clear_staging() -> None:
+    try:
+        adapters.clear_backup_staging()
+    except OSError:
+        raise BackupError(
+            "Không dọn được thư mục tạm của bản sao lưu.", problem=BackupProblem.UNEXPECTED
+        ) from None
 
 
 def _local(now: datetime) -> datetime:
@@ -116,7 +135,7 @@ def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
 
 @sensitive_variables()
 def _seal_copy(machine: Machine, folder: adapters.BackupFolder, name: str, *, secret: str) -> None:
-    with TemporaryDirectory(prefix="pv-backup-", dir=settings.DATA_DIR) as directory:
+    with TemporaryDirectory(prefix=adapters.BACKUP_TEMP_PREFIX, dir=settings.DATA_DIR) as directory:
         path = Path(directory) / "copy.sqlite3"
         adapters.database_copy.copy_to(path)
         if not adapters.database_copy.is_intact(path):
@@ -143,35 +162,14 @@ def _seal_copy(machine: Machine, folder: adapters.BackupFolder, name: str, *, se
         except BackupError, OSError:
             matches = False
         if not matches:
-            raise _problem(BackupProblem.CHECK_FAILED)
-
-
-@sensitive_variables()
-def _prune(
-    folder: adapters.BackupFolder, *, keep: str, owner: adapters.BackupOwner, secret: str
-) -> None:
-    names = folder.names()
-    if not backups.to_delete(names, machine=owner[0]):
-        return
-    # Drive can deliver a backup before its machine's marker. A same-named
-    # machine's file must neither be removed nor take a retention slot.
-    owned = [keep]
-    with TemporaryDirectory(prefix="pv-prune-", dir=settings.DATA_DIR) as directory:
-        copy = Path(directory) / "copy.sqlite3"
-        for name in names:
-            parsed = backups.parse_backup_name(name)
-            if name == keep or parsed is None or parsed[0] != owner[0]:
-                continue
             try:
-                copy.write_bytes(_opened(folder, name, secret=secret))
-                found = adapters.backup_owner(copy)
-            except BackupError, FileNotFoundError, sqlite3.DatabaseError, ValueError:
-                continue
-            if found == owner:
-                owned.append(name)
-    for old in backups.to_delete(owned, machine=owner[0]):
-        if old != keep:
-            folder.delete(old)
+                folder.delete(name)
+            except OSError:
+                raise BackupError(
+                    f"{BackupProblem.CHECK_FAILED.label} Không xóa được file này.",
+                    problem=BackupProblem.CHECK_FAILED,
+                ) from None
+            raise _problem(BackupProblem.CHECK_FAILED)
 
 
 def _keep_problem(machine: Machine, problem: BackupProblem, *, now: datetime) -> None:
@@ -181,6 +179,7 @@ def _keep_problem(machine: Machine, problem: BackupProblem, *, now: datetime) ->
 @sensitive_variables()
 def _backup(machine: Machine, *, now: datetime) -> str:
     try:
+        _clear_staging()
         secret = _secret()
         folder = _folder(machine.name)
         name = backups.backup_name(machine.name, _local(now))
@@ -189,7 +188,9 @@ def _backup(machine: Machine, *, now: datetime) -> str:
             last_backup_at=now, last_backup_name=name, backup_problem="", backup_problem_at=None
         )
         try:
-            _prune(folder, keep=name, owner=(machine.name, machine.machine_id), secret=secret)
+            for old in backups.to_delete(folder.names(), machine=machine.name):
+                if old != name:  # the clock may have moved back before this backup
+                    folder.delete(old)
         except OSError:
             raise _problem(BackupProblem.FOLDER) from None
     except BackupError as error:
@@ -229,11 +230,11 @@ def _require_stopped_app() -> None:
 
 
 @sensitive_variables()
-def _check_schema(path: Path, *, owner: adapters.BackupOwner, secret: str) -> None:
+def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> tuple[bool, int]:
     if not adapters.database_copy.is_intact(path):
         raise _problem(BackupProblem.DAMAGED_COPY)
     try:
-        machine, local_id = owner
+        machine, local_id = live.owner
         applied, machine_id = adapters.prepare_restore(path, machine=machine)
         if not check_restored_owner(machine, machine_id, secret=secret) and machine_id != local_id:
             raise BackupError("Chưa thấy file định danh của máy này trong thư mục đồng bộ.")
@@ -247,29 +248,73 @@ def _check_schema(path: Path, *, owner: adapters.BackupOwner, secret: str) -> No
     project_apps = {app.label for app in apps.get_app_configs() if app.name.startswith("apps.")}
     if any(key[0] in project_apps and key not in known for key in applied):
         raise BackupError("Bản sao lưu dùng phiên bản app mới hơn; hãy cập nhật app trước.")
+    return not known.keys() <= applied, live.sequence if machine_id == local_id else 0
+
+
+@sensitive_variables()
+def _catch_up_candidate(
+    path: Path, *, secret: str, now: datetime, through: int, migrate: bool, allow_incomplete: bool
+) -> tuple[str, ...]:
+    try:
+        with adapters.restore_connection(path):
+            if migrate:
+                call_command("migrate", interactive=False, verbosity=0)
+            return transfer.restore_catchup(
+                secret=secret, now=now, through=through, allow_incomplete=allow_incomplete
+            )
+    except SyncError as error:
+        raise BackupError(error.public_message) from None
+    except DatabaseError, CommandError, InconsistentMigrationHistory:
+        raise BackupError("Không cập nhật được dữ liệu trong bản sao lưu đã chọn.") from None
 
 
 @sensitive_variables()
 def restore_backup(
-    name: str, *, now: datetime, confirm: Callable[[BackupFile], bool] | None = None
+    name: str,
+    *,
+    now: datetime,
+    confirm: Callable[[BackupFile], bool] | None = None,
+    allow_incomplete: bool = False,
+    warn: Callable[[str], None] | None = None,
 ) -> bool:
     with _one_backup_operation():
         _require_stopped_app()
-        owner = adapters.offline_machine()
-        if owner is None:
+        _clear_staging()
+        live = adapters.offline_machine()
+        if live is None:
             raise _problem(BackupProblem.NOT_SET_UP)
         secret = _secret()
-        folder = _folder(owner[0])
+        folder = _folder(live.owner[0])
         try:
             found = _file(folder, name)
             data = _opened(folder, name, secret=secret)
         except OSError:
             raise BackupError("Không đọc được file sao lưu đã chọn.") from None
         try:
-            with TemporaryDirectory(prefix="pv-restore-", dir=settings.DATA_DIR) as directory:
+            with TemporaryDirectory(
+                prefix=adapters.RESTORE_TEMP_PREFIX, dir=settings.DATA_DIR
+            ) as directory:
                 candidate = Path(directory) / "copy.sqlite3"
                 candidate.write_bytes(data)
-                _check_schema(candidate, owner=owner, secret=secret)
+                migrate, through = _check_schema(candidate, live=live, secret=secret)
+                issues = _catch_up_candidate(
+                    candidate,
+                    secret=secret,
+                    now=now,
+                    through=through,
+                    migrate=migrate,
+                    allow_incomplete=allow_incomplete,
+                )
+                if issues:
+                    numbers = ", ".join(issues)
+                    detail = f"Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: {numbers}."
+                    if not allow_incomplete:
+                        raise BackupError(f"{detail} Dùng --anyway để chấp nhận khôi phục thiếu.")
+                    if warn is not None:
+                        warn(
+                            f"Cảnh báo: {detail} "
+                            "Dữ liệu khôi phục có thể thiếu cho đến lần đồng bộ sau."
+                        )
                 if confirm is not None and not confirm(found):
                     return False
                 _require_stopped_app()

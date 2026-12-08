@@ -11,20 +11,27 @@ settings) open the same bundles.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import re
 import socket
 import sqlite3
+import stat
+import sys
 import unicodedata
 import uuid
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from shutil import copyfile
+from shutil import copyfile, rmtree
 from tempfile import TemporaryDirectory
 from typing import Protocol
 
 import keyring
 from django.conf import settings
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, connection, connections
+from django.db.backends.sqlite3.base import DatabaseWrapper
 from django.views.decorators.debug import sensitive_variables
 from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 
@@ -104,6 +111,7 @@ def unseal(data: bytes, secret: str) -> bytes:
 
 
 FOLDER_NAME = "PV-Sync"
+BACKUP_FOLDER_NAME = "PV-Backup"
 
 
 class SyncFolder:
@@ -160,13 +168,78 @@ class BackupFolder(SyncFolder):
     def delete(self, name: str) -> None:
         parsed = parse_backup_name(name)
         if parsed is None or parsed[0] != self.machine:
-            raise ValueError("Only this machine's backup files can be pruned.")
+            raise ValueError("Only this machine's backup files can be removed.")
         (self.path / name).unlink(missing_ok=True)
 
 
 def backup_folder(machine: str) -> BackupFolder | None:
     base = settings.SYNC_DIR
-    return None if base is None else BackupFolder(Path(base) / "PV-Backup", machine=machine)
+    return None if base is None else BackupFolder(Path(base) / BACKUP_FOLDER_NAME, machine=machine)
+
+
+BACKUP_TEMP_PREFIX = "pv-backup-"
+RESTORE_TEMP_PREFIX = "pv-restore-"
+_IDENTITY_TEMP_PREFIX = "pv-identity-"
+_BACKUP_TEMP_PREFIXES = (
+    BACKUP_TEMP_PREFIX,
+    RESTORE_TEMP_PREFIX,
+    _IDENTITY_TEMP_PREFIX,
+    "pv-prune-",
+)
+_TEMP_SUFFIX = re.compile(r"[a-z0-9_]{8}")  # TemporaryDirectory in the supported CPython
+
+
+def clear_backup_staging() -> None:
+    """Remove plain copies left by a crash, while holding the backup operation lock."""
+    data_dir = Path(settings.DATA_DIR)
+    if not data_dir.is_dir():
+        return
+    for path in data_dir.iterdir():
+        prefix, _, suffix = path.name.rpartition("-")
+        if prefix + "-" not in _BACKUP_TEMP_PREFIXES or not _TEMP_SUFFIX.fullmatch(suffix):
+            continue
+        entry = path.lstat()
+        linked = getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        if stat.S_ISDIR(entry.st_mode) and not linked:
+            rmtree(path)
+
+
+class BackupAlreadyRunning(Exception):
+    """A different process has the data directory's backup operation lock."""
+
+
+class BackupLockFailed(Exception):
+    """The backup operation lock could not be acquired or checked."""
+
+
+@contextmanager
+def backup_operation_lock() -> Iterator[None]:
+    """Keep cleanup from deleting another Windows process's active staging copy."""
+    if sys.platform != "win32":
+        yield
+        return
+    import _winapi
+
+    try:
+        directory = os.path.normcase(Path(settings.DATA_DIR).resolve())
+        lock_id = hashlib.sha256(os.fsencode(directory)).hexdigest()
+        handle = _winapi.CreateMutexW(0, False, rf"Global\PersonalVault-Backup-{lock_id}")
+    except OSError:
+        raise BackupLockFailed from None
+    try:
+        try:
+            result = _winapi.WaitForSingleObject(handle, 0)
+        except OSError:
+            raise BackupLockFailed from None
+        if result == _winapi.WAIT_TIMEOUT:
+            raise BackupAlreadyRunning
+        # An abandoned mutex is also acquired. This is what lets us clean up after a crash.
+        try:
+            yield
+        finally:
+            _winapi.ReleaseMutex(handle)
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 class DatabaseCopy(Protocol):
@@ -205,21 +278,54 @@ def _live_database() -> Path:
 type BackupOwner = tuple[str, uuid.UUID]
 
 
-def offline_machine() -> BackupOwner | None:
+@dataclass(frozen=True)
+class OfflineMachine:
+    owner: BackupOwner
+    sequence: int
+
+
+def offline_machine() -> OfflineMachine | None:
     # Opening the live WAL can create or change shared-memory files. Read an offline
     # copy when a WAL survived shutdown so both it and the original DB stay untouched.
     live = _live_database()
     wal = live.with_name(live.name + "-wal")
     try:
         if not wal.exists():
-            return _file_owner(f"{live.as_uri()}?immutable=1")
-        with TemporaryDirectory(prefix="pv-identity-", dir=live.parent) as directory:
+            return _offline_machine(f"{live.as_uri()}?immutable=1")
+        with TemporaryDirectory(prefix=_IDENTITY_TEMP_PREFIX, dir=live.parent) as directory:
             copy = Path(directory) / live.name
             copyfile(live, copy)
             copyfile(wal, copy.with_name(wal.name))
-            return _file_owner(f"{copy.as_uri()}?mode=ro")
+            return _offline_machine(f"{copy.as_uri()}?mode=ro")
     except OSError, sqlite3.DatabaseError, ValueError:
         return None
+
+
+def _offline_machine(uri: str) -> OfflineMachine | None:
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        owner = _database_owner(db)
+        if owner is None:
+            return None
+        columns = {column[1] for column in db.execute("PRAGMA table_info(sync_machine)")}
+        sent = (
+            int(db.execute("SELECT sequence FROM sync_machine").fetchone()[0])
+            if "sequence" in columns
+            else 0
+        )
+        restore_through = (
+            int(db.execute("SELECT restore_through FROM sync_machine").fetchone()[0])
+            if "restore_through" in columns
+            else 0
+        )
+        received = 0
+        if db.execute("PRAGMA table_info(sync_receivedbundle)").fetchone() is not None:
+            received = int(
+                db.execute(
+                    "SELECT COALESCE(MAX(sequence), 0) FROM sync_receivedbundle WHERE machine = ?",
+                    [owner[0]],
+                ).fetchone()[0]
+            )
+        return OfflineMachine(owner, max(sent, restore_through, received))
 
 
 def _database_owner(db: sqlite3.Connection) -> BackupOwner | None:
@@ -253,6 +359,28 @@ def prepare_restore(path: Path, *, machine: str) -> tuple[set[tuple[str, str]], 
 
 class ForeignBackup(Exception):
     """The database inside the file belongs to a different machine."""
+
+
+@contextmanager
+def restore_connection(path: Path) -> Iterator[None]:
+    """Route this thread's ORM calls to the candidate while leaving the live DB closed."""
+    original = connections[DEFAULT_DB_ALIAS]
+    config = {
+        **original.settings_dict,
+        "NAME": str(path),
+        # Install the standalone file after closing it, with no WAL to carry over.
+        "OPTIONS": {
+            **original.settings_dict["OPTIONS"],
+            "init_command": "PRAGMA journal_mode=DELETE;",
+        },
+    }
+    candidate = DatabaseWrapper(config, alias=DEFAULT_DB_ALIAS)
+    connections[DEFAULT_DB_ALIAS] = candidate
+    try:
+        yield
+    finally:
+        connections[DEFAULT_DB_ALIAS] = original
+        candidate.close()
 
 
 def install_restore(path: Path, *, stamp: str) -> None:

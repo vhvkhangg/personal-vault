@@ -80,8 +80,8 @@ PROBLEM_MESSAGES = {
     ),
     ProblemKind.FOLDER: "không đọc hoặc ghi được thư mục đồng bộ",
     ProblemKind.CANNOT_APPLY: (
-        "gói số {sequence} không áp dụng được (file không còn, hoặc dữ liệu app này không"
-        " nhận); các gói sau đang chờ"
+        "gói số {sequence} chưa áp dụng được (đang chờ dữ liệu cần thiết, không thấy file"
+        " hoặc app không nhận nội dung)"
     ),
     ProblemKind.UNEXPECTED: "lần đồng bộ tự động gặp lỗi không lường trước; thử lại bằng nút",
 }

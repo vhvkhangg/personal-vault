@@ -88,6 +88,30 @@ def unsent_items() -> tuple[list[UUID], list[dict[str, Any]]]:
     return [change.id for change in changes], pending_items(changes)
 
 
+@sensitive_variables()
+def recovered_ids(items: Iterable[object]) -> set[UUID]:
+    """A crash can leave a written bundle followed by newer local edits. Only mark
+    the outbox revisions represented by the bundle, including their predecessors."""
+    pending = {
+        (change.entity, str(change.entity_id), str(change.rev)): change
+        for change in unsent_changes()
+    }
+    recovered: set[UUID] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        entity, identifier, revision = item.get("entity"), item.get("id"), item.get("rev")
+        if not (
+            isinstance(entity, str) and isinstance(identifier, str) and isinstance(revision, str)
+        ):
+            continue
+        key = entity, identifier, revision
+        while (change := pending.pop(key, None)) is not None:
+            recovered.add(change.id)
+            key = key[0], key[1], str(change.base_rev)
+    return recovered
+
+
 def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
     """Every row a record holds, by model label."""
     if record is None:

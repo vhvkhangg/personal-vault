@@ -43,9 +43,12 @@ before the rehearsal. Make sure yesterday's backup has arrived in the Drive fold
 
 1. Stop Personal Vault and list this machine's copies with `scripts\restore.cmd --list`.
 2. Run `scripts\restore.cmd <filename>` with yesterday's filename. Check the date and
-   type `yes` to confirm.
-3. Start the app with `scripts\start.cmd`, sign in, and check a known record. The
-   first sync brings back changes from this machine's newer bundles.
+   type `yes` to confirm. Restore applies this machine's newer sync bundles before
+   it finishes. If the command reports missing or unreadable bundles, wait for Drive
+   and retry. Add `--anyway` only if you accept an incomplete restore. A record hidden
+   after the backup may reappear until the missing bundles arrive and sync runs again.
+3. Start the app with `scripts\start.cmd`, sign in, and check a known record. If the
+   app opens empty, follow step 4 to put the previous database back.
 4. To return to the database from before the restore, stop the app. In the app data
    folder, move the current `vault.sqlite3` and any `vault.sqlite3-wal` and
    `vault.sqlite3-shm` to another location. Rename the chosen
