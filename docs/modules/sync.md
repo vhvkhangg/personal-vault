@@ -313,7 +313,7 @@ For the other machine's files, in sequence order:
   crash mid-write stays in the folder, sealed and ignored.
 
 Decisions (owner, 2026-12-01): the folder is `PV_SYNC_DIR` in `.env`, filled in by the
-owner for real use (slice 7), with `PV-Sync` inside; slice 3 syncs on the button and the
+owner for real use (slice 8), with `PV-Sync` inside; slice 3 syncs on the button and the
 command, automatic sync comes with applying (slice 4); a `<machine>.machine.age` file
 proves the shared passphrase and refuses a second machine with the same name; the app
 never deletes or rewrites a bundle (clearing old ones later, with backups); a missing
@@ -436,7 +436,7 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
 
 Decisions (owner, 2026-12-01): applying and the conflict queue are slice 4, resolving
 conflicts slice 5 (keep this machine's version or take the other's, for the whole record;
-per field later if needed), backups slice 6, the real run slice 7; automatic sync at start
+per field later if needed), backups slice 6, the real run slice 8; automatic sync at start
 and every 15 minutes in the real app process, never in development or tests; the queue
 keeps the other machine's version in the database until resolved; the second machine
 starts empty (records made separately on both before the first sync would become
@@ -616,7 +616,9 @@ machine's are never touched), after a new backup is checked:
 A command run with the app stopped, with the real settings (like `start.cmd`); Claude
 and Codex never run it (the guard hook refuses it).
 - `restore_backup --list`: this machine's backups, newest first, with date and size.
-- `restore_backup <file name> [--anyway]`: refuses when the app answers on its port,
+- Before restoring, wait until Google Drive shows `PV-Sync` fully synced (README): a
+  new computer that pushes before every own bundle has downloaded could reuse a number.
+- `restore_backup <file name>`: refuses when the app answers on its port,
   when this machine's later bundles are missing or unreadable (see below), when the
   file is another machine's, when it does not open with this machine's passphrase, fails the
   integrity check, or has migrations this app does not know (a newer app); each with a
@@ -644,15 +646,9 @@ so the first of them carried every change the backup still held as unsent.
   that every own bundle above the backup's number, up to the highest one in `PV-Sync`,
   is there and opens (otherwise it refuses with the missing numbers and changes
   nothing); then it receives and applies them. So a record hidden after the backup is
-  hidden again before anything is shown.
-- **`--anyway` gives up the missing or unreadable own bundles for good** (owner,
-  2026-12-08): it catches up from every own bundle that opens, skipping the given-up
-  numbers; a given-up number is never received later, even if the file turns up; the
-  restored database's unsent changes count as sent (a later number proves the first
-  one was written); this machine pushes again at once, numbering after the highest own
-  bundle. Work that was only in a given-up bundle is lost on this machine; where the
-  other machine has it, its later edits to those records arrive as conflicts. The
-  warning names the given-up numbers and says this.
+  hidden again before anything is shown. There is no way to restore past a missing or
+  unreadable own bundle in this slice (owner, 2026-12-08): giving a bundle up needs
+  both machines, so it is slice 7 (Deferred).
 - Receiving own bundles comes **before this machine pushes** (a push first would raise
   the number past them), in order, gaps waiting, checked like the other machine's; each
   once (`ReceivedBundle` with this machine's name). Receiving the first one marks the
@@ -662,7 +658,11 @@ so the first of them carried every change the backup still held as unsent.
   of its own changes from that base to the rev here, each made before the bundle was
   written** (a backup taken between two edits of a record before a push). A later
   local edit in the chain makes it a normal conflict, never an overwrite. Changes
-  already here are skipped (same rev).
+  already here are skipped: the same rev, or a rev anywhere in this machine's own
+  history of the record (no time limit; a bundle left by a crash, then edited again).
+- Push never holds a change back: a local change to a record with an open own conflict
+  is sent as usual (the other machine gets an ordinary conflict, where a hide wins at
+  once).
 - Own bundles apply before the other machine's. Some own changes were first made on top
   of the other machine's later bundles, so they are held until those apply.
 - **A held change whose base now matches the rev here applies by itself** and its
@@ -671,11 +671,19 @@ so the first of them carried every change the backup still held as unsent.
 - Catching up never stops the other machine's bundles: they apply as before, and their
   hides take effect at once (`docs/privacy.md`). A change from the other machine based
   on the rev of a held own change was made on top of it, so it continues that held
-  change (as a later change continues a held one) and is never rolled back. A bundle
+  change (as a later change continues a held one). A change from the other machine that
+  conflicts while the slot holds an own change it does not continue leaves the slot as
+  it is, applies its hide at once, and is skipped here (the other machine has both
+  versions and settles them; its choice comes back as a continuation). A bundle of the
+  other machine is never rolled back for this. So after a restore, a conflict resolved
+  since the backup may come back to resolve again; nothing is lost. A bundle
   that still has to wait (its file became unreadable after it was received) is shown as
   a problem with a fixed text, never silently; the hides it carried stay applied here
   while it waits, even over a local unhide (fails closed).
 - One bundle per transaction (slice 4); the push runs outside any apply transaction.
+- A local unhide cannot beat a hide that waits in a received bundle; `vault` asks
+  through a hook that `sync` registers at start-up (Registry), so `vault` imports no
+  other app.
 
 Without a restore the only such file is one written before a crash and never marked
 sent; its changes are all here already and are skipped.
@@ -720,28 +728,32 @@ sent; its changes are all here already and are skipped.
   without a conflict; the restored unsent changes are not sent again, and the other
   machine, which edited that record since, gets no conflict; an own change made on top
   of the other machine's later bundle applies after it; a hide made after the backup is
-  back before the app starts; a missing own bundle makes the restore refuse; with
-  `--anyway` and bundle 2 of 1..3 missing: the hide in 3 is applied, the warning names
-  2, a push follows at once with number 4, and a file 2 that turns up later is never
-  applied; a local edit made after a bundle was written turns its arrival into a
-  conflict, not an overwrite; a peer change on top of a held own change applies and
-  later peer bundles go on; a peer bundle that waits shows a problem, and its hides
-  apply at once; a crash-leftover own file is skipped; own bundles are received once.
+  back before the app starts; a missing or unreadable own bundle makes the restore
+  refuse; a local edit made after a bundle was written turns its arrival into a
+  conflict, not an overwrite; a local edit (or hide) to a record with an open own
+  conflict is pushed and hides it on the other machine; a peer change on top of a held
+  own change applies and later peer bundles go on; a peer change that conflicts with a
+  held own change it does not continue (a conflict resolved after the backup) is
+  skipped, its hide applied, and later peer bundles go on; a peer bundle that waits
+  shows a problem, and its hides apply at once; a crash-leftover own file, then an edit
+  of the same record, gives no conflict; own bundles are received once.
+- Architecture: `vault` imports no other app.
 - Every combination of the hide rule (`apply_hide`: here PUBLIC/PRIVATE × incoming
   NSFW or not × record missing), and how several saved hides combine.
 - Admin button and status in PRIVATE mode only; the canary stays green.
 
 ### Deferred
-- Clearing old bundles in `PV-Sync` (after slice 7, from real numbers; only bundles
+- Clearing old bundles in `PV-Sync` (after slice 8, from real numbers; only bundles
   older than the oldest kept backup could go, since catching up reads them).
 - Media files in backups (Phase 7); changing the passphrase; restoring onto a machine
   whose name differs from the backup's.
-- Giving up a bundle of the other machine that never arrives (the gap waits, shown as a
-  problem, as since slice 3).
+- **A bundle lost for good** (missing or unreadable), of either machine: slice 7
+  (owner, 2026-12-08), before the real run. Until then a gap waits, shown as a problem, and
+  restore refuses.
 
 Decisions (owner, 2026-12-08): catching up from this machine's own bundles after a
 restore; both machines back up, each its own files; 14 days with a backup + 12 months;
 the app deletes its own old backups once the new one is checked; daily through the
 timer plus a button and a command; restore by command with the app stopped and the
-current database moved aside; clearing old sync bundles and media deferred;
-`--anyway` gives up missing own bundles for good and pushes again at once.
+current database moved aside; clearing old sync bundles and media deferred; no
+restore past a missing own bundle (a lost bundle is slice 7, before the real run).

@@ -91,58 +91,61 @@ Tests 1–11 pass, `uv run python scripts/check.py` is green, the migration chec
 done, `docs/PROGRESS.md` says "review (Claude)", everything is committed and pushed.
 
 ## Review
-Round 2 of `79db14e` (gate green, 325 s). Round 1's five findings are fixed and tested
-for a normal restore. The spec was amended (`docs/modules/sync.md` → Slice 6: Restore,
-Catching up, Tests; owner, 2026-12-08): `--anyway` now **gives up** missing own bundles
-for good. Build to the new text. Approved for this round: dropping
-`Machine.restore_through` in a new migration 0008 if it is no longer needed (0007 is
-pushed; never edit it). Keep `ReceivedBundle.pending_hides`.
+Round 4 of `b8e6100` (gate green, 375 s; migration 0008 fine). Round 2's findings 1, 2,
+4, 5 and 6 are fixed and tested. The spec was amended again (`docs/modules/sync.md` →
+Slice 6: Restore, Catching up, Tests, Deferred; owner, 2026-12-08): **`--anyway` is
+removed** (a lost bundle is now slice 7). Build to the new text. No new ask-first item.
 
-1. **blocker** — `services/apply.py:166-177, 197-203` with `vault/replica.py:233-248`:
-   `outbox_ancestors` walks every outbox change, including edits made after a forced
-   restore. Restore with bundle s+1 missing, edit R (h→h2), then s+1 arrives: its item
-   (base b) applies over h2, and `covered_ids` marks the owner's edit as sent, so h2 is
-   lost here and never reaches the other machine. Fix: the chain only passes changes
-   made before the bundle was written (UUIDv7 time of the change ≤ the bundle's
-   `created_at`); otherwise a normal conflict. Test: that sequence → one open conflict,
-   h2 still here and unsent.
-2. **important** — `services/transfer.py:264-299, 345-377`, `services/backup.py:308-317`:
-   `--anyway` waits for missing own bundles forever: later own files past the gap are
-   never received (their hides never apply, so a record hidden in bundle 3 shows in
-   PUBLIC mode when 2 is lost), and push stays blocked. Fix to the amended spec: skip
-   the given-up numbers, receive and apply the rest during the restore, count the
-   restored unsent changes as sent, push again at once after the highest own number,
-   never receive a given-up number later; the warning names them and says what is lost.
-   README step 2 to match. Tests: the `--anyway` line in the spec's Tests.
-3. **important** — `services/apply.py:399-439, 505-512` (`_apply_with_replay` rollback,
-   `_keep_replay_hidden`, `_crosses_own_history`): a peer item whose conflict slot is
-   held by an own change rolls back its whole bundle, and the `break` stops every later
-   bundle of that machine. The spec says catching up never stops the other machine's
-   bundles. Fix: a peer change based on the held own rev continues it (drop
-   `_crosses_own_history` for that case); remove the rollback and `_keep_replay_hidden`.
-   If a case still needs the rollback, stop and report it with a scenario. Test: a peer
-   change on top of a held own change applies, and the next peer bundle applies too.
-4. **important** — `services/apply.py:452` (`@transaction.atomic` on all of
-   `apply_received`) with `transfer.py:429-438` (push inside it): every bundle and the
-   push run in one IMMEDIATE transaction; with many waiting bundles (about 1 s of
-   scrypt each) the write lock is held long enough for an admin save to fail with
-   "database is locked" (20 s timeout), and a rolled-back push leaves a file behind.
-   Fix: one transaction per bundle as before; re-apply saved hides inside each bundle's
-   transaction; push after the own bundles, outside any apply transaction. Update the
-   module docstring if it changes.
-5. **important** — `adapters.py:180-242`, `services/backup.py:62-83`: a Windows named
-   mutex through the private `_winapi` module, a regex on `TemporaryDirectory`'s
-   internal suffix and a reparse-point check, beyond the spec. Fix (spec → Restore):
-   remove `backup_operation_lock`, `BackupAlreadyRunning`, `BackupLockFailed`,
-   `_TEMP_SUFFIX`, the reparse check and the `"pv-prune-"` prefix; the sweep removes
-   `pv-*` folders in the data dir not changed for an hour (`rmtree` does not follow
-   junctions since Python 3.12). Drop the Windows subprocess test at
-   `tests/test_backup.py:233-281`. Test: an old leftover is removed, a fresh one kept.
-6. **important** (test) — the hide rule (`vault/replica.py:338-348`, `apply.py:540-548`)
-   has example tests only; `.claude/rules/privacy.md` asks for every combination of a
-   small finite space: here PUBLIC/PRIVATE × incoming NSFW or not × record missing, and
-   several saved hides for one record.
+1. **important** — `records.py:89-94` (`unsent_items(own_machine=...)`), used at
+   `services/transfer.py:163`: every local change to a record with an open own conflict
+   is held back from push with no limit, hides included. Restore, a newer local edit
+   that turns an own bundle into a conflict, then the owner hides that record: the
+   other machine keeps it PUBLIC until the conflict here is resolved. Fix: push never
+   holds a change back (remove the filter). Test: that sequence → the next push carries
+   the hide and the other machine no longer lists the record in PUBLIC mode.
+2. **important** — remove `--anyway` and everything only it needs: the option in
+   `restore_backup`, `allow_incomplete`, the `abandoned` set, `resume_after_loss`,
+   `all_unsent_ids`, the second `defer_own=False` pass if nothing else needs it, the
+   forced-restore warning and its tests. A missing or unreadable own bundle makes the
+   restore refuse with the numbers, as now. README step 2: drop `--anyway`; add "wait
+   until Google Drive shows `PV-Sync` fully synced before restoring". (This also closes
+   two privacy findings: restored unsent changes marked sent though the given-up bundle
+   was the only one carrying them, and the other machine waiting at a given-up number.)
+3. **important** — `services/apply.py:409-420, 431-439` (`_shares_replay_conflict`, the
+   `if protected:` rollback): a peer bundle is still rolled back whole, and every later
+   peer bundle waits, when one of its changes conflicts while the slot holds an own
+   change. Reachable without `--anyway`: R at b on both; desktop h1, laptop p; on the
+   desktop the owner keeps its version (k, based on p, pushed as s+2); restore a backup
+   taken before that; s+1 writes h1, s+2 is held; the laptop's p (base b) conflicts and
+   blocks the laptop's stream. Fix (spec → Catching up): such a peer change leaves the
+   slot as it is, its hide applies at once (`hide_as_there`), it is skipped here, and
+   the bundle applies; drop the peer half of `_shares_replay_conflict` and the rollback
+   for peer bundles (keep the own half only if a test still needs it). Never let the
+   peer change replace the slot (an own hidden version would be un-hidden). Test: that
+   scenario → the laptop bundle and the next one apply, one own conflict open, no
+   problem shown.
+4. **important** — `services/apply.py:172-187` with `vault/replica.py:245-249`: the
+   time cut also limits the STALE check. A bundle written just before a crash (never
+   marked sent), then an edit of the same record, then sync → an own BOTH_EDITED
+   conflict against the owner's older version. Fix: STALE from the full own history
+   (no time limit); keep the time cut for `based_here` and `covered_ids` only. Test:
+   write a bundle without marking it sent, edit the record, sync → no conflict, the
+   edit is pushed.
+5. **important** — `vault/services/entries.py:15, 53-57`: `vault` imports
+   `apps.sync.selectors` (a vault ↔ sync cycle; `docs/architecture.md` has `vault`
+   depend only on `shared`). Fix (spec → Catching up): a small hook in `vault`
+   (Registry, like the search sources) that `sync` registers in `AppConfig.ready()`;
+   an architecture test that `vault` imports no other app.
 
-Nits (fix if trivial): `adapters.py:274-275` reads `vault.sqlite3` by name instead of
-`settings.DATABASES["default"]["NAME"]`; a one-line comment where `allow_incomplete`
-maps `--anyway` (a flag parameter by exception).
+Nits (fix if trivial):
+- `apply.py:566`: `_hide_from_waiting` replaces the saved `pending_hides`; merge
+  instead (`saved | found`, NSFW by OR), since a recomputation can come out smaller.
+- `apply.py:553-575, 485-492`: waiting bundles are decrypted inside write transactions,
+  possibly twice per sync; read outside the `atomic`, scan once per `apply_received`.
+- `vault/replica.py:344-345`: when the entry here is already PRIVATE, `apply_hide`
+  does not copy an incoming NSFW flag (a saved hide does); copy it too.
+- `vault/services/entries.py:58-59`: a refused unhide returns silently; raise a domain
+  error with a fixed text.
+- `adapters.py:268-272`: `_offline_machine` still reads `restore_through`; delete.
+- `tests/test_apply.py:38-77`: add "here PRIVATE" through a module default, and a
+  saved hide for a missing record applied when a later bundle creates it.

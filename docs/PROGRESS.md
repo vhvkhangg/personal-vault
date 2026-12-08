@@ -10,7 +10,7 @@ session-start hook prints it every time.
   a backup + 12 monthly, old copies deleted after the new one is checked; daily through
   the 15-minute timer, a button and a command; restore by command with the app stopped,
   the current database moved aside; clearing old sync bundles and media deferred.
-  Spec and plan in `docs/plans/5-6-backup.md`. Step: **fix review round 2 (Codex)**.
+  Spec and plan in `docs/plans/5-6-backup.md`. Step: **fix review (Codex)**; owner allowed one more round (2026-12-08).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -29,11 +29,12 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 (order only, `people` slice 5).
 
 ## Next
-- Phase 5: slice 6 (backups), slice 7 (real run between the two machines), then the
+- Phase 5: slice 6 (backups), slice 7 (a bundle lost for good), slice 8 (real run
+  between the two machines), then the
   Phase 5 whole-code review (`docs/workflow.md` → Phase review).
 
 ## Owner actions
-- [ ] For real sync (slice 7, not needed yet): add `PV_SYNC_DIR` (a folder inside
+- [ ] For real sync (slice 8, not needed yet): add `PV_SYNC_DIR` (a folder inside
       Google Drive for desktop) to `.env` on both machines.
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it.

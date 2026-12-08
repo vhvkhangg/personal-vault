@@ -52,7 +52,9 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 4. Apply received bundles; conflict queue; automatic sync.
 5. Conflict resolution in admin (keep this machine's version or take the other's).
 6. Daily encrypted backup with retention; restore command; restore test.
-7. Real run between the two machines.
+7. A bundle lost for good (missing or unreadable), on either machine: give it up on
+   both, then restore past it (owner, 2026-12-08).
+8. Real run between the two machines.
 
 ## Phase 6 — finance
 1. Wallets, currencies, categories.
