@@ -24,7 +24,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import selectors
 from apps.sync.models import Conflict, ConflictClosed, Tombstone
-from apps.sync.services.apply import resend_dependents, retry_held
+from apps.sync.services.apply import enforce_pending_hides, resend_dependents, retry_held
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
@@ -205,6 +205,7 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
             operation = SyncOperation.TOMBSTONE
         else:
             _write_there(found, rev=rev)
+            enforce_pending_hides()
             operation = SyncOperation.UPSERT
         _finish(found, rev=rev, operation=operation, how=ConflictClosed.TOOK_THERE, now=now)
     try:

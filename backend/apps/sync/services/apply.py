@@ -1,8 +1,8 @@
 """Apply received bundles (docs/modules/sync.md → Slice 4).
 
-Each machine's received bundles are applied in sequence order, one bundle in one
-transaction that also marks it applied: a bundle applies whole or not at all, and never
-twice. Each item follows the rule table (docs/sync-backup.md → Pull and apply): applied
+Each machine's received bundles are applied in sequence order. Each bundle's transaction
+records its outcome and enforces any verified hides from waiting bundles. Each item
+follows the rule table (docs/sync-backup.md → Pull and apply): applied
 when it is based on what this machine has, skipped when this machine already has it, and
 otherwise kept as a conflict with this machine's version untouched. Nothing here writes
 an outbox change (the other machine already has what it sent), but one: when the other
@@ -18,9 +18,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
@@ -45,7 +45,6 @@ from apps.vault.replica import (
     Prepared,
     RefusedRecord,
     Shapes,
-    apply_hide,
     current_shapes,
     delete_received,
     dependents,
@@ -58,6 +57,7 @@ from apps.vault.replica import (
     received_hide,
     record_model,
     restamp,
+    stamp_pending_hide,
     write_received,
 )
 from shared.ids import new_id
@@ -95,11 +95,13 @@ class _Item:
     rev: UUID
     operation: str
     prepared: Prepared | None  # None for a tombstone
+    written_ms: int | None = None
     outcome: _Outcome = _Outcome.SKIP
     kind: ConflictKind | None = None
     local_rev: UUID | None = None
     conflict: Conflict | None = None  # the open conflict on its record, if any
     covered_ids: tuple[UUID, ...] = ()  # own local edits covered by a coalesced replay
+    continues_held: bool = False
 
 
 def _uuid(value: object) -> UUID:
@@ -112,7 +114,7 @@ def _uuid(value: object) -> UUID:
 
 
 @sensitive_variables()
-def _check(raw: object, shapes: Shapes) -> _Item:
+def _check(raw: object, shapes: Shapes, *, written_ms: int | None = None) -> _Item:
     """An item of a bundle, checked against this app, or RefusedRecord."""
     if not isinstance(raw, dict) or set(raw) != {
         "entity", "id", "base_rev", "rev", "operation", "record"
@@ -130,7 +132,14 @@ def _check(raw: object, shapes: Shapes) -> _Item:
         prepared = None
     else:
         prepared = prepare_received(entity, entity_id, rev, raw["record"], shapes)
-    return _Item(raw, entity, entity_id, base, rev, operation, prepared)
+    return _Item(raw, entity, entity_id, base, rev, operation, prepared, written_ms)
+
+
+@sensitive_variables()
+def _check_held(conflict: Conflict, shapes: Shapes) -> _Item:
+    raw = conflict.incoming_item()
+    written_ms = raw.pop("_written_ms", None)
+    return _check(raw, shapes, written_ms=written_ms)
 
 
 def _here(item: _Item) -> tuple[bool, UUID | None]:
@@ -151,21 +160,24 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
         entity=item.entity, entity_id=item.entity_id, closed_at__isnull=True
     ).first()
     conflict = item.conflict
-    if (
-        conflict is not None
-        and not _crosses_own_history(conflict, machine=machine, own=own)
-        and str(item.base) == conflict.incoming_item()["rev"]
-    ):
+    if conflict is not None and str(item.base) == conflict.incoming_item()["rev"]:
         # A later change to a record already waiting: it continues the waiting one, so
         # it is judged from where that one started (as several changes travel as one).
         stored = conflict.incoming_item()["base_rev"]
         item.base = None if stored is None else UUID(stored)
         item.raw = dict(item.raw, base_rev=stored)
+        item.continues_held = True
     present, here = _here(item)
     item.local_rev = here
     ancestors = (
-        outbox_ancestors(item.entity, item.entity_id, rev=here)
-        if machine == own and here is not None and item.rev != here and item.base != here
+        outbox_ancestors(item.entity, item.entity_id, rev=here, through_ms=item.written_ms)
+        if (
+            machine == own
+            and item.written_ms is not None
+            and here is not None
+            and item.rev != here
+            and item.base != here
+        )
         else {}
     )
     based_here = item.base == here or item.base in ancestors
@@ -205,10 +217,6 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
 
 def _hold(item: _Item, kind: ConflictKind) -> None:
     item.outcome, item.kind = _Outcome.CONFLICT, kind
-
-
-def _crosses_own_history(held: Conflict, *, machine: str, own: str | None) -> bool:
-    return machine != held.machine and (machine == own or held.machine == own)
 
 
 def _hold_missing_links(items: list[_Item]) -> None:
@@ -300,8 +308,9 @@ def _record_outcome(
     if item.outcome == _Outcome.APPLY and item.covered_ids:
         vault.mark_sent(item.covered_ids, at=now)
     if item.outcome == _Outcome.CONFLICT and item.kind is not None:
+        raw = item.raw if item.written_ms is None else dict(item.raw, _written_ms=item.written_ms)
         fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
-                  "local_rev": item.local_rev, "incoming": json.dumps(item.raw),
+                  "local_rev": item.local_rev, "incoming": json.dumps(raw),
                   "detected_at": now}  # fmt: skip
         if item.conflict is None:
             Conflict.objects.create(entity=item.entity, entity_id=item.entity_id, **fields)
@@ -361,8 +370,12 @@ def _read_items(
         opened = bundle.read_bundle(folder.read(name), secret=secret)
         if (opened.machine, opened.sequence) != (received.machine, received.sequence):
             raise CannotApply
-        return [_check(raw, shapes) for raw in opened.changes]
-    except OSError, bundle.BundleError, RefusedRecord:
+        created = datetime.fromisoformat(opened.created_at)
+        if created.utcoffset() is None:
+            raise CannotApply
+        written_ms = (created - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
+        return [_check(raw, shapes, written_ms=written_ms) for raw in opened.changes]
+    except OSError, bundle.BundleError, RefusedRecord, ValueError:
         raise CannotApply from None
 
 
@@ -379,7 +392,7 @@ def _pending_hides(items: list[_Item]) -> dict[str, bool]:
 @sensitive_variables()
 def _apply_bundle(
     received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, now: datetime,
-    own: str | None,
+    own: str | None, defer_own: bool,
 ) -> _BundleOutcome:  # fmt: skip
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at
@@ -388,55 +401,65 @@ def _apply_bundle(
             return _BundleOutcome.SKIPPED
         shapes = current_shapes()
         items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
-        if not _apply_with_replay(items, machine=received.machine, own=own, now=now, shapes=shapes):
-            return _BundleOutcome.WAITING
+        if received.machine != own:
+            for item in items:
+                item.written_ms = None
         for item in items:
+            _decide(item, machine=received.machine, own=own)
+        protected = [
+            item for item in items
+            if _shares_replay_conflict(item, machine=received.machine, own=own, defer_own=defer_own)
+        ]  # fmt: skip
+        if protected:
+            # Sibling revisions cannot both occupy the same conflict slot. Decide
+            # before recording any outcome, including clashes discovered during writes.
+            with transaction.atomic():
+                _apply_items(items, now=now)
+                if any(item.outcome == _Outcome.CONFLICT for item in protected):
+                    transaction.set_rollback(True)
+                    return _BundleOutcome.WAITING
+        else:
+            _apply_items(items, now=now)
+        for item in items:
+            _preserve_held_successor(item, machine=received.machine, own=own, shapes=shapes)
             _record_outcome(item, machine=received.machine, sequence=received.sequence, now=now)
         ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now, pending_hides={})
+        enforce_pending_hides()
     return _BundleOutcome.APPLIED
 
 
 @sensitive_variables()
-def _apply_with_replay(
-    items: list[_Item], *, machine: str, own: str | None, now: datetime, shapes: Shapes
-) -> bool:
-    protected = []
-    for item in items:
-        original_base = item.base
-        _decide(item, machine=machine, own=own)
-        held = item.conflict
-        if held is None or (held.machine != own and machine != own):
-            continue
-        held_rev = held.incoming_item()["rev"]
-        own_continuation = machine == own == held.machine and str(original_base) == held_rev
-        if str(item.rev) == held_rev or own_continuation:
-            continue  # a chain of own changes can still be held as one
-        protected.append((item, held))
-    with transaction.atomic():
-        _apply_items(items, now=now)
-        if any(item.outcome == _Outcome.CONFLICT for item, _ in protected):
-            # The open conflict slot is needed for the earlier revision. Leave this
-            # bundle waiting without losing any hides or discarding either revision.
-            transaction.set_rollback(True)
-            return False
-        for item, held in protected:
-            item.conflict = None  # an earlier revision arrived; the future one is still held
-            if item.outcome == _Outcome.APPLY:
-                _keep_replay_hidden(held, shapes=shapes)
-    return True
+def _shares_replay_conflict(item: _Item, *, machine: str, own: str | None, defer_own: bool) -> bool:
+    """Reserve the open conflict for its current revision until a prerequisite arrives."""
+    return (
+        item.conflict is not None
+        and ((machine == own and defer_own) or (machine != own and item.conflict.machine == own))
+        and not item.continues_held
+        and str(item.rev) != item.conflict.incoming_item()["rev"]
+    )
 
 
 @sensitive_variables()
-def _keep_replay_hidden(held: Conflict, *, shapes: Shapes) -> None:
-    # The base may be PUBLIC while the held newer revision is PRIVATE. A reader can
-    # run as soon as this transaction commits, before the held revision is retried.
+def _preserve_held_successor(item: _Item, *, machine: str, own: str | None, shapes: Shapes) -> None:
+    held = item.conflict
+    if held is None or item.continues_held or item.outcome not in (_Outcome.APPLY, _Outcome.SKIP):
+        return
+    saved = held.incoming_item()
+    if str(item.rev) == saved["rev"]:
+        return
+    if saved["base_rev"] != str(item.rev) and own not in (machine, held.machine):
+        return
+    item.conflict = None  # this revision does not replace the held revision
+    if item.outcome != _Outcome.APPLY:
+        return
+    # Keep the held revision's hide in the transaction that writes its older base.
     try:
-        item = _check(held.incoming_item(), shapes)
+        successor = _check_held(held, shapes)
     except RefusedRecord:
         hide_entry(held.entity, held.entity_id)
     else:
-        if item.prepared is not None:
-            hide_as_there(item.prepared)
+        if successor.prepared is not None:
+            hide_as_there(successor.prepared)
 
 
 def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBundle]]]:
@@ -450,13 +473,8 @@ def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBun
 
 
 @sensitive_variables()
-@transaction.atomic
-def apply_received(*, now: datetime, before_peer: Callable[[], None] | None = None) -> int:
-    """Replay own history first, then apply peer bundles and keep their waiting hides.
-
-    The outer transaction keeps a previously known hide in force while an older
-    public version is written and the newer version is applied or held again.
-    """
+def apply_received(*, now: datetime, abandoned: set[int] | None = None) -> int:
+    """Replay own history first, then apply peer bundles in separate transactions."""
     secret = adapters.keys.get()
     folder = adapters.sync_folder()
     if secret is None or folder is None:
@@ -464,23 +482,23 @@ def apply_received(*, now: datetime, before_peer: Callable[[], None] | None = No
     own = Machine.objects.values_list("name", flat=True).first()
     applied = 0
     _try_retry_held(now=now)
-    if before_peer is not None:
-        own_batches = [batch for batch in _waiting_by_machine(own) if batch[0] == own]
-        count, _ = _apply_waiting(own_batches, folder=folder, secret=secret, own=own, now=now)
-        applied += count
-        before_peer()
     while True:
         count, replay_waiting = _apply_waiting(
-            _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now
-        )
+            _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now,
+            abandoned=abandoned,
+        )  # fmt: skip
         applied += count
         if not replay_waiting or count == 0:
             break
-    # Earlier writes can change privacy columns, so replay known hides last, in the
-    # same transaction. This includes hides in later, as yet unapplied bundles.
-    for _, pending in _waiting_by_machine(own):
-        _hide_from_waiting(pending, folder=folder, secret=secret)
-    _apply_saved_hides()
+    if abandoned is not None and replay_waiting:
+        # The missing prerequisites have been given up. Classify remaining readable
+        # own items by the ordinary conflict rules so independent changes still apply.
+        own_waiting = (batch for batch in _waiting_by_machine(own) if batch[0] == own)
+        count, _ = _apply_waiting(
+            own_waiting, folder=folder, secret=secret, own=own, now=now,
+            abandoned=abandoned, defer_own=False,
+        )  # fmt: skip
+        applied += count
     return applied
 
 
@@ -492,14 +510,27 @@ def _apply_waiting(
     secret: str,
     own: str | None,
     now: datetime,
+    abandoned: set[int] | None,
+    defer_own: bool = True,
 ) -> tuple[int, bool]:
     applied = 0
     replay_waiting = False
     for machine, waiting in batches:
-        for received in waiting:
+        for index, received in enumerate(waiting):
             try:
-                outcome = _apply_bundle(received, folder=folder, secret=secret, now=now, own=own)
-            except CannotApply, DatabaseError:
+                outcome = _apply_bundle(
+                    received, folder=folder, secret=secret, now=now, own=own, defer_own=defer_own
+                )
+            except CannotApply:
+                if machine == own and abandoned is not None:
+                    abandoned.add(received.sequence)
+                    ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=True).delete()
+                    continue
+                outcome = _BundleOutcome.WAITING
+                logger.warning("bundle %s-%s not applied", machine, received.sequence)
+            except DatabaseError:
+                if machine == own and abandoned is not None:
+                    raise
                 outcome = _BundleOutcome.WAITING
                 logger.warning("bundle %s-%s not applied", machine, received.sequence)
             if outcome == _BundleOutcome.WAITING:
@@ -509,6 +540,7 @@ def _apply_waiting(
                     defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
                               "seen_at": now},
                 )  # fmt: skip
+                _hide_from_waiting(waiting[index:], folder=folder, secret=secret)
                 break
             if outcome == _BundleOutcome.APPLIED:
                 applied += 1
@@ -532,12 +564,17 @@ def _hide_from_waiting(
                     _read_items(received, folder=folder, secret=secret, shapes=shapes)
                 )
                 if found and found != received.pending_hides:
-                    ReceivedBundle.objects.filter(pk=received.pk).update(pending_hides=found)
+                    ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=True).update(
+                        pending_hides=found
+                    )
+                    enforce_pending_hides()
         except CannotApply, DatabaseError:
             continue  # The first waiting bundle is already shown in sync status.
+    with transaction.atomic():
+        enforce_pending_hides()
 
 
-def _apply_saved_hides() -> None:
+def enforce_pending_hides() -> None:
     """Keep a verified hide even if the file that carried it is temporarily absent."""
     saved = ReceivedBundle.objects.filter(applied_at__isnull=True).exclude(pending_hides={})
     hides: dict[str, bool] = {}
@@ -545,7 +582,7 @@ def _apply_saved_hides() -> None:
         for identifier, nsfw in row.items():
             hides[identifier] = hides.get(identifier, False) or nsfw
     for identifier, nsfw in hides.items():
-        apply_hide(UUID(identifier), nsfw=nsfw)
+        stamp_pending_hide(UUID(identifier), nsfw=nsfw)
 
 
 def _try_retry_held(*, now: datetime) -> None:
@@ -565,7 +602,7 @@ def retry_held(*, now: datetime) -> None:
     shapes = current_shapes()
     while _retry_pass(shapes=shapes, own=own, now=now):
         pass
-    _apply_saved_hides()
+    enforce_pending_hides()
 
 
 @sensitive_variables()
@@ -574,7 +611,7 @@ def _retry_pass(*, shapes: Shapes, own: str | None, now: datetime) -> bool:
         items = []
         for conflict in Conflict.objects.filter(closed_at__isnull=True).iterator():
             try:
-                item = _check(conflict.incoming_item(), shapes)
+                item = _check_held(conflict, shapes)
             except RefusedRecord:
                 continue  # it was checked on arrival; a later app change: left waiting
             if conflict.machine != own and conflict.kind not in _CLOSED_WHEN_APPLIED:

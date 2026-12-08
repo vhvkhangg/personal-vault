@@ -230,7 +230,9 @@ def local_rev(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
     return False, last
 
 
-def outbox_ancestors(entity: str, entity_id: UUID, *, rev: UUID) -> dict[UUID | None, UUID]:
+def outbox_ancestors(
+    entity: str, entity_id: UUID, *, rev: UUID, through_ms: int
+) -> dict[UUID | None, UUID]:
     """Follow this machine's revisions backwards, keeping the id of each outbox edge."""
     parents = {
         revision: (base, change_id)
@@ -242,7 +244,7 @@ def outbox_ancestors(entity: str, entity_id: UUID, *, rev: UUID) -> dict[UUID | 
     current: UUID | None = rev
     while current is not None and current in parents:
         current, change_id = parents[current]
-        if current in ancestors:
+        if change_id.version != 7 or change_id.time > through_ms or current in ancestors:
             break
         ancestors[current] = change_id
     return ancestors
@@ -341,11 +343,19 @@ def apply_hide(entity_id: UUID, *, nsfw: bool) -> bool:
         return False
     if sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE:
         return False  # already hidden here
-    if nsfw:
-        Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
-    else:
-        Entry._base_manager.filter(pk=here.pk).update(sensitivity_override=Sensitivity.PRIVATE)
+    stamp_pending_hide(here.pk, nsfw=nsfw)
     return True
+
+
+def stamp_pending_hide(entity_id: UUID, *, nsfw: bool) -> None:
+    """Enforce a saved hide even if the entry is currently PRIVATE by module default."""
+    rows = Entry._base_manager.filter(pk=entity_id, nsfw=False)
+    if nsfw:
+        rows.update(nsfw=True)
+    else:
+        rows.exclude(sensitivity_override=Sensitivity.PRIVATE).update(
+            sensitivity_override=Sensitivity.PRIVATE
+        )
 
 
 def restamp(entity: str, entity_id: UUID, *, rev: UUID) -> None:

@@ -45,6 +45,16 @@ class Problem:
     seen_at: datetime
 
 
+def pending_entry_hide(entry_id: UUID, *, mode: PrivacyMode) -> bool | None:
+    """NSFW flag of a verified pending hide, restricted to PRIVATE writes."""
+    if mode is not PrivacyMode.PRIVATE:
+        return None
+    key = str(entry_id)
+    rows = ReceivedBundle.objects.filter(applied_at__isnull=True, pending_hides__has_key=key)
+    flags = [hides[key] for hides in rows.values_list("pending_hides", flat=True)]
+    return any(flags) if flags else None
+
+
 @dataclass(frozen=True)
 class MachineStatus:
     name: str | None

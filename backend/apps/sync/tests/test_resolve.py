@@ -16,7 +16,7 @@ from apps.people import services as people
 from apps.people.models import Credit, CreditRole, Person, PersonRole, Relationship
 from apps.people.tests.factories import make_person
 from apps.sync import bundle, selectors, services
-from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Tombstone
+from apps.sync.models import Conflict, ConflictClosed, ConflictKind, ReceivedBundle, Tombstone
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, forget, item, record_now, with_rev
 from apps.vault import selectors as vault_selectors
@@ -81,6 +81,22 @@ def _keep(conflict: Conflict) -> None:
 
 def _take(conflict: Conflict) -> None:
     services.take_there(conflict.id, mode=PRIVATE, seen=_seen(conflict), now=NOW)
+
+
+@pytest.mark.django_db
+def test_taking_a_peer_record_enforces_its_verified_pending_hide(desktop: Path) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    remote = _laptop_edit(story.pk, rating=3)
+    forget(story.pk)
+    _arrive(desktop, remote)
+    ReceivedBundle.objects.create(
+        machine="laptop", sequence=2, received_at=NOW, pending_hides={str(story.pk): True}
+    )
+
+    _take(_conflict(story.pk))
+
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert Entry.objects.get(pk=story.pk).nsfw
 
 
 def _unsent(entity_id: UUID) -> list[SyncChange]:

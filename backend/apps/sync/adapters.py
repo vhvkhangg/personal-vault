@@ -11,18 +11,16 @@ settings) open the same bundles.
 
 from __future__ import annotations
 
-import hashlib
 import os
-import re
 import socket
 import sqlite3
 import stat
-import sys
 import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from shutil import copyfile, rmtree
 from tempfile import TemporaryDirectory
@@ -180,66 +178,21 @@ def backup_folder(machine: str) -> BackupFolder | None:
 BACKUP_TEMP_PREFIX = "pv-backup-"
 RESTORE_TEMP_PREFIX = "pv-restore-"
 _IDENTITY_TEMP_PREFIX = "pv-identity-"
-_BACKUP_TEMP_PREFIXES = (
-    BACKUP_TEMP_PREFIX,
-    RESTORE_TEMP_PREFIX,
-    _IDENTITY_TEMP_PREFIX,
-    "pv-prune-",
-)
-_TEMP_SUFFIX = re.compile(r"[a-z0-9_]{8}")  # TemporaryDirectory in the supported CPython
 
 
-def clear_backup_staging() -> None:
-    """Remove plain copies left by a crash, while holding the backup operation lock."""
+def clear_backup_staging(*, now: datetime) -> None:
+    """Remove stale staging directories, leaving recent copies for active operations."""
     data_dir = Path(settings.DATA_DIR)
     if not data_dir.is_dir():
         return
-    for path in data_dir.iterdir():
-        prefix, _, suffix = path.name.rpartition("-")
-        if prefix + "-" not in _BACKUP_TEMP_PREFIXES or not _TEMP_SUFFIX.fullmatch(suffix):
-            continue
-        entry = path.lstat()
-        linked = getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-        if stat.S_ISDIR(entry.st_mode) and not linked:
-            rmtree(path)
-
-
-class BackupAlreadyRunning(Exception):
-    """A different process has the data directory's backup operation lock."""
-
-
-class BackupLockFailed(Exception):
-    """The backup operation lock could not be acquired or checked."""
-
-
-@contextmanager
-def backup_operation_lock() -> Iterator[None]:
-    """Keep cleanup from deleting another Windows process's active staging copy."""
-    if sys.platform != "win32":
-        yield
-        return
-    import _winapi
-
-    try:
-        directory = os.path.normcase(Path(settings.DATA_DIR).resolve())
-        lock_id = hashlib.sha256(os.fsencode(directory)).hexdigest()
-        handle = _winapi.CreateMutexW(0, False, rf"Global\PersonalVault-Backup-{lock_id}")
-    except OSError:
-        raise BackupLockFailed from None
-    try:
+    cutoff = (now - timedelta(hours=1)).timestamp()
+    for path in data_dir.glob("pv-*"):
         try:
-            result = _winapi.WaitForSingleObject(handle, 0)
-        except OSError:
-            raise BackupLockFailed from None
-        if result == _winapi.WAIT_TIMEOUT:
-            raise BackupAlreadyRunning
-        # An abandoned mutex is also acquired. This is what lets us clean up after a crash.
-        try:
-            yield
-        finally:
-            _winapi.ReleaseMutex(handle)
-    finally:
-        _winapi.CloseHandle(handle)
+            entry = path.lstat()
+            if stat.S_ISDIR(entry.st_mode) and entry.st_mtime <= cutoff:
+                rmtree(path)
+        except FileNotFoundError:
+            continue  # another process can finish or sweep the same directory
 
 
 class DatabaseCopy(Protocol):
@@ -362,12 +315,12 @@ class ForeignBackup(Exception):
 
 
 @contextmanager
-def restore_connection(path: Path) -> Iterator[None]:
-    """Route this thread's ORM calls to the candidate while leaving the live DB closed."""
+def restore_connection(path: Path | None = None) -> Iterator[None]:
+    """Route this thread's ORM calls to the staging copy or the installed database."""
     original = connections[DEFAULT_DB_ALIAS]
     config = {
         **original.settings_dict,
-        "NAME": str(path),
+        "NAME": str(path if path is not None else _live_database()),
         # Install the standalone file after closing it, with no WAL to carry over.
         "OPTIONS": {
             **original.settings_dict["OPTIONS"],

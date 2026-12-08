@@ -11,9 +11,10 @@ from uuid import UUID, uuid4
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.people import services as people
 from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import make_person
-from apps.sync import services
+from apps.sync import adapters, services
 from apps.sync.models import (
     Conflict,
     ConflictClosed,
@@ -32,6 +33,106 @@ from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("exists", [False, True])
+@pytest.mark.parametrize("here", [Sensitivity.PUBLIC, Sensitivity.PRIVATE])
+@pytest.mark.parametrize("incoming_nsfw", [False, True])
+def test_apply_hide_visibility_combinations(
+    desktop: Path, exists: bool, here: Sensitivity, incoming_nsfw: bool
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=here)
+    _, hide = _laptop_edit(story.pk, nsfw=incoming_nsfw, sensitivity_override=Sensitivity.PRIVATE)
+    hide["base_rev"] = uuid4()
+    if not exists:
+        forget(story.pk)
+
+    deliver(desktop, [hide])
+    assert services.apply_received(now=NOW) == 1
+
+    if exists:
+        updated = Entry.objects.get(pk=story.pk)
+        assert updated.nsfw == (incoming_nsfw and here == Sensitivity.PUBLIC)
+        assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    else:
+        assert not Entry.objects.filter(pk=story.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("hides", [(False, False), (False, True), (True, False), (True, True)])
+def test_saved_hides_keep_the_most_restrictive_flag(
+    desktop: Path, hides: tuple[bool, bool]
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    for sequence, nsfw in enumerate(hides, 1):
+        ReceivedBundle.objects.create(
+            machine="laptop", sequence=sequence, received_at=NOW,
+            pending_hides={str(story.pk): nsfw},
+        )  # fmt: skip
+
+    assert services.apply_received(now=NOW) == 0
+
+    assert Entry.objects.get(pk=story.pk).nsfw == any(hides)
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("pending_nsfw", [False, True])
+def test_local_edit_cannot_unhide_while_a_verified_hide_waits(
+    desktop: Path, pending_nsfw: bool
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    wait = ReceivedBundle.objects.create(
+        machine="laptop", sequence=1, received_at=NOW, pending_hides={str(story.pk): pending_nsfw}
+    )
+    assert services.apply_received(now=NOW) == 0
+
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
+
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert Entry.objects.get(pk=story.pk).nsfw == pending_nsfw
+    ReceivedBundle.objects.filter(pk=wait.pk).update(applied_at=NOW, pending_hides={})
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+
+
+@pytest.mark.django_db
+def test_waiting_hide_applies_before_the_next_bundle_is_read(
+    desktop: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    _, hiding = _laptop_edit(story.pk, nsfw=True)
+    deliver(desktop, [], [hiding], [])
+    (desktop / "laptop-000001.age").unlink()
+
+    class ObserveVisibility(adapters.SyncFolder):
+        def read(self, name: str) -> bytes:
+            if name == "laptop-000003.age":
+                assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+            return super().read(name)
+
+    monkeypatch.setattr(adapters, "sync_folder", lambda: ObserveVisibility(desktop))
+
+    assert services.apply_received(now=NOW) == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("pending_nsfw", [False, True])
+def test_saved_hide_survives_a_local_change_to_a_public_role(
+    desktop: Path, pending_nsfw: bool
+) -> None:
+    person = make_person("Người quen CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    ReceivedBundle.objects.create(
+        machine="laptop", sequence=1, received_at=NOW, pending_hides={str(person.pk): pending_nsfw}
+    )
+    assert services.apply_received(now=NOW) == 0
+
+    people.update_person(person.pk, mode=PRIVATE, now=NOW, changes={"role": PersonRole.CREATOR})
+
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=person.pk).exists()
+    assert Entry.objects.get(pk=person.pk).nsfw == pending_nsfw
 
 
 @pytest.fixture

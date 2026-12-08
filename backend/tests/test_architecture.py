@@ -68,6 +68,7 @@ ALLOWED_NAMES = {
         "hide_entry",
         "record_model",
         "restamp",
+        "stamp_pending_hide",
         "without_links",
         "write_chosen",
         "write_received",

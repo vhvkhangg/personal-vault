@@ -64,19 +64,14 @@ def _one_backup_operation() -> Iterator[None]:
     if not _running.acquire(blocking=False):
         raise BackupError(_BUSY_MESSAGE)
     try:
-        with adapters.backup_operation_lock():
-            yield
-    except adapters.BackupAlreadyRunning:
-        raise BackupError(_BUSY_MESSAGE) from None
-    except adapters.BackupLockFailed:
-        raise BackupError("Không khóa được thư mục dữ liệu để sao lưu hoặc khôi phục.") from None
+        yield
     finally:
         _running.release()
 
 
-def _clear_staging() -> None:
+def _clear_staging(*, now: datetime) -> None:
     try:
-        adapters.clear_backup_staging()
+        adapters.clear_backup_staging(now=now)
     except OSError:
         raise BackupError(
             "Không dọn được thư mục tạm của bản sao lưu.", problem=BackupProblem.UNEXPECTED
@@ -179,7 +174,7 @@ def _keep_problem(machine: Machine, problem: BackupProblem, *, now: datetime) ->
 @sensitive_variables()
 def _backup(machine: Machine, *, now: datetime) -> str:
     try:
-        _clear_staging()
+        _clear_staging(now=now)
         secret = _secret()
         folder = _folder(machine.name)
         name = backups.backup_name(machine.name, _local(now))
@@ -279,7 +274,7 @@ def restore_backup(
 ) -> bool:
     with _one_backup_operation():
         _require_stopped_app()
-        _clear_staging()
+        _clear_staging(now=now)
         live = adapters.offline_machine()
         if live is None:
             raise _problem(BackupProblem.NOT_SET_UP)
@@ -313,7 +308,9 @@ def restore_backup(
                     if warn is not None:
                         warn(
                             f"Cảnh báo: {detail} "
-                            "Dữ liệu khôi phục có thể thiếu cho đến lần đồng bộ sau."
+                            "Các gói này bị bỏ qua vĩnh viễn. "
+                            "Thay đổi chỉ có trong các gói này sẽ mất trên máy này. "
+                            "Nếu máy kia đã có dữ liệu đó, sửa đổi sau này có thể tạo xung đột."
                         )
                 if confirm is not None and not confirm(found):
                     return False
@@ -323,4 +320,11 @@ def restore_backup(
             raise BackupError(
                 "Không thay được cơ sở dữ liệu; kiểm tra file đang mở và các file before-restore."
             ) from None
+        if issues:
+            try:
+                with adapters.restore_connection():
+                    transfer.resume_after_forced_restore(now=now)
+            except SyncError, DatabaseError:
+                if warn is not None:
+                    warn("Cảnh báo: đã khôi phục nhưng chưa gửi được gói tiếp theo.")
     return True

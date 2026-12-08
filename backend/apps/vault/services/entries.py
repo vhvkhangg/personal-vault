@@ -12,6 +12,7 @@ from uuid import UUID
 
 from django.db import transaction
 
+from apps.sync.selectors import pending_entry_hide
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
 from apps.vault.services.core import (
@@ -43,12 +44,19 @@ def set_sensitivity(
     2026-11-26): an override to PUBLIC would outrank a module's rule (an account's
     audience) and keep the entry PUBLIC after the owner makes it private there."""
     entry = get_entry(entry_id, mode=mode)
+    hides = nsfw or override == Sensitivity.PRIVATE
     if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
         return entry  # nothing to change: no write, no sync churn
-    hides = nsfw or override == Sensitivity.PRIVATE
     if mode is not PrivacyMode.PRIVATE and not hides:
         raise PublicModeCanOnlyHide
     refuse_public_pin(mode=mode, current=entry.sensitivity_override, new=override)
+    pending = pending_entry_hide(entry_id, mode=mode)
+    if pending:
+        nsfw = True
+    elif pending is not None and not hides:
+        override = Sensitivity.PRIVATE
+    if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
+        return entry
     entry.sensitivity_override = override
     entry.nsfw = nsfw
     save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])

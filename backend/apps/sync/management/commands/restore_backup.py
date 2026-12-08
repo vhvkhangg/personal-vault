@@ -46,7 +46,7 @@ class Command(BaseCommand):
                 name,
                 now=vault.clock.now(),
                 confirm=None if yes else self._confirm,
-                allow_incomplete=anyway,
+                allow_incomplete=anyway,  # The CLI flag explicitly accepts losing these bundles.
                 warn=self.stderr.write,
             )
         except services.BackupError as error:

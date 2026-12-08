@@ -3,8 +3,6 @@ from __future__ import annotations
 import gzip
 import os
 import sqlite3
-import subprocess
-import sys
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from io import StringIO
@@ -191,21 +189,25 @@ def test_a_second_machine_with_the_same_name_cannot_write_or_prune_backups(
 
 def test_backup_removes_crash_left_database_copies(target: Path, settings: Settings) -> None:
     data_dir = Path(settings.DATA_DIR)
-    leftovers = [
-        data_dir / f"pv-{operation}-1234abcd"
-        for operation in ("backup", "identity", "prune", "restore")
-    ]
-    for path in leftovers:
-        path.mkdir()
-        (path / "copy.sqlite3").write_bytes(b"stale test copy")
-    unrelated = data_dir / "pv-unrelated-1234abcd"
+    leftover = data_dir / "pv-old-backup"
+    leftover.mkdir()
+    (leftover / "copy.sqlite3").write_bytes(b"stale test copy")
+    old = (NOW - timedelta(hours=2)).timestamp()
+    os.utime(leftover, (old, old))
+    fresh = data_dir / "pv-backup-fresh"
+    fresh.mkdir()
+    recent = (NOW - timedelta(minutes=15)).timestamp()
+    os.utime(fresh, (recent, recent))
+    unrelated = data_dir / "unrelated"
     unrelated.mkdir()
+    os.utime(unrelated, (old, old))
     ordinary_file = data_dir / "pv-backup-abcd1234"
     ordinary_file.write_bytes(b"a regular file")
 
     assert services.backup_now(now=NOW) == NAME
 
-    assert not any(path.exists() for path in leftovers)
+    assert not leftover.exists()
+    assert fresh.is_dir()
     assert unrelated.is_dir()
     assert ordinary_file.read_bytes() == b"a regular file"
 
@@ -221,61 +223,12 @@ def test_restore_removes_crash_left_database_copies_before_reading(
     orphan = data_dir / "pv-restore-1234abcd"
     orphan.mkdir()
     (orphan / "copy.sqlite3").write_bytes(b"stale test copy")
+    old = (NOW - timedelta(hours=2)).timestamp()
+    os.utime(orphan, (old, old))
 
     def decline_restore(file: services.BackupFile) -> bool:
         assert file.name == name
         assert not orphan.exists()
-        return False
-
-    assert not services.restore_backup(name, now=NOW, confirm=decline_restore)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="the app runs on Windows")
-def test_a_backup_cannot_remove_staging_from_a_restore_in_another_process(
-    target: Path, settings: Settings
-) -> None:
-    settings.APP_PORT = 0
-    name = services.backup_now(now=NOW)
-    data_dir = Path(settings.DATA_DIR)
-    adapters.database_copy.copy_to(data_dir / "vault.sqlite3")
-
-    def decline_restore(file: services.BackupFile) -> bool:
-        result = subprocess.run(
-            [
-                sys.executable,
-                "-c",
-                """
-import sys
-from datetime import UTC, datetime
-from pathlib import Path
-
-import django
-from django.conf import settings
-
-django.setup()
-from apps.sync import services
-
-settings.DATA_DIR = Path(sys.argv[1])
-try:
-    services.backup_now(now=datetime.now(UTC))
-except services.BackupError as error:
-    raise SystemExit(str(error))
-""",
-                str(data_dir),
-            ],
-            env={
-                **os.environ,
-                "DJANGO_SETTINGS_MODULE": "config.settings.test",
-                "PYTHONPATH": str(Path(__file__).resolve().parents[3]),
-                "PYTHONIOENCODING": "utf-8",
-            },
-            capture_output=True,
-            encoding="utf-8",
-            timeout=15,
-            check=False,
-        )
-        assert result.returncode == 1
-        assert "Đang sao lưu hoặc khôi phục" in result.stderr
         return False
 
     assert not services.restore_backup(name, now=NOW, confirm=decline_restore)

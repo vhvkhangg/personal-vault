@@ -17,7 +17,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
@@ -158,16 +158,21 @@ def _highest_own(session: _Session) -> int:
 
 
 @sensitive_variables()
-def _push(session: _Session, *, now: datetime) -> int | None:
-    change_ids, items = records.unsent_items()
-    if not items:
+def _push(session: _Session, *, now: datetime, resume_after_loss: bool = False) -> int | None:
+    machine = session.machine
+    change_ids, items = records.unsent_items(own_machine=machine.name)
+    if not items and not resume_after_loss:
         vault.mark_sent(change_ids, at=now)  # made and deleted before sending: nothing to carry
         return None
-    machine = session.machine
     # Past every file of ours too: a bundle written before a crash is never replaced.
     sequence = max(machine.sequence, _highest_own(session), _last_received(machine.name)) + 1
+    # The timer supplies the start time, which can predate an edit in this snapshot.
+    latest_ms = max(
+        (change_id.time for change_id in change_ids if change_id.version == 7), default=0
+    )
+    written = max(now, datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=latest_ms))
     data = bundle.make_bundle(
-        items, machine=machine.name, sequence=sequence, now=now, secret=session.secret
+        items, machine=machine.name, sequence=sequence, now=written, secret=session.secret
     )
     with _folder_errors():
         session.folder.write_new(bundle.bundle_file_name(machine.name, sequence), data)
@@ -286,15 +291,11 @@ def _pull_machine(
         # Its content stays in the file: slice 4 opens it again to apply it.
         received += _record_receipt(session, opened, now=now)
         sequence += 1
-    if any(later > sequence for later in files) or (
-        own and sequence <= session.machine.restore_through
-    ):
+    if any(later > sequence for later in files):
         # Drive may still be delivering it: wait, never skip.
         _set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
         return received, False
     if own:
-        if session.machine.restore_through:
-            Machine.objects.filter(pk=session.machine.pk).update(restore_through=0)
         # Apply may still need to retry one of the already received files.
         SyncProblem.objects.filter(
             machine=machine, kind__in=[ProblemKind.GAP, *_PROBLEM_OF.values()]
@@ -324,18 +325,21 @@ def _bundle_numbers(first: int, last: int) -> str:
 
 
 @sensitive_variables()
-def _own_history_issues(session: _Session, *, through: int) -> tuple[str, ...]:
+def _receive_restore_history(session: _Session, *, through: int, now: datetime) -> tuple[str, ...]:
+    """Check all known numbers, recording the readable files even beyond a gap."""
     files = _own_files(session)
-    first = session.machine.sequence + 1
+    first = max(session.machine.sequence, _last_received(session.machine.name)) + 1
     expected = first
     issues = []
     for sequence in sorted(number for number in files if number >= first):
         if expected < sequence:
             issues.append(_bundle_numbers(expected, sequence - 1))
         try:
-            _read_checked(session, session.machine.name, sequence, files[sequence])
+            opened = _read_checked(session, session.machine.name, sequence, files[sequence])
         except OSError, bundle.BundleError:
             issues.append(_bundle_numbers(sequence, sequence))
+        else:
+            _record_receipt(session, opened, now=now)
         expected = sequence + 1
     if expected <= through:
         issues.append(_bundle_numbers(expected, through))
@@ -346,7 +350,7 @@ def _own_history_issues(session: _Session, *, through: int) -> tuple[str, ...]:
 def restore_catchup(
     *, secret: str, now: datetime, through: int, allow_incomplete: bool
 ) -> tuple[str, ...]:
-    """Check the offline copy's history, then apply it without claiming or pushing."""
+    """Replay the offline copy, optionally giving up files that cannot be recovered."""
     machine = Machine.objects.first()
     if machine is None:
         raise NotSetUp
@@ -355,26 +359,33 @@ def restore_catchup(
         raise NoSyncFolder
     with _folder_errors():
         session = _Session(machine=machine, secret=secret, folder=folder, names=folder.names())
-        through = max(through, machine.restore_through, _highest_own(session))
-        issues = _own_history_issues(session, through=through)
+        through = max(through, _highest_own(session), _last_received(machine.name))
+        issues = _receive_restore_history(session, through=through, now=now)
     if issues and not allow_incomplete:
         return issues
-    if through > machine.sequence:
-        machine.restore_through = through
-        machine.save(update_fields=["restore_through"])
-    _, complete = _receive_own_newer(session, now=now)
-    if not complete and not issues:
-        problem = SyncProblem.objects.get(machine=machine.name)
-        if problem.sequence is not None:
-            issues = (_bundle_numbers(problem.sequence, problem.sequence),)
-        if not allow_incomplete:
-            return issues
+    restored_unsent = records.all_unsent_ids() if allow_incomplete else []
     _pull(session, now=now)
-    apply_received(now=now)
+    abandoned: set[int] | None = set() if allow_incomplete else None
+    apply_received(now=now, abandoned=abandoned)
     still_waiting = ReceivedBundle.objects.filter(
         machine=machine.name, applied_at__isnull=True
     ).order_by("sequence").values_list("sequence", flat=True)  # fmt: skip
-    return tuple(dict.fromkeys((*issues, *(_bundle_numbers(n, n) for n in still_waiting))))
+    missing = tuple(dict.fromkeys((
+        *issues, *(_bundle_numbers(n, n) for n in sorted(abandoned or ())),
+        *(_bundle_numbers(n, n) for n in still_waiting),
+    )))  # fmt: skip
+    if allow_incomplete and missing:
+        with transaction.atomic():
+            vault.mark_sent(restored_unsent, at=now)
+            Machine.objects.filter(pk=machine.pk).update(sequence=through)
+            SyncProblem.objects.filter(machine=machine.name).delete()
+    return missing
+
+
+@sensitive_variables()
+def resume_after_forced_restore(*, now: datetime) -> None:
+    """Publish the next number only after the owner confirmed and installed the copy."""
+    _push(_open_session(), now=now, resume_after_loss=True)
 
 
 @sensitive_variables()
@@ -424,20 +435,12 @@ def _sync_now(*, now: datetime) -> SyncResult:
         pending_own = ReceivedBundle.objects.filter(
             machine=session.machine.name, applied_at__isnull=True
         )
-        sent = None
-
-        def push_when_ready() -> None:
-            nonlocal sent
-            # Coalesced own replay can consume an outbox prefix. Push afterwards,
-            # and never over a gap in the machine's known history.
-            if complete and not pending_own.exists():
-                sent = _push(session, now=now)
-
         if pending_own.exists():
             received = own + _pull(session, now=now)
-            applied = apply_received(now=now, before_peer=push_when_ready)
+            applied = apply_received(now=now)
+            sent = _push(session, now=now) if complete and not pending_own.exists() else None
         else:
-            push_when_ready()
+            sent = _push(session, now=now) if complete else None
             received = own + _pull(session, now=now)
             applied = apply_received(now=now)
         result = SyncResult(sent=sent, received=received, applied=applied)

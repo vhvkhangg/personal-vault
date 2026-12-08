@@ -133,7 +133,11 @@ def test_restore_anyway_warns_and_preserves_the_previous_database(
     assert live_db.read_bytes() != previous
     (kept,) = live_db.parent.glob("vault.sqlite3.before-restore-*")
     assert kept.read_bytes() == previous
-    assert _files(drive.parent) == shared
+    resumed = drive / "desktop-000002.age"
+    assert resumed.is_file()
+    updated = _files(drive.parent)
+    updated.pop(resumed.relative_to(drive.parent))
+    assert updated == shared
 
 
 def _rewind_backup_migration(backup: Path, copy: Path) -> None:
@@ -143,11 +147,14 @@ def _rewind_backup_migration(backup: Path, copy: Path) -> None:
         db.execute("ALTER TABLE sync_machine DROP COLUMN last_backup_name")
         db.execute("ALTER TABLE sync_machine DROP COLUMN backup_problem")
         db.execute("ALTER TABLE sync_machine DROP COLUMN backup_problem_at")
-        db.execute("ALTER TABLE sync_machine DROP COLUMN restore_through")
         db.execute("ALTER TABLE sync_receivedbundle DROP COLUMN pending_hides")
         db.executemany(
             "DELETE FROM django_migrations WHERE app = ? AND name = ?",
-            [("sync", "0006_backup_fields"), ("sync", "0007_restore_through")],
+            [
+                ("sync", "0006_backup_fields"),
+                ("sync", "0007_restore_through"),
+                ("sync", "0008_remove_restore_through"),
+            ],
         )
     backup.write_bytes(adapters.seal(gzip.compress(copy.read_bytes()), SECRET))
 
