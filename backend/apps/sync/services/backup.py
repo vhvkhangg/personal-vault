@@ -248,15 +248,13 @@ def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> 
 
 @sensitive_variables()
 def _catch_up_candidate(
-    path: Path, *, secret: str, now: datetime, through: int, migrate: bool, allow_incomplete: bool
+    path: Path, *, secret: str, now: datetime, through: int, migrate: bool
 ) -> tuple[str, ...]:
     try:
         with adapters.restore_connection(path):
             if migrate:
                 call_command("migrate", interactive=False, verbosity=0)
-            return transfer.restore_catchup(
-                secret=secret, now=now, through=through, allow_incomplete=allow_incomplete
-            )
+            return transfer.restore_catchup(secret=secret, now=now, through=through)
     except SyncError as error:
         raise BackupError(error.public_message) from None
     except DatabaseError, CommandError, InconsistentMigrationHistory:
@@ -269,8 +267,6 @@ def restore_backup(
     *,
     now: datetime,
     confirm: Callable[[BackupFile], bool] | None = None,
-    allow_incomplete: bool = False,
-    warn: Callable[[str], None] | None = None,
 ) -> bool:
     with _one_backup_operation():
         _require_stopped_app()
@@ -298,20 +294,12 @@ def restore_backup(
                     now=now,
                     through=through,
                     migrate=migrate,
-                    allow_incomplete=allow_incomplete,
                 )
                 if issues:
                     numbers = ", ".join(issues)
-                    detail = f"Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: {numbers}."
-                    if not allow_incomplete:
-                        raise BackupError(f"{detail} Dùng --anyway để chấp nhận khôi phục thiếu.")
-                    if warn is not None:
-                        warn(
-                            f"Cảnh báo: {detail} "
-                            "Các gói này bị bỏ qua vĩnh viễn. "
-                            "Thay đổi chỉ có trong các gói này sẽ mất trên máy này. "
-                            "Nếu máy kia đã có dữ liệu đó, sửa đổi sau này có thể tạo xung đột."
-                        )
+                    raise BackupError(
+                        f"Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: {numbers}."
+                    )
                 if confirm is not None and not confirm(found):
                     return False
                 _require_stopped_app()
@@ -320,11 +308,4 @@ def restore_backup(
             raise BackupError(
                 "Không thay được cơ sở dữ liệu; kiểm tra file đang mở và các file before-restore."
             ) from None
-        if issues:
-            try:
-                with adapters.restore_connection():
-                    transfer.resume_after_forced_restore(now=now)
-            except SyncError, DatabaseError:
-                if warn is not None:
-                    warn("Cảnh báo: đã khôi phục nhưng chưa gửi được gói tiếp theo.")
     return True

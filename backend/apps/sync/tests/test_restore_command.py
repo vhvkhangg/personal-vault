@@ -53,7 +53,7 @@ def test_restore_refuses_missing_or_unreadable_own_tail(
         emitted.write_bytes(b"corrupted bundle")
     before = _files(tmp_path)
 
-    with pytest.raises(CommandError, match=r"\b0*1\b.*--anyway"):
+    with pytest.raises(CommandError, match=r"máy này: 000001\."):
         call_command("restore_backup", name, "--yes", stdout=StringIO())
 
     assert _files(tmp_path) == before
@@ -78,7 +78,7 @@ def test_second_restore_refuses_a_missing_bundle_replayed_by_the_first(
     (drive / "desktop-000002.age").unlink()
     before = _files(tmp_path)
 
-    with pytest.raises(CommandError, match=r"\b000002\b.*--anyway"):
+    with pytest.raises(CommandError, match=r"máy này: 000002\."):
         call_command("restore_backup", name, "--yes", stdout=StringIO())
 
     assert _files(tmp_path) == before
@@ -108,36 +108,26 @@ def test_restore_refuses_if_drive_loses_an_own_bundle_during_catchup(
     folder = InterruptedDrive(drive)
     monkeypatch.setattr(adapters, "sync_folder", lambda: folder)
 
-    with pytest.raises(CommandError, match=r"\b000001\b.*--anyway"):
+    with pytest.raises(CommandError, match=r"máy này: 000001\."):
         call_command("restore_backup", name, "--yes", stdout=StringIO())
 
     assert _files(tmp_path) == before
 
 
-def test_restore_anyway_warns_and_preserves_the_previous_database(
-    live_db: Path, drive: Path
+def test_restore_has_no_option_to_skip_missing_bundles(
+    live_db: Path, drive: Path, tmp_path: Path
 ) -> None:
     name = services.backup_now(now=NOW)
     make_fiction("New CANARY-PRIVATE story")
     assert services.sync_now(now=NOW).sent == 1
     adapters.database_copy.copy_to(live_db)
-    previous = live_db.read_bytes()
     (drive / "desktop-000001.age").unlink()
-    shared = _files(drive.parent)
-    warning = StringIO()
+    before = _files(tmp_path)
 
-    call_command("restore_backup", name, "--yes", "--anyway", stderr=warning)
+    with pytest.raises(CommandError, match=r"unrecognized arguments: --anyway"):
+        call_command("restore_backup", name, "--yes", "--anyway", stdout=StringIO())
 
-    assert "Cảnh báo" in warning.getvalue()
-    assert "1" in warning.getvalue()
-    assert live_db.read_bytes() != previous
-    (kept,) = live_db.parent.glob("vault.sqlite3.before-restore-*")
-    assert kept.read_bytes() == previous
-    resumed = drive / "desktop-000002.age"
-    assert resumed.is_file()
-    updated = _files(drive.parent)
-    updated.pop(resumed.relative_to(drive.parent))
-    assert updated == shared
+    assert _files(tmp_path) == before
 
 
 def _rewind_backup_migration(backup: Path, copy: Path) -> None:

@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from django.db import connection
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.people import services as people
@@ -37,12 +38,16 @@ PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("exists", [False, True])
-@pytest.mark.parametrize("here", [Sensitivity.PUBLIC, Sensitivity.PRIVATE])
+@pytest.mark.parametrize("here", [Sensitivity.PUBLIC, Sensitivity.PRIVATE, None])
 @pytest.mark.parametrize("incoming_nsfw", [False, True])
 def test_apply_hide_visibility_combinations(
-    desktop: Path, exists: bool, here: Sensitivity, incoming_nsfw: bool
+    desktop: Path, exists: bool, here: Sensitivity | None, incoming_nsfw: bool
 ) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE", override=here)
+    story: Entry = (
+        make_person("Người quen CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+        if here is None
+        else make_fiction("Truyện CANARY-PRIVATE", override=here)
+    )
     _, hide = _laptop_edit(story.pk, nsfw=incoming_nsfw, sensitivity_override=Sensitivity.PRIVATE)
     hide["base_rev"] = uuid4()
     if not exists:
@@ -53,7 +58,9 @@ def test_apply_hide_visibility_combinations(
 
     if exists:
         updated = Entry.objects.get(pk=story.pk)
-        assert updated.nsfw == (incoming_nsfw and here == Sensitivity.PUBLIC)
+        assert updated.nsfw == incoming_nsfw
+        if here is None and not incoming_nsfw:
+            assert updated.sensitivity_override is None
         assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     else:
         assert not Entry.objects.filter(pk=story.pk).exists()
@@ -78,6 +85,43 @@ def test_saved_hides_keep_the_most_restrictive_flag(
 
 
 @pytest.mark.django_db
+def test_a_rescan_can_only_add_or_strengthen_saved_hides(desktop: Path) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    other = make_fiction("Truyện khác CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    _, hiding = _laptop_edit(story.pk, nsfw=False, sensitivity_override=Sensitivity.PRIVATE)
+    deliver(desktop, [], [hiding])
+    (desktop / "laptop-000001.age").unlink()
+    saved = {str(story.pk): True, str(other.pk): False}
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=2)
+    ReceivedBundle.objects.filter(pk=waiting.pk).update(pending_hides=saved)
+
+    services.apply_received(now=NOW)
+
+    waiting.refresh_from_db()
+    assert waiting.pending_hides == saved
+    assert Entry.objects.get(pk=story.pk).nsfw
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=other.pk).exists()
+
+
+@pytest.mark.django_db
+def test_a_saved_hide_applies_to_a_record_created_by_a_peer_bundle(desktop: Path) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    saved = record_now(ENTRY_ENTITY, story.pk)
+    assert saved is not None
+    forget(story.pk)
+    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=saved)], [])
+    (desktop / "laptop-000002.age").unlink()
+    ReceivedBundle.objects.filter(machine="laptop", sequence=2).update(
+        pending_hides={str(story.pk): True}
+    )
+
+    assert services.apply_received(now=NOW) == 1
+
+    assert Entry.objects.get(pk=story.pk).nsfw
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("pending_nsfw", [False, True])
 def test_local_edit_cannot_unhide_while_a_verified_hide_waits(
     desktop: Path, pending_nsfw: bool
@@ -97,7 +141,7 @@ def test_local_edit_cannot_unhide_while_a_verified_hide_waits(
     assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
 
 
-@pytest.mark.django_db
+@pytest.mark.django_db(transaction=True)
 def test_waiting_hide_applies_before_the_next_bundle_is_read(
     desktop: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -109,6 +153,8 @@ def test_waiting_hide_applies_before_the_next_bundle_is_read(
 
     class ObserveVisibility(adapters.SyncFolder):
         def read(self, name: str) -> bytes:
+            if name in {"laptop-000002.age", "laptop-000003.age"}:
+                assert not connection.in_atomic_block
             if name == "laptop-000003.age":
                 assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
             return super().read(name)

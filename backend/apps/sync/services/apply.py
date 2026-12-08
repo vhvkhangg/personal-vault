@@ -65,6 +65,7 @@ from shared.ids import new_id
 logger = logging.getLogger("sync.apply")
 
 UPSERT, TOMBSTONE = "upsert", "tombstone"
+type BundleHides = dict[tuple[str, int], dict[str, bool]]
 
 
 class CannotApply(Exception):
@@ -169,23 +170,22 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
         item.continues_held = True
     present, here = _here(item)
     item.local_rev = here
-    ancestors = (
-        outbox_ancestors(item.entity, item.entity_id, rev=here, through_ms=item.written_ms)
-        if (
-            machine == own
-            and item.written_ms is not None
-            and here is not None
-            and item.rev != here
-            and item.base != here
-        )
-        else {}
-    )
-    based_here = item.base == here or item.base in ancestors
     if item.rev == here:
         item.outcome = _Outcome.SKIP
-    elif item.rev in ancestors:
+        return
+    ancestors = (
+        outbox_ancestors(item.entity, item.entity_id, rev=here)
+        if machine == own and here is not None and item.base != here
+        else {}
+    )
+    if item.rev in ancestors:
         item.outcome = _Outcome.STALE
-    elif item.operation == UPSERT and based_here:
+        return
+    # An ancestor establishes that a revision is old, regardless of its timestamp.
+    # Only a prefix that existed by bundle time can authorize replacing the local rev.
+    item.covered_ids = _covered_prefix(ancestors, base=item.base, written_ms=item.written_ms)
+    based_here = item.base == here or bool(item.covered_ids)
+    if item.operation == UPSERT and based_here:
         item.outcome = _Outcome.APPLY
     elif item.operation == UPSERT:
         item.outcome, item.kind = (
@@ -206,13 +206,21 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
         item.outcome = _Outcome.APPLY
     else:
         item.outcome, item.kind = _Outcome.CONFLICT, ConflictKind.DELETED_THERE
-    if item.outcome == _Outcome.APPLY and item.base in ancestors:
-        covered = []
-        for base, change_id in ancestors.items():
-            covered.append(change_id)
-            if base == item.base:
-                break
-        item.covered_ids = tuple(covered)
+
+
+def _covered_prefix(
+    ancestors: dict[UUID | None, UUID], *, base: UUID | None, written_ms: int | None
+) -> tuple[UUID, ...]:
+    if written_ms is None or base not in ancestors:
+        return ()
+    covered = []
+    for ancestor, change_id in ancestors.items():
+        if change_id.version != 7 or change_id.time > written_ms:
+            return ()
+        covered.append(change_id)
+        if ancestor == base:
+            break
+    return tuple(covered)
 
 
 def _hold(item: _Item, kind: ConflictKind) -> None:
@@ -370,15 +378,24 @@ def _read_items(
         opened = bundle.read_bundle(folder.read(name), secret=secret)
         if (opened.machine, opened.sequence) != (received.machine, received.sequence):
             raise CannotApply
+    except OSError, bundle.BundleError:
+        raise CannotApply from None
+    return _checked_items(opened, shapes=shapes)
+
+
+@sensitive_variables()
+def _checked_items(opened: bundle.Bundle, *, shapes: Shapes) -> list[_Item]:
+    try:
         created = datetime.fromisoformat(opened.created_at)
         if created.utcoffset() is None:
             raise CannotApply
         written_ms = (created - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
         return [_check(raw, shapes, written_ms=written_ms) for raw in opened.changes]
-    except OSError, bundle.BundleError, RefusedRecord, ValueError:
+    except RefusedRecord, ValueError:
         raise CannotApply from None
 
 
+@sensitive_variables()
 def _pending_hides(items: list[_Item]) -> dict[str, bool]:
     hides = {}
     for item in items:
@@ -390,9 +407,18 @@ def _pending_hides(items: list[_Item]) -> dict[str, bool]:
 
 
 @sensitive_variables()
+def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
+    """Keep only validated hide flags from a peer file that may disappear after receipt."""
+    try:
+        return _pending_hides(_checked_items(opened, shapes=current_shapes()))
+    except CannotApply:
+        return {}  # The apply step will report the refused bundle.
+
+
+@sensitive_variables()
 def _apply_bundle(
     received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, now: datetime,
-    own: str | None, defer_own: bool,
+    own: str | None,
 ) -> _BundleOutcome:  # fmt: skip
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at
@@ -406,10 +432,11 @@ def _apply_bundle(
                 item.written_ms = None
         for item in items:
             _decide(item, machine=received.machine, own=own)
-        protected = [
-            item for item in items
-            if _shares_replay_conflict(item, machine=received.machine, own=own, defer_own=defer_own)
-        ]  # fmt: skip
+        protected = (
+            [item for item in items if _shares_replay_conflict(item)]
+            if received.machine == own
+            else []
+        )
         if protected:
             # Sibling revisions cannot both occupy the same conflict slot. Decide
             # before recording any outcome, including clashes discovered during writes.
@@ -421,6 +448,16 @@ def _apply_bundle(
         else:
             _apply_items(items, now=now)
         for item in items:
+            if (
+                received.machine != own and item.outcome == _Outcome.CONFLICT
+                and item.conflict is not None and item.conflict.machine == own
+                and _shares_replay_conflict(item)
+            ):  # fmt: skip
+                # The peer can resolve both revisions. Keep the own slot here and
+                # honor any hide without delaying the rest of the peer's stream.
+                if item.prepared is not None:
+                    hide_as_there(item.prepared)
+                continue
             _preserve_held_successor(item, machine=received.machine, own=own, shapes=shapes)
             _record_outcome(item, machine=received.machine, sequence=received.sequence, now=now)
         ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now, pending_hides={})
@@ -429,11 +466,10 @@ def _apply_bundle(
 
 
 @sensitive_variables()
-def _shares_replay_conflict(item: _Item, *, machine: str, own: str | None, defer_own: bool) -> bool:
+def _shares_replay_conflict(item: _Item) -> bool:
     """Reserve the open conflict for its current revision until a prerequisite arrives."""
     return (
         item.conflict is not None
-        and ((machine == own and defer_own) or (machine != own and item.conflict.machine == own))
         and not item.continues_held
         and str(item.rev) != item.conflict.incoming_item()["rev"]
     )
@@ -473,7 +509,7 @@ def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBun
 
 
 @sensitive_variables()
-def apply_received(*, now: datetime, abandoned: set[int] | None = None) -> int:
+def apply_received(*, now: datetime, peer_hides: BundleHides | None = None) -> int:
     """Replay own history first, then apply peer bundles in separate transactions."""
     secret = adapters.keys.get()
     folder = adapters.sync_folder()
@@ -481,24 +517,17 @@ def apply_received(*, now: datetime, abandoned: set[int] | None = None) -> int:
         return 0
     own = Machine.objects.values_list("name", flat=True).first()
     applied = 0
+    scanned: set[UUID] = set()
+    peer_hides = peer_hides or {}
     _try_retry_held(now=now)
     while True:
         count, replay_waiting = _apply_waiting(
             _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now,
-            abandoned=abandoned,
+            scanned=scanned, peer_hides=peer_hides,
         )  # fmt: skip
         applied += count
         if not replay_waiting or count == 0:
             break
-    if abandoned is not None and replay_waiting:
-        # The missing prerequisites have been given up. Classify remaining readable
-        # own items by the ordinary conflict rules so independent changes still apply.
-        own_waiting = (batch for batch in _waiting_by_machine(own) if batch[0] == own)
-        count, _ = _apply_waiting(
-            own_waiting, folder=folder, secret=secret, own=own, now=now,
-            abandoned=abandoned, defer_own=False,
-        )  # fmt: skip
-        applied += count
     return applied
 
 
@@ -510,27 +539,16 @@ def _apply_waiting(
     secret: str,
     own: str | None,
     now: datetime,
-    abandoned: set[int] | None,
-    defer_own: bool = True,
+    scanned: set[UUID],
+    peer_hides: BundleHides,
 ) -> tuple[int, bool]:
     applied = 0
     replay_waiting = False
     for machine, waiting in batches:
         for index, received in enumerate(waiting):
             try:
-                outcome = _apply_bundle(
-                    received, folder=folder, secret=secret, now=now, own=own, defer_own=defer_own
-                )
-            except CannotApply:
-                if machine == own and abandoned is not None:
-                    abandoned.add(received.sequence)
-                    ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=True).delete()
-                    continue
-                outcome = _BundleOutcome.WAITING
-                logger.warning("bundle %s-%s not applied", machine, received.sequence)
-            except DatabaseError:
-                if machine == own and abandoned is not None:
-                    raise
+                outcome = _apply_bundle(received, folder=folder, secret=secret, now=now, own=own)
+            except CannotApply, DatabaseError:
                 outcome = _BundleOutcome.WAITING
                 logger.warning("bundle %s-%s not applied", machine, received.sequence)
             if outcome == _BundleOutcome.WAITING:
@@ -540,7 +558,10 @@ def _apply_waiting(
                     defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
                               "seen_at": now},
                 )  # fmt: skip
-                _hide_from_waiting(waiting[index:], folder=folder, secret=secret)
+                _hide_from_waiting(
+                    waiting[index:], folder=folder, secret=secret, scanned=scanned,
+                    peer_hides=peer_hides,
+                )  # fmt: skip
                 break
             if outcome == _BundleOutcome.APPLIED:
                 applied += 1
@@ -552,21 +573,31 @@ def _apply_waiting(
 
 @sensitive_variables()
 def _hide_from_waiting(
-    waiting: list[ReceivedBundle], *, folder: adapters.SyncFolder, secret: str
-) -> None:
-    if not waiting:
+    waiting: list[ReceivedBundle], *, folder: adapters.SyncFolder, secret: str,
+    scanned: set[UUID], peer_hides: BundleHides,
+) -> None:  # fmt: skip
+    unread = [received for received in waiting if received.pk not in scanned]
+    if not unread:
         return
     shapes = current_shapes()
-    for received in waiting:
+    for received in unread:
+        scanned.add(received.pk)
         try:
-            with transaction.atomic():
+            found = peer_hides.get((received.machine, received.sequence))
+            if found is None:
                 found = _pending_hides(
                     _read_items(received, folder=folder, secret=secret, shapes=shapes)
                 )
-                if found and found != received.pending_hides:
-                    ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=True).update(
-                        pending_hides=found
-                    )
+            if not found:
+                continue
+            with transaction.atomic():
+                row = ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=True)
+                saved = row.values_list("pending_hides", flat=True).first()
+                if saved is None:
+                    continue
+                merged = saved | {key: saved.get(key, False) or nsfw for key, nsfw in found.items()}
+                if merged != saved:
+                    row.update(pending_hides=merged)
                     enforce_pending_hides()
         except CannotApply, DatabaseError:
             continue  # The first waiting bundle is already shown in sync status.

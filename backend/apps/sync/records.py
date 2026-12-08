@@ -13,10 +13,9 @@ from typing import Any
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync.models import Conflict
 from apps.vault.internal import (
     ENTRY_ENTITY,
     TOMBSTONE,
@@ -82,22 +81,11 @@ def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]
 
 @sensitive_variables()
 @transaction.atomic
-def unsent_items(*, own_machine: str | None = None) -> tuple[list[UUID], list[dict[str, Any]]]:
+def unsent_items() -> tuple[list[UUID], list[dict[str, Any]]]:
     """The unsent changes' ids and their items, read as one state: the push marks exactly
     these ids sent, never a change written after this read."""
-    pending = unsent_changes()
-    if own_machine is not None:
-        blocked = Conflict.objects.filter(
-            machine=own_machine, entity=OuterRef("entity"), entity_id=OuterRef("entity_id"),
-            closed_at__isnull=True,
-        )  # fmt: skip
-        pending = pending.filter(~Exists(blocked))
-    changes = list(pending)
+    changes = list(unsent_changes())
     return [change.id for change in changes], pending_items(changes)
-
-
-def all_unsent_ids() -> list[UUID]:
-    return list(unsent_changes().values_list("id", flat=True))
 
 
 @sensitive_variables()

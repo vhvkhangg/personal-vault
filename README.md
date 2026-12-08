@@ -42,14 +42,10 @@ In PRIVATE mode, open **Máy này** and use **Sao lưu ngay** to create a fresh 
 before the rehearsal. Make sure yesterday's backup has arrived in the Drive folder.
 
 1. Stop Personal Vault and list this machine's copies with `scripts\restore.cmd --list`.
-2. Run `scripts\restore.cmd <filename>` with yesterday's filename. Check the date and
-   type `yes` to confirm. Restore applies this machine's newer sync bundles before
-   it finishes. If the command reports missing or unreadable bundles, wait for Drive
-   and retry. Add `--anyway` to give up the reported bundles permanently. The command
-   applies the readable bundles and sends the next one after the highest known number.
-   Changes found only in the skipped bundles are lost on this machine. This includes
-   changes that hid records after the backup. Later edits from the other machine can
-   appear as conflicts.
+2. Wait until Google Drive shows `PV-Sync` fully synced before restoring. Run
+   `scripts\restore.cmd <filename>` with yesterday's filename. Check the date and type
+   `yes` to confirm. Restore applies this machine's newer sync bundles before it
+   finishes. If it reports missing or unreadable bundles, wait for Drive and retry.
 3. Start the app with `scripts\start.cmd`, sign in, and check a known record. If the
    app opens empty, follow step 4 to put the previous database back.
 4. To return to the database from before the restore, stop the app. In the app data

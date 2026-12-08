@@ -12,7 +12,7 @@ from uuid import UUID
 
 from django.db import transaction
 
-from apps.sync.selectors import pending_entry_hide
+from apps.vault.hide_guards import pending_hide
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
 from apps.vault.services.core import (
@@ -50,7 +50,7 @@ def set_sensitivity(
     if mode is not PrivacyMode.PRIVATE and not hides:
         raise PublicModeCanOnlyHide
     refuse_public_pin(mode=mode, current=entry.sensitivity_override, new=override)
-    pending = pending_entry_hide(entry_id, mode=mode)
+    pending = pending_hide(entry_id) if mode is PrivacyMode.PRIVATE else None
     if pending:
         nsfw = True
     elif pending is not None and not hides:

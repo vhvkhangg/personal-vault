@@ -265,11 +265,6 @@ def _offline_machine(uri: str) -> OfflineMachine | None:
             if "sequence" in columns
             else 0
         )
-        restore_through = (
-            int(db.execute("SELECT restore_through FROM sync_machine").fetchone()[0])
-            if "restore_through" in columns
-            else 0
-        )
         received = 0
         if db.execute("PRAGMA table_info(sync_receivedbundle)").fetchone() is not None:
             received = int(
@@ -278,7 +273,7 @@ def _offline_machine(uri: str) -> OfflineMachine | None:
                     [owner[0]],
                 ).fetchone()[0]
             )
-        return OfflineMachine(owner, max(sent, restore_through, received))
+        return OfflineMachine(owner, max(sent, received))
 
 
 def _database_owner(db: sqlite3.Connection) -> BackupOwner | None:
@@ -315,12 +310,12 @@ class ForeignBackup(Exception):
 
 
 @contextmanager
-def restore_connection(path: Path | None = None) -> Iterator[None]:
-    """Route this thread's ORM calls to the staging copy or the installed database."""
+def restore_connection(path: Path) -> Iterator[None]:
+    """Route this thread's ORM calls to the staging copy."""
     original = connections[DEFAULT_DB_ALIAS]
     config = {
         **original.settings_dict,
-        "NAME": str(path if path is not None else _live_database()),
+        "NAME": str(path),
         # Install the standalone file after closing it, with no WAL to carry over.
         "OPTIONS": {
             **original.settings_dict["OPTIONS"],

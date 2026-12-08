@@ -39,6 +39,7 @@ ALLOWED_NAMES = {
         "SENSITIVITY_FIELDS",
     },
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
+    "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
     "apps.vault.internal": {
         "ENTRY_ENTITY",
@@ -464,6 +465,17 @@ def test_cross_cutting_apps_import_no_feature_app() -> None:
         for extra in [
             imported_apps(path.read_text(encoding="utf-8")) - CROSS_CUTTING_MAY_IMPORT - {app}
         ]
+        if extra
+    ]
+    assert violations == []
+
+
+def test_vault_imports_no_other_app() -> None:
+    violations = [
+        f"{path.relative_to(APPS_DIR).as_posix()}: {', '.join(sorted(extra))}"
+        for path in (APPS_DIR / "vault").glob("**/*.py")
+        if "tests" not in path.relative_to(APPS_DIR).parts
+        for extra in [imported_apps(path.read_text(encoding="utf-8")) - {"vault"}]
         if extra
     ]
     assert violations == []

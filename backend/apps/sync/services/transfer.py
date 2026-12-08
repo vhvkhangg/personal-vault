@@ -25,7 +25,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
-from apps.sync.services.apply import apply_received
+from apps.sync.services.apply import BundleHides, apply_received, verified_hides
 from apps.vault import services as vault
 
 
@@ -73,6 +73,7 @@ class _Session:
     secret: str = field(repr=False)
     folder: adapters.SyncFolder
     names: list[str]
+    peer_hides: BundleHides = field(default_factory=dict, repr=False)
 
 
 @contextmanager
@@ -158,10 +159,10 @@ def _highest_own(session: _Session) -> int:
 
 
 @sensitive_variables()
-def _push(session: _Session, *, now: datetime, resume_after_loss: bool = False) -> int | None:
+def _push(session: _Session, *, now: datetime) -> int | None:
     machine = session.machine
-    change_ids, items = records.unsent_items(own_machine=machine.name)
-    if not items and not resume_after_loss:
+    change_ids, items = records.unsent_items()
+    if not items:
         vault.mark_sent(change_ids, at=now)  # made and deleted before sending: nothing to carry
         return None
     # Past every file of ours too: a bundle written before a crash is never replaced.
@@ -253,6 +254,7 @@ def _read_checked(session: _Session, machine: str, sequence: int, name: str) -> 
     return opened
 
 
+@sensitive_variables()
 def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) -> bool:
     machine, sequence = opened.machine, opened.sequence
     with transaction.atomic():
@@ -288,7 +290,10 @@ def _pull_machine(
             kind = _PROBLEM_OF.get(type(error), ProblemKind.UNKNOWN_FORMAT)
             _set_problem(machine, kind, sequence=sequence, now=now)
             return received, False
-        # Its content stays in the file: slice 4 opens it again to apply it.
+        # A peer file can disappear before apply opens it again. Keep only the
+        # verified flags for this run, and save them durably if the bundle waits.
+        if not own:
+            session.peer_hides[machine, sequence] = verified_hides(opened)
         received += _record_receipt(session, opened, now=now)
         sequence += 1
     if any(later > sequence for later in files):
@@ -347,10 +352,8 @@ def _receive_restore_history(session: _Session, *, through: int, now: datetime) 
 
 
 @sensitive_variables()
-def restore_catchup(
-    *, secret: str, now: datetime, through: int, allow_incomplete: bool
-) -> tuple[str, ...]:
-    """Replay the offline copy, optionally giving up files that cannot be recovered."""
+def restore_catchup(*, secret: str, now: datetime, through: int) -> tuple[str, ...]:
+    """Replay the offline copy only when all known own bundles are available."""
     machine = Machine.objects.first()
     if machine is None:
         raise NotSetUp
@@ -361,31 +364,14 @@ def restore_catchup(
         session = _Session(machine=machine, secret=secret, folder=folder, names=folder.names())
         through = max(through, _highest_own(session), _last_received(machine.name))
         issues = _receive_restore_history(session, through=through, now=now)
-    if issues and not allow_incomplete:
+    if issues:
         return issues
-    restored_unsent = records.all_unsent_ids() if allow_incomplete else []
     _pull(session, now=now)
-    abandoned: set[int] | None = set() if allow_incomplete else None
-    apply_received(now=now, abandoned=abandoned)
+    apply_received(now=now, peer_hides=session.peer_hides)
     still_waiting = ReceivedBundle.objects.filter(
         machine=machine.name, applied_at__isnull=True
     ).order_by("sequence").values_list("sequence", flat=True)  # fmt: skip
-    missing = tuple(dict.fromkeys((
-        *issues, *(_bundle_numbers(n, n) for n in sorted(abandoned or ())),
-        *(_bundle_numbers(n, n) for n in still_waiting),
-    )))  # fmt: skip
-    if allow_incomplete and missing:
-        with transaction.atomic():
-            vault.mark_sent(restored_unsent, at=now)
-            Machine.objects.filter(pk=machine.pk).update(sequence=through)
-            SyncProblem.objects.filter(machine=machine.name).delete()
-    return missing
-
-
-@sensitive_variables()
-def resume_after_forced_restore(*, now: datetime) -> None:
-    """Publish the next number only after the owner confirmed and installed the copy."""
-    _push(_open_session(), now=now, resume_after_loss=True)
+    return tuple(_bundle_numbers(number, number) for number in still_waiting)
 
 
 @sensitive_variables()
@@ -437,12 +423,12 @@ def _sync_now(*, now: datetime) -> SyncResult:
         )
         if pending_own.exists():
             received = own + _pull(session, now=now)
-            applied = apply_received(now=now)
+            applied = apply_received(now=now, peer_hides=session.peer_hides)
             sent = _push(session, now=now) if complete and not pending_own.exists() else None
         else:
             sent = _push(session, now=now) if complete else None
             received = own + _pull(session, now=now)
-            applied = apply_received(now=now)
+            applied = apply_received(now=now, peer_hides=session.peer_hides)
         result = SyncResult(sent=sent, received=received, applied=applied)
     except (SameMachineName, PassphraseChanged, SyncFolderFailed) as error:
         if machine is not None:
