@@ -6,7 +6,7 @@ Apply each principle where it removes a real problem, never as ceremony.
 Correct and safe → easy to understand → easy to change → short.
 
 ## KISS / YAGNI
-- Follow the "simplest complete change" ladder in `CLAUDE.md` (adapted from Ponytail).
+- Follow the "simplest complete change" ladder in `AGENTS.md` (adapted from Ponytail).
 - No code "for later": no unused parameters, hooks, settings or abstractions.
 - Prefer a Django or standard-library feature over custom code.
 

@@ -2,7 +2,7 @@
 
 Pinned versions, why each was chosen, and the date it was checked against the official
 source. Rule: newest stable release; skip a release younger than ~2 weeks when an older
-patch exists (`CLAUDE.md` → Versions). Update through `/version-check`.
+patch exists (`AGENTS.md` → Versions). Update through `/version-check`.
 
 ## Developer tools
 

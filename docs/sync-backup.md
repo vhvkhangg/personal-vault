@@ -19,7 +19,7 @@ Every service write runs in one transaction that:
 2. adds an **outbox** row: entity type, entity id, `base_rev` (the rev before this
    write, empty for a create), new `rev`, operation (upsert / tombstone).
 
-Because all writes go through services (CLAUDE.md hard rule 4), nothing escapes the
+Because all writes go through services (AGENTS.md hard rule 4), nothing escapes the
 outbox. Until Phase 5 the outbox is simply not written yet; services are still the only
 write path, so adding it later touches one place per service: `services.create_entry`
 and `services.save_with_stamp` for entries.

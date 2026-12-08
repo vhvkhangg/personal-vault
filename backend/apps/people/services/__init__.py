@@ -1,4 +1,4 @@
-"""Writes for `people`: every write goes through here (CLAUDE.md hard rule 4).
+"""Writes for `people`: every write goes through here (AGENTS.md hard rule 4).
 
 A package, split by topic; other apps import from here only (`from apps.people import
 services`), never from a submodule.

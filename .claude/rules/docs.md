@@ -2,6 +2,7 @@
 paths:
   - "docs/**"
   - "CLAUDE.md"
+  - "AGENTS.md"
   - "README.md"
 ---
 
@@ -18,8 +19,9 @@ paths:
 - ADRs (`docs/adr/NNNN-title.md`) only for decisions that are hard to reverse; one page
   max: Context, Decision, Consequences. A superseded ADR gets one line pointing to the
   new one; do not edit its decision.
-- Plans (`docs/plans/`) are ≤ 1 page. Module specs (`docs/modules/<module>.md`) follow
-  `docs/adding-a-module.md`.
+- Plans (`docs/plans/`) are ≤ 2 pages, written for Codex (`CLAUDE.md` → Plans for
+  Codex); a `## Review` section holds the open findings of the current review round.
+- Module specs (`docs/modules/<module>.md`) follow `docs/adding-a-module.md`.
 - Diagrams: Archify for the ~6 key diagrams in `docs/diagrams/`; Mermaid for small inline
   diagrams. Update a diagram only when the change it shows lands. No exported PNG/SVG
   copies.

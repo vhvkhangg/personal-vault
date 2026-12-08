@@ -7,7 +7,7 @@ argument-hint: "[package or tool]"
 For **$ARGUMENTS**:
 
 1. Adding a new dependency or tool, or a major upgrade, needs the owner's approval first
-   (`CLAUDE.md` hard rule 6). Ask in one batched message with a default.
+   (`AGENTS.md` hard rule 6). Ask in one batched message with a default.
 2. Look the version up at the official source, never from memory:
    - Python packages: `https://pypi.org/pypi/<name>/json` (`info.version`, `releases`
      upload times).

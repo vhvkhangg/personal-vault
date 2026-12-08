@@ -1,5 +1,5 @@
 """Story admin (PRIVATE-mode tool). Every write goes through the services: fiction's own
-for the story's fields, vault's for sensitivity and the trash (CLAUDE.md hard rule 4)."""
+for the story's fields, vault's for sensitivity and the trash (AGENTS.md hard rule 4)."""
 
 from __future__ import annotations
 

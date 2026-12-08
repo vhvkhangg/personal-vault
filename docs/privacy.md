@@ -151,7 +151,7 @@ The screen and the browser's memory are part of the threat model:
     PRIVATE UUID, search and dedup with the PRIVATE name, POST endpoints with bodies.
     URL patterns that are neither scanned nor allow-listed fail the test.
   - It asserts that no body or header contains the canary or a PRIVATE UUID, that no log
-    line contains the canary (logs may carry ids, CLAUDE.md hard rule 2; Django echoes the
+    line contains the canary (logs may carry ids, AGENTS.md hard rule 2; Django echoes the
     requested path), and that a PRIVATE detail response equals the one for a random UUID.
   - Differential check: PUBLIC responses are identical with and without the PRIVATE
     fixtures, which catches counts, totals, order and error answers. A probe may leave out

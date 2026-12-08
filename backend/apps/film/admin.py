@@ -1,5 +1,5 @@
 """Film admin (PRIVATE-mode tool). Every write goes through the services: film's own for
-the film's fields, vault's for sensitivity and the trash (CLAUDE.md hard rule 4).
+the film's fields, vault's for sensitivity and the trash (AGENTS.md hard rule 4).
 Episodes are shown read-only, as a count per season; they change through the API."""
 
 from __future__ import annotations

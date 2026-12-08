@@ -10,7 +10,7 @@ SQLite. You did not write it and you have no stake in it. You can only read file
 
 ## Inputs you get
 The diff, the path of the slice spec (`docs/modules/...` or `docs/plans/...`), and the
-check command. Read `CLAUDE.md`, `.claude/rules/coding-principles.md`,
+check command. Read `AGENTS.md`, `.claude/rules/coding-principles.md`,
 `.claude/rules/backend.md`, `.claude/rules/testing.md` and the spec. Read surrounding
 code only as far as needed to judge the diff.
 

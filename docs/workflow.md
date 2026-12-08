@@ -1,22 +1,27 @@
 # Workflow
 
-How work is done in this repo. Summary in [CLAUDE.md](../CLAUDE.md); owner decisions in
-[PROJECT-BRIEF.md §11](PROJECT-BRIEF.md). Superpowers is the process engine with three
-overrides: questions are batched, work happens on `main`, plans and specs live in
-`docs/plans/` and `docs/modules/`.
+How work is done in this repo. Summary and roles in [AGENTS.md](../AGENTS.md); owner
+decisions in [PROJECT-BRIEF.md §11](PROJECT-BRIEF.md). Superpowers (installed in Claude
+Code and in Codex) is the process engine with three overrides: questions are batched,
+work happens on `main`, plans and specs live in `docs/plans/` and `docs/modules/`.
 
-## Slice steps (`/slice`)
+## Roles (owner, 2026-12-08)
 
-1. **Spec** in `docs/modules/<module>.md` → owner approves.
-2. **Plan** in `docs/plans/<phase>-<slice>.md`, one page: goal, files, tests, risks,
-   what the owner can use at the end.
-3. **Tests first** for business and privacy rules.
-4. **Implement** the simplest complete change.
-5. **`/check`** green (`uv run python scripts/check.py`).
-6. **Independent review**: `code-reviewer`; also `privacy-reviewer` when the diff touches
-   selectors, API, search, export, sync or RAG.
-7. **Commit and push.**
-8. **Docs**: update the spec, affected docs, diagrams and `docs/PROGRESS.md`.
+Claude Code writes specs and plans, reviews, and keeps docs and the harness. Codex
+implements. The owner approves and passes work between them; every run ends by telling
+the owner the next step and the words to type. Each slice starts in a fresh session.
+
+## Slice steps
+
+| # | Step | Who | Start with |
+|:-|:-|:-|:-|
+| 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
+| 2 | **Plan** in `docs/plans/<phase>-<slice>.md` for Codex; commit, push | Claude | (same run) |
+| 3 | **Tests first** for business and privacy rules, then **implement**, gate green, commit, push | Codex | "làm theo `docs/plans/<plan>.md`" |
+| 4 | **Review**: gate, `code-reviewer`, `privacy-reviewer` when the diff touches selectors, API, search, export, sync or RAG; findings into the plan's `## Review` | Claude | `/review` |
+| 5 | **Fix** findings, gate green, commit, push | Codex | "sửa theo mục Review trong `docs/plans/<plan>.md`" |
+| 6 | Repeat 4–5 until no blocker or important remains (max 3 rounds, then the owner) | | |
+| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md` | Claude | (end of the clean `/review`) |
 
 Each slice ends with something the owner can use, at least through Django admin.
 
@@ -27,8 +32,8 @@ can accept with "ok". Claims are labelled verified / inference / assumption / es
 
 ## Review protocol
 
-- Reviewers get only: the diff, the slice spec path, `CLAUDE.md` and rules (they read
-  them), and the check command. Never the author's reasoning, chat history, real data or
+- Reviewers get only: the diff, the slice spec and plan paths, `AGENTS.md` and rules
+  (they read them), and the check command. Never the author's reasoning, chat history, real data or
   secrets. Reviewers are read-only (Read, Grep, Glob).
 - Severity: **blocker** (wrong result, data loss, security or privacy hole),
   **important** (will cause bugs or breaks a project rule), **nit**.
@@ -49,7 +54,8 @@ rules apply. Findings are fixed before the next phase starts.
 - Work on `main`. A branch only for risky changes (large migration, sync format).
 - Conventional Commits 1.0 in English, small commits: `feat(vault): …`,
   `fix(users): …`, `docs: …`, `chore(harness): …`, `test(…)`, `refactor(…)`.
-- Commit after every green step; push only when `/check` is green. CI repeats the gate on
+- Commit after every green step; push only when the gate is green. Codex commits code,
+  Claude commits specs, plans, reviews and docs. CI repeats the gate on
   GitHub Actions (`windows-latest`).
 - Never force-push or rewrite history without the owner.
 
@@ -75,8 +81,10 @@ a Django app label.
 - Commands print only failures (`check.py` does this).
 - Compact context at slice boundaries; the `pre_compact` hook lists what must survive.
 - `docs/PROGRESS.md` is updated at every step boundary and each green step is committed,
-  so `/resume` (or "tiếp tục" in the same session) picks up cleanly.
+  so `/resume` (or "tiếp tục" in the same session) picks up cleanly. Its "Now" section
+  stays short (one line per finished slice): the session-start hook prints it every time.
 
 ## Report when done
 
-At most 10 lines, in Vietnamese: what changed, test results, remaining risks, next step.
+At most 10 lines, in Vietnamese: what changed, test results, remaining risks, and the
+next step: who does it (owner, Claude or Codex) and the exact words to type.

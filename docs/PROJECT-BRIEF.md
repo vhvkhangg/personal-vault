@@ -332,16 +332,17 @@ Các quyết định khó đổi, ghi thành ADR ở Phase 1:
 
 | Mục | Nội dung |
 |:---|:---|
-| Các bước cho mỗi tính năng (slice) | Spec (`docs/modules/`) → tôi duyệt → plan (`docs/plans/`, ≤ 1 trang) → viết test trước cho quy tắc nghiệp vụ và riêng tư → code → `/check` → review độc lập → commit và push → cập nhật tài liệu bị ảnh hưởng. Mỗi slice kết thúc bằng một thứ tôi dùng được (ít nhất qua Django admin) |
+| Phân vai (2026-12-08) | Claude Code viết spec, plan, review, giữ tài liệu và harness. Codex viết code (test, code, migration, chạy check, commit). Tôi duyệt và chuyển việc giữa hai bên. Chạy xong, mỗi bên báo bước tiếp theo: ai làm và gõ gì. Chi tiết: `docs/workflow.md` |
+| Các bước cho mỗi tính năng (slice) | Spec (`docs/modules/`) → tôi duyệt → plan (`docs/plans/`, ≤ 2 trang, viết cho Codex) → Codex viết test trước cho quy tắc nghiệp vụ và riêng tư → code → check → Claude review độc lập (`/review`) → Codex sửa → Claude cập nhật tài liệu bị ảnh hưởng. Mỗi slice kết thúc bằng một thứ tôi dùng được (ít nhất qua Django admin) |
 | Review độc lập | Agent `code-reviewer`; thêm `privacy-reviewer` khi diff chạm selectors, API, tìm kiếm, export, sync hoặc RAG. Dừng khi không còn finding mức blocker hay important; **tối đa 3 vòng** rồi hỏi tôi. Nit chỉ liệt kê một lần |
-| Reviewer được nhận | Diff, spec của slice, CLAUDE.md và rules, lệnh check. **Không nhận**: lý giải của người code, lịch sử chat, dữ liệu thật, secret. Reviewer chỉ có quyền đọc (Read, Grep, Glob) |
-| Quy tắc git | Claude commit và push. Làm trên `main`, commit nhỏ, chỉ push khi check xanh. Chỉ tạo branch/worktree cho thay đổi rủi ro (migration lớn, đổi định dạng sync) |
+| Reviewer được nhận | Diff, spec và plan của slice, AGENTS.md và rules, lệnh check. **Không nhận**: lý giải của người code, lịch sử chat, dữ liệu thật, secret. Reviewer chỉ có quyền đọc (Read, Grep, Glob) |
+| Quy tắc git | Codex commit và push code; Claude commit và push spec, plan, review, tài liệu. Làm trên `main`, commit nhỏ, chỉ push khi check xanh. Chỉ tạo branch/worktree cho thay đổi rủi ro (migration lớn, đổi định dạng sync) |
 | Định dạng commit | Conventional Commits 1.0, tiếng Anh |
 | Kiểm tra bắt buộc trước khi báo xong | `uv run python scripts/check.py`: ruff format + lint, mypy, import-linter, `makemigrations --check`, pytest + coverage, pip-audit |
 | Tiết kiệm token | Đọc tài liệu khi cần, không đọc cả bộ. Output lệnh chỉ in lỗi. Dùng subagent khi cần tìm kiếm rộng. Thu gọn ngữ cảnh ở ranh giới giữa các slice. Không cài Graphify (0.x, đổi liên tục, lợi ít khi repo còn nhỏ; xem lại khi repo > ~150 file), không dùng Caveman (proxy chặn traffic, rủi ro), không dùng claude-mem (ghi lại mọi thứ kể cả dữ liệu riêng tư) |
 | Việc phải xin phép trước | Thêm dependency; đổi quy tắc riêng tư hoặc định dạng sync; migration phá dữ liệu hoặc migration dữ liệu; xóa dữ liệu; gửi dữ liệu ra dịch vụ ngoài; force-push hoặc viết lại lịch sử; nâng phiên bản lớn; đổi cấu trúc thư mục hoặc tên app Django; cài công cụ, plugin, MCP |
-| Cách báo cáo khi xong | Tối đa 10 dòng, tiếng Việt: đã làm gì, kết quả test, rủi ro còn lại, bước tiếp theo |
-| Resume khi hết token | Cách chính: chờ reset rồi gõ "tiếp tục" trong cùng phiên. Dự phòng: `/resume` đọc CLAUDE.md và `docs/PROGRESS.md`, xem `git status` và `git log`, rồi làm tiếp. PROGRESS được cập nhật ở mỗi ranh giới bước; mỗi bước xong mà check xanh thì commit ngay |
+| Cách báo cáo khi xong | Tối đa 10 dòng, tiếng Việt: đã làm gì, kết quả test, rủi ro còn lại, bước tiếp theo (ai làm, gõ gì) |
+| Resume khi hết token | Cách chính: chờ reset rồi gõ "tiếp tục" trong cùng phiên. Dự phòng: `/resume` đọc `docs/PROGRESS.md`, xem `git status` và `git log`, rồi làm tiếp. PROGRESS được cập nhật ở mỗi ranh giới bước; mỗi bước xong mà check xanh thì commit ngay |
 
 **Definition of Done**
 
@@ -355,9 +356,10 @@ Các quyết định khó đổi, ghi thành ADR ở Phase 1:
 
 | Loại | Thành phần |
 |:---|:---|
-| `CLAUDE.md` | Hướng dẫn chính, dưới 200 dòng (theo tài liệu chính thức), chỉ trỏ tới docs và rules |
+| `AGENTS.md` | Hướng dẫn chung cho mọi agent (Codex đọc trực tiếp), chỉ trỏ tới docs và rules |
+| `CLAUDE.md` | Nạp `AGENTS.md` (`@AGENTS.md`) và thêm phần riêng của Claude Code (spec, plan, review) |
 | Rules (`.claude/rules/`) | `coding-principles.md` (luôn nạp) · `privacy.md` (luôn nạp) · `backend.md` (`backend/**`) · `testing.md` (file test) · `docs.md` (`docs/**`) · `frontend.md` (phase UI) |
-| Skills (`.claude/skills/`) | `/slice`, `/resume`, `/check`, `/new-module`, `/privacy-audit`, `/migration-review`, `/version-check`. Skill do tôi gọi thì đặt `disable-model-invocation: true` |
+| Skills (`.claude/skills/`) | `/slice`, `/review`, `/resume`, `/check`, `/new-module`, `/privacy-audit`, `/migration-review`, `/version-check`. Skill do tôi gọi thì đặt `disable-model-invocation: true` |
 | Agents (`.claude/agents/`) | `code-reviewer`, `privacy-reviewer`, chỉ có quyền đọc |
 | Hooks (Python, chạy trong Git Bash) | `guard_paths` (PreToolUse: chặn ghi vào Ideaverse, thư mục dữ liệu, `.env`; hỏi lại trước khi sửa migration đã commit) · `format_file` (PostToolUse: ruff) · `session_start` (in phần "đang làm / tiếp theo" của PROGRESS + `git status`) · `pre_compact` (nhắc cập nhật PROGRESS) |
 | Permissions (`.claude/settings.json`) | allow: `uv run`, các lệnh git thường. deny: `Read(./.env)`, `git push --force`, `git reset --hard`. Rule Bash không phải lớp bảo mật thật, nên vẫn cần hook chặn |

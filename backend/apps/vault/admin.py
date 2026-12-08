@@ -1,7 +1,7 @@
 """Admin for tag groups, tags and reference lists (PRIVATE-mode tool, docs/privacy.md →
 Django admin).
 
-Every write goes through `vault.services` (CLAUDE.md hard rule 4): forms validate names
+Every write goes through `vault.services` (AGENTS.md hard rule 4): forms validate names
 with the service rules, and save/delete call the services.
 """
 

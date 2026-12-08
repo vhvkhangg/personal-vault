@@ -1,4 +1,4 @@
-"""PreToolUse guard for CLAUDE.md hard rules 3, 5 and 6.
+"""PreToolUse guard for AGENTS.md hard rules 3, 5 and 6.
 
 - Ideaverse vault, the real app data dir and the real sync folder: never written by Claude.
 - Real app data dir and sync folder: reading asks first (the contents would leave the
@@ -154,11 +154,11 @@ def check_file_write(raw_path: str) -> Decision:
     path = normalise(raw_path)
     ideaverse, real_dirs = protected_dirs()
     if is_under(path, ideaverse):
-        return "deny", "Writing to the Ideaverse vault is forbidden (CLAUDE.md hard rule 3)."
+        return "deny", "Writing to the Ideaverse vault is forbidden (AGENTS.md hard rule 3)."
     if is_under_any(path, real_dirs):
         return "deny", "Writing to the real data or sync folder is forbidden (hard rule 3)."
     if ENV_FILE.search("/" + path.rsplit("/", 1)[-1]):
-        return "deny", "`.env` files hold secrets; the owner edits them (CLAUDE.md hard rule 5)."
+        return "deny", "`.env` files hold secrets; the owner edits them (AGENTS.md hard rule 5)."
     project = normalise(str(PROJECT_DIR))
     relative = path[len(project) + 1 :] if is_under(path, project) else ""
     if relative.startswith(HARNESS_FILES) or relative in HARNESS_EXACT:
