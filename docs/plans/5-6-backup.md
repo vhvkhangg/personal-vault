@@ -89,3 +89,54 @@ this machine's own bundles. Usable in admin ("Sao lưu ngay", status) and by com
 ## Done when
 Tests 1–11 pass, `uv run python scripts/check.py` is green, the migration checklist is
 done, `docs/PROGRESS.md` says "review (Claude)", everything is committed and pushed.
+
+## Review
+Round 1 of `3d7ddd4` (gate green, 321 s). The spec's "Catching up after a restore" and
+"Restore" were corrected (`docs/modules/sync.md` → Slice 6); build to the new text.
+
+1. **important** — `services/transfer.py:337-341`: the restored database's unsent changes
+   are pushed again. They were already in own bundle `Machine.sequence + 1`; if the other
+   machine edited the record since, the resent (old base, old rev) item is a false
+   BOTH_EDITED conflict there, and "Lấy bản máy kia" would bring back stale data. Fix:
+   receiving that first own bundle marks the restored unsent changes as sent. Test: two
+   machines, an unsent record at backup time, the peer edits it after bundle 3, restore,
+   sync both ways → no conflict on either machine.
+2. **important** — `services/apply.py:156-188` with `records.py:60-78`: an item carries
+   the first unsent base and the last rev. Backup between two edits of one record before
+   a push (r0→r1 unsent, then r1→r1') → own item (base r0, rev r1') vs here r1 → a
+   conflict nothing can ever close. Fix: an own change applies when its base is here or
+   this machine's outbox holds a chain of its own changes from that base to the rev here.
+   Test: that exact sequence → no open conflict, record at r1'.
+3. **important** — `services/transfer.py:341` (`complete=False` skips every apply) and
+   `services/apply.py:376-380, 442-444` (`_ReplayWaiting` rolls back a peer bundle and
+   `break`s with no problem recorded): the other machine's bundles, and their hides,
+   stop applying, silently. That breaks "a hide applies at once" (`docs/privacy.md` →
+   Sync). Fix: catching up never blocks the other machine's bundles; a held change
+   whose base now matches the rev here applies by itself (closes as "applied"), retried
+   until a pass applies nothing; any bundle that still has to wait records a
+   `SyncProblem` with a fixed text. Remove the replay machinery this makes unnecessary
+   (`_ReplayWaiting`, the apply gate, `_keep_replay_hidden`, and `_decide_replay` if no
+   test needs it). Tests: a peer bundle behind an own held change → its hides apply and
+   the problem is shown; a peer edit based on an own bundle not yet replayed applies
+   once the own bundle does.
+4. **important** — `services/backup.py:253-281`, `transfer.py:337`: after a restore,
+   records hidden after the backup show in PUBLIC mode until the first sync finishes
+   (the test at `tests/test_restore.py:396` shows it). Fix (spec → Restore): the restore
+   command checks every own bundle above the backup's number is present and opens
+   (else refuses with the numbers; `--anyway` restores and warns), then catches up
+   itself before the app can start. Tests: a hide made after the backup is back when
+   the command ends; a missing own bundle refuses and changes nothing; `--anyway` warns.
+5. **important** — `services/backup.py:150-174`: pruning unseals and copies every own
+   backup (about 1 s of scrypt each, up to ~26 a day, plain copies on disk), cannot
+   delete a file it cannot open, and is not in the spec. Fix: prune by name only
+   (`backups.to_delete`); delete this machine's just-written file when its read-back
+   check fails; drop the tests at `tests/test_backup.py:171-207`. Also (spec): each
+   backup and restore first removes `pv-*` temporary folders a crash left in the data
+   dir. Tests: pruning opens no file; a failed check leaves no file; a leftover
+   temporary folder is removed.
+
+Nits (fix if trivial): `backup.py:126-129` maps `SameMachineName`/`PassphraseChanged`
+to the folder message (use their own text); `adapters.py:169` `"PV-Backup"` as a
+constant next to `FOLDER_NAME`; README: if the app opens empty after a restore, use the
+moved-aside files (step 4); `vault/internal.py:6` says backup will use the internal read
+scope, but it copies the file (update the comment).

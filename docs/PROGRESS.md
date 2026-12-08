@@ -10,7 +10,8 @@ session-start hook prints it every time.
   a backup + 12 monthly, old copies deleted after the new one is checked; daily through
   the 15-minute timer, a button and a command; restore by command with the app stopped,
   the current database moved aside; clearing old sync bundles and media deferred.
-  Spec and plan in `docs/plans/5-6-backup.md`. Step: **review (Claude)**.
+  Spec and plan in `docs/plans/5-6-backup.md`. Review round 1: 5 important findings
+  (catching up after a restore, pruning); spec corrected. Step: **fixes (Codex)**.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).

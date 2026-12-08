@@ -593,7 +593,8 @@ bundles, so at most the changes not yet pushed are lost (about 15 minutes, estim
    `PV-Backup\<machine>-<YYYYMMDD>-<HHMMSS>.bak.age` (local time) the slice 3 way:
    temporary name, then rename, never replacing a file. Delete the temporary copy.
 3. Check the new file: open it with the passphrase, unzip, compare its SHA-256 with the
-   copy. Only then record it (`Machine.last_backup_at`, its file name) and prune.
+   copy. Only then record it (`Machine.last_backup_at`, its file name) and prune. A
+   file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
   included). Media files are not in it (no media yet; Phase 7).
 - When: the automatic timer (real app only), at each tick after `sync_now`, makes one if
@@ -603,8 +604,8 @@ bundles, so at most the changes not yet pushed are lost (about 15 minutes, estim
 - Needs `sync_setup` done and the folder set; otherwise the fixed message, no file.
 
 ### Keeping copies (pruning)
-Over this machine's own backup files only (by name; the other machine's are never
-touched), after a new backup is checked:
+Over this machine's own backup files only, by name alone (never opened; the other
+machine's are never touched), after a new backup is checked:
 - keep the newest file of each of the 14 most recent **days that have a backup** (not
   calendar days: a laptop left off for a month still has 14 copies);
 - keep the newest file of each of the 12 most recent months that have a backup;
@@ -615,8 +616,9 @@ touched), after a new backup is checked:
 A command run with the app stopped, with the real settings (like `start.cmd`); Claude
 and Codex never run it (the guard hook refuses it).
 - `restore_backup --list`: this machine's backups, newest first, with date and size.
-- `restore_backup <file name>`: refuses when the app answers on its port, when the file
-  is another machine's, when it does not open with this machine's passphrase, fails the
+- `restore_backup <file name> [--anyway]`: refuses when the app answers on its port,
+  when this machine's later bundles are missing or unreadable (see below), when the
+  file is another machine's, when it does not open with this machine's passphrase, fails the
   integrity check, or has migrations this app does not know (a newer app); each with a
   fixed message and nothing changed. Otherwise it shows the backup's date and asks for
   "yes", then:
@@ -624,7 +626,10 @@ and Codex never run it (the guard hook refuses it).
      `vault.sqlite3.before-restore-<YYYYMMDD-HHMMSS>` (+ suffixes) in the data dir,
      never deleting them; a file Windows keeps open makes it stop before anything moves;
   2. writes the backup as `vault.sqlite3` (temporary name, then rename);
-  3. clears its sessions (the owner signs in again).
+  3. clears its sessions (the owner signs in again);
+  4. catches up from this machine's later bundles (below).
+  Plain copies of the database exist only in temporary folders in the data dir; each
+  backup or restore first removes any left by a crash.
   An older backup is migrated by `start.cmd` as usual.
 - A new computer: install, `sync_setup` with the same machine name and passphrase, then
   restore; the backup's machine id matches the machine file in `PV-Sync`.
@@ -632,23 +637,33 @@ and Codex never run it (the guard hook refuses it).
 ### Catching up after a restore
 `Machine.sequence` in a restored database is the last bundle it had sent; this
 machine's own bundles in `PV-Sync` numbered above it (and above any own bundle already
-received) hold the work done after the backup.
-- They are received **before this machine pushes** (a push first would raise the number
-  past them), in order, gaps waiting, checked like the other machine's; each once
-  (`ReceivedBundle` with this machine's name).
-- Apply takes them **before** the other machine's bundles, by the same rule table:
-  changes already here are skipped (same rev), the rest apply.
-- Some of them were first made after this machine had applied the other machine's later
-  bundles, so their base is not here yet and they are held. After the other machine's
-  bundles apply, held changes from this machine's own bundles are retried until a pass
-  applies nothing more; one whose base now matches applies and its conflict closes (as
-  "applied"). What still does not match stays a conflict for the owner (inference: only
-  when the owner edited before the first sync after the restore).
+received) hold the work done after the backup. Push sends every unsent change at once,
+so the first of them carried every change the backup still held as unsent.
+- **The restore command catches up itself**, before the app can start: it first checks
+  that every own bundle above the backup's number is in `PV-Sync` and opens (otherwise
+  it refuses with the missing numbers and changes nothing, unless the owner adds
+  `--anyway`, which restores, warns and leaves the rest to the next sync); then, after
+  moving the backup into place, it receives and applies them. So a record hidden after
+  the backup is hidden again before anything is shown.
+- Receiving own bundles comes **before this machine pushes** (a push first would raise
+  the number past them), in order, gaps waiting, checked like the other machine's; each
+  once (`ReceivedBundle` with this machine's name). Receiving the first one marks the
+  restored database's unsent changes as sent: they are in it, and sending them again
+  would arrive with an old base and make a false conflict on the other machine.
+- An own change applies when its base is here **or this machine's outbox holds a chain
+  of its own changes from that base to the rev here** (a backup taken between two
+  edits of a record before a push). Changes already here are skipped (same rev).
+- Own bundles apply before the other machine's. Some own changes were first made on top
+  of the other machine's later bundles, so they are held until those apply.
+- **A held change whose base now matches the rev here applies by itself** and its
+  conflict closes as "applied" (revs never repeat, so this only undoes an order
+  problem); retried until a pass applies nothing.
+- Catching up never stops the other machine's bundles: they apply as before, and their
+  hides take effect at once (`docs/privacy.md`). A bundle that has to wait is shown as a
+  problem with a fixed text, never silently.
 
-Without a restore the only
-such file is one written before a crash and never marked sent; its changes are all here
-already and are skipped. Changes the restored database still holds as unsent are pushed
-again; the other machine skips them (same rev).
+Without a restore the only such file is one written before a crash and never marked
+sent; its changes are all here already and are skipped.
 
 ### Model (in `sync`, not synced)
 | Model | Change |
@@ -683,12 +698,15 @@ again; the other machine skips them (same rev).
   rows equal the backup; sessions gone. Refusals: app answering on the port, another
   machine's backup, wrong passphrase, damaged file, newer migrations; each changes
   nothing.
-- Catching up: a machine pushes bundles 1..5, a backup taken after 2 is restored, sync
-  applies 3..5 from its own files before the other machine's, and the result equals the
-  state before the restore; an own change made on top of the other machine's later
-  bundle applies after it (retry); the restored database's unsent changes go out again;
-  a crash-leftover own file is skipped; own bundles are received once; pushing in the
-  same sync does not hide them.
+- Catching up: a machine pushes bundles 1..5, a backup taken after 2 is restored, the
+  restore applies 3..5 and the result equals the state before the restore; a record
+  edited twice around the backup (unsent then, edited again before the push) catches up
+  without a conflict; the restored unsent changes are not sent again, and the other
+  machine, which edited that record since, gets no conflict; an own change made on top
+  of the other machine's later bundle applies after it; a hide made after the backup is
+  back before the app starts; a missing own bundle makes the restore refuse (and
+  `--anyway` warns); a peer bundle that waits shows a problem, and its hides apply at
+  once; a crash-leftover own file is skipped; own bundles are received once.
 - Admin button and status in PRIVATE mode only; the canary stays green.
 
 ### Deferred
