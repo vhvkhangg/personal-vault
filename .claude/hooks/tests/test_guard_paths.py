@@ -193,6 +193,7 @@ def test_history_rewrites_are_denied(guard: Guard, command: str) -> None:
         "uv run waitress-serve config.wsgi:application",
         'uv run python -c "import config.wsgi"',
         ".\\scripts\\start",
+        "cmd /c scripts\\restore.cmd",
     ],
 )
 def test_running_against_real_data_is_denied(guard: Guard, command: str) -> None:

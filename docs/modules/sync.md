@@ -3,8 +3,8 @@
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Design and why:
 [sync-backup.md](../sync-backup.md). Phase 5 builds this module in slices
 ([roadmap.md](../roadmap.md) → Phase 5), one section each: the outbox (1), the bundle
-format and keys (2), push and pull (3), apply and conflicts (4), backup and restore (5),
-the real run between the two machines (6).
+format and keys (2), push and pull (3), apply and conflicts (4), resolving conflicts
+(5), backup and restore (6), the real run between the two machines (7).
 
 ## Purpose
 Two machines that are never online together hold the same data. Each records every
@@ -575,3 +575,130 @@ after a confirmation page; a record held for a clash is retried by itself; no bu
 resolution yet; closed conflicts keep the other machine's version until the cleanup
 slice. After review (owner, same day): a version deleted on one machine counts as
 PRIVATE, so a record brought back from a delete comes back PRIVATE on both machines.
+
+## Slice 6 — Backups and restore
+
+### What the owner gets
+Each machine copies its whole database once a day, sealed with the passphrase, into
+`PV-Backup\` next to `PV-Sync\` in the Google Drive folder, and keeps 14 days and 12
+months of copies. Admin shows the last backup and any problem, with a "Sao lưu ngay"
+button. After a disk failure or a bad change, `scripts\restore.cmd` puts a chosen
+backup back; the next sync then brings back this machine's own later work from its
+bundles, so at most the changes not yet pushed are lost (about 15 minutes, estimate).
+
+### A backup
+1. `VACUUM INTO` a temporary file in the data dir (a consistent copy while the app
+   runs), then `PRAGMA integrity_check` on the copy; not "ok": stop with a problem.
+2. gzip, seal with the passphrase (the slice 2 cipher), write
+   `PV-Backup\<machine>-<YYYYMMDD>-<HHMMSS>.bak.age` (local time) the slice 3 way:
+   temporary name, then rename, never replacing a file. Delete the temporary copy.
+3. Check the new file: open it with the passphrase, unzip, compare its SHA-256 with the
+   copy. Only then record it (`Machine.last_backup_at`, its file name) and prune.
+- Content: the database file as it is (every table, sessions and sync bookkeeping
+  included). Media files are not in it (no media yet; Phase 7).
+- When: the automatic timer (real app only), at each tick after `sync_now`, makes one if
+  this machine has none dated today (local date); a failed sync does not stop it. Also
+  "Sao lưu ngay" in admin (PRIVATE only) and `manage.py backup_now`. One backup at a
+  time per process, like sync.
+- Needs `sync_setup` done and the folder set; otherwise the fixed message, no file.
+
+### Keeping copies (pruning)
+Over this machine's own backup files only (by name; the other machine's are never
+touched), after a new backup is checked:
+- keep the newest file of each of the 14 most recent **days that have a backup** (not
+  calendar days: a laptop left off for a month still has 14 copies);
+- keep the newest file of each of the 12 most recent months that have a backup;
+- delete every other file of this machine. The newest file is always kept.
+`PV-Backup` is the only place the app deletes files; `PV-Sync` stays append-only.
+
+### Restore (`scripts\restore.cmd`, the owner only)
+A command run with the app stopped, with the real settings (like `start.cmd`); Claude
+and Codex never run it (the guard hook refuses it).
+- `restore_backup --list`: this machine's backups, newest first, with date and size.
+- `restore_backup <file name>`: refuses when the app answers on its port, when the file
+  is another machine's, when it does not open with this machine's passphrase, fails the
+  integrity check, or has migrations this app does not know (a newer app); each with a
+  fixed message and nothing changed. Otherwise it shows the backup's date and asks for
+  "yes", then:
+  1. moves `vault.sqlite3` and its `-wal`/`-shm` files to
+     `vault.sqlite3.before-restore-<YYYYMMDD-HHMMSS>` (+ suffixes) in the data dir,
+     never deleting them; a file Windows keeps open makes it stop before anything moves;
+  2. writes the backup as `vault.sqlite3` (temporary name, then rename);
+  3. clears its sessions (the owner signs in again).
+  An older backup is migrated by `start.cmd` as usual.
+- A new computer: install, `sync_setup` with the same machine name and passphrase, then
+  restore; the backup's machine id matches the machine file in `PV-Sync`.
+
+### Catching up after a restore
+`Machine.sequence` in a restored database is the last bundle it had sent; this
+machine's own bundles in `PV-Sync` numbered above it (and above any own bundle already
+received) hold the work done after the backup.
+- They are received **before this machine pushes** (a push first would raise the number
+  past them), in order, gaps waiting, checked like the other machine's; each once
+  (`ReceivedBundle` with this machine's name).
+- Apply takes them **before** the other machine's bundles, by the same rule table:
+  changes already here are skipped (same rev), the rest apply.
+- Some of them were first made after this machine had applied the other machine's later
+  bundles, so their base is not here yet and they are held. After the other machine's
+  bundles apply, held changes from this machine's own bundles are retried until a pass
+  applies nothing more; one whose base now matches applies and its conflict closes (as
+  "applied"). What still does not match stays a conflict for the owner (inference: only
+  when the owner edited before the first sync after the restore).
+
+Without a restore the only
+such file is one written before a crash and never marked sent; its changes are all here
+already and are skipped. Changes the restored database still holds as unsent are pushed
+again; the other machine skips them (same rev).
+
+### Model (in `sync`, not synced)
+| Model | Change |
+|:---|:---|
+| `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
+
+### Code
+- `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);
+  the database copy (`VACUUM INTO`, integrity check) behind a small adapter too.
+- `services/backup.py`: `backup_now(*, now)`, `backup_if_due(*, now)`, `prune(...)`
+  (a pure function over file names and dates, so it is tested without files),
+  `restore(...)` for the command.
+- `services/transfer.py`: own newer bundles received in pull; apply orders them first.
+- Admin status block and button; commands `backup_now`, `restore_backup`;
+  `scripts\restore.cmd`; README "Restore a backup" for the owner's rehearsal.
+
+### Privacy
+- Backups hold PRIVATE records like the database; only sealed files leave the machine.
+  File names carry the machine name and a time only.
+- Admin shows times, file names and fixed messages only, PRIVATE mode only.
+- Logs carry file names and ids only. Claude and Codex never read the real backups (the
+  guard hook covers the real sync folder, `PV-Backup` included).
+
+### Tests (written first)
+- Backup: a file appears with the right name; it opens back to a database with the same
+  rows; a damaged copy (integrity check fails) writes nothing and keeps a problem; not
+  set up / no folder: the fixed message; one per day from the timer; a second backup the
+  same day from the button is allowed.
+- Pruning (pure): 14 days with backups and 12 months, gaps of weeks, several per day,
+  the newest always kept, other machines' names untouched.
+- Restore round trip into a temporary data dir: the old files moved aside, not deleted;
+  rows equal the backup; sessions gone. Refusals: app answering on the port, another
+  machine's backup, wrong passphrase, damaged file, newer migrations; each changes
+  nothing.
+- Catching up: a machine pushes bundles 1..5, a backup taken after 2 is restored, sync
+  applies 3..5 from its own files before the other machine's, and the result equals the
+  state before the restore; an own change made on top of the other machine's later
+  bundle applies after it (retry); the restored database's unsent changes go out again;
+  a crash-leftover own file is skipped; own bundles are received once; pushing in the
+  same sync does not hide them.
+- Admin button and status in PRIVATE mode only; the canary stays green.
+
+### Deferred
+- Clearing old bundles in `PV-Sync` (after slice 7, from real numbers; only bundles
+  older than the oldest kept backup could go, since catching up reads them).
+- Media files in backups (Phase 7); changing the passphrase; restoring onto a machine
+  whose name differs from the backup's.
+
+Decisions (owner, 2026-12-08): catching up from this machine's own bundles after a
+restore; both machines back up, each its own files; 14 days with a backup + 12 months;
+the app deletes its own old backups once the new one is checked; daily through the
+timer plus a button and a command; restore by command with the app stopped and the
+current database moved aside; clearing old sync bundles and media deferred.

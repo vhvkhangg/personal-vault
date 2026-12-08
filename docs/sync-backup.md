@@ -71,9 +71,11 @@ flowchart TD
 ## Backup and restore
 
 - Daily `VACUUM INTO` a temporary file → encrypt with the same passphrase →
-  `PV-Backup/` in the Drive folder. Keep 14 daily and 12 monthly copies.
+  `PV-Backup/` in the Drive folder, by each machine. Keep 14 days with a backup and 12
+  months ([modules/sync.md](modules/sync.md) → Slice 6).
 - A restore command decrypts a chosen backup into the app data dir after moving the
-  current database aside (never deleting it).
+  current database aside (never deleting it); the next sync re-applies this machine's
+  own bundles made after the backup.
 - The test suite restores into a temporary database; the owner rehearses a manual
   restore once per major phase.
 

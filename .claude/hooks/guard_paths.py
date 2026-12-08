@@ -61,10 +61,11 @@ HISTORY_REWRITE = re.compile(
     r"|\breset\b.*\s--hard\b",
     re.IGNORECASE,
 )
-# Ways to start the app against the real data (wsgi defaults to dev, but be safe).
+# Ways to start the app against the real data or restore over it (wsgi defaults to
+# dev, but be safe).
 REAL_DATA_RUN = re.compile(
     r"config\.settings\.prod|config\.wsgi|waitress-serve|waitress\s+import|waitress\.serve"
-    r"|scripts[\\/]+start\b",
+    r"|scripts[\\/]+(start|restore)\b",
     re.IGNORECASE,
 )
 # Commands that only read or print text: naming the prod settings there is harmless.
