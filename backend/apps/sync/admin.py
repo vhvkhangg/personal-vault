@@ -47,7 +47,21 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     def get_urls(self) -> list[URLPattern]:
         sync_now = self.admin_site.admin_view(require_POST(self.sync_now_view))
-        return [path("sync-now/", sync_now, name="sync_sync_now"), *super().get_urls()]
+        backup_now = self.admin_site.admin_view(require_POST(self.backup_now_view))
+        return [
+            path("sync-now/", sync_now, name="sync_sync_now"),
+            path("backup-now/", backup_now, name="sync_backup_now"),
+            *super().get_urls(),
+        ]
+
+    def backup_now_view(self, request: HttpRequest) -> HttpResponse:
+        if request_mode(request) is not PrivacyMode.PRIVATE:
+            raise PermissionDenied
+        try:
+            services.backup_now(now=vault.clock.now())
+        except services.BackupError as error:
+            return self.changelist_view(request, {"backup_feedback": str(error)})
+        return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def sync_now_view(self, request: HttpRequest) -> HttpResponse:
         if request_mode(request) is not PrivacyMode.PRIVATE:

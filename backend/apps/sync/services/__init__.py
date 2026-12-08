@@ -6,6 +6,14 @@ services`), never from a submodule.
 """
 
 from apps.sync.services.apply import CannotApply, apply_received
+from apps.sync.services.backup import (
+    BackupError,
+    BackupFile,
+    backup_if_due,
+    backup_now,
+    list_backups,
+    restore_backup,
+)
 from apps.sync.services.resolve import (
     CannotTake,
     ConflictNotFound,
@@ -47,6 +55,8 @@ from apps.sync.services.transfer import (
 
 __all__ = [
     "PASSPHRASE_MIN_LENGTH",
+    "BackupError",
+    "BackupFile",
     "CannotApply",
     "CannotTake",
     "ConflictNotFound",
@@ -71,11 +81,15 @@ __all__ = [
     "TakeLinkDeleted",
     "TakeMissingLink",
     "apply_received",
+    "backup_if_due",
+    "backup_now",
     "check_passphrase",
     "keep_here",
+    "list_backups",
     "note_unexpected_failure",
     "pull",
     "push",
+    "restore_backup",
     "set_machine_name",
     "set_passphrase",
     "sync_now",

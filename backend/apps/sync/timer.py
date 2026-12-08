@@ -41,6 +41,18 @@ class SyncTimer:
     def tick(self) -> None:
         close_old_connections()  # this thread's own database connection, kept fresh
         try:
+            self._sync()
+            try:
+                services.backup_if_due(now=self._now())
+            except services.BackupError:
+                pass  # the service already kept the problem when there is one
+            except Exception as error:
+                logger.error("automatic backup failed (%s)", type(error).__name__)
+        finally:
+            close_old_connections()
+
+    def _sync(self) -> None:
+        try:
             self._run(now=self._now())
         except services.SyncError:
             pass  # already kept as a problem, or sync is not set up on this machine
@@ -51,8 +63,6 @@ class SyncTimer:
                 services.note_unexpected_failure(now=self._now())
             except DatabaseError:
                 logger.error("automatic sync could not keep its problem")  # next run tries
-        finally:
-            close_old_connections()
 
     def loop(self) -> None:
         self.tick()

@@ -17,6 +17,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync.models import (
+    BackupProblem,
     Conflict,
     ConflictKind,
     Machine,
@@ -55,6 +56,10 @@ class MachineStatus:
     others: list[OtherMachine] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
     open_conflicts: int = 0
+    last_backup_at: datetime | None = None
+    last_backup_name: str = ""
+    backup_problem: str = ""
+    backup_problem_at: datetime | None = None
 
 
 # The fixed text admin and the command show for each problem: a number at most, never a
@@ -90,9 +95,10 @@ def _has_passphrase() -> bool:
     return adapters.keys.get() is not None
 
 
-def _others() -> list[OtherMachine]:
+def _others(own: str) -> list[OtherMachine]:
     rows = (
-        ReceivedBundle.objects.values("machine")
+        ReceivedBundle.objects.exclude(machine=own)
+        .values("machine")
         .annotate(received=Count("id"), waiting=Count("id", filter=Q(applied_at__isnull=True)))
         .order_by("machine")
     )
@@ -120,9 +126,15 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
         status,
         sequence=machine.sequence,
         last_push_at=machine.last_push_at,
-        others=_others(),
+        others=_others(machine.name),
         problems=_problems(),
         open_conflicts=Conflict.objects.filter(closed_at__isnull=True).count(),
+        last_backup_at=machine.last_backup_at,
+        last_backup_name=machine.last_backup_name,
+        backup_problem=(
+            BackupProblem(machine.backup_problem).label if machine.backup_problem else ""
+        ),
+        backup_problem_at=machine.backup_problem_at,
     )
 
 

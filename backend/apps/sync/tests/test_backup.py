@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import gzip
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from io import StringIO
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from django.core.management import CommandError, call_command
+from pytest_django.fixtures import Settings
+
+from apps.fiction.tests.factories import make_fiction
+from apps.sync import adapters, bundle, selectors, services
+from apps.sync.models import Machine
+from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.laptop import SECRET
+from apps.sync.timer import SyncTimer
+from shared.privacy import PrivacyMode
+from tests.helpers import make_owner_client, unlock
+
+NOW = datetime(2026, 12, 8, 16, 59, 58, tzinfo=UTC)
+NAME = "desktop-20261208-235958.bak.age"
+BUTTON = "/admin/sync/machine/backup-now/"
+STATUS = "/admin/sync/machine/"
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+
+@pytest.fixture
+def target(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> Path:
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    return drive.parent / "PV-Backup"
+
+
+def test_backup_seals_a_consistent_database_and_prunes_after_verification(
+    target: Path, settings: Settings, tmp_path: Path, real_cipher: None
+) -> None:
+    entry = make_fiction("Truyện CANARY-PRIVATE")
+    target.mkdir(parents=True)
+    early = target / "desktop-20261208-000000.bak.age"
+    foreign = target / "laptop-20261208-000000.bak.age"
+    previous = tmp_path / "previous.sqlite3"
+    adapters.database_copy.copy_to(previous)
+    early.write_bytes(adapters.seal(gzip.compress(previous.read_bytes()), SECRET))
+    foreign.write_bytes(b"synthetic foreign backup")
+
+    assert services.backup_now(now=NOW) == NAME
+    data = (target / NAME).read_bytes()
+    assert data.startswith(b"age-encryption.org/")
+    assert b"CANARY-PRIVATE" not in data
+    opened = tmp_path / "opened.sqlite3"
+    opened.write_bytes(gzip.decompress(adapters.unseal(data, SECRET)))
+    with closing(sqlite3.connect(opened)) as db:
+        assert db.execute("SELECT id FROM vault_entry").fetchall() == [(entry.pk.hex,)]
+    machine = Machine.objects.get()
+    assert (machine.last_backup_at, machine.last_backup_name, machine.backup_problem) == (
+        NOW, NAME, "",
+    )  # fmt: skip
+    assert not early.exists()
+    assert foreign.read_bytes() == b"synthetic foreign backup"
+    assert list(settings.DATA_DIR.iterdir()) == []
+
+
+class DamagedCopy:
+    def copy_to(self, path: Path) -> None:
+        path.write_bytes(b"not SQLite")
+
+    def is_intact(self, path: Path) -> bool:
+        return False
+
+
+def test_a_damaged_copy_keeps_a_problem_without_writing_a_backup(
+    target: Path, monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    monkeypatch.setattr(adapters, "database_copy", DamagedCopy(), raising=False)
+    with pytest.raises(services.BackupError, match="toàn vẹn"):
+        services.backup_now(now=NOW)
+    machine = Machine.objects.get()
+    assert (machine.backup_problem, machine.backup_problem_at) == ("damaged_copy", NOW)
+    assert machine.last_backup_at is None
+    assert not target.exists()
+    assert list(settings.DATA_DIR.iterdir()) == []
+
+
+def test_a_failed_readback_never_records_success_or_prunes(
+    target: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target.mkdir(parents=True)
+    previous = target / "desktop-20261208-000001.bak.age"
+    previous.write_bytes(b"the previous backup")
+
+    class DamagedReadback(adapters.BackupFolder):
+        def read(self, name: str) -> bytes:
+            return b"damaged during delivery"
+
+    monkeypatch.setattr(
+        adapters, "backup_folder", lambda machine: DamagedReadback(target, machine=machine)
+    )
+    with pytest.raises(services.BackupError, match="Không xác minh được"):
+        services.backup_now(now=NOW)
+
+    assert previous.read_bytes() == b"the previous backup"
+    machine = Machine.objects.get()
+    assert machine.last_backup_at is None
+    assert (machine.backup_problem, machine.backup_problem_at) == ("check_failed", NOW)
+
+
+def test_no_machine_passphrase_or_folder_has_a_fixed_error(
+    keys: FakeKeys, drive: Path, settings: Settings
+) -> None:
+    with pytest.raises(CommandError, match="sync_setup"):
+        call_command("backup_now")
+    services.set_machine_name("desktop")
+    with pytest.raises(CommandError, match="sync_setup"):
+        call_command("backup_now")
+    assert Machine.objects.get().backup_problem == "not_set_up"
+    keys.set(SECRET)
+    settings.SYNC_DIR = None
+    with pytest.raises(CommandError, match="PV_SYNC_DIR"):
+        call_command("backup_now")
+    assert Machine.objects.get().backup_problem == "folder"
+    assert not drive.parent.exists()
+
+
+def test_automatic_backup_uses_local_days_and_manual_backup_can_repeat(target: Path) -> None:
+    assert services.backup_if_due(now=NOW) == NAME
+    assert services.backup_if_due(now=NOW + timedelta(seconds=1)) is None
+    assert services.backup_now(now=NOW + timedelta(seconds=1)) == (
+        "desktop-20261208-235959.bak.age"
+    )
+    assert services.backup_if_due(now=NOW + timedelta(seconds=2)) == (
+        "desktop-20261209-000000.bak.age"
+    )
+    assert len(list(target.iterdir())) == 2
+
+
+def test_same_second_cannot_replace_a_verified_file(target: Path) -> None:
+    services.backup_now(now=NOW)
+    original = (target / NAME).read_bytes()
+    make_fiction("Truyện CANARY-PRIVATE")
+    with pytest.raises(services.BackupError, match="đã tồn tại"):
+        services.backup_now(now=NOW)
+    assert (target / NAME).read_bytes() == original
+
+
+def test_a_second_machine_with_the_same_name_cannot_write_or_prune_backups(
+    target: Path,
+    drive: Path,
+) -> None:
+    target.mkdir(parents=True)
+    previous = target / "desktop-20261208-000001.bak.age"
+    previous.write_bytes(b"the earlier owner's backup")
+    drive.mkdir()
+    marker = bundle.make_machine_file(machine="desktop", machine_id=uuid4(), secret=SECRET)
+    (drive / "desktop.machine.age").write_bytes(marker)
+
+    with pytest.raises(services.BackupError, match="tên máy"):
+        services.backup_now(now=NOW)
+
+    assert list(target.iterdir()) == [previous]
+    assert previous.read_bytes() == b"the earlier owner's backup"
+
+
+def test_a_delayed_drive_marker_does_not_authorize_pruning_another_machines_copy(
+    target: Path,
+    tmp_path: Path,
+) -> None:
+    target.mkdir(parents=True)
+    previous = target / "desktop-20261208-000001.bak.age"
+    foreign = tmp_path / "foreign.sqlite3"
+    adapters.database_copy.copy_to(foreign)
+    with closing(sqlite3.connect(foreign)) as db, db:
+        db.execute("UPDATE sync_machine SET machine_id = ?", [uuid4().hex])
+    sealed = adapters.seal(gzip.compress(foreign.read_bytes()), SECRET)
+    previous.write_bytes(sealed)
+
+    assert services.backup_now(now=NOW) == NAME
+
+    assert previous.read_bytes() == sealed
+
+
+def test_another_machines_copy_cannot_displace_an_owned_day(
+    target: Path,
+    tmp_path: Path,
+) -> None:
+    target.mkdir(parents=True)
+    snapshot = tmp_path / "prior.sqlite3"
+    adapters.database_copy.copy_to(snapshot)
+    own = target / "desktop-20261207-120000.bak.age"
+    original = adapters.seal(gzip.compress(snapshot.read_bytes()), SECRET)
+    own.write_bytes(original)
+
+    with closing(sqlite3.connect(snapshot)) as db, db:
+        db.execute("UPDATE sync_machine SET machine_id = ?", [uuid4().hex])
+    foreign = target / "desktop-20261207-130000.bak.age"
+    foreign.write_bytes(adapters.seal(gzip.compress(snapshot.read_bytes()), SECRET))
+
+    assert services.backup_now(now=NOW) == NAME
+    assert own.read_bytes() == original
+    assert foreign.is_file()
+
+
+class StopOnFirstWait:
+    def wait(self, timeout: float) -> bool:
+        return True
+
+
+def test_timer_attempts_backup_even_if_sync_fails_and_keeps_backup_problems(
+    target: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def sync_failed(*, now: datetime) -> services.SyncResult:
+        calls.append("sync")
+        raise services.SyncFolderFailed
+
+    timer = SyncTimer(now=lambda: NOW, stop=StopOnFirstWait(), run=sync_failed)
+    with monkeypatch.context() as patch:
+        patch.setattr(adapters, "database_copy", DamagedCopy(), raising=False)
+        timer.loop()
+    assert Machine.objects.get().backup_problem == "damaged_copy"
+    timer.tick()
+    assert calls == ["sync", "sync"]
+    assert (target / NAME).is_file()
+    assert not Machine.objects.get().backup_problem
+
+
+def test_backup_command_prints_the_filename(target: Path) -> None:
+    output = StringIO()
+    call_command("backup_now", stdout=output)
+    [written] = target.iterdir()
+    assert written.name in output.getvalue()
+    assert SECRET not in output.getvalue()
+
+
+def test_admin_backup_and_its_status_are_private(target: Path) -> None:
+    make_fiction("Truyện CANARY-PRIVATE")
+    client = make_owner_client()
+    assert client.post(BUTTON).status_code == 302
+    assert not target.exists()
+    unlock(client)
+    assert client.get(BUTTON).status_code == 405
+    assert client.post(BUTTON)["Location"] == STATUS
+    [file] = target.iterdir()
+    page = client.get(STATUS).content.decode()
+    assert "Sao lưu ngay" in page
+    assert file.name in page
+    assert SECRET not in page
+    assert "CANARY-PRIVATE" not in page
+    status = selectors.machine_status(mode=PrivacyMode.PUBLIC)
+    assert not status.last_backup_name
+    assert status.last_backup_at is None
+    assert not status.backup_problem
+
+
+def test_backup_error_does_not_follow_the_owner_to_the_public_pin_page(
+    target: Path,
+    settings: Settings,
+) -> None:
+    settings.SYNC_DIR = None
+    client = make_owner_client()
+    unlock(client)
+    failed = client.post(BUTTON)
+    client.post("/privacy/lock/")
+    pin_page = client.get("/privacy/unlock/?next=/admin/sync/machine/")
+    message = "Không đọc, ghi hoặc dọn được thư mục sao lưu"
+    assert message not in pin_page.content.decode()
+    assert message in failed.content.decode()

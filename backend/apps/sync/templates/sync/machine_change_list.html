@@ -14,4 +14,13 @@
 {% endfor %}
 <form method="post" action="{% url 'admin:sync_sync_now' %}">{% csrf_token %}
 <input type="submit" value="Đồng bộ ngay"></form>
+<p>Bản sao lưu gần nhất: {% if sync_status.last_backup_at %}{{ sync_status.last_backup_name }} ({{ sync_status.last_backup_at }}){% else %}chưa có{% endif %}</p>
+{% if sync_status.backup_problem %}
+<p class="errornote">{{ sync_status.backup_problem }} ({{ sync_status.backup_problem_at }})</p>
+{% endif %}
+{% if backup_feedback and backup_feedback != sync_status.backup_problem %}
+<p class="errornote">{{ backup_feedback }}</p>
+{% endif %}
+<form method="post" action="{% url 'admin:sync_backup_now' %}">{% csrf_token %}
+<input type="submit" value="Sao lưu ngay"></form>
 {% endblock %}

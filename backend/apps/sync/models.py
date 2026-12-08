@@ -7,11 +7,17 @@ from typing import Any
 
 from django.db import models
 
+from apps.sync.backups import MACHINE_NAME_MAX_LENGTH
+from apps.sync.backups import MACHINE_NAME_PATTERN as MACHINE_NAME_PATTERN
 from shared.ids import new_id
 
-MACHINE_NAME_MAX_LENGTH = 20
-# A machine name: a-z, 0-9 and "-", starting with a letter or digit (in file names).
-MACHINE_NAME_PATTERN = rf"[a-z0-9][a-z0-9-]{{0,{MACHINE_NAME_MAX_LENGTH - 1}}}"
+
+class BackupProblem(models.TextChoices):
+    NOT_SET_UP = "not_set_up", "Máy này chưa thiết lập đồng bộ: chạy manage.py sync_setup."
+    FOLDER = "folder", "Không đọc, ghi hoặc dọn được thư mục sao lưu (PV_SYNC_DIR)."
+    DAMAGED_COPY = "damaged_copy", "Bản sao cơ sở dữ liệu không toàn vẹn."
+    CHECK_FAILED = "check_failed", "Không xác minh được bản sao lưu vừa ghi."
+    UNEXPECTED = "unexpected", "Lần sao lưu gặp lỗi không lường trước; thử lại bằng nút."
 
 
 class Machine(models.Model):
@@ -23,6 +29,12 @@ class Machine(models.Model):
     machine_id = models.UUIDField(default=uuid.uuid4, editable=False)
     sequence = models.PositiveIntegerField(default=0, editable=False)
     last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_backup_at = models.DateTimeField(null=True, blank=True, editable=False)
+    last_backup_name = models.CharField(max_length=44, blank=True, editable=False)
+    backup_problem = models.CharField(
+        max_length=20, choices=BackupProblem.choices, blank=True, editable=False
+    )
+    backup_problem_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "máy này"

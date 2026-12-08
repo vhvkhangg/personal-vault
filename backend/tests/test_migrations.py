@@ -30,6 +30,27 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+def test_sync_backup_fields_migrate_forward_and_backward() -> None:
+    from apps.sync.models import Machine
+
+    previous = ("sync", "0005_resolve_conflicts")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old = old_apps.get_model("sync", "Machine")
+    machine_id = old.objects.create(name="test-machine", sequence=8).pk
+    try:
+        call_command("migrate", "sync", verbosity=0)
+        machine = Machine.objects.get(pk=machine_id)
+        assert (machine.sequence, machine.last_backup_at, machine.last_backup_name) == (8, None, "")
+        assert not machine.backup_problem
+        assert machine.backup_problem_at is None
+        call_command("migrate", *previous, verbosity=0)
+        assert old.objects.get(pk=machine_id).sequence == 8
+    finally:
+        call_command("migrate", "sync", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() -> None:
     # transaction=True tests start from flushed tables, so apply the seed here.
     call_command("migrate", "vault", "0006", verbosity=0)

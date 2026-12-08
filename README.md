@@ -35,3 +35,23 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/mana
 ```
 
 Start the app again and set a new PIN with your account password.
+
+## Restore a backup
+
+In PRIVATE mode, open **Máy này** and use **Sao lưu ngay** to create a fresh backup
+before the rehearsal. Make sure yesterday's backup has arrived in the Drive folder.
+
+1. Stop Personal Vault and list this machine's copies with `scripts\restore.cmd --list`.
+2. Run `scripts\restore.cmd <filename>` with yesterday's filename. Check the date and
+   type `yes` to confirm.
+3. Start the app with `scripts\start.cmd`, sign in, and check a known record. The
+   first sync brings back changes from this machine's newer bundles.
+4. To return to the database from before the restore, stop the app. In the app data
+   folder, move the current `vault.sqlite3` and any `vault.sqlite3-wal` and
+   `vault.sqlite3-shm` to another location. Rename the chosen
+   `vault.sqlite3.before-restore-<timestamp>` back to `vault.sqlite3`. If the
+   matching saved `-wal` or `-shm` files exist, rename those to the original names
+   as well. Start the app again.
+
+Run this rehearsal once per major phase. See the
+[backup and restore design](docs/sync-backup.md#backup-and-restore) for retention and keys.

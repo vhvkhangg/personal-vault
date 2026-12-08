@@ -12,15 +12,23 @@ settings) open the same bundles.
 from __future__ import annotations
 
 import os
+import socket
+import sqlite3
 import unicodedata
 import uuid
+from contextlib import closing
 from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 from typing import Protocol
 
 import keyring
 from django.conf import settings
+from django.db import connection
 from django.views.decorators.debug import sensitive_variables
 from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
+
+from apps.sync.backups import parse_backup_name
 
 KEY_ENTRY = "sync-passphrase"
 
@@ -121,11 +129,11 @@ class SyncFolder:
         self.path.mkdir(parents=True, exist_ok=True)
         target = self.path / name
         temporary = self.path / f".{name}.{uuid.uuid4().hex}.tmp"
-        with temporary.open("xb") as file:
-            file.write(data)
-            file.flush()
-            os.fsync(file.fileno())
         try:
+            with temporary.open("xb") as file:
+                file.write(data)
+                file.flush()
+                os.fsync(file.fileno())
             if target.exists():
                 raise FileExistsError(name)
             temporary.rename(target)  # on Windows, rename also refuses an existing name
@@ -137,3 +145,138 @@ def sync_folder() -> SyncFolder | None:
     """The folder from settings (`PV_SYNC_DIR` in real use); None when not set."""
     base = settings.SYNC_DIR
     return None if base is None else SyncFolder(Path(base) / FOLDER_NAME)
+
+
+class BackupFolder(SyncFolder):
+    """The same sealed-file operations, with deletion restricted to owned backups."""
+
+    def __init__(self, path: Path, *, machine: str) -> None:
+        super().__init__(path)
+        self.machine = machine
+
+    def size(self, name: str) -> int:
+        return (self.path / name).stat().st_size
+
+    def delete(self, name: str) -> None:
+        parsed = parse_backup_name(name)
+        if parsed is None or parsed[0] != self.machine:
+            raise ValueError("Only this machine's backup files can be pruned.")
+        (self.path / name).unlink(missing_ok=True)
+
+
+def backup_folder(machine: str) -> BackupFolder | None:
+    base = settings.SYNC_DIR
+    return None if base is None else BackupFolder(Path(base) / "PV-Backup", machine=machine)
+
+
+class DatabaseCopy(Protocol):
+    def copy_to(self, path: Path) -> None: ...
+    def is_intact(self, path: Path) -> bool: ...
+
+
+class SqliteCopy:
+    def copy_to(self, path: Path) -> None:
+        with connection.cursor() as cursor:
+            cursor.execute("VACUUM INTO %s", [str(path)])
+
+    def is_intact(self, path: Path) -> bool:
+        try:
+            with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+                return db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        except sqlite3.DatabaseError:
+            return False
+
+
+database_copy: DatabaseCopy = SqliteCopy()
+
+
+def app_is_running() -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", settings.APP_PORT), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def _live_database() -> Path:
+    return Path(settings.DATA_DIR) / "vault.sqlite3"
+
+
+type BackupOwner = tuple[str, uuid.UUID]
+
+
+def offline_machine() -> BackupOwner | None:
+    # Opening the live WAL can create or change shared-memory files. Read an offline
+    # copy when a WAL survived shutdown so both it and the original DB stay untouched.
+    live = _live_database()
+    wal = live.with_name(live.name + "-wal")
+    try:
+        if not wal.exists():
+            return _file_owner(f"{live.as_uri()}?immutable=1")
+        with TemporaryDirectory(prefix="pv-identity-", dir=live.parent) as directory:
+            copy = Path(directory) / live.name
+            copyfile(live, copy)
+            copyfile(wal, copy.with_name(wal.name))
+            return _file_owner(f"{copy.as_uri()}?mode=ro")
+    except OSError, sqlite3.DatabaseError, ValueError:
+        return None
+
+
+def _database_owner(db: sqlite3.Connection) -> BackupOwner | None:
+    db.execute("PRAGMA trusted_schema=OFF")
+    rows = db.execute("SELECT name, machine_id FROM sync_machine LIMIT 2").fetchall()
+    if len(rows) != 1:
+        return None
+    name, machine_id = rows[0]
+    return str(name), uuid.UUID(str(machine_id))
+
+
+def _file_owner(uri: str) -> BackupOwner | None:
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        return _database_owner(db)
+
+
+def backup_owner(path: Path) -> BackupOwner | None:
+    return _file_owner(f"{path.as_uri()}?immutable=1")
+
+
+def prepare_restore(path: Path, *, machine: str) -> tuple[set[tuple[str, str]], uuid.UUID]:
+    """Read the candidate's schema and clear its sessions, without opening the live DB."""
+    with closing(sqlite3.connect(path)) as db, db:
+        owner = _database_owner(db)
+        if owner is None or owner[0] != machine:
+            raise ForeignBackup
+        migrations = db.execute("SELECT app, name FROM django_migrations").fetchall()
+        db.execute("DELETE FROM django_session")
+        return set(migrations), owner[1]
+
+
+class ForeignBackup(Exception):
+    """The database inside the file belongs to a different machine."""
+
+
+def install_restore(path: Path, *, stamp: str) -> None:
+    """Swap in the checked copy. Roll back each move if any later move fails."""
+    connection.close()
+    live = _live_database()
+    aside = live.with_name(f"{live.name}.before-restore-{stamp}")
+    paths = [
+        (live.with_name(live.name + suffix), aside.with_name(aside.name + suffix))
+        for suffix in ("", "-wal", "-shm")
+    ]
+    if any(saved.exists() for _, saved in paths):
+        raise FileExistsError(aside)
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for source, saved in paths:
+            if source.exists():
+                source.rename(saved)
+                moved.append((source, saved))
+        if live.exists():
+            raise FileExistsError(live)
+        path.rename(live)
+    except OSError:
+        for source, saved in reversed(moved):
+            if not source.exists():
+                saved.rename(source)
+        raise

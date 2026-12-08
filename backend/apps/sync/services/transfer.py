@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from uuid import UUID
 
 from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
@@ -111,15 +112,45 @@ def _claim_name(session: _Session) -> None:
         )
         session.folder.write_new(name, data)
         return
+    _check_machine_claim(session.folder, machine.name, machine.machine_id, secret=session.secret)
+
+
+@sensitive_variables()
+def _check_machine_claim(
+    folder: adapters.SyncFolder, machine: str, machine_id: UUID, *, secret: str
+) -> None:
     try:
-        found = bundle.read_machine_file(session.folder.read(name), secret=session.secret)
+        found = bundle.read_machine_file(
+            folder.read(bundle.machine_file_name(machine)), secret=secret
+        )
     except bundle.UnreadableBundle:
         # Our own file, sealed with the passphrase this machine used before.
         raise PassphraseChanged from None
     except bundle.BundleError:
         raise SameMachineName from None
-    if found != (machine.name, machine.machine_id):
+    if found != (machine, machine_id):
         raise SameMachineName
+
+
+@sensitive_variables()
+def claim_backup_owner(machine: Machine, *, secret: str) -> None:
+    folder = adapters.sync_folder()
+    if folder is None:
+        raise NoSyncFolder
+    with _folder_errors():
+        _claim_name(_Session(machine=machine, secret=secret, folder=folder, names=folder.names()))
+
+
+@sensitive_variables()
+def check_restored_owner(machine: str, machine_id: UUID, *, secret: str) -> bool:
+    folder = adapters.sync_folder()
+    if folder is None:
+        raise NoSyncFolder
+    with _folder_errors():
+        if bundle.machine_file_name(machine) not in folder.names():
+            return False
+        _check_machine_claim(folder, machine, machine_id, secret=secret)
+    return True
 
 
 def _highest_own(session: _Session) -> int:
@@ -135,7 +166,7 @@ def _push(session: _Session, *, now: datetime) -> int | None:
         return None
     machine = session.machine
     # Past every file of ours too: a bundle written before a crash is never replaced.
-    sequence = max(machine.sequence, _highest_own(session)) + 1
+    sequence = max(machine.sequence, _highest_own(session), _last_received(machine.name)) + 1
     data = bundle.make_bundle(
         items, machine=machine.name, sequence=sequence, now=now, secret=session.secret
     )
@@ -200,13 +231,25 @@ def _passphrase_matches(session: _Session, machine: str) -> bool:
     return True
 
 
+def _last_received(machine: str) -> int:
+    return (
+        ReceivedBundle.objects.filter(machine=machine)
+        .order_by("-sequence")
+        .values_list("sequence", flat=True)
+        .first()
+        or 0
+    )
+
+
 @sensitive_variables()
-def _pull_machine(session: _Session, machine: str, files: dict[int, str], *, now: datetime) -> int:
-    if not _passphrase_matches(session, machine):
+def _pull_machine(
+    session: _Session, machine: str, files: dict[int, str], *, now: datetime
+) -> tuple[int, bool]:
+    own = machine == session.machine.name
+    if not own and not _passphrase_matches(session, machine):
         _set_problem(machine, ProblemKind.OTHER_PASSPHRASE, sequence=None, now=now)
-        return 0
-    done = ReceivedBundle.objects.filter(machine=machine).values_list("sequence", flat=True)
-    sequence = max(done, default=0) + 1
+        return 0, False
+    sequence = max(_last_received(machine), session.machine.sequence if own else 0) + 1
     received = 0
     while sequence in files:
         try:
@@ -216,7 +259,7 @@ def _pull_machine(session: _Session, machine: str, files: dict[int, str], *, now
         except bundle.BundleError as error:
             kind = _PROBLEM_OF.get(type(error), ProblemKind.UNKNOWN_FORMAT)
             _set_problem(machine, kind, sequence=sequence, now=now)
-            return received
+            return received, False
         # Its content stays in the file: slice 4 opens it again to apply it.
         ReceivedBundle.objects.get_or_create(
             machine=machine, sequence=sequence, defaults={"received_at": now}
@@ -226,9 +269,26 @@ def _pull_machine(session: _Session, machine: str, files: dict[int, str], *, now
     if any(later > sequence for later in files):
         # Drive may still be delivering it: wait, never skip.
         _set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
+        return received, False
+    if own:
+        # Apply may still need to retry one of the already received files.
+        SyncProblem.objects.filter(
+            machine=machine, kind__in=[ProblemKind.GAP, *_PROBLEM_OF.values()]
+        ).delete()
     else:
         _clear_problem(machine)
-    return received
+    return received, True
+
+
+def _receive_own_newer(session: _Session, *, now: datetime) -> tuple[int, bool]:
+    machine = session.machine.name
+    files = {}
+    for name in session.names:
+        parsed = bundle.parse_bundle_file_name(name)
+        if parsed is not None and parsed[0] == machine:
+            files[parsed[1]] = name
+    with _folder_errors():
+        return _pull_machine(session, machine, files, now=now)
 
 
 @sensitive_variables()
@@ -236,7 +296,8 @@ def _pull(session: _Session, *, now: datetime) -> int:
     received = 0
     with _folder_errors():
         for machine, files in sorted(_other_machines(session).items()):
-            received += _pull_machine(session, machine, files, now=now)
+            count, _ = _pull_machine(session, machine, files, now=now)
+            received += count
     return received
 
 
@@ -259,7 +320,7 @@ _running = threading.Lock()
 
 @sensitive_variables()
 def sync_now(*, now: datetime) -> SyncResult:
-    """Push, pull, then apply. A problem with this machine or the folder is kept for admin."""
+    """Receive this machine's history before pushing, then pull and apply."""
     if not _running.acquire(blocking=False):
         raise SyncBusy
     try:
@@ -273,8 +334,12 @@ def _sync_now(*, now: datetime) -> SyncResult:
     machine = Machine.objects.first()
     try:
         session = _open_session()
-        sent, received = _push(session, now=now), _pull(session, now=now)
-        result = SyncResult(sent=sent, received=received, applied=apply_received(now=now))
+        own, complete = _receive_own_newer(session, now=now)
+        # Wait for gaps before pushing or changing rows the restored outbox still needs.
+        sent = _push(session, now=now) if complete else None
+        received = own + _pull(session, now=now)
+        applied = apply_received(now=now) if complete else 0
+        result = SyncResult(sent=sent, received=received, applied=applied)
     except (SameMachineName, PassphraseChanged, SyncFolderFailed) as error:
         if machine is not None:
             _set_problem(machine.name, _OWN_PROBLEMS[type(error)], sequence=None, now=now)
