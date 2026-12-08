@@ -11,7 +11,8 @@ Review the slice whose plan is **$ARGUMENTS** (default: the slice in progress in
    tell the owner what is uncommitted and stop. Find the slice's commits since the plan
    commit (`git log --oneline <plan-commit>..HEAD`).
 2. **Gate.** Run `uv run python scripts/check.py`. A red gate is a blocker finding; do
-   not review further until it is green.
+   not review further until it is green. Green: push (Codex never pushes; only Claude
+   does, owner 2026-12-08).
 3. **Reviewers.** Dispatch `code-reviewer`; also `privacy-reviewer` when the diff touches
    selectors, API, search, export, sync or RAG. Give each only: the diff range
    (`git diff <plan-commit>..HEAD`), the spec and plan paths, and the check command.

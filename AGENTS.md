@@ -13,7 +13,8 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 
 ## Roles (owner, 2026-12-08)
 - **Claude Code** writes specs and plans, reviews, and keeps docs and the harness.
-- **Codex** implements plans: tests, code, migrations, the gate, commits.
+- **Codex** implements plans: tests, code, migrations, the gate, commits. It never
+  pushes; Claude pushes after checking (owner, 2026-12-08).
 - The owner decides and passes work between them. Both run Superpowers with the overrides
   in `docs/workflow.md`. Steps and hand-offs: `docs/workflow.md` → Slice steps.
 

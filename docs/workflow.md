@@ -18,9 +18,9 @@ which the owner pastes into Claude Code for review. Each slice starts in a fresh
 |:-|:-|:-|:-|
 | 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
 | 2 | **Plan** in `docs/plans/<phase>-<slice>.md` for Codex; commit, push | Claude | (same run) |
-| 3 | **Tests first** for business and privacy rules, then **implement**, gate green, commit, push | Codex | "làm theo `docs/plans/<plan>.md`" |
+| 3 | **Tests first** for business and privacy rules, then **implement**, gate green, commit (no push) | Codex | "làm theo `docs/plans/<plan>.md`" |
 | 4 | **Review**: gate, `code-reviewer`, `privacy-reviewer` when the diff touches selectors, API, search, export, sync or RAG; findings into the plan's `## Review` | Claude | paste Codex's report, or `/review` |
-| 5 | **Fix** findings, gate green, commit, push | Codex | "sửa theo mục Review trong `docs/plans/<plan>.md`" |
+| 5 | **Fix** findings, gate green, commit (no push) | Codex | "sửa theo mục Review trong `docs/plans/<plan>.md`" |
 | 6 | Repeat 4–5 until no blocker or important remains (max 3 rounds, then the owner) | | |
 | 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of the clean `/review`) |
 
@@ -55,8 +55,9 @@ rules apply. Findings are fixed before the next phase starts.
 - Work on `main`. A branch only for risky changes (large migration, sync format).
 - Conventional Commits 1.0 in English, small commits: `feat(vault): …`,
   `fix(users): …`, `docs: …`, `chore(harness): …`, `test(…)`, `refactor(…)`.
-- Commit after every green step; push only when the gate is green. Codex commits code,
-  Claude commits specs, plans, reviews and docs. CI repeats the gate on
+- Commit after every green step. Codex commits code and never pushes; Claude commits
+  specs, plans, reviews and docs, and pushes everything once its own gate run in
+  `/review` is green (owner, 2026-12-08). CI repeats the gate on
   GitHub Actions (`windows-latest`).
 - Never force-push or rewrite history without the owner.
 

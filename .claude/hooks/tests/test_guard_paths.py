@@ -405,3 +405,13 @@ def test_mcp_code_arguments_are_checked_like_shell_text(guard: Guard) -> None:
     assert guard(tool, {"session": "1", "code": read}, codex=True) == "deny"
     lookup = "s.lsp.find_symbol('backup_now')"
     assert guard(tool, {"session": "1", "code": lookup}) is None
+
+
+def test_codex_may_commit_but_never_push(guard: Guard) -> None:
+    """Owner rule (2026-12-08): Codex commits, only Claude pushes after its review."""
+    for command in ("git push", "git push origin main", "cd backend && git push -q"):
+        assert guard("Bash", {"command": command}, codex=True) == "deny"
+        assert guard("Bash", {"command": command}) is None
+    commit = 'git commit -m "fix(sync): no push here"'
+    assert guard("Bash", {"command": commit}, codex=True) is None
+    assert guard("Bash", {"command": "git log --oneline -3"}, codex=True) is None

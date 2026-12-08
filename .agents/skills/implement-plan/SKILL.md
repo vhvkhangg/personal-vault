@@ -25,9 +25,9 @@ Code wrote them; the owner approved the spec.
    `uv run python scripts/check.py` until green (`.claude/skills/check/SKILL.md`). For
    migrations follow `.claude/skills/migration-review/SKILL.md`; for a new dependency
    `.claude/skills/version-check/SKILL.md`.
-5. **Commit** small Conventional Commits after each green step; push when the full gate
-   is green. In the last commit set the slice step in `docs/PROGRESS.md` to
-   "review (Claude)".
+5. **Commit** small Conventional Commits after each green step. **Never push**: Claude
+   pushes after its review (owner rule; the guard hook refuses it). In the last commit
+   set the slice step in `docs/PROGRESS.md` to "review (Claude)".
 6. **Report** (read by the owner and pasted into Claude Code as is), in Vietnamese, at
    most 12 lines: commits (`git log --oneline`), gate result and time, tests added,
    anything done differently from the plan and why, open questions, known risks. No

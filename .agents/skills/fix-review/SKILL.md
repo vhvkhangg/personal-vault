@@ -10,7 +10,7 @@ description: Fix the review findings Claude Code wrote into a plan's "## Review"
    If you disagree with a finding, do not fix it: say why in the report, with the line
    and a scenario.
 3. Gate: `uv run python scripts/check.py` green.
-4. Commit (Conventional Commits, `fix(<app>): ...`), push. In the plan, add
+4. Commit (Conventional Commits, `fix(<app>): ...`); never push. In the plan, add
    `fixed in <short hash>` (or `not fixed: <reason>`) after each finding; do not delete
    findings, Claude Code does that when the review is clean.
 5. Report like `implement-plan` step 6: commits, gate, what was fixed, what was not and

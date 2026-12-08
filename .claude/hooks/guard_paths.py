@@ -289,15 +289,27 @@ def check_segment(segment: str, ideaverse: str, real_dirs: tuple[str, ...]) -> D
     return None
 
 
-def check_command(command: str) -> Decision:
-    ideaverse, real_dirs = protected_dirs()
-    # Drop commit-message text before splitting, so `;` or `|` inside a message does not
-    # create fake segments.
+def _segments(command: str) -> list[str]:
+    """Shell segments, with commit-message text dropped first, so `;` or `|` inside a
+    message does not create fake segments."""
     text = GIT_HEREDOC.sub(r"\1", command)
     previous = None
     while previous != text:
         previous, text = text, GIT_QUOTED_MESSAGE.sub(r"\1''", text, count=1)
-    segments = [segment.strip() for segment in SEGMENT_SPLIT.split(text)]
+    return [segment.strip() for segment in SEGMENT_SPLIT.split(text)]
+
+
+def check_codex_command(command: str) -> Decision:
+    """Codex only (owner, 2026-12-08): it commits, and Claude pushes after its review."""
+    for segment in _segments(command):
+        if _first_word(segment) == "git" and re.search(r"\bpush\b", GIT_MESSAGE.sub("", segment)):
+            return "deny", "Codex commits but never pushes; Claude pushes after its review."
+    return None
+
+
+def check_command(command: str) -> Decision:
+    ideaverse, real_dirs = protected_dirs()
+    segments = _segments(command)
     for segment in segments:
         decision = check_segment(segment, ideaverse, real_dirs)
         if decision:
@@ -381,7 +393,12 @@ def emit(verdict: str, reason: str) -> None:
 def main() -> int:
     codex = "--codex" in sys.argv[1:]
     try:
-        decision = decide(json.loads(sys.stdin.buffer.read().decode("utf-8")))
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        decision = decide(payload)
+        tool_input = payload.get("tool_input")
+        if codex and not decision and payload.get("tool_name") in SHELL_TOOLS:
+            command = tool_input.get("command", "") if isinstance(tool_input, dict) else ""
+            decision = check_codex_command(str(command))
     except Exception as error:  # fail closed on anything unexpected
         decision = "ask", f"guard_paths hook failed ({type(error).__name__}: {error})."
     if decision and codex and decision[0] == "ask":
