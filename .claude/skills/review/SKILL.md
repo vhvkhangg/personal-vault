@@ -1,8 +1,7 @@
 ---
 name: review
-description: Review a slice that Codex implemented; write findings into the plan for Codex, or close the slice when none remain.
+description: Review a slice that Codex implemented (also when the owner pastes a Codex report); write findings into the plan for Codex, or close the slice when none remain.
 argument-hint: "[plan path, optional]"
-disable-model-invocation: true
 ---
 
 Review the slice whose plan is **$ARGUMENTS** (default: the slice in progress in
@@ -22,9 +21,10 @@ Review the slice whose plan is **$ARGUMENTS** (default: the slice in progress in
    hold.
 5. **Findings left** (blocker or important): replace the plan's `## Review` section with
    them (severity, `file:line`, problem, failure scenario, smallest fix; nits listed once),
-   commit and push, update `docs/PROGRESS.md`. Next step for the owner: open Codex and
-   type "sửa theo mục Review trong `docs/plans/<plan>.md`". After round 3 with findings
+   commit and push, update `docs/PROGRESS.md`. End with the prompt for Codex in a code
+   block: `sửa theo mục Review trong docs/plans/<plan>.md`. After round 3 with findings
    still open, ask the owner instead.
-6. **None left**: close the slice. Remove the `## Review` section, update the spec, the
-   affected docs and diagrams, mark the slice done in `docs/PROGRESS.md`, commit and push.
+6. **None left**: close the slice. Update the spec (the owner's decisions and anything
+   the build settled), the affected docs and diagrams, delete the plan (git keeps it),
+   mark the slice done in `docs/PROGRESS.md`, commit and push.
    Report in ≤ 10 lines (Vietnamese) with the next step.

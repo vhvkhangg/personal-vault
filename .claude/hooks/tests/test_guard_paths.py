@@ -24,7 +24,14 @@ class Guard:
         self.data = self.local / "PersonalVault"
         self.sync = home / "Drive" / "PersonalVault"
 
-    def __call__(self, tool: str, tool_input: dict[str, str] | str) -> str | None:
+    def __call__(
+        self,
+        tool: str,
+        tool_input: dict[str, str] | str,
+        *,
+        codex: bool = False,
+        cwd: Path | None = None,
+    ) -> str | None:
         env = {
             **os.environ,
             "CLAUDE_PROJECT_DIR": str(PROJECT),
@@ -35,13 +42,12 @@ class Guard:
             "PV_DATA_DIR": str(self.data),
             "PV_SYNC_DIR": str(self.sync),
         }
-        payload = (
-            tool_input
-            if isinstance(tool_input, str)
-            else json.dumps({"tool_name": tool, "tool_input": tool_input})
-        )
+        message: dict[str, object] = {"tool_name": tool, "tool_input": tool_input}
+        if cwd is not None:
+            message["cwd"] = str(cwd)
+        payload = tool_input if isinstance(tool_input, str) else json.dumps(message)
         result = subprocess.run(
-            [sys.executable, str(HOOK)],
+            [sys.executable, str(HOOK), *(["--codex"] if codex else [])],
             input=payload,
             capture_output=True,
             text=True,
@@ -325,3 +331,61 @@ def test_waitress_version_checks_are_allowed(guard: Guard) -> None:
 
 def test_invalid_payload_fails_closed(guard: Guard) -> None:
     assert guard("Bash", "{not json") == "ask"
+
+
+# --- Codex (AGENTS.md; .codex/config.toml) and MCP tools --------------------------
+
+
+def patch(*headers: str) -> dict[str, str]:
+    """A Codex `apply_patch` input: the patch text, one header per file."""
+    body = "\n".join(f"{header}\n+x" for header in headers)
+    return {"command": f"*** Begin Patch\n{body}\n*** End Patch"}
+
+
+def test_codex_patches_into_protected_dirs_are_denied(guard: Guard) -> None:
+    for header in ("*** Add File: {}", "*** Update File: {}", "*** Delete File: {}"):
+        target = header.format(guard.ideaverse / "CORE" / "a.md")
+        assert guard("apply_patch", patch(target), codex=True) == "deny"
+    moved = patch("*** Update File: backend/x.py", f"*** Move to: {guard.data / 'x.py'}")
+    assert guard("apply_patch", moved, codex=True) == "deny"
+    secrets = patch(f"*** Add File: {PROJECT / '.env'}")
+    assert guard("apply_patch", secrets, codex=True) == "deny"
+
+
+def test_codex_patches_to_project_files_are_allowed(guard: Guard) -> None:
+    edit = patch("*** Update File: backend/apps/sync/models.py", "*** Add File: docs/x.md")
+    assert guard("apply_patch", edit, codex=True) is None
+
+
+def test_codex_relative_patch_paths_follow_the_session_folder(guard: Guard) -> None:
+    edit = patch("*** Add File: CORE/a.md")
+    assert guard("apply_patch", edit, codex=True, cwd=guard.ideaverse) == "deny"
+
+
+def test_codex_gets_deny_where_claude_would_be_asked(guard: Guard) -> None:
+    """Codex hooks cannot ask; anything that needs the owner is refused with the reason."""
+    read_real = {"command": f"cat {bash_style(guard.data / 'vault.sqlite3')}"}
+    assert guard("Bash", read_real) == "ask"
+    assert guard("Bash", read_real, codex=True) == "deny"
+    harness = patch(f"*** Update File: {HOOK}")
+    assert guard("apply_patch", harness, codex=True) == "deny"
+
+
+def test_codex_shell_rules_match_claude(guard: Guard) -> None:
+    assert guard("Bash", {"command": "git push --force origin main"}, codex=True) == "deny"
+    assert guard("Bash", {"command": "uv run pytest backend"}, codex=True) is None
+
+
+def test_codex_invalid_payload_fails_closed(guard: Guard) -> None:
+    assert guard("Bash", "{not json", codex=True) == "deny"
+
+
+def test_mcp_file_tools_are_guarded_by_their_path_arguments(guard: Guard) -> None:
+    """Serena and other MCP servers read and write files outside the built-in tools."""
+    write = {"relative_path": str(guard.ideaverse / "a.md"), "body": "x"}
+    assert guard("mcp__serena__create_text_file", write) == "deny"
+    assert guard("mcp__serena__replace_symbol_body", write) == "deny"
+    read = {"relative_path": str(guard.data / "notes.txt")}
+    assert guard("mcp__serena__read_file", read) == "ask"
+    assert guard("mcp__serena__read_file", read, codex=True) == "deny"
+    assert guard("mcp__serena__find_symbol", {"relative_path": "backend/apps"}) is None

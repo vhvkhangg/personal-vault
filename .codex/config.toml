@@ -1,0 +1,22 @@
+# Codex settings for this repo; Codex reads them only once the project is trusted.
+# Shared rules: AGENTS.md. Guard rails: .claude/hooks/guard_paths.py (same as Claude Code).
+
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+[sandbox_workspace_write]
+network_access = true # uv sync and pip-audit in the gate need PyPI
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+
+# Refuses writes to Ideaverse, the real data and sync folders, secrets files, prod runs
+# and history rewrites; anything Claude Code would ask about is refused for the owner.
+[[hooks.PreToolUse]]
+matcher = ".*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "uv run --no-project --quiet --python 3.14 python .claude/hooks/guard_paths.py --codex"
+timeout = 30
+statusMessage = "guard_paths"

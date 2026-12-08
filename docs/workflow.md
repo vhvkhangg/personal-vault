@@ -8,8 +8,9 @@ work happens on `main`, plans and specs live in `docs/plans/` and `docs/modules/
 ## Roles (owner, 2026-12-08)
 
 Claude Code writes specs and plans, reviews, and keeps docs and the harness. Codex
-implements. The owner approves and passes work between them; every run ends by telling
-the owner the next step and the words to type. Each slice starts in a fresh session.
+implements. The owner approves and passes work between them: Claude ends each run with
+the next step and, when it is Codex's, the prompt to paste; Codex ends with its report,
+which the owner pastes into Claude Code for review. Each slice starts in a fresh session.
 
 ## Slice steps
 
@@ -18,10 +19,10 @@ the owner the next step and the words to type. Each slice starts in a fresh sess
 | 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
 | 2 | **Plan** in `docs/plans/<phase>-<slice>.md` for Codex; commit, push | Claude | (same run) |
 | 3 | **Tests first** for business and privacy rules, then **implement**, gate green, commit, push | Codex | "làm theo `docs/plans/<plan>.md`" |
-| 4 | **Review**: gate, `code-reviewer`, `privacy-reviewer` when the diff touches selectors, API, search, export, sync or RAG; findings into the plan's `## Review` | Claude | `/review` |
+| 4 | **Review**: gate, `code-reviewer`, `privacy-reviewer` when the diff touches selectors, API, search, export, sync or RAG; findings into the plan's `## Review` | Claude | paste Codex's report, or `/review` |
 | 5 | **Fix** findings, gate green, commit, push | Codex | "sửa theo mục Review trong `docs/plans/<plan>.md`" |
 | 6 | Repeat 4–5 until no blocker or important remains (max 3 rounds, then the owner) | | |
-| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md` | Claude | (end of the clean `/review`) |
+| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of the clean `/review`) |
 
 Each slice ends with something the owner can use, at least through Django admin.
 

@@ -21,6 +21,7 @@ paths:
   new one; do not edit its decision.
 - Plans (`docs/plans/`) are ≤ 2 pages, written for Codex (`CLAUDE.md` → Plans for
   Codex); a `## Review` section holds the open findings of the current review round.
+  A plan is deleted when its slice closes (git keeps it); decisions belong in the spec.
 - Module specs (`docs/modules/<module>.md`) follow `docs/adding-a-module.md`.
 - Diagrams: Archify for the ~6 key diagrams in `docs/diagrams/`; Mermaid for small inline
   diagrams. Update a diagram only when the change it shows lands. No exported PNG/SVG

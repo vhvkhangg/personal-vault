@@ -16,14 +16,14 @@ session-start hook prints it every time.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
 
 ## Done
-| Phase | Slices (spec → plan) | Finished |
+| Phase | Slices (specs; old plans in git history) | Finished |
 |:-|:-|:-|
 | 0 Analysis and decisions | — | 2026-11-24 |
 | 1 Repo, harness, docs, skeleton | — | 2026-11-25 |
-| 2 Privacy foundation | login, privacy mode, entry core + canary, names + dedup, tags, trash, search, reference data (`users.md`, `vault.md`; plans `2-1`…`2-8`); phase review 3 rounds | 2026-11-26 |
-| 3 Fiction and film | Work + fiction, film, portability export (`fiction.md`, `film.md`, `portability.md`; `3-1`…`3-3`); phase review 2 rounds | 2026-11-26 |
-| 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`; `4-1`…`4-5`) | 2026-11-30 |
-| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts (`sync.md`; `5-1`…`5-5`) | slices 1–5 by 2026-12-02 |
+| 2 Privacy foundation | login, privacy mode, entry core + canary, names + dedup, tags, trash, search, reference data (`users.md`, `vault.md`); phase review 3 rounds | 2026-11-26 |
+| 3 Fiction and film | Work + fiction, film, portability export (`fiction.md`, `film.md`, `portability.md`); phase review 2 rounds | 2026-11-26 |
+| 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`) | 2026-11-30 |
+| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts (`sync.md`) | slices 1–5 by 2026-12-02 |
 
 Known limits: a credit with a trashed end keeps its old position number when others move
 (order only, `people` slice 5).

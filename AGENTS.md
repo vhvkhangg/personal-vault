@@ -24,8 +24,9 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 - Label claims: verified / inference / assumption / estimate. Say when unsure.
 - Push back when a request or decision has a problem; do not agree for the sake of it.
 - Explain technical terms briefly; the owner is not expected to read code.
-- **End every run with the next step**: who does it (owner, Claude or Codex) and the exact
-  words to type, for example "Mở Codex và gõ: làm theo `docs/plans/5-6-backup.md`".
+- **Hand-offs (owner, 2026-12-08)**: Claude ends every run with the next step; when it
+  is Codex's, Claude gives the prompt to paste in a code block. Codex ends with its report
+  only, no prompt: the owner pastes that report into Claude Code, which reviews it.
 
 ## Where things are (read on demand, never all at once)
 Docs (what and why):
@@ -106,25 +107,14 @@ Before writing code, read the code it touches, then stop at the first rung that 
 Never cut: validation at trust boundaries, error handling that prevents data loss,
 security, privacy filtering, accessibility, or anything the owner asked for.
 
-## Implementing a plan (Codex)
-The plan in `docs/plans/` and the spec it links are the whole task.
-1. Read `docs/PROGRESS.md`, the plan, the spec sections it links, and the rules for the
-   files you will touch. Nothing else unless the code you touch needs it.
-2. **Tests first** for every rule the plan lists; run them and see them fail for the
-   right reason. Synthetic data only (`.claude/rules/testing.md`).
-3. Implement the simplest complete change. Stop and ask the owner when the plan or spec
-   does not settle something that changes behaviour, or when a step is on the ask-first
-   list (hard rule 6). Never edit the spec or rewrite the plan; say what is wrong instead.
-4. `uv run python scripts/check.py` until green; follow the migration checklist when
-   migrations change.
-5. Small Conventional Commits after each green step; push when the full gate is green.
-   Tick the step in `docs/PROGRESS.md` in the same commit.
-6. Report (below); the next step is the owner typing `/review` in Claude Code.
-
-**Fixing review findings**: the plan's `## Review` section lists them. Fix every blocker
-and important finding (nits only if trivial), add a test for each behaviour fix, run the
-gate, commit, push, and write `fixed in <commit>` after each finding you fixed. Next step:
-`/review` in Claude Code again.
+## Codex's part
+- Skills in `.agents/skills/`: `implement-plan` ("làm theo `docs/plans/...`") and
+  `fix-review` ("sửa theo mục Review trong `docs/plans/...`"). Superpowers' TDD,
+  debugging and verification skills apply inside them.
+- Settings in `.codex/config.toml` (trusted project only): sandbox, Context7, and the
+  `guard_paths` hook, which refuses what the hard rules forbid. When it refuses, stop and
+  tell the owner; never work around it.
+- Never edit the spec or rewrite the plan; report what is wrong instead.
 
 ## Versions
 Choose the newest stable release; stability comes first. Check versions from the official
@@ -139,5 +129,6 @@ when an older patch exists. Record version, reason and date in `docs/tech-stack.
 - Every slice ends with something the owner can use (at least through Django admin).
 
 ## Report when done
-At most 10 lines, in Vietnamese: what changed, test results, remaining risks, and the
-next step (who, and what to type).
+In Vietnamese. Claude: at most 10 lines with what changed, test results, remaining risks
+and the next step (with the Codex prompt when it is Codex's turn). Codex: the report in
+its skills (`implement-plan` step 6).

@@ -17,5 +17,5 @@ and the code the slice will touch (enough to name files and functions in the pla
    Codex): goal, files and functions, tests to write first, approved ask-first items,
    risks, what the owner can use at the end, done when. No behaviour left open.
 3. **Hand over.** Update `docs/PROGRESS.md` (step: implementing, Codex), commit the docs
-   and push. Tell the owner the next step: open Codex and type
-   "làm theo `docs/plans/<phase>-<slice>.md`".
+   and push. End with the prompt for Codex in a code block:
+   `làm theo docs/plans/<phase>-<slice>.md`.

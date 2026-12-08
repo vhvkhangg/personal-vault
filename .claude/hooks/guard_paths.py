@@ -12,6 +12,11 @@
 Permission rules in settings.json are not a real security layer for shell commands, so
 this hook inspects paths and shell text. It fails closed: any internal error becomes
 "ask". Shell matching is a best-effort net, not a sandbox.
+
+The same hook guards Codex (`.codex/config.toml` runs it with `--codex`): its shell tool
+is also called `Bash`, its file edits come as `apply_patch` text, and MCP tools (Serena)
+are judged by their path arguments. Codex hooks cannot ask, so "ask" becomes "deny" with
+the reason, and the owner decides.
 """
 
 from __future__ import annotations
@@ -96,6 +101,10 @@ KEY_STORE_TOOLS = re.compile(
 REAL_KEY_ENTRY = re.compile(r"personalvault(?![\w-])", re.IGNORECASE)
 HARNESS_FILES = (".claude/hooks/", ".claude/settings.json", ".claude/settings.local.json")
 HARNESS_EXACT = (".mcp.json",)
+# Codex `apply_patch`: one header per file the patch adds, changes, deletes or moves to.
+PATCH_PATHS = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.M)
+# An MCP tool whose name holds one of these verbs writes the paths it is given.
+WRITE_VERBS = re.compile(r"create|write|replace|insert|delete|remove|rename|edit|move|patch")
 
 Decision = tuple[str, str] | None
 
@@ -150,8 +159,8 @@ def _is_committed_migration(path: str) -> bool:
     return result.returncode == 0
 
 
-def check_file_write(raw_path: str) -> Decision:
-    path = normalise(raw_path)
+def check_file_write(raw_path: str, base: Path = PROJECT_DIR) -> Decision:
+    path = normalise(raw_path, base)
     ideaverse, real_dirs = protected_dirs()
     if is_under(path, ideaverse):
         return "deny", "Writing to the Ideaverse vault is forbidden (AGENTS.md hard rule 3)."
@@ -164,14 +173,14 @@ def check_file_write(raw_path: str) -> Decision:
     if relative.startswith(HARNESS_FILES) or relative in HARNESS_EXACT:
         return "ask", "This changes Claude's own guard rails (hooks, settings or MCP servers)."
     # git pathspecs are case-sensitive, so ask git with the original spelling.
-    original = absolute(raw_path)[len(project) + 1 :] if relative else ""
+    original = absolute(raw_path, base)[len(project) + 1 :] if relative else ""
     if original and _is_committed_migration(original):
         return "ask", "This migration is already committed; editing it can break other machines."
     return None
 
 
-def check_file_read(raw_path: str) -> Decision:
-    path = normalise(raw_path)
+def check_file_read(raw_path: str, base: Path = PROJECT_DIR) -> Decision:
+    path = normalise(raw_path, base)
     if ENV_FILE.search("/" + path.rsplit("/", 1)[-1]):
         return "deny", "`.env` files hold secrets and must not be read."
     _, real_dirs = protected_dirs()
@@ -303,10 +312,38 @@ def check_command(command: str) -> Decision:
     return None
 
 
+def check_patch(patch: str, base: Path) -> Decision:
+    """Codex `apply_patch`: every file the patch touches is a write."""
+    for raw in PATCH_PATHS.findall(patch):
+        decision = check_file_write(raw, base)
+        if decision:
+            return decision
+    return None
+
+
+def check_other_tool(tool: str, tool_input: dict[str, object], base: Path) -> Decision:
+    """MCP tools (Serena and others): a `command` is shell text; every argument whose
+    name holds "path" is a read, or a write when the tool's name says it writes."""
+    if isinstance(tool_input.get("command"), str):
+        decision = check_command(str(tool_input["command"]))
+        if decision:
+            return decision
+    writes = WRITE_VERBS.search(tool.rsplit("__", 1)[-1].lower())
+    check = check_file_write if writes else check_file_read
+    for key, value in tool_input.items():
+        if "path" in key.lower() and isinstance(value, str) and value:
+            decision = check(value, base)
+            if decision:
+                return decision
+    return None
+
+
 def decide(payload: dict[str, object]) -> Decision:
     tool = str(payload.get("tool_name", ""))
     raw_input = payload.get("tool_input")
     tool_input = raw_input if isinstance(raw_input, dict) else {}
+    cwd = payload.get("cwd")
+    base = Path(cwd) if isinstance(cwd, str) and cwd else PROJECT_DIR
     if tool in FILE_WRITE_TOOLS:
         raw = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
         return check_file_write(str(raw)) if raw else None
@@ -318,7 +355,9 @@ def decide(payload: dict[str, object]) -> Decision:
         return check_search(tool_input, pattern_is_path=tool == "Glob")
     if tool in SHELL_TOOLS:
         return check_command(str(tool_input.get("command", "")))
-    return None
+    if tool == "apply_patch":
+        return check_patch(str(tool_input.get("command", "")), base)
+    return check_other_tool(tool, tool_input, base)
 
 
 def emit(verdict: str, reason: str) -> None:
@@ -333,10 +372,13 @@ def emit(verdict: str, reason: str) -> None:
 
 
 def main() -> int:
+    codex = "--codex" in sys.argv[1:]
     try:
-        decision = decide(json.load(sys.stdin))
+        decision = decide(json.loads(sys.stdin.buffer.read().decode("utf-8")))
     except Exception as error:  # fail closed on anything unexpected
         decision = "ask", f"guard_paths hook failed ({type(error).__name__}: {error})."
+    if decision and codex and decision[0] == "ask":
+        decision = "deny", f"{decision[1]} Codex cannot ask: stop and tell the owner."
     if decision:
         emit(*decision)
     return 0
