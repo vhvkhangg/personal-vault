@@ -101,12 +101,15 @@ Round 1 of `3d7ddd4` (gate green, 321 s). The spec's "Catching up after a restor
    receiving that first own bundle marks the restored unsent changes as sent. Test: two
    machines, an unsent record at backup time, the peer edits it after bundle 3, restore,
    sync both ways → no conflict on either machine.
+   Fixed in `79db14e`. A receipt marks the revisions it covers, including a coalesced
+   prefix proved during replay. Edits made after the sender captured its outbox stay pending.
 2. **important** — `services/apply.py:156-188` with `records.py:60-78`: an item carries
    the first unsent base and the last rev. Backup between two edits of one record before
    a push (r0→r1 unsent, then r1→r1') → own item (base r0, rev r1') vs here r1 → a
    conflict nothing can ever close. Fix: an own change applies when its base is here or
    this machine's outbox holds a chain of its own changes from that base to the rev here.
    Test: that exact sequence → no open conflict, record at r1'.
+   Fixed in `79db14e`.
 3. **important** — `services/transfer.py:341` (`complete=False` skips every apply) and
    `services/apply.py:376-380, 442-444` (`_ReplayWaiting` rolls back a peer bundle and
    `break`s with no problem recorded): the other machine's bundles, and their hides,
@@ -119,6 +122,8 @@ Round 1 of `3d7ddd4` (gate green, 321 s). The spec's "Catching up after a restor
    test needs it). Tests: a peer bundle behind an own held change → its hides apply and
    the problem is shown; a peer edit based on an own bundle not yet replayed applies
    once the own bundle does.
+   Fixed in `79db14e`. A waiting bundle reports a problem and retains its verified
+   hides by UUID even if Drive temporarily withholds the file.
 4. **important** — `services/backup.py:253-281`, `transfer.py:337`: after a restore,
    records hidden after the backup show in PUBLIC mode until the first sync finishes
    (the test at `tests/test_restore.py:396` shows it). Fix (spec → Restore): the restore
@@ -126,6 +131,8 @@ Round 1 of `3d7ddd4` (gate green, 321 s). The spec's "Catching up after a restor
    (else refuses with the numbers; `--anyway` restores and warns), then catches up
    itself before the app can start. Tests: a hide made after the backup is back when
    the command ends; a missing own bundle refuses and changes nothing; `--anyway` warns.
+   Fixed in `79db14e`. Catch-up runs on the staging copy before the swap. Forced restore
+   retains the last known bundle number until all known gaps have arrived.
 5. **important** — `services/backup.py:150-174`: pruning unseals and copies every own
    backup (about 1 s of scrypt each, up to ~26 a day, plain copies on disk), cannot
    delete a file it cannot open, and is not in the spec. Fix: prune by name only
@@ -134,9 +141,14 @@ Round 1 of `3d7ddd4` (gate green, 321 s). The spec's "Catching up after a restor
    backup and restore first removes `pv-*` temporary folders a crash left in the data
    dir. Tests: pruning opens no file; a failed check leaves no file; a leftover
    temporary folder is removed.
+   Fixed in `79db14e`. A Windows mutex protects active staging folders from cleanup by
+   another local process.
 
 Nits (fix if trivial): `backup.py:126-129` maps `SameMachineName`/`PassphraseChanged`
 to the folder message (use their own text); `adapters.py:169` `"PV-Backup"` as a
 constant next to `FOLDER_NAME`; README: if the app opens empty after a restore, use the
 moved-aside files (step 4); `vault/internal.py:6` says backup will use the internal read
 scope, but it copies the file (update the comment).
+Fixed in `79db14e` for the folder constant, README and comment. The backup action
+already shows the distinct name or passphrase error. The persisted status still
+uses the existing folder error category.
