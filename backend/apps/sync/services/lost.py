@@ -66,8 +66,19 @@ def note_ask(number: int, *, now: datetime) -> None:
 
 
 def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
+    own = Machine.objects.get().name
+    # A peer may have missed a declaration in the range we are about to replace.
+    # Repeat its earliest loss so the peer can still send back that applied history.
+    earlier = (
+        GiveUp.objects.filter(machine=own, declared_in__gte=number)
+        .order_by("from_sequence")
+        .values_list("from_sequence", flat=True)
+        .first()
+    )
+    if earlier is not None:
+        number = min(number, earlier)
     pending, created = GiveUp.objects.get_or_create(
-        machine=Machine.objects.get().name, before_sequence=None,
+        machine=own, before_sequence=None,
         defaults={"from_sequence": number, "asked_at": asked_at},
     )  # fmt: skip
     if not created:

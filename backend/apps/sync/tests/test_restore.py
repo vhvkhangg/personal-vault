@@ -501,6 +501,60 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=hidden.pk).exists()
 
 
+def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
+    restore_files: Path, drive: Path
+) -> None:
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(peer_db)
+    story = make_fiction("Story before the backup")
+    name = services.backup_now(now=NOW)
+    assert services.sync_now(now=NOW).sent == 1
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    tail_rev = Entry.objects.get(pk=story.pk).rev
+    assert services.sync_now(now=NOW).sent == 2
+    later = make_fiction("Story created in the lost tail")
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    services.set_machine_name("laptop")
+    assert services.sync_now(now=NOW).applied == 3
+    _save_test_db(peer_db)
+    (drive / "desktop-000002.age").unlink()
+    _load_test_db(restore_files)
+
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=StringIO())
+    _load_test_db(restore_files)
+    assert Entry.objects.get(pk=story.pk).rev == story.rev
+    assert not Entry.objects.filter(pk=later.pk).exists()
+    assert services.sync_now(now=NOW).sent == 4
+    (drive / "desktop-000004.age").unlink()
+    make_fiction("Story after the restore")
+    assert services.sync_now(now=NOW).sent == 5
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 0
+    services.ask_resend(machine="desktop", sequence=4, now=NOW)
+    assert services.sync_now(now=NOW).sent == 1
+    _save_test_db(peer_db)
+
+    _load_test_db(restore_files)
+    assert services.sync_now(now=NOW).applied == 1
+    assert services.sync_now(now=NOW).sent == 6
+    declaration = bundle.read_bundle((drive / "desktop-000006.age").read_bytes(), secret=SECRET)
+    assert declaration.gives_up == 2
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 1
+    assert services.sync_now(now=NOW).sent == 2
+    _load_test_db(restore_files)
+    assert services.sync_now(now=NOW).applied == 1
+    assert Entry.objects.get(pk=story.pk).rev == tail_rev
+    assert Entry.objects.get(pk=later.pk).rev == later.rev
+
+
 def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(
     restore_files: Path, drive: Path
 ) -> None:
