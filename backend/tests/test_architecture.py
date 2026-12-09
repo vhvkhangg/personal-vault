@@ -51,6 +51,7 @@ ALLOWED_NAMES = {
     },
     # The sync write side: import-linter limits it to the apply, resolve, and lost services.
     "apps.vault.replica": {
+        "ENTRY_ENTITY",
         "Prepared",
         "RefusedRecord",
         "Shapes",

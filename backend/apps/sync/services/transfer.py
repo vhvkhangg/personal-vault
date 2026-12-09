@@ -277,7 +277,13 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
                 mark_declared(machine, first=opened.gives_up, bundle=sequence)
         else:
             if opened.gives_up is not None:
-                give_up_received(machine, first=opened.gives_up, before=sequence, now=now)
+                give_up_received(
+                    machine,
+                    first=opened.gives_up,
+                    before=sequence,
+                    carried_entries=records.carried_entry_ids(opened.changes),
+                    now=now,
+                )
             hides = verified_hides(opened)
             if hides:
                 received.pending_hides = hides

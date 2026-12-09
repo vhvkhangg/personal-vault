@@ -9,10 +9,10 @@ from uuid import UUID
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
-from apps.sync import bundle, services
+from apps.sync import bundle, selectors, services
 from apps.sync.models import Conflict, GiveUp, ReceivedBundle, SyncProblem, Tombstone
 from apps.sync.tests.fakes import FakeKeys
-from apps.sync.tests.laptop import NOW, PRIVATE, SECRET, deliver, item, record_now, with_rev
+from apps.sync.tests.laptop import NOW, PRIVATE, SECRET, deliver, forget, item, record_now, with_rev
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
@@ -92,7 +92,7 @@ def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, faul
     given_up = ReceivedBundle.objects.filter(machine="laptop", given_up_at=NOW, applied_at=NOW)
     assert set(given_up.values_list("sequence", flat=True)) == {3, 4, 5}
     assert not SyncProblem.objects.exists()
-    assert Entry.objects.get(pk=story.pk).rev == resent["rev"]
+    assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
     assert not Conflict.objects.exists()
     ask = GiveUp.objects.get(machine="laptop")
     assert (ask.from_sequence, ask.before_sequence, ask.asked_in) == (3, 6, 2)
@@ -102,20 +102,26 @@ def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, faul
     assert Entry.objects.get(pk=story.pk).rating == 4
 
 
-def test_an_edit_made_while_waiting_for_the_resend_stays_in_conflict(desktop: Path) -> None:
-    story = make_fiction()
+def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.push(now=NOW) == 1
     deliver(desktop, [], [])
-    _peer_file(desktop, 4)
+    _peer_file(desktop, 3, {})
+    _peer_file(desktop, 4, _edit(story.pk, story.rev, nsfw=True))
+    resent = _edit(story.pk, None, earlier=(story.rev,), rating=4)
     _pull_apply()
     _ask()
-    resent = _edit(story.pk, None, earlier=(story.rev,), rating=4)
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
-    _peer_file(desktop, 5, resent, gives_up=3)
+    edited_rev = Entry.objects.get(pk=story.pk).rev
+    _peer_file(desktop, 6, resent, gives_up=3)
     _pull_apply()
     assert Entry.objects.get(pk=story.pk).rating == 2
-    assert Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True).incoming_item()[
-        "rev"
-    ] == str(resent["rev"])
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert conflict.incoming_item()["rev"] == str(resent["rev"])
+    assert conflict.local_rev == edited_rev
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    [local_edit] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    assert local_edit.rev == edited_rev
 
 
 def test_a_file_that_arrived_before_the_resend_is_sent_back(desktop: Path) -> None:
@@ -170,6 +176,9 @@ def test_losing_a_resend_can_be_recovered_with_a_second_ask(desktop: Path) -> No
     _peer_file(desktop, 7)  # the first resend, bundle 6, was also lost
     _pull_apply()
     assert SyncProblem.objects.get(machine="laptop").sequence == 6
+    [problem] = selectors.machine_status(mode=PRIVATE).problems
+    assert problem.message == "đã nhờ laptop gửi lại từ gói 3; chờ laptop đồng bộ"
+    assert problem.ask_sequence == 6
     request = GiveUp.objects.get(machine="laptop")
     assert (request.from_sequence, request.before_sequence) == (3, None)
     _ask(6)
@@ -233,29 +242,104 @@ def test_writer_records_asks_on_receipt_and_resends_current_state(
     assert services.push(now=NOW) is None
 
 
-def test_a_given_up_waiting_hide_becomes_a_local_edit(desktop: Path) -> None:
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+@pytest.mark.parametrize("present", [True, False], ids=["present", "absent"])
+@pytest.mark.parametrize("resend", ["omitted", "public", "hidden"])
+def test_a_given_up_waiting_hide_follows_the_resend(
+    desktop: Path, nsfw: bool, present: bool, resend: str
+) -> None:
     story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     services.push(now=NOW)
     deliver(desktop, [], [])
-    hide = _edit(story.pk, story.rev, nsfw=True)
-    file = _peer_file(desktop, 3, hide, {})
+    hidden_override = Sensitivity.PUBLIC if nsfw else Sensitivity.PRIVATE
+    hide = _edit(story.pk, story.rev, nsfw=nsfw, sensitivity_override=hidden_override)
+    resent = _edit(
+        story.pk,
+        None,
+        earlier=(story.rev, hide["rev"]),
+        nsfw=nsfw and resend == "hidden",
+        sensitivity_override=hidden_override if resend == "hidden" else Sensitivity.PUBLIC,
+    )
+    if not present:
+        forget(story.pk)
+    _peer_file(desktop, 3, {})
+    _peer_file(desktop, 4, hide)
     _pull_apply()
-    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
-    file.unlink()
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=4)
+    assert waiting.pending_hides == {str(story.pk): nsfw}
     _ask()
-    _peer_file(desktop, 4, gives_up=3)
-    _pull_apply()
+    items = [] if resend == "omitted" else [resent]
+    _peer_file(desktop, 6, *items, gives_up=3)
 
-    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=3)
+    services.pull(now=NOW)
+    waiting.refresh_from_db()
     assert (waiting.given_up_at, waiting.applied_at, waiting.pending_hides) == (NOW, NOW, {})
-    here = Entry.objects.get(pk=story.pk)
-    assert here.nsfw
-    assert here.rev != story.rev
-    change = SyncChange.objects.get(entity_id=story.pk, sent_at__isnull=True)
-    assert (change.base_rev, change.rev) == (story.rev, here.rev)
-    assert services.push(now=NOW) == 2
-    [sent] = _sent(desktop, 2).changes
-    assert (sent["rev"], sent["record"]["entry"]["nsfw"]) == (str(here.rev), True)
+    public = vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk)
+    assert not public.exists()
+    assert Entry.objects.filter(pk=story.pk).exists() == present
+    assert services.apply_received(now=NOW) == 1
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+
+    pending = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    if resend != "omitted":
+        assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
+        assert public.exists() == (resend == "public")
+        assert not pending.exists()
+    elif not present:
+        assert not Entry.objects.filter(pk=story.pk).exists()
+        assert not pending.exists()
+    else:
+        assert not public.exists()
+        here = Entry.objects.get(pk=story.pk)
+        assert here.rev != story.rev
+        change = pending.get()
+        assert (change.base_rev, change.rev) == (story.rev, here.rev)
+        assert services.push(now=NOW) == 2
+        [sent] = _sent(desktop, 2).changes
+        assert sent["rev"] == str(here.rev)
+        sent_entry = sent["record"]["entry"]
+        assert (sent_entry["nsfw"], sent_entry["sensitivity_override"]) == (nsfw, hidden_override)
+
+
+def test_a_slow_hide_arriving_with_the_resend_does_not_make_a_conflict(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.push(now=NOW) == 1
+    deliver(desktop, [], [])
+    _peer_file(desktop, 4)
+    _peer_file(desktop, 5)
+    _pull_apply()
+    _ask()
+
+    late = _edit(story.pk, story.rev, nsfw=True)
+    resent = _edit(story.pk, None, earlier=(story.rev, late["rev"]), nsfw=True)
+    _peer_file(desktop, 3, late)
+    _peer_file(desktop, 6, resent, gives_up=3)
+    _pull_apply()
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=3).given_up_at == NOW
+    assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+
+
+def test_a_resent_tombstone_covers_the_waiting_hide(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.push(now=NOW) == 1
+    deliver(desktop, [], [])
+    hide = _edit(story.pk, story.rev, nsfw=True)
+    _peer_file(desktop, 3, {})
+    _peer_file(desktop, 4, hide)
+    _pull_apply()
+    _ask()
+
+    gone = item(ENTRY_ENTITY, story.pk, base=None, rev=new_id(), record=None,
+                operation="tombstone", earlier=(story.rev, hide["rev"]))  # fmt: skip
+    gone["id"] = str(story.pk).upper()  # another spelling accepted by the bundle validator
+    _peer_file(desktop, 6, gone, gives_up=3)
+    _pull_apply()
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
 
 
 @pytest.mark.parametrize("deleted_by", ["desktop", "laptop"])

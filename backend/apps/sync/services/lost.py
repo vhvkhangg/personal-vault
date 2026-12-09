@@ -12,11 +12,10 @@ from django.db import models, transaction
 
 from apps.sync.models import ASKABLE, AppliedChange, GiveUp, Machine, ReceivedBundle, SyncProblem
 from apps.vault import services as vault
-from apps.vault.replica import local_rev, restamp, stamp_pending_hide
+from apps.vault.replica import ENTRY_ENTITY, local_rev, restamp, stamp_pending_hide
 from shared.ids import new_id
 
 logger = logging.getLogger("sync.lost")
-_ENTRY = "vault.entry"
 
 
 class AskRefused(Exception):
@@ -55,16 +54,18 @@ def note_ask(number: int, *, now: datetime) -> None:
 
 
 def _keep_hide(entry_id: UUID, *, nsfw: bool) -> None:
-    present, base = local_rev(_ENTRY, entry_id)
+    present, base = local_rev(ENTRY_ENTITY, entry_id)
     if not present:
         return
     stamp_pending_hide(entry_id, nsfw=nsfw)
     revision = new_id()
-    restamp(_ENTRY, entry_id, rev=revision)
-    vault.record_change(_ENTRY, entry_id, base_rev=base, rev=revision)
+    restamp(ENTRY_ENTITY, entry_id, rev=revision)
+    vault.record_change(ENTRY_ENTITY, entry_id, base_rev=base, rev=revision)
 
 
-def give_up_received(machine: str, *, first: int, before: int, now: datetime) -> None:
+def give_up_received(
+    machine: str, *, first: int, before: int, carried_entries: set[UUID], now: datetime
+) -> None:
     """Close a peer's range in the receipt transaction and keep its verified hides."""
     rows = ReceivedBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
     seen = set()
@@ -72,8 +73,13 @@ def give_up_received(machine: str, *, first: int, before: int, now: datetime) ->
         seen.add(row.sequence)
         if row.applied_at is not None:
             continue
-        for entry_id, nsfw in row.pending_hides.items():
-            _keep_hide(UUID(entry_id), nsfw=nsfw)
+        for identifier, nsfw in row.pending_hides.items():
+            entry_id = UUID(identifier)
+            if entry_id in carried_entries:
+                # The resend needs the existing rev to recognise its ancestor.
+                stamp_pending_hide(entry_id, nsfw=nsfw)
+            else:
+                _keep_hide(entry_id, nsfw=nsfw)
         row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
         row.save(update_fields=["given_up_at", "applied_at", "pending_hides"])
     missing = (number for number in range(first, before) if number not in seen)

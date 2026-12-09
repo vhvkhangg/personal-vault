@@ -1,9 +1,8 @@
 """The write side of the sync scope (docs/modules/sync.md → Slice 4): a record received
 from the other machine is checked against this app's models and written as stored.
 
-Only `sync.services.apply` and `sync.services.resolve` (Slice 5: the owner's choice in a
-conflict) may import it (an import-linter allow-list). It writes no
-outbox change (the other machine already has what it sent) and runs no service rule:
+Only the sync apply, resolve and lost-bundle services may import it (an import-linter
+allow-list). It writes no outbox change and runs no service rule:
 rows are saved as stored (`save_base(raw=True)`, as Django's `loaddata` does), because
 the other machine applied the rules when it wrote them. The search index is kept in
 step, as a local write does.
@@ -27,7 +26,8 @@ from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.vault import adapters, indexing, internal, sensitivity
-from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, SyncChange, SyncOperation
+from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
+from apps.vault.models import Entry, EntryName, SyncChange, SyncOperation
 from shared.privacy import Sensitivity
 
 TAG_ENTITY = "vault.tag"

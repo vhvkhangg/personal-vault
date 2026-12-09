@@ -4,6 +4,8 @@ rule table; a record changed on both sides waits as a conflict
 
 from __future__ import annotations
 
+import gzip
+import json
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,7 +18,7 @@ from apps.fiction.tests.factories import T0, make_fiction
 from apps.people import services as people
 from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import make_person
-from apps.sync import adapters, services
+from apps.sync import adapters, bundle, services
 from apps.sync.models import (
     Conflict,
     ConflictClosed,
@@ -436,6 +438,29 @@ def test_a_refused_item_does_not_drop_a_valid_items_hide(desktop: Path) -> None:
     assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): True}
     assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert services.apply_received(now=NOW) == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("created_at", ["bad timestamp", "2026-12-01T00:00:00"])
+def test_a_bad_bundle_timestamp_does_not_drop_a_valid_hide(desktop: Path, created_at: str) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    _, hide = _laptop_edit(story.pk, nsfw=True)
+    payload = {
+        "format": bundle.FORMAT, "version": bundle.VERSION, "machine": "laptop", "sequence": 1,
+        "created_at": created_at, "schema": bundle.local_schema(), "changes": [hide],
+        "gives_up": None, "asks": {},
+    }  # fmt: skip
+    sealed = adapters.seal(
+        gzip.compress(json.dumps(payload, default=bundle.encode).encode()), SECRET
+    )
+    desktop.mkdir(parents=True)
+    (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(sealed)
+
+    assert services.pull(now=NOW) == 1
+    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): True}
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert services.apply_received(now=NOW) == 0
+    assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
 
 
 @pytest.mark.django_db

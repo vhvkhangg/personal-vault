@@ -454,14 +454,10 @@ def _pending_hides(items: Iterable[_Item]) -> dict[str, bool]:
 @sensitive_variables()
 def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
     """Keep only validated hide flags from a peer file that may disappear after receipt."""
-    try:
-        written_ms = _written_ms(opened.created_at)
-    except CannotApply:
-        return {}
     shapes, checked = current_shapes(), []
     for raw in opened.changes:
         try:
-            checked.append(_check(raw, shapes, written_ms=written_ms))
+            checked.append(_check(raw, shapes))
         except RefusedRecord, ValueError:
             continue  # The apply step will report the refused bundle.
     return _pending_hides(checked)

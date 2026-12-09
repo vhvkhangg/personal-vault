@@ -9,6 +9,7 @@ endpoint or other app can show what it returns.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
+from contextlib import suppress
 from typing import Any
 from uuid import UUID
 
@@ -142,6 +143,20 @@ def _resend_item(entity: str, entity_id: UUID, shapes: RecordShapes) -> dict[str
         "operation": TOMBSTONE if record is None else "upsert",
         "record": record,
     }
+
+
+@sensitive_variables()
+def carried_entry_ids(items: Iterable[object]) -> set[UUID]:
+    """The entry IDs named by a bundle, including tombstones."""
+    ids: set[UUID] = set()
+    for item in items:
+        if not isinstance(item, dict) or item.get("entity") != ENTRY_ENTITY:
+            continue
+        identifier = item.get("id")
+        if isinstance(identifier, str):
+            with suppress(ValueError):
+                ids.add(UUID(identifier))
+    return ids
 
 
 @sensitive_variables()
