@@ -1,4 +1,4 @@
-"""The bundle file, format version 1 (docs/modules/sync.md → Slice 2): age passphrase
+"""The bundle file, format version 2 (docs/modules/sync.md → Slice 8): age passphrase
 encryption of gzip of UTF-8 JSON. Made and read in memory only: no plain file is ever
 written. Errors are fixed texts, never a value or the passphrase; the secret and the
 plain text are hidden from Django's error pages (`sensitive_variables`)."""
@@ -24,8 +24,8 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import adapters
 from apps.sync.models import MACHINE_NAME_PATTERN
 
-FORMAT, VERSION = "pv-sync", 1
-MACHINE_FORMAT = "pv-sync-machine"  # the machine file (slice 3), same version
+FORMAT, VERSION = "pv-sync", 2
+MACHINE_FORMAT, MACHINE_VERSION = "pv-sync-machine", 1
 
 # File names in the sync folder (slice 3): a bundle, `desktop-000042.age`; a machine
 # file, `desktop.machine.age`. Anything else is never opened.
@@ -57,6 +57,8 @@ class Bundle:
     created_at: str
     schema: dict[str, str]
     changes: list[dict[str, Any]] = field(repr=False)  # plain records
+    gives_up: int | None
+    asks: dict[str, int]
 
 
 def bundle_file_name(machine: str, sequence: int) -> str:
@@ -111,7 +113,14 @@ def local_schema() -> dict[str, str]:
 
 @sensitive_variables()  # every local: the secret and plain records
 def make_bundle(
-    changes: Sequence[dict[str, Any]], *, machine: str, sequence: int, now: datetime, secret: str
+    changes: Sequence[dict[str, Any]],
+    *,
+    machine: str,
+    sequence: int,
+    now: datetime,
+    secret: str,
+    gives_up: int | None = None,
+    asks: dict[str, int] | None = None,
 ) -> bytes:
     payload = {
         "format": FORMAT,
@@ -121,6 +130,8 @@ def make_bundle(
         "created_at": now.astimezone(UTC).isoformat(),
         "schema": local_schema(),
         "changes": list(changes),
+        "gives_up": gives_up,
+        "asks": {} if asks is None else asks,
     }
     text = json.dumps(payload, default=encode, ensure_ascii=False, separators=(",", ":"))
     return adapters.seal(gzip.compress(text.encode("utf-8")), secret)
@@ -138,6 +149,20 @@ def _shape_ok(payload: dict[str, Any]) -> bool:
     )
 
 
+def _recovery_header_ok(payload: dict[str, Any]) -> bool:
+    if "gives_up" not in payload:
+        return False
+    gives_up, asks = payload["gives_up"], payload.get("asks")
+    return (
+        (gives_up is None or (type(gives_up) is int and 1 <= gives_up < payload["sequence"]))
+        and isinstance(asks, dict)
+        and all(
+            re.fullmatch(MACHINE_NAME_PATTERN, name) and type(number) is int and number >= 1
+            for name, number in asks.items()
+        )
+    )
+
+
 @sensitive_variables()
 def read_bundle(data: bytes, *, secret: str) -> Bundle:
     payload = _open(data, secret)
@@ -145,7 +170,7 @@ def read_bundle(data: bytes, *, secret: str) -> Bundle:
         raise UnreadableBundle
     if payload.get("format") != FORMAT or payload.get("version") != VERSION:
         raise UnknownBundleFormat
-    if not _shape_ok(payload):
+    if not _shape_ok(payload) or not _recovery_header_ok(payload):
         raise UnknownBundleFormat
     # The same source as the sender's: what this database has applied, not the files on
     # disk (new code not migrated yet would otherwise accept a bundle it cannot hold).
@@ -157,6 +182,8 @@ def read_bundle(data: bytes, *, secret: str) -> Bundle:
         created_at=payload["created_at"],
         schema=payload["schema"],
         changes=payload["changes"],
+        gives_up=payload["gives_up"],
+        asks=payload["asks"],
     )
 
 
@@ -172,7 +199,7 @@ def make_machine_file(*, machine: str, machine_id: UUID, secret: str) -> bytes:
     """This machine's name and random id, sealed: whoever opens it shares the passphrase."""
     payload = {
         "format": MACHINE_FORMAT,
-        "version": VERSION,
+        "version": MACHINE_VERSION,
         "machine": machine,
         "machine_id": str(machine_id),
     }
@@ -185,7 +212,7 @@ def read_machine_file(data: bytes, *, secret: str) -> tuple[str, UUID]:
     payload = _open(data, secret)
     if not isinstance(payload, dict):
         raise UnreadableBundle
-    if payload.get("format") != MACHINE_FORMAT or payload.get("version") != VERSION:
+    if payload.get("format") != MACHINE_FORMAT or payload.get("version") != MACHINE_VERSION:
         raise UnknownBundleFormat
     machine, machine_id = payload.get("machine"), payload.get("machine_id")
     if not isinstance(machine, str) or not isinstance(machine_id, str):

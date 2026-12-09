@@ -119,6 +119,7 @@ def test_a_change_holds_ids_and_revs_only() -> None:
     fields = {f.name for f in SyncChange._meta.concrete_fields}
     assert fields == {
         "id", "entity", "entity_id", "base_rev", "rev", "operation", "created_at", "sent_at",
+        "bundle",
     }  # fmt: skip
 
 

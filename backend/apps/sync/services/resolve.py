@@ -23,8 +23,13 @@ from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import selectors
-from apps.sync.models import Conflict, ConflictClosed, Tombstone
-from apps.sync.services.apply import enforce_pending_hides, resend_dependents, retry_held
+from apps.sync.models import Conflict, ConflictClosed, Machine, Tombstone
+from apps.sync.services.apply import (
+    enforce_pending_hides,
+    record_applied_change,
+    resend_dependents,
+    retry_held,
+)
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
@@ -208,6 +213,19 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
             enforce_pending_hides()
             operation = SyncOperation.UPSERT
         _finish(found, rev=rev, operation=operation, how=ConflictClosed.TOOK_THERE, now=now)
+        conflict, incoming = found.conflict, found.incoming
+        if not Machine.objects.filter(name=conflict.machine).exists():
+            record_applied_change(
+                machine=conflict.machine,
+                sequence=conflict.sequence,
+                entity=conflict.entity,
+                entity_id=conflict.entity_id,
+                revisions=(
+                    incoming["base_rev"],
+                    *incoming.get("earlier_revs", []),
+                    found.incoming_rev,
+                ),
+            )
     try:
         retry_held(now=now)  # records held back for a link to this one may apply now
     except DatabaseError:  # the take is done; they are tried again at the next apply

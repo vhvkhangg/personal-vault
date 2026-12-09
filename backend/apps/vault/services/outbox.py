@@ -108,10 +108,17 @@ MARK_SENT_CHUNK = 500  # well under SQLite's limit of parameters per statement
 
 
 @transaction.atomic
-def mark_sent(change_ids: Iterable[UUID], *, at: datetime) -> None:
+def mark_sent(change_ids: Iterable[UUID], *, at: datetime, bundle: int | None) -> None:
     """Mark exactly these changes sent (the ones sealed in a bundle), never a change
     written since: that one waits for the next push."""
     ids = list(change_ids)
     for start in range(0, len(ids), MARK_SENT_CHUNK):
         chunk = ids[start : start + MARK_SENT_CHUNK]
-        SyncChange.objects.filter(id__in=chunk, sent_at__isnull=True).update(sent_at=at)
+        SyncChange.objects.filter(id__in=chunk, sent_at__isnull=True).update(
+            sent_at=at, bundle=bundle
+        )
+
+
+def move_sent_changes(*, first: int, bundle: int) -> None:
+    """Point the carried changes at the newer bundle that replaces their files."""
+    SyncChange.objects.filter(bundle__gte=first, bundle__lt=bundle).update(bundle=bundle)

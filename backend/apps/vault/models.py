@@ -290,7 +290,7 @@ class SyncChange(models.Model):
     """Hộp thư đi: one write to one synced record, waiting to be sent (slice 3).
 
     Ids and revs only, never a field value, so it can say nothing about a PRIVATE record
-    beyond its id. Written in the writer's transaction; never edited except `sent_at`.
+    beyond its id. Written in the writer's transaction; only delivery fields can change.
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)  # the order
@@ -301,6 +301,7 @@ class SyncChange(models.Model):
     operation = models.CharField(max_length=10, choices=SyncOperation.choices)
     created_at = models.DateTimeField(default=timezone.now)
     sent_at = models.DateTimeField(null=True, blank=True)
+    bundle = models.PositiveIntegerField(null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ["id"]

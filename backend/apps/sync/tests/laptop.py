@@ -72,9 +72,10 @@ def item(
     rev: UUID,
     record: dict[str, Any] | None,
     operation: str = "upsert",
+    earlier: Sequence[UUID] = (),
 ) -> dict[str, Any]:
     return {"entity": entity, "id": entity_id, "base_rev": base, "rev": rev,
-            "operation": operation, "record": record}  # fmt: skip
+            "operation": operation, "record": record, "earlier_revs": list(earlier)}  # fmt: skip
 
 
 def with_rev(record: dict[str, Any], rev: UUID) -> dict[str, Any]:
@@ -90,7 +91,10 @@ def forget(entry_id: UUID) -> None:
     SyncChange.objects.filter(entity_id=entry_id).delete()
 
 
-def deliver(drive: Path, *bundles: Sequence[dict[str, Any]], now: datetime = NOW) -> None:
+def deliver(
+    drive: Path, *bundles: Sequence[dict[str, Any]], now: datetime = NOW,
+    gives_up: int | None = None, asks: dict[str, int] | None = None,
+) -> None:  # fmt: skip
     """Laptop writes its next bundles (one per list of items); this machine receives them."""
     drive.mkdir(parents=True, exist_ok=True)
     machine_file = drive / "laptop.machine.age"
@@ -102,7 +106,13 @@ def deliver(drive: Path, *bundles: Sequence[dict[str, Any]], now: datetime = NOW
     for items in bundles:
         sequence += 1
         data = bundle.make_bundle(
-            items, machine="laptop", sequence=sequence, now=now, secret=SECRET
+            items,
+            machine="laptop",
+            sequence=sequence,
+            now=now,
+            secret=SECRET,
+            gives_up=gives_up,
+            asks=asks,
         )
         (drive / bundle.bundle_file_name("laptop", sequence)).write_bytes(data)
     services.pull(now=now)

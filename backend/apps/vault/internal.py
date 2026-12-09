@@ -71,6 +71,7 @@ NOT_SYNCED = frozenset(
         "sync.syncproblem",
         "sync.conflict",
         "sync.tombstone",
+        "sync.appliedchange",
     }
 )
 

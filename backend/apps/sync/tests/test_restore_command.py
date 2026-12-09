@@ -132,20 +132,9 @@ def test_restore_has_no_option_to_skip_missing_bundles(
 
 def _rewind_backup_migration(backup: Path, copy: Path) -> None:
     copy.write_bytes(gzip.decompress(adapters.unseal(backup.read_bytes(), SECRET)))
-    with closing(sqlite3.connect(copy)) as db, db:
-        db.execute("ALTER TABLE sync_machine DROP COLUMN last_backup_at")
-        db.execute("ALTER TABLE sync_machine DROP COLUMN last_backup_name")
-        db.execute("ALTER TABLE sync_machine DROP COLUMN backup_problem")
-        db.execute("ALTER TABLE sync_machine DROP COLUMN backup_problem_at")
-        db.execute("ALTER TABLE sync_receivedbundle DROP COLUMN pending_hides")
-        db.executemany(
-            "DELETE FROM django_migrations WHERE app = ? AND name = ?",
-            [
-                ("sync", "0006_backup_fields"),
-                ("sync", "0007_restore_through"),
-                ("sync", "0008_remove_restore_through"),
-            ],
-        )
+    with adapters.restore_connection(copy):
+        call_command("migrate", "sync", "0005_resolve_conflicts", verbosity=0)
+        call_command("migrate", "vault", "0015_first_changes", verbosity=0)
     backup.write_bytes(adapters.seal(gzip.compress(copy.read_bytes()), SECRET))
 
 

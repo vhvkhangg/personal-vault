@@ -162,7 +162,7 @@ def _push(session: _Session, *, now: datetime) -> int | None:
     machine = session.machine
     change_ids, items = records.unsent_items()
     if not items:
-        vault.mark_sent(change_ids, at=now)  # made and deleted before sending: nothing to carry
+        vault.mark_sent(change_ids, at=now, bundle=None)
         return None
     # Past every file of ours too: a bundle written before a crash is never replaced.
     sequence = max(machine.sequence, _highest_own(session), _last_received(machine.name)) + 1
@@ -179,7 +179,7 @@ def _push(session: _Session, *, now: datetime) -> int | None:
     # Pattern: Unit of Work. Only once the file is in place; a crash before this line
     # leaves the changes waiting, and the next push sends them again.
     with transaction.atomic():
-        vault.mark_sent(change_ids, at=now)
+        vault.mark_sent(change_ids, at=now, bundle=sequence)
         Machine.objects.filter(pk=machine.pk).update(sequence=sequence, last_push_at=now)
     return sequence
 
@@ -265,7 +265,7 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
             return False
         if own:
             # A backup taken during a push can have newer edits that did not travel.
-            vault.mark_sent(records.recovered_ids(opened.changes), at=now)
+            vault.mark_sent(records.recovered_ids(opened.changes), at=now, bundle=sequence)
         else:
             hides = verified_hides(opened)
             if hides:

@@ -16,7 +16,14 @@ from apps.people import services as people
 from apps.people.models import Credit, CreditRole, Person, PersonRole, Relationship
 from apps.people.tests.factories import make_person
 from apps.sync import bundle, selectors, services
-from apps.sync.models import Conflict, ConflictClosed, ConflictKind, ReceivedBundle, Tombstone
+from apps.sync.models import (
+    AppliedChange,
+    Conflict,
+    ConflictClosed,
+    ConflictKind,
+    ReceivedBundle,
+    Tombstone,
+)
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, forget, item, record_now, with_rev
 from apps.vault import selectors as vault_selectors
@@ -87,6 +94,8 @@ def _take(conflict: Conflict) -> None:
 def test_taking_a_peer_record_enforces_its_verified_pending_hide(desktop: Path) -> None:
     story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     remote = _laptop_edit(story.pk, rating=3)
+    earlier = new_id()
+    remote["earlier_revs"] = [earlier]
     forget(story.pk)
     _arrive(desktop, remote)
     ReceivedBundle.objects.create(
@@ -97,6 +106,9 @@ def test_taking_a_peer_record_enforces_its_verified_pending_hide(desktop: Path) 
 
     assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert Entry.objects.get(pk=story.pk).nsfw
+    applied = AppliedChange.objects.get(entity_id=story.pk)
+    assert (applied.machine, applied.sequence) == ("laptop", 1)
+    assert set(applied.revs) == set(map(str, (remote["base_rev"], earlier, remote["rev"])))
 
 
 def _unsent(entity_id: UUID) -> list[SyncChange]:

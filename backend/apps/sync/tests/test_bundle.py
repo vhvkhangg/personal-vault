@@ -67,6 +67,7 @@ def test_several_changes_to_a_record_travel_once_from_the_first_base() -> None:
     changes = list(SyncChange.objects.filter(entity_id=story.pk).order_by("id"))
     [item] = records.pending_items(SyncChange.objects.filter(entity_id=story.pk))
     assert (item["base_rev"], item["rev"]) == (None, str(changes[-1].rev))
+    assert item["earlier_revs"] == sorted(str(change.rev) for change in changes[:-1])
     assert item["record"]["entry"]["rating"] == 5
 
 
@@ -113,11 +114,11 @@ def _sealed(payload: dict[str, Any]) -> bytes:
 
 @pytest.mark.django_db
 def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
-    good = {"format": "pv-sync", "version": 1, "machine": "laptop", "sequence": 3,
+    good = {"format": "pv-sync", "version": 2, "machine": "laptop", "sequence": 3,
             "created_at": "2026-12-01T00:00:00+00:00", "schema": bundle.local_schema(),
-            "changes": []}  # fmt: skip
+            "changes": [], "gives_up": None, "asks": {}}  # fmt: skip
     assert bundle.read_bundle(_sealed(good), secret=SECRET).sequence == 3
-    for wrong in ({"format": "other"}, {"version": 2}):
+    for wrong in ({"format": "other"}, {"version": 1}):
         with pytest.raises(bundle.UnknownBundleFormat):
             bundle.read_bundle(_sealed({**good, **wrong}), secret=SECRET)
     newer = {**good["schema"], "vault": "9999_from_the_future"}  # type: ignore[dict-item]
@@ -139,18 +140,58 @@ def test_values_travel_as_text_never_as_python_objects() -> None:
 
 @pytest.mark.django_db
 def test_a_bundle_of_the_wrong_shape_is_one_fixed_error() -> None:
-    good = {"format": "pv-sync", "version": 1, "machine": "laptop", "sequence": 3,
+    good = {"format": "pv-sync", "version": 2, "machine": "laptop", "sequence": 3,
             "created_at": "2026-12-01T00:00:00+00:00", "schema": bundle.local_schema(),
-            "changes": []}  # fmt: skip
+            "changes": [], "gives_up": None, "asks": {}}  # fmt: skip
     for broken in (
         {k: v for k, v in good.items() if k != "schema"},
         {**good, "schema": ["vault"]},
         {**good, "sequence": "3"},
         {k: v for k, v in good.items() if k != "changes"},
+        {k: v for k, v in good.items() if k != "gives_up"},
+        {k: v for k, v in good.items() if k != "asks"},
         {**good, "machine": None},
     ):
         with pytest.raises(bundle.UnknownBundleFormat):
             bundle.read_bundle(_sealed(broken), secret=SECRET)
+
+
+@pytest.mark.django_db
+def test_bundle_round_trips_an_ask_and_a_give_up() -> None:
+    sealed = bundle.make_bundle(
+        [], machine="desktop", sequence=3, now=T0, secret=SECRET, gives_up=1, asks={"laptop": 2}
+    )
+    opened = bundle.read_bundle(sealed, secret=SECRET)
+    assert (opened.gives_up, opened.asks, opened.changes) == (1, {"laptop": 2}, [])
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"gives_up": True}, {"gives_up": 0}, {"gives_up": 3}, {"gives_up": 4},
+        {"gives_up": "1"}, {"asks": None}, {"asks": []}, {"asks": {"../laptop": 1}},
+        {"asks": {"laptop": False}}, {"asks": {"laptop": 0}}, {"asks": {"laptop": "1"}},
+    ],
+)  # fmt: skip
+def test_malformed_recovery_headers_are_refused(invalid: dict[str, Any]) -> None:
+    payload = {
+        "format": "pv-sync", "version": 2, "machine": "laptop", "sequence": 3,
+        "created_at": T0.isoformat(), "schema": bundle.local_schema(), "changes": [],
+        "gives_up": None, "asks": {},
+    }  # fmt: skip
+    with pytest.raises(bundle.UnknownBundleFormat):
+        bundle.read_bundle(_sealed(payload | invalid), secret=SECRET)
+
+
+@pytest.mark.django_db
+def test_recovering_a_resend_follows_revisions_from_its_history() -> None:
+    story = make_fiction()
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    changes = list(SyncChange.objects.filter(entity_id=story.pk).order_by("id"))
+    resent = {"entity": "vault.entry", "id": str(story.pk), "rev": str(new_id()),
+              "base_rev": None, "earlier_revs": [str(changes[-1].rev)]}  # fmt: skip
+    assert records.recovered_ids([resent]) == {change.id for change in changes}
 
 
 @pytest.mark.django_db

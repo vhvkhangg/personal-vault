@@ -54,6 +54,7 @@ class ReceivedBundle(models.Model):
     sequence = models.PositiveIntegerField()
     received_at = models.DateTimeField()
     applied_at = models.DateTimeField(null=True, blank=True)
+    given_up_at = models.DateTimeField(null=True, blank=True)
     # Entry UUID to NSFW flag. Peer hides are saved at receipt and cleared on apply.
     pending_hides = models.JSONField(default=dict, blank=True)
 
@@ -168,6 +169,26 @@ class Tombstone(models.Model):
         verbose_name_plural = "bản ghi đã xoá"
         constraints = [
             models.UniqueConstraint(fields=["entity", "entity_id"], name="sync_one_tombstone")
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)
+
+
+class AppliedChange(models.Model):
+    """Revision history from an applied peer item, without the record itself."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField()
+    entity = models.CharField(max_length=100)
+    entity_id = models.UUIDField()
+    revs = models.JSONField()
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["machine", "sequence"], name="sync_applied_stream"),
+            models.Index(fields=["entity", "entity_id"], name="sync_applied_entity"),
         ]
 
     def __str__(self) -> str:

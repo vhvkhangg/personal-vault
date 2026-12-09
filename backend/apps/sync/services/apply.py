@@ -32,6 +32,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle
 from apps.sync.models import (
+    AppliedChange,
     Conflict,
     ConflictClosed,
     ConflictKind,
@@ -95,6 +96,7 @@ class _Item:
     entity_id: UUID
     base: UUID | None
     rev: UUID
+    earlier: frozenset[UUID]
     operation: str
     prepared: Prepared | None  # None for a tombstone
     written_ms: int | None = None
@@ -119,7 +121,7 @@ def _uuid(value: object) -> UUID:
 def _check(raw: object, shapes: Shapes, *, written_ms: int | None = None) -> _Item:
     """An item of a bundle, checked against this app, or RefusedRecord."""
     if not isinstance(raw, dict) or set(raw) != {
-        "entity", "id", "base_rev", "rev", "operation", "record"
+        "entity", "id", "base_rev", "rev", "earlier_revs", "operation", "record"
     }:  # fmt: skip
         raise RefusedRecord
     entity, operation = raw["entity"], raw["operation"]
@@ -128,19 +130,23 @@ def _check(raw: object, shapes: Shapes, *, written_ms: int | None = None) -> _It
     record_model(entity)  # a record type this app syncs
     entity_id, rev = _uuid(raw["id"]), _uuid(raw["rev"])
     base = None if raw["base_rev"] is None else _uuid(raw["base_rev"])
+    if not isinstance(raw["earlier_revs"], list):
+        raise RefusedRecord
+    earlier = frozenset(_uuid(value) for value in raw["earlier_revs"])
     if operation == TOMBSTONE:
         if raw["record"] is not None:
             raise RefusedRecord
         prepared = None
     else:
         prepared = prepare_received(entity, entity_id, rev, raw["record"], shapes)
-    return _Item(raw, entity, entity_id, base, rev, operation, prepared, written_ms)
+    return _Item(raw, entity, entity_id, base, rev, earlier, operation, prepared, written_ms)
 
 
 @sensitive_variables()
 def _check_held(conflict: Conflict, shapes: Shapes) -> _Item:
     raw = conflict.incoming_item()
     written_ms = raw.pop("_written_ms", None)
+    raw.setdefault("earlier_revs", [])  # rows stored before bundle format v2
     return _check(raw, shapes, written_ms=written_ms)
 
 
@@ -162,12 +168,14 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
         entity=item.entity, entity_id=item.entity_id, closed_at__isnull=True
     ).first()
     conflict = item.conflict
-    if conflict is not None and str(item.base) == conflict.incoming_item()["rev"]:
+    saved = None if conflict is None else conflict.incoming_item()
+    if saved is not None and item.base is not None and str(item.base) == saved["rev"]:
         # A later change to a record already waiting: it continues the waiting one, so
         # it is judged from where that one started (as several changes travel as one).
-        stored = conflict.incoming_item()["base_rev"]
+        stored = saved["base_rev"]
+        item.earlier |= {item.base} | frozenset(UUID(rev) for rev in saved.get("earlier_revs", []))
         item.base = None if stored is None else UUID(stored)
-        item.raw = dict(item.raw, base_rev=stored)
+        item.raw = dict(item.raw, base_rev=stored, earlier_revs=sorted(map(str, item.earlier)))
         item.continues_held = True
     present, here = _here(item)
     item.local_rev = here
@@ -185,7 +193,9 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
     # An ancestor establishes that a revision is old, regardless of its timestamp.
     # Only a prefix that existed by bundle time can authorize replacing the local rev.
     item.covered_ids = _covered_prefix(ancestors, base=item.base, written_ms=item.written_ms)
-    based_here = item.base == here or bool(item.covered_ids)
+    based_here = (
+        item.base == here or bool(item.covered_ids) or (here is not None and here in item.earlier)
+    )
     if item.operation == UPSERT and based_here:
         item.outcome = _Outcome.APPLY
     elif item.operation == UPSERT:
@@ -309,13 +319,19 @@ def _apply_items(items: list[_Item], *, now: datetime) -> None:
 
 @sensitive_variables()
 def _record_outcome(
-    item: _Item, *, machine: str, sequence: int, now: datetime,
+    item: _Item, *, machine: str, sequence: int, now: datetime, own: str | None,
     applied_as: ConflictClosed = ConflictClosed.RESOLVED_THERE,
 ) -> None:  # fmt: skip
     if item.outcome == _Outcome.STALE:
         return
-    if item.outcome == _Outcome.APPLY and item.covered_ids:
-        vault.mark_sent(item.covered_ids, at=now)
+    if item.outcome == _Outcome.APPLY:
+        if machine != own:
+            record_applied_change(
+                machine=machine, sequence=sequence, entity=item.entity, entity_id=item.entity_id,
+                revisions=(item.base, *item.earlier, item.rev),
+            )  # fmt: skip
+        elif item.covered_ids:
+            vault.mark_sent(item.covered_ids, at=now, bundle=sequence)
     if item.outcome == _Outcome.CONFLICT and item.kind is not None:
         raw = item.raw if item.written_ms is None else dict(item.raw, _written_ms=item.written_ms)
         fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
@@ -350,6 +366,16 @@ def _record_outcome(
             resend_dependents(item.entity, item.entity_id, now=now)
 
 
+def record_applied_change(
+    *, machine: str, sequence: int, entity: str, entity_id: UUID,
+    revisions: Iterable[UUID | str | None],
+) -> None:  # fmt: skip
+    AppliedChange.objects.create(
+        machine=machine, sequence=sequence, entity=entity, entity_id=entity_id,
+        revs=sorted({str(rev) for rev in revisions if rev is not None}),
+    )  # fmt: skip
+
+
 def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
     """Send again what the other machine's delete of this record changed through the
     cascade alone (docs/modules/sync.md → Slice 5): a record deleted with it travels as
@@ -371,9 +397,9 @@ def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
 
 
 @sensitive_variables()
-def _read_items(
-    received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, shapes: Shapes
-) -> list[_Item]:
+def _read_bundle(
+    received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str
+) -> bundle.Bundle:
     name = bundle.bundle_file_name(received.machine, received.sequence)
     try:
         opened = bundle.read_bundle(folder.read(name), secret=secret)
@@ -381,29 +407,46 @@ def _read_items(
             raise CannotApply
     except OSError, bundle.BundleError:
         raise CannotApply from None
-    return _checked_items(opened, shapes=shapes)
+    return opened
+
+
+@sensitive_variables()
+def _read_items(
+    received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, shapes: Shapes
+) -> tuple[bundle.Bundle, list[_Item]]:
+    opened = _read_bundle(received, folder=folder, secret=secret)
+    return opened, _checked_items(opened, shapes=shapes)
+
+
+@sensitive_variables()
+def _written_ms(created_at: str) -> int:
+    try:
+        created = datetime.fromisoformat(created_at)
+        if created.utcoffset() is None:
+            raise CannotApply
+        return (created - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
+    except ValueError:
+        raise CannotApply from None
 
 
 @sensitive_variables()
 def _checked_items(opened: bundle.Bundle, *, shapes: Shapes) -> list[_Item]:
+    written_ms = _written_ms(opened.created_at)
     try:
-        created = datetime.fromisoformat(opened.created_at)
-        if created.utcoffset() is None:
-            raise CannotApply
-        written_ms = (created - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
         return [_check(raw, shapes, written_ms=written_ms) for raw in opened.changes]
     except RefusedRecord, ValueError:
         raise CannotApply from None
 
 
 @sensitive_variables()
-def _pending_hides(items: list[_Item]) -> dict[str, bool]:
-    hides = {}
+def _pending_hides(items: Iterable[_Item]) -> dict[str, bool]:
+    hides: dict[str, bool] = {}
     for item in items:
         if item.prepared is not None:
             nsfw = received_hide(item.prepared)
             if nsfw is not None:
-                hides[str(item.entity_id)] = nsfw
+                key = str(item.entity_id)
+                hides[key] = hides.get(key, False) or nsfw
     return hides
 
 
@@ -411,9 +454,16 @@ def _pending_hides(items: list[_Item]) -> dict[str, bool]:
 def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
     """Keep only validated hide flags from a peer file that may disappear after receipt."""
     try:
-        return _pending_hides(_checked_items(opened, shapes=current_shapes()))
+        written_ms = _written_ms(opened.created_at)
     except CannotApply:
-        return {}  # The apply step will report the refused bundle.
+        return {}
+    shapes, checked = current_shapes(), []
+    for raw in opened.changes:
+        try:
+            checked.append(_check(raw, shapes, written_ms=written_ms))
+        except RefusedRecord, ValueError:
+            continue  # The apply step will report the refused bundle.
+    return _pending_hides(checked)
 
 
 @sensitive_variables()
@@ -448,7 +498,7 @@ def _apply_bundle_with(
         if ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=False).exists():
             return _BundleOutcome.SKIPPED
         shapes = current_shapes()
-        items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
+        _, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
         if received.machine != own:
             for item in items:
                 item.written_ms = None
@@ -477,7 +527,8 @@ def _apply_bundle_with(
                     hide_as_there(item.prepared)
                 continue
             _preserve_held_successor(item, machine=received.machine, own=own, shapes=shapes)
-            _record_outcome(item, machine=received.machine, sequence=received.sequence, now=now)
+            _record_outcome(item, machine=received.machine, sequence=received.sequence,
+                            now=now, own=own)  # fmt: skip
         ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now, pending_hides={})
         enforce_pending_hides()
     return _BundleOutcome.APPLIED
@@ -630,13 +681,10 @@ def _hide_from_waiting(
     # Receipt already saved peer hides. Enforce them before opening later files.
     with transaction.atomic():
         enforce_pending_hides()
-    shapes = current_shapes()
     for received in unread:
         scanned.add(received.pk)
         try:
-            found = _pending_hides(
-                _read_items(received, folder=folder, secret=secret, shapes=shapes)
-            )
+            found = verified_hides(_read_bundle(received, folder=folder, secret=secret))
             if not found:
                 continue
             with transaction.atomic():
@@ -694,14 +742,14 @@ def _retry_pass(*, shapes: Shapes, own: str | None, now: datetime) -> bool:
                 continue  # it was checked on arrival; a later app change: left waiting
             if conflict.machine != own and conflict.kind not in _CLOSED_WHEN_APPLIED:
                 _, local = _here(item)
-                if item.base != local:
+                if item.base != local and local not in item.earlier:
                     continue
             _decide(item, machine=conflict.machine, own=own)
             items.append((conflict, item))
         _apply_items([item for _, item in items], now=now)
         for conflict, item in items:
             _record_outcome(
-                item, machine=conflict.machine, sequence=conflict.sequence, now=now,
+                item, machine=conflict.machine, sequence=conflict.sequence, now=now, own=own,
                 applied_as=ConflictClosed.APPLIED,
             )  # fmt: skip
         return any(item.outcome == _Outcome.APPLY for _, item in items)

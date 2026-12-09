@@ -117,6 +117,7 @@ def test_a_bundle_from_a_newer_app_waits_for_an_update(keys: FakeKeys, drive: Pa
     _laptop_writes(drive)
     payload = {"format": bundle.FORMAT, "version": bundle.VERSION, "machine": "laptop",
                "sequence": 1, "created_at": NOW.isoformat(), "changes": [],
+               "gives_up": None, "asks": {},
                "schema": {"vault": "9999_from_the_future"}}  # fmt: skip
     (drive / "laptop-000001.age").write_bytes(_sealed(payload))
     assert services.pull(now=NOW) == 0

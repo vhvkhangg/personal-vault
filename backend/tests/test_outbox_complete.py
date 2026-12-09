@@ -63,6 +63,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
     "sync.conflict": (NOT_SYNCED, "this machine's queue; resolving it writes a change"),
     "sync.tombstone": (NOT_SYNCED, "what this machine deleted on the other's word"),
+    "sync.appliedchange": (NOT_SYNCED, "the peer revision history known to this machine"),
 }  # fmt: skip
 # Apps whose services write nothing synced, with the reason.
 NOT_SYNCED_APPS = {
@@ -86,6 +87,7 @@ NOT_WRITES = {
     "record_change": "the recorder itself", "record_tombstone": "the recorder itself",
     "record_resolution": "the recorder itself (sync resolve: test_resolve checks it)",
     "mark_sent": "the push marks the outbox itself, never a synced record",
+    "move_sent_changes": "a resend replaces delivery numbers in the outbox only",
 }  # fmt: skip
 
 

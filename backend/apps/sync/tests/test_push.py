@@ -63,6 +63,7 @@ def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Pa
     machine = Machine.objects.get()
     assert (machine.sequence, machine.last_push_at) == (1, NOW)
     assert SyncChange.objects.filter(sent_at=NOW).count() == SyncChange.objects.count()
+    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {1}
 
 
 @pytest.mark.django_db
@@ -89,6 +90,20 @@ def test_a_file_left_by_a_crash_is_never_overwritten(keys: FakeKeys, drive: Path
 
 
 @pytest.mark.django_db
+def test_receiving_an_own_bundle_stamps_its_outbox_number(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    story = make_fiction()
+    _, items = records.unsent_items()
+    drive.mkdir(parents=True)
+    sealed = bundle.make_bundle(items, machine="desktop", sequence=1, now=NOW, secret=SECRET)
+    (drive / "desktop-000001.age").write_bytes(sealed)
+    assert services.sync_now(now=NOW).sent is None
+    assert set(SyncChange.objects.filter(entity_id=story.pk).values_list("bundle", flat=True)) == {
+        1
+    }
+
+
+@pytest.mark.django_db
 def test_changes_stay_waiting_when_the_file_cannot_be_written(
     keys: FakeKeys, tmp_path: Path, settings: Settings
 ) -> None:
@@ -110,7 +125,7 @@ def test_only_the_changes_read_for_the_bundle_are_marked_sent() -> None:
         vault.record_change("vault.tag", uuid4(), base_rev=None, rev=uuid4())
     sealed, _ = records.unsent_items()
     late = SyncChange.objects.create(entity="vault.tag", entity_id=uuid4(), rev=uuid4())
-    vault.mark_sent(sealed, at=NOW)
+    vault.mark_sent(sealed, at=NOW, bundle=1)
     assert SyncChange.objects.filter(sent_at=NOW).count() == len(sealed)
     assert list(SyncChange.objects.filter(sent_at__isnull=True)) == [late]
 

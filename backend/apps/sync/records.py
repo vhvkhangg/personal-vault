@@ -72,6 +72,14 @@ def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]
                 "id": str(entity_id),
                 "base_rev": None if first.base_rev is None else str(first.base_rev),
                 "rev": str(last.rev),
+                "earlier_revs": sorted(
+                    {
+                        str(revision)
+                        for change in chain
+                        for revision in {change.base_rev, change.rev}
+                        - {None, first.base_rev, last.rev}
+                    }
+                ),
                 "operation": last.operation,
                 "record": record,
             }
@@ -105,10 +113,15 @@ def recovered_ids(items: Iterable[object]) -> set[UUID]:
             isinstance(entity, str) and isinstance(identifier, str) and isinstance(revision, str)
         ):
             continue
-        key = entity, identifier, revision
-        while (change := pending.pop(key, None)) is not None:
-            recovered.add(change.id)
-            key = key[0], key[1], str(change.base_rev)
+        earlier = item.get("earlier_revs")
+        revisions = [revision, *(earlier if isinstance(earlier, list) else [])]
+        for start in revisions:
+            if not isinstance(start, str):
+                continue
+            key = entity, identifier, start
+            while (change := pending.pop(key, None)) is not None:
+                recovered.add(change.id)
+                key = entity, identifier, str(change.base_rev)
     return recovered
 
 

@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from django.apps import apps as django_apps
 from django.db import connection
 
 from apps.fiction.tests.factories import T0, make_fiction
@@ -337,12 +338,16 @@ def test_a_later_edit_of_a_conflicted_record_updates_the_conflict(desktop: Path)
     story = make_fiction()
     _, edit = _laptop_edit(story.pk, rating=5)
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
-    later = dict(edit, base_rev=edit["rev"], rev=new_id())
+    first_history, later_history = new_id(), new_id()
+    edit["earlier_revs"] = [first_history]
+    later = dict(edit, base_rev=edit["rev"], rev=new_id(), earlier_revs=[later_history])
     later["record"] = with_rev(record_now(ENTRY_ENTITY, story.pk) or {}, later["rev"])
     deliver(desktop, [edit], [later])
     services.apply_received(now=NOW)
     assert Conflict.objects.filter(entity_id=story.pk).count() == 1
-    assert _open_conflict(story.pk).incoming_item()["rev"] == str(later["rev"])
+    held = _open_conflict(story.pk).incoming_item()
+    assert held["rev"] == str(later["rev"])
+    assert held["earlier_revs"] == sorted(map(str, (first_history, later_history, edit["rev"])))
 
 
 @pytest.mark.django_db
@@ -371,6 +376,66 @@ def test_a_delete_on_the_agreed_version_is_applied_and_remembered(desktop: Path)
     services.apply_received(now=NOW)
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert Tombstone.objects.get(entity_id=story.pk).rev == gone["rev"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("state", ["upsert", "tombstone", "never here", "unrelated"])
+def test_resend_uses_revision_history(desktop: Path, state: str) -> None:
+    story = make_fiction()
+    _, resent = _laptop_edit(story.pk, rating=4)
+    resent.update(base_rev=None, earlier_revs=[story.rev, new_id()])
+    if state == "tombstone":
+        resent.update(record=None, operation="tombstone")
+    elif state == "never here":
+        forget(story.pk)
+    elif state == "unrelated":
+        vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    deliver(desktop, [resent])
+    assert services.apply_received(now=NOW) == 1
+    if state == "unrelated":
+        assert _open_conflict(story.pk).kind == ConflictKind.BOTH_EDITED
+        assert Entry.objects.get(pk=story.pk).rating == 2
+        return
+    assert not Conflict.objects.exists()
+    if state == "tombstone":
+        assert Tombstone.objects.get(entity_id=story.pk).rev == resent["rev"]
+    else:
+        assert Entry.objects.get(pk=story.pk).rating == 4
+    applied = django_apps.get_model("sync", "AppliedChange").objects.get(entity_id=story.pk)
+    assert (applied.machine, applied.sequence, applied.entity) == ("laptop", 1, ENTRY_ENTITY)
+    assert set(applied.revs) == set(map(str, [resent["rev"], *resent["earlier_revs"]]))
+
+
+@pytest.mark.django_db
+def test_held_peer_edit_retries_at_a_revision_in_its_history(desktop: Path) -> None:
+    story = make_fiction()
+    intermediate, final = new_id(), new_id()
+    _, resent = _laptop_edit(story.pk, rating=5)
+    resent.update(
+        base_rev=None, rev=final, record=with_rev(resent["record"], final),
+        earlier_revs=[intermediate],
+    )  # fmt: skip
+    deliver(desktop, [resent])
+    services.apply_received(now=NOW)
+    _open_conflict(story.pk)
+    # The prerequisite may come from another stream (e.g. own replay after restore).
+    # Install that revision without letting it replace the held slot.
+    Entry.objects.filter(pk=story.pk).update(rev=intermediate)
+    services.apply_received(now=NOW)
+    assert Entry.objects.get(pk=story.pk).rev == final
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    applied = django_apps.get_model("sync", "AppliedChange").objects.get(entity_id=story.pk)
+    assert set(applied.revs) == {str(intermediate), str(final)}
+
+
+@pytest.mark.django_db
+def test_a_refused_item_does_not_drop_a_valid_items_hide(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    _, hide = _laptop_edit(story.pk, nsfw=True)
+    deliver(desktop, [hide, {}])
+    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): True}
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert services.apply_received(now=NOW) == 0
 
 
 @pytest.mark.django_db
@@ -469,6 +534,9 @@ def test_bundles_apply_in_order_and_once(desktop: Path) -> None:
 @pytest.mark.parametrize(
     "spoil",
     [
+        lambda i: i.pop("earlier_revs"),
+        lambda i: i.update(earlier_revs=["not-a-rev"]),
+        lambda i: i.update(earlier_revs=str(new_id())),
         lambda i: i.update(entity="vault.nothing"),
         lambda i: i["record"]["entry"].update(colour="red"),  # a column this app lacks
         lambda i: i["record"]["entry"].update(rating="năm"),  # not a number
