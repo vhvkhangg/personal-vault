@@ -7,9 +7,8 @@ session-start hook prints it every time.
 ## Now
 - **Phase 5 whole-code review** (`docs/workflow.md` → Phase review). Round 1 findings in
   `docs/plans/5-review.md`; step: **fix (Codex)**, then re-review (Claude). Doc drift
-  fixed. Owner to decide: hides inside files the pull opens and skips after a gap
-  (sync.md slice 8 → Known limit). Slice 10 (real run) waits for the desktop; Phase 6
-  follows the review (owner, 2026-12-09).
+  fixed. Slice 10 (real run) waits for the desktop; Phase 6 follows the review (owner,
+  2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -29,7 +28,8 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 
 ## Next
 - Phase 6 (finance) once the Phase 5 review findings are fixed; Phase 5 slice 10 (real run)
-  when the owner sets up the desktop.
+  when the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
+  files skipped after a gap (sync.md slice 8 → Known limit).
 
 ## Owner actions
 - [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`

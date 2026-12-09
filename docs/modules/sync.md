@@ -957,7 +957,8 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 - The ask is noted at receipt; the pull scan, stuck at S, receives only a later file
   whose `gives_up ≤ S`; an ask, a declaration or a send-back writes a bundle with no
   item. One open `GiveUp` per machine (a partial unique constraint).
-- Known limit (owner to decide later; a privacy rule change): files the pull scan opens
+- Known limit (kept, owner 2026-12-09, Phase 5 review; revisit after slice 10, since
+  closing it is a privacy rule change): files the pull scan opens
   and skips are given up without taking their hides, so a hide in one of them counts
   only if the resend brings it (as before this slice: files after a gap were never
   received). A refused item's own hide is not taken either.
