@@ -54,13 +54,16 @@ def test_apply_hide_visibility_combinations(
         forget(story.pk)
 
     deliver(desktop, [hide])
+    if exists and here is None and not incoming_nsfw:
+        # Persist the hide at receipt even when the module default is already PRIVATE.
+        assert Entry.objects.get(pk=story.pk).sensitivity_override == Sensitivity.PRIVATE
     assert services.apply_received(now=NOW) == 1
 
     if exists:
         updated = Entry.objects.get(pk=story.pk)
         assert updated.nsfw == incoming_nsfw
         if here is None and not incoming_nsfw:
-            assert updated.sensitivity_override is None
+            assert updated.sensitivity_override == Sensitivity.PRIVATE
         assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     else:
         assert not Entry.objects.filter(pk=story.pk).exists()

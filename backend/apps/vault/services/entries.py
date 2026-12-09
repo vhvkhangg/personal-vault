@@ -48,7 +48,9 @@ def set_sensitivity(
 ) -> Entry:
     """Change NSFW and the override. In PUBLIC mode only toward hiding (owner,
     2026-11-26): an override to PUBLIC would outrank a module's rule (an account's
-    audience) and keep the entry PUBLIC after the owner makes it private there."""
+    audience) and keep the entry PUBLIC after the owner makes it private there.
+    Raise UnhideWaitsForHide when a pending hide would change the requested fields.
+    """
     entry = get_entry(entry_id, mode=mode)
     hides = nsfw or override == Sensitivity.PRIVATE
     if mode is PrivacyMode.PRIVATE and not nsfw:

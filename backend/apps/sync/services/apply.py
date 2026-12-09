@@ -22,6 +22,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -431,8 +432,9 @@ def _apply_bundle_taking_slot(
     own: str | None,
 ) -> _BundleOutcome:  # fmt: skip
     return _apply_bundle_with(
-        received, lambda _: False, folder=folder, secret=secret, now=now, own=own
-    )
+        received, partial(_shares_peer_replay_conflict, own=own),
+        folder=folder, secret=secret, now=now, own=own,
+    )  # fmt: skip
 
 
 @sensitive_variables()
@@ -489,6 +491,13 @@ def _shares_replay_conflict(item: _Item) -> bool:
         and not item.continues_held
         and str(item.rev) != item.conflict.incoming_item()["rev"]
     )
+
+
+@sensitive_variables()
+def _shares_peer_replay_conflict(item: _Item, *, own: str | None) -> bool:
+    """Only an earlier own change may give up its slot to a later own change."""
+    held = item.conflict
+    return held is not None and held.machine != own and _shares_replay_conflict(item)
 
 
 @sensitive_variables()
@@ -559,6 +568,8 @@ def apply_received(*, now: datetime) -> int:
                 "bundle %s-%s not applied", held_for_slot.machine, held_for_slot.sequence
             )
             continue
+        if outcome == _BundleOutcome.HELD_FOR_SLOT:
+            break  # The peer's conflict still holds the slot and nothing has applied.
         SyncProblem.objects.filter(
             machine=held_for_slot.machine, sequence=held_for_slot.sequence,
             kind=ProblemKind.CANNOT_APPLY,

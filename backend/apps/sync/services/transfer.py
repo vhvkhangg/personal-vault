@@ -25,7 +25,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
-from apps.sync.services.apply import apply_received, verified_hides
+from apps.sync.services.apply import apply_received, enforce_pending_hides, verified_hides
 from apps.vault import services as vault
 
 
@@ -258,15 +258,21 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
     machine, sequence = opened.machine, opened.sequence
     own = machine == session.machine.name
     with transaction.atomic():
-        _, created = ReceivedBundle.objects.get_or_create(
-            machine=machine,
-            sequence=sequence,
-            defaults={"received_at": now, "pending_hides": {} if own else verified_hides(opened)},
+        received, created = ReceivedBundle.objects.get_or_create(
+            machine=machine, sequence=sequence, defaults={"received_at": now}
         )
-        if created and own:
+        if not created:
+            return False
+        if own:
             # A backup taken during a push can have newer edits that did not travel.
             vault.mark_sent(records.recovered_ids(opened.changes), at=now)
-    return created
+        else:
+            hides = verified_hides(opened)
+            if hides:
+                received.pending_hides = hides
+                received.save(update_fields=["pending_hides"])
+                enforce_pending_hides()
+    return True
 
 
 @sensitive_variables()

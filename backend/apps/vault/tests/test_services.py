@@ -100,49 +100,60 @@ def test_returned_entry_reports_its_new_sensitivity() -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    ("pending_nsfw", "current_nsfw", "current_override", "requested_override"),
+    ("pending_nsfw", "allowed_without_nsfw"),
     [
-        (False, False, Sensitivity.PRIVATE, Sensitivity.PUBLIC),
-        (True, True, Sensitivity.PRIVATE, Sensitivity.PRIVATE),
-        (False, False, Sensitivity.PUBLIC, Sensitivity.PUBLIC),
+        pytest.param(None, (None, Sensitivity.PUBLIC, Sensitivity.PRIVATE), id="no-hide"),
+        pytest.param(False, (Sensitivity.PRIVATE,), id="private-hide"),
+        pytest.param(True, (), id="nsfw-hide"),
     ],
-    ids=["private-hide", "nsfw-hide", "matching-current-fields"],
 )
-def test_waiting_hide_refuses_an_unhide_without_writes(
-    pending_nsfw: bool,
-    current_nsfw: bool,
-    current_override: Sensitivity,
-    requested_override: Sensitivity,
+@pytest.mark.parametrize("override", [None, Sensitivity.PUBLIC, Sensitivity.PRIVATE])
+@pytest.mark.parametrize("nsfw", [False, True])
+def test_sensitivity_edit_agrees_with_the_waiting_hide(
+    pending_nsfw: bool | None,
+    allowed_without_nsfw: tuple[Sensitivity | None, ...],
+    override: Sensitivity | None,
+    nsfw: bool,
 ) -> None:
-    entry = make_fiction("Truyện CANARY-PRIVATE", override=current_override, nsfw=current_nsfw)
-    ReceivedBundle.objects.create(
-        machine="laptop", sequence=1, received_at=T0, pending_hides={str(entry.pk): pending_nsfw}
-    )
-    rev = entry.rev
-    outbox = list(SyncChange.objects.filter(entity_id=entry.pk).order_by("pk").values())
-
-    with pytest.raises(services.UnhideWaitsForHide):
-        services.set_sensitivity(
-            entry.pk, mode=PRIVATE, override=requested_override, nsfw=False, now=T0
+    """A request is allowed when enforcing the pending hide would leave its fields as asked."""
+    entry = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE, nsfw=not nsfw)
+    if pending_nsfw is not None:
+        ReceivedBundle.objects.create(
+            machine="laptop",
+            sequence=1,
+            received_at=T0,
+            pending_hides={str(entry.pk): pending_nsfw},
         )
 
-    entry.refresh_from_db()
-    assert (entry.rev, entry.sensitivity_override, entry.nsfw) == (
-        rev, current_override, current_nsfw,
-    )  # fmt: skip
-    assert list(SyncChange.objects.filter(entity_id=entry.pk).order_by("pk").values()) == outbox
+    rev = entry.rev
+    changes = SyncChange.objects.filter(entity_id=entry.pk).order_by("pk")
+    outbox = list(changes.values())
+    if not nsfw and override not in allowed_without_nsfw:
+        with pytest.raises(services.UnhideWaitsForHide):
+            services.set_sensitivity(entry.pk, mode=PRIVATE, override=override, nsfw=nsfw, now=T0)
+        entry.refresh_from_db()
+        assert (entry.rev, entry.sensitivity_override, entry.nsfw) == (
+            rev,
+            Sensitivity.PRIVATE,
+            not nsfw,
+        )
+        assert list(changes.values()) == outbox
+    else:
+        services.set_sensitivity(entry.pk, mode=PRIVATE, override=override, nsfw=nsfw, now=T0)
+        entry.refresh_from_db()
+        assert (entry.sensitivity_override, entry.nsfw) == (override, nsfw)
+        assert entry.rev != rev
+        assert changes.filter(base_rev=rev, rev=entry.rev).exists()
 
 
 @pytest.mark.django_db
-def test_private_hide_allows_marking_an_entry_nsfw() -> None:
-    entry = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+def test_waiting_hide_refuses_an_unhide_even_if_fields_already_match() -> None:
+    entry = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     ReceivedBundle.objects.create(
         machine="laptop", sequence=1, received_at=T0, pending_hides={str(entry.pk): False}
     )
 
-    changed = services.set_sensitivity(
-        entry.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=True, now=T0
-    )
-
-    assert changed.nsfw
-    assert changed.rev != entry.rev
+    with pytest.raises(services.UnhideWaitsForHide):
+        services.set_sensitivity(
+            entry.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0
+        )

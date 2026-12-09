@@ -272,7 +272,7 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
 def test_restore_replays_two_keep_here_resolutions_on_one_record(
     restore_files: Path, drive: Path
 ) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE")
+    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     other = make_fiction("Bản khác CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
     name = services.backup_now(now=NOW)
@@ -289,6 +289,12 @@ def test_restore_replays_two_keep_here_resolutions_on_one_record(
                              record=with_rev(shared, peer_rev))])  # fmt: skip
         assert services.sync_now(now=NOW).applied == 1
         conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+        if sequence == 4:
+            assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+            vault.set_sensitivity(
+                story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW
+            )
+            local.refresh_from_db()
         services.keep_here(
             conflict.pk, mode=PRIVATE, seen=services.Seen(local.rev, peer_rev), now=NOW
         )
@@ -304,7 +310,9 @@ def test_restore_replays_two_keep_here_resolutions_on_one_record(
     held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
     assert held.machine == "desktop"
     assert held.incoming_item()["rev"] == str(newest_local)
+    assert held.incoming_item()["record"]["entry"]["nsfw"] is True
     assert Entry.objects.get(pk=story.pk).rev == first_local
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     assert not ReceivedBundle.objects.filter(applied_at__isnull=True).exists()
     assert not SyncProblem.objects.filter(kind=ProblemKind.CANNOT_APPLY).exists()
 
@@ -315,6 +323,48 @@ def test_restore_replays_two_keep_here_resolutions_on_one_record(
                          record=with_rev(other_data, later_rev))])  # fmt: skip
     assert services.sync_now(now=NOW).applied == 1
     assert Entry.objects.get(pk=other.pk).rev == later_rev
+
+
+def test_restore_waits_when_an_own_bundle_would_replace_a_peer_conflict(
+    restore_files: Path, drive: Path
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    shared = record_now(ENTRY_ENTITY, story.pk)
+    assert shared is not None
+    local = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 2})
+    assert services.sync_now(now=NOW).sent == 2
+
+    peer_rev = uuid4()
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=story.rev, rev=peer_rev,
+                         record=with_rev(shared, peer_rev))])  # fmt: skip
+    assert services.sync_now(now=NOW).applied == 1
+    held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert held.machine == "laptop"
+    assert held.incoming_item()["rev"] == str(peer_rev)
+    name = services.backup_now(now=NOW)
+
+    # The laptop resolves the conflict on top of the revision it saw here.
+    resolution = uuid4()
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=local.rev, rev=resolution,
+                         record=with_rev(shared, resolution))])  # fmt: skip
+    assert services.sync_now(now=NOW).applied == 1
+    assert Entry.objects.get(pk=story.pk).rev == resolution
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+    latest = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+
+    path = drive / bundle.bundle_file_name("laptop", 2)
+    sealed = path.read_bytes()
+    path.unlink()
+    with pytest.raises(services.BackupError, match=r"chưa xử lý được.*000003\."):
+        services.restore_backup(name, now=NOW)
+
+    path.write_bytes(sealed)
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+    assert Entry.objects.get(pk=story.pk).rev == latest.rev
 
 
 def test_backup_between_two_unsent_edits_replays_the_coalesced_change(
@@ -551,6 +601,7 @@ def test_peer_hide_survives_a_restart_and_a_file_lost_before_apply(
     deliver(drive, [item(ENTRY_ENTITY, story.pk, base=story.rev, rev=rev,
                          record=with_rev(record, rev))])  # fmt: skip
     assert ReceivedBundle.objects.get(machine="laptop", sequence=1).applied_at is None
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
 
     # Pull has returned with no apply; the next sync opens a fresh session.
     (drive / bundle.bundle_file_name("laptop", 1)).unlink()
@@ -588,7 +639,7 @@ def test_peer_bundles_apply_after_a_sibling_is_skipped_but_its_hide_kept(
                    record=with_rev(record, peer_rev))  # fmt: skip
     data = bundle.make_bundle([sibling], machine="laptop", sequence=1, now=NOW, secret=SECRET)
     (drive / bundle.bundle_file_name("laptop", 1)).write_bytes(data)
-    # A receipt from before this version carries no saved hide.
+    # The manual receipt leaves the hide for the skipped conflict path to enforce.
     ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW)
 
     other = make_fiction("Bản khác CANARY-PRIVATE")
