@@ -17,9 +17,11 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync.models import (
+    ASKABLE,
     BackupProblem,
     Conflict,
     ConflictKind,
+    GiveUp,
     Machine,
     ProblemKind,
     ReceivedBundle,
@@ -36,6 +38,7 @@ class OtherMachine:
     name: str
     received: int
     waiting: int  # received, not applied yet (slice 4 applies them)
+    given_up: int
 
 
 @dataclass(frozen=True)
@@ -43,6 +46,7 @@ class Problem:
     machine: str
     message: str
     seen_at: datetime
+    ask_sequence: int | None = None
 
 
 def pending_entry_hide(entry_id: UUID, *, mode: PrivacyMode) -> bool | None:
@@ -109,16 +113,42 @@ def _others(own: str) -> list[OtherMachine]:
     rows = (
         ReceivedBundle.objects.exclude(machine=own)
         .values("machine")
-        .annotate(received=Count("id"), waiting=Count("id", filter=Q(applied_at__isnull=True)))
+        .annotate(
+            received=Count("id", filter=Q(given_up_at__isnull=True)),
+            waiting=Count("id", filter=Q(applied_at__isnull=True)),
+            given_up=Count("id", filter=Q(given_up_at__isnull=False)),
+        )
         .order_by("machine")
     )
-    return [OtherMachine(r["machine"], r["received"], r["waiting"]) for r in rows]
+    return [OtherMachine(r["machine"], r["received"], r["waiting"], r["given_up"]) for r in rows]
 
 
-def _problems() -> list[Problem]:
-    return [
-        Problem(p.machine, _message(p), p.seen_at) for p in SyncProblem.objects.order_by("machine")
-    ]
+def _problems(own: str) -> list[Problem]:
+    open_requests = {
+        row.machine: row
+        for row in GiveUp.objects.filter(before_sequence__isnull=True, asked_at__isnull=False)
+    }
+    problems = []
+    for row in SyncProblem.objects.order_by("machine"):
+        ask_sequence = row.sequence if row.machine != own and row.kind in ASKABLE else None
+        message = _message(row)
+        request = open_requests.get(row.machine)
+        if ask_sequence is not None and request is not None:
+            message = (
+                f"đã nhờ {row.machine} gửi lại từ gói {request.from_sequence}; "
+                f"chờ {row.machine} đồng bộ"
+            )
+        problems.append(Problem(row.machine, message, row.seen_at, ask_sequence))
+    declaration = open_requests.get(own)
+    if declaration is not None and declaration.asked_at is not None:
+        problems.append(
+            Problem(
+                own,
+                f"Máy kia nhờ gửi lại từ gói {declaration.from_sequence}: gửi ở lần đồng bộ tới",
+                declaration.asked_at,
+            )
+        )
+    return problems
 
 
 def machine_status(*, mode: PrivacyMode) -> MachineStatus:
@@ -137,7 +167,7 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
         sequence=machine.sequence,
         last_push_at=machine.last_push_at,
         others=_others(machine.name),
-        problems=_problems(),
+        problems=_problems(machine.name),
         open_conflicts=Conflict.objects.filter(closed_at__isnull=True).count(),
         last_backup_at=machine.last_backup_at,
         last_backup_name=machine.last_backup_name,

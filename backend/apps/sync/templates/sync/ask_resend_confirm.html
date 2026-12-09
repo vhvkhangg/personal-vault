@@ -1,0 +1,13 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>Ở lần đồng bộ tới, máy {{ machine }} sẽ gửi lại trạng thái hiện tại của mọi bản ghi từ gói {{ sequence }} và các gói sau đó. Bỏ qua các số gói đó trên máy này sau khi nhận gói gửi lại.</p>
+<p>Nếu gói chỉ đến chậm, yêu cầu này chỉ làm gói gửi lại lớn hơn. Các chỉnh sửa trên máy này trong thời gian chờ sẽ được giữ lại dưới dạng xung đột khi hai máy cùng sửa.</p>
+<form method="post" action="{% url 'admin:sync_ask_resend' %}">
+{% csrf_token %}
+<input type="hidden" name="machine" value="{{ machine }}">
+<input type="hidden" name="sequence" value="{{ sequence }}">
+<input type="hidden" name="confirmed" value="1">
+<input type="submit" value="Xác nhận nhờ gửi lại">
+<a href="{% url 'admin:sync_machine_changelist' %}">Quay lại</a>
+</form>
+{% endblock %}

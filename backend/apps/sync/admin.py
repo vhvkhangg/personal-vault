@@ -48,11 +48,42 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     def get_urls(self) -> list[URLPattern]:
         sync_now = self.admin_site.admin_view(require_POST(self.sync_now_view))
         backup_now = self.admin_site.admin_view(require_POST(self.backup_now_view))
+        ask_resend = self.admin_site.admin_view(require_POST(self.ask_resend_view))
         return [
             path("sync-now/", sync_now, name="sync_sync_now"),
             path("backup-now/", backup_now, name="sync_backup_now"),
+            path("ask-resend/", ask_resend, name="sync_ask_resend"),
             *super().get_urls(),
         ]
+
+    def ask_resend_view(self, request: HttpRequest) -> HttpResponse:
+        mode = request_mode(request)
+        if mode is not PrivacyMode.PRIVATE:
+            raise PermissionDenied
+        machine = request.POST.get("machine", "")
+        try:
+            sequence = int(request.POST.get("sequence", ""))
+            if request.POST.get("confirmed") == "1":
+                services.ask_resend(machine=machine, sequence=sequence, now=vault.clock.now())
+            else:
+                status = selectors.machine_status(mode=mode)
+                if not any(
+                    p.machine == machine and p.ask_sequence == sequence for p in status.problems
+                ):
+                    raise services.AskRefused(services.AskRefused.public_message)
+                return TemplateResponse(
+                    request,
+                    "sync/ask_resend_confirm.html",
+                    {
+                        **self.admin_site.each_context(request),
+                        "title": "Nhờ máy kia gửi lại",
+                        "machine": machine,
+                        "sequence": sequence,
+                    },
+                )
+        except ValueError, services.AskRefused:
+            messages.error(request, services.AskRefused.public_message)
+        return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def backup_now_view(self, request: HttpRequest) -> HttpResponse:
         if request_mode(request) is not PrivacyMode.PRIVATE:

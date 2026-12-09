@@ -6,11 +6,19 @@
  · thay đổi chờ gửi: {{ sync_status.waiting }}</p>
 <p>Gói gửi gần nhất: {% if sync_status.sequence %}số {{ sync_status.sequence }}, lúc {{ sync_status.last_push_at }}{% else %}chưa có{% endif %}</p>
 {% for other in sync_status.others %}
-<p>Từ {{ other.name }}: đã nhận {{ other.received }} gói, {{ other.waiting }} gói chờ áp dụng.</p>
+<p>Từ {{ other.name }}: đã nhận {{ other.received }} gói, {{ other.waiting }} gói chờ áp dụng{% if other.given_up %}, {{ other.given_up }} gói đã bỏ qua{% endif %}.</p>
 {% endfor %}
 <p><a href="{% url 'admin:sync_conflict_changelist' %}?closed_at__isempty=1">xung đột đang chờ: {{ sync_status.open_conflicts }}</a></p>
 {% for problem in sync_status.problems %}
 <p class="errornote">{{ problem.machine }}: {{ problem.message }} ({{ problem.seen_at }})</p>
+{% if problem.ask_sequence %}
+<form method="post" action="{% url 'admin:sync_ask_resend' %}">
+{% csrf_token %}
+<input type="hidden" name="machine" value="{{ problem.machine }}">
+<input type="hidden" name="sequence" value="{{ problem.ask_sequence }}">
+<input type="submit" value="Gói {{ problem.ask_sequence }} đã mất hẳn: nhờ máy kia gửi lại">
+</form>
+{% endif %}
 {% endfor %}
 <form method="post" action="{% url 'admin:sync_sync_now' %}">{% csrf_token %}
 <input type="submit" value="Đồng bộ ngay"></form>
