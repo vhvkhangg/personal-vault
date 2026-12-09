@@ -65,23 +65,23 @@ def _keep_hide(entry_id: UUID, *, nsfw: bool) -> None:
 
 def give_up_received(
     machine: str, *, first: int, before: int, carried_entries: set[UUID], now: datetime
-) -> None:
-    """Close a peer's range in the receipt transaction and keep its verified hides."""
+) -> dict[str, bool]:
+    """Close the range and return its verified hides for the replacement's receipt."""
     rows = ReceivedBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
     seen = set()
+    hides: dict[str, bool] = {}
     for row in rows.iterator():
         seen.add(row.sequence)
         if row.applied_at is not None:
             continue
         for identifier, nsfw in row.pending_hides.items():
-            entry_id = UUID(identifier)
-            if entry_id in carried_entries:
-                # The resend needs the existing rev to recognise its ancestor.
-                stamp_pending_hide(entry_id, nsfw=nsfw)
-            else:
-                _keep_hide(entry_id, nsfw=nsfw)
+            hides[identifier] = hides.get(identifier, False) or nsfw
         row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
         row.save(update_fields=["given_up_at", "applied_at", "pending_hides"])
+    for identifier, nsfw in hides.items():
+        entry_id = UUID(identifier)
+        if entry_id not in carried_entries:
+            _keep_hide(entry_id, nsfw=nsfw)
     missing = (number for number in range(first, before) if number not in seen)
     for numbers in batched(missing, 500, strict=False):
         ReceivedBundle.objects.bulk_create([
@@ -93,6 +93,7 @@ def give_up_received(
         machine=machine, before_sequence__isnull=True, asked_at__isnull=False,
         from_sequence__gte=first,
     ).update(before_sequence=before)  # fmt: skip
+    return hides
 
 
 def _applied_in(machine: str, *, first: int, before: int) -> models.QuerySet[AppliedChange]:

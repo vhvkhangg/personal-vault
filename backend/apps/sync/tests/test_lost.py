@@ -10,12 +10,20 @@ import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.sync import bundle, selectors, services
-from apps.sync.models import Conflict, GiveUp, ReceivedBundle, SyncProblem, Tombstone
+from apps.sync.models import (
+    Conflict,
+    ConflictKind,
+    GiveUp,
+    ProblemKind,
+    ReceivedBundle,
+    SyncProblem,
+    Tombstone,
+)
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, PRIVATE, SECRET, deliver, forget, item, record_now, with_rev
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
+from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange, Tag
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -30,12 +38,16 @@ def desktop(keys: FakeKeys, drive: Path) -> Path:
 
 
 def _peer_file(
-    drive: Path, sequence: int, *items: dict[str, Any], gives_up: int | None = None
+    drive: Path,
+    sequence: int,
+    *items: dict[str, Any],
+    gives_up: int | None = None,
+    machine: str = "laptop",
 ) -> Path:
-    path = drive / bundle.bundle_file_name("laptop", sequence)
+    path = drive / bundle.bundle_file_name(machine, sequence)
     path.write_bytes(
         bundle.make_bundle(
-            items, machine="laptop", sequence=sequence, now=NOW, secret=SECRET, gives_up=gives_up
+            items, machine=machine, sequence=sequence, now=NOW, secret=SECRET, gives_up=gives_up
         )
     )
     return path
@@ -64,6 +76,11 @@ def _pull_apply() -> None:
 
 def _ask(sequence: int = 3) -> None:
     services.ask_resend(machine="laptop", sequence=sequence, now=NOW)
+
+
+def _hide(entry_id: UUID, *, base: UUID, nsfw: bool) -> dict[str, Any]:
+    override = Sensitivity.PUBLIC if nsfw else Sensitivity.PRIVATE
+    return _edit(entry_id, base, nsfw=nsfw, sensitivity_override=override)
 
 
 @pytest.mark.parametrize("fault", ["missing", "unreadable", "unknown format", "refused"])
@@ -102,12 +119,15 @@ def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, faul
     assert Entry.objects.get(pk=story.pk).rating == 4
 
 
-def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(desktop: Path) -> None:
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(
+    desktop: Path, nsfw: bool
+) -> None:
     story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     assert services.push(now=NOW) == 1
     deliver(desktop, [], [])
     _peer_file(desktop, 3, {})
-    _peer_file(desktop, 4, _edit(story.pk, story.rev, nsfw=True))
+    _peer_file(desktop, 4, _hide(story.pk, base=story.rev, nsfw=nsfw))
     resent = _edit(story.pk, None, earlier=(story.rev,), rating=4)
     _pull_apply()
     _ask()
@@ -119,9 +139,102 @@ def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(desk
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
     assert conflict.incoming_item()["rev"] == str(resent["rev"])
     assert conflict.local_rev == edited_rev
+    assert conflict.kind == ConflictKind.BOTH_EDITED
     assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     [local_edit] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
     assert local_edit.rev == edited_rev
+
+
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+@pytest.mark.parametrize("present", [True, False], ids=["present", "absent"])
+@pytest.mark.parametrize("kind", [ConflictKind.CLASH, ConflictKind.MISSING_LINK])
+def test_a_refused_resend_keeps_the_hide_when_an_older_public_conflict_applies(
+    desktop: Path, nsfw: bool, present: bool, kind: ConflictKind
+) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    held = _edit(story.pk, story.rev if present else None, rating=2)
+    children = held["record"]["children"]
+    prereq = None
+    blocking_name = None
+    if kind == ConflictKind.CLASH:
+        other = make_fiction("CANARY-PRIVATE other")
+        blocking_name = vault.add_name(
+            other.pk, mode=PRIVATE, text="Spare CANARY-PRIVATE", language=NameLanguage.EN,
+            primary=False, now=T0,
+        )  # fmt: skip
+        children["vault.entryname"][0]["id"] = blocking_name.pk
+    else:
+        group = vault.create_group(mode=PRIVATE, name="Group")
+        tag = vault.create_tag(group.pk, mode=PRIVATE, name="Missing tag")
+        prereq = item(
+            "vault.tag", tag.pk, base=None, rev=tag.rev, record=record_now("vault.tag", tag.pk)
+        )
+        children["vault.entrytag"] = [{"id": new_id(), "entry_id": story.pk, "tag_id": tag.pk}]
+        Tag.objects.filter(pk=tag.pk).delete()
+        SyncChange.objects.filter(entity_id=tag.pk).delete()
+
+    hide = _hide(story.pk, base=held["rev"], nsfw=nsfw)
+    refused = _edit(story.pk, None, earlier=(story.rev, held["rev"], hide["rev"]), rating="invalid")
+    if not present:
+        forget(story.pk)
+    services.push(now=NOW)
+    deliver(desktop, [], [held])
+    services.apply_received(now=NOW)
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert conflict.kind == kind
+    assert Entry.objects.filter(pk=story.pk).exists() == present
+
+    lost = _peer_file(desktop, 3)
+    _peer_file(desktop, 4, hide)
+    assert services.pull(now=NOW) == 2
+    lost.unlink()
+    services.apply_received(now=NOW)
+    _ask()
+    _peer_file(desktop, 6, refused, gives_up=3)
+    _pull_apply()
+    problem = SyncProblem.objects.get(machine="laptop")
+    assert (problem.sequence, problem.kind) == (6, ProblemKind.CANNOT_APPLY)
+
+    if blocking_name is not None:
+        vault.remove_name(blocking_name.pk, mode=PRIVATE, now=T0)
+    if prereq is not None:
+        _peer_file(desktop, 1, prereq, machine="spare")
+        services.pull(now=NOW)
+    services.apply_received(now=NOW)
+    conflict.refresh_from_db()
+    assert conflict.closed_at == NOW
+    assert Entry.objects.get(pk=story.pk).rev == held["rev"]
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    resend = ReceivedBundle.objects.get(machine="laptop", sequence=6)
+    assert resend.pending_hides == {str(story.pk): nsfw}
+    assert resend.applied_at is None
+    with pytest.raises(vault.UnhideWaitsForHide):
+        vault.set_sensitivity(
+            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0
+        )
+
+
+@pytest.mark.parametrize("older", [True, False])
+@pytest.mark.parametrize("later", [True, False])
+@pytest.mark.parametrize("resent", [True, False])
+def test_the_resend_keeps_the_strictest_hide_from_the_given_up_bundles(
+    desktop: Path, older: bool, later: bool, resent: bool
+) -> None:
+    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    deliver(desktop, [], [])
+    _peer_file(desktop, 3, {})
+    first = _hide(story.pk, base=story.rev, nsfw=older)
+    second = _hide(story.pk, base=first["rev"], nsfw=later)
+    _peer_file(desktop, 4, first)
+    _peer_file(desktop, 5, second)
+    _pull_apply()
+    _ask()
+    _peer_file(desktop, 6, _hide(story.pk, base=second["rev"], nsfw=resent), gives_up=3)
+
+    services.pull(now=NOW)
+
+    resend = ReceivedBundle.objects.get(machine="laptop", sequence=6)
+    assert resend.pending_hides == {str(story.pk): older or later or resent}
 
 
 def test_a_file_that_arrived_before_the_resend_is_sent_back(desktop: Path) -> None:
@@ -274,6 +387,9 @@ def test_a_given_up_waiting_hide_follows_the_resend(
     services.pull(now=NOW)
     waiting.refresh_from_db()
     assert (waiting.given_up_at, waiting.applied_at, waiting.pending_hides) == (NOW, NOW, {})
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=6).pending_hides == {
+        str(story.pk): nsfw
+    }
     public = vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk)
     assert not public.exists()
     assert Entry.objects.filter(pk=story.pk).exists() == present
@@ -322,21 +438,37 @@ def test_a_slow_hide_arriving_with_the_resend_does_not_make_a_conflict(desktop: 
     assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
 
 
-def test_a_resent_tombstone_covers_the_waiting_hide(desktop: Path) -> None:
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+@pytest.mark.parametrize("edited_here", [True, False], ids=["conflict", "agreed"])
+def test_a_resent_tombstone_covers_the_waiting_hide(
+    desktop: Path, nsfw: bool, edited_here: bool
+) -> None:
     story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     assert services.push(now=NOW) == 1
     deliver(desktop, [], [])
-    hide = _edit(story.pk, story.rev, nsfw=True)
+    hide = _hide(story.pk, base=story.rev, nsfw=nsfw)
     _peer_file(desktop, 3, {})
     _peer_file(desktop, 4, hide)
     _pull_apply()
     _ask()
 
+    if edited_here:
+        vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
     gone = item(ENTRY_ENTITY, story.pk, base=None, rev=new_id(), record=None,
                 operation="tombstone", earlier=(story.rev, hide["rev"]))  # fmt: skip
     gone["id"] = str(story.pk).upper()  # another spelling accepted by the bundle validator
     _peer_file(desktop, 6, gone, gives_up=3)
+    services.pull(now=NOW)
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=6).pending_hides == {
+        str(story.pk): nsfw
+    }
     _pull_apply()
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    if edited_here:
+        conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+        assert conflict.kind == ConflictKind.DELETED_THERE
+        assert Entry.objects.get(pk=story.pk).rating == 2
+        return
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
     assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()

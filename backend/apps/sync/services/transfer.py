@@ -276,15 +276,18 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
             if opened.gives_up is not None:
                 mark_declared(machine, first=opened.gives_up, bundle=sequence)
         else:
+            hides: dict[str, bool] = {}
             if opened.gives_up is not None:
-                give_up_received(
+                # The waiting hides now follow the replacement until it applies.
+                hides = give_up_received(
                     machine,
                     first=opened.gives_up,
                     before=sequence,
                     carried_entries=records.carried_entry_ids(opened.changes),
                     now=now,
                 )
-            hides = verified_hides(opened)
+            for identifier, nsfw in verified_hides(opened).items():
+                hides[identifier] = hides.get(identifier, False) or nsfw
             if hides:
                 received.pending_hides = hides
                 received.save(update_fields=["pending_hides"])

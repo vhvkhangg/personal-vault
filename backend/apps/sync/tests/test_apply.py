@@ -431,20 +431,26 @@ def test_held_peer_edit_retries_at_a_revision_in_its_history(desktop: Path) -> N
 
 
 @pytest.mark.django_db
-def test_a_refused_item_does_not_drop_a_valid_items_hide(desktop: Path) -> None:
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+def test_a_refused_item_does_not_drop_a_valid_items_hide(desktop: Path, nsfw: bool) -> None:
     story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    _, hide = _laptop_edit(story.pk, nsfw=True)
+    override = Sensitivity.PUBLIC if nsfw else Sensitivity.PRIVATE
+    _, hide = _laptop_edit(story.pk, nsfw=nsfw, sensitivity_override=override)
     deliver(desktop, [hide, {}])
-    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): True}
+    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): nsfw}
     assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert services.apply_received(now=NOW) == 0
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("created_at", ["bad timestamp", "2026-12-01T00:00:00"])
-def test_a_bad_bundle_timestamp_does_not_drop_a_valid_hide(desktop: Path, created_at: str) -> None:
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+def test_a_bad_bundle_timestamp_does_not_drop_a_valid_hide(
+    desktop: Path, created_at: str, nsfw: bool
+) -> None:
     story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    _, hide = _laptop_edit(story.pk, nsfw=True)
+    override = Sensitivity.PUBLIC if nsfw else Sensitivity.PRIVATE
+    _, hide = _laptop_edit(story.pk, nsfw=nsfw, sensitivity_override=override)
     payload = {
         "format": bundle.FORMAT, "version": bundle.VERSION, "machine": "laptop", "sequence": 1,
         "created_at": created_at, "schema": bundle.local_schema(), "changes": [hide],
@@ -457,7 +463,7 @@ def test_a_bad_bundle_timestamp_does_not_drop_a_valid_hide(desktop: Path, create
     (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(sealed)
 
     assert services.pull(now=NOW) == 1
-    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): True}
+    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): nsfw}
     assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert services.apply_received(now=NOW) == 0
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
