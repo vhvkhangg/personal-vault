@@ -55,8 +55,10 @@ class ReceivedBundle(models.Model):
     received_at = models.DateTimeField()
     applied_at = models.DateTimeField(null=True, blank=True)
     given_up_at = models.DateTimeField(null=True, blank=True)
-    # Entry UUID to NSFW flag. Peer hides are saved at receipt and cleared on apply.
+    # Entry UUID to NSFW flag. A hide can stay pending after apply if the entry is absent.
     pending_hides = models.JSONField(default=dict, blank=True)
+    # The pending hides inherited from given-up bundles, until this bundle applies.
+    taken_hides = models.JSONField(default=dict, blank=True)
 
     class Meta:
         verbose_name = "gói đã nhận"

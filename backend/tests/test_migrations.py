@@ -75,6 +75,32 @@ def test_removing_restore_through_keeps_machine_sequence_and_pending_hides() -> 
 
 
 @pytest.mark.django_db(transaction=True)
+def test_sync_taken_hides_migrates_without_changing_existing_pending_hides() -> None:
+    from apps.sync.models import ReceivedBundle
+
+    previous = ("sync", "0010_give_up")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old = old_apps.get_model("sync", "ReceivedBundle")
+    hides = {str(new_id()): True}
+    pk = old.objects.create(
+        machine="peer", sequence=5, received_at=datetime(2026, 12, 9, tzinfo=UTC),
+        pending_hides=hides,
+    ).pk  # fmt: skip
+    try:
+        call_command("migrate", "sync", verbosity=0)
+        receipt = ReceivedBundle.objects.get(pk=pk)
+        assert receipt.pending_hides == hides
+        assert receipt.taken_hides == {}
+        receipt.taken_hides = hides
+        receipt.save(update_fields=["taken_hides"])
+        call_command("migrate", *previous, verbosity=0)
+        assert old.objects.get(pk=pk).pending_hides == hides
+    finally:
+        call_command("migrate", "sync", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
 def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() -> None:
     # transaction=True tests start from flushed tables, so apply the seed here.
     call_command("migrate", "vault", "0006", verbosity=0)

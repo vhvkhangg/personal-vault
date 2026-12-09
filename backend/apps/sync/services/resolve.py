@@ -210,9 +210,10 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
             operation = SyncOperation.TOMBSTONE
         else:
             _write_there(found, rev=rev)
-            enforce_pending_hides()
             operation = SyncOperation.UPSERT
         _finish(found, rev=rev, operation=operation, how=ConflictClosed.TOOK_THERE, now=now)
+        if operation == SyncOperation.UPSERT:
+            enforce_pending_hides()
         conflict, incoming = found.conflict, found.incoming
         if not Machine.objects.filter(name=conflict.machine).exists():
             record_applied_change(

@@ -529,13 +529,117 @@ def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(
     deliver(drive, [send_back])
     assert services.apply_received(now=NOW) == 1
 
-    here = Entry.objects.get(pk=story.pk)
-    assert (here.nsfw, here.rev) == (True, peer_rev)
-    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
-    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+    public = list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk)
+    assert not public.exists()
     weak.refresh_from_db()
     strict.refresh_from_db()
     assert weak.pending_hides == strict.pending_hides == {}
+
+    # The peer still starts from its public revision when it edits again.
+    later_rev = uuid4()
+    public_record["entry"]["rating"] = 4
+    later = item(ENTRY_ENTITY, story.pk, base=peer_rev, rev=later_rev,
+                 record=with_rev(public_record, later_rev))  # fmt: skip
+    deliver(drive, [later])
+    assert services.apply_received(now=NOW) == 1
+
+    assert not public.exists()
+    here = Entry.objects.get(pk=story.pk)
+    assert here.nsfw
+    assert here.rev != peer_rev
+    [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    assert (hide.base_rev, hide.rev) == (peer_rev, here.rev)
+    assert services.push(now=NOW) == 5
+    [sent] = bundle.read_bundle((drive / "desktop-000005.age").read_bytes(), secret=SECRET).changes
+    assert sent["rev"] == str(hide.rev)
+    assert sent["record"]["entry"]["nsfw"] is True
+
+
+def test_own_restore_public_edit_cannot_drop_a_waiting_hide_on_the_peer(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    laptop_start = restore_files.with_name("laptop-start.sqlite3")
+    desktop_db = restore_files.with_name("desktop.sqlite3")
+    _save_test_db(laptop_start)
+    story = make_fiction("CANARY-PRIVATE taken hide", override=Sensitivity.PUBLIC)
+    assert services.sync_now(now=NOW).sent == 1
+    _save_test_db(desktop_db)
+
+    _load_test_db(laptop_start)
+    services.set_machine_name("laptop")
+    for number in range(1, 4):
+        make_fiction(f"CANARY-PRIVATE laptop history {number}")
+        assert services.sync_now(now=NOW).sent == number
+    vault.set_rating(story.pk, mode=PRIVATE, rating=3, now=NOW)
+    backup_rev = Entry.objects.get(pk=story.pk).rev
+    name = services.backup_now(now=NOW)
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    assert services.sync_now(now=NOW).sent == 4
+    _save_test_db(restore_files)
+
+    _load_test_db(desktop_db)
+    assert services.pull(now=NOW) == 4
+    third = drive / "laptop-000003.age"
+    delayed = third.read_bytes()
+    third.unlink()
+    assert services.apply_received(now=NOW) == 2
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=4)
+    assert waiting.applied_at is None
+    assert waiting.pending_hides == {str(story.pk): True}
+    _save_test_db(desktop_db)
+    third.write_bytes(delayed)
+    (drive / "laptop-000004.age").unlink()
+
+    _load_test_db(restore_files)
+    assert services.restore_backup_giving_up(name, now=NOW)
+    _load_test_db(restore_files)
+    assert services.sync_now(now=NOW).sent == 5
+    replacement = bundle.read_bundle((drive / "laptop-000005.age").read_bytes(), secret=SECRET)
+    assert replacement.gives_up == 4
+    [public_edit] = replacement.changes
+    assert public_edit["rev"] == str(backup_rev)
+    assert public_edit["record"]["entry"]["nsfw"] is False
+
+    _load_test_db(desktop_db)
+    assert services.pull(now=NOW) == 1
+    assert services.apply_received(now=NOW) == 2
+
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    here = Entry.objects.get(pk=story.pk)
+    assert (here.rating, here.nsfw) == (3, True)
+    [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    assert (hide.base_rev, hide.rev) == (backup_rev, here.rev)
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+
+@pytest.mark.parametrize(
+    ("ask_before_restore", "missing", "ask_from"), [(True, 3, 2), (False, 2, 3)]
+)
+def test_peer_ask_and_restore_declaration_keep_the_lower_number(
+    restore_files: Path, drive: Path, ask_before_restore: bool, missing: int, ask_from: int,
+) -> None:  # fmt: skip
+    make_fiction("CANARY-PRIVATE revision 1")
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+    for number in range(2, 4):
+        make_fiction(f"CANARY-PRIVATE revision {number}")
+        assert services.sync_now(now=NOW).sent == number
+    if ask_before_restore:
+        deliver(drive, [], asks={"desktop": ask_from})
+    _save_test_db(restore_files)
+    (drive / f"desktop-{missing:06d}.age").unlink()
+
+    assert services.restore_backup_giving_up(name, now=NOW)
+    _load_test_db(restore_files)
+    if not ask_before_restore:
+        deliver(drive, [], asks={"desktop": ask_from})
+
+    assert Machine.objects.get().sequence == 1
+    pending = GiveUp.objects.get(machine="desktop", before_sequence__isnull=True)
+    assert (pending.from_sequence, pending.asked_at) == (2, NOW)
+    [problem] = selectors.machine_status(mode=PRIVATE).problems
+    assert problem.message == "Máy kia nhờ gửi lại từ gói 2: gửi ở lần đồng bộ tới"
 
 
 def test_backup_between_two_unsent_edits_replays_the_coalesced_change(

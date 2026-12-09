@@ -38,10 +38,20 @@ def ask_resend(*, machine: str, sequence: int, now: datetime) -> None:
         request.save(update_fields=["from_sequence", "asked_at", "asked_in"])
 
 
+def last_received_sequence(machine: str) -> int:
+    return (
+        ReceivedBundle.objects.filter(machine=machine)
+        .order_by("-sequence")
+        .values_list("sequence", flat=True)
+        .first()
+        or 0
+    )
+
+
 def note_ask(number: int, *, now: datetime) -> None:
     """Remember an ask in the receipt transaction, even if its items will not apply."""
     own = Machine.objects.get()
-    if number > own.sequence:
+    if number > max(own.sequence, last_received_sequence(own.name)):
         logger.warning("ignoring resend request for unwritten bundle %s", number)
         return
     declare_give_up(number, asked_at=now)
@@ -52,9 +62,10 @@ def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
         machine=Machine.objects.get().name, before_sequence=None,
         defaults={"from_sequence": number, "asked_at": asked_at},
     )  # fmt: skip
-    if not created and number < pending.from_sequence:
-        pending.from_sequence = number
-        pending.save(update_fields=["from_sequence"])
+    if not created:
+        pending.from_sequence = min(pending.from_sequence, number)
+        pending.asked_at = pending.asked_at or asked_at
+        pending.save(update_fields=["from_sequence", "asked_at"])
 
 
 def _keep_hide(entry_id: UUID, *, nsfw: bool) -> None:
@@ -71,6 +82,19 @@ def _record_hide_change(entry_id: UUID, *, base: UUID | None) -> None:
     vault.record_change(ENTRY_ENTITY, entry_id, base_rev=base, rev=revision)
 
 
+def apply_taken_hides(hides: dict[str, bool]) -> set[str]:
+    """Record the hides that change an entry and return the ids still absent."""
+    absent = set()
+    for identifier, nsfw in hides.items():
+        entry_id = UUID(identifier)
+        present, base = local_rev(ENTRY_ENTITY, entry_id)
+        if not present:
+            absent.add(identifier)
+        elif apply_hide(entry_id, nsfw=nsfw):
+            _record_hide_change(entry_id, base=base)
+    return absent
+
+
 @transaction.atomic
 def give_up_own(*, first: int, last: int, hides: dict[int, dict[str, bool]], now: datetime) -> None:
     """Close the lost range and make the strictest readable hides local changes."""
@@ -79,14 +103,7 @@ def give_up_own(*, first: int, last: int, hides: dict[int, dict[str, bool]], now
     for saved in hides.values():
         for identifier, nsfw in saved.items():
             strictest[identifier] = strictest.get(identifier, False) or nsfw
-    absent = set()
-    for identifier, nsfw in strictest.items():
-        entry_id = UUID(identifier)
-        present, base = local_rev(ENTRY_ENTITY, entry_id)
-        if not present:
-            absent.add(identifier)
-        elif apply_hide(entry_id, nsfw=nsfw):
-            _record_hide_change(entry_id, base=base)
+    absent = apply_taken_hides(strictest)
     for numbers in batched(range(first, last + 1), 500, strict=False):
         ReceivedBundle.objects.bulk_create([
             ReceivedBundle(
@@ -115,7 +132,8 @@ def give_up_received(
         for identifier, nsfw in row.pending_hides.items():
             hides[identifier] = hides.get(identifier, False) or nsfw
         row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
-        row.save(update_fields=["given_up_at", "applied_at", "pending_hides"])
+        row.taken_hides = {}
+        row.save(update_fields=["given_up_at", "applied_at", "pending_hides", "taken_hides"])
     for identifier, nsfw in hides.items():
         entry_id = UUID(identifier)
         if entry_id not in carried_entries:

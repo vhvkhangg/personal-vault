@@ -375,6 +375,8 @@ def test_a_give_up_keeps_the_hide_until_the_absent_entry_is_written(
     assert resend.applied_at == NOW
     assert resend.pending_hides == {str(story.pk): True}
     vault.remove_name(blocking.pk, mode=PRIVATE, now=T0)
+    pending = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    base = held["rev"]
     if resolution == "retry":
         services.apply_received(now=NOW)
     else:
@@ -382,13 +384,32 @@ def test_a_give_up_keeps_the_hide_until_the_absent_entry_is_written(
         assert detail is not None
         seen = services.Seen(here=detail.here_rev, there=detail.there_rev)
         services.take_there(conflict.pk, mode=PRIVATE, seen=seen, now=NOW)
+        base = pending.get(base_rev=base).rev
 
-    assert Entry.objects.get(pk=story.pk).nsfw
-    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    public = vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk)
+    assert not public.exists()
     resend.refresh_from_db()
     assert resend.pending_hides == {}
+    later = _edit(story.pk, base, rating=4, nsfw=False, sensitivity_override=Sensitivity.PUBLIC)
+    _peer_file(desktop, 6, later)
+    _pull_apply()
+
+    assert not public.exists()
+    here = Entry.objects.get(pk=story.pk)
+    assert here.nsfw
+    assert here.rev != base
+    hide_change = pending.get(base_rev=base)
+    assert hide_change.rev == here.rev
+    assert pending.count() == (1 if resolution == "retry" else 2)
+    assert services.push(now=NOW) == 1
+    [sent] = [change for change in _sent(desktop, 1).changes if change["id"] == str(story.pk)]
+    assert sent["base_rev"] == str(held["rev"])
+    assert sent["rev"] == str(hide_change.rev)
+    assert sent["record"]["entry"]["nsfw"] is True
+    if resolution == "take there":
+        assert sent["earlier_revs"] == [str(base)]
     vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
-    assert vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert public.exists()
 
 
 def test_a_resend_replaces_the_older_held_version_in_the_conflict(desktop: Path) -> None:
@@ -422,16 +443,18 @@ def test_a_second_give_up_moves_the_hide_again_until_the_latest_resend_applies(
     waiting = ReceivedBundle.objects.get(machine="laptop", sequence=5)
     assert waiting.applied_at is None
     assert waiting.pending_hides == {str(story.pk): True}
+    assert waiting.taken_hides == waiting.pending_hides
 
     _peer_file(desktop, 6, {}, gives_up=5)
     _pull_apply()
 
     waiting.refresh_from_db()
     assert waiting.given_up_at == NOW
-    assert waiting.pending_hides == {}
+    assert waiting.taken_hides == waiting.pending_hides == {}
     latest = ReceivedBundle.objects.get(machine="laptop", sequence=6)
     assert latest.applied_at is None
     assert latest.pending_hides == {str(story.pk): True}
+    assert latest.taken_hides == latest.pending_hides
     assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     with pytest.raises(vault.UnhideWaitsForHide):
         vault.set_sensitivity(
@@ -439,6 +462,8 @@ def test_a_second_give_up_moves_the_hide_again_until_the_latest_resend_applies(
         )
     _peer_file(desktop, 6, gives_up=5)
     assert services.apply_received(now=NOW) == 1
+    latest.refresh_from_db()
+    assert latest.taken_hides == latest.pending_hides == {}
     vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0)
     assert vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
 
@@ -537,10 +562,16 @@ def test_a_given_up_waiting_hide_follows_the_resend(
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
 
     pending = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
-    if resend != "omitted":
+    if resend == "hidden":
         assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
-        assert public.exists() == (resend == "public")
+        assert not public.exists()
         assert not pending.exists()
+    elif resend == "public":
+        assert not public.exists()
+        here = Entry.objects.get(pk=story.pk)
+        change = pending.get()
+        assert (change.base_rev, change.rev) == (resent["rev"], here.rev)
+        assert (here.nsfw, here.sensitivity_override) == (nsfw, hidden_override)
     elif not present:
         assert not Entry.objects.filter(pk=story.pk).exists()
         assert not pending.exists()
@@ -575,6 +606,34 @@ def test_a_slow_hide_arriving_with_the_resend_does_not_make_a_conflict(desktop: 
     assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
     assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+
+
+def test_a_resends_own_trial_write_hide_is_not_saved_as_a_local_change(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE public resend", override=Sensitivity.PUBLIC)
+    other = make_fiction("CANARY-PRIVATE holds the name")
+    blocking = vault.add_name(
+        other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+        primary=False, now=T0,
+    )  # fmt: skip
+    assert services.push(now=NOW) == 1
+    free_name = _edit(other.pk, Entry.objects.get(pk=other.pk).rev)
+    names = free_name["record"]["children"]["vault.entryname"]
+    free_name["record"]["children"]["vault.entryname"] = [
+        row for row in names if row["id"] != blocking.pk
+    ]
+    resent = _edit(story.pk, None, earlier=(story.rev,), rating=4)
+    resent["record"]["children"]["vault.entryname"][0]["id"] = blocking.pk
+    _peer_file(desktop, 2, resent, free_name, gives_up=1)
+
+    assert services.pull(now=NOW) == 1
+    receipt = ReceivedBundle.objects.get(machine="laptop", sequence=2)
+    assert receipt.pending_hides[str(story.pk)] is False  # the name still clashes at receipt
+    assert receipt.taken_hides == {}
+    assert services.apply_received(now=NOW) == 1
+
+    assert vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert Entry.objects.get(pk=story.pk).rev == resent["rev"]
     assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
 
 

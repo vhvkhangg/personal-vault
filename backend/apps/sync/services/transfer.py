@@ -29,6 +29,7 @@ from apps.sync.services.apply import apply_received, enforce_pending_hides, veri
 from apps.sync.services.lost import (
     give_up_own,
     give_up_received,
+    last_received_sequence,
     mark_declared,
     mark_pushed,
     note_ask,
@@ -182,7 +183,9 @@ def _push(session: _Session, *, now: datetime) -> int | None:
         vault.mark_sent(change_ids, at=now, bundle=None)
         return None
     # Past every file of ours too: a bundle written before a crash is never replaced.
-    sequence = max(machine.sequence, _highest_own(session), _last_received(machine.name)) + 1
+    sequence = (
+        max(machine.sequence, _highest_own(session), last_received_sequence(machine.name)) + 1
+    )
     # The timer supplies the start time, which can predate an edit in this snapshot.
     latest_ms = max(
         (change_id.time for change_id in change_ids if change_id.version == 7), default=0
@@ -250,16 +253,6 @@ def _passphrase_matches(session: _Session, machine: str) -> bool:
     return True
 
 
-def _last_received(machine: str) -> int:
-    return (
-        ReceivedBundle.objects.filter(machine=machine)
-        .order_by("-sequence")
-        .values_list("sequence", flat=True)
-        .first()
-        or 0
-    )
-
-
 @sensitive_variables()
 def _read_checked(session: _Session, machine: str, sequence: int, name: str) -> bundle.Bundle:
     opened = bundle.read_bundle(session.folder.read(name), secret=session.secret)
@@ -284,21 +277,23 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
             if opened.gives_up is not None:
                 mark_declared(machine, first=opened.gives_up, bundle=sequence)
         else:
-            hides: dict[str, bool] = {}
+            taken_hides: dict[str, bool] = {}
             if opened.gives_up is not None:
                 # The waiting hides now follow the replacement until it applies.
-                hides = give_up_received(
+                taken_hides = give_up_received(
                     machine,
                     first=opened.gives_up,
                     before=sequence,
                     carried_entries=records.carried_entry_ids(opened.changes),
                     now=now,
                 )
-            for identifier, nsfw in verified_hides(opened).items():
+            hides = verified_hides(opened)
+            for identifier, nsfw in taken_hides.items():
                 hides[identifier] = hides.get(identifier, False) or nsfw
             if hides:
                 received.pending_hides = hides
-                received.save(update_fields=["pending_hides"])
+                received.taken_hides = taken_hides
+                received.save(update_fields=["pending_hides", "taken_hides"])
                 enforce_pending_hides()
             requested = opened.asks.get(session.machine.name)
             if requested is not None:
@@ -314,7 +309,7 @@ def _pull_machine(
     if not own and not _passphrase_matches(session, machine):
         _set_problem(machine, ProblemKind.OTHER_PASSPHRASE, sequence=None, now=now)
         return 0, False
-    sequence = max(_last_received(machine), session.machine.sequence if own else 0) + 1
+    sequence = max(last_received_sequence(machine), session.machine.sequence if own else 0) + 1
     received = 0
     stuck = False
     for number, name in sorted(files.items()):
@@ -391,7 +386,7 @@ def _lost_ranges(lost: list[int]) -> tuple[str, ...]:
 def _scan_own(session: _Session, *, through: int) -> tuple[dict[int, bundle.Bundle], list[int]]:
     """Check every known own number above the backup without recording receipts."""
     files = _own_files(session)
-    first = max(session.machine.sequence, _last_received(session.machine.name)) + 1
+    first = max(session.machine.sequence, last_received_sequence(session.machine.name)) + 1
     expected = first
     opened = {}
     lost: list[int] = []

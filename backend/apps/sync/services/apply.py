@@ -42,10 +42,9 @@ from apps.sync.models import (
     SyncProblem,
     Tombstone,
 )
-from apps.sync.services.lost import note_send_back
+from apps.sync.services.lost import apply_taken_hides, note_send_back
 from apps.vault import services as vault
 from apps.vault.replica import (
-    ENTRY_ENTITY,
     Prepared,
     RefusedRecord,
     Shapes,
@@ -531,12 +530,11 @@ def _apply_bundle_with(
         if received.machine != own and opened.gives_up is not None:
             note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
         received.applied_at = now
-        received.pending_hides = {
-            identifier: nsfw
-            for identifier, nsfw in received.pending_hides.items()
-            if not local_rev(ENTRY_ENTITY, UUID(identifier))[0]
-        }
-        received.save(update_fields=["applied_at", "pending_hides"])
+        # The bundle's own items carry their sensitivity, including items still held.
+        # Only inherited hides can outlive this apply and become local changes.
+        received.pending_hides = received.taken_hides
+        received.taken_hides = {}
+        received.save(update_fields=["applied_at", "pending_hides", "taken_hides"])
         enforce_pending_hides()
     return _BundleOutcome.APPLIED
 
@@ -708,20 +706,25 @@ def _hide_from_waiting(
 
 
 def enforce_pending_hides() -> None:
-    """Enforce waiting hides and consume applied hides once their entries arrive."""
-    saved = ReceivedBundle.objects.exclude(pending_hides={})
-    hides: dict[str, bool] = {}
-    for row in saved:
-        remaining = {}
+    """Keep waiting hides provisional and record taken hides once their entries arrive."""
+    waiting: dict[str, bool] = {}
+    taken: dict[str, bool] = {}
+    applied = []
+    for row in ReceivedBundle.objects.exclude(pending_hides={}):
+        if row.applied_at is None:
+            hides = waiting
+        else:
+            hides = taken
+            applied.append(row)
         for identifier, nsfw in row.pending_hides.items():
-            if row.applied_at is not None and not local_rev(ENTRY_ENTITY, UUID(identifier))[0]:
-                remaining[identifier] = nsfw
-            else:
-                hides[identifier] = hides.get(identifier, False) or nsfw
-        if row.applied_at is not None and remaining != row.pending_hides:
+            hides[identifier] = hides.get(identifier, False) or nsfw
+    absent = apply_taken_hides(taken)
+    for row in applied:
+        remaining = {key: nsfw for key, nsfw in row.pending_hides.items() if key in absent}
+        if remaining != row.pending_hides:
             row.pending_hides = remaining
             row.save(update_fields=["pending_hides"])
-    for identifier, nsfw in hides.items():
+    for identifier, nsfw in waiting.items():
         stamp_pending_hide(UUID(identifier), nsfw=nsfw)
 
 

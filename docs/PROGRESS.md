@@ -6,8 +6,8 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 5, slice 9 — Restoring past an own lost bundle**
-  (`docs/roadmap.md`, `docs/modules/sync.md` → Slice 9). Step: **fix review round 1 (Codex)**,
-  `docs/plans/5-9-restore-give-up.md` → Review; then `/review` round 2.
+  (`docs/roadmap.md`, `docs/modules/sync.md` → Slice 9). Step: **review round 2 (Claude)**,
+  `docs/plans/5-9-restore-give-up.md` → Review.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
