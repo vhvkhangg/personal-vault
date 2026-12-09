@@ -5,9 +5,9 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 5, slice 10 — Real run between the two machines** (`docs/roadmap.md`).
-  Step: **spec and plan (Claude)**, in a fresh session with `/resume`; it needs
-  `PV_SYNC_DIR` on both machines (Owner actions).
+- **Phase 5 whole-code review** (`docs/workflow.md` → Phase review). Step: **review
+  (Claude)**, in a fresh session with `/resume`. Slice 10 (real run) waits for the
+  desktop; Phase 6 follows the review (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -26,11 +26,13 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 (order only, `people` slice 5).
 
 ## Next
-- Phase 5: slice 10 (real run between the two machines), then the Phase 5 whole-code review (`docs/workflow.md` → Phase review).
+- Phase 6 (finance) once the Phase 5 review findings are fixed; Phase 5 slice 10 (real run)
+  when the owner sets up the desktop.
 
 ## Owner actions
-- [ ] For real sync (slice 10, next): add `PV_SYNC_DIR` (a folder inside
-      Google Drive for desktop) to `.env` on both machines.
+- [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`
+      (a folder inside Google Drive for desktop) to `.env`; the laptop alone is enough
+      for backups, both machines for slice 10.
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it.
 

@@ -56,7 +56,8 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 8. A bundle of the other machine lost for good (missing, damaged or refused): the
    waiting machine asks, the writer sends again, both give it up (owner, 2026-12-08).
 9. Restoring past an own lost bundle (owner, 2026-12-08).
-10. Real run between the two machines.
+10. Real run between the two machines. Deferred until the desktop is set up; the Phase 5
+    review and Phase 6 go first (owner, 2026-12-09).
 
 ## Phase 6 — finance
 1. Wallets, currencies, categories.
