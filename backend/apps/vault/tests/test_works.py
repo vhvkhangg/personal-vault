@@ -5,12 +5,17 @@ tests guard both (Template Method: a module adds rules, never drops one).
 """
 
 import unicodedata
+from collections.abc import Callable
+from datetime import timedelta
 
 import pytest
 
 from apps.fiction.models import Fiction, FictionFormat
+from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import T0, make_fiction
-from apps.vault.models import Country, Language, NameLanguage
+from apps.film.services import update_film
+from apps.film.tests.factories import make_film
+from apps.vault.models import Country, Entry, Language, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceNotFound, search_global
 from apps.vault.services import (
     InvalidWorkValue,
@@ -80,6 +85,37 @@ def test_an_empty_change_writes_nothing() -> None:
     update(story)
     story.refresh_from_db()
     assert story.rev == rev
+
+
+@pytest.mark.parametrize("kind", ["story", "film"])
+@pytest.mark.django_db
+def test_resending_every_work_value_writes_nothing(kind: str) -> None:
+    work = WorkData(
+        country_id=Country.objects.get(code="JP").pk,
+        original_language_id=Language.objects.get(code="ja").pk,
+        year=2024,
+        progress="Chapter one",
+        review="CANARY-PRIVATE example review",
+    )
+    changes = work.as_changes()
+    entry: Entry
+    update_entry: Callable[..., Entry]
+    if kind == "story":
+        story = entry = make_fiction(work=work)
+        changes.update(format=story.format, chapter_count=story.chapter_count)
+        update_entry = update_fiction
+    else:
+        film = entry = make_film(work=work)
+        changes.update(format=film.format, style=film.style, adapted_from=film.adapted_from_id)
+        update_entry = update_film
+    rev, updated_at = entry.rev, entry.updated_at
+    outbox = SyncChange.objects.filter(entity_id=entry.pk)
+    count = outbox.count()
+
+    update_entry(entry.pk, mode=PRIVATE, now=T0 + timedelta(hours=1), changes=changes)
+
+    entry.refresh_from_db()
+    assert (entry.rev, entry.updated_at, outbox.count()) == (rev, updated_at, count)
 
 
 @pytest.mark.parametrize(

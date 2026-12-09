@@ -204,6 +204,7 @@ def update_work[M: Entry](
         raise InvalidWorkValue
     values = _work_values({k: v for k, v in changes.items() if k in WORK_FIELDS}, mode=mode)
     values.update({k: v for k, v in changes.items() if k in own_fields})
+    values = {key: value for key, value in values.items() if getattr(entry, key) != value}
     if not values:  # nothing to change: no write, no sync churn
         return entry
     for key, value in values.items():
