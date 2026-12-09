@@ -111,8 +111,9 @@ Special cases handled in their own selector or service:
   of an entry waiting in a conflict is PRIVATE (or NSFW) and this machine's is PUBLIC,
   this machine's entry becomes PRIVATE (and NSFW) straight away; the rest of the
   conflict waits for the owner ([modules/sync.md](modules/sync.md) → Slice 4). The
-  hides of a received bundle that has to wait apply too, and a local unhide cannot
-  undo them while it waits (Slice 6).
+  hides of a received bundle apply as soon as it is received, before it is applied,
+  and a local unhide cannot undo them until it is applied: it is refused with a fixed
+  message (Slices 6–7).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path. Decrypted PRIVATE thumbnails are not written to disk where
   Explorer, Photos or Windows Search can show them.

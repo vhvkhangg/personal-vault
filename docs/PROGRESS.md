@@ -5,9 +5,9 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 5, slice 7 — The open items of the slice 6 review** (`docs/roadmap.md`,
-  `docs/modules/sync.md` → Slice 7). Step: **review (Claude)**, plan
-  `docs/plans/5-7-review-items.md`.
+- **Phase 5, slice 8 — A bundle of the other machine lost for good**
+  (`docs/roadmap.md`, `docs/modules/sync.md` → Slice 8, spec approved 2026-12-09).
+  Step: **plan (Claude)**, in a fresh session with `/resume`.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -20,14 +20,14 @@ session-start hook prints it every time.
 | 2 Privacy foundation | login, privacy mode, entry core + canary, names + dedup, tags, trash, search, reference data (`users.md`, `vault.md`); phase review 3 rounds | 2026-11-26 |
 | 3 Fiction and film | Work + fiction, film, portability export (`fiction.md`, `film.md`, `portability.md`); phase review 2 rounds | 2026-11-26 |
 | 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`) | 2026-11-30 |
-| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore (`sync.md`) | slices 1–5 by 2026-12-02; slice 6 2026-12-09 |
+| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore, slice 6 review items (`sync.md`) | slices 1–5 by 2026-12-02; slices 6–7 2026-12-09 |
 
 Known limits: a credit with a trashed end keeps its old position number when others move
 (order only, `people` slice 5).
 
 ## Next
-- Phase 5: slice 8 (a bundle of the other machine lost for good), slice 9 (restoring
-  past an own lost bundle), slice 10 (real run between the two machines), then the Phase 5 whole-code review (`docs/workflow.md` → Phase review).
+- Phase 5: slice 9 (restoring past an own lost bundle), slice 10 (real run between the
+  two machines), then the Phase 5 whole-code review (`docs/workflow.md` → Phase review).
 
 ## Owner actions
 - [ ] For real sync (slice 10, not needed yet): add `PV_SYNC_DIR` (a folder inside

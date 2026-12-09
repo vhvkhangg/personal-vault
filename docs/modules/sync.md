@@ -808,6 +808,21 @@ machine survives a crash followed by a vanished bundle file.
   sync keeps the entry hidden and shows the problem.
 - Item 4 as stated.
 
+### Settled in the build (review, 2026-12-09)
+- Only a slot held by an own change is taken; a slot holding the other machine's version
+  keeps its protection, so a restore still refuses (as in slice 6) until the other
+  machine's bundle that frees it arrives.
+- Hides saved at receipt are enforced in the receipt transaction. Like slice 6's waiting
+  hides, an entry already PRIVATE by its module default gets the PRIVATE override this
+  way, with no new rev and no outbox change; it stays when the item then conflicts or is
+  skipped (fails closed).
+- The unhide guard refuses even a request equal to the fields here, and is tested over
+  every combination (waiting hide × override × NSFW).
+- Known limit (inference): a hide is judged at receipt against this machine's state
+  before earlier bundles of the same pull apply, so a trial write that clashes with a
+  unique value an earlier bundle would free counts as a hide (fails closed); it stays
+  only if that item then conflicts or is skipped.
+
 ## Slice 8 — A bundle of the other machine lost for good
 
 ### What the owner gets
