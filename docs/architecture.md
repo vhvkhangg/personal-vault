@@ -75,8 +75,10 @@ flowchart BT
 - `vault` and `shared` never import feature apps.
 - Cross-cutting apps never import feature apps. Feature apps register their handlers
   (exporter, RAG source) into the cross-cutting app's registry in `AppConfig.ready()`
-  (Registry pattern). `sync` needs none: `vault.internal` reads every synced model by the record
-  table's rules ([modules/sync.md](modules/sync.md) → Slice 2).
+  (Registry pattern). `sync` reads every synced model through `vault.internal` by the
+  record table's rules ([modules/sync.md](modules/sync.md) → Slice 2); its one hook is
+  `vault.hide_guards`, which tells `vault` that a waiting hide forbids an unhide
+  (Slice 6). An architecture test checks that `vault` imports no other app.
 
 ## Settings
 

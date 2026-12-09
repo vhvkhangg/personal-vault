@@ -102,14 +102,17 @@ Special cases handled in their own selector or service:
   relationship, later a credit), including those to hidden entries, with the same answer
   as when there are none; refusing would tell that a hidden link exists. Sync stays
   right: the purge's tombstone removes the same links on the other machine.
-- **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). They read
-  through an internal scope in `vault` that `api` and `admin` cannot import
-  (import-linter). Sync apply writes through `vault.replica`, which only the apply may
+- **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). Sync and
+  indexing read through an internal scope in `vault` that `api` and `admin` cannot
+  import (import-linter); a backup copies the whole database file and leaves the
+  machine only sealed. Sync apply writes through `vault.replica`, which only the apply may
   import. A conflict where either version is PRIVATE is hidden in PUBLIC mode, including
   from counts. A hide wins at once (owner, 2026-12-01): when the other machine's version
   of an entry waiting in a conflict is PRIVATE (or NSFW) and this machine's is PUBLIC,
   this machine's entry becomes PRIVATE (and NSFW) straight away; the rest of the
-  conflict waits for the owner ([modules/sync.md](modules/sync.md) → Slice 4).
+  conflict waits for the owner ([modules/sync.md](modules/sync.md) → Slice 4). The
+  hides of a received bundle that has to wait apply too, and a local unhide cannot
+  undo them while it waits (Slice 6).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path. Decrypted PRIVATE thumbnails are not written to disk where
   Explorer, Photos or Windows Search can show them.

@@ -5,12 +5,10 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 5, slice 6 — Backups and restore.** Owner approved the design (2026-12-08):
-  restore replays this machine's own newer bundles; both machines back up, 14 days with
-  a backup + 12 monthly, old copies deleted after the new one is checked; daily through
-  the 15-minute timer, a button and a command; restore by command with the app stopped,
-  the current database moved aside; clearing old sync bundles and media deferred.
-  Spec and plan in `docs/plans/5-6-backup.md`. Step: **fix review (Codex)**; owner allowed one more round (2026-12-08).
+- **Phase 5, slice 7 — A bundle lost for good** (`docs/roadmap.md`), on either
+  machine; it also takes the open items of the slice 6 review, a known restore bug
+  first (`docs/modules/sync.md` → Slice 6 → Deferred). Step: **spec and plan
+  (Claude)**, in a fresh session with `/resume`.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -23,15 +21,14 @@ session-start hook prints it every time.
 | 2 Privacy foundation | login, privacy mode, entry core + canary, names + dedup, tags, trash, search, reference data (`users.md`, `vault.md`); phase review 3 rounds | 2026-11-26 |
 | 3 Fiction and film | Work + fiction, film, portability export (`fiction.md`, `film.md`, `portability.md`); phase review 2 rounds | 2026-11-26 |
 | 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`) | 2026-11-30 |
-| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts (`sync.md`) | slices 1–5 by 2026-12-02 |
+| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore (`sync.md`) | slices 1–5 by 2026-12-02; slice 6 2026-12-09 |
 
 Known limits: a credit with a trashed end keeps its old position number when others move
 (order only, `people` slice 5).
 
 ## Next
-- Phase 5: slice 6 (backups), slice 7 (a bundle lost for good), slice 8 (real run
-  between the two machines), then the
-  Phase 5 whole-code review (`docs/workflow.md` → Phase review).
+- Phase 5: slice 7 (a bundle lost for good), slice 8 (real run between the two
+  machines), then the Phase 5 whole-code review (`docs/workflow.md` → Phase review).
 
 ## Owner actions
 - [ ] For real sync (slice 8, not needed yet): add `PV_SYNC_DIR` (a folder inside

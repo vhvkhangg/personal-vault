@@ -749,7 +749,19 @@ sent; its changes are all here already and are skipped.
   whose name differs from the backup's.
 - **A bundle lost for good** (missing or unreadable), of either machine: slice 7
   (owner, 2026-12-08), before the real run. Until then a gap waits, shown as a problem, and
-  restore refuses.
+  restore refuses. Slice 7 also takes the open items of the slice 6 review (owner,
+  2026-12-09):
+  - **Known bug** (`services/apply.py`, the own-bundle rollback for a shared conflict
+    slot): two conflicts on one record resolved on this machine between the backup and
+    the restore can leave an own bundle waiting for a peer change that the skip rule
+    above never applies, so the restore refuses although every file is fine (traced
+    by reading, not run). Fix: once a pass applies nothing, apply each such own bundle
+    once without the slot protection (its newer own change takes the slot); test it
+    end to end through `restore_backup`.
+  - A refused unhide returns silently: raise a domain error with a fixed text.
+  - Save a peer bundle's verified hides with its receipt, so a crash before apply
+    followed by a vanished file still keeps them.
+  - Test that later peer bundles go on after a skipped peer change.
 
 Decisions (owner, 2026-12-08): catching up from this machine's own bundles after a
 restore; both machines back up, each its own files; 14 days with a backup + 12 months;
