@@ -14,7 +14,7 @@ command. Errors are fixed texts, never a record value or the passphrase.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -27,6 +27,7 @@ from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.services.apply import apply_received, enforce_pending_hides, verified_hides
 from apps.sync.services.lost import (
+    give_up_own,
     give_up_received,
     mark_declared,
     mark_pushed,
@@ -72,6 +73,13 @@ class SyncResult:
     sent: int | None  # the bundle number written, None when nothing waited
     received: int
     applied: int = 0  # received bundles applied (slice 4)
+
+
+@dataclass(frozen=True)
+class CatchUp:
+    lost: tuple[str, ...] = ()
+    waiting: tuple[str, ...] = ()
+    given_up: range = range(0)
 
 
 @dataclass(frozen=True)
@@ -367,31 +375,41 @@ def _bundle_numbers(first: int, last: int) -> str:
     return f"{first:06d}" if first == last else f"{first:06d}-{last:06d}"
 
 
+def _lost_ranges(lost: list[int]) -> tuple[str, ...]:
+    first = last = lost[0]
+    groups = []
+    for number in lost[1:]:
+        if number != last + 1:
+            groups.append(_bundle_numbers(first, last))
+            first = number
+        last = number
+    groups.append(_bundle_numbers(first, last))
+    return tuple(groups)
+
+
 @sensitive_variables()
-def _receive_restore_history(session: _Session, *, through: int, now: datetime) -> tuple[str, ...]:
-    """Check all known numbers, recording the readable files even beyond a gap."""
+def _scan_own(session: _Session, *, through: int) -> tuple[dict[int, bundle.Bundle], list[int]]:
+    """Check every known own number above the backup without recording receipts."""
     files = _own_files(session)
     first = max(session.machine.sequence, _last_received(session.machine.name)) + 1
     expected = first
-    issues = []
+    opened = {}
+    lost: list[int] = []
     for sequence in sorted(number for number in files if number >= first):
-        if expected < sequence:
-            issues.append(_bundle_numbers(expected, sequence - 1))
+        lost.extend(range(expected, sequence))
         try:
-            opened = _read_checked(session, session.machine.name, sequence, files[sequence])
+            opened[sequence] = _read_checked(
+                session, session.machine.name, sequence, files[sequence]
+            )
         except OSError, bundle.BundleError:
-            issues.append(_bundle_numbers(sequence, sequence))
-        else:
-            _record_receipt(session, opened, now=now)
+            lost.append(sequence)
         expected = sequence + 1
-    if expected <= through:
-        issues.append(_bundle_numbers(expected, through))
-    return tuple(issues)
+    lost.extend(range(expected, through + 1))
+    return opened, lost
 
 
 @sensitive_variables()
-def restore_catchup(*, secret: str, now: datetime, through: int) -> tuple[str, ...]:
-    """Replay the offline copy only when all known own bundles are available."""
+def _restore_session(*, secret: str) -> _Session:
     machine = Machine.objects.first()
     if machine is None:
         raise NotSetUp
@@ -399,17 +417,51 @@ def restore_catchup(*, secret: str, now: datetime, through: int) -> tuple[str, .
     if folder is None:
         raise NoSyncFolder
     with _folder_errors():
-        session = _Session(machine=machine, secret=secret, folder=folder, names=folder.names())
-        through = max(through, _highest_own(session), _last_received(machine.name))
-        issues = _receive_restore_history(session, through=through, now=now)
-    if issues:
-        return issues
+        return _Session(machine=machine, secret=secret, folder=folder, names=folder.names())
+
+
+@sensitive_variables()
+def _replay_restore(
+    session: _Session, opened: Iterable[bundle.Bundle], *, now: datetime
+) -> tuple[str, ...]:
+    for received in opened:
+        _record_receipt(session, received, now=now)
     _pull(session, now=now)
     apply_received(now=now)
     still_waiting = ReceivedBundle.objects.filter(
-        machine=machine.name, applied_at__isnull=True
+        machine=session.machine.name, applied_at__isnull=True
     ).order_by("sequence").values_list("sequence", flat=True)  # fmt: skip
     return tuple(_bundle_numbers(number, number) for number in still_waiting)
+
+
+@sensitive_variables()
+def restore_catchup(*, secret: str, now: datetime, through: int) -> CatchUp:
+    """Replay the offline copy only when all known own bundles are available."""
+    session = _restore_session(secret=secret)
+    opened, lost = _scan_own(session, through=through)
+    if lost:
+        return CatchUp(lost=_lost_ranges(lost))
+    return CatchUp(waiting=_replay_restore(session, opened.values(), now=now))
+
+
+@sensitive_variables()
+def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> CatchUp:
+    """Replay the intact prefix, keeping only the readable hides from the lost suffix."""
+    session = _restore_session(secret=secret)
+    opened, lost = _scan_own(session, through=through)
+    if not lost:
+        return CatchUp(waiting=_replay_restore(session, opened.values(), now=now))
+    first, last = lost[0], max(lost[-1], max(opened, default=0))
+    waiting = _replay_restore(
+        session, (row for number, row in opened.items() if number < first), now=now
+    )
+    if waiting:
+        return CatchUp(waiting=waiting)
+    # A local hide must descend from the replayed revision, including entries created
+    # by the intact prefix. The candidate stays offline throughout catch-up.
+    hides = {number: verified_hides(row) for number, row in opened.items() if number >= first}
+    give_up_own(first=first, last=last, hides=hides, now=now)
+    return CatchUp(given_up=range(first, last + 1))
 
 
 @sensitive_variables()

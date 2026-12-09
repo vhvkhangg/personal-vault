@@ -46,6 +46,9 @@ before the rehearsal. Make sure yesterday's backup has arrived in the Drive fold
    `scripts\restore.cmd <filename>` with yesterday's filename. Check the date and type
    `yes` to confirm. Restore applies this machine's newer sync bundles before it
    finishes. If it reports missing or unreadable bundles, wait for Drive and retry.
+   If Drive will never have them (deleted or damaged), run
+   `scripts\restore.cmd <filename> --give-up`. The command lists the bundles it gives up.
+   The other machine sends back what it received from them at the next sync. The rest is lost.
 3. Start the app with `scripts\start.cmd`, sign in, and check a known record. If the
    app opens empty, follow step 4 to put the previous database back.
 4. To return to the database from before the restore, stop the app. In the app data

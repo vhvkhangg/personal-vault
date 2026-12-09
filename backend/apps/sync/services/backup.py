@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Protocol
 
 from django.apps import apps
 from django.conf import settings
@@ -53,6 +54,16 @@ class BackupFile:
     name: str
     local_time: datetime
     size: int
+
+
+@dataclass(frozen=True)
+class RestoreChoice:
+    backup: BackupFile
+    given_up: range
+
+
+class _CatchUp(Protocol):
+    def __call__(self, *, secret: str, now: datetime, through: int) -> transfer.CatchUp: ...
 
 
 def _problem(kind: BackupProblem) -> BackupError:
@@ -248,26 +259,46 @@ def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> 
 
 @sensitive_variables()
 def _catch_up_candidate(
-    path: Path, *, secret: str, now: datetime, through: int, migrate: bool
-) -> tuple[str, ...]:
+    path: Path, *, secret: str, now: datetime, through: int, migrate: bool, catch_up: _CatchUp
+) -> transfer.CatchUp:
     try:
         with adapters.restore_connection(path):
             if migrate:
                 call_command("migrate", interactive=False, verbosity=0)
-            return transfer.restore_catchup(secret=secret, now=now, through=through)
+            return catch_up(secret=secret, now=now, through=through)
     except SyncError as error:
         raise BackupError(error.public_message) from None
     except DatabaseError, CommandError, InconsistentMigrationHistory:
         raise BackupError("Không cập nhật được dữ liệu trong bản sao lưu đã chọn.") from None
 
 
-@sensitive_variables()
 def restore_backup(
     name: str,
     *,
     now: datetime,
-    confirm: Callable[[BackupFile], bool] | None = None,
+    confirm: Callable[[RestoreChoice], bool] | None = None,
 ) -> bool:
+    return _restore(name, now=now, confirm=confirm, catch_up=transfer.restore_catchup)
+
+
+def restore_backup_giving_up(
+    name: str,
+    *,
+    now: datetime,
+    confirm: Callable[[RestoreChoice], bool] | None = None,
+) -> bool:
+    return _restore(name, now=now, confirm=confirm, catch_up=transfer.restore_catchup_giving_up)
+
+
+@sensitive_variables()
+def _restore(
+    name: str,
+    *,
+    now: datetime,
+    confirm: Callable[[RestoreChoice], bool] | None,
+    catch_up: _CatchUp,
+) -> bool:
+    # Pattern: Strategy — choose how the offline copy handles a lost own bundle.
     with _one_backup_operation():
         _require_stopped_app()
         _clear_staging(now=now)
@@ -288,19 +319,26 @@ def restore_backup(
                 candidate = Path(directory) / "copy.sqlite3"
                 candidate.write_bytes(data)
                 migrate, through = _check_schema(candidate, live=live, secret=secret)
-                issues = _catch_up_candidate(
+                result = _catch_up_candidate(
                     candidate,
                     secret=secret,
                     now=now,
                     through=through,
                     migrate=migrate,
+                    catch_up=catch_up,
                 )
-                if issues:
-                    numbers = ", ".join(issues)
+                if result.lost:
+                    numbers = ", ".join(result.lost)
+                    raise BackupError(
+                        f"Thiếu hoặc không đọc được gói đồng bộ của máy này: {numbers}. "
+                        "Nếu các gói này đã mất hẳn, chạy lại lệnh với --give-up."
+                    )
+                if result.waiting:
+                    numbers = ", ".join(result.waiting)
                     raise BackupError(
                         f"Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: {numbers}."
                     )
-                if confirm is not None and not confirm(found):
+                if confirm is not None and not confirm(RestoreChoice(found, result.given_up)):
                     return False
                 _require_stopped_app()
                 adapters.install_restore(candidate, stamp=_local(now).strftime("%Y%m%d-%H%M%S"))

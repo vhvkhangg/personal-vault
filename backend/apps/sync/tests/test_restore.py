@@ -12,14 +12,23 @@ from uuid import uuid4
 import pytest
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import connection, transaction
 from pytest_django.fixtures import Settings
 
 from apps.fiction.selectors import list_fiction
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import make_fiction
-from apps.sync import adapters, bundle, records, services
-from apps.sync.models import Conflict, Machine, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync import adapters, bundle, records, selectors, services
+from apps.sync.models import (
+    AppliedChange,
+    Conflict,
+    GiveUp,
+    Machine,
+    ProblemKind,
+    ReceivedBundle,
+    SyncProblem,
+)
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import (
     LAPTOP_ID,
@@ -325,8 +334,9 @@ def test_restore_replays_two_keep_here_resolutions_on_one_record(
     assert Entry.objects.get(pk=other.pk).rev == later_rev
 
 
+@pytest.mark.parametrize("flags", [(), ("--give-up",)])
 def test_restore_waits_when_an_own_bundle_would_replace_a_peer_conflict(
-    restore_files: Path, drive: Path
+    restore_files: Path, drive: Path, flags: tuple[str, ...]
 ) -> None:
     story = make_fiction("Truyện CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
@@ -358,13 +368,133 @@ def test_restore_waits_when_an_own_bundle_would_replace_a_peer_conflict(
     path = drive / bundle.bundle_file_name("laptop", 2)
     sealed = path.read_bytes()
     path.unlink()
-    with pytest.raises(services.BackupError, match=r"chưa xử lý được.*000003\."):
-        services.restore_backup(name, now=NOW)
+    with pytest.raises(CommandError, match=r"chưa xử lý được.*000003\.$"):
+        call_command("restore_backup", name, "--yes", *flags, stdout=StringIO())
 
     path.write_bytes(sealed)
     assert services.restore_backup(name, now=NOW)
     _load_test_db(restore_files)
     assert Entry.objects.get(pk=story.pk).rev == latest.rev
+
+
+@pytest.mark.parametrize("fault", ["missing", "unreadable"])
+@pytest.mark.parametrize("peer_has_tail", [True, False], ids=["applied-tail", "missed-tail"])
+def test_own_give_up_recovers_only_the_tail_the_peer_applied(
+    restore_files: Path, drive: Path, fault: str, peer_has_tail: bool
+) -> None:
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(peer_db)
+    hidden = make_fiction("CANARY-PRIVATE later hide", override=Sensitivity.PUBLIC)
+    already = make_fiction("CANARY-PRIVATE already hidden", override=Sensitivity.PRIVATE)
+    edited = make_fiction("CANARY-PRIVATE later edit")
+    name = services.backup_now(now=NOW)
+    assert services.sync_now(now=NOW).sent == 1
+    early = make_fiction("CANARY-PRIVATE recovered from two")
+    assert services.sync_now(now=NOW).sent == 2
+    prefix = make_fiction("CANARY-PRIVATE recovered from three")
+    vault.set_rating(hidden.pk, mode=PRIVATE, rating=2, now=NOW)
+    prefix_rev = Entry.objects.get(pk=hidden.pk).rev
+    assert services.sync_now(now=NOW).sent == 3
+    vault.set_sensitivity(
+        already.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
+    )
+    vault.set_rating(edited.pk, mode=PRIVATE, rating=4, now=NOW)
+    assert services.sync_now(now=NOW).sent == 4
+    fourth_rev = Entry.objects.get(pk=edited.pk).rev
+    vault.set_sensitivity(
+        already.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=NOW
+    )
+    vault.set_sensitivity(hidden.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_rating(edited.pk, mode=PRIVATE, rating=5, now=NOW)
+    assert services.sync_now(now=NOW).sent == 5
+    tail_revs = dict(Entry.objects.values_list("pk", "rev"))
+    _save_test_db(restore_files)
+
+    lost = drive / "desktop-000004.age"
+    sealed = lost.read_bytes()
+    _load_test_db(peer_db)
+    services.set_machine_name("laptop")
+    if not peer_has_tail:
+        lost.unlink()
+    assert services.sync_now(now=NOW).applied == (5 if peer_has_tail else 3)
+    _save_test_db(peer_db)
+    if fault == "unreadable":
+        lost.write_bytes(b"damaged synthetic bundle")
+    else:
+        lost.unlink(missing_ok=True)
+    _load_test_db(restore_files)
+
+    with pytest.raises(CommandError, match=r"máy này: 000004\..*--give-up"):
+        call_command("restore_backup", name, "--yes", stdout=StringIO())
+    output = StringIO()
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=output)
+    assert "Bỏ hẳn các gói 000004\u2013000005 của máy này" in output.getvalue()
+    assert "sẽ mất" in output.getvalue()
+    _load_test_db(restore_files)
+
+    receipts = ReceivedBundle.objects.filter(machine="desktop").order_by("sequence")
+    assert list(receipts.values_list("sequence", flat=True)) == [1, 2, 3, 4, 5]
+    given_up = receipts.filter(given_up_at__isnull=False)
+    assert list(given_up.values_list("sequence", flat=True)) == [4, 5]
+    for row in given_up:
+        assert row.received_at == row.applied_at == row.given_up_at
+    assert not receipts.filter(applied_at__isnull=True).exists()
+    declaration = GiveUp.objects.get(machine="desktop")
+    assert (declaration.from_sequence, declaration.asked_at) == (4, None)
+    assert not selectors.machine_status(mode=PRIVATE).problems
+    assert Entry.objects.get(pk=early.pk).rev == early.rev
+    assert Entry.objects.get(pk=prefix.pk).rev == prefix.rev
+    assert Entry.objects.get(pk=edited.pk).rev == edited.rev
+    assert Entry.objects.get(pk=already.pk).rev == already.rev
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=hidden.pk).exists()
+    [change] = SyncChange.objects.filter(sent_at__isnull=True)
+    here = Entry.objects.get(pk=hidden.pk)
+    assert here.rating == 2
+    assert (change.entity_id, change.base_rev) == (hidden.pk, prefix_rev)
+    assert change.rev == here.rev != prefix_rev
+    _save_test_db(restore_files)
+
+    assert services.sync_now(now=NOW).sent == 6
+    announced = bundle.read_bundle((drive / "desktop-000006.age").read_bytes(), secret=SECRET)
+    assert announced.gives_up == 4
+    [sent] = announced.changes
+    assert (sent["id"], sent["rev"]) == (str(hidden.pk), str(change.rev))
+    lost.write_bytes(sealed)
+    assert services.sync_now(now=NOW).applied == 0
+    assert Entry.objects.get(pk=edited.pk).rev == edited.rev
+    _save_test_db(restore_files)
+    lost.unlink()
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 1
+    if peer_has_tail:
+        assert services.sync_now(now=NOW).sent == 1
+        reply = bundle.read_bundle((drive / "laptop-000001.age").read_bytes(), secret=SECRET)
+        returned = {row["id"]: row for row in reply.changes}
+        assert set(returned) == set(map(str, (edited.pk, hidden.pk, already.pk)))
+        assert all(row["base_rev"] is None for row in returned.values())
+        returned_edit = returned[str(edited.pk)]
+        history = {
+            rev
+            for revisions in AppliedChange.objects.filter(entity_id=edited.pk).values_list(
+                "revs", flat=True
+            )
+            for rev in revisions
+        }
+        assert {str(edited.rev), str(fourth_rev), str(tail_revs[edited.pk])} <= history
+        assert set(returned_edit["earlier_revs"]) == history - {returned_edit["rev"]}
+    else:
+        assert services.sync_now(now=NOW).sent is None
+        assert not GiveUp.objects.filter(machine="desktop").exists()
+
+    _load_test_db(restore_files)
+    assert services.sync_now(now=NOW).applied == int(peer_has_tail)
+    assert Entry.objects.get(pk=edited.pk).rev == (
+        tail_revs[edited.pk] if peer_has_tail else edited.rev
+    )
+    held = Conflict.objects.filter(entity_id=hidden.pk, closed_at__isnull=True)
+    assert held.count() == int(peer_has_tail)
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=hidden.pk).exists()
 
 
 def test_backup_between_two_unsent_edits_replays_the_coalesced_change(

@@ -9,10 +9,12 @@ from apps.sync.services.apply import CannotApply, apply_received
 from apps.sync.services.backup import (
     BackupError,
     BackupFile,
+    RestoreChoice,
     backup_if_due,
     backup_now,
     list_backups,
     restore_backup,
+    restore_backup_giving_up,
 )
 from apps.sync.services.lost import AskRefused, ask_resend
 from apps.sync.services.resolve import (
@@ -71,6 +73,7 @@ __all__ = [
     "PassphraseChanged",
     "PassphraseTooShort",
     "ResolveError",
+    "RestoreChoice",
     "SameMachineName",
     "Seen",
     "SetupError",
@@ -93,6 +96,7 @@ __all__ = [
     "pull",
     "push",
     "restore_backup",
+    "restore_backup_giving_up",
     "set_machine_name",
     "set_passphrase",
     "sync_now",

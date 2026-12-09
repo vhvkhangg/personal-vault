@@ -226,8 +226,9 @@ def test_restore_removes_crash_left_database_copies_before_reading(
     old = (NOW - timedelta(hours=2)).timestamp()
     os.utime(orphan, (old, old))
 
-    def decline_restore(file: services.BackupFile) -> bool:
-        assert file.name == name
+    def decline_restore(choice: services.RestoreChoice) -> bool:
+        assert choice.backup.name == name
+        assert not choice.given_up
         assert not orphan.exists()
         return False
 

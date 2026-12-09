@@ -16,8 +16,23 @@ class Command(BaseCommand):
         parser.add_argument("name", nargs="?")
         parser.add_argument("--list", action="store_true")
         parser.add_argument("--yes", action="store_true")
+        parser.add_argument("--give-up", action="store_true")
 
-    def _confirm(self, backup: services.BackupFile) -> bool:
+    def _announce(self, choice: services.RestoreChoice) -> bool:
+        if choice.given_up:
+            first, last = choice.given_up[0], choice.given_up[-1]
+            numbers = (
+                f"gói {first:06d}" if first == last else f"các gói {first:06d}\u2013{last:06d}"
+            )
+            self.stdout.write(
+                f"Bỏ hẳn {numbers} của máy này. Những gì máy kia chưa nhận từ các gói này "
+                "sẽ mất; những gì nó đã nhận sẽ được gửi lại ở lần đồng bộ tới."
+            )
+        return True
+
+    def _confirm(self, choice: services.RestoreChoice) -> bool:
+        self._announce(choice)
+        backup = choice.backup
         self.stdout.write(
             f"Khôi phục bản ngày {backup.local_time:%Y-%m-%d %H:%M:%S}? Gõ yes để tiếp tục."
         )
@@ -30,18 +45,22 @@ class Command(BaseCommand):
         name = options["name"]
         listing = options["list"]
         yes = options["yes"]
-        if (listing and (name or yes)) or (not listing and not name):
-            raise CommandError("Dùng --list hoặc nhập tên file sao lưu, có thể kèm --yes.")
+        give_up = options["give_up"]
+        if (listing and (name or yes or give_up)) or (not listing and not name):
+            raise CommandError(
+                "Dùng --list hoặc nhập tên file sao lưu, có thể kèm --yes và --give-up."
+            )
         try:
             if listing:
                 for copy in services.list_backups():
                     date = f"{copy.local_time:%Y-%m-%d %H:%M:%S}"
                     self.stdout.write(f"{copy.name}  {date}  {copy.size} byte")
                 return
-            restored = services.restore_backup(
+            restore = services.restore_backup_giving_up if give_up else services.restore_backup
+            restored = restore(
                 name,
                 now=vault.clock.now(),
-                confirm=None if yes else self._confirm,
+                confirm=self._announce if yes else self._confirm,
             )
         except services.BackupError as error:
             raise CommandError(str(error)) from None

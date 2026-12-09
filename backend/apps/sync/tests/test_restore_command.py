@@ -14,7 +14,8 @@ from pytest_django.fixtures import Settings
 
 from apps.fiction.selectors import list_fiction
 from apps.fiction.tests.factories import make_fiction
-from apps.sync import adapters, services
+from apps.sync import adapters, bundle, services
+from apps.sync.models import GiveUp, ReceivedBundle
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, PRIVATE, SECRET
 from apps.vault import services as vault
@@ -128,6 +129,75 @@ def test_restore_has_no_option_to_skip_missing_bundles(
         call_command("restore_backup", name, "--yes", "--anyway", stdout=StringIO())
 
     assert _files(tmp_path) == before
+
+
+def test_give_up_names_a_missing_tail_above_the_highest_file(live_db: Path, drive: Path) -> None:
+    for number in range(1, 6):
+        make_fiction(f"CANARY-PRIVATE prefix {number}")
+        assert services.sync_now(now=NOW).sent == number
+    unsent = make_fiction("CANARY-PRIVATE unsent at backup")
+    name = services.backup_now(now=NOW)
+    make_fiction("CANARY-PRIVATE lost tail")
+    assert services.sync_now(now=NOW).sent == 6
+    adapters.database_copy.copy_to(live_db)
+    (drive / "desktop-000006.age").unlink()
+
+    output = StringIO()
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=output)
+
+    assert "Bỏ hẳn gói 000006 của máy này" in output.getvalue()
+    with adapters.restore_connection(live_db):
+        receipt = ReceivedBundle.objects.get(machine="desktop", sequence=6)
+        assert receipt.applied_at == receipt.given_up_at == receipt.received_at
+        assert GiveUp.objects.get(machine="desktop").from_sequence == 6
+        assert services.sync_now(now=NOW).sent == 7
+    sent = bundle.read_bundle((drive / "desktop-000007.age").read_bytes(), secret=SECRET)
+    assert sent.gives_up == 6
+    assert [change["id"] for change in sent.changes] == [str(unsent.pk)]
+
+
+def test_give_up_with_no_lost_bundle_restores_normally(live_db: Path) -> None:
+    name = services.backup_now(now=NOW)
+    later = make_fiction("CANARY-PRIVATE later record")
+    assert services.sync_now(now=NOW).sent == 1
+    adapters.database_copy.copy_to(live_db)
+
+    output = StringIO()
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=output)
+
+    assert "Đã khôi phục" in output.getvalue()
+    assert "Bỏ hẳn" not in output.getvalue()
+    with adapters.restore_connection(live_db):
+        assert list_fiction(mode=PRIVATE).filter(pk=later.pk).exists()
+        assert not GiveUp.objects.exists()
+
+
+def test_give_up_warns_before_confirmation_and_declining_leaves_files_unchanged(
+    live_db: Path, drive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("CANARY-PRIVATE lost tail")
+    assert services.sync_now(now=NOW).sent == 1
+    adapters.database_copy.copy_to(live_db)
+    (drive / "desktop-000001.age").unlink()
+    before = _files(tmp_path)
+    output = StringIO()
+
+    def decline() -> str:
+        assert "Bỏ hẳn gói 000001 của máy này" in output.getvalue()
+        assert "Gõ yes" in output.getvalue()
+        return "no"
+
+    monkeypatch.setattr("builtins.input", decline)
+    call_command("restore_backup", name, "--give-up", stdout=output)
+
+    assert "Đã huỷ" in output.getvalue()
+    assert _files(tmp_path) == before
+
+
+def test_list_refuses_give_up(live_db: Path) -> None:
+    with pytest.raises(CommandError, match="Dùng --list hoặc nhập tên file sao lưu"):
+        call_command("restore_backup", "--list", "--give-up", stdout=StringIO())
 
 
 def _rewind_backup_migration(backup: Path, copy: Path) -> None:

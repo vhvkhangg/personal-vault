@@ -12,7 +12,7 @@ from django.db import models, transaction
 
 from apps.sync.models import ASKABLE, AppliedChange, GiveUp, Machine, ReceivedBundle, SyncProblem
 from apps.vault import services as vault
-from apps.vault.replica import ENTRY_ENTITY, local_rev, restamp, stamp_pending_hide
+from apps.vault.replica import ENTRY_ENTITY, apply_hide, local_rev, restamp, stamp_pending_hide
 from shared.ids import new_id
 
 logger = logging.getLogger("sync.lost")
@@ -44,9 +44,13 @@ def note_ask(number: int, *, now: datetime) -> None:
     if number > own.sequence:
         logger.warning("ignoring resend request for unwritten bundle %s", number)
         return
+    declare_give_up(number, asked_at=now)
+
+
+def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
     pending, created = GiveUp.objects.get_or_create(
-        machine=own.name, before_sequence=None,
-        defaults={"from_sequence": number, "asked_at": now},
+        machine=Machine.objects.get().name, before_sequence=None,
+        defaults={"from_sequence": number, "asked_at": asked_at},
     )  # fmt: skip
     if not created and number < pending.from_sequence:
         pending.from_sequence = number
@@ -58,9 +62,43 @@ def _keep_hide(entry_id: UUID, *, nsfw: bool) -> None:
     if not present:
         return
     stamp_pending_hide(entry_id, nsfw=nsfw)
+    _record_hide_change(entry_id, base=base)
+
+
+def _record_hide_change(entry_id: UUID, *, base: UUID | None) -> None:
     revision = new_id()
     restamp(ENTRY_ENTITY, entry_id, rev=revision)
     vault.record_change(ENTRY_ENTITY, entry_id, base_rev=base, rev=revision)
+
+
+@transaction.atomic
+def give_up_own(*, first: int, last: int, hides: dict[int, dict[str, bool]], now: datetime) -> None:
+    """Close the lost range and make the strictest readable hides local changes."""
+    machine = Machine.objects.get().name
+    strictest: dict[str, bool] = {}
+    for saved in hides.values():
+        for identifier, nsfw in saved.items():
+            strictest[identifier] = strictest.get(identifier, False) or nsfw
+    absent = set()
+    for identifier, nsfw in strictest.items():
+        entry_id = UUID(identifier)
+        present, base = local_rev(ENTRY_ENTITY, entry_id)
+        if not present:
+            absent.add(identifier)
+        elif apply_hide(entry_id, nsfw=nsfw):
+            _record_hide_change(entry_id, base=base)
+    for numbers in batched(range(first, last + 1), 500, strict=False):
+        ReceivedBundle.objects.bulk_create([
+            ReceivedBundle(
+                machine=machine, sequence=number, received_at=now, applied_at=now,
+                given_up_at=now, pending_hides={
+                    identifier: nsfw for identifier, nsfw in hides.get(number, {}).items()
+                    if identifier in absent
+                },
+            )
+            for number in numbers
+        ])  # fmt: skip
+    declare_give_up(first, asked_at=None)
 
 
 def give_up_received(
