@@ -693,7 +693,7 @@ sent; its changes are all here already and are skipped.
 | Model | Change |
 |:---|:---|
 | `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
-| `ReceivedBundle` | + `pending_hides` (entry UUID → NSFW, for a bundle that waits; ids only) |
+| `ReceivedBundle` | + `pending_hides` (entry UUID → NSFW; ids only; saved at receipt since slice 7) |
 
 ### Code
 - `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);
@@ -874,6 +874,9 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   each such entry is hidden here as a local change (`vault.services.set_sensitivity`
   path: new rev, outbox change), so it stays hidden and the other machine gets the hide
   too. The owner can unhide afterwards.
+- A refused bundle (cannot apply): the hides of its items that pass the checks are
+  saved and enforced too; today one refused item drops them all (`verified_hides`
+  returns none), found in the slice 7 review.
 - A resend applies the sender's current version, sensitivity included, by the normal
   rule; a hide made here after (a new local rev) makes it a conflict, where the hide
   wins as before.

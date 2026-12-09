@@ -95,3 +95,40 @@ item 3 keeps hides longer).
 - Items 2 and 3 touch the hide rule: Claude runs `/privacy-audit` and the
   `privacy-reviewer` agent in `/review`.
 - One commit per item (or one for 1 and one for 2–4), messages in English.
+
+## Review
+Round 1 of `8f63ff5`, `8a9ba54` (gate green, 345 s). Items 1–4 are done as planned; the
+new tests for items 1 and 3 fail on the old code (checked) and pass now. Three findings.
+
+1. **important** — `apps/sync/services/apply.py:434` (`_apply_bundle_taking_slot`): the
+   taking-slot path drops the protection for **every** slot, also one held by the other
+   machine's version. Scenario: the backup has an open conflict on X holding laptop's p
+   (here b); after the backup the desktop applied laptop's q (continuing it) and then
+   edited X → e (own s+1); restore while Drive has not delivered q yet: s+1 is
+   `HELD_FOR_SLOT` behind the peer-held slot, no round applies anything, s+1 takes the
+   slot and p disappears from the conflict queue (and with it what "never un-hide by
+   resolving" reads). Fix: in the taking-slot path keep the protection for a slot held
+   by the other machine (`_shares_replay_conflict(item) and item.conflict.machine !=
+   own`, as a named function, no lambda). Tests: a peer-held slot still ends
+   `HELD_FOR_SLOT` (the restore refuses as before); in the item 1 test, make m hidden
+   while X here is PUBLIC and check X stays out of PUBLIC mode after the restore.
+2. **important** — `apps/sync/services/transfer.py:257-269` (`_record_receipt`): hides
+   saved at receipt take effect only when a later apply transaction enforces them. A
+   crash after receipt, then syncs that fail before apply (Drive not mounted, another
+   passphrase): the entry stays visible in PUBLIC mode although its hide is saved.
+   Fix: in the same transaction, when the row is created for a peer and its hides are
+   not empty, call `enforce_pending_hides()`. Compute `verified_hides(opened)` only then
+   (today it runs in `defaults`, even for an existing row). Test: in
+   `test_peer_hide_survives_a_restart_and_a_file_lost_before_apply`, check the entry is
+   out of PUBLIC mode right after `deliver(...)`, before any `sync_now`.
+3. **important** — `apps/vault/tests/test_services.py:101-148`: the unhide guard is not
+   tested over every combination (`.claude/rules/privacy.md`), and its second allowed
+   path is never run (a PRIVATE hide waits, override PRIVATE, `nsfw=False` on an NSFW
+   entry: must work and get a new rev). Fix: parametrize over waiting hide {none,
+   PRIVATE, NSFW} × override {None, PUBLIC, PRIVATE} × nsfw {True, False} (18 cases),
+   expected result = whether `stamp_pending_hide` would change the request: refused
+   writes nothing, allowed writes as asked.
+
+Nits (fix if trivial): `set_sensitivity` docstring: one line on `UnhideWaitsForHide`;
+`test_restore.py:591-592`: the comment should say the manual `ReceivedBundle` row proves
+the hide comes from the skip path (`hide_as_there`), not from a hide saved at receipt.
