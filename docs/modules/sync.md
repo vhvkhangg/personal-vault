@@ -991,7 +991,9 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   normal restore.
 
 ### Hides
-- The hides in the readable given-up own files are taken as local hides (slice 8 rule),
+- The hides in the readable given-up own files (read fail-closed: a version whose trial
+  write fails here counts as a hide, e.g. a "Chính tôi" moved inside them) are taken as
+  local hides (slice 8 rule),
   only where they change something: an entry here not yet hidden as asked gets the hide
   as a local change (new rev, outbox change); one already hidden is left alone; an
   entry not here keeps the hide saved (next bullet) until it arrives. "Already hidden"
@@ -1009,9 +1011,11 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   as a local change (new rev, outbox change), never a stamp alone: a stamp is undone by
   the other machine's next edit, and a restored writer no longer has the hide. Honoured
   means B carries an upsert of that entry whose own version holds the hide (NSFW for an
-  NSFW hide), whatever its outcome here (applied, skipped, conflict, held); a tombstone
-  or a version without it is not (review round 2: the waiting stamp made every other
-  outcome look honoured). B's own hides are not affected. Cost: an unhide the writer
+  NSFW hide), whatever its outcome here (applied, skipped, conflict, held); a tombstone,
+  a version without it, or one whose sensitivity cannot be judged here (no explicit NSFW
+  or PRIVATE override, and its trial write fails) is not (review rounds 2 and 4: the
+  waiting stamp made every other outcome look honoured; not honoured only costs a local
+  change, so it fails closed). B's own hides are not affected. Cost: an unhide the writer
   made inside the given-up bundles is undone once (the owner unhides again).
 - Known limit: a hide made after the backup and lost with the disk and the lost bundle
   is back only when the other machine's resend arrives (as any unsent change lost
@@ -1030,7 +1034,8 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   hides still pin it (slice 7).
 - Known limit (review, fails closed): when a waiting B is itself given up, all its saved
   hides move on as taken hides, its own trial-write false hides (slice 7) included, so
-  one of those can become a durable local hide.
+  one of those can become a durable local hide. The same holds for a given-up own file
+  whose PUBLIC version clashes on its trial write here (the owner unhides it).
 
 ### Send-backs
 - A send-back is sent again when its bundle is given up: a declaration from N also

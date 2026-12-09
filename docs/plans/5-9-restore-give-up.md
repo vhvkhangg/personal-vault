@@ -121,39 +121,26 @@ After a disk failure that took an own bundle: `scripts\restore.cmd <file> --give
   (4 `recovery_push`, 5).
 
 ## Review
-Round 3 (2026-12-09). Round 2 items are fixed (gate 9/9); `confirmed_received_hide` and
-the move of the not-carried hides to B's apply are accepted. The owner chose a round 4
-(2026-12-09). Spec updated: Slice 9 → Hides ("already hidden" defined).
+Round 4 (2026-12-09). Round 3 items 1–3 are fixed (gate 9/9). The owner chose a round 5
+(2026-12-09): fail closed and simpler. Spec updated: Slice 9 → Hides ("honoured" and the
+own give-up read).
 
-1. **Blocker (privacy)** — `apps/sync/services/lost.py:77` (`apply_taken_hides`), used
-   by `finish_own_give_up` (`lost.py:103`) and, for absent entries that arrive, by
-   `enforce_pending_hides`. It trusts `apply_hide`'s "already hidden", which a
-   provisional stamp fakes: a waiting row's saved hide, or `hide_as_there` /
-   `_preserve_held_successor` on a held item, both from `received_hide`, which fails
-   closed on a trial-write clash. Scenario (W restoring): file 5 (given up) puts the
-   PRIVATE override on E; R's bundle Rn (never saw 4/5) edits E PUBLIC from the backup's
-   rev and clashes here → held as CLASH, E stamped; `finish_own_give_up` sees E hidden and
-   records nothing; the clash is freed, `retry_held` (CLASH skips the base check) applies
-   Rn's PUBLIC version → E listed in PUBLIC mode on both machines. Same on R for an
-   absent entry written in the same transaction as a held successor's stamp.
-   Fix: in `apply_taken_hides`, an entry counts as already hidden only when nothing
-   provisional can explain it: no `ReceivedBundle` with `applied_at` null holds its key
-   in `pending_hides`, and no open `Conflict` on it. Otherwise `stamp_pending_hide` +
-   `_record_hide_change(base = rev here)`, as `settle_taken_hides` does. Keep `apply_hide`
-   for the plain case (a real hidden state makes no change).
-2. **Important (privacy test rule, `privacy.md`: every combination)** —
-   `apply.py:488-500` (`_settle_bundle_hides`, `nsfw or not taken[...]`). One test over
-   taken hide (NSFW, PRIVATE override) × B's version of E (NSFW, PRIVATE override,
-   PRIVATE by module default, PUBLIC, tombstone, not carried) × outcome (APPLY, SKIP,
-   BOTH_EDITED, CLASH, MISSING_LINK; DELETED_THERE for the tombstone). Assert E is never
-   in the PUBLIC list and an unsent hide change exists exactly when not honoured (an
-   NSFW hide met by an override-only version is not honoured). A mutation of the check to
-   `if nsfw is not None:` must fail it.
-3. **Test for item 1** — a `--give-up` restore where a pulled peer bundle holds a PUBLIC
-   E that clashes here (the trick of `test_lost.py:655`), file 5 hides E with the
-   override; free the clash and apply: E not in `list_fiction(mode=PUBLIC)`, one unsent
-   hide change pushed. And the R-side absent-entry case if it can be built simply.
-4. **Nits** — `pyproject.toml:155`: rename the import-linter contract (it names apply
-   and resolve, `lost` is allowed too). `transfer.py:458`: read the given-up own files'
-   hides with `confirmed_received_hide`, not the fail-closed `received_hide`, so a
-   trial-write clash against the backup does not become a durable false hide.
+1. **Blocker (privacy; caused by the round 3 nit, Claude's error)** —
+   `apps/sync/services/transfer.py:463` reads the given-up own files with
+   `confirmed_hides`; `confirmed_received_hide` returns None ("no hide") when the trial
+   write fails, which fails open here. Scenario: in readable given-up file 5 the owner
+   moved "Chính tôi" from P1 to P2 (P2 a creator, PUBLIC, at the backup); the trial write
+   of P2 as `me` breaks `people_person_one_me` (P1 is still `me` here) → no hide → P2 is
+   listed in PUBLIC mode after the restore, and the other machine (stuck before 4) never
+   sends it back. Fix: go back to `verified_hides` there (a failed trial write is a hide,
+   fails closed); drop `confirmed_hides` if nothing else uses it. Update
+   `test_restore.py:657` to expect the durable hide (the spec records this known limit).
+   Add a test of the "Chính tôi" switch: P2 not in the PUBLIC people list after the
+   restore, one unsent hide change.
+2. **Important (simplicity, untested privacy heuristic)** — `vault/replica.py:339-364`
+   (the trial without children) and `vault/sensitivity.py:70` (`rule_uses_only_fields`).
+   No test reaches the guard's False path, and it only saves a false local change.
+   Remove both. `confirmed_received_hide` keeps: explicit NSFW or PRIVATE override → that
+   hide; else the full trial write PRIVATE → False; anything else (PUBLIC, failed trial) →
+   None (not honoured). In the matrix (`test_lost.py:770`), "module-default" × CLASH
+   becomes not honoured: an unsent hide change, E never PUBLIC.
