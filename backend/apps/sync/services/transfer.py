@@ -25,12 +25,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
-from apps.sync.services.apply import (
-    apply_received,
-    confirmed_hides,
-    enforce_pending_hides,
-    verified_hides,
-)
+from apps.sync.services.apply import apply_received, enforce_pending_hides, verified_hides
 from apps.sync.services.lost import (
     finish_own_give_up,
     give_up_own,
@@ -460,7 +455,8 @@ def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> Ca
         return CatchUp(waiting=waiting)
     # A local hide must descend from the replayed revision, including entries created
     # by the intact prefix. The candidate stays offline throughout catch-up.
-    hides = {number: confirmed_hides(row) for number, row in opened.items() if number >= first}
+    # A clash with the backup can prevent the lost version's sensitivity being read.
+    hides = {number: verified_hides(row) for number, row in opened.items() if number >= first}
     finish_own_give_up(first=first, hides=hides)
     return CatchUp(given_up=range(first, last + 1))
 

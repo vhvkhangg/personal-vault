@@ -767,7 +767,10 @@ def test_taken_hide_honour_uses_the_incoming_version_for_every_outcome(
     assert AppliedChange.objects.filter(sequence=5, entity_id=person.pk).exists() == (
         outcome == "apply"
     )
-    honoured = version == "nsfw" or (not nsfw and version in {"override", "module-default"})
+    confirmed_private = version == "override" or (
+        version == "module-default" and outcome != "clash"
+    )
+    honoured = version == "nsfw" or (not nsfw and confirmed_private)
     conflicts = Conflict.objects.filter(entity_id=person.pk, closed_at__isnull=True)
     if outcome in {"both-edited", "clash", "missing-link", "deleted-there"}:
         expected_kind = {

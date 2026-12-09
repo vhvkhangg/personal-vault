@@ -67,30 +67,6 @@ def effective_sensitivity(entry: Entry) -> Sensitivity:
     return Sensitivity.PRIVATE
 
 
-def rule_uses_only_fields(entry: Entry, *, fields: set[str]) -> bool:
-    """Whether sensitivity can be checked without rows beyond these fields."""
-    rule = (
-        kinds.REGISTRY.get(entry.kind)
-        if entry.sensitivity_override is None
-        else kinds.PUBLIC_PIN_RULES.get(entry.kind)
-    )
-    return not isinstance(rule, Q) or _uses_only_fields(rule, fields)
-
-
-def _uses_only_fields(rule: Q, fields: set[str]) -> bool:
-    return all(
-        _uses_only_fields(child, fields)
-        if isinstance(child, Q)
-        else (
-            isinstance(child, tuple)
-            and len(child) == 2
-            and isinstance(child[0], str)
-            and (child[0] in fields or child[0].rpartition("__")[0] in fields)
-        )
-        for child in rule.children
-    )
-
-
 def annotated_sensitivity(entry: Entry) -> Sensitivity:
     """Read the `pv_effective_public` annotation; a row without it is PRIVATE (fail-closed)."""
     return Sensitivity.PUBLIC if getattr(entry, PUBLIC_FLAG, False) is True else Sensitivity.PRIVATE

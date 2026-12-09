@@ -19,6 +19,10 @@ from pytest_django.fixtures import Settings
 from apps.fiction.selectors import list_fiction
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import make_fiction
+from apps.people.models import PersonRole
+from apps.people.selectors import get_person, list_people
+from apps.people.services import update_person
+from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, records, selectors, services
 from apps.sync.models import (
     AppliedChange,
@@ -654,7 +658,7 @@ def test_own_restore_records_a_hide_despite_a_provisional_conflict_stamp(
     assert sent_hide["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
 
 
-def test_own_restore_does_not_keep_a_public_files_trial_write_hide(
+def test_own_restore_records_a_hide_when_a_public_files_trial_write_clashes(
     restore_files: Path, drive: Path,
 ) -> None:  # fmt: skip
     story = make_fiction("CANARY-PRIVATE public own file", override=Sensitivity.PUBLIC)
@@ -679,9 +683,47 @@ def test_own_restore_does_not_keep_a_public_files_trial_write_hide(
 
     assert services.restore_backup_giving_up(name, now=NOW)
     _load_test_db(restore_files)
-    assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
-    assert Entry.objects.get(pk=story.pk).rev == story.rev
-    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    here = Entry.objects.get(pk=story.pk)
+    assert here.sensitivity_override == Sensitivity.PRIVATE
+    [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    assert (hide.base_rev, hide.rev) == (story.rev, here.rev)
+    assert here.rev != story.rev
+
+
+def test_own_restore_hides_the_new_me_when_the_backup_still_has_the_old_me(
+    restore_files: Path, drive: Path
+) -> None:
+    old_me = make_person("CANARY-PRIVATE previous me", role=PersonRole.ME)
+    new_me = make_person("CANARY-PRIVATE creator before the switch", role=PersonRole.CREATOR)
+    public = list_people(mode=PrivacyMode.PUBLIC).filter(pk=new_me.pk)
+    assert public.exists()
+    assert services.sync_now(now=NOW).sent == 1
+    for number in range(2, 4):
+        make_fiction(f"CANARY-PRIVATE restored prefix {number}")
+        assert services.sync_now(now=NOW).sent == number
+    name = services.backup_now(now=NOW)
+    make_fiction("CANARY-PRIVATE lost before the switch")
+    assert services.sync_now(now=NOW).sent == 4
+    update_person(old_me.pk, mode=PRIVATE, now=NOW, changes={"role": PersonRole.ACQUAINTANCE})
+    moved = update_person(new_me.pk, mode=PRIVATE, now=NOW, changes={"role": PersonRole.ME})
+    assert moved.sensitivity_override is None
+    assert not moved.nsfw
+    assert services.sync_now(now=NOW).sent == 5
+    _save_test_db(restore_files)
+    (drive / "desktop-000004.age").unlink()
+
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=StringIO())
+    _load_test_db(restore_files)
+
+    assert get_person(old_me.pk, mode=PRIVATE).role == PersonRole.ME
+    restored = get_person(new_me.pk, mode=PRIVATE)
+    assert restored.role == PersonRole.CREATOR
+    assert not public.exists()
+    assert restored.sensitivity_override == Sensitivity.PRIVATE
+    [hide] = SyncChange.objects.filter(sent_at__isnull=True)
+    assert (hide.entity_id, hide.base_rev, hide.rev) == (new_me.pk, new_me.rev, restored.rev)
+    assert restored.rev != new_me.rev
 
 
 @pytest.mark.parametrize(
