@@ -151,35 +151,32 @@ The button on a stuck line in admin → after both machines sync twice, sync goe
 - Commits by part, English messages: format + rule (1–3, 6), give-up (4–5), admin (7).
 
 ## Review
-Round 1 (2026-12-09). Gate green (9/9). Spec updated: Slice 8 → "Hides are never lost by
-giving up", first bullet.
+Round 2 (2026-12-09). Round 1 items are fixed; gate green (9/9). Spec updated: Slice 8 →
+"Hides are never lost by giving up", first bullet (where a given-up hide goes).
 
-1. **Important** — `apps/sync/services/lost.py:57-76` (`_keep_hide`, called from
-   `give_up_received` at `transfer.py:279-280`). Every saved hide of a waiting row given
-   up came from a bundle in [G, B), so B always carries that entry; the new local rev K is
-   outside the writer's history. Scenario: laptop 3 refused, 4 (waiting) hides E, ask,
-   laptop 6 `gives_up: 3` with E's current hidden state → BOTH_EDITED conflict on the
-   desktop, then on the laptop (R's push: base X, rev K). Same when a slow 3 with a hide
-   lands in the same pull as 6. Fix: `give_up_received` takes the entity ids B carries
-   (any operation; pass them from `_record_receipt`, e.g. `{(c["entity"], c["id"]) …}` of
-   `opened.changes`). For an entry B carries: `stamp_pending_hide` only. For one it does
-   not carry: the local change as today. Entries not here: skipped, as today.
-2. **Important (privacy test rule: every combination)** — `tests/test_lost.py:236`. The
-   one hide test has an empty resend, NSFW only, entry present. Parametrize over hide
-   kind (NSFW / PRIVATE override) × entry present / absent × B carries the entry (as a
-   PUBLIC-looking current state whose `earlier_revs` holds the rev here) / does not.
-   Assert: hidden in `list_entries(mode=PUBLIC)` after B applies when carried and hidden
-   there; no open conflict and no unsent change when carried; a local change pushed when
-   not carried; absent → nothing written. Also one case where the owner edits E here
-   while waiting: a conflict, and E stays hidden. Add the "slow 3 in the same pull as
-   6, with a hide" case: no conflict.
-3. **Nits** (fix in the same round):
-   - `apply.py:457-460` `verified_hides`: check items with `written_ms=None`; a bad
-     `created_at` must not drop the hides (`written_ms` plays no part in a hide).
-   - `lost.py:19` `_ENTRY`: import `ENTRY_ENTITY` instead of a second copy.
-   - `test_lost.py:95`: compare the whole record here with the resent `record`
-     ("equals the laptop"), not the rev only.
-   - `test_lost.py:172-174`: assert the status line text of the waiting ask too.
-- Not to fix (recorded): a refused entry item's own hide is not taken (needs a privacy
-  rule change; owner decides later); asking again keeps the lowest number (larger resend,
-  correct).
+1. **Blocker (privacy)** — `apps/sync/services/lost.py:78-83` with `transfer.py:279-290`.
+   For an entry B carries, `give_up_received` only stamps it and clears the row's
+   `pending_hides`; nothing enforces the hide afterwards. Scenario: laptop 2's PUBLIC
+   version Y1 of E (base X) is held as CLASH here; laptop 4 hides E and waits; 3 lost;
+   laptop 6 `gives_up: 3` carries an E item this app refuses → stamp only, row cleared,
+   6 waits (CANNOT_APPLY). The owner frees the name; `retry_held` applies Y1 over X (rev
+   unchanged by the stamp) → E shows in PUBLIC mode. Same with E absent here and its
+   creation held (`_keep_hide` skips absent entries). Fix (the new spec rule):
+   - `give_up_received` returns the given-up rows' saved hides (merged, NSFW wins)
+     instead of stamping; for an entry **here** that B does **not** carry it also calls
+     `_keep_hide` (local change) as today. Drop the stamp-only branch.
+   - `_record_receipt` merges those hides with `verified_hides(opened)` (NSFW wins), saves
+     the result as B's `pending_hides`, then `enforce_pending_hides()` (today it
+     overwrites). Keep `carried_entry_ids` for the "not carried" test.
+2. **Important (privacy test rule: every combination)** — `tests/test_lost.py:245-342`.
+   Add, with real resend items:
+   - B carries a **refused** E item and a held CLASH (then: MISSING_LINK) conflict on E
+     exists; free it, `apply_received`: E stays hidden in PUBLIC mode and an unhide is
+     refused (`UnhideWaitsForHide`) while B waits. Both hide kinds.
+   - Same with E absent here and its creation held: once created, E is hidden.
+   - A resent tombstone that conflicts (DELETED_THERE: E edited here): E stays hidden.
+   - BOTH_EDITED with a PRIVATE-override hide (today NSFW only).
+   - The matrix keeps passing; at least one test must fail if the hide is not moved to B
+     (today deleting the stamp line keeps every test green).
+3. **Nit** — `tests/test_apply.py:433-463`: add the PRIVATE-override case to the new
+   `verified_hides` tests.

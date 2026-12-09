@@ -893,12 +893,14 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 
 ### Hides are never lost by giving up (`docs/privacy.md`)
 - A received bundle given up before it applied may hold saved hides (`pending_hides`):
-  each such entry stays hidden here (the stamp). When the bundle that gives it up (B)
-  carries the entry, B brings the writer's current version, hide included, by the rule
-  table: nothing more. Otherwise (the writer lost it, slice 9) the hide becomes a local
-  change (new rev, outbox change), so the other machine gets it too. A local change for an
-  entry B carries would only make a false conflict on both machines (review; owner, 2026-12-09).
-  The owner can unhide afterwards.
+  each moves to the saved hides of the bundle that gives it up (B; NSFW wins when both
+  hold one), so it stays enforced, and guards an unhide, until B applies, as any waiting
+  hide. B brings the writer's current version, hide included, by the rule table. An
+  entry here that B does not carry (the writer lost it, slice 9) also gets the hide as a
+  local change (new rev, outbox change), so the other machine gets it too. A local change
+  for an entry B carries would only make a false conflict on both machines; a stamp alone
+  is undone by a held version applied later (review; owner, 2026-12-09). The owner can
+  unhide afterwards.
 - A refused bundle (cannot apply): the hides of its items that pass the checks are
   saved and enforced too; today one refused item drops them all (`verified_hides`
   returns none), found in the slice 7 review.
@@ -930,13 +932,17 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   false conflict.
 - An ask above the writer's highest number is ignored; a second loss (the resend bundle
   itself lost) is recovered by asking again from it.
-- A given-up bundle's saved hides become local hides sent to the other machine.
+- A given-up bundle's saved hides stay enforced until the resend applies; those the
+  resend does not carry become local hides sent to the other machine.
 - The canary stays green; admin in PRIVATE mode only.
 
 ### Deferred
 - Giving up automatically after some time (the owner asks, by the button).
 - Known limit: if both machines lose a bundle at once, an ask inside a bundle given up is
   lost; the owner asks again.
+- For slice 9: a hide of an entry not here that the resend does not carry ends when the
+  resend applies; a held version of it applied later shows unhidden. Not reachable in
+  slice 8 (the resend carries every entry of the given-up bundles).
 
 ## Slice 9 — Restoring past an own lost bundle
 

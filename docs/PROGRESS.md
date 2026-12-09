@@ -7,7 +7,7 @@ session-start hook prints it every time.
 ## Now
 - **Phase 5, slice 8 — A bundle of the other machine lost for good**
   (`docs/roadmap.md`, `docs/modules/sync.md` → Slice 8, spec approved 2026-12-09).
-  Plan: `docs/plans/5-8-lost-bundle.md`. Step: **review (Claude)**.
+  Plan: `docs/plans/5-8-lost-bundle.md`. Step: **fixing review round 2 (Codex)**.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
