@@ -6,7 +6,7 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 5, slice 9 — Restoring past an own lost bundle**
-  (`docs/roadmap.md`, `docs/modules/sync.md` → Slice 9). Step: **review round 3 (Claude)**,
+  (`docs/roadmap.md`, `docs/modules/sync.md` → Slice 9). Step: **fix review round 3 (Codex; round 4 by owner choice)**,
   `docs/plans/5-9-restore-give-up.md` → Review.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

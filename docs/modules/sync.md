@@ -994,7 +994,10 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
 - The hides in the readable given-up own files are taken as local hides (slice 8 rule),
   only where they change something: an entry here not yet hidden as asked gets the hide
   as a local change (new rev, outbox change); one already hidden is left alone; an
-  entry not here keeps the hide saved (next bullet) until it arrives.
+  entry not here keeps the hide saved (next bullet) until it arrives. "Already hidden"
+  counts only a real state: not when a waiting bundle's saved hide or an open conflict
+  could explain it (those stamps are provisional and fail closed on a clash), which
+  then gets the local change too (review round 3).
 - **A saved hide of an entry not here outlives its bundle** (both machines; fixes slice
   8's leftover): when a bundle applies, its saved hides of entries still absent stay on
   its row; once such an entry is written (a held version retried, "Lấy bản máy kia", a

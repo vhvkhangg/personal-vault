@@ -121,37 +121,39 @@ After a disk failure that took an own bundle: `scripts\restore.cmd <file> --give
   (4 `recovery_push`, 5).
 
 ## Review
-Round 2 (2026-12-09). Round 1 items are fixed; gate green (9/9); migration 0011 fine
-(additive, forward and back tested). Spec updated: Slice 9 → Hides ("honoured" defined).
+Round 3 (2026-12-09). Round 2 items are fixed (gate 9/9); `confirmed_received_hide` and
+the move of the not-carried hides to B's apply are accepted. The owner chose a round 4
+(2026-12-09). Spec updated: Slice 9 → Hides ("already hidden" defined).
 
-1. **Blocker (privacy)** — `apps/sync/services/apply.py:533-538` with
-   `lost.py:85-95` (`apply_taken_hides`). At receipt B's `pending_hides` (taken hides
-   included) are enforced, so the entry is already stamped when B applies.
-   `apply_hide` then reports "already hidden" unless B's item overwrote the entry (APPLY),
-   and the key is dropped with no rev and no outbox change: a stamp alone, the case round
-   1 forbade. Scenarios (desktop = R): B's E item is SKIP (B's rev = the rev here, e.g.
-   the backup's unsent change already applied from the lost bundle 3); BOTH_EDITED (a
-   local edit here) or DELETED_THERE; held as CLASH/MISSING_LINK, later retried (CLASH
-   skips the base check). In each, the laptop's next version of E (an edit based on the
-   rev here, or its resolution of the conflict) applies here PUBLIC → E is listed in
-   PUBLIC mode on both machines.
-   Fix: in `_apply_bundle_with`, after the writes, for each taken hide: entry not here →
-   keep on the row (as now); entry here and **honoured** → nothing; otherwise
-   `stamp_pending_hide` then `lost._record_hide_change(base = rev here)`, without asking
-   `apply_hide`. Honoured = B carries an upsert of that entry whose own version holds the
-   hide (`received_hide(item.prepared)` is not None, and is NSFW when the taken hide is
-   NSFW), whatever the item's outcome. A tombstone or a PUBLIC version is not honoured.
-   `apply_taken_hides` stays for the absent-entry path (the entry is just written there,
-   so no stamp can fool it) and for `give_up_own`.
-2. **Tests** (each must fail on today's code), beside
-   `test_a_given_up_waiting_hide_follows_the_resend`, both hide kinds: B's E item SKIP;
-   BOTH_EDITED, then the laptop's resolution (keep / take) arrives; DELETED_THERE (resent
-   tombstone vs a local edit), then the laptop's resolution; CLASH-held, then retried.
-   Each: E not in `list_entries(mode=PUBLIC)` at the end, one unsent hide change pushed
-   with the hide. Plus: B's E item hidden (SKIP or conflict) → no new change.
-3. **Nits** — `apply.py:7-10`: the module docstring says nothing here writes an outbox
-   change but one; taken hides now do. `lost.py:54` with `transfer.py:450-458`: an ask
-   from K pulled during a give-up restore is dropped (rows K..L do not exist yet) and
-   logged as "unwritten"; create the given-up rows before `_replay_restore` and keep the
-   hides after it (the declaration already covers the data; only the admin line and the
-   log are wrong).
+1. **Blocker (privacy)** — `apps/sync/services/lost.py:77` (`apply_taken_hides`), used
+   by `finish_own_give_up` (`lost.py:103`) and, for absent entries that arrive, by
+   `enforce_pending_hides`. It trusts `apply_hide`'s "already hidden", which a
+   provisional stamp fakes: a waiting row's saved hide, or `hide_as_there` /
+   `_preserve_held_successor` on a held item, both from `received_hide`, which fails
+   closed on a trial-write clash. Scenario (W restoring): file 5 (given up) puts the
+   PRIVATE override on E; R's bundle Rn (never saw 4/5) edits E PUBLIC from the backup's
+   rev and clashes here → held as CLASH, E stamped; `finish_own_give_up` sees E hidden and
+   records nothing; the clash is freed, `retry_held` (CLASH skips the base check) applies
+   Rn's PUBLIC version → E listed in PUBLIC mode on both machines. Same on R for an
+   absent entry written in the same transaction as a held successor's stamp.
+   Fix: in `apply_taken_hides`, an entry counts as already hidden only when nothing
+   provisional can explain it: no `ReceivedBundle` with `applied_at` null holds its key
+   in `pending_hides`, and no open `Conflict` on it. Otherwise `stamp_pending_hide` +
+   `_record_hide_change(base = rev here)`, as `settle_taken_hides` does. Keep `apply_hide`
+   for the plain case (a real hidden state makes no change).
+2. **Important (privacy test rule, `privacy.md`: every combination)** —
+   `apply.py:488-500` (`_settle_bundle_hides`, `nsfw or not taken[...]`). One test over
+   taken hide (NSFW, PRIVATE override) × B's version of E (NSFW, PRIVATE override,
+   PRIVATE by module default, PUBLIC, tombstone, not carried) × outcome (APPLY, SKIP,
+   BOTH_EDITED, CLASH, MISSING_LINK; DELETED_THERE for the tombstone). Assert E is never
+   in the PUBLIC list and an unsent hide change exists exactly when not honoured (an
+   NSFW hide met by an override-only version is not honoured). A mutation of the check to
+   `if nsfw is not None:` must fail it.
+3. **Test for item 1** — a `--give-up` restore where a pulled peer bundle holds a PUBLIC
+   E that clashes here (the trick of `test_lost.py:655`), file 5 hides E with the
+   override; free the clash and apply: E not in `list_fiction(mode=PUBLIC)`, one unsent
+   hide change pushed. And the R-side absent-entry case if it can be built simply.
+4. **Nits** — `pyproject.toml:155`: rename the import-linter contract (it names apply
+   and resolve, `lost` is allowed too). `transfer.py:458`: read the given-up own files'
+   hides with `confirmed_received_hide`, not the fail-closed `received_hide`, so a
+   trial-write clash against the backup does not become a durable false hide.
