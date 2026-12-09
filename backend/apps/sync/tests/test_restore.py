@@ -614,7 +614,7 @@ def test_own_restore_public_edit_cannot_drop_a_waiting_hide_on_the_peer(
 
 
 @pytest.mark.parametrize(
-    ("ask_before_restore", "missing", "ask_from"), [(True, 3, 2), (False, 2, 3)]
+    ("ask_before_restore", "missing", "ask_from"), [(True, 3, 2), (False, 2, 3), (True, 2, 2)]
 )
 def test_peer_ask_and_restore_declaration_keep_the_lower_number(
     restore_files: Path, drive: Path, ask_before_restore: bool, missing: int, ask_from: int,

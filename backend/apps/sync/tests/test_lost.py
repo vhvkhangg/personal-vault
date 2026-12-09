@@ -83,6 +83,21 @@ def _hide(entry_id: UUID, *, base: UUID, nsfw: bool) -> dict[str, Any]:
     return _edit(entry_id, base, nsfw=nsfw, sensitivity_override=override)
 
 
+def _assert_taken_hide_pushed(drive: Path, entry_id: UUID, *, base: UUID, nsfw: bool) -> None:
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=entry_id).exists()
+    here = Entry.objects.get(pk=entry_id)
+    [change] = SyncChange.objects.filter(entity_id=entry_id, sent_at__isnull=True)
+    assert here.rev != base
+    assert (change.base_rev, change.rev) == (base, here.rev)
+    sent_at = services.push(now=NOW)
+    assert sent_at is not None
+    [sent] = [row for row in _sent(drive, sent_at).changes if row["id"] == str(entry_id)]
+    assert (sent["base_rev"], sent["rev"]) == (str(base), str(here.rev))
+    assert sent["record"]["entry"]["nsfw"] is nsfw
+    if not nsfw:
+        assert sent["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
+
+
 @pytest.mark.parametrize("fault", ["missing", "unreadable", "unknown format", "refused"])
 def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, fault: str) -> None:
     story = make_fiction("CANARY-PRIVATE")
@@ -120,8 +135,9 @@ def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, faul
 
 
 @pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+@pytest.mark.parametrize("peer_choice", ["keep", "take"])
 def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(
-    desktop: Path, nsfw: bool
+    desktop: Path, nsfw: bool, peer_choice: str
 ) -> None:
     story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     assert services.push(now=NOW) == 1
@@ -133,6 +149,7 @@ def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(
     _ask()
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
     edited_rev = Entry.objects.get(pk=story.pk).rev
+    assert services.push(now=NOW) == 2
     _peer_file(desktop, 6, resent, gives_up=3)
     _pull_apply()
     assert Entry.objects.get(pk=story.pk).rating == 2
@@ -141,8 +158,12 @@ def test_an_edit_made_while_waiting_for_the_resend_stays_hidden_in_conflict(
     assert conflict.local_rev == edited_rev
     assert conflict.kind == ConflictKind.BOTH_EDITED
     assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
-    [local_edit] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
-    assert local_edit.rev == edited_rev
+
+    choice = _edit(story.pk, edited_rev, rating=4 if peer_choice == "keep" else 2,
+                   nsfw=False, sensitivity_override=Sensitivity.PUBLIC)  # fmt: skip
+    _peer_file(desktop, 7, choice)
+    _pull_apply()
+    _assert_taken_hide_pushed(desktop, story.pk, base=edited_rev, nsfw=nsfw)
 
 
 @pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
@@ -609,6 +630,77 @@ def test_a_slow_hide_arriving_with_the_resend_does_not_make_a_conflict(desktop: 
     assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
 
 
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+def test_a_skipped_public_resend_records_the_taken_hide(desktop: Path, nsfw: bool) -> None:
+    story = make_fiction("CANARY-PRIVATE skipped resend", override=Sensitivity.PUBLIC)
+    public = record_now(ENTRY_ENTITY, story.pk)
+    assert public is not None
+    skipped = item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=public)
+    assert services.push(now=NOW) == 1
+    deliver(desktop, [], [], [{}], [_hide(story.pk, base=story.rev, nsfw=nsfw)])
+    _pull_apply()
+    _peer_file(desktop, 5, skipped, gives_up=3)
+    _pull_apply()
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+    later = _edit(
+        story.pk, story.rev, rating=4, nsfw=False, sensitivity_override=Sensitivity.PUBLIC
+    )
+    _peer_file(desktop, 6, later)
+    _pull_apply()
+    _assert_taken_hide_pushed(desktop, story.pk, base=story.rev, nsfw=nsfw)
+
+
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+def test_a_public_resend_held_for_a_clash_records_the_taken_hide(desktop: Path, nsfw: bool) -> None:
+    story = make_fiction("CANARY-PRIVATE clashing resend", override=Sensitivity.PUBLIC)
+    other = make_fiction("CANARY-PRIVATE holds the name")
+    blocking = vault.add_name(
+        other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+        primary=False, now=T0,
+    )  # fmt: skip
+    resent = _edit(story.pk, None, earlier=(story.rev,), rating=4)
+    resent["record"]["children"]["vault.entryname"][0]["id"] = blocking.pk
+    assert services.push(now=NOW) == 1
+    deliver(desktop, [], [], [{}], [_hide(story.pk, base=story.rev, nsfw=nsfw)])
+    _pull_apply()
+    _peer_file(desktop, 5, resent, gives_up=3)
+    _pull_apply()
+    held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert held.incoming_item()["rev"] == str(resent["rev"])
+
+    vault.remove_name(blocking.pk, mode=PRIVATE, now=T0)
+    services.apply_received(now=NOW)
+    _assert_taken_hide_pushed(desktop, story.pk, base=story.rev, nsfw=nsfw)
+
+
+@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
+@pytest.mark.parametrize("outcome", ["skip", "conflict"])
+def test_a_hidden_resend_honours_the_taken_hide(desktop: Path, nsfw: bool, outcome: str) -> None:
+    story = make_fiction("CANARY-PRIVATE honoured resend", override=Sensitivity.PUBLIC)
+    assert services.push(now=NOW) == 1
+    resent = _hide(story.pk, base=story.rev, nsfw=nsfw)
+    if outcome == "skip":
+        resent["base_rev"] = None
+        resent["rev"] = story.rev
+        with_rev(resent["record"], story.rev)
+        here_rev = story.rev
+    else:
+        vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+        here_rev = Entry.objects.get(pk=story.pk).rev
+        assert services.push(now=NOW) == 2
+    deliver(desktop, [], [], [{}], [_hide(story.pk, base=story.rev, nsfw=nsfw)])
+    _pull_apply()
+    _peer_file(desktop, 5, resent, gives_up=3)
+    _pull_apply()
+
+    held = Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True)
+    assert held.exists() == (outcome == "conflict")
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert Entry.objects.get(pk=story.pk).rev == here_rev
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+
+
 def test_a_resends_own_trial_write_hide_is_not_saved_as_a_local_change(desktop: Path) -> None:
     story = make_fiction("CANARY-PRIVATE public resend", override=Sensitivity.PUBLIC)
     other = make_fiction("CANARY-PRIVATE holds the name")
@@ -653,6 +745,8 @@ def test_a_resent_tombstone_covers_the_waiting_hide(
 
     if edited_here:
         vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+        edited_rev = Entry.objects.get(pk=story.pk).rev
+        assert services.push(now=NOW) == 2
     gone = item(ENTRY_ENTITY, story.pk, base=None, rev=new_id(), record=None,
                 operation="tombstone", earlier=(story.rev, hide["rev"]))  # fmt: skip
     gone["id"] = str(story.pk).upper()  # another spelling accepted by the bundle validator
@@ -667,6 +761,10 @@ def test_a_resent_tombstone_covers_the_waiting_hide(
         conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
         assert conflict.kind == ConflictKind.DELETED_THERE
         assert Entry.objects.get(pk=story.pk).rating == 2
+        resolved = _edit(story.pk, edited_rev, nsfw=False, sensitivity_override=Sensitivity.PUBLIC)
+        _peer_file(desktop, 7, resolved)
+        _pull_apply()
+        _assert_taken_hide_pushed(desktop, story.pk, base=edited_rev, nsfw=nsfw)
         return
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()

@@ -27,6 +27,7 @@ from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.services.apply import apply_received, enforce_pending_hides, verified_hides
 from apps.sync.services.lost import (
+    finish_own_give_up,
     give_up_own,
     give_up_received,
     last_received_sequence,
@@ -284,7 +285,6 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
                     machine,
                     first=opened.gives_up,
                     before=sequence,
-                    carried_entries=records.carried_entry_ids(opened.changes),
                     now=now,
                 )
             hides = verified_hides(opened)
@@ -447,6 +447,7 @@ def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> Ca
     if not lost:
         return CatchUp(waiting=_replay_restore(session, opened.values(), now=now))
     first, last = lost[0], max(lost[-1], max(opened, default=0))
+    give_up_own(first=first, last=last, now=now)
     waiting = _replay_restore(
         session, (row for number, row in opened.items() if number < first), now=now
     )
@@ -455,7 +456,7 @@ def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> Ca
     # A local hide must descend from the replayed revision, including entries created
     # by the intact prefix. The candidate stays offline throughout catch-up.
     hides = {number: verified_hides(row) for number, row in opened.items() if number >= first}
-    give_up_own(first=first, last=last, hides=hides, now=now)
+    finish_own_give_up(first=first, hides=hides)
     return CatchUp(given_up=range(first, last + 1))
 
 

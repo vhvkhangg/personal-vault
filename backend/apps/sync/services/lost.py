@@ -68,14 +68,6 @@ def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
         pending.save(update_fields=["from_sequence", "asked_at"])
 
 
-def _keep_hide(entry_id: UUID, *, nsfw: bool) -> None:
-    present, base = local_rev(ENTRY_ENTITY, entry_id)
-    if not present:
-        return
-    stamp_pending_hide(entry_id, nsfw=nsfw)
-    _record_hide_change(entry_id, base=base)
-
-
 def _record_hide_change(entry_id: UUID, *, base: UUID | None) -> None:
     revision = new_id()
     restamp(ENTRY_ENTITY, entry_id, rev=revision)
@@ -96,31 +88,53 @@ def apply_taken_hides(hides: dict[str, bool]) -> set[str]:
 
 
 @transaction.atomic
-def give_up_own(*, first: int, last: int, hides: dict[int, dict[str, bool]], now: datetime) -> None:
-    """Close the lost range and make the strictest readable hides local changes."""
+def give_up_own(*, first: int, last: int, now: datetime) -> None:
+    """Close the lost range before processing asks received during restore."""
     machine = Machine.objects.get().name
+    for numbers in batched(range(first, last + 1), 500, strict=False):
+        ReceivedBundle.objects.bulk_create([
+            ReceivedBundle(machine=machine, sequence=number, received_at=now, applied_at=now,
+                           given_up_at=now)
+            for number in numbers
+        ])  # fmt: skip
+
+
+@transaction.atomic
+def finish_own_give_up(*, first: int, hides: dict[int, dict[str, bool]]) -> None:
+    """After replay, preserve the readable hides and declare the loss."""
     strictest: dict[str, bool] = {}
     for saved in hides.values():
         for identifier, nsfw in saved.items():
             strictest[identifier] = strictest.get(identifier, False) or nsfw
     absent = apply_taken_hides(strictest)
-    for numbers in batched(range(first, last + 1), 500, strict=False):
-        ReceivedBundle.objects.bulk_create([
-            ReceivedBundle(
-                machine=machine, sequence=number, received_at=now, applied_at=now,
-                given_up_at=now, pending_hides={
-                    identifier: nsfw for identifier, nsfw in hides.get(number, {}).items()
-                    if identifier in absent
-                },
-            )
-            for number in numbers
-        ])  # fmt: skip
+    if absent:
+        machine = Machine.objects.get().name
+        for sequence, saved in hides.items():
+            pending = {
+                identifier: nsfw for identifier, nsfw in saved.items() if identifier in absent
+            }
+            if pending:
+                ReceivedBundle.objects.filter(machine=machine, sequence=sequence).update(
+                    pending_hides=pending
+                )
     declare_give_up(first, asked_at=None)
 
 
-def give_up_received(
-    machine: str, *, first: int, before: int, carried_entries: set[UUID], now: datetime
-) -> dict[str, bool]:
+def settle_taken_hides(hides: dict[str, bool], *, honoured: set[str]) -> dict[str, bool]:
+    """Preserve unsatisfied hides at apply, including ones already stamped at receipt."""
+    absent: dict[str, bool] = {}
+    for identifier, nsfw in hides.items():
+        entry_id = UUID(identifier)
+        present, base = local_rev(ENTRY_ENTITY, entry_id)
+        if not present:
+            absent[identifier] = nsfw
+        elif identifier not in honoured:
+            stamp_pending_hide(entry_id, nsfw=nsfw)
+            _record_hide_change(entry_id, base=base)
+    return absent
+
+
+def give_up_received(machine: str, *, first: int, before: int, now: datetime) -> dict[str, bool]:
     """Close the range and return its verified hides for the replacement's receipt."""
     rows = ReceivedBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
     seen = set()
@@ -134,10 +148,6 @@ def give_up_received(
         row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
         row.taken_hides = {}
         row.save(update_fields=["given_up_at", "applied_at", "pending_hides", "taken_hides"])
-    for identifier, nsfw in hides.items():
-        entry_id = UUID(identifier)
-        if entry_id not in carried_entries:
-            _keep_hide(entry_id, nsfw=nsfw)
     missing = (number for number in range(first, before) if number not in seen)
     for numbers in batched(missing, 500, strict=False):
         ReceivedBundle.objects.bulk_create([

@@ -56,6 +56,7 @@ ALLOWED_NAMES = {
         "RefusedRecord",
         "Shapes",
         "apply_hide",
+        "confirmed_received_hide",
         "current_shapes",
         "delete_received",
         "hide_as_there",

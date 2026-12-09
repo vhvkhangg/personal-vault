@@ -302,10 +302,10 @@ class _TrialDone(Exception):
 
 
 @sensitive_variables()
-def _sensitivity_there(prepared: Prepared) -> Sensitivity:
+def _sensitivity_there(prepared: Prepared) -> Sensitivity | None:
     """The other machine's version's effective sensitivity, judged on its own rows (a
-    person's role is in its module row): written for a moment, read, then undone. A
-    version that cannot be written here is treated as PRIVATE (fail closed)."""
+    person's role is in its module row): written for a moment, read, then undone.
+    None means the trial write failed."""
     try:
         with transaction.atomic():
             write_received(prepared)
@@ -314,7 +314,7 @@ def _sensitivity_there(prepared: Prepared) -> Sensitivity:
     except _TrialDone as done:
         return done.result
     except IntegrityError, ProtectedError, RestrictedError:
-        return Sensitivity.PRIVATE
+        return None
 
 
 @sensitive_variables()
@@ -328,10 +328,22 @@ def hide_as_there(prepared: Prepared) -> bool:
 
 
 def received_hide(prepared: Prepared) -> bool | None:
-    """NSFW flag for a received PRIVATE entry, or None when it requests no hide."""
+    """NSFW flag for a received PRIVATE entry, failing closed on a trial-write error."""
     row = prepared.rows[0]
-    if isinstance(row, Entry) and _sensitivity_there(prepared) == Sensitivity.PRIVATE:
+    if isinstance(row, Entry) and _sensitivity_there(prepared) != Sensitivity.PUBLIC:
         return row.nsfw
+    return None
+
+
+def confirmed_received_hide(prepared: Prepared) -> bool | None:
+    """A hide proven by the incoming version itself, even if it cannot apply here."""
+    row = prepared.rows[0]
+    if not isinstance(row, Entry):
+        return None
+    if row.nsfw or row.sensitivity_override == Sensitivity.PRIVATE:
+        return row.nsfw
+    if _sensitivity_there(prepared) == Sensitivity.PRIVATE:
+        return False
     return None
 
 

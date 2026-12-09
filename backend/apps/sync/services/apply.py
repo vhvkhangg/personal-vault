@@ -4,10 +4,9 @@ Each machine's received bundles are applied in sequence order. Each bundle's tra
 records its outcome and enforces any verified hides from waiting bundles. Each item
 follows the rule table (docs/sync-backup.md → Pull and apply): applied
 when it is based on what this machine has, skipped when this machine already has it, and
-otherwise kept as a conflict with this machine's version untouched. Nothing here writes
-an outbox change (the other machine already has what it sent), but one: when the other
-machine brings back a record it had deleted, what its delete removed by the cascade alone
-is sent again from here (slice 5).
+otherwise kept as a conflict. Outbox changes carry inherited hides the sender's version
+did not honour (slice 9), or recover dependents lost through a peer's earlier deletion
+(slice 5).
 
 The bundles hold every record, PRIVATE ones too: the functions that hold them hide
 their locals from Django's error reports (honoured when DEBUG is off, as in real use).
@@ -42,12 +41,14 @@ from apps.sync.models import (
     SyncProblem,
     Tombstone,
 )
-from apps.sync.services.lost import apply_taken_hides, note_send_back
+from apps.sync.services.lost import apply_taken_hides, note_send_back, settle_taken_hides
 from apps.vault import services as vault
 from apps.vault.replica import (
+    ENTRY_ENTITY,
     Prepared,
     RefusedRecord,
     Shapes,
+    confirmed_received_hide,
     current_shapes,
     delete_received,
     dependents,
@@ -485,6 +486,21 @@ def _apply_bundle_taking_slot(
 
 
 @sensitive_variables()
+def _settle_bundle_hides(items: list[_Item], taken: dict[str, bool]) -> dict[str, bool]:
+    if not taken:
+        return {}
+    honoured = set()
+    for item in items:
+        identifier = str(item.entity_id)
+        if item.entity != ENTRY_ENTITY or item.prepared is None or identifier not in taken:
+            continue
+        nsfw = confirmed_received_hide(item.prepared)
+        if nsfw is not None and (nsfw or not taken[identifier]):
+            honoured.add(identifier)
+    return settle_taken_hides(taken, honoured=honoured)
+
+
+@sensitive_variables()
 def _apply_bundle_with(
     received: ReceivedBundle, shares_slot: Callable[[_Item], bool], *,
     folder: adapters.SyncFolder, secret: str, now: datetime, own: str | None,
@@ -530,9 +546,7 @@ def _apply_bundle_with(
         if received.machine != own and opened.gives_up is not None:
             note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
         received.applied_at = now
-        # The bundle's own items carry their sensitivity, including items still held.
-        # Only inherited hides can outlive this apply and become local changes.
-        received.pending_hides = received.taken_hides
+        received.pending_hides = _settle_bundle_hides(items, received.taken_hides)
         received.taken_hides = {}
         received.save(update_fields=["applied_at", "pending_hides", "taken_hides"])
         enforce_pending_hides()
