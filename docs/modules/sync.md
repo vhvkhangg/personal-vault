@@ -940,13 +940,11 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 - Giving up automatically after some time (the owner asks, by the button).
 - Known limit: if both machines lose a bundle at once, an ask inside a bundle given up is
   lost; the owner asks again.
-- For slice 9: a hide of an entry not here that the resend does not carry ends when the
-  resend applies; a held version of it applied later shows unhidden. In slice 8 the
-  resend carries every entry of the given-up bundles, except send-back items (they have
-  no outbox row on their sender): their entries are present here, so they get a local
-  hide. A send-back bundle lost twice loses its content (slice 9 to decide).
-- Tests to add with slice 9 (same code): a held conflict after the resend applied; a
-  second give-up of a waiting resend carrying moved hides.
+- Settled in slice 9 (→ Slice 9 → Hides, Send-backs): a hide of an entry not here that
+  the resend does not carry ended when the resend applied, so a held version of it
+  applied later showed unhidden; a send-back bundle lost twice lost its content. Slice 9
+  also adds the tests of a held conflict after the resend applied and of a second
+  give-up of a waiting resend carrying moved hides.
 
 ### Settled in the build (review, 2026-12-09)
 - Three review rounds. Round 1: a given-up hide made a local change for an entry the
@@ -974,7 +972,8 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
    will give up (the first lost one **and every own bundle after it**) and says that
    what the other machine has not received from them is lost; then "yes".
 2. It applies own bundles below the first lost one (as slice 6), marks every own number
-   from it up to the highest own file as given up, takes the hides of the readable
+   from it up to the last own number known (highest own file, or this machine's
+   number when its database survived) as given up, takes the hides of the readable
    given-up files as local hides (Hides, below), records `GiveUp(machine=self, from=K)` to
    declare, and finishes the restore. The next push (number B) carries `gives_up: K`.
 3. **R, on applying B**: gives up W's numbers in [K, B) not applied yet, then sends
@@ -985,17 +984,46 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   over a missing base needs rules this slice does not add (the usual case is the last
   bundle lost with the disk; nothing follows it).
 
+- The declaration has no admin line (the command printed the numbers); a pending one
+  from an ask keeps its "Máy kia nhờ…" line and the lower number.
+- A still-waiting own bundle (readable, not applicable) refuses as in slice 6, without
+  naming `--give-up` (giving up would not help). `--give-up` with nothing lost is a
+  normal restore.
+
 ### Hides
-- The hides in the readable given-up own files are taken as local hides (slice 8 rule).
+- The hides in the readable given-up own files are taken as local hides (slice 8 rule),
+  only where they change something: an entry here not yet hidden as asked gets the hide
+  as a local change (new rev, outbox change); one already hidden is left alone; an
+  entry not here keeps the hide saved (next bullet) until it arrives.
+- **A saved hide of an entry not here outlives its bundle** (both machines; fixes slice
+  8's leftover): when a bundle applies, its saved hides of entries still absent stay on
+  its row; once such an entry is written (a held version retried, "Lấy bản máy kia", a
+  send-back), it is stamped in the same transaction and the hide leaves the row. Hides
+  only grow (fails closed).
 - Known limit: a hide made after the backup and lost with the disk and the lost bundle
   is back only when the other machine's resend arrives (as any unsent change lost
   today).
+- Known limit (inference): when R had applied the given-up bundle holding the hide, W's
+  local hide meets R's later version: one conflict on each machine, the entry hidden on
+  both; the owner keeps either, nothing is lost. A stamp without a new rev would avoid
+  it, but then a hide R never received (R stuck before it) would never reach R.
+- Known limit (inference): if the first own bundle after the backup is the lost one and R
+  had applied it and edited its records since, the backup's unsent changes go again and
+  make a conflict on R (R keeps its version; nothing is lost).
+
+### Send-backs
+- A send-back is sent again when its bundle is given up: a declaration from N also
+  carries the records of every send-back sent in a bundle ≥ N (closes slice 8's "lost
+  twice").
 
 ### Tests (written first)
 - Restore `--give-up`: own 4 missing, 5 readable → restored to 3, 4..5 given up, a hide
   in 5 kept; the other machine, which had applied 4 and 5, sends them back and the
-  restored machine ends equal to it; one that had not loses them, as announced.
+  restored machine ends equal to it (except the hidden entry's conflict, above); one
+  that had not loses them, as announced.
 - `--give-up` is part of `restore_backup`, run by the owner only (the guard hook).
+- A saved hide of an absent entry: held version written later shows hidden; a send-back
+  lost twice is sent again; slice 8's two leftover tests.
 
 ### Deferred
 - Applying own bundles found after a lost own bundle (they are given up).
@@ -1006,4 +1034,7 @@ lost bundle), slice 10 the real run; the writer sends again rather than the rece
 skipping; bundle format version 2 (`earlier_revs`, `asks`, `gives_up`), version 1
 refused (no real sync has run: `PV_SYNC_DIR` not set); restoring past an own lost bundle
 gives up every own bundle after it too; a given-up bundle's waiting hides become local
-hides; never give up automatically, only by the owner's button.
+hides; never give up automatically, only by the owner's button. With the slice 9 plan:
+a saved hide of an absent entry outlives its bundle; given-up own hides become local
+changes only where they change something (accepting one conflict per machine when the
+other machine had them); a send-back is sent again when its bundle is given up.
