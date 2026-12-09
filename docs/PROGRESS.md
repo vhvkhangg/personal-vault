@@ -7,8 +7,9 @@ session-start hook prints it every time.
 ## Now
 - **Phase 5, slice 7 — A bundle lost for good** (`docs/roadmap.md`), on either
   machine; it also takes the open items of the slice 6 review, a known restore bug
-  first (`docs/modules/sync.md` → Slice 6 → Deferred). Step: **spec and plan
-  (Claude)**, in a fresh session with `/resume`.
+  first (`docs/modules/sync.md` → Slice 6 → Deferred). Step: **spec drafted
+  (`sync.md` → Slice 7); the owner decides the open questions**, then Claude writes the
+  plan.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).

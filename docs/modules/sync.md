@@ -769,3 +769,138 @@ the app deletes its own old backups once the new one is checked; daily through t
 timer plus a button and a command; restore by command with the app stopped and the
 current database moved aside; clearing old sync bundles and media deferred; no
 restore past a missing own bundle (a lost bundle is slice 7, before the real run).
+
+## Slice 7 — A bundle lost for good
+
+### What the owner gets
+A bundle that will never arrive (missing from `PV-Sync`, damaged, or refused) no longer
+stops sync for ever. On the machine that waits, the problem line in admin gets a button
+**"Gói N đã mất hẳn: nhờ máy kia gửi lại"**; the next syncs carry the request to the
+machine that wrote it, which sends again, as one bundle, the current state of every
+record its lost bundle and the ones after it held; the waiting machine then gives up the
+lost numbers and goes on. After a disk failure, `restore_backup <file> --give-up`
+restores past this machine's own lost bundle; the other machine sends back what it had
+received from the given-up bundles. Nothing is overwritten without the rule table; a
+hide is never lost by giving up a bundle.
+
+Two words used below: **W** is the machine whose bundles are lost (the writer), **R**
+the other one.
+
+### Why "send again" and not "skip" (a choice, owner)
+Skipping alone leaves R without what the lost bundle held, while W has it: the two
+machines would differ in silence until someone edits that record again. Only W can
+repair it, so W sends again. Asking is safe even if the bundle was only slow: W's resend
+holds everything the skipped numbers held (estimate: it only costs a larger bundle).
+
+### Each record's history (format version 2)
+- Every item gets `earlier_revs`: revs its record passed through on the sender before
+  `rev`, other than `base_rev`. A normal push puts the revs inside the chain it
+  coalesces (often none); a resend puts the record's **whole known history**: every
+  `base_rev` and `rev` of this machine's outbox changes of the record and every rev of
+  it applied here from the other machine (`AppliedChange`, below).
+- The rule table gains one case: an upsert or tombstone **applies when the rev here is
+  its base or one of its `earlier_revs`** (the sender's version descends from what is
+  here). Everything else is unchanged; a rev here outside the history stays a conflict.
+  This is what lets a resend arrive on a machine that has the record at any earlier rev
+  without a false conflict.
+- New header fields: `gives_up` (a number or null: "I give up my bundles from this
+  number up to this one; this bundle carries again what they held") and `asks`
+  (machine → number: "please give up your bundles from this number"). A bundle may now
+  hold no item when it carries a header field.
+- `version` becomes 2; version 1 is refused as "gói lạ" (no real bundle exists yet:
+  the owner has not set `PV_SYNC_DIR`, assumption to confirm).
+
+### Lost on the way: R asks, W sends again
+1. **R, the owner**: the problem line for W at number N (kinds gap, unreadable, unknown
+   format, cannot apply) has the button; a confirmation page explains what happens.
+   R records `GiveUp(machine=W, from=N, asked_at)`. Not offered for "passphrase khác",
+   "app mới hơn", "trùng tên máy" (sending again cannot fix those).
+2. **R's next push** carries `asks: {W: N}` (a bundle with no item if nothing waits).
+3. **W, on applying it**: if N is above W's own highest number, it is ignored (logged).
+   Otherwise W records `GiveUp(machine=W, from=N)` to declare, shown in admin as "Máy R
+   nhờ gửi lại từ gói N: gửi ở lần đồng bộ tới".
+4. **W's next push** (number B) carries `gives_up: N` and, besides the unsent changes,
+   one item per record changed by W's bundles numbered N or more (`SyncChange.bundle`,
+   below), each with its current state and whole history. Those changes get `bundle =
+   B`, so a later give-up from B sends them again.
+5. **R's pull**, stuck at N: opens W's later files in order, skipping unreadable ones,
+   until one declares `gives_up` ≤ N. Found at B: every W number from N to B−1 not yet
+   applied is **given up** (`ReceivedBundle.given_up_at`; numbers never received get a
+   row), B is received, and the pull goes on after B. Not found: still stuck, shown as
+   "đã nhờ W gửi lại từ gói N; chờ W đồng bộ".
+6. **R, on applying B** (or any bundle with `gives_up`): applies the items by the rule
+   table; then, if R had applied some of W's bundles in [N, B) after all (it arrived
+   late), records `GiveUp(machine=W, from=N, before=B)` to send back what it received
+   from them (next section, step 3). Usually nothing.
+
+### Restored past an own lost bundle
+1. `restore_backup <file>` still refuses when own bundles above the backup are missing
+   or unreadable, and now names `--give-up`. With `--give-up` it lists the numbers it
+   will give up (the first lost one **and every own bundle after it**) and says that
+   what the other machine has not received from them is lost; then "yes".
+2. It applies own bundles below the first lost one (as slice 6), marks every own number
+   from it up to the highest own file as given up, takes the hides of the readable
+   given-up files as local hides (below), records `GiveUp(machine=self, from=K)` to
+   declare, and finishes the restore. The next push (number B) carries `gives_up: K`.
+3. **R, on applying B**: gives up W's numbers in [K, B) not applied yet, then sends
+   back, in its next push, one item per record it applied from W's bundles in [K, B)
+   (`AppliedChange`), each with its current state and whole history. W applies them by
+   the rule table and gets back what R had received.
+- Own bundles after the first lost one are given up even if readable: applying them
+  over a missing base needs rules this slice does not add (the usual case is the last
+  bundle lost with the disk; nothing follows it).
+
+### Hides are never lost by giving up (`docs/privacy.md`)
+- A received bundle given up before it applied may hold saved hides (`pending_hides`):
+  each such entry is hidden here as a local change (`vault.services.set_sensitivity`
+  path: new rev, outbox change), so it stays hidden and the other machine gets the hide
+  too. The owner can unhide afterwards.
+- A resend applies the sender's current version, sensitivity included, by the normal
+  rule; a hide made here after (a new local rev) makes it a conflict, where the hide
+  wins as before.
+- Known limit: a hide made on W after the backup and lost with W's disk and its lost
+  bundle is back on W only when R's resend arrives (as any unsent change lost today).
+
+### Model
+| Model | Change |
+|:---|:---|
+| `vault.SyncChange` | + `bundle` (int, null): the last own bundle that carried it (push, own receipt, catching up). Rows sent before this slice keep null |
+| `sync.ReceivedBundle` | + `given_up_at` (null); a given-up row also gets `applied_at` so nothing applies it |
+| `sync.AppliedChange` | new: `machine`, `sequence`, `entity`, `entity_id`, `revs` (base, earlier and rev of the item, ids only); one per item applied here (apply, retry of held items, "Lấy bản máy kia") |
+| `sync.GiveUp` | new: `machine` (whose bundles), `from_sequence`, `before_sequence` (null until declared), `asked_at`, `asked_in`, `declared_in`, `resent_in` (this machine's bundle numbers, null until sent) |
+
+### Also in this slice: the open items of the slice 6 review
+- **Known bug first**: once an apply pass applies nothing, apply each own bundle kept
+  waiting only by the shared-slot protection once without it (its newer own change takes
+  the slot); tested end to end through `restore_backup`.
+- A refused unhide raises a domain error with a fixed text instead of returning silently.
+- A peer bundle's verified hides are saved with its receipt (`pending_hides` at receipt),
+  so a crash before apply followed by a vanished file still keeps them.
+- Test: later peer bundles go on after a skipped peer change.
+
+### Privacy
+- Resend items are bundle items: sealed, PRIVATE records included, never logged.
+  `AppliedChange` and `GiveUp` hold ids, revs and numbers only.
+- The button, confirmation page and status lines are admin (PRIVATE only) and show
+  machine names, numbers and fixed texts only.
+- `--give-up` is part of `restore_backup`, run by the owner only (the guard hook).
+
+### Tests (written first)
+- Rule: a rev here equal to one of `earlier_revs` applies (upsert, tombstone); outside
+  the history stays a conflict; every existing rule-table test still passes.
+- With the test laptop: laptop bundle 3 missing (then: damaged; refused) → desktop asks
+  → laptop's bundle carries `gives_up: 3` and the records of 3..5 → desktop gives up
+  3..5, applies it and equals the laptop; desktop's local edits made meanwhile conflict,
+  never lost; bundle 3 arriving late after all (before and after the resend) gives no
+  false conflict.
+- An ask above the writer's highest number is ignored; a second loss (the resend bundle
+  itself lost) is recovered by asking again from it.
+- Restore `--give-up`: own 4 missing, 5 readable → restored to 3, 4..5 given up, a hide
+  in 5 kept; the other machine, which had applied 4 and 5, sends them back and the
+  restored machine ends equal to it; one that had not loses them, as announced.
+- A given-up bundle's saved hides become local hides sent to the other machine.
+- The four slice 6 items above; the canary stays green; admin in PRIVATE mode only.
+
+### Deferred
+- Applying own bundles found after a lost own bundle (they are given up).
+- Giving up automatically after some time (the owner asks, by the button).
