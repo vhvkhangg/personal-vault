@@ -893,9 +893,12 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 
 ### Hides are never lost by giving up (`docs/privacy.md`)
 - A received bundle given up before it applied may hold saved hides (`pending_hides`):
-  each such entry is hidden here as a local change (`vault.services.set_sensitivity`
-  path: new rev, outbox change), so it stays hidden and the other machine gets the hide
-  too. The owner can unhide afterwards.
+  each such entry stays hidden here (the stamp). When the bundle that gives it up (B)
+  carries the entry, B brings the writer's current version, hide included, by the rule
+  table: nothing more. Otherwise (the writer lost it, slice 9) the hide becomes a local
+  change (new rev, outbox change), so the other machine gets it too. A local change for an
+  entry B carries would only make a false conflict on both machines (review, 2026-12-09).
+  The owner can unhide afterwards.
 - A refused bundle (cannot apply): the hides of its items that pass the checks are
   saved and enforced too; today one refused item drops them all (`verified_hides`
   returns none), found in the slice 7 review.
