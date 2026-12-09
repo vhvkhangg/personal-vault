@@ -1,5 +1,4 @@
-"""Writes for `sync`: setting up this machine (slice 2), push and pull (slice 3), apply
-(slice 4) and resolving conflicts (slice 5).
+"""Sync setup, transfer, apply, conflict resolution, backup and recovery.
 
 A package, split by topic; other code imports from here only (`from apps.sync import
 services`), never from a submodule.

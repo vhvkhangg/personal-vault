@@ -37,12 +37,11 @@ from shared.privacy import PrivacyMode, Sensitivity
 
 
 class InvalidWorkValue(VaultError, ValueError):
-    """A work field is not valid (a name is required; year 1000 to 2100; progress up to 50
-    and authors up to 300 characters; known statuses only; only the work's own fields)."""
+    """A work needs a name, a valid year and progress, and known statuses and fields."""
 
     public_message = (
-        "A work needs a name; year 1000-2100; progress up to 50 and authors up to 300"
-        " characters; known statuses and fields only."
+        "A work needs a name, a year from 1000 to 2100 if set, progress up to 50 characters,"
+        " and known statuses and fields."
     )
 
 

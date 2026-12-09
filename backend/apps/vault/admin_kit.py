@@ -74,9 +74,11 @@ class EntryAdminMixin(_EntryAdminBase):
     ) -> HttpResponse:  # fmt: skip
         try:
             return super().change_view(request, object_id, form_url, extra_context)
-        except services.UnhideWaitsForHide as refused:
+        except services.UnhideWaitsForHide:
             # The admin's save transaction has rolled back the entire edit.
-            messages.error(request, refused.public_message)
+            messages.error(
+                request, "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
+            )
             return HttpResponseRedirect(request.path)
 
     def save_sensitivity(self, request: HttpRequest, obj: Entry, form: Any) -> None:

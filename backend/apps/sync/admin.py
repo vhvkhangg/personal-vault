@@ -20,6 +20,7 @@ from uuid import UUID
 
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
+from django.db import DatabaseError
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
@@ -29,7 +30,7 @@ from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_POST
 
 from apps.sync import selectors, services
-from apps.sync.models import Conflict, Machine
+from apps.sync.models import Conflict, Machine, ProblemKind
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode, request_mode
 
@@ -98,8 +99,15 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         if request_mode(request) is not PrivacyMode.PRIVATE:
             raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
         # A problem is kept for the status page; set-up gaps show there too.
-        with suppress(services.SyncError):
-            services.sync_now(now=vault.clock.now())
+        try:
+            with suppress(services.SyncError):
+                services.sync_now(now=vault.clock.now())
+        except DatabaseError:
+            return HttpResponse(
+                selectors.PROBLEM_MESSAGES[ProblemKind.UNEXPECTED],
+                status=503,
+                content_type="text/plain; charset=utf-8",
+            )
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def has_add_permission(self, request: HttpRequest) -> bool:

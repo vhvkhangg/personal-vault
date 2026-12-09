@@ -69,7 +69,6 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
 # Apps whose services write nothing synced, with the reason.
 NOT_SYNCED_APPS = {
     "users": "the login and PIN of this machine only",
-    "sync": "this machine's own setup, and the bundles themselves",
 }
 # Public service functions that write nothing to sync, with the reason.
 NOT_WRITES = {
@@ -90,7 +89,24 @@ NOT_WRITES = {
     "mark_sent": "the push marks the outbox itself, never a synced record",
     "move_sent_changes": "a resend replaces delivery numbers in the outbox only",
     "records_carried_since": "a read of which records were carried by replaced bundles",
+    "ask_resend": "records a local recovery request", "check_passphrase": "a check",
+    "backup_if_due": "backs up the database and records local status",
+    "backup_now": "same as backup_if_due",
+    "list_backups": "a read", "note_unexpected_failure": "records a local sync problem",
+    "push": "sends bundles and marks local outbox rows", "set_machine_name": "local setup",
+    "set_passphrase": "local key store",
 }  # fmt: skip
+# These operations apply peer revisions, replay backups, or issue sync resolutions.
+# Their dedicated tests distinguish changes that travel again from ones applied locally.
+SYNC_TESTED_ELSEWHERE = {
+    "apply_received": "test_apply and test_lost",
+    "pull": "test_apply checks receipt-time provisional hides",
+    "keep_here": "test_resolve checks the outgoing resolution",
+    "take_there": "test_resolve checks the outgoing resolution",
+    "restore_backup": "test_restore checks replay and the outbox",
+    "restore_backup_giving_up": "test_restore checks recovery and the outbox",
+    "sync_now": "test_sync_now and test_restore cover the combined flow",
+}
 
 
 def _our_models() -> list[type[models.Model]]:
@@ -345,12 +361,12 @@ def test_the_record_table_lists_every_model_as_it_is() -> None:
 
 def test_every_app_with_services_is_scanned() -> None:
     scanned = {m.__name__.split(".")[1] for m in _service_modules()}
-    assert {"vault", "fiction", "film", "people"} <= scanned
+    assert {"vault", "fiction", "film", "people", "sync"} <= scanned
 
 
 def test_every_write_service_is_in_the_scripted_run() -> None:
     called = {step for step, _ in _steps()}
-    assert _service_functions() - called - set(NOT_WRITES) == set()
+    assert _service_functions() - called - set(NOT_WRITES) - set(SYNC_TESTED_ELSEWHERE) == set()
 
 
 @pytest.mark.django_db

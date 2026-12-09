@@ -97,7 +97,7 @@ PROBLEM_MESSAGES = {
         "gói số {sequence} chưa áp dụng được (đang chờ dữ liệu cần thiết, không thấy file"
         " hoặc app không nhận nội dung)"
     ),
-    ProblemKind.UNEXPECTED: "lần đồng bộ tự động gặp lỗi không lường trước; thử lại bằng nút",
+    ProblemKind.UNEXPECTED: "lần đồng bộ gặp lỗi không lường trước; thử lại bằng nút",
 }
 
 

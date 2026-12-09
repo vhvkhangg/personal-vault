@@ -9,9 +9,10 @@ from uuid import uuid4
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.db import DatabaseError
 
 from apps.fiction.tests.factories import make_fiction
-from apps.sync import bundle, selectors, services
+from apps.sync import adapters, bundle, selectors, services
 from apps.sync.models import ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
 from shared.privacy import PrivacyMode
@@ -54,6 +55,30 @@ def test_the_button_before_set_up_changes_nothing(keys: FakeKeys, drive: Path) -
     assert client.post(BUTTON).status_code == 302
     assert not drive.exists()
     assert "chưa đặt tên" in client.get("/admin/sync/machine/").content.decode()
+
+
+@pytest.mark.django_db
+def test_the_button_returns_fixed_feedback_on_a_database_error(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class FailingDrive(adapters.SyncFolder):
+        def write_new(self, name: str, data: bytes) -> None:
+            if name == "desktop-000001.age":
+                raise DatabaseError("CANARY-PRIVATE")
+            super().write_new(name, data)
+
+    _set_up(keys)
+    monkeypatch.setattr(adapters, "SyncFolder", FailingDrive)
+    make_fiction()
+    client = make_owner_client()
+    client.raise_request_exception = False
+    unlock(client)
+
+    response = client.post(BUTTON)
+    assert response.status_code == 503
+    page = response.content.decode()
+    assert "lỗi không lường trước" in page
+    assert "CANARY-PRIVATE" not in page
 
 
 @pytest.mark.django_db

@@ -151,6 +151,18 @@ def test_a_new_position_counts_only_the_credits_this_mode_sees() -> None:
     assert seen.position == 1  # a gap would tell PUBLIC mode a hidden credit exists
 
 
+@pytest.mark.parametrize("with_hidden", [False, True])
+@pytest.mark.django_db
+def test_public_credit_add_refuses_a_rank_past_the_visible_end(with_hidden: bool) -> None:
+    movie = make_film()
+    if with_hidden:
+        credit(movie, make_person("CANARY-PRIVATE actor", override=Sensitivity.PRIVATE), "actor")
+    actor = make_person("Public actor")
+
+    with pytest.raises(services.InvalidCredit):
+        services.add_credit(movie.pk, mode=PUBLIC, person_id=actor.pk, role="actor", position=2)
+
+
 @pytest.mark.django_db
 def test_resending_the_shown_rank_writes_nothing_and_a_move_needs_private_mode() -> None:
     movie = make_film()

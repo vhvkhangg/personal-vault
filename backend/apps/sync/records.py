@@ -1,9 +1,8 @@
 """What a bundle carries: one item per changed record (docs/modules/sync.md → Slice 2).
 
-The records themselves are read through `vault.internal` (every row, PRIVATE and trashed
-ones too: full sync), the one read scope that sees everything. Only the push that seals
-them in a bundle may import this module (an import-linter contract), so no admin page,
-endpoint or other app can show what it returns.
+Records are read through `vault.internal`, including PRIVATE and trashed rows. The
+import allow-list in `pyproject.toml` restricts this module to bundle transfer, sync
+selectors (the PRIVATE-only conflict page), and sync tests.
 """
 
 from __future__ import annotations

@@ -75,7 +75,7 @@ def export_module(
     scope = "gồm cả mục riêng tư" if include_private else "chỉ mục công khai"
     stamp = timezone.localtime(now).strftime("%Y-%m-%d %H:%M")
     summary = f"Xuất lúc {stamp} (giờ Việt Nam) · {len(rows)} mục · {scope}"
-    logger.info("export module=%s rows=%d include_private=%s", module, len(rows), include_private)
+    logger.info("export module=%s include_private=%s", module, include_private)
     suffix = "-all" if include_private else ""
     return ExportFile(
         file_name=f"{module}{suffix}.md",

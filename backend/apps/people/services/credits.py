@@ -122,6 +122,8 @@ def add_credit(
     cleaned = check_credit(kind=work.kind, role=role, character=character)
     last = len(selectors.credits_in_order(work.pk, mode=mode)) + 1
     rank = last if position is None else _rank(position)
+    if mode is not PrivacyMode.PRIVATE and rank > last:
+        raise InvalidCredit
     if rank < last:
         _refuse_public_move(mode=mode)
     credit = Credit(

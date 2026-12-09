@@ -341,10 +341,11 @@ def _record_outcome(
     if item.outcome == _Outcome.CONFLICT and item.kind is not None:
         raw = item.raw if item.written_ms is None else dict(item.raw, _written_ms=item.written_ms)
         fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
-                  "local_rev": item.local_rev, "incoming": json.dumps(raw),
-                  "detected_at": now}  # fmt: skip
+                  "local_rev": item.local_rev, "incoming": json.dumps(raw)}  # fmt: skip
         if item.conflict is None:
-            Conflict.objects.create(entity=item.entity, entity_id=item.entity_id, **fields)
+            Conflict.objects.create(
+                entity=item.entity, entity_id=item.entity_id, detected_at=now, **fields
+            )
         else:
             Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
         if item.prepared is not None:

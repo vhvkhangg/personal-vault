@@ -34,7 +34,7 @@ class InvalidRating(VaultError, ValueError):
 class UnhideWaitsForHide(VaultError):
     """The requested sensitivity would undo a verified hide waiting for sync."""
 
-    public_message = "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
+    public_message = "This entry has a pending hide from the other machine. Sync and try again."
 
 
 @transaction.atomic
@@ -93,8 +93,7 @@ def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: date
 
 
 # --- trash (docs/modules/vault.md → Slice 6) ------------------------------------------
-# Purge is the only hard delete of an entry. The sync tombstone is recorded here when the
-# outbox arrives (Phase 5), so no other code may delete entries.
+# Purge is the owner-facing hard delete. It records the sync tombstone in the outbox.
 
 
 @transaction.atomic

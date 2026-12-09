@@ -1,5 +1,4 @@
-"""Sync bookkeeping (docs/modules/sync.md → Slices 2 and 3). Never synced itself: each
-machine keeps its own."""
+"""Local bookkeeping for sync, backup, conflicts and lost-bundle recovery."""
 
 import json
 import uuid
@@ -28,7 +27,6 @@ class Machine(models.Model):
     name = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
     machine_id = models.UUIDField(default=uuid.uuid4, editable=False)
     sequence = models.PositiveIntegerField(default=0, editable=False)
-    # A forced restore can know about newer bundles before it can receive them.
     last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_backup_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_backup_name = models.CharField(max_length=44, blank=True, editable=False)
@@ -46,8 +44,10 @@ class Machine(models.Model):
 
 
 class ReceivedBundle(models.Model):
-    """A bundle from another machine, opened and checked. Its content stays in the
-    folder (slice 4 opens the file again to apply it), never here."""
+    """Receipt or give-up record for a peer bundle or this machine's own history.
+
+    Bundle contents stay in the folder; apply opens the file again.
+    """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)

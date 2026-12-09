@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import gzip
 import json
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -704,6 +705,8 @@ def test_a_record_pointing_at_a_missing_one_waits_until_it_arrives(desktop: Path
     services.apply_received(now=NOW)
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert _open_conflict(story.pk).kind == ConflictKind.MISSING_LINK
+    services.apply_received(now=NOW + timedelta(minutes=1))
+    assert _open_conflict(story.pk).detected_at == NOW
     deliver(desktop, [tag_item])
     services.apply_received(now=NOW)
     assert Entry.objects.filter(pk=story.pk).exists()  # tried again, now whole

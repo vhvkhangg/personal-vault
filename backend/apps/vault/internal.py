@@ -1,11 +1,9 @@
 """Reads that see every row, PRIVATE and trashed (docs/privacy.md → Sync, backup and
 indexing).
 
-Only `vault.indexing` and `sync.records` may import it (an allow-list contract in
-pyproject.toml): indexing returns nothing, and sync seals what it reads in a bundle
-(docs/modules/sync.md). Backup seals a consistent database file copy. Selectors, services,
-endpoints and every other app read through `selectors`, so nothing here reaches a
-response.
+The import allow-list in `pyproject.toml` permits `vault.indexing`, `vault.replica`,
+`sync.records`, and sync tests. Sync uses these records for sealed bundles and the
+PRIVATE-only conflict page. Backup seals a consistent database file copy.
 """
 
 from __future__ import annotations
