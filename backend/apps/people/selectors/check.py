@@ -153,7 +153,9 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
         consider(list(same_id.values_list("pk", flat=True)), MatchedBy.ID)
     private_similar = False
     if reading.name is not None:
-        names = vault.find_duplicates(reading.name, mode=mode, kind=Account.entry_kind())
+        names = vault.find_duplicates(
+            reading.name, mode=mode, kind=Account.entry_kind(), hidden_among=scope
+        )
         for match in names.exact:
             hits.setdefault(match.entry_id, MatchedBy.NAME)
         for match in names.similar:

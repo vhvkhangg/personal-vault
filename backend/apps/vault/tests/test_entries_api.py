@@ -110,6 +110,15 @@ def test_dedup_endpoint_hides_private_matches_in_public_mode(client_public: Clie
 
 
 @pytest.mark.django_db
+def test_dedup_kind_filter_keeps_hidden_flags_across_kinds(client_public: Client) -> None:
+    hidden = make_entry(kind=PRIVATE_KIND)
+    add_name(hidden.pk, "Bí mật riêng CANARY-PRIVATE")
+
+    assert dedup(client_public, "Bí mật riêng CANARY-PRIVATE", PUBLIC_KIND)["private_exact"] is True
+    assert dedup(client_public, "Bí mật riêng", PUBLIC_KIND)["private_similar"] is True
+
+
+@pytest.mark.django_db
 def test_dedup_is_post_only(client_public: Client) -> None:
     assert client_public.get("/api/dedup").status_code == 405
 

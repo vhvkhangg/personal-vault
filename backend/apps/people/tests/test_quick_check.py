@@ -8,10 +8,11 @@ from django.test import Client
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from apps.fiction.tests.factories import make_fiction
 from apps.people import selectors, services
 from apps.people.models import Account, FollowStatus, Platform
 from apps.people.selectors import check_account
-from apps.people.tests.factories import PRIVATE, T0, make_account, tiktok
+from apps.people.tests.factories import PRIVATE, T0, make_account, make_person, tiktok
 from apps.vault import services as vault
 from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
@@ -189,6 +190,41 @@ def test_a_hidden_similar_name_answers_its_fixed_text_and_keeps_the_form() -> No
     assert (answer.matches, answer.private_exact, answer.private_similar) == ([], False, True)
     assert answer.message == "Có thể trùng với một mục riêng tư"
     assert answer.prefill is not None  # no exact match: adding stays one step
+
+
+@pytest.mark.parametrize("source", ["person", "story", "account"])
+@pytest.mark.parametrize("exact", [False, True])
+@pytest.mark.django_db
+def test_hidden_name_flags_only_cover_accounts_in_scope(source: str, exact: bool) -> None:
+    name = "Mây xanh CANARY-PRIVATE"
+    if source == "person":
+        make_person(name, override=Sensitivity.PRIVATE)
+    elif source == "story":
+        make_fiction(name, override=Sensitivity.PRIVATE)
+    else:
+        make_account(name, override=Sensitivity.PRIVATE)
+
+    text = name if exact else "Mây xanh"
+    for platform in (None, tiktok(), Platform.objects.get(name="Douyin")):
+        hidden_match = source == "account" and (platform is None or platform.name == "TikTok")
+        result = check_account(text, mode=PUBLIC, platform_id=platform.pk if platform else None)
+        assert result.matches == []
+        assert result.private_exact is (hidden_match and exact)
+        assert result.private_similar is (hidden_match and not exact)
+        assert (result.prefill is None) is (hidden_match and exact)
+
+
+@pytest.mark.django_db
+def test_hidden_account_name_does_not_change_visible_cross_platform_results() -> None:
+    exact = make_account("Mây xanh")
+    similar = make_account("Mây xanh Mới", handle="moi")
+    make_account("Mây xanh CANARY-PRIVATE", handle="rieng", override=Sensitivity.PRIVATE)
+
+    platform = Platform.objects.get(name="Douyin")
+    answer = check_account("Mây xanh", mode=PUBLIC, platform_id=platform.pk)
+    assert [m.account_id for m in answer.matches] == [exact.pk, similar.pk]
+    assert not answer.private_exact
+    assert not answer.private_similar
 
 
 @pytest.mark.django_db

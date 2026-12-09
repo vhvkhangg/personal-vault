@@ -36,7 +36,7 @@ class NameMatch:
 class Duplicates:
     exact: list[NameMatch] = field(default_factory=list)
     similar: list[NameMatch] = field(default_factory=list)
-    # PUBLIC mode only: a match exists (of any kind), but only among hidden entries.
+    # PUBLIC mode only: a match exists among hidden entries, with no visible match.
     private_exact: bool = False
     private_similar: bool = False
 
@@ -76,13 +76,15 @@ def _has_hidden(names: QuerySet[EntryName], *, mode: PrivacyMode) -> bool:
     return names.exclude(pk__in=_dedup_scope(names, mode=mode).values("pk")).exists()
 
 
-def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplicates:
+def find_duplicates(
+    text: str, *, mode: PrivacyMode, kind: str | None, hidden_among: QuerySet[Entry] | None = None
+) -> Duplicates:
     """Exact and similar names, limited to `kind` when given, filtered by `mode`.
 
     Candidates are filtered by visibility before they are ranked or cut, and ranking uses
     no statistics of other rows. In PUBLIC mode a match that exists only among hidden
-    entries is a bare flag computed over every kind: no id, name, kind or count
-    (docs/privacy.md → Dedup).
+    entries is a bare flag (docs/privacy.md → Dedup). `hidden_among` scopes the flags;
+    by default they cover every kind.
     """
     query = normalize_name(text)
     if not query:
@@ -90,12 +92,17 @@ def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplic
     every_kind = EntryName.objects.select_related("entry")
     scoped = every_kind.filter(entry__kind=kind) if kind is not None else every_kind
 
-    exact_any = every_kind.filter(normalized=query)
+    flag_names = every_kind
+    if hidden_among is not None:
+        flag_names = flag_names.filter(entry_id__in=hidden_among.values("pk"))
+    exact_for_flag = flag_names.filter(normalized=query)
     exact = list(_dedup_scope(scoped.filter(normalized=query), mode=mode).order_by("id"))
 
     found = adapters.substring_match(query) if has_cjk(query) else adapters.words_match(query)
     # An entry matched exactly is never a similar match, in the lists or in the flag.
-    similar_any = every_kind.filter(id__in=found).exclude(entry__in=exact_any.values("entry"))
+    similar_for_flag = flag_names.filter(id__in=found).exclude(
+        entry__in=exact_for_flag.values("entry")
+    )
     candidates = _dedup_scope(scoped.filter(id__in=found).exclude(normalized=query), mode=mode)
     # One line per entry, best name first, and never an entry already matched exactly.
     seen = {name.entry_id for name in exact}
@@ -108,8 +115,8 @@ def find_duplicates(text: str, *, mode: PrivacyMode, kind: str | None) -> Duplic
     return Duplicates(
         exact=[_match(name) for name in exact],
         similar=[_match(name) for name in similar],
-        private_exact=not exact and _has_hidden(exact_any, mode=mode),
-        private_similar=not similar and _has_hidden(similar_any, mode=mode),
+        private_exact=not exact and _has_hidden(exact_for_flag, mode=mode),
+        private_similar=not similar and _has_hidden(similar_for_flag, mode=mode),
     )
 
 
