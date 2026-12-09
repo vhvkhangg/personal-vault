@@ -52,9 +52,11 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 4. Apply received bundles; conflict queue; automatic sync.
 5. Conflict resolution in admin (keep this machine's version or take the other's).
 6. Daily encrypted backup with retention; restore command; restore test.
-7. A bundle lost for good (missing or unreadable), on either machine: give it up on
-   both, then restore past it (owner, 2026-12-08).
-8. Real run between the two machines.
+7. The open items of the slice 6 review, the restore bug first (owner, 2026-12-09).
+8. A bundle of the other machine lost for good (missing, damaged or refused): the
+   waiting machine asks, the writer sends again, both give it up (owner, 2026-12-08).
+9. Restoring past an own lost bundle (owner, 2026-12-08).
+10. Real run between the two machines.
 
 ## Phase 6 — finance
 1. Wallets, currencies, categories.

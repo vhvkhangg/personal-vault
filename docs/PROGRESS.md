@@ -5,11 +5,9 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 5, slice 7 — A bundle lost for good** (`docs/roadmap.md`), on either
-  machine; it also takes the open items of the slice 6 review, a known restore bug
-  first (`docs/modules/sync.md` → Slice 6 → Deferred). Step: **spec drafted
-  (`sync.md` → Slice 7); the owner decides the open questions**, then Claude writes the
-  plan.
+- **Phase 5, slice 7 — The open items of the slice 6 review** (`docs/roadmap.md`,
+  `docs/modules/sync.md` → Slice 7), the restore bug first. Step: **implementing
+  (Codex)**, plan `docs/plans/5-7-review-items.md`; then `/review` (Claude).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -28,11 +26,11 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 (order only, `people` slice 5).
 
 ## Next
-- Phase 5: slice 7 (a bundle lost for good), slice 8 (real run between the two
-  machines), then the Phase 5 whole-code review (`docs/workflow.md` → Phase review).
+- Phase 5: slice 8 (a bundle of the other machine lost for good), slice 9 (restoring
+  past an own lost bundle), slice 10 (real run between the two machines), then the Phase 5 whole-code review (`docs/workflow.md` → Phase review).
 
 ## Owner actions
-- [ ] For real sync (slice 8, not needed yet): add `PV_SYNC_DIR` (a folder inside
+- [ ] For real sync (slice 10, not needed yet): add `PV_SYNC_DIR` (a folder inside
       Google Drive for desktop) to `.env` on both machines.
 - [ ] Optional now: first real run (README → "First run on a machine"): create the
       account, set the PIN, open admin with it.

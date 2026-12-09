@@ -4,7 +4,8 @@ Status of each slice: [PROGRESS.md](../PROGRESS.md). Design and why:
 [sync-backup.md](../sync-backup.md). Phase 5 builds this module in slices
 ([roadmap.md](../roadmap.md) → Phase 5), one section each: the outbox (1), the bundle
 format and keys (2), push and pull (3), apply and conflicts (4), resolving conflicts
-(5), backup and restore (6), the real run between the two machines (7).
+(5), backup and restore (6), the slice 6 review items (7), a lost bundle of the other
+machine (8), restoring past an own lost bundle (9), the real run (10).
 
 ## Purpose
 Two machines that are never online together hold the same data. Each records every
@@ -743,25 +744,14 @@ sent; its changes are all here already and are skipped.
 - Admin button and status in PRIVATE mode only; the canary stays green.
 
 ### Deferred
-- Clearing old bundles in `PV-Sync` (after slice 8, from real numbers; only bundles
+- Clearing old bundles in `PV-Sync` (after the real run, from real numbers; only bundles
   older than the oldest kept backup could go, since catching up reads them).
 - Media files in backups (Phase 7); changing the passphrase; restoring onto a machine
   whose name differs from the backup's.
-- **A bundle lost for good** (missing or unreadable), of either machine: slice 7
-  (owner, 2026-12-08), before the real run. Until then a gap waits, shown as a problem, and
-  restore refuses. Slice 7 also takes the open items of the slice 6 review (owner,
-  2026-12-09):
-  - **Known bug** (`services/apply.py`, the own-bundle rollback for a shared conflict
-    slot): two conflicts on one record resolved on this machine between the backup and
-    the restore can leave an own bundle waiting for a peer change that the skip rule
-    above never applies, so the restore refuses although every file is fine (traced
-    by reading, not run). Fix: once a pass applies nothing, apply each such own bundle
-    once without the slot protection (its newer own change takes the slot); test it
-    end to end through `restore_backup`.
-  - A refused unhide returns silently: raise a domain error with a fixed text.
-  - Save a peer bundle's verified hides with its receipt, so a crash before apply
-    followed by a vanished file still keeps them.
-  - Test that later peer bundles go on after a skipped peer change.
+- **A bundle lost for good** (missing or unreadable), of either machine: slices 8–9
+  (owner, 2026-12-08; split 2026-12-09), before the real run. Until then a gap waits,
+  shown as a problem, and restore refuses. The open items of the slice 6 review are
+  slice 7.
 
 Decisions (owner, 2026-12-08): catching up from this machine's own bundles after a
 restore; both machines back up, each its own files; 14 days with a backup + 12 months;
@@ -770,7 +760,55 @@ timer plus a button and a command; restore by command with the app stopped and t
 current database moved aside; clearing old sync bundles and media deferred; no
 restore past a missing own bundle (a lost bundle is slice 7, before the real run).
 
-## Slice 7 — A bundle lost for good
+## Slice 7 — The open items of the slice 6 review
+
+### What the owner gets
+A restore no longer refuses when two conflicts on one record were resolved on this
+machine between the backup and the restore; unhiding an entry that waits for a hide from
+the other machine says why instead of doing nothing; a hide received from the other
+machine survives a crash followed by a vanished bundle file.
+
+### The four items (owner, 2026-12-09)
+1. **Known bug** (`services/apply.py`, the own-bundle rollback for a shared conflict
+   slot). After a restore, an own bundle holds record X as an own conflict waiting for
+   the other machine's change it was based on (a "keep here" resolution); a later own
+   bundle (a second "keep here" of X) waits for the slot; the other machine's changes of
+   X conflict with the held own one and are skipped (slice 6 rule), so the later bundle
+   waits for ever and the restore refuses although every file is fine (traced by
+   reading, not run; the exact sequence is in the plan's test). Fix: once an apply pass
+   applies nothing, the lowest own bundle that waits **only** for the slot is applied
+   once without the slot protection: its newer own change takes the slot (the open
+   conflict keeps the newer version, this machine's record stays untouched); then the
+   normal passes resume. Result: the restore finishes, X has one open conflict holding
+   this machine's newest version, and nothing is lost.
+2. **A refused unhide**: when a hide waiting in a received bundle changes what the
+   owner asked (`set_sensitivity` in PRIVATE mode), nothing is written and a domain
+   error says "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại." Today it
+   silently writes something else or nothing.
+3. **Hides saved at receipt**: a peer bundle's verified hides are stored with its
+   `ReceivedBundle` row when it is received (not only once it has to wait), so a crash
+   before apply followed by a vanished file still keeps them. Applying the bundle clears
+   them, as today.
+4. **A missing test**: after a skipped peer change (it conflicts with a held own change
+   it does not continue), later peer bundles still apply.
+
+### Privacy
+- Item 2 keeps the slice 6 rule (a local unhide cannot beat a waiting hide); only the
+  answer changes. Item 3 keeps hides longer, never shorter (fails closed).
+- The error text names no record; logs carry ids only.
+
+### Tests (written first)
+- Item 1 end to end through `restore_backup`, with the test laptop: the scenario above
+  refuses today; after the fix the restore finishes with the result above, and a
+  following sync from the laptop goes on.
+- Item 2: each way an unhide can be changed by a waiting hide (PUBLIC asked while a
+  PRIVATE hide waits; not NSFW asked while an NSFW hide waits) raises and writes nothing
+  (no new rev, no outbox change); a request the waiting hide does not change works.
+- Item 3: receive a peer bundle with a hide, stop before apply, delete the file: the next
+  sync keeps the entry hidden and shows the problem.
+- Item 4 as stated.
+
+## Slice 8 — A bundle of the other machine lost for good
 
 ### What the owner gets
 A bundle that will never arrive (missing from `PV-Sync`, damaged, or refused) no longer
@@ -778,10 +816,8 @@ stops sync for ever. On the machine that waits, the problem line in admin gets a
 **"Gói N đã mất hẳn: nhờ máy kia gửi lại"**; the next syncs carry the request to the
 machine that wrote it, which sends again, as one bundle, the current state of every
 record its lost bundle and the ones after it held; the waiting machine then gives up the
-lost numbers and goes on. After a disk failure, `restore_backup <file> --give-up`
-restores past this machine's own lost bundle; the other machine sends back what it had
-received from the given-up bundles. Nothing is overwritten without the rule table; a
-hide is never lost by giving up a bundle.
+lost numbers and goes on. Nothing is overwritten without the rule table; a hide is never
+lost by giving up a bundle.
 
 Two words used below: **W** is the machine whose bundles are lost (the writer), **R**
 the other one.
@@ -833,23 +869,6 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
    late), records `GiveUp(machine=W, from=N, before=B)` to send back what it received
    from them (next section, step 3). Usually nothing.
 
-### Restored past an own lost bundle
-1. `restore_backup <file>` still refuses when own bundles above the backup are missing
-   or unreadable, and now names `--give-up`. With `--give-up` it lists the numbers it
-   will give up (the first lost one **and every own bundle after it**) and says that
-   what the other machine has not received from them is lost; then "yes".
-2. It applies own bundles below the first lost one (as slice 6), marks every own number
-   from it up to the highest own file as given up, takes the hides of the readable
-   given-up files as local hides (below), records `GiveUp(machine=self, from=K)` to
-   declare, and finishes the restore. The next push (number B) carries `gives_up: K`.
-3. **R, on applying B**: gives up W's numbers in [K, B) not applied yet, then sends
-   back, in its next push, one item per record it applied from W's bundles in [K, B)
-   (`AppliedChange`), each with its current state and whole history. W applies them by
-   the rule table and gets back what R had received.
-- Own bundles after the first lost one are given up even if readable: applying them
-  over a missing base needs rules this slice does not add (the usual case is the last
-  bundle lost with the disk; nothing follows it).
-
 ### Hides are never lost by giving up (`docs/privacy.md`)
 - A received bundle given up before it applied may hold saved hides (`pending_hides`):
   each such entry is hidden here as a local change (`vault.services.set_sensitivity`
@@ -858,8 +877,6 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 - A resend applies the sender's current version, sensitivity included, by the normal
   rule; a hide made here after (a new local rev) makes it a conflict, where the hide
   wins as before.
-- Known limit: a hide made on W after the backup and lost with W's disk and its lost
-  bundle is back on W only when R's resend arrives (as any unsent change lost today).
 
 ### Model
 | Model | Change |
@@ -867,23 +884,13 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 | `vault.SyncChange` | + `bundle` (int, null): the last own bundle that carried it (push, own receipt, catching up). Rows sent before this slice keep null |
 | `sync.ReceivedBundle` | + `given_up_at` (null); a given-up row also gets `applied_at` so nothing applies it |
 | `sync.AppliedChange` | new: `machine`, `sequence`, `entity`, `entity_id`, `revs` (base, earlier and rev of the item, ids only); one per item applied here (apply, retry of held items, "Lấy bản máy kia") |
-| `sync.GiveUp` | new: `machine` (whose bundles), `from_sequence`, `before_sequence` (null until declared), `asked_at`, `asked_in`, `declared_in`, `resent_in` (this machine's bundle numbers, null until sent) |
-
-### Also in this slice: the open items of the slice 6 review
-- **Known bug first**: once an apply pass applies nothing, apply each own bundle kept
-  waiting only by the shared-slot protection once without it (its newer own change takes
-  the slot); tested end to end through `restore_backup`.
-- A refused unhide raises a domain error with a fixed text instead of returning silently.
-- A peer bundle's verified hides are saved with its receipt (`pending_hides` at receipt),
-  so a crash before apply followed by a vanished file still keeps them.
-- Test: later peer bundles go on after a skipped peer change.
+| `sync.GiveUp` | new (slice 9 uses it too): `machine` (whose bundles), `from_sequence`, `before_sequence` (null until declared), `asked_at`, `asked_in`, `declared_in`, `resent_in` (this machine's bundle numbers, null until sent) |
 
 ### Privacy
 - Resend items are bundle items: sealed, PRIVATE records included, never logged.
   `AppliedChange` and `GiveUp` hold ids, revs and numbers only.
 - The button, confirmation page and status lines are admin (PRIVATE only) and show
   machine names, numbers and fixed texts only.
-- `--give-up` is part of `restore_backup`, run by the owner only (the guard hook).
 
 ### Tests (written first)
 - Rule: a rev here equal to one of `earlier_revs` applies (upsert, tombstone); outside
@@ -895,12 +902,55 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   false conflict.
 - An ask above the writer's highest number is ignored; a second loss (the resend bundle
   itself lost) is recovered by asking again from it.
+- A given-up bundle's saved hides become local hides sent to the other machine.
+- The canary stays green; admin in PRIVATE mode only.
+
+### Deferred
+- Giving up automatically after some time (the owner asks, by the button).
+
+## Slice 9 — Restoring past an own lost bundle
+
+### What the owner gets
+After a disk failure, `restore_backup <file> --give-up` restores past this machine's own
+lost bundle; the other machine sends back what it had received from the given-up
+bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
+
+### The restore
+1. `restore_backup <file>` still refuses when own bundles above the backup are missing
+   or unreadable, and now names `--give-up`. With `--give-up` it lists the numbers it
+   will give up (the first lost one **and every own bundle after it**) and says that
+   what the other machine has not received from them is lost; then "yes".
+2. It applies own bundles below the first lost one (as slice 6), marks every own number
+   from it up to the highest own file as given up, takes the hides of the readable
+   given-up files as local hides (Hides, below), records `GiveUp(machine=self, from=K)` to
+   declare, and finishes the restore. The next push (number B) carries `gives_up: K`.
+3. **R, on applying B**: gives up W's numbers in [K, B) not applied yet, then sends
+   back, in its next push, one item per record it applied from W's bundles in [K, B)
+   (`AppliedChange`), each with its current state and whole history. W applies them by
+   the rule table and gets back what R had received.
+- Own bundles after the first lost one are given up even if readable: applying them
+  over a missing base needs rules this slice does not add (the usual case is the last
+  bundle lost with the disk; nothing follows it).
+
+### Hides
+- The hides in the readable given-up own files are taken as local hides (slice 8 rule).
+- Known limit: a hide made after the backup and lost with the disk and the lost bundle
+  is back only when the other machine's resend arrives (as any unsent change lost
+  today).
+
+### Tests (written first)
 - Restore `--give-up`: own 4 missing, 5 readable → restored to 3, 4..5 given up, a hide
   in 5 kept; the other machine, which had applied 4 and 5, sends them back and the
   restored machine ends equal to it; one that had not loses them, as announced.
-- A given-up bundle's saved hides become local hides sent to the other machine.
-- The four slice 6 items above; the canary stays green; admin in PRIVATE mode only.
+- `--give-up` is part of `restore_backup`, run by the owner only (the guard hook).
 
 ### Deferred
 - Applying own bundles found after a lost own bundle (they are given up).
-- Giving up automatically after some time (the owner asks, by the button).
+
+Decisions (owner, 2026-12-09): split into slice 7 (the slice 6 review items, the restore
+bug first), slice 8 (a bundle of the other machine lost), slice 9 (restoring past an own
+lost bundle), slice 10 the real run; the writer sends again rather than the receiver only
+skipping; bundle format version 2 (`earlier_revs`, `asks`, `gives_up`), version 1
+refused (no real sync has run: `PV_SYNC_DIR` not set); restoring past an own lost bundle
+gives up every own bundle after it too; a given-up bundle's waiting hides become local
+hides; never give up automatically, only by the owner's button.
