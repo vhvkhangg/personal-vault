@@ -497,6 +497,47 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=hidden.pk).exists()
 
 
+def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(
+    restore_files: Path, drive: Path
+) -> None:
+    name = services.backup_now(now=NOW)
+    story = make_fiction("CANARY-PRIVATE absent at the backup", override=Sensitivity.PUBLIC)
+    public_record = record_now(ENTRY_ENTITY, story.pk)
+    assert public_record is not None
+    assert services.sync_now(now=NOW).sent == 1
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=NOW)
+    assert services.sync_now(now=NOW).sent == 2
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+    (drive / "desktop-000001.age").unlink()
+
+    assert services.restore_backup_giving_up(name, now=NOW)
+    _load_test_db(restore_files)
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    weak = ReceivedBundle.objects.get(machine="desktop", sequence=2)
+    strict = ReceivedBundle.objects.get(machine="desktop", sequence=3)
+    assert weak.pending_hides == {str(story.pk): False}
+    assert strict.pending_hides == {str(story.pk): True}
+    assert services.sync_now(now=NOW).sent == 4
+    peer_rev = uuid4()
+    send_back = item(
+        ENTRY_ENTITY, story.pk, base=None, rev=peer_rev,
+        record=with_rev(public_record, peer_rev), earlier=(story.rev,),
+    )  # fmt: skip
+
+    deliver(drive, [send_back])
+    assert services.apply_received(now=NOW) == 1
+
+    here = Entry.objects.get(pk=story.pk)
+    assert (here.nsfw, here.rev) == (True, peer_rev)
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+    weak.refresh_from_db()
+    strict.refresh_from_db()
+    assert weak.pending_hides == strict.pending_hides == {}
+
+
 def test_backup_between_two_unsent_edits_replays_the_coalesced_change(
     restore_files: Path,
 ) -> None:

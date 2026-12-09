@@ -45,6 +45,7 @@ from apps.sync.models import (
 from apps.sync.services.lost import note_send_back
 from apps.vault import services as vault
 from apps.vault.replica import (
+    ENTRY_ENTITY,
     Prepared,
     RefusedRecord,
     Shapes,
@@ -453,7 +454,7 @@ def _pending_hides(items: Iterable[_Item]) -> dict[str, bool]:
 
 @sensitive_variables()
 def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
-    """Keep only validated hide flags from a peer file that may disappear after receipt."""
+    """Keep only validated hide flags from a file that might never apply."""
     shapes, checked = current_shapes(), []
     for raw in opened.changes:
         try:
@@ -492,7 +493,8 @@ def _apply_bundle_with(
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at
         # once never apply a bundle twice.
-        if ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=False).exists():
+        received = ReceivedBundle.objects.get(pk=received.pk)
+        if received.applied_at is not None:
             return _BundleOutcome.SKIPPED
         shapes = current_shapes()
         opened, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
@@ -528,7 +530,13 @@ def _apply_bundle_with(
                             now=now, own=own)  # fmt: skip
         if received.machine != own and opened.gives_up is not None:
             note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
-        ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now, pending_hides={})
+        received.applied_at = now
+        received.pending_hides = {
+            identifier: nsfw
+            for identifier, nsfw in received.pending_hides.items()
+            if not local_rev(ENTRY_ENTITY, UUID(identifier))[0]
+        }
+        received.save(update_fields=["applied_at", "pending_hides"])
         enforce_pending_hides()
     return _BundleOutcome.APPLIED
 
@@ -700,12 +708,19 @@ def _hide_from_waiting(
 
 
 def enforce_pending_hides() -> None:
-    """Keep a verified hide even if the file that carried it is temporarily absent."""
-    saved = ReceivedBundle.objects.filter(applied_at__isnull=True).exclude(pending_hides={})
+    """Enforce waiting hides and consume applied hides once their entries arrive."""
+    saved = ReceivedBundle.objects.exclude(pending_hides={})
     hides: dict[str, bool] = {}
-    for row in saved.values_list("pending_hides", flat=True):
-        for identifier, nsfw in row.items():
-            hides[identifier] = hides.get(identifier, False) or nsfw
+    for row in saved:
+        remaining = {}
+        for identifier, nsfw in row.pending_hides.items():
+            if row.applied_at is not None and not local_rev(ENTRY_ENTITY, UUID(identifier))[0]:
+                remaining[identifier] = nsfw
+            else:
+                hides[identifier] = hides.get(identifier, False) or nsfw
+        if row.applied_at is not None and remaining != row.pending_hides:
+            row.pending_hides = remaining
+            row.save(update_fields=["pending_hides"])
     for identifier, nsfw in hides.items():
         stamp_pending_hide(UUID(identifier), nsfw=nsfw)
 

@@ -303,6 +303,146 @@ def test_losing_a_resend_can_be_recovered_with_a_second_ask(desktop: Path) -> No
     assert ReceivedBundle.objects.get(machine="laptop", sequence=8).applied_at == NOW
 
 
+def test_peer_restoring_past_its_own_loss_gets_its_applied_history_back(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE to send back")
+    assert services.push(now=NOW) == 1
+    fourth = _edit(story.pk, story.rev, rating=4)
+    fifth = _edit(story.pk, fourth["rev"], rating=5)
+    deliver(desktop, [], [], [], [fourth], [fifth])
+    assert services.apply_received(now=NOW) == 5
+
+    _peer_file(desktop, 6, gives_up=4)
+    _pull_apply()
+
+    reply = GiveUp.objects.get(machine="laptop")
+    assert (reply.from_sequence, reply.before_sequence, reply.resent_in) == (4, 6, None)
+    assert services.push(now=NOW) == 2
+    [sent] = _sent(desktop, 2).changes
+    assert (sent["id"], sent["base_rev"], sent["rev"]) == (str(story.pk), None, str(fifth["rev"]))
+    assert {str(story.rev), str(fourth["rev"])} <= set(sent["earlier_revs"])
+
+
+def test_a_send_back_lost_again_is_included_in_the_next_resend(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE send-back lost twice")
+    assert services.push(now=NOW) == 1
+    peer_edit = _edit(story.pk, story.rev, rating=4)
+    deliver(desktop, [peer_edit])
+    assert services.apply_received(now=NOW) == 1
+    _peer_file(desktop, 2, gives_up=1)
+    _pull_apply()
+    assert services.push(now=NOW) == 2
+    [original] = _sent(desktop, 2).changes
+    send_back = GiveUp.objects.get(machine="laptop")
+    assert send_back.resent_in == 2
+    (desktop / "desktop-000002.age").unlink()
+    deliver(desktop, [], asks={"desktop": 2})
+
+    assert services.push(now=NOW) == 3
+
+    reply = _sent(desktop, 3)
+    assert reply.gives_up == 2
+    assert reply.changes == [original]
+    send_back.refresh_from_db()
+    assert send_back.resent_in == 3
+
+
+@pytest.mark.parametrize("resolution", ["retry", "take there"])
+def test_a_give_up_keeps_the_hide_until_the_absent_entry_is_written(
+    desktop: Path, resolution: str
+) -> None:
+    story = make_fiction(
+        "CANARY-PRIVATE absent until the clash clears", override=Sensitivity.PUBLIC
+    )
+    other = make_fiction("CANARY-PRIVATE blocks a name")
+    blocking = vault.add_name(
+        other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+        primary=False, now=T0,
+    )  # fmt: skip
+    held = _edit(story.pk, None, rating=2)
+    held["record"]["children"]["vault.entryname"][0]["id"] = blocking.pk
+    hide = _hide(story.pk, base=held["rev"], nsfw=True)
+    forget(story.pk)
+    deliver(desktop, [], [held], [{}], [hide])
+    assert services.apply_received(now=NOW) == 2
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert conflict.kind == ConflictKind.CLASH
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    _peer_file(desktop, 5, gives_up=3)
+
+    _pull_apply()
+
+    resend = ReceivedBundle.objects.get(machine="laptop", sequence=5)
+    assert resend.applied_at == NOW
+    assert resend.pending_hides == {str(story.pk): True}
+    vault.remove_name(blocking.pk, mode=PRIVATE, now=T0)
+    if resolution == "retry":
+        services.apply_received(now=NOW)
+    else:
+        detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+        assert detail is not None
+        seen = services.Seen(here=detail.here_rev, there=detail.there_rev)
+        services.take_there(conflict.pk, mode=PRIVATE, seen=seen, now=NOW)
+
+    assert Entry.objects.get(pk=story.pk).nsfw
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    resend.refresh_from_db()
+    assert resend.pending_hides == {}
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
+    assert vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+
+
+def test_a_resend_replaces_the_older_held_version_in_the_conflict(desktop: Path) -> None:
+    story = make_fiction("CANARY-PRIVATE with two edits")
+    old = _edit(story.pk, story.rev, rating=3)
+    latest = _edit(story.pk, None, earlier=(story.rev, old["rev"]), rating=5)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=1, now=T0)
+    deliver(desktop, [old])
+    assert services.apply_received(now=NOW) == 1
+    held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert held.incoming_item()["rev"] == str(old["rev"])
+
+    _peer_file(desktop, 2, latest, gives_up=1)
+    _pull_apply()
+
+    [replacement] = Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True)
+    assert replacement.incoming_item()["rev"] == str(latest["rev"])
+    assert replacement.sequence == 2
+    assert Entry.objects.get(pk=story.pk).rating == 1
+
+
+def test_a_second_give_up_moves_the_hide_again_until_the_latest_resend_applies(
+    desktop: Path,
+) -> None:
+    story = make_fiction("CANARY-PRIVATE waiting hide twice", override=Sensitivity.PUBLIC)
+    hide = _hide(story.pk, base=story.rev, nsfw=True)
+    deliver(desktop, [], [], [{}], [hide])
+    _pull_apply()
+    _peer_file(desktop, 5, {}, gives_up=3)
+    _pull_apply()
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=5)
+    assert waiting.applied_at is None
+    assert waiting.pending_hides == {str(story.pk): True}
+
+    _peer_file(desktop, 6, {}, gives_up=5)
+    _pull_apply()
+
+    waiting.refresh_from_db()
+    assert waiting.given_up_at == NOW
+    assert waiting.pending_hides == {}
+    latest = ReceivedBundle.objects.get(machine="laptop", sequence=6)
+    assert latest.applied_at is None
+    assert latest.pending_hides == {str(story.pk): True}
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    with pytest.raises(vault.UnhideWaitsForHide):
+        vault.set_sensitivity(
+            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0
+        )
+    _peer_file(desktop, 6, gives_up=5)
+    assert services.apply_received(now=NOW) == 1
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0)
+    assert vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+
+
 def test_scan_skips_a_declaration_that_does_not_cover_the_gap(desktop: Path) -> None:
     deliver(desktop, [], [])
     _peer_file(desktop, 4).write_bytes(b"damaged")

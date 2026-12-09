@@ -157,9 +157,14 @@ def recovery_push(machine: str) -> RecoveryPush:
         pending.exclude(machine=machine).filter(asked_at__isnull=False, asked_in__isnull=True)
     )
     gives_up = pending.filter(machine=machine).values_list("from_sequence", flat=True).first()
-    send_backs = list(GiveUp.objects.exclude(machine=machine).filter(
-        before_sequence__isnull=False, asked_at__isnull=True, resent_in__isnull=True,
-    ))  # fmt: skip
+    to_send = models.Q(resent_in__isnull=True)
+    if gives_up is not None:
+        to_send |= models.Q(resent_in__gte=gives_up)
+    send_backs = list(
+        GiveUp.objects.exclude(machine=machine).filter(
+            to_send, before_sequence__isnull=False, asked_at__isnull=True
+        )
+    )
     resend = set() if gives_up is None else vault.records_carried_since(gives_up)
     for row in send_backs:
         if row.before_sequence is not None:
