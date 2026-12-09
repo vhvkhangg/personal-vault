@@ -121,44 +121,37 @@ After a disk failure that took an own bundle: `scripts\restore.cmd <file> --give
   (4 `recovery_push`, 5).
 
 ## Review
-Round 1 (2026-12-09). Gate green (9/9). Codex's order (replay below K, then the hides) is
-right and stays. Spec updated: Slice 9 → Hides (a taken hide becomes a local change).
-Owner approved the rule change and the additive migration (2026-12-09).
+Round 2 (2026-12-09). Round 1 items are fixed; gate green (9/9); migration 0011 fine
+(additive, forward and back tested). Spec updated: Slice 9 → Hides ("honoured" defined).
 
-1. **Blocker (privacy)** — `apps/sync/services/apply.py:710-725` (`enforce_pending_hides`,
-   applied rows). A kept hide is only stamped when its entry arrives: no rev, no outbox
-   change, so the other machine never gets it, and its next edit (base = the rev written
-   here) applies by the rule table and unhides the entry. Scenario: `test_restore.py:500`
-   — the send-back creates E, the desktop stamps it; the laptop then edits E from
-   `peer_rev` → E is PUBLIC on both. Same on R (`test_lost.py:349`, then a laptop edit).
-   Fix: for an applied row's key whose entry is now here, call `apply_hide`; when it
-   returns True, record a local hide change (`lost._record_hide_change`, base = the rev
-   before); then drop the key. In `resolve.take_there`, call `enforce_pending_hides()`
-   after `_finish` (the two changes then chain: resolution rev → hide rev).
-2. **Blocker (privacy)** — `apps/sync/services/apply.py:534-540` with
-   `transfer.py:289-301`. A hide moved to B (slice 8) is dropped when B applies a version
-   of its entry that lacks it; slice 8 assumed B carries the writer's current version,
-   hide included, which a restored writer no longer has. Scenario: R holds W's bundle 4
-   (waiting, E hidden at r2→r4); W restores with `--give-up` from 4; B carries the
-   backup's unsent PUBLIC change r2→r3; R gives up 4 (hide moved to B), B applies r3,
-   the key is dropped → E is PUBLIC on R. Fix:
-   - New `ReceivedBundle.taken_hides` (JSONField, default `{}`; additive migration):
-     `_record_receipt` stores there the hides `give_up_received` returned (they stay in
-     `pending_hides` too, so enforcement and the unhide guard do not change).
-   - `_apply_bundle_with`: for each taken hide of an entry here after the apply,
-     `apply_hide`; True → local hide change as in item 1. Taken hides of absent entries
-     are kept as today. Clear `taken_hides` when the row applies or is given up
-     (`give_up_received` returns the row's pending hides, taken ones included).
-   - Not for B's own verified hides: a trial-write false hide (slice 7 known limit) must
-     not become a durable change.
-3. **Tests** (each must fail without its fix): item 1 — the two tests above continued
-   with a laptop edit based on the rev written here: E stays hidden in PUBLIC mode and an
-   unsent hide change exists, pushed with the hide; same through "Lấy bản máy kia".
-   Item 2 — the scenario above end to end with the test laptop (E hidden in PUBLIC mode
-   after B applies, one unsent hide change); a slice 8 resend whose E item is hidden →
-   no new change (no false conflict). Update `test_lost.py:542`: a "public" resend now
-   leaves E hidden with an unsent hide change (both hide kinds × present).
-4. **Nits** — `lost.py:44` `note_ask` compares with `Machine.sequence`, still the
-   backup's during a restore: compare with `max(sequence, last received own)`. Add a test
-   of an ask meeting a pending restore declaration (lower number kept; set `asked_at` so
-   the "Máy kia nhờ…" line shows) and the reverse order.
+1. **Blocker (privacy)** — `apps/sync/services/apply.py:533-538` with
+   `lost.py:85-95` (`apply_taken_hides`). At receipt B's `pending_hides` (taken hides
+   included) are enforced, so the entry is already stamped when B applies.
+   `apply_hide` then reports "already hidden" unless B's item overwrote the entry (APPLY),
+   and the key is dropped with no rev and no outbox change: a stamp alone, the case round
+   1 forbade. Scenarios (desktop = R): B's E item is SKIP (B's rev = the rev here, e.g.
+   the backup's unsent change already applied from the lost bundle 3); BOTH_EDITED (a
+   local edit here) or DELETED_THERE; held as CLASH/MISSING_LINK, later retried (CLASH
+   skips the base check). In each, the laptop's next version of E (an edit based on the
+   rev here, or its resolution of the conflict) applies here PUBLIC → E is listed in
+   PUBLIC mode on both machines.
+   Fix: in `_apply_bundle_with`, after the writes, for each taken hide: entry not here →
+   keep on the row (as now); entry here and **honoured** → nothing; otherwise
+   `stamp_pending_hide` then `lost._record_hide_change(base = rev here)`, without asking
+   `apply_hide`. Honoured = B carries an upsert of that entry whose own version holds the
+   hide (`received_hide(item.prepared)` is not None, and is NSFW when the taken hide is
+   NSFW), whatever the item's outcome. A tombstone or a PUBLIC version is not honoured.
+   `apply_taken_hides` stays for the absent-entry path (the entry is just written there,
+   so no stamp can fool it) and for `give_up_own`.
+2. **Tests** (each must fail on today's code), beside
+   `test_a_given_up_waiting_hide_follows_the_resend`, both hide kinds: B's E item SKIP;
+   BOTH_EDITED, then the laptop's resolution (keep / take) arrives; DELETED_THERE (resent
+   tombstone vs a local edit), then the laptop's resolution; CLASH-held, then retried.
+   Each: E not in `list_entries(mode=PUBLIC)` at the end, one unsent hide change pushed
+   with the hide. Plus: B's E item hidden (SKIP or conflict) → no new change.
+3. **Nits** — `apply.py:7-10`: the module docstring says nothing here writes an outbox
+   change but one; taken hides now do. `lost.py:54` with `transfer.py:450-458`: an ask
+   from K pulled during a give-up restore is dropped (rows K..L do not exist yet) and
+   logged as "unwritten"; create the given-up rows before `_replay_restore` and keep the
+   hides after it (the declaration already covers the data; only the admin line and the
+   log are wrong).
