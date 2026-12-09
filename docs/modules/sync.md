@@ -854,6 +854,9 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   here). Everything else is unchanged; a rev here outside the history stays a conflict.
   This is what lets a resend arrive on a machine that has the record at any earlier rev
   without a false conflict.
+- A resend or send-back item has `base_rev` null: its `earlier_revs` say where it may
+  apply (absent and never seen, or at any rev of its history); anything else is a
+  conflict as today (plan, 2026-12-09).
 - New header fields: `gives_up` (a number or null: "I give up my bundles from this
   number up to this one; this bundle carries again what they held") and `asks`
   (machine → number: "please give up your bundles from this number"). A bundle may now
@@ -866,10 +869,14 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
    format, cannot apply) has the button; a confirmation page explains what happens.
    R records `GiveUp(machine=W, from=N, asked_at)`. Not offered for "passphrase khác",
    "app mới hơn", "trùng tên máy" (sending again cannot fix those).
-2. **R's next push** carries `asks: {W: N}` (a bundle with no item if nothing waits).
-3. **W, on applying it**: if N is above W's own highest number, it is ignored (logged).
-   Otherwise W records `GiveUp(machine=W, from=N)` to declare, shown in admin as "Máy R
-   nhờ gửi lại từ gói N: gửi ở lần đồng bộ tới".
+2. **R's next push** carries `asks: {W: N}` (a bundle with no item if nothing waits),
+   once. The button stays on the line while R waits and asks again (the ask or the
+   resend lost too); W acts on every ask.
+3. **W, on receiving it** (not applying: the ask must reach W even while that bundle
+   waits behind one W cannot apply): if N is above W's own highest number, it is ignored
+   (logged). Otherwise W records `GiveUp(machine=W, from=N)` to declare (a pending one
+   takes the lower number), shown in admin as "Máy kia nhờ gửi lại từ gói N: gửi ở lần
+   đồng bộ tới".
 4. **W's next push** (number B) carries `gives_up: N` and, besides the unsent changes,
    one item per record changed by W's bundles numbered N or more (`SyncChange.bundle`,
    below), each with its current state and whole history. Those changes get `bundle =
@@ -925,6 +932,8 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 
 ### Deferred
 - Giving up automatically after some time (the owner asks, by the button).
+- Known limit: if both machines lose a bundle at once, an ask inside a bundle given up is
+  lost; the owner asks again.
 
 ## Slice 9 — Restoring past an own lost bundle
 
