@@ -20,12 +20,10 @@ Every service write runs in one transaction that:
    write, empty for a create), new `rev`, operation (upsert / tombstone).
 
 Because all writes go through services (AGENTS.md hard rule 4), nothing escapes the
-outbox. Until Phase 5 the outbox is simply not written yet; services are still the only
-write path, so adding it later touches one place per service: `services.create_entry`
-and `services.save_with_stamp` for entries.
+outbox: entries are written through `create_entry` and `save_with_stamp`.
 
-Synced records that are not entries (Phase 2 review, 2026-11-26) get a `rev` in Phase
-5.1, with a stamp helper like `save_with_stamp` (the records and their units:
+Synced records that are not entries have their own `rev`, written through
+`insert_record`, `save_record` and `delete_record` (the records and their units:
 [modules/sync.md](modules/sync.md) → Slice 1; links such as relationships and credits
 have their own rev and leave their ends' revs alone):
 - tag groups and tags (`create_group`, `update_group`, `delete_group`, `create_tag`,
@@ -74,8 +72,8 @@ flowchart TD
   `PV-Backup/` in the Drive folder, by each machine. Keep 14 days with a backup and 12
   months ([modules/sync.md](modules/sync.md) → Slice 6).
 - A restore command decrypts a chosen backup into the app data dir after moving the
-  current database aside (never deleting it); the next sync re-applies this machine's
-  own bundles made after the backup. An own bundle lost for good is given up with
+  current database aside (never deleting it), and re-applies this machine's own bundles
+  made after the backup before it finishes. An own bundle lost for good is given up with
   `--give-up`; the other machine sends back what it had received from it
   ([modules/sync.md](modules/sync.md) → Slices 8–9).
 - The test suite restores into a temporary database; the owner rehearses a manual

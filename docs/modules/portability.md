@@ -72,8 +72,9 @@ Columns:
   `-all` file, as an account naming a non-PUBLIC person is.
 
 ## Use cases
-- `export_module(module, *, mode, include_private, now) -> ExportFile` (file name and
-  text). An unknown module is "not found". `include_private` in PUBLIC mode is refused
+- `export_module(module, *, mode, include_private, now, fetch_site) -> ExportFile` (file
+  name and text; `fetch_site` is the request's `Sec-Fetch-Site`, with no default, see
+  Privacy). An unknown module is "not found". `include_private` in PUBLIC mode is refused
   with a fixed message (`IncludePrivateNeedsPrivateMode`); without it, rows are read in
   PUBLIC mode even when the request is PRIVATE.
 

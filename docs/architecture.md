@@ -73,6 +73,9 @@ flowchart BT
 
 - An app may import another app's `services` and `selectors` only, never its models.
 - `vault` and `shared` never import feature apps.
+- Feature apps may depend on each other in one direction only, never in a cycle: today
+  `fiction` and `film` → `people` (credits), and `film` → `fiction` (adapted from).
+  `backend/tests/test_architecture.py` forbids the reverse.
 - Cross-cutting apps never import feature apps. Feature apps register their handlers
   (exporter, RAG source) into the cross-cutting app's registry in `AppConfig.ready()`
   (Registry pattern). `sync` reads every synced model through `vault.internal` by the

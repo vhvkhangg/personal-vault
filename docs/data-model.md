@@ -14,6 +14,12 @@ sync and Reader links. Records that only exist inside one entry (a follow-decisi
 history row, a ledger line) are plain models with a `ForeignKey` to their owner.
 No `GenericForeignKey`.
 
+Rows that join two entries are **link rows** (a credit joins a work and a person, a
+relationship joins two people): each has its own `rev`, leaves its ends alone when it
+changes, and is visible only when both ends are (`vault.visible_links`). A plain
+foreign key from one entry to another (an account's person, a film's source) follows
+the same both-ends rule when read, and is set to null when its target is purged.
+
 ```mermaid
 erDiagram
   ENTRY ||--o{ ENTRY_NAME : "has names"
@@ -21,8 +27,15 @@ erDiagram
   TAG ||--o{ ENTRY_TAG : ""
   ENTRY ||--o| FICTION : "is a"
   ENTRY ||--o| FILM : "is a"
+  ENTRY ||--o| PERSON : "is a"
   ENTRY ||--o| ACCOUNT : "is a"
+  FILM ||--o{ EPISODE : "episodes"
+  FILM }o--o| ENTRY : "adapted from (a story)"
+  ACCOUNT }o--o| PERSON : "belongs to"
   ACCOUNT ||--o{ FOLLOW_DECISION : "history"
+  PERSON ||--o{ RELATIONSHIP : "link row"
+  PERSON ||--o{ CREDIT : "link row"
+  ENTRY ||--o{ CREDIT : "work"
 ```
 
 ## `vault.Entry`
@@ -62,5 +75,6 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
 reference rows, platforms, relationships and credits (a link has its own rev and leaves
 its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
-id, base rev, rev, upsert or tombstone, sent. Ids and revs only. Seeded rows share the
+id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried
+it (so a lost bundle can be sent again). Ids and revs only. Seeded rows share the
 fixed `SEED_REV`. Details: [modules/sync.md](modules/sync.md) → Slice 1.

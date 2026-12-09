@@ -104,7 +104,8 @@ Special cases handled in their own selector or service:
   right: the purge's tombstone removes the same links on the other machine.
 - **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). Sync and
   indexing read through an internal scope in `vault` that `api` and `admin` cannot
-  import (import-linter); a backup copies the whole database file and leaves the
+  import directly (import-linter; the sync conflict page reaches it only through a
+  PRIVATE-only selector); a backup copies the whole database file and leaves the
   machine only sealed. Sync apply writes through `vault.replica`, which only the apply may
   import. A conflict where either version is PRIVATE is hidden in PUBLIC mode, including
   from counts. A hide wins at once (owner, 2026-12-01): when the other machine's version

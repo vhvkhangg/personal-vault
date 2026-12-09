@@ -167,10 +167,12 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   model with a `rev` as its own record. No module registers anything and none can forget
   a column; a module added later travels with no code, and a test fails if a model fits
   no rule. Models are reached through Django's app registry: no feature app is imported.
-- Who may hold what it reads: only `sync.records` imports that read scope, and only the
-  push and pull (slice 3) may import `sync.records` or `sync.bundle` (which opens the
-  other machine's records), by import-linter allow-lists, so no admin page, endpoint or
-  other app can show a record from them.
+- Who may hold what it reads: only `sync.records` (and later `vault.replica`) imports
+  that read scope, and only the push and pull, the apply (`sync.bundle`) and the
+  PRIVATE-only conflict selector (`sync.records`) may import `sync.records` or
+  `sync.bundle` (which opens the other machine's records), by import-linter allow-lists
+  (`pyproject.toml`), so no endpoint, other app or PUBLIC page can show a record from
+  them.
 
 ### Use cases
 - `sync_setup` (command): the machine name (asked once; changing it later is refused
@@ -188,8 +190,8 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   in Credential Manager, and never logged or shown; errors never contain it or any
   record value.
 - Records are read through `vault.internal` (every row), never through `api`, `admin`
-  or the PUBLIC/PRIVATE selectors; only `sync.records` may read it and only the push may
-  read `sync.records`; `sync` exposes no endpoint in this slice. The secret and the plain
+  or the PUBLIC/PRIVATE selectors; only `sync.records` may read it, and only the modules
+  in the allow-list above may read `sync.records`; `sync` exposes no endpoint. The secret and the plain
   text are marked `sensitive_variables`, so an error report never shows them (Django
   honours that only with DEBUG off, as in real use; development data is synthetic).
 
@@ -273,7 +275,7 @@ For the other machine's files, in sequence order:
 |:---|:---|:---|
 | `Machine` (slice 2) | + `machine_id` (UUID, random once), `last_push_at` | This machine |
 | `ReceivedBundle` | `machine` (text), `sequence` (int), `received_at`, `applied_at` (null until slice 4) | Unique (machine, sequence) |
-| `SyncProblem` | `machine`, `kind` (gap, unreadable, unknown format, other passphrase, newer app, same name, folder), `sequence`, `seen_at` | The latest per machine; cleared when it is gone |
+| `SyncProblem` | `machine`, `kind` (gap, unreadable, unknown format, other passphrase, newer app, same name, folder; later own passphrase, cannot apply, unexpected), `sequence`, `seen_at` | The latest per machine; cleared when it is gone |
 
 ### Use cases
 - `push(*, now)`, `pull(*, now)`, `sync_now(*, now)` (push then pull) in `sync.services`;
@@ -584,8 +586,9 @@ Each machine copies its whole database once a day, sealed with the passphrase, i
 `PV-Backup\` next to `PV-Sync\` in the Google Drive folder, and keeps 14 days and 12
 months of copies. Admin shows the last backup and any problem, with a "Sao lưu ngay"
 button. After a disk failure or a bad change, `scripts\restore.cmd` puts a chosen
-backup back; the next sync then brings back this machine's own later work from its
-bundles, so at most the changes not yet pushed are lost (about 15 minutes, estimate).
+backup back and brings back this machine's own later work from its bundles before it
+finishes (Catching up after a restore, below), so at most the changes not yet pushed are lost (about 15
+minutes, estimate).
 
 ### A backup
 1. `VACUUM INTO` a temporary file in the data dir (a consistent copy while the app
@@ -902,8 +905,8 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   is undone by a held version applied later (review; owner, 2026-12-09). The owner can
   unhide afterwards.
 - A refused bundle (cannot apply): the hides of its items that pass the checks are
-  saved and enforced too; today one refused item drops them all (`verified_hides`
-  returns none), found in the slice 7 review.
+  saved and enforced too; a refused item is skipped and the others' hides still count
+  (`verified_hides`). The refused item's own hide is not taken (Known limit, slice 8).
 - A resend applies the sender's current version, sensitivity included, by the normal
   rule; a hide made here after (a new local rev) makes it a conflict, where the hide
   wins as before.

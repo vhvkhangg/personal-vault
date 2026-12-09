@@ -29,8 +29,9 @@ Each app under `backend/apps/<app>/` has only the files it needs from:
 - One function per use case, keyword-only arguments, full type hints, returns the model.
 - Wrap multi-row writes in `transaction.atomic()`.
 - Validate business rules here and raise domain exceptions; never trust the caller.
-- Every write records a sync outbox row in the same transaction (from Phase 5; until then
-  services are still the only write path).
+- Every write records a sync outbox row in the same transaction, through the vault
+  helpers (`create_entry`, `save_with_stamp`, `insert_record`, `save_record`,
+  `delete_record`); `backend/tests/test_outbox_complete.py` checks it.
 
 ## Selectors (reads)
 - Take `mode: PrivacyMode` explicitly and start from the shared visibility filter.

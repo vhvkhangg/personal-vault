@@ -62,7 +62,7 @@ A hypothesis property test checks that both forms always agree.
 ### Use cases (services)
 - `save_with_stamp(entry, *, now, fields)`: saves the changed fields plus `updated_at`
   and a new `rev`; every write service of every module saves through it, so no write can
-  skip the sync revision (the outbox hooks in here in Phase 5).
+  skip the sync revision or its outbox row ([sync.md](sync.md) → Slice 1).
 - `set_sensitivity(entry_id, *, mode, override, nsfw, now)`, `set_rating(...)`,
   `set_favorite(...)`: resolve the id through `visible(..., mode=mode)` first, so a
   hidden id raises `EntryNotFound` exactly like a missing one.
@@ -98,9 +98,9 @@ entry" below.
 - **Self-test**: deliberately leaky endpoints, mounted only in test settings, must be
   caught: a detail without the filter (canary and hidden-vs-unknown checks) and a count
   of all rows (differential check).
-- **Not covered yet**: relations between entries (links, prefetch, counts over related
-  entries) and link rows that need both ends visible; their fixtures and checks come
-  with the first module that links entries.
+- **Links between entries** (credits, relationships, an account's person, a film's
+  source) are covered by the `people` fixtures: a link row shows only when both ends
+  are visible (`visible_links`).
 
 ### Architecture tests
 - Entry and child models return only the id from `__str__`.
@@ -354,9 +354,8 @@ Consequences:
 
 Only a trashed entry can be purged; a live one gives 404. In PUBLIC mode a hidden
 entry, live or trashed, gives the same 404 as a missing one, and `empty_trash` leaves
-PRIVATE trashed entries untouched without saying they exist. The sync tombstone for a
-purge is written by the outbox in Phase 5 (docs/sync-backup.md); until then services
-stay the only delete path, so adding it touches one place.
+PRIVATE trashed entries untouched without saying they exist. A purge records a sync
+tombstone in the outbox ([sync.md](sync.md) → Slice 1).
 
 ### Reads and API
 | Method | Path | Purpose |
@@ -454,9 +453,10 @@ module's text is one `register` call in its `AppConfig.ready()`.
 
 ### Internal read scope (privacy.md → Sync, backup and indexing)
 `vault.internal` holds the reads that must see every row (PRIVATE and trashed): the
-indexer uses it now, sync and backup later. An import-linter allow-list lets only
-`vault.indexing` and `vault.services` import it; selectors, endpoints and every other app
-are refused, so nothing it reads can reach a response.
+indexer and sync use it. An import-linter allow-list (`pyproject.toml`) lets only
+`vault.indexing`, `vault.replica` and `sync.records` import it directly; selectors,
+endpoints and every other module are refused, so nothing it reads can reach a PUBLIC
+response (the conflict page reaches `sync.records` only through a PRIVATE-only selector).
 
 ### Matching and ranking
 - Words: every word of the query must appear (AND); the last word may be unfinished
