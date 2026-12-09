@@ -75,7 +75,9 @@ flowchart TD
   months ([modules/sync.md](modules/sync.md) → Slice 6).
 - A restore command decrypts a chosen backup into the app data dir after moving the
   current database aside (never deleting it); the next sync re-applies this machine's
-  own bundles made after the backup.
+  own bundles made after the backup. An own bundle lost for good is given up with
+  `--give-up`; the other machine sends back what it had received from it
+  ([modules/sync.md](modules/sync.md) → Slices 8–9).
 - The test suite restores into a temporary database; the owner rehearses a manual
   restore once per major phase.
 

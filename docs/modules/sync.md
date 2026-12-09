@@ -1051,6 +1051,22 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
 - A saved hide of an absent entry: held version written later shows hidden; a send-back
   lost twice is sent again; slice 8's two leftover tests.
 
+### Settled in the build (review, 2026-12-09)
+- Five review rounds, all on hides: (1) a kept hide was a stamp alone and a moved hide
+  was dropped when B brought an older version → `ReceivedBundle.taken_hides` (additive
+  migration, owner) and local changes; (2) the waiting stamp made every outcome look
+  honoured → "honoured" judged on B's own version; (3) a provisional stamp (waiting hide,
+  open conflict) faked "already hidden" → such an entry gets the local change; (4) the
+  given-up own files were read fail-open (a review instruction's error) → fail-closed
+  again, and a child-less trial write that only saved false conflicts was removed.
+- Order of the restore: the given-up rows K..L are written first (an ask from K pulled
+  during the restore is noted), own bundles below K replay, then the hides are taken
+  (their changes base on the replayed rev).
+- A moved hide of an entry B does not carry no longer becomes a local change at receipt
+  (slice 8): it waits with B and is settled by the one rule when B applies.
+- The restore declaration has `asked_at` null (no admin line); an ask meeting it sets
+  `asked_at`. `note_ask` compares with the highest own number known, received included.
+
 ### Deferred
 - Applying own bundles found after a lost own bundle (they are given up).
 
