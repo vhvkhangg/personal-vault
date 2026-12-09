@@ -25,7 +25,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
-from apps.sync.services.apply import BundleHides, apply_received, verified_hides
+from apps.sync.services.apply import apply_received, verified_hides
 from apps.vault import services as vault
 
 
@@ -73,7 +73,6 @@ class _Session:
     secret: str = field(repr=False)
     folder: adapters.SyncFolder
     names: list[str]
-    peer_hides: BundleHides = field(default_factory=dict, repr=False)
 
 
 @contextmanager
@@ -257,11 +256,14 @@ def _read_checked(session: _Session, machine: str, sequence: int, name: str) -> 
 @sensitive_variables()
 def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) -> bool:
     machine, sequence = opened.machine, opened.sequence
+    own = machine == session.machine.name
     with transaction.atomic():
         _, created = ReceivedBundle.objects.get_or_create(
-            machine=machine, sequence=sequence, defaults={"received_at": now}
+            machine=machine,
+            sequence=sequence,
+            defaults={"received_at": now, "pending_hides": {} if own else verified_hides(opened)},
         )
-        if created and machine == session.machine.name:
+        if created and own:
             # A backup taken during a push can have newer edits that did not travel.
             vault.mark_sent(records.recovered_ids(opened.changes), at=now)
     return created
@@ -290,10 +292,6 @@ def _pull_machine(
             kind = _PROBLEM_OF.get(type(error), ProblemKind.UNKNOWN_FORMAT)
             _set_problem(machine, kind, sequence=sequence, now=now)
             return received, False
-        # A peer file can disappear before apply opens it again. Keep only the
-        # verified flags for this run, and save them durably if the bundle waits.
-        if not own:
-            session.peer_hides[machine, sequence] = verified_hides(opened)
         received += _record_receipt(session, opened, now=now)
         sequence += 1
     if any(later > sequence for later in files):
@@ -367,7 +365,7 @@ def restore_catchup(*, secret: str, now: datetime, through: int) -> tuple[str, .
     if issues:
         return issues
     _pull(session, now=now)
-    apply_received(now=now, peer_hides=session.peer_hides)
+    apply_received(now=now)
     still_waiting = ReceivedBundle.objects.filter(
         machine=machine.name, applied_at__isnull=True
     ).order_by("sequence").values_list("sequence", flat=True)  # fmt: skip
@@ -423,12 +421,12 @@ def _sync_now(*, now: datetime) -> SyncResult:
         )
         if pending_own.exists():
             received = own + _pull(session, now=now)
-            applied = apply_received(now=now, peer_hides=session.peer_hides)
+            applied = apply_received(now=now)
             sent = _push(session, now=now) if complete and not pending_own.exists() else None
         else:
             sent = _push(session, now=now) if complete else None
             received = own + _pull(session, now=now)
-            applied = apply_received(now=now, peer_hides=session.peer_hides)
+            applied = apply_received(now=now)
         result = SyncResult(sent=sent, received=received, applied=applied)
     except (SameMachineName, PassphraseChanged, SyncFolderFailed) as error:
         if machine is not None:

@@ -65,7 +65,6 @@ from shared.ids import new_id
 logger = logging.getLogger("sync.apply")
 
 UPSERT, TOMBSTONE = "upsert", "tombstone"
-type BundleHides = dict[tuple[str, int], dict[str, bool]]
 
 
 class CannotApply(Exception):
@@ -526,7 +525,7 @@ def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBun
 
 
 @sensitive_variables()
-def apply_received(*, now: datetime, peer_hides: BundleHides | None = None) -> int:
+def apply_received(*, now: datetime) -> int:
     """Replay own history first, then apply peer bundles in separate transactions."""
     secret = adapters.keys.get()
     folder = adapters.sync_folder()
@@ -536,12 +535,11 @@ def apply_received(*, now: datetime, peer_hides: BundleHides | None = None) -> i
     applied = 0
     scanned: set[UUID] = set()
     tried_taking_slot: set[UUID] = set()
-    peer_hides = peer_hides or {}
     _try_retry_held(now=now)
     while True:
         count, replay_waiting, held_for_slot = _apply_waiting(
             _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now,
-            scanned=scanned, peer_hides=peer_hides,
+            scanned=scanned,
         )  # fmt: skip
         applied += count
         if not replay_waiting:
@@ -580,7 +578,6 @@ def _apply_waiting(
     own: str | None,
     now: datetime,
     scanned: set[UUID],
-    peer_hides: BundleHides,
 ) -> tuple[int, bool, ReceivedBundle | None]:
     applied = 0
     replay_waiting = False
@@ -601,10 +598,7 @@ def _apply_waiting(
                     defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
                               "seen_at": now},
                 )  # fmt: skip
-                _hide_from_waiting(
-                    waiting[index:], folder=folder, secret=secret, scanned=scanned,
-                    peer_hides=peer_hides,
-                )  # fmt: skip
+                _hide_from_waiting(waiting[index:], folder=folder, secret=secret, scanned=scanned)
                 break
             if outcome == _BundleOutcome.APPLIED:
                 applied += 1
@@ -617,20 +611,21 @@ def _apply_waiting(
 @sensitive_variables()
 def _hide_from_waiting(
     waiting: list[ReceivedBundle], *, folder: adapters.SyncFolder, secret: str,
-    scanned: set[UUID], peer_hides: BundleHides,
+    scanned: set[UUID],
 ) -> None:  # fmt: skip
     unread = [received for received in waiting if received.pk not in scanned]
     if not unread:
         return
+    # Receipt already saved peer hides. Enforce them before opening later files.
+    with transaction.atomic():
+        enforce_pending_hides()
     shapes = current_shapes()
     for received in unread:
         scanned.add(received.pk)
         try:
-            found = peer_hides.get((received.machine, received.sequence))
-            if found is None:
-                found = _pending_hides(
-                    _read_items(received, folder=folder, secret=secret, shapes=shapes)
-                )
+            found = _pending_hides(
+                _read_items(received, folder=folder, secret=secret, shapes=shapes)
+            )
             if not found:
                 continue
             with transaction.atomic():
@@ -644,8 +639,6 @@ def _hide_from_waiting(
                     enforce_pending_hides()
         except CannotApply, DatabaseError:
             continue  # The first waiting bundle is already shown in sync status.
-    with transaction.atomic():
-        enforce_pending_hides()
 
 
 def enforce_pending_hides() -> None:

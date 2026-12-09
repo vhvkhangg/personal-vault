@@ -6,8 +6,8 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 5, slice 7 — The open items of the slice 6 review** (`docs/roadmap.md`,
-  `docs/modules/sync.md` → Slice 7), the restore bug first. Step: **implementing
-  (Codex)**, plan `docs/plans/5-7-review-items.md`; then `/review` (Claude).
+  `docs/modules/sync.md` → Slice 7). Step: **review (Claude)**, plan
+  `docs/plans/5-7-review-items.md`.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).

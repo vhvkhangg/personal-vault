@@ -5,6 +5,7 @@ from django.test import Client
 
 from apps.fiction.models import STATUS_LABELS, Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.sync.models import ReceivedBundle
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
 from apps.vault.selectors import visible
@@ -46,6 +47,29 @@ def test_admin_edits_through_the_service(admin_client: Client) -> None:
     story.refresh_from_db()
     assert (story.format, story.progress) == (FictionFormat.COMIC, "Chương 9")
     assert story.rev != rev  # stamped: went through save_with_stamp
+
+
+@pytest.mark.django_db
+def test_admin_shows_why_a_waiting_hide_refuses_an_edit(admin_client: Client) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+    rev = story.rev
+    ReceivedBundle.objects.create(
+        machine="laptop", sequence=1, received_at=T0, pending_hides={str(story.pk): True}
+    )
+
+    response = admin_client.post(
+        f"/admin/fiction/fiction/{story.pk}/change/",
+        {"format": FictionFormat.COMIC, "progress": "", "review": "",
+         "release_status": "", "status": ""}, follow=True,
+    )  # fmt: skip
+
+    assert response.status_code == 200
+    assert (
+        "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
+        in response.content.decode()
+    )
+    story.refresh_from_db()
+    assert (story.rev, story.nsfw, story.format) == (rev, True, FictionFormat.TEXT)
 
 
 @pytest.mark.django_db

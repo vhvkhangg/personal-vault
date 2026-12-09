@@ -12,9 +12,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 
 from apps.vault import services
 from apps.vault.models import NAME_MAX_LENGTH, Entry
@@ -23,8 +23,10 @@ from shared.privacy import request_mode
 
 if TYPE_CHECKING:
     FormBase = forms.ModelForm[Any]
+    _EntryAdminBase = admin.ModelAdmin[Any]
 else:
     FormBase = forms.ModelForm
+    _EntryAdminBase = object
 
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
 
@@ -59,12 +61,23 @@ class EntryChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
         return getattr(obj, PRIMARY_NAME, None) or "—"
 
 
-class EntryAdminMixin:
+class EntryAdminMixin(_EntryAdminBase):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 
     @admin.display(description="tên")
     def primary_name(self, obj: Entry) -> str:
         return getattr(obj, PRIMARY_NAME, None) or "—"
+
+    def change_view(
+        self, request: HttpRequest, object_id: str, form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:  # fmt: skip
+        try:
+            return super().change_view(request, object_id, form_url, extra_context)
+        except services.UnhideWaitsForHide as refused:
+            # The admin's save transaction has rolled back the entire edit.
+            messages.error(request, refused.public_message)
+            return HttpResponseRedirect(request.path)
 
     def save_sensitivity(self, request: HttpRequest, obj: Entry, form: Any) -> None:
         """After an edit: NSFW and the override change only through the vault service."""

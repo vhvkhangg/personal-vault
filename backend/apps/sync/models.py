@@ -54,7 +54,7 @@ class ReceivedBundle(models.Model):
     sequence = models.PositiveIntegerField()
     received_at = models.DateTimeField()
     applied_at = models.DateTimeField(null=True, blank=True)
-    # Entry UUID to NSFW flag for verified hides in a bundle that is still waiting.
+    # Entry UUID to NSFW flag. Peer hides are saved at receipt and cleared on apply.
     pending_hides = models.JSONField(default=dict, blank=True)
 
     class Meta:

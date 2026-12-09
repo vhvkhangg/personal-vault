@@ -132,7 +132,10 @@ def test_local_edit_cannot_unhide_while_a_verified_hide_waits(
     )
     assert services.apply_received(now=NOW) == 0
 
-    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
+    with pytest.raises(vault.UnhideWaitsForHide):
+        vault.set_sensitivity(
+            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
+        )
 
     assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert Entry.objects.get(pk=story.pk).nsfw == pending_nsfw

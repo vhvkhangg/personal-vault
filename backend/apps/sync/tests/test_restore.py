@@ -539,7 +539,37 @@ def test_restore_honors_a_peer_hide_when_the_file_disappears_after_receipt(
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=public.pk).exists()
 
 
-def test_a_peer_sibling_hides_an_entry_without_replacing_the_own_slot(
+def test_peer_hide_survives_a_restart_and_a_file_lost_before_apply(
+    restore_files: Path, drive: Path
+) -> None:
+    story = make_fiction("Mục sẽ ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    assert services.sync_now(now=NOW).sent == 1
+    record = record_now(ENTRY_ENTITY, story.pk)
+    assert record is not None
+    record["entry"]["nsfw"] = True
+    rev = uuid4()
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=story.rev, rev=rev,
+                         record=with_rev(record, rev))])  # fmt: skip
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=1).applied_at is None
+
+    # Pull has returned with no apply; the next sync opens a fresh session.
+    (drive / bundle.bundle_file_name("laptop", 1)).unlink()
+    assert services.sync_now(now=NOW).applied == 0
+
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=1)
+    assert waiting.applied_at is None
+    assert SyncProblem.objects.filter(
+        machine="laptop", sequence=1, kind=ProblemKind.CANNOT_APPLY
+    ).exists()
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert waiting.pending_hides == {str(story.pk): True}
+    with pytest.raises(vault.UnhideWaitsForHide):
+        vault.set_sensitivity(
+            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
+        )
+
+
+def test_peer_bundles_apply_after_a_sibling_is_skipped_but_its_hide_kept(
     restore_files: Path, drive: Path
 ) -> None:
     public = make_fiction("Mục sẽ ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC)
@@ -561,13 +591,24 @@ def test_a_peer_sibling_hides_an_entry_without_replacing_the_own_slot(
     # A receipt from before this version carries no saved hide.
     ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW)
 
-    assert services.sync_now(now=NOW).applied == 1
+    other = make_fiction("Bản khác CANARY-PRIVATE")
+    other_data = record_now(ENTRY_ENTITY, other.pk)
+    assert other_data is not None
+    second_rev, third_rev = uuid4(), uuid4()
+    deliver(drive, [item(ENTRY_ENTITY, other.pk, base=other.rev, rev=second_rev,
+                         record=with_rev(other_data, second_rev))])  # fmt: skip
+    deliver(drive, [item(ENTRY_ENTITY, other.pk, base=second_rev, rev=third_rev,
+                         record=with_rev(other_data, third_rev))])  # fmt: skip
+
+    assert services.sync_now(now=NOW).applied == 3
 
     conflict.refresh_from_db()
     assert conflict.closed_at is None
     assert conflict.incoming_item()["rev"] == str(own_rev)
     assert Entry.objects.get(pk=public.pk).rev == public.rev
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=public.pk).exists()
+    assert Entry.objects.get(pk=other.pk).rev == third_rev
+    assert ReceivedBundle.objects.filter(machine="laptop", applied_at__isnull=False).count() == 3
     assert not SyncProblem.objects.filter(machine="laptop").exists()
 
 

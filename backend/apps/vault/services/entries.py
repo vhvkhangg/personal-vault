@@ -31,6 +31,12 @@ class InvalidRating(VaultError, ValueError):
     public_message = "A rating must be a whole number from 1 to 10, or empty."
 
 
+class UnhideWaitsForHide(VaultError):
+    """The requested sensitivity would undo a verified hide waiting for sync."""
+
+    public_message = "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
+
+
 @transaction.atomic
 def set_sensitivity(
     entry_id: UUID,
@@ -45,18 +51,15 @@ def set_sensitivity(
     audience) and keep the entry PUBLIC after the owner makes it private there."""
     entry = get_entry(entry_id, mode=mode)
     hides = nsfw or override == Sensitivity.PRIVATE
+    if mode is PrivacyMode.PRIVATE and not nsfw:
+        pending = pending_hide(entry_id)
+        if pending is True or (pending is False and not hides):
+            raise UnhideWaitsForHide
     if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
         return entry  # nothing to change: no write, no sync churn
     if mode is not PrivacyMode.PRIVATE and not hides:
         raise PublicModeCanOnlyHide
     refuse_public_pin(mode=mode, current=entry.sensitivity_override, new=override)
-    pending = pending_hide(entry_id) if mode is PrivacyMode.PRIVATE else None
-    if pending:
-        nsfw = True
-    elif pending is not None and not hides:
-        override = Sensitivity.PRIVATE
-    if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
-        return entry
     entry.sensitivity_override = override
     entry.nsfw = nsfw
     save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])
