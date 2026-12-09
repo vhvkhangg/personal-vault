@@ -56,7 +56,7 @@ machine + sequence, so duplicates are ignored and gaps are visible), in one tran
 flowchart TD
   change[Incoming change<br/>record, base_rev, rev] --> same{local rev == incoming rev?}
   same -- yes --> skip[Already applied: skip]
-  same -- no --> base{local rev == base_rev?<br/>or record absent and base_rev empty}
+  same -- no --> base{local rev == base_rev<br/>or one of earlier_revs?<br/>or record absent and base_rev empty}
   base -- yes --> apply[Apply record]
   base -- no --> conflict[Add to conflict queue<br/>keep local untouched]
 ```

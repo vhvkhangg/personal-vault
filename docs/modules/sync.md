@@ -941,8 +941,25 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 - Known limit: if both machines lose a bundle at once, an ask inside a bundle given up is
   lost; the owner asks again.
 - For slice 9: a hide of an entry not here that the resend does not carry ends when the
-  resend applies; a held version of it applied later shows unhidden. Not reachable in
-  slice 8 (the resend carries every entry of the given-up bundles).
+  resend applies; a held version of it applied later shows unhidden. In slice 8 the
+  resend carries every entry of the given-up bundles, except send-back items (they have
+  no outbox row on their sender): their entries are present here, so they get a local
+  hide. A send-back bundle lost twice loses its content (slice 9 to decide).
+- Tests to add with slice 9 (same code): a held conflict after the resend applied; a
+  second give-up of a waiting resend carrying moved hides.
+
+### Settled in the build (review, 2026-12-09)
+- Three review rounds. Round 1: a given-up hide made a local change for an entry the
+  resend carries, a false conflict on both machines. Round 2: a stamp alone was undone
+  by a held version applied later. Final rule: the hides move to the resend's saved
+  hides (Hides are never lost by giving up, above).
+- The ask is noted at receipt; the pull scan, stuck at S, receives only a later file
+  whose `gives_up ≤ S`; an ask, a declaration or a send-back writes a bundle with no
+  item. One open `GiveUp` per machine (a partial unique constraint).
+- Known limit (owner to decide later; a privacy rule change): files the pull scan opens
+  and skips are given up without taking their hides, so a hide in one of them counts
+  only if the resend brings it (as before this slice: files after a gap were never
+  received). A refused item's own hide is not taken either.
 
 ## Slice 9 — Restoring past an own lost bundle
 

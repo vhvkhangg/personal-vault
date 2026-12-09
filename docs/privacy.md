@@ -113,7 +113,8 @@ Special cases handled in their own selector or service:
   conflict waits for the owner ([modules/sync.md](modules/sync.md) → Slice 4). The
   hides of a received bundle apply as soon as it is received, before it is applied,
   and a local unhide cannot undo them until it is applied: it is refused with a fixed
-  message (Slices 6–7).
+  message (Slices 6–7). Giving up a bundle never drops its hides: they move to the
+  bundle that gives it up and stay enforced until that one applies (Slice 8).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path. Decrypted PRIVATE thumbnails are not written to disk where
   Explorer, Photos or Windows Search can show them.
