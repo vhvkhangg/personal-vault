@@ -373,10 +373,15 @@ trash, and its current decision. Exact matches come first.
   `autocomplete="off"`. The prefilled form echoes only what the owner pasted.
 - A visible account in the trash is shown marked "Trong thùng rác", so the owner can
   restore it instead of adding it again.
-- The flag answers only when the exact matches are hidden ones alone (as dedup), so it
-  never tells about a hidden account beside a visible one. With a platform chosen, the
-  flag concerns that platform only; trying platforms one by one narrows it down, as dedup
-  with a kind does (inherent, accepted).
+- The exact flag answers only when the exact matches are hidden ones alone (as dedup),
+  so it never tells about a hidden exact account beside a visible one. The similar flag
+  follows dedup: it may appear beside a visible exact match, never beside a visible
+  similar one.
+- The flags concern hidden **accounts** only (a hidden person, story or film with the
+  name raises none and keeps the "Thêm" form; `vault.find_duplicates(...,
+  hidden_among=...)`, Phase 5 review). With a platform chosen, they concern that
+  platform only; unlike dedup, whose flags cover every kind, trying platforms one by
+  one narrows it down (inherent, accepted).
 - A link Python cannot read (a full-width "／" from a share text) reads as plain text in
   the check and is refused when saved, so no stored link can make the check fail.
 - A handle is read from a link's "@" part, else its first path part unless that is a

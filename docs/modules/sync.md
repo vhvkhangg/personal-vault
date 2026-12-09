@@ -890,9 +890,11 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
    row), B is received, and the pull goes on after B. Not found: still stuck, shown as
    "đã nhờ W gửi lại từ gói N; chờ W đồng bộ".
 6. **R, on applying B** (or any bundle with `gives_up`): applies the items by the rule
-   table; then, if R had applied some of W's bundles in [N, B) after all (it arrived
-   late), records `GiveUp(machine=W, from=N, before=B)` to send back what it received
-   from them (next section, step 3). Usually nothing.
+   table; then records `GiveUp(machine=W, from=N, before=B)` to send back what it
+   received from W's bundles in [N, B) (next section, step 3). A range with nothing
+   applied yet sends nothing; an item of it applied later (a held item, a conflict
+   taken) clears its `resent_in`, so the next push sends the range again (Phase 5
+   review).
 
 ### Hides are never lost by giving up (`docs/privacy.md`)
 - A received bundle given up before it applied may hold saved hides (`pending_hides`):
@@ -1045,6 +1047,16 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
 - A send-back is sent again when its bundle is given up: a declaration from N also
   carries the records of every send-back sent in a bundle ≥ N (closes slice 8's "lost
   twice").
+- A lost declaration is declared again (Phase 5 review): when the other machine asks
+  from N and an own declaration went out in a bundle ≥ N, the new declaration starts at
+  that declaration's first lost number, so the other machine still sends back what it
+  had applied from it.
+- Known limit (review, inference): if the declaration only looked lost (Drive slow),
+  the other machine applies it and later the repeat, and sends the same range back
+  twice; an edit here between the two makes one conflict, nothing is lost (as the late
+  file in slice 8, step 6).
+- Known limit (review): "Giữ bản máy này" that deletes a record leaves the items held
+  for a missing link to it open; the owner keeps each one.
 
 ### Tests (written first)
 - Restore `--give-up`: own 4 missing, 5 readable → restored to 3, 4..5 given up, a hide

@@ -66,8 +66,8 @@ external system. A file past ~400 lines becomes a package (`people` has
   default sensitivity and which records may be pinned PUBLIC; an unregistered kind is
   PRIVATE), its search source and its exporter (`portability.exporters.register`).
   `apps/people/apps.py` is the example.
-- Entry writes go through the vault services (`create_entry`, `save_with_stamp`, the
-  name and tag services); writes to the module's other synced models go through
+- Entry writes go through the vault services (`create_entry`, `save_with_stamp`,
+  `add_names` for a new entry's names, the first primary, and the tag services); writes to the module's other synced models go through
   `insert_record`, `save_record` and `delete_record`, which record the sync outbox.
 - Add every new model to `SYNC_TABLE` in `backend/tests/test_outbox_complete.py`. The
   sync record table ([modules/sync.md](modules/sync.md) → Slice 2) decides how it

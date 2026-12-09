@@ -166,7 +166,9 @@ stay (owner: no accent-free search). No simplified ↔ traditional Chinese conve
   - A database trigger removes a name's index rows whenever the name row is deleted,
     including when its entry is deleted.
 - **Scope**: by default within the same kind (a story is checked against stories); the
-  caller may ask for all kinds.
+  caller may ask for all kinds. A service caller may limit the PUBLIC-mode flags to a
+  set of entries (`hidden_among`, used by the people quick check for accounts); the API
+  cannot.
 
 ### Privacy (docs/privacy.md → Dedup)
 - Matches are filtered by the entry's visibility in the request's mode.

@@ -5,10 +5,9 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 5 whole-code review** (`docs/workflow.md` → Phase review). Round 1 findings in
-  `docs/plans/5-review.md`; step: **fix (Codex)**, then re-review (Claude). Doc drift
-  fixed. Slice 10 (real run) waits for the desktop; Phase 6 follows the review (owner,
-  2026-12-09).
+- **Phase 6 (finance), slice 1** (wallets, currencies, categories): step **spec
+  (Claude)**, in a fresh session with `/slice finance 1`. Phase 5 slice 10 (real run)
+  waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -21,14 +20,14 @@ session-start hook prints it every time.
 | 2 Privacy foundation | login, privacy mode, entry core + canary, names + dedup, tags, trash, search, reference data (`users.md`, `vault.md`); phase review 3 rounds | 2026-11-26 |
 | 3 Fiction and film | Work + fiction, film, portability export (`fiction.md`, `film.md`, `portability.md`); phase review 2 rounds | 2026-11-26 |
 | 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`) | 2026-11-30 |
-| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore, slice 6 review items, a lost bundle of the other machine, restoring past an own lost bundle (`sync.md`) | slices 1–5 by 2026-12-02; slices 6–9 2026-12-09 |
+| 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore, slice 6 review items, a lost bundle of the other machine, restoring past an own lost bundle (`sync.md`); phase review 2 rounds; slice 10 (real run) left | slices 1–5 by 2026-12-02; slices 6–9 and review 2026-12-09 |
 
 Known limits: a credit with a trashed end keeps its old position number when others move
 (order only, `people` slice 5).
 
 ## Next
-- Phase 6 (finance) once the Phase 5 review findings are fixed; Phase 5 slice 10 (real run)
-  when the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
+- Phase 6 (finance) slices 1–3 (`docs/roadmap.md`); Phase 5 slice 10 (real run) when
+  the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
 ## Owner actions
