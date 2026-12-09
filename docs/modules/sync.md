@@ -998,8 +998,15 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
 - **A saved hide of an entry not here outlives its bundle** (both machines; fixes slice
   8's leftover): when a bundle applies, its saved hides of entries still absent stay on
   its row; once such an entry is written (a held version retried, "Lấy bản máy kia", a
-  send-back), it is stamped in the same transaction and the hide leaves the row. Hides
+  send-back), it gets the hide in the same transaction and the hide leaves the row. Hides
   only grow (fails closed).
+- **A taken hide that is not honoured becomes a local change** (review, owner
+  2026-12-09): a hide moved to B from given-up bundles (slice 8) or kept for an absent
+  entry, when B applies a version without it or the entry arrives without it, is written
+  as a local change (new rev, outbox change), never a stamp alone: a stamp is undone by
+  the other machine's next edit, and a restored writer no longer has the hide. B's own
+  hides are not affected. Cost: an unhide the writer made inside the given-up bundles is
+  undone once (the owner unhides again).
 - Known limit: a hide made after the backup and lost with the disk and the lost bundle
   is back only when the other machine's resend arrives (as any unsent change lost
   today).
@@ -1008,8 +1015,12 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   both; the owner keeps either, nothing is lost. A stamp without a new rev would avoid
   it, but then a hide R never received (R stuck before it) would never reach R.
 - Known limit (inference): if the first own bundle after the backup is the lost one and R
-  had applied it and edited its records since, the backup's unsent changes go again and
-  make a conflict on R (R keeps its version; nothing is lost).
+  had applied it and the record changed again since (R's edit, or W's in a later bundle R
+  applied), the backup's unsent changes go again and make a conflict on R (R keeps its
+  version; nothing is lost).
+- Known limit (review): a given-up own hide of an entry already PRIVATE by its module
+  default makes no local change, so its PRIVATE pin is not kept; a later change of the
+  default (a Person's role) can show it. Waiting hides still pin it (slice 7).
 
 ### Send-backs
 - A send-back is sent again when its bundle is given up: a declaration from N also
