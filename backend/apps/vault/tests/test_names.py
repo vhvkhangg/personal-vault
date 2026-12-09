@@ -31,6 +31,37 @@ def test_first_name_becomes_primary_and_is_stored_normalised() -> None:
 
 
 @pytest.mark.django_db
+def test_add_names_makes_the_first_primary_and_keeps_input_order() -> None:
+    entry = make_entry()
+    names = [
+        services.NewName("Tên chính", NameLanguage.VI),
+        services.NewName("Third by alphabet", NameLanguage.EN),
+        services.NewName("First by alphabet", NameLanguage.EN),
+    ]
+
+    services.add_names(entry.pk, names, mode=PRIVATE, now=T0)
+
+    stored = list(list_names(entry.pk, mode=PRIVATE))
+    assert [(name.text, name.language) for name in stored] == [
+        (name.text, name.language) for name in names
+    ]
+    assert [name.is_primary for name in stored] == [True, False, False]
+
+
+@pytest.mark.django_db
+def test_add_names_rolls_back_if_a_later_name_is_invalid() -> None:
+    entry = make_entry()
+    names = [services.NewName("Tên chính", NameLanguage.VI), services.NewName("!", NameLanguage.VI)]
+
+    with pytest.raises(services.InvalidName):
+        services.add_names(entry.pk, names, mode=PRIVATE, now=T0)
+
+    assert not list_names(entry.pk, mode=PRIVATE).exists()
+    entry.refresh_from_db()
+    assert entry.updated_at != T0
+
+
+@pytest.mark.django_db
 def test_only_one_primary_name() -> None:
     entry = make_entry()
     first = add(entry.pk, "Tên một")

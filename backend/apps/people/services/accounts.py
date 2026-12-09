@@ -196,11 +196,7 @@ def create_account(
         _refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
         raise
     vault.ensure_still_visible(account.pk, mode=mode)
-    for position, name in enumerate(names):
-        vault.add_name(
-            account.pk, mode=mode, text=name.text, language=name.language,
-            primary=position == 0, now=now,
-        )  # fmt: skip
+    vault.add_names(account.pk, names, mode=mode, now=now)
     if decision is not None:
         # A fresh copy: the names above stamped the account, so this one carries its rev.
         record_decision(selectors.get_account(account.pk, mode=mode), decision, mode=mode, now=now)

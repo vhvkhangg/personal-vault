@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -13,6 +15,12 @@ from apps.vault.models import NAME_MAX_LENGTH, EntryName, NameLanguage
 from apps.vault.selectors import VaultError, get_entry, get_name
 from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from shared.privacy import PrivacyMode
+
+
+@dataclass(frozen=True)
+class NewName:
+    text: str
+    language: NameLanguage
 
 
 class InvalidName(VaultError, ValueError):
@@ -71,6 +79,18 @@ def add_name(
     save_with_stamp(entry, now=now, fields=[])
     ensure_still_visible(entry.pk, mode=mode)
     return name
+
+
+@transaction.atomic
+def add_names(
+    entry_id: UUID, names: Sequence[NewName], *, mode: PrivacyMode, now: datetime
+) -> None:
+    """Add the names in order, making the first one primary."""
+    for position, name in enumerate(names):
+        add_name(
+            entry_id, mode=mode, text=name.text, language=name.language, primary=position == 0,
+            now=now,
+        )  # fmt: skip
 
 
 @transaction.atomic

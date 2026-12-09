@@ -31,7 +31,9 @@ from apps.vault.services.names import (
     DuplicateName,
     InvalidName,
     LastNameRequired,
+    NewName,
     add_name,
+    add_names,
     remove_name,
     set_primary_name,
 )
@@ -75,7 +77,6 @@ from apps.vault.services.tags import (
 from apps.vault.services.works import (
     WORK_FIELDS,
     InvalidWorkValue,
-    NewName,
     WorkData,
     create_work,
     update_work,
@@ -103,6 +104,7 @@ __all__ = [
     "UnhideWaitsForHide",
     "WorkData",
     "add_name",
+    "add_names",
     "clean_group_name",
     "clean_reference_name",
     "clean_tag_name",

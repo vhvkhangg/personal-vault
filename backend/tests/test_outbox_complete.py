@@ -259,6 +259,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("remove_name", lambda: vault.remove_name(
             EntryName.objects.get(entry_id=ctx["story"].pk, is_primary=False).pk,
             mode=PRIVATE, now=T0)),
+        ("add_names", lambda: vault.add_names(
+            ctx["story"].pk,
+            [NewName("Tên mới", NameLanguage.VI), NewName("Another", NameLanguage.EN)],
+            mode=PRIVATE, now=T0)),
         ("create_group", lambda: put("group", vault.create_group(mode=PRIVATE, name="Nhóm thử"))),
         ("update_group", lambda: vault.update_group(
             ctx["group"].pk, mode=PRIVATE, name="Nhóm đổi", single_choice=True, position=9)),

@@ -22,7 +22,6 @@ from apps.vault.models import (
     WORK_YEAR_MAX,
     WORK_YEAR_MIN,
     Entry,
-    NameLanguage,
     ProgressStatus,
     ReleaseStatus,
 )
@@ -33,7 +32,7 @@ from apps.vault.services.core import (
     refuse_public_pin,
     save_with_stamp,
 )
-from apps.vault.services.names import add_name
+from apps.vault.services.names import NewName, add_names
 from shared.privacy import PrivacyMode, Sensitivity
 
 
@@ -45,12 +44,6 @@ class InvalidWorkValue(VaultError, ValueError):
         "A work needs a name; year 1000-2100; progress up to 50 and authors up to 300"
         " characters; known statuses and fields only."
     )
-
-
-@dataclass(frozen=True)
-class NewName:
-    text: str
-    language: NameLanguage
 
 
 @dataclass(frozen=True)
@@ -170,15 +163,7 @@ def create_work[M: Entry](
         model, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values, **own
     )
     ensure_still_visible(entry.pk, mode=mode)
-    for position, name in enumerate(names):
-        add_name(
-            entry.pk,
-            mode=mode,
-            text=name.text,
-            language=name.language,
-            primary=position == 0,
-            now=now,
-        )
+    add_names(entry.pk, names, mode=mode, now=now)
     return entry_rows(model.objects.filter(pk=entry.pk), mode=mode).get()
 
 

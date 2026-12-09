@@ -193,11 +193,7 @@ def create_person(
             raise
         raise OnlyOneMe from None
     vault.ensure_still_visible(person.pk, mode=mode)
-    for position, name in enumerate(names):
-        vault.add_name(
-            person.pk, mode=mode, text=name.text, language=name.language,
-            primary=position == 0, now=now,
-        )  # fmt: skip
+    vault.add_names(person.pk, names, mode=mode, now=now)
     return selectors.get_person(person.pk, mode=mode)
 
 
