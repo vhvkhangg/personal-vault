@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -83,6 +83,7 @@ class _BundleOutcome(StrEnum):
     APPLIED = "applied"
     SKIPPED = "skipped"
     WAITING = "waiting"
+    HELD_FOR_SLOT = "held_for_slot"
 
 
 @dataclass
@@ -420,6 +421,26 @@ def _apply_bundle(
     received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, now: datetime,
     own: str | None,
 ) -> _BundleOutcome:  # fmt: skip
+    return _apply_bundle_with(
+        received, _shares_replay_conflict, folder=folder, secret=secret, now=now, own=own
+    )
+
+
+@sensitive_variables()
+def _apply_bundle_taking_slot(
+    received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, now: datetime,
+    own: str | None,
+) -> _BundleOutcome:  # fmt: skip
+    return _apply_bundle_with(
+        received, lambda _: False, folder=folder, secret=secret, now=now, own=own
+    )
+
+
+@sensitive_variables()
+def _apply_bundle_with(
+    received: ReceivedBundle, shares_slot: Callable[[_Item], bool], *,
+    folder: adapters.SyncFolder, secret: str, now: datetime, own: str | None,
+) -> _BundleOutcome:  # fmt: skip
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at
         # once never apply a bundle twice.
@@ -432,11 +453,7 @@ def _apply_bundle(
                 item.written_ms = None
         for item in items:
             _decide(item, machine=received.machine, own=own)
-        protected = (
-            [item for item in items if _shares_replay_conflict(item)]
-            if received.machine == own
-            else []
-        )
+        protected = [item for item in items if shares_slot(item)] if received.machine == own else []
         if protected:
             # Sibling revisions cannot both occupy the same conflict slot. Decide
             # before recording any outcome, including clashes discovered during writes.
@@ -444,7 +461,7 @@ def _apply_bundle(
                 _apply_items(items, now=now)
                 if any(item.outcome == _Outcome.CONFLICT for item in protected):
                     transaction.set_rollback(True)
-                    return _BundleOutcome.WAITING
+                    return _BundleOutcome.HELD_FOR_SLOT
         else:
             _apply_items(items, now=now)
         for item in items:
@@ -518,16 +535,39 @@ def apply_received(*, now: datetime, peer_hides: BundleHides | None = None) -> i
     own = Machine.objects.values_list("name", flat=True).first()
     applied = 0
     scanned: set[UUID] = set()
+    tried_taking_slot: set[UUID] = set()
     peer_hides = peer_hides or {}
     _try_retry_held(now=now)
     while True:
-        count, replay_waiting = _apply_waiting(
+        count, replay_waiting, held_for_slot = _apply_waiting(
             _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now,
             scanned=scanned, peer_hides=peer_hides,
         )  # fmt: skip
         applied += count
-        if not replay_waiting or count == 0:
+        if not replay_waiting:
             break
+        if count:
+            continue
+        if held_for_slot is None or held_for_slot.pk in tried_taking_slot:
+            break
+        # Nothing else can free the slot this round. Keep the newest own conflict.
+        tried_taking_slot.add(held_for_slot.pk)
+        try:
+            outcome = _apply_bundle_taking_slot(
+                held_for_slot, folder=folder, secret=secret, now=now, own=own
+            )
+        except CannotApply, DatabaseError:
+            logger.warning(
+                "bundle %s-%s not applied", held_for_slot.machine, held_for_slot.sequence
+            )
+            continue
+        SyncProblem.objects.filter(
+            machine=held_for_slot.machine, sequence=held_for_slot.sequence,
+            kind=ProblemKind.CANNOT_APPLY,
+        ).delete()  # fmt: skip
+        if outcome == _BundleOutcome.APPLIED:
+            applied += 1
+            _try_retry_held(now=now)
     return applied
 
 
@@ -541,9 +581,10 @@ def _apply_waiting(
     now: datetime,
     scanned: set[UUID],
     peer_hides: BundleHides,
-) -> tuple[int, bool]:
+) -> tuple[int, bool, ReceivedBundle | None]:
     applied = 0
     replay_waiting = False
+    held_for_slot = None
     for machine, waiting in batches:
         for index, received in enumerate(waiting):
             try:
@@ -551,8 +592,10 @@ def _apply_waiting(
             except CannotApply, DatabaseError:
                 outcome = _BundleOutcome.WAITING
                 logger.warning("bundle %s-%s not applied", machine, received.sequence)
-            if outcome == _BundleOutcome.WAITING:
+            if outcome in (_BundleOutcome.WAITING, _BundleOutcome.HELD_FOR_SLOT):
                 replay_waiting = True
+                if outcome == _BundleOutcome.HELD_FOR_SLOT and machine == own:
+                    held_for_slot = received
                 SyncProblem.objects.update_or_create(
                     machine=machine,
                     defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
@@ -568,7 +611,7 @@ def _apply_waiting(
                 _try_retry_held(now=now)
         else:
             SyncProblem.objects.filter(machine=machine, kind=ProblemKind.CANNOT_APPLY).delete()
-    return applied, replay_waiting
+    return applied, replay_waiting, held_for_slot
 
 
 @sensitive_variables()

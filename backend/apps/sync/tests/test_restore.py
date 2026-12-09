@@ -269,6 +269,54 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
 
 
+def test_restore_replays_two_keep_here_resolutions_on_one_record(
+    restore_files: Path, drive: Path
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    other = make_fiction("Bản khác CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+    shared = record_now(ENTRY_ENTITY, story.pk)
+    assert shared is not None
+
+    local = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 2})
+    assert services.sync_now(now=NOW).sent == 2
+    first_local = local.rev
+    peer_base = story.rev
+    for sequence in (3, 4):
+        peer_rev = uuid4()
+        deliver(drive, [item(ENTRY_ENTITY, story.pk, base=peer_base, rev=peer_rev,
+                             record=with_rev(shared, peer_rev))])  # fmt: skip
+        assert services.sync_now(now=NOW).applied == 1
+        conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+        services.keep_here(
+            conflict.pk, mode=PRIVATE, seen=services.Seen(local.rev, peer_rev), now=NOW
+        )
+        local.refresh_from_db()
+        assert services.sync_now(now=NOW).sent == sequence
+        peer_base = peer_rev
+    newest_local = local.rev
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert held.machine == "desktop"
+    assert held.incoming_item()["rev"] == str(newest_local)
+    assert Entry.objects.get(pk=story.pk).rev == first_local
+    assert not ReceivedBundle.objects.filter(applied_at__isnull=True).exists()
+    assert not SyncProblem.objects.filter(kind=ProblemKind.CANNOT_APPLY).exists()
+
+    other_data = record_now(ENTRY_ENTITY, other.pk)
+    assert other_data is not None
+    later_rev = uuid4()
+    deliver(drive, [item(ENTRY_ENTITY, other.pk, base=other.rev, rev=later_rev,
+                         record=with_rev(other_data, later_rev))])  # fmt: skip
+    assert services.sync_now(now=NOW).applied == 1
+    assert Entry.objects.get(pk=other.pk).rev == later_rev
+
+
 def test_backup_between_two_unsent_edits_replays_the_coalesced_change(
     restore_files: Path,
 ) -> None:
