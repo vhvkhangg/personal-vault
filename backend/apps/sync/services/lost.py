@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
@@ -202,15 +203,28 @@ def _applied_in(machine: str, *, first: int, before: int) -> models.QuerySet[App
 
 
 def note_send_back(machine: str, *, first: int, before: int) -> None:
-    if _applied_in(machine, first=first, before=before).exists():
-        GiveUp.objects.create(machine=machine, from_sequence=first, before_sequence=before)
+    GiveUp.objects.create(machine=machine, from_sequence=first, before_sequence=before)
+
+
+def record_applied_change(
+    *, machine: str, sequence: int, entity: str, entity_id: UUID,
+    revisions: Iterable[UUID | str | None],
+) -> None:  # fmt: skip
+    AppliedChange.objects.create(
+        machine=machine, sequence=sequence, entity=entity, entity_id=entity_id,
+        revs=sorted({str(rev) for rev in revisions if rev is not None}),
+    )  # fmt: skip
+    GiveUp.objects.filter(
+        machine=machine, asked_at__isnull=True, from_sequence__lte=sequence,
+        before_sequence__gt=sequence, resent_in__isnull=False,
+    ).update(resent_in=None)  # fmt: skip
 
 
 @dataclass(frozen=True)
 class RecoveryPush:
     asks: list[GiveUp]
     gives_up: int | None
-    send_backs: list[GiveUp]
+    send_backs: dict[UUID, int]  # range id -> applied rows in the push snapshot
     resend: set[tuple[str, UUID]]
 
 
@@ -223,16 +237,18 @@ def recovery_push(machine: str) -> RecoveryPush:
     to_send = models.Q(resent_in__isnull=True)
     if gives_up is not None:
         to_send |= models.Q(resent_in__gte=gives_up)
-    send_backs = list(
-        GiveUp.objects.exclude(machine=machine).filter(
-            to_send, before_sequence__isnull=False, asked_at__isnull=True
-        )
+    pending_replies = GiveUp.objects.exclude(machine=machine).filter(
+        to_send, before_sequence__isnull=False, asked_at__isnull=True
     )
+    send_backs: dict[UUID, int] = {}
     resend = set() if gives_up is None else vault.records_carried_since(gives_up)
-    for row in send_backs:
+    for row in pending_replies:
         if row.before_sequence is not None:
             applied = _applied_in(row.machine, first=row.from_sequence, before=row.before_sequence)
-            resend.update(applied.values_list("entity", "entity_id").distinct())
+            records = list(applied.values_list("entity", "entity_id"))
+            if records:
+                send_backs[row.pk] = len(records)
+                resend.update(records)
     return RecoveryPush(asks, gives_up, send_backs, resend)
 
 
@@ -252,4 +268,9 @@ def mark_pushed(machine: str, recovery: RecoveryPush, *, bundle: int) -> None:
             pk=ask.pk, asked_in__isnull=True, before_sequence__isnull=True,
             asked_at=ask.asked_at, from_sequence=ask.from_sequence,
         ).update(asked_in=bundle)  # fmt: skip
-    GiveUp.objects.filter(pk__in=[row.pk for row in recovery.send_backs]).update(resent_in=bundle)
+    for row in GiveUp.objects.filter(pk__in=recovery.send_backs):
+        if row.before_sequence is not None:
+            applied = _applied_in(row.machine, first=row.from_sequence, before=row.before_sequence)
+            # A conflict can apply after the push snapshot, while the file is written.
+            row.resent_in = bundle if applied.count() == recovery.send_backs[row.pk] else None
+            row.save(update_fields=["resent_in"])

@@ -130,7 +130,7 @@ def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, faul
     assert not SyncProblem.objects.exists()
     assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
     assert not Conflict.objects.exists()
-    ask = GiveUp.objects.get(machine="laptop")
+    ask = GiveUp.objects.get(machine="laptop", asked_at__isnull=False)
     assert (ask.from_sequence, ask.before_sequence, ask.asked_in) == (3, 6, 2)
 
     _peer_file(desktop, 3, _edit(story.pk, story.rev, rating=1))

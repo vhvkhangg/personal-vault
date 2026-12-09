@@ -24,12 +24,8 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import selectors
 from apps.sync.models import Conflict, ConflictClosed, Machine, Tombstone
-from apps.sync.services.apply import (
-    enforce_pending_hides,
-    record_applied_change,
-    resend_dependents,
-    retry_held,
-)
+from apps.sync.services.apply import enforce_pending_hides, resend_dependents, retry_held
+from apps.sync.services.lost import record_applied_change
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,

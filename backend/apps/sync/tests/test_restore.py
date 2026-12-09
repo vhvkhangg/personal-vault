@@ -46,7 +46,7 @@ from apps.sync.tests.laptop import (
     with_rev,
 )  # fmt: skip
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange
+from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange, Tag
 from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -489,7 +489,10 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
         assert set(returned_edit["earlier_revs"]) == history - {returned_edit["rev"]}
     else:
         assert services.sync_now(now=NOW).sent is None
-        assert not GiveUp.objects.filter(machine="desktop").exists()
+        reply_range = GiveUp.objects.get(machine="desktop")
+        assert (reply_range.from_sequence, reply_range.before_sequence, reply_range.resent_in) == (
+            4, 6, None,
+        )  # fmt: skip
 
     _load_test_db(restore_files)
     assert services.sync_now(now=NOW).applied == int(peer_has_tail)
@@ -553,6 +556,76 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
     assert services.sync_now(now=NOW).applied == 1
     assert Entry.objects.get(pk=story.pk).rev == tail_rev
     assert Entry.objects.get(pk=later.pk).rev == later.rev
+
+
+@pytest.mark.parametrize("first_reply", ["empty", "sent", "writing"])
+def test_held_change_reaches_the_writer_after_the_first_send_back_snapshot(
+    restore_files: Path, drive: Path, monkeypatch: pytest.MonkeyPatch, first_reply: str
+) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Synthetic group")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Synthetic tag")
+    tag_change = item("vault.tag", tag.pk, base=None, rev=tag.rev,
+                      record=record_now("vault.tag", tag.pk))  # fmt: skip
+    writer_db = restore_files.with_name("writer.sqlite3")
+    _save_test_db(writer_db)
+
+    held = make_fiction("Story waiting on its tag")
+    vault.tag_entry(held.pk, tag.pk, mode=PRIVATE, now=NOW)
+    held.refresh_from_db()
+    held_change = item(ENTRY_ENTITY, held.pk, base=None, rev=held.rev,
+                       record=record_now(ENTRY_ENTITY, held.pk))  # fmt: skip
+    forget(held.pk)
+    Tag.objects.filter(pk=tag.pk).delete()
+    SyncChange.objects.filter(entity_id=tag.pk).delete()
+    assert services.push(now=NOW) == 1  # the group only
+
+    changes = [held_change]
+    if first_reply != "empty":
+        ready = make_fiction("Story without a missing link")
+        changes.append(item(ENTRY_ENTITY, ready.pk, base=None, rev=ready.rev,
+                            record=record_now(ENTRY_ENTITY, ready.pk)))  # fmt: skip
+        forget(ready.pk)
+    deliver(drive, changes)
+    assert services.apply_received(now=NOW) == 1
+    assert not Entry.objects.filter(pk=held.pk).exists()
+    deliver(drive, [], gives_up=1)
+    assert services.apply_received(now=NOW) == 1
+
+    def deliver_tag() -> None:
+        deliver(drive, [tag_change])
+        assert services.apply_received(now=NOW) == 1
+        assert Entry.objects.get(pk=held.pk).rev == held.rev
+
+    if first_reply == "writing":
+
+        class ObservedDrive(adapters.SyncFolder):
+            def write_new(self, name: str, data: bytes) -> None:
+                if name == "desktop-000002.age":
+                    deliver_tag()
+                super().write_new(name, data)
+
+        monkeypatch.setattr(adapters, "SyncFolder", ObservedDrive)
+    first_sequence = services.push(now=NOW)
+    if first_reply == "empty":
+        assert first_sequence is None
+    else:
+        assert first_sequence == 2
+        path = drive / "desktop-000002.age"
+        first = bundle.read_bundle(path.read_bytes(), secret=SECRET)
+        assert [row["id"] for row in first.changes] == [str(changes[1]["id"])]
+
+    if first_reply != "writing":
+        deliver_tag()
+    assert services.push(now=NOW) == (2 if first_reply == "empty" else 3)
+    assert services.push(now=NOW) is None
+
+    _load_test_db(writer_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID)
+    assert not Entry.objects.filter(pk=held.pk).exists()
+    services.pull(now=NOW)
+    assert services.apply_received(now=NOW) == (2 if first_reply == "empty" else 3)
+    assert Entry.objects.get(pk=held.pk).rev == held.rev
 
 
 def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(

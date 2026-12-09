@@ -31,7 +31,6 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle
 from apps.sync.models import (
-    AppliedChange,
     Conflict,
     ConflictClosed,
     ConflictKind,
@@ -41,7 +40,12 @@ from apps.sync.models import (
     SyncProblem,
     Tombstone,
 )
-from apps.sync.services.lost import apply_taken_hides, note_send_back, settle_taken_hides
+from apps.sync.services.lost import (
+    apply_taken_hides,
+    note_send_back,
+    record_applied_change,
+    settle_taken_hides,
+)
 from apps.vault import services as vault
 from apps.vault.replica import (
     ENTRY_ENTITY,
@@ -366,16 +370,6 @@ def _record_outcome(
             # The other machine deleted it, then brought it back by resolving: what its
             # delete removed by the cascade alone travels again from here.
             resend_dependents(item.entity, item.entity_id, now=now)
-
-
-def record_applied_change(
-    *, machine: str, sequence: int, entity: str, entity_id: UUID,
-    revisions: Iterable[UUID | str | None],
-) -> None:  # fmt: skip
-    AppliedChange.objects.create(
-        machine=machine, sequence=sequence, entity=entity, entity_id=entity_id,
-        revs=sorted({str(rev) for rev in revisions if rev is not None}),
-    )  # fmt: skip
 
 
 def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
