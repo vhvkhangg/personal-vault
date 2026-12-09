@@ -441,27 +441,34 @@ def _checked_items(opened: bundle.Bundle, *, shapes: Shapes) -> list[_Item]:
 
 
 @sensitive_variables()
-def _pending_hides(items: Iterable[_Item]) -> dict[str, bool]:
+def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
+    """Keep only validated hide flags from a file that might never apply."""
+    return _bundle_hides(opened, received_hide)
+
+
+@sensitive_variables()
+def confirmed_hides(opened: bundle.Bundle) -> dict[str, bool]:
+    """Take hides proven by the file's own versions as local changes."""
+    return _bundle_hides(opened, confirmed_received_hide)
+
+
+@sensitive_variables()
+def _bundle_hides(
+    opened: bundle.Bundle, hide_of: Callable[[Prepared], bool | None]
+) -> dict[str, bool]:
+    shapes = current_shapes()
     hides: dict[str, bool] = {}
-    for item in items:
+    for raw in opened.changes:
+        try:
+            item = _check(raw, shapes)
+        except RefusedRecord, ValueError:
+            continue  # The apply step will report the refused bundle.
         if item.prepared is not None:
-            nsfw = received_hide(item.prepared)
+            nsfw = hide_of(item.prepared)
             if nsfw is not None:
                 key = str(item.entity_id)
                 hides[key] = hides.get(key, False) or nsfw
     return hides
-
-
-@sensitive_variables()
-def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
-    """Keep only validated hide flags from a file that might never apply."""
-    shapes, checked = current_shapes(), []
-    for raw in opened.changes:
-        try:
-            checked.append(_check(raw, shapes))
-        except RefusedRecord, ValueError:
-            continue  # The apply step will report the refused bundle.
-    return _pending_hides(checked)
 
 
 @sensitive_variables()

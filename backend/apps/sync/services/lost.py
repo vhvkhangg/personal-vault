@@ -10,7 +10,15 @@ from uuid import UUID
 
 from django.db import models, transaction
 
-from apps.sync.models import ASKABLE, AppliedChange, GiveUp, Machine, ReceivedBundle, SyncProblem
+from apps.sync.models import (
+    ASKABLE,
+    AppliedChange,
+    Conflict,
+    GiveUp,
+    Machine,
+    ReceivedBundle,
+    SyncProblem,
+)
 from apps.vault import services as vault
 from apps.vault.replica import ENTRY_ENTITY, apply_hide, local_rev, restamp, stamp_pending_hide
 from shared.ids import new_id
@@ -75,16 +83,32 @@ def _record_hide_change(entry_id: UUID, *, base: UUID | None) -> None:
 
 
 def apply_taken_hides(hides: dict[str, bool]) -> set[str]:
-    """Record the hides that change an entry and return the ids still absent."""
+    """Record changes and provisional hides, and return the ids still absent."""
     absent = set()
     for identifier, nsfw in hides.items():
         entry_id = UUID(identifier)
         present, base = local_rev(ENTRY_ENTITY, entry_id)
         if not present:
             absent.add(identifier)
-        elif apply_hide(entry_id, nsfw=nsfw):
-            _record_hide_change(entry_id, base=base)
+            continue
+        if _has_provisional_hide(entry_id):
+            stamp_pending_hide(entry_id, nsfw=nsfw)
+        elif not apply_hide(entry_id, nsfw=nsfw):
+            continue
+        _record_hide_change(entry_id, base=base)
     return absent
+
+
+def _has_provisional_hide(entry_id: UUID) -> bool:
+    # A waiting bundle or held version may have stamped the entry without a new rev.
+    return (
+        ReceivedBundle.objects.filter(
+            applied_at__isnull=True, pending_hides__has_key=str(entry_id)
+        ).exists()
+        or Conflict.objects.filter(
+            entity=ENTRY_ENTITY, entity_id=entry_id, closed_at__isnull=True
+        ).exists()
+    )
 
 
 @transaction.atomic

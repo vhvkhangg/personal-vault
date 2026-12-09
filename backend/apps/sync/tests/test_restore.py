@@ -42,7 +42,7 @@ from apps.sync.tests.laptop import (
     with_rev,
 )  # fmt: skip
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
+from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange
 from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -611,6 +611,77 @@ def test_own_restore_public_edit_cannot_drop_a_waiting_hide_on_the_peer(
     [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
     assert (hide.base_rev, hide.rev) == (backup_rev, here.rev)
     assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+
+def test_own_restore_records_a_hide_despite_a_provisional_conflict_stamp(
+    restore_files: Path, drive: Path,
+) -> None:  # fmt: skip
+    story = make_fiction("CANARY-PRIVATE restored hide", override=Sensitivity.PUBLIC)
+    other = make_fiction("CANARY-PRIVATE name holder")
+    blocking = vault.add_name(
+        other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+        primary=False, now=NOW,
+    )  # fmt: skip
+    public_record = record_now(ENTRY_ENTITY, story.pk)
+    assert public_record is not None
+    public_record["children"]["vault.entryname"][0]["id"] = blocking.pk
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+    make_fiction("CANARY-PRIVATE lost change")
+    assert services.sync_now(now=NOW).sent == 2
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=NOW)
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+
+    (drive / "desktop-000002.age").unlink()
+    peer_rev = uuid4()
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=story.rev, rev=peer_rev,
+                         record=with_rev(public_record, peer_rev))])  # fmt: skip
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=StringIO())
+    _load_test_db(restore_files)
+    held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    assert held.incoming_item()["rev"] == str(peer_rev)
+
+    vault.remove_name(blocking.pk, mode=PRIVATE, now=NOW)
+    services.apply_received(now=NOW)
+
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
+    assert (hide.base_rev, hide.rev) == (story.rev, Entry.objects.get(pk=story.pk).rev)
+    assert services.push(now=NOW) == 4
+    sent = bundle.read_bundle((drive / "desktop-000004.age").read_bytes(), secret=SECRET)
+    [sent_hide] = [row for row in sent.changes if row["id"] == str(story.pk)]
+    assert sent_hide["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
+
+
+def test_own_restore_does_not_keep_a_public_files_trial_write_hide(
+    restore_files: Path, drive: Path,
+) -> None:  # fmt: skip
+    story = make_fiction("CANARY-PRIVATE public own file", override=Sensitivity.PUBLIC)
+    other = make_fiction("CANARY-PRIVATE name holder")
+    blocking = vault.add_name(
+        other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+        primary=False, now=NOW,
+    )  # fmt: skip
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+    vault.remove_name(blocking.pk, mode=PRIVATE, now=NOW)
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    public_record = record_now(ENTRY_ENTITY, story.pk)
+    assert public_record is not None
+    public_record["children"]["vault.entryname"][0]["id"] = blocking.pk
+    later_rev = uuid4()
+    _write_own(drive, 3, item(ENTRY_ENTITY, story.pk, base=story.rev, rev=later_rev,
+                             record=with_rev(public_record, later_rev)))  # fmt: skip
+    (drive / "desktop-000002.age").unlink()
+
+    assert services.restore_backup_giving_up(name, now=NOW)
+    _load_test_db(restore_files)
+    assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert Entry.objects.get(pk=story.pk).rev == story.rev
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
 
 
 @pytest.mark.parametrize(

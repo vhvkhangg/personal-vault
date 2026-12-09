@@ -152,7 +152,7 @@ ignore_imports = [
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "Only sync apply and resolve write through vault.replica (records written as received)"
+name = "Only sync apply, lost-bundle recovery and resolve write through vault.replica"
 type = "forbidden"
 source_modules = ["apps.**", "config.**"]
 forbidden_modules = ["apps.vault.replica"]

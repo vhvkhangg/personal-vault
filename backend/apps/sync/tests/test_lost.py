@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import product
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -9,8 +10,11 @@ from uuid import UUID
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.people.models import PersonRole
+from apps.people.tests.factories import make_person
 from apps.sync import bundle, selectors, services
 from apps.sync.models import (
+    AppliedChange,
     Conflict,
     ConflictKind,
     GiveUp,
@@ -699,6 +703,143 @@ def test_a_hidden_resend_honours_the_taken_hide(desktop: Path, nsfw: bool, outco
     assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     assert Entry.objects.get(pk=story.pk).rev == here_rev
     assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+
+
+@pytest.mark.parametrize("nsfw", [True, False], ids=["taken-nsfw", "taken-private"])
+@pytest.mark.parametrize(
+    ("version", "outcome"),
+    [
+        *product(
+            ("nsfw", "override", "module-default", "public"),
+            ("apply", "skip", "both-edited", "clash", "missing-link"),
+        ),
+        *product(("tombstone",), ("apply", "skip", "deleted-there")),
+        ("omitted", "no-item"),
+    ],
+)
+def test_taken_hide_honour_uses_the_incoming_version_for_every_outcome(
+    desktop: Path, nsfw: bool, version: str, outcome: str,
+) -> None:  # fmt: skip
+    person = make_person("CANARY-PRIVATE taken hide matrix")
+    public = record_now(ENTRY_ENTITY, person.pk)
+    assert public is not None
+    earlier = person.rev
+    if outcome in {"both-edited", "deleted-there"}:
+        vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)
+    here_rev = Entry.objects.get(pk=person.pk).rev
+    rev = here_rev if outcome == "skip" else new_id()
+    resent = _edit(person.pk, earlier, rating=4, nsfw=version == "nsfw")
+    resent["rev"] = rev
+    with_rev(resent["record"], rev)
+    if version == "override":
+        resent["record"]["entry"]["sensitivity_override"] = Sensitivity.PRIVATE
+    if version == "module-default":
+        resent["record"]["module"]["row"]["role"] = PersonRole.ACQUAINTANCE
+        resent["record"]["entry"]["sensitivity_override"] = None
+    if outcome == "clash":
+        other = make_fiction("CANARY-PRIVATE name holder")
+        blocker = vault.add_name(
+            other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+            primary=False, now=T0,
+        )  # fmt: skip
+        resent["record"]["children"]["vault.entryname"][0]["id"] = blocker.pk
+    if outcome == "missing-link":
+        resent["record"]["children"]["vault.entrytag"] = [
+            {"id": new_id(), "entry_id": person.pk, "tag_id": new_id()}
+        ]
+    take = _hide(person.pk, base=earlier, nsfw=nsfw)
+    assert services.push(now=NOW) == 1
+    if version == "tombstone":
+        resent = item(ENTRY_ENTITY, person.pk, base=earlier, rev=new_id(), record=None,
+                      operation="tombstone")  # fmt: skip
+        if outcome == "skip":
+            forget(person.pk)
+    deliver(desktop, [], [], [{}], [take])
+    _pull_apply()
+    items = [] if version == "omitted" else [resent]
+    _peer_file(desktop, 5, *items, gives_up=3)
+
+    visible = vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=person.pk)
+    assert services.pull(now=NOW) == 1
+    assert not visible.exists()
+    assert services.apply_received(now=NOW) == 1
+    assert not visible.exists()
+    assert AppliedChange.objects.filter(sequence=5, entity_id=person.pk).exists() == (
+        outcome == "apply"
+    )
+    honoured = version == "nsfw" or (not nsfw and version in {"override", "module-default"})
+    conflicts = Conflict.objects.filter(entity_id=person.pk, closed_at__isnull=True)
+    if outcome in {"both-edited", "clash", "missing-link", "deleted-there"}:
+        expected_kind = {
+            "both-edited": ConflictKind.BOTH_EDITED,
+            "clash": ConflictKind.CLASH,
+            "missing-link": ConflictKind.MISSING_LINK,
+            "deleted-there": ConflictKind.DELETED_THERE,
+        }[outcome]
+        if not honoured and outcome in {"clash", "missing-link"}:
+            expected_kind = ConflictKind.BOTH_EDITED  # retry sees the new local revision
+        assert conflicts.get().kind == expected_kind
+    else:
+        assert not conflicts.exists()
+
+    base = resent["rev"] if outcome == "apply" else here_rev
+    if version == "tombstone" and outcome in {"apply", "skip"}:
+        # The hide follows the tombstone until the entry comes back.
+        assert not Entry.objects.filter(pk=person.pk).exists()
+        receipt = ReceivedBundle.objects.get(machine="laptop", sequence=5)
+        assert receipt.pending_hides == {str(person.pk): nsfw}
+        base = new_id()
+        restored = item(ENTRY_ENTITY, person.pk, base=resent["rev"] if outcome == "apply" else None,
+                        rev=base, record=with_rev(public, base))  # fmt: skip
+        deliver(desktop, [restored])
+        assert services.apply_received(now=NOW) == 1
+    assert not visible.exists()
+    pending = SyncChange.objects.filter(entity_id=person.pk, sent_at__isnull=True)
+    if honoured:
+        assert not pending.exists()
+    else:
+        [change] = pending
+        after = Entry.objects.get(pk=person.pk)
+        assert (change.base_rev, change.rev) == (base, after.rev)
+        assert after.nsfw is nsfw
+        if not nsfw:
+            assert after.sensitivity_override == Sensitivity.PRIVATE
+
+
+@pytest.mark.parametrize("provisional", ["held-successor", "waiting-bundle"])
+def test_an_absent_entry_records_a_taken_hide_with_provisional_hides_in_the_stream(
+    desktop: Path, provisional: str,
+) -> None:  # fmt: skip
+    story = make_fiction("CANARY-PRIVATE absent until a send-back", override=Sensitivity.PUBLIC)
+    other = make_fiction("CANARY-PRIVATE name holder")
+    blocker = vault.add_name(
+        other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,
+        primary=False, now=T0,
+    )  # fmt: skip
+    returned = _edit(story.pk, None, rating=2)
+    successor = _edit(story.pk, returned["rev"], rating=4)
+    successor["record"]["children"]["vault.entryname"][0]["id"] = blocker.pk
+    hide = _hide(story.pk, base=story.rev, nsfw=False)
+    forget(story.pk)
+    deliver(desktop, [successor] if provisional == "held-successor" else [], [{}], [hide])
+    _pull_apply()
+    _peer_file(desktop, 4, gives_up=2)
+    _pull_apply()
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=4).pending_hides == {
+        str(story.pk): False
+    }
+
+    if provisional == "waiting-bundle":
+        returned["record"]["entry"]["sensitivity_override"] = Sensitivity.PRIVATE
+        _peer_file(desktop, 5, {}, successor)  # refusal keeps the provisional hide waiting
+        _peer_file(desktop, 1, returned, machine="spare")
+    else:
+        _peer_file(desktop, 5, returned)
+    _pull_apply()
+    vault.remove_name(blocker.pk, mode=PRIVATE, now=T0)
+    services.apply_received(now=NOW)
+
+    _assert_taken_hide_pushed(desktop, story.pk, base=returned["rev"], nsfw=False)
 
 
 def test_a_resends_own_trial_write_hide_is_not_saved_as_a_local_change(desktop: Path) -> None:

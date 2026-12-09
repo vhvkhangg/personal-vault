@@ -335,6 +335,7 @@ def received_hide(prepared: Prepared) -> bool | None:
     return None
 
 
+@sensitive_variables()
 def confirmed_received_hide(prepared: Prepared) -> bool | None:
     """A hide proven by the incoming version itself, even if it cannot apply here."""
     row = prepared.rows[0]
@@ -342,9 +343,25 @@ def confirmed_received_hide(prepared: Prepared) -> bool | None:
         return None
     if row.nsfw or row.sensitivity_override == Sensitivity.PRIVATE:
         return row.nsfw
-    if _sensitivity_there(prepared) == Sensitivity.PRIVATE:
-        return False
-    return None
+    there = _sensitivity_there(prepared)
+    if there is None and prepared.children:
+        fields = {
+            field.attname for field in Entry._meta.local_concrete_fields if not field.is_relation
+        }
+        for module in prepared.rows[1:]:
+            parent = module._meta.parents.get(Entry)
+            if isinstance(parent, models.OneToOneField):
+                prefix = parent.related_query_name()
+                fields.update(
+                    f"{prefix}__{field.attname}"
+                    for field in module._meta.local_concrete_fields
+                    if not field.is_relation
+                )
+        if sensitivity.rule_uses_only_fields(row, fields=fields):
+            # A clashing child can block the write even when the entry's own rows
+            # are enough to determine its sensitivity.
+            there = _sensitivity_there(replace(prepared, children={}))
+    return False if there == Sensitivity.PRIVATE else None
 
 
 def apply_hide(entity_id: UUID, *, nsfw: bool) -> bool:
