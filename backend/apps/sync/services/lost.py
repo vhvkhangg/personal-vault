@@ -1,0 +1,142 @@
+"""Track requests, declarations and send-backs for lost peer bundles."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import datetime
+from itertools import batched
+from uuid import UUID
+
+from django.db import models, transaction
+
+from apps.sync.models import ASKABLE, AppliedChange, GiveUp, Machine, ReceivedBundle, SyncProblem
+from apps.vault import services as vault
+from apps.vault.replica import local_rev, restamp, stamp_pending_hide
+from shared.ids import new_id
+
+logger = logging.getLogger("sync.lost")
+_ENTRY = "vault.entry"
+
+
+class AskRefused(Exception):
+    public_message = "Gói này không còn là gói đang chờ gửi lại. Xem lại trạng thái đồng bộ."
+
+
+@transaction.atomic
+def ask_resend(*, machine: str, sequence: int, now: datetime) -> None:
+    own = Machine.objects.values_list("name", flat=True).first()
+    problem = SyncProblem.objects.filter(machine=machine, sequence=sequence, kind__in=ASKABLE)
+    if own is None or machine == own or sequence < 1 or not problem.exists():
+        raise AskRefused(AskRefused.public_message)
+    request, created = GiveUp.objects.get_or_create(
+        machine=machine, before_sequence=None,
+        defaults={"from_sequence": sequence, "asked_at": now},
+    )  # fmt: skip
+    if not created:
+        request.from_sequence = min(request.from_sequence, sequence)
+        request.asked_at, request.asked_in = now, None
+        request.save(update_fields=["from_sequence", "asked_at", "asked_in"])
+
+
+def note_ask(number: int, *, now: datetime) -> None:
+    """Remember an ask in the receipt transaction, even if its items will not apply."""
+    own = Machine.objects.get()
+    if number > own.sequence:
+        logger.warning("ignoring resend request for unwritten bundle %s", number)
+        return
+    pending, created = GiveUp.objects.get_or_create(
+        machine=own.name, before_sequence=None,
+        defaults={"from_sequence": number, "asked_at": now},
+    )  # fmt: skip
+    if not created and number < pending.from_sequence:
+        pending.from_sequence = number
+        pending.save(update_fields=["from_sequence"])
+
+
+def _keep_hide(entry_id: UUID, *, nsfw: bool) -> None:
+    present, base = local_rev(_ENTRY, entry_id)
+    if not present:
+        return
+    stamp_pending_hide(entry_id, nsfw=nsfw)
+    revision = new_id()
+    restamp(_ENTRY, entry_id, rev=revision)
+    vault.record_change(_ENTRY, entry_id, base_rev=base, rev=revision)
+
+
+def give_up_received(machine: str, *, first: int, before: int, now: datetime) -> None:
+    """Close a peer's range in the receipt transaction and keep its verified hides."""
+    rows = ReceivedBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
+    seen = set()
+    for row in rows.iterator():
+        seen.add(row.sequence)
+        if row.applied_at is not None:
+            continue
+        for entry_id, nsfw in row.pending_hides.items():
+            _keep_hide(UUID(entry_id), nsfw=nsfw)
+        row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
+        row.save(update_fields=["given_up_at", "applied_at", "pending_hides"])
+    missing = (number for number in range(first, before) if number not in seen)
+    for numbers in batched(missing, 500, strict=False):
+        ReceivedBundle.objects.bulk_create([
+            ReceivedBundle(machine=machine, sequence=number, received_at=now, applied_at=now,
+                           given_up_at=now)
+            for number in numbers
+        ])  # fmt: skip
+    GiveUp.objects.filter(
+        machine=machine, before_sequence__isnull=True, asked_at__isnull=False,
+        from_sequence__gte=first,
+    ).update(before_sequence=before)  # fmt: skip
+
+
+def _applied_in(machine: str, *, first: int, before: int) -> models.QuerySet[AppliedChange]:
+    return AppliedChange.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
+
+
+def note_send_back(machine: str, *, first: int, before: int) -> None:
+    if _applied_in(machine, first=first, before=before).exists():
+        GiveUp.objects.create(machine=machine, from_sequence=first, before_sequence=before)
+
+
+@dataclass(frozen=True)
+class RecoveryPush:
+    asks: list[GiveUp]
+    gives_up: int | None
+    send_backs: list[GiveUp]
+    resend: set[tuple[str, UUID]]
+
+
+def recovery_push(machine: str) -> RecoveryPush:
+    pending = GiveUp.objects.filter(before_sequence__isnull=True)
+    asks = list(
+        pending.exclude(machine=machine).filter(asked_at__isnull=False, asked_in__isnull=True)
+    )
+    gives_up = pending.filter(machine=machine).values_list("from_sequence", flat=True).first()
+    send_backs = list(GiveUp.objects.exclude(machine=machine).filter(
+        before_sequence__isnull=False, asked_at__isnull=True, resent_in__isnull=True,
+    ))  # fmt: skip
+    resend = set() if gives_up is None else vault.records_carried_since(gives_up)
+    for row in send_backs:
+        if row.before_sequence is not None:
+            applied = _applied_in(row.machine, first=row.from_sequence, before=row.before_sequence)
+            resend.update(applied.values_list("entity", "entity_id").distinct())
+    return RecoveryPush(asks, gives_up, send_backs, resend)
+
+
+def mark_declared(machine: str, *, first: int, bundle: int) -> None:
+    vault.move_sent_changes(first=first, bundle=bundle)
+    GiveUp.objects.filter(
+        machine=machine, before_sequence__isnull=True, from_sequence__gte=first,
+    ).update(declared_in=bundle, before_sequence=bundle)  # fmt: skip
+
+
+def mark_pushed(machine: str, recovery: RecoveryPush, *, bundle: int) -> None:
+    if recovery.gives_up is not None:
+        mark_declared(machine, first=recovery.gives_up, bundle=bundle)
+    for ask in recovery.asks:
+        # The owner can ask again while the file is being written.
+        GiveUp.objects.filter(
+            pk=ask.pk, asked_in__isnull=True, before_sequence__isnull=True,
+            asked_at=ask.asked_at, from_sequence=ask.from_sequence,
+        ).update(asked_in=bundle)  # fmt: skip
+    GiveUp.objects.filter(pk__in=[row.pk for row in recovery.send_backs]).update(resent_in=bundle)

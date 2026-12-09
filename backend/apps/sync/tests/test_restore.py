@@ -387,6 +387,47 @@ def test_backup_between_two_unsent_edits_replays_the_coalesced_change(
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
 
 
+def test_restore_replays_its_resend_without_leaving_unsent_edits(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    # The restored local edit descends from a peer rev, so no outbox chain reaches null.
+    peer = record_now(ENTRY_ENTITY, story.pk)
+    assert peer is not None
+    peer_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story.rev,
+                rev=peer_rev,
+                record=with_rev(peer, peer_rev),
+            )
+        ],
+        asks={"desktop": 1},
+    )
+    assert services.apply_received(now=NOW) == 1
+    update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
+    name = services.backup_now(now=NOW)
+    update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 4})
+    assert services.sync_now(now=NOW).sent == 2
+    expected = record_now(ENTRY_ENTITY, story.pk)
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert record_now(ENTRY_ENTITY, story.pk) == expected
+    assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {2}
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert services.sync_now(now=NOW).sent is None
+
+
 def test_older_own_bundle_cannot_overwrite_a_new_local_edit(
     restore_files: Path,
     drive: Path,

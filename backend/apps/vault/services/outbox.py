@@ -122,3 +122,9 @@ def mark_sent(change_ids: Iterable[UUID], *, at: datetime, bundle: int | None) -
 def move_sent_changes(*, first: int, bundle: int) -> None:
     """Point the carried changes at the newer bundle that replaces their files."""
     SyncChange.objects.filter(bundle__gte=first, bundle__lt=bundle).update(bundle=bundle)
+
+
+def records_carried_since(first: int) -> set[tuple[str, UUID]]:
+    return set(
+        SyncChange.objects.filter(bundle__gte=first).values_list("entity", "entity_id").distinct()
+    )

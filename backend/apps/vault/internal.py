@@ -72,6 +72,7 @@ NOT_SYNCED = frozenset(
         "sync.conflict",
         "sync.tombstone",
         "sync.appliedchange",
+        "sync.giveup",
     }
 )
 
@@ -164,6 +165,11 @@ def record_of(entity: str, entity_id: Any, shapes: RecordShapes) -> dict[str, An
 def unsent_changes() -> QuerySet[SyncChange]:
     """Not evaluated here: the push reads it inside the transaction that reads the records."""
     return SyncChange.objects.filter(sent_at__isnull=True).order_by("id")
+
+
+def outbox_history(entity: str, entity_id: UUID) -> QuerySet[SyncChange]:
+    """Newest first, so a resend can identify the last local tombstone."""
+    return SyncChange.objects.filter(entity=entity, entity_id=entity_id).order_by("-id")
 
 
 TOMBSTONE = SyncOperation.TOMBSTONE

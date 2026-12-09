@@ -43,6 +43,7 @@ from apps.vault.services.outbox import (
     record_change,
     record_resolution,
     record_tombstone,
+    records_carried_since,
     save_record,
 )
 from apps.vault.services.reference import (
@@ -126,6 +127,7 @@ __all__ = [
     "record_change",
     "record_resolution",
     "record_tombstone",
+    "records_carried_since",
     "refuse_public_pin",
     "remove_name",
     "rename_reference",

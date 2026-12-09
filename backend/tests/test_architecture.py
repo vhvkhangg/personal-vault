@@ -45,11 +45,11 @@ ALLOWED_NAMES = {
         "ENTRY_ENTITY",
         "TOMBSTONE",
         "RecordShapes",
+        "outbox_history",
         "record_of",
         "unsent_changes",
     },
-    # The sync write side: import-linter lets only `sync.services.apply` and
-    # `sync.services.resolve` use it.
+    # The sync write side: import-linter limits it to the apply, resolve, and lost services.
     "apps.vault.replica": {
         "Prepared",
         "RefusedRecord",

@@ -26,6 +26,13 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import adapters, bundle, records
 from apps.sync.models import Machine, ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.services.apply import apply_received, enforce_pending_hides, verified_hides
+from apps.sync.services.lost import (
+    give_up_received,
+    mark_declared,
+    mark_pushed,
+    note_ask,
+    recovery_push,
+)
 from apps.vault import services as vault
 
 
@@ -160,8 +167,10 @@ def _highest_own(session: _Session) -> int:
 @sensitive_variables()
 def _push(session: _Session, *, now: datetime) -> int | None:
     machine = session.machine
-    change_ids, items = records.unsent_items()
-    if not items:
+    with transaction.atomic():
+        recovery = recovery_push(machine.name)
+        change_ids, items = records.unsent_items(resend=recovery.resend)
+    if not items and not recovery.asks and recovery.gives_up is None and not recovery.send_backs:
         vault.mark_sent(change_ids, at=now, bundle=None)
         return None
     # Past every file of ours too: a bundle written before a crash is never replaced.
@@ -172,14 +181,16 @@ def _push(session: _Session, *, now: datetime) -> int | None:
     )
     written = max(now, datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=latest_ms))
     data = bundle.make_bundle(
-        items, machine=machine.name, sequence=sequence, now=written, secret=session.secret
-    )
+        items, machine=machine.name, sequence=sequence, now=written, secret=session.secret,
+        gives_up=recovery.gives_up, asks={ask.machine: ask.from_sequence for ask in recovery.asks},
+    )  # fmt: skip
     with _folder_errors():
         session.folder.write_new(bundle.bundle_file_name(machine.name, sequence), data)
     # Pattern: Unit of Work. Only once the file is in place; a crash before this line
     # leaves the changes waiting, and the next push sends them again.
     with transaction.atomic():
-        vault.mark_sent(change_ids, at=now, bundle=sequence)
+        vault.mark_sent(change_ids, at=now, bundle=sequence if items else None)
+        mark_pushed(machine.name, recovery, bundle=sequence)
         Machine.objects.filter(pk=machine.pk).update(sequence=sequence, last_push_at=now)
     return sequence
 
@@ -188,10 +199,6 @@ def _set_problem(machine: str, kind: ProblemKind, *, sequence: int | None, now: 
     SyncProblem.objects.update_or_create(
         machine=machine, defaults={"kind": kind, "sequence": sequence, "seen_at": now}
     )
-
-
-def _clear_problem(machine: str) -> None:
-    SyncProblem.objects.filter(machine=machine).delete()
 
 
 # Problems with this machine itself, whatever name it had when they were recorded.
@@ -266,12 +273,19 @@ def _record_receipt(session: _Session, opened: bundle.Bundle, *, now: datetime) 
         if own:
             # A backup taken during a push can have newer edits that did not travel.
             vault.mark_sent(records.recovered_ids(opened.changes), at=now, bundle=sequence)
+            if opened.gives_up is not None:
+                mark_declared(machine, first=opened.gives_up, bundle=sequence)
         else:
+            if opened.gives_up is not None:
+                give_up_received(machine, first=opened.gives_up, before=sequence, now=now)
             hides = verified_hides(opened)
             if hides:
                 received.pending_hides = hides
                 received.save(update_fields=["pending_hides"])
                 enforce_pending_hides()
+            requested = opened.asks.get(session.machine.name)
+            if requested is not None:
+                note_ask(requested, now=now)
     return True
 
 
@@ -285,33 +299,44 @@ def _pull_machine(
         return 0, False
     sequence = max(_last_received(machine), session.machine.sequence if own else 0) + 1
     received = 0
-    while sequence in files:
-        try:
-            opened = _read_checked(session, machine, sequence, files[sequence])
-        except FileNotFoundError:
+    stuck = False
+    for number, name in sorted(files.items()):
+        if number < sequence:
+            continue
+        if number > sequence and not stuck:
             _set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
-            return received, False
-        except OSError:
-            _set_problem(machine, ProblemKind.UNREADABLE, sequence=sequence, now=now)
-            return received, False
-        except bundle.BundleError as error:
-            kind = _PROBLEM_OF.get(type(error), ProblemKind.UNKNOWN_FORMAT)
-            _set_problem(machine, kind, sequence=sequence, now=now)
-            return received, False
+            stuck = True
+            if own:
+                break
+        try:
+            opened = _read_checked(session, machine, number, name)
+        except (OSError, bundle.BundleError) as error:
+            if number == sequence:
+                _set_problem(machine, _opening_problem(error), sequence=sequence, now=now)
+                stuck = True
+            if own:
+                break
+            continue
+        if number > sequence and (opened.gives_up is None or opened.gives_up > sequence):
+            continue
         received += _record_receipt(session, opened, now=now)
-        sequence += 1
-    if any(later > sequence for later in files):
-        # Drive may still be delivering it: wait, never skip.
-        _set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
+        sequence, stuck = number + 1, False
+    if stuck:
         return received, False
-    if own:
-        # Apply may still need to retry one of the already received files.
-        SyncProblem.objects.filter(
-            machine=machine, kind__in=[ProblemKind.GAP, *_PROBLEM_OF.values()]
-        ).delete()
-    else:
-        _clear_problem(machine)
+    # Apply may still need to retry one of the already received files.
+    SyncProblem.objects.filter(
+        machine=machine,
+        kind__in=[ProblemKind.GAP, ProblemKind.OTHER_PASSPHRASE, *_PROBLEM_OF.values()],
+    ).delete()
     return received, True
+
+
+def _opening_problem(error: OSError | bundle.BundleError) -> ProblemKind:
+    if isinstance(error, FileNotFoundError):
+        return ProblemKind.GAP
+    if isinstance(error, OSError):
+        return ProblemKind.UNREADABLE
+    return _PROBLEM_OF.get(type(error), ProblemKind.UNKNOWN_FORMAT)
 
 
 def _own_files(session: _Session) -> dict[int, str]:

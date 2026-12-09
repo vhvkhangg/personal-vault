@@ -8,7 +8,7 @@ endpoint or other app can show what it returns.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 from uuid import UUID
 
@@ -16,10 +16,12 @@ from django.db import transaction
 from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
+from apps.sync.models import AppliedChange, Tombstone
 from apps.vault.internal import (
     ENTRY_ENTITY,
     TOMBSTONE,
     RecordShapes,
+    outbox_history,
     record_of,
     unsent_changes,
 )
@@ -89,11 +91,57 @@ def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]
 
 @sensitive_variables()
 @transaction.atomic
-def unsent_items() -> tuple[list[UUID], list[dict[str, Any]]]:
+def unsent_items(
+    *,
+    resend: Collection[tuple[str, UUID]] = (),
+) -> tuple[list[UUID], list[dict[str, Any]]]:
     """The unsent changes' ids and their items, read as one state: the push marks exactly
     these ids sent, never a change written after this read."""
     changes = list(unsent_changes())
-    return [change.id for change in changes], pending_items(changes)
+    items = pending_items(c for c in changes if (c.entity, c.entity_id) not in resend)
+    if resend:
+        shapes = RecordShapes.now()
+        for entity, entity_id in sorted(resend):
+            item = _resend_item(entity, entity_id, shapes)
+            if item is not None:
+                items.append(item)
+    return [change.id for change in changes], items
+
+
+@sensitive_variables()
+def _resend_item(entity: str, entity_id: UUID, shapes: RecordShapes) -> dict[str, Any] | None:
+    record = record_of(entity, entity_id, shapes)
+    history: set[str] = set()
+    tombstone = None
+    for change in outbox_history(entity, entity_id):
+        history.add(str(change.rev))
+        if change.base_rev is not None:
+            history.add(str(change.base_rev))
+        if tombstone is None and change.operation == TOMBSTONE:
+            tombstone = change.rev
+    rev = record_rev(record)
+    if rev is None:
+        rev = (
+            tombstone
+            or Tombstone.objects.filter(entity=entity, entity_id=entity_id)
+            .values_list("rev", flat=True)
+            .first()
+        )
+        if rev is None:
+            return None  # deleted by a cascade that also travels through its owning record
+    for revs in AppliedChange.objects.filter(entity=entity, entity_id=entity_id).values_list(
+        "revs", flat=True
+    ):
+        history.update(revs)
+    return {
+        "entity": entity,
+        "id": str(entity_id),
+        "base_rev": None,
+        "rev": str(rev),
+        "earlier_revs": sorted(history - {str(rev)}),
+        "operation": TOMBSTONE if record is None else "upsert",
+        "record": record,
+    }
 
 
 @sensitive_variables()

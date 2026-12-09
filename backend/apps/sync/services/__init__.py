@@ -14,6 +14,7 @@ from apps.sync.services.backup import (
     list_backups,
     restore_backup,
 )
+from apps.sync.services.lost import AskRefused, ask_resend
 from apps.sync.services.resolve import (
     CannotTake,
     ConflictNotFound,
@@ -55,6 +56,7 @@ from apps.sync.services.transfer import (
 
 __all__ = [
     "PASSPHRASE_MIN_LENGTH",
+    "AskRefused",
     "BackupError",
     "BackupFile",
     "CannotApply",
@@ -81,6 +83,7 @@ __all__ = [
     "TakeLinkDeleted",
     "TakeMissingLink",
     "apply_received",
+    "ask_resend",
     "backup_if_due",
     "backup_now",
     "check_passphrase",

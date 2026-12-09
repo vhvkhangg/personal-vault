@@ -42,6 +42,7 @@ from apps.sync.models import (
     SyncProblem,
     Tombstone,
 )
+from apps.sync.services.lost import note_send_back
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
@@ -498,7 +499,7 @@ def _apply_bundle_with(
         if ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=False).exists():
             return _BundleOutcome.SKIPPED
         shapes = current_shapes()
-        _, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
+        opened, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
         if received.machine != own:
             for item in items:
                 item.written_ms = None
@@ -529,6 +530,8 @@ def _apply_bundle_with(
             _preserve_held_successor(item, machine=received.machine, own=own, shapes=shapes)
             _record_outcome(item, machine=received.machine, sequence=received.sequence,
                             now=now, own=own)  # fmt: skip
+        if received.machine != own and opened.gives_up is not None:
+            note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
         ReceivedBundle.objects.filter(pk=received.pk).update(applied_at=now, pending_hides={})
         enforce_pending_hides()
     return _BundleOutcome.APPLIED

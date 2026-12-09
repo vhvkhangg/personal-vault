@@ -158,6 +158,7 @@ source_modules = ["apps.**", "config.**"]
 forbidden_modules = ["apps.vault.replica"]
 ignore_imports = [
     "apps.sync.services.apply -> apps.vault.replica",
+    "apps.sync.services.lost -> apps.vault.replica",
     "apps.sync.services.resolve -> apps.vault.replica",
 ]
 allow_indirect_imports = true

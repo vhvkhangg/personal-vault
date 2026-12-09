@@ -82,6 +82,16 @@ class ProblemKind(models.TextChoices):
     UNEXPECTED = "unexpected", "lỗi không lường trước"
 
 
+ASKABLE = frozenset(
+    {
+        ProblemKind.GAP,
+        ProblemKind.UNREADABLE,
+        ProblemKind.UNKNOWN_FORMAT,
+        ProblemKind.CANNOT_APPLY,
+    }
+)
+
+
 class SyncProblem(models.Model):
     """The latest problem with one machine's bundles (or this machine's own); gone once
     the next sync no longer meets it."""
@@ -189,6 +199,31 @@ class AppliedChange(models.Model):
         indexes = [
             models.Index(fields=["machine", "sequence"], name="sync_applied_stream"),
             models.Index(fields=["entity", "entity_id"], name="sync_applied_entity"),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)
+
+
+class GiveUp(models.Model):
+    """A pending ask or declaration, or a closed range whose applied items go back."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
+    from_sequence = models.PositiveIntegerField()
+    before_sequence = models.PositiveIntegerField(null=True, blank=True)
+    asked_at = models.DateTimeField(null=True, blank=True)
+    asked_in = models.PositiveIntegerField(null=True, blank=True)
+    declared_in = models.PositiveIntegerField(null=True, blank=True)
+    resent_in = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["machine"],
+                condition=models.Q(before_sequence__isnull=True),
+                name="sync_one_open_give_up",
+            )
         ]
 
     def __str__(self) -> str:
