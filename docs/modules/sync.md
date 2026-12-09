@@ -897,7 +897,7 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   carries the entry, B brings the writer's current version, hide included, by the rule
   table: nothing more. Otherwise (the writer lost it, slice 9) the hide becomes a local
   change (new rev, outbox change), so the other machine gets it too. A local change for an
-  entry B carries would only make a false conflict on both machines (review, 2026-12-09).
+  entry B carries would only make a false conflict on both machines (review; owner, 2026-12-09).
   The owner can unhide afterwards.
 - A refused bundle (cannot apply): the hides of its items that pass the checks are
   saved and enforced too; today one refused item drops them all (`verified_hides`
