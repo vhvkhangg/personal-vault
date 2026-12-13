@@ -37,6 +37,7 @@ erDiagram
   PERSON ||--o{ CREDIT : "link row"
   ENTRY ||--o{ CREDIT : "work"
   ENTRY ||--o| WALLET : "is a"
+  ENTRY ||--o| NOTE : "is a"
   WALLET }o--|| CURRENCY : "in"
   CATEGORY |o--o{ CATEGORY : "children (two levels)"
   WALLET ||--o{ LEDGER_ENTRY : "from (own rev)"

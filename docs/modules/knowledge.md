@@ -93,27 +93,10 @@ Vietnamese, one message per rule, the same text in the API.
   `InvalidNoteBody`); the same rules; a hidden, trashed or missing id is "not found"; an
   empty change, or the same body, writes nothing; through `vault.save_with_stamp`.
 
-`vault` (new, shared by every module's admin; listed in [vault.md](vault.md) when the
-slice closes):
-- `rename_entry(entry_id, *, mode, now, text)`: the entry's primary name becomes
-  `text` (the name rules of `add_name`). Same normalised form as the current primary →
-  only its text changes (`cà phê` → `Cà phê`). Same as another name of the entry → that
-  name becomes primary with this text, and the old primary is removed. Otherwise a new
-  primary name (the old primary's language) replaces the old one. One stamp; the same
-  mode rules as `add_name`; nothing written when the text is unchanged.
-- `set_entry_tags(entry_id, tag_ids, *, mode, now)`: the entry ends with exactly these
-  of the tags this mode sees; tags it cannot see stay as they are. Every id through
-  `get_tag` (hidden or unknown → not found); two tags of one single-choice group →
-  `OneTagPerGroup` (message in walk-through 4), checked before any write by
-  `check_tag_choice(tag_ids, *, mode)`, which the admin form also calls. One stamp when
-  something changed, none otherwise; the same mode rules as `tag_entry` / `untag_entry`.
-- Names, tags, favourite, sensitivity and the trash keep their existing vault endpoints
-  and services.
-
-Admin (shared kit, `vault.admin_kit`): the title field on edit too, the grouped tag
-field, the tag list filter and the Yêu thích box, saved through `rename_entry`, `set_entry_tags` and
-`set_favorite`; the note admin is the first user, the other entry admins may adopt them
-later.
+`vault` (shared by every entry admin): `rename_entry`, `set_entry_tags` and
+`check_tag_choice`, and the admin kit pieces (title on edit, grouped tags, tag filter,
+Yêu thích), in [vault.md](vault.md) → Phase 7. Names, tags, favourite, sensitivity and
+the trash keep their existing vault endpoints and services.
 
 ## Reads (selectors)
 - `list_notes(*, mode, tag_ids, favorite)`: most recently updated first, then newest
@@ -166,11 +149,14 @@ canary over every endpoint; `SYNC_TABLE` and the owner-text checks cover the new
   (`[[…]]`) and backlinks (Phase 8); images in notes (`media`, slice 3); notes in
   collections (slice 2); notes as a RAG source (Phase 8); importing notes from `.md`
   (import 2).
-- The title, tag and Yêu thích fields and the tag filter in the other entry admins (stories, films,
-  people, accounts, wallets): when the owner asks; the kit pieces are ready.
+- The title, tag and Yêu thích fields and the tag filter in the other entry admins
+  (stories, films, people, accounts, wallets): when the owner asks; the kit pieces are
+  ready.
 
 Decisions (owner, 2026-12-13): the Phase 7 order in the roadmap; a title is required;
 the admin shows raw markdown until the UI; no rating on notes, ★ Yêu thích instead; seed
 the tag group "Chủ đề". Claude (2026-12-13): title, tags and Yêu thích editable in the
 note admin through two new vault services, since a tagged note module the owner cannot
-tag in admin would be a dead end.
+tag in admin would be a dead end. Settled in the build: `Note.entry_ptr` has
+`related_name="+"`, because the default reverse name `note` clashes with the `note`
+field of wallets and people (cascade and sync read the parent link from `_meta`).

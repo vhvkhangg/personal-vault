@@ -285,7 +285,8 @@ models directly.
 A migration adds the starting groups and tags (forward only inserts and skips what
 exists; reverse removes only seeded rows no entry uses; owner approved 2026-11-25):
 Kết thúc (single choice: HE, BE, OE), Cặp đôi (1v1), Bối cảnh (Cổ Trang, Hiện Đại),
-Thể loại (no tags yet), Khác. The seeded rows
+Thể loại (no tags yet), Khác; later "Chủ đề" (no tags, after the others; vault
+`0019`, owner 2026-12-13, for notes). The seeded rows
 have fixed ids, so both machines create the same rows and sync sees one "HE", not two.
 `TagGroup` and `Tag` `__str__` return the id (the admin history log stores it); admin
 shows names through its own labels.
@@ -707,3 +708,30 @@ A module's own service first checks its own fields, then calls these with them,
 so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).
 Its selectors use `selectors.entry_rows`; its search source adds `review` to the
 search document. Authors, directors and cast are credits ([people.md](people.md) → Slice 5).
+
+## Phase 7 — renaming and tagging an entry from admin
+
+Added with notes ([knowledge.md](knowledge.md), Phase 7 slice 1, 2026-12-13) so an
+entry admin can edit the title and tags in one form. Neither has an API endpoint; the
+per-name and per-tag endpoints above stay.
+- `rename_entry(entry_id, *, mode, now, text)`: the entry's primary name becomes
+  `text` (the name rules of `add_name`). Same normalised form as the current primary →
+  only its text changes (`cà phê` → `Cà phê`). Same as another name of the entry → that
+  name becomes primary with this text, and the old primary is removed. Otherwise a new
+  primary name (the old primary's language) replaces the old one. One stamp; the same
+  mode rules as `add_name`; nothing written when the text is unchanged.
+- `set_entry_tags(entry_id, tag_ids, *, mode, now)`: the entry ends with exactly these
+  of the tags this mode sees; tags it cannot see stay as they are. Every id through
+  `get_tag` (hidden or unknown → not found); two tags of one single-choice group →
+  `OneTagPerGroup` ("Nhóm tag chỉ chọn một (như Kết thúc) chỉ nhận một tag cho mỗi
+  mục."), checked before any write by `check_tag_choice(tag_ids, *, mode)`, which the
+  admin form also calls. One stamp when
+  something changed, none otherwise; the same mode rules as `tag_entry` / `untag_entry`.
+
+Shared admin kit (`admin_kit.py`): `TitledEntryForm` (the title on add and edit, the
+name rule on both), `TaggedEntryForm` (check boxes grouped by tag group for the
+request's mode, set on the form instance, never on the shared field; `clean_tags`
+calls `check_tag_choice`), `TagFilter` (one visible tag, through `entry_rows`), and
+`EntryAdminMixin.save_entry_extras` (title → `rename_entry`, tags → `set_entry_tags`,
+Yêu thích → `set_favorite`). The note admin uses them; other entry admins adopt them
+when the owner asks.

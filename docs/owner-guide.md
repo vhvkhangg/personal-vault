@@ -95,6 +95,20 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   để xem các giao dịch đó trong tháng; bấm một tháng trong bảng 12 tháng để mở báo cáo
   tháng đó.
 
+### Ghi chú
+
+- Vào **Ghi chú → Thêm**. Nhập **Tiêu đề** (bắt buộc, ví dụ "Cách pha cà phê phin") và
+  **Nội dung** viết bằng markdown, ví dụ `## Dụng cụ` hay `- Phin nhôm`. Admin hiện
+  nguyên văn markdown; bản trình bày đẹp sẽ có ở giao diện sau.
+- Tick **Tag** để xếp nhóm ghi chú. Nhóm **Chủ đề** có sẵn nhưng còn trống: thêm tag
+  như "Ẩm thực" ở **Dữ liệu chung → Tag** trước (app tự viết hoa chữ đầu mỗi từ: "Ẩm
+  Thực"). Nhóm chỉ chọn một (như Kết thúc) chỉ nhận một tag.
+- Tick **Yêu thích** cho ghi chú quan trọng: danh sách hiện ★. Ghi chú không có điểm.
+- Danh sách xếp ghi chú vừa sửa lên đầu, có bộ lọc theo tag và yêu thích. Sửa tiêu đề
+  ngay trong trang sửa; tìm kiếm thấy ghi chú theo tiêu đề mới và theo nội dung.
+- Hai ghi chú trùng tiêu đề vẫn lưu được. Ghi chú đánh dấu NSFW hoặc Riêng tư chỉ hiện ở
+  chế độ riêng tư. Xóa ghi chú là bỏ vào thùng rác.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
