@@ -69,9 +69,9 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 3. Monthly report.
 
 ## Phase 7 — remaining modules and import
-Order [NEEDS CLARIFICATION: owner confirms the order]: small modules first, media
-before the module that needs photos, import last so one design covers every module
-(no data to move from the old system, brief §7).
+Order (owner, 2026-12-13): small modules first, media before the module that needs
+photos, import last so one design covers every module (no data to move from the old
+system, brief §7).
 1. `knowledge`: notes (title, markdown body, tags), search, dedup, export.
 2. `collection`: ordered lists of entries of any kind; an item the request may not see
    is left out, with no count or placeholder.
