@@ -69,9 +69,22 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 3. Monthly report.
 
 ## Phase 7 — remaining modules and import
-`feed` (RSS/Atom) · `location` · `media` (metadata, PRIVATE media encryption) ·
-`knowledge` · `collection` · `portability` import (CSV/JSON templates and structured
-`.md`, preview → dedup → write).
+Order [NEEDS CLARIFICATION: owner confirms the order]: small modules first, media
+before the module that needs photos, import last so one design covers every module
+(no data to move from the old system, brief §7).
+1. `knowledge`: notes (title, markdown body, tags), search, dedup, export.
+2. `collection`: ordered lists of entries of any kind; an item the request may not see
+   is left out, with no count or placeholder.
+3. `media`: images attached to an entry (poster, avatar, place photo) in the Drive media
+   folder, PRIVATE files encrypted, served only by a mode-aware view; unattached media is
+   PRIVATE. One or two slices, settled in its spec (thumbnails, media in backups).
+4. `location`: places with address, coordinates, type, rating and photos.
+5. `feed`: RSS/Atom sources fetched through an adapter (feedparser), read and save
+   articles; needs the owner's sources (brief §16 #2).
+6. `portability` import 1: CSV/JSON templates per module, preview → dedup → write,
+   errors per row, nothing written on an error.
+7. `portability` import 2: structured `.md` (frontmatter and sections), unknown
+   frontmatter kept.
 
 ## Phase 8 — Reader and RAG
 1. Shared markdown parser (markdown-it-py, nh3) and vault indexer.

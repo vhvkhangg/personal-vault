@@ -5,9 +5,11 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 7 (remaining modules and import)**: step **split the phase into slices and spec
-  slice 1 (Claude)**, in a fresh session with `/resume`. Phase 5 slice 10 (real run)
-  waits for the desktop (owner, 2026-12-09).
+- **Phase 7 (remaining modules and import)**: slices drafted in `docs/roadmap.md`; slice
+  1 `knowledge` (notes) spec drafted in `docs/modules/knowledge.md`; step **the owner
+  answers the 5 questions (order, title, raw markdown, rating, "Chủ đề" seed)**, then
+  Claude finishes the spec and writes the plan. Phase 5 slice 10 (real run) waits for
+  the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -27,7 +29,7 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 (order only, `people` slice 5).
 
 ## Next
-- Phase 7 (`docs/roadmap.md`): split into slices, then slice by slice; Phase 5 slice 10 (real run) when
+- Phase 7 (`docs/roadmap.md`): slice by slice; Phase 5 slice 10 (real run) when
   the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
