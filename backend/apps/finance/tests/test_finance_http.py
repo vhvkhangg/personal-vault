@@ -1,4 +1,6 @@
 import json
+from datetime import date
+from urllib.parse import unquote_plus
 
 import pytest
 from django.test import Client
@@ -14,6 +16,7 @@ from apps.finance.tests.factories import (
     make_category,
     make_wallet,
 )
+from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.ids import new_id
 from tests.helpers import make_owner_client, unlock
@@ -82,6 +85,20 @@ def test_wallet_http_contract() -> None:
     assert set(paths["/api/wallets/{entry_id}"]) == {"get", "patch"}
     filters = paths["/api/wallets"]["get"]["parameters"]
     assert {f["name"] for f in filters} == {"type", "currency", "closed", "tags"}
+
+
+def test_wallet_patch_refuses_null_date_without_a_write() -> None:
+    opened_on = date(2024, 3, 1)
+    wallet = make_wallet(opened_on=opened_on)
+    client = make_owner_client()
+    unlock(client)
+    before = SyncChange.objects.count()
+    result = client.patch(f"/api/wallets/{wallet.pk}", {"opened_on": None}, content_type=FORMAT)
+    assert result.status_code == 400
+    assert result.json() == {"detail": services.InvalidWalletDate.public_message}
+    wallet.refresh_from_db()
+    assert wallet.opened_on == opened_on
+    assert SyncChange.objects.count() == before
 
 
 def test_category_http_contract() -> None:
@@ -246,19 +263,38 @@ def test_wallet_admin_add_defaults_and_shows_service_validation() -> None:
 def test_wallet_admin_currency_change_uses_the_same_rules_as_the_api() -> None:
     client = _private_admin()
     usd, vnd = currency_id("USD"), currency_id("VND")
-    wallet = make_wallet(currency_id=usd, opening_balance="1500000.00")
+    opened_on = date(2024, 3, 1)
+    wallet = make_wallet(currency_id=usd, opening_balance="1500000.00", opened_on=opened_on)
     url = f"/admin/finance/wallet/{wallet.pk}/change/"
     values = {
         "wallet_type": "cash",
         "currency": vnd,
-        "opened_on": "",
+        "opened_on": opened_on.isoformat(),
         "opening_balance_text": "1500000.00",
         "note": wallet.note,
     }
+    before = SyncChange.objects.count()
+    rejected = client.post(url, {**values, "opened_on": ""})
+    assert rejected.status_code == 200
+    field = rejected.context["adminform"].form["opened_on"]
+    assert field.errors == [services.InvalidWalletDate.public_message]
+    assert field.field.required
+    assert field.help_text == "Ngày tính số dư đầu."
+    wallet.refresh_from_db()
+    assert (wallet.currency_id, wallet.opening_balance, wallet.opened_on) == (
+        usd,
+        150000000,
+        opened_on,
+    )
+    assert SyncChange.objects.count() == before
+
     assert client.post(url, values).status_code == 302
     wallet.refresh_from_db()
-    assert (wallet.currency_id, wallet.opening_balance) == (vnd, 1500000)
-    assert wallet.opened_on == timezone.localdate()
+    assert (wallet.currency_id, wallet.opening_balance, wallet.opened_on) == (
+        vnd,
+        1500000,
+        opened_on,
+    )
 
     other = make_wallet(currency_id=usd, opening_balance="12.34")
     rejected = client.post(
@@ -299,6 +335,31 @@ def test_wallet_admin_orders_filters_and_shows_grouped_balances() -> None:
         assert list(filtered.context["cl"].result_list) == expected
 
 
+def test_wallet_admin_currency_filter_offers_only_currencies_of_live_wallets() -> None:
+    client = _private_admin()
+    vnd, usd = currency_id("VND"), currency_id("USD")
+    make_wallet(currency_id=vnd)
+    closed = make_wallet(currency_id=usd)
+    services.update_wallet(closed.pk, mode=PRIVATE, now=NOW, changes={"closed": True})
+    trashed = make_wallet(currency_id=currency_id("KWD"))
+    vault.trash_entry(trashed.pk, mode=PRIVATE, now=NOW)
+
+    response = client.get("/admin/finance/wallet/")
+    changelist = response.context["cl"]
+    currency_filter = next(
+        item for item in changelist.filter_specs if item.field_path == "currency"
+    )
+    assert {identifier for identifier, _ in currency_filter.lookup_choices} == {vnd, usd}
+
+
+def test_wallet_admin_refuses_filter_counts_even_when_requested() -> None:
+    client = _private_admin()
+    make_wallet()
+    page = client.get("/admin/finance/wallet/", {"_facets": "1"})
+    assert page.status_code == 200
+    assert not page.context["cl"].add_facets
+
+
 def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> None:
     client = _private_admin()
     root_d_stroke = make_category("Đèn")
@@ -331,11 +392,16 @@ def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> Non
 def test_category_admin_delete_confirmation_names_children_only_in_private() -> None:
     top = make_category("Cha")
     child = make_category("Con <b>thử</b>", parent_id=top.pk)
+    assert CANARY in child.name  # make_category adds the marker to the stored name
     url = f"/admin/finance/category/{top.pk}/delete/"
     client = make_owner_client()
     public = client.get(url)
     assert public.status_code == 302
     assert CANARY.encode() not in public.content
+    location = unquote_plus(public["Location"])
+    assert CANARY not in location
+    assert top.name not in location
+    assert child.name not in location
     unlock(client)
     confirm = client.post(url, {"post": "yes"})
     assert confirm.status_code == 200

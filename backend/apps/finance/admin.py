@@ -38,7 +38,10 @@ class WalletForm(NamedEntryForm):
         error_messages={"required": services.InvalidWalletAmount.public_message},
     )
     opened_on = forms.DateField(
-        label="ngày bắt đầu", required=False, help_text="Ngày tính số dư đầu. Để trống: hôm nay."
+        label="ngày bắt đầu",
+        required=False,
+        help_text="Ngày tính số dư đầu. Để trống: hôm nay.",
+        error_messages={"required": services.InvalidWalletDate.public_message},
     )
 
     class Meta:
@@ -48,6 +51,8 @@ class WalletForm(NamedEntryForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         if not self.instance._state.adding:
+            self.fields["opened_on"].required = True
+            self.fields["opened_on"].help_text = "Ngày tính số dư đầu."
             self.initial["opening_balance_text"] = format_amount(
                 self.instance.opening_balance, minor_units=self.instance.currency.minor_units
             )
@@ -97,7 +102,8 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         "closed",
     ]
 
-    list_filter = ["wallet_type", "currency", "closed"]
+    list_filter = ["wallet_type", ("currency", admin.RelatedOnlyFieldListFilter), "closed"]
+    show_facets = admin.ShowFacets.NEVER
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Wallet]:
         return selectors.ordered_wallet_admin_rows(mode=request_mode(request))

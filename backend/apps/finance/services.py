@@ -196,7 +196,7 @@ def update_wallet(
     if "wallet_type" in changes:
         wallet.wallet_type = _wallet_type(changes["wallet_type"])
     if "opened_on" in changes:
-        wallet.opened_on = _opened_on_or_today(changes["opened_on"], now=now)
+        wallet.opened_on = check_opened_on(changes["opened_on"])
     if "closed" in changes:
         closed = changes["closed"]
         if not isinstance(closed, bool):

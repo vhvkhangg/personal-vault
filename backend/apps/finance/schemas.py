@@ -24,7 +24,7 @@ class WalletPatch(Schema):
     wallet_type: WalletType | None = None
     currency: UUID | None = None
     opening_balance: str | None = None
-    opened_on: date | None = None
+    opened_on: date | None = None  # The service rejects an explicit null with the date error.
     closed: bool | None = None
     note: str | None = None
 
