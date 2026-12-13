@@ -71,6 +71,7 @@ class Fixtures:
     public_person: UUID | None = None  # one fixed PUBLIC person (a body's second id)
     purgeable_person: UUID | None = None  # a trashed PUBLIC person with PRIVATE links
     public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
+    private_wallet: UUID | None = None  # source for ledger writes with a second id
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
     probe_ids: dict[tuple[str, ...], list[UUID]] = field(default_factory=dict)
@@ -563,8 +564,18 @@ def _ledger(fixtures: Fixtures) -> None:
                 to_amount="2540000",
                 note=f"Synthetic conversion {CANARY}",
             ),
+            finance.create_ledger_entry(
+                mode=mode,
+                now=now,
+                flow=LedgerFlow.TRANSFER,
+                wallet_id=cash.pk,
+                to_wallet_id=trash.pk,
+                amount="70000",
+                note=f"Synthetic transfer to a trashed wallet {CANARY}",
+            ),
         ]
     )
+    fixtures.private_wallet = cash.pk
     fixtures.private_ids.extend(entry.pk for entry in rows)
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
 

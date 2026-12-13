@@ -134,9 +134,7 @@ def ledger_rows(*, mode: PrivacyMode) -> QuerySet[LedgerEntry]:
     )
     if mode is not PrivacyMode.PRIVATE:
         return rows.none()
-    return rows.filter(wallet__deleted_at__isnull=True).filter(
-        Q(to_wallet__isnull=True) | Q(to_wallet__deleted_at__isnull=True)
-    )
+    return vault.visible_links(rows, mode=mode, ends=("wallet", "to_wallet"))
 
 
 def list_ledger_entries(

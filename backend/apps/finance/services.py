@@ -69,7 +69,7 @@ class InvalidWalletAmount(vault_reads.VaultError):
     )
 
 
-class WalletAmountOutOfRange(vault_reads.VaultError):
+class FinanceAmountOutOfRange(vault_reads.VaultError):
     public_message = AMOUNT_LIMIT_MESSAGE
 
 
@@ -170,7 +170,10 @@ class WalletStartAfterEntries(vault_reads.VaultError):
 
 
 class CategoryHasEntries(vault_reads.VaultError):
-    public_message = "Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước."
+    public_message = (
+        "Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. "
+        "Giao dịch của ví trong thùng rác chỉ hiện lại khi lấy ví ra khỏi thùng rác."
+    )
 
 
 def _require_private(mode: PrivacyMode) -> None:
@@ -196,7 +199,7 @@ def check_opening_balance(value: object, *, currency: Currency) -> int:
     except InvalidAmount:
         raise InvalidWalletAmount from None
     except AmountOutOfRange:
-        raise WalletAmountOutOfRange from None
+        raise FinanceAmountOutOfRange from None
 
 
 def check_currency_change(value: int, *, old_currency: Currency, new_currency: Currency) -> int:
@@ -211,7 +214,7 @@ def check_currency_change(value: int, *, old_currency: Currency, new_currency: C
         scale: int = 10**difference
         value *= scale
     if abs(value) >= AMOUNT_LIMIT:
-        raise WalletAmountOutOfRange
+        raise FinanceAmountOutOfRange
     return value
 
 
@@ -448,7 +451,7 @@ def _ledger_amount(value: object, *, wallet: Wallet) -> int:
     except InvalidAmount:
         raise InvalidLedgerAmount from None
     except AmountOutOfRange:
-        raise WalletAmountOutOfRange from None
+        raise FinanceAmountOutOfRange from None
     if amount <= 0:
         raise InvalidLedgerAmount
     return amount
@@ -457,6 +460,9 @@ def _ledger_amount(value: object, *, wallet: Wallet) -> int:
 def _require_open_wallets(*wallets: Wallet | None) -> None:
     if any(wallet is not None and wallet.closed for wallet in wallets):
         raise WalletClosed
+
+
+_UNCHANGED_AMOUNT = object()
 
 
 def _checked_entry(
@@ -492,25 +498,26 @@ def _checked_entry(
         raise InvalidTransfer
 
     amount_text = values["amount"]
-    if previous is not None:
-        if amount_text is _UNCHANGED_AMOUNT:
-            if previous.wallet.currency_id != wallet.currency_id:
-                raise LedgerAmountNeeded
-            amount_text = format_amount(previous.amount, minor_units=wallet.currency.minor_units)
-        if to_amount_text is _UNCHANGED_AMOUNT:
-            to_amount_text = None
-            if previous.to_wallet is not None and to_wallet is not None:
-                if previous.to_wallet.currency_id != to_wallet.currency_id:
-                    raise LedgerAmountNeeded
-                if previous.to_amount is not None:
-                    to_amount_text = format_amount(
-                        previous.to_amount, minor_units=to_wallet.currency.minor_units
-                    )
+    if previous is not None and amount_text is _UNCHANGED_AMOUNT:
+        if previous.wallet.currency_id != wallet.currency_id:
+            raise LedgerAmountNeeded
+        amount_text = format_amount(previous.amount, minor_units=wallet.currency.minor_units)
 
     amount = _ledger_amount(amount_text, wallet=wallet)
     to_amount = None
     if to_wallet is not None:
         same_currency = wallet.currency_id == to_wallet.currency_id
+        if previous is not None and to_amount_text is _UNCHANGED_AMOUNT:
+            if same_currency:
+                to_amount_text = None
+            else:
+                # The ledger constraint pairs the stored destination amount and wallet.
+                old_wallet = cast(Wallet, previous.to_wallet)
+                if old_wallet.currency_id != to_wallet.currency_id:
+                    raise LedgerAmountNeeded
+                to_amount_text = format_amount(
+                    cast(int, previous.to_amount), minor_units=to_wallet.currency.minor_units
+                )
         if to_amount_text is None:
             if not same_currency:
                 raise TransferAmountNeeded
@@ -546,9 +553,6 @@ def _checked_entry(
         "flow": flow, "wallet": wallet, "amount": amount, "category": category,
         "to_wallet": to_wallet, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
     }  # fmt: skip
-
-
-_UNCHANGED_AMOUNT = object()
 
 
 def _merged_entry(entry: LedgerEntry, changes: Mapping[str, object]) -> Mapping[str, object]:

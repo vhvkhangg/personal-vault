@@ -39,7 +39,15 @@ from config.api import api
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
-from tests.canary.probes import ID, NAME, PUBLIC_ENTRY, PUBLIC_PERSON, PUBLIC_WORK, Probe
+from tests.canary.probes import (
+    ID,
+    NAME,
+    PRIVATE_WALLET,
+    PUBLIC_ENTRY,
+    PUBLIC_PERSON,
+    PUBLIC_WORK,
+    Probe,
+)
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "restart", "public")
@@ -151,6 +159,7 @@ def requests(
     public_entry: UUID,
     public_person: UUID | None,
     public_work: UUID | None = None,
+    private_wallet: UUID | None = None,
 ) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
@@ -164,6 +173,9 @@ def requests(
         work = str(public_work)  # `{public_work}`: one fixed PUBLIC story
         body = probe.body.replace(PUBLIC_WORK, work) if probe.body else None
         probe = replace(probe, path=probe.path.replace(PUBLIC_WORK, work), body=body)
+    if probe.body is not None and PRIVATE_WALLET in probe.body:
+        assert private_wallet is not None
+        probe = replace(probe, body=probe.body.replace(PRIVATE_WALLET, str(private_wallet)))
     template = f"{probe.path} {probe.body}"
     takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
@@ -214,6 +226,7 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_entry=fixtures.public_ids[0],
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
+        private_wallet=fixtures.private_wallet,
     )
 
 
@@ -459,6 +472,7 @@ def scan_public(
                 public_entry=fixtures.public_ids[0],
                 public_person=fixtures.public_person,
                 public_work=fixtures.public_work,
+                private_wallet=fixtures.private_wallet,
             )
             for request in sampled:
                 client = set_state(state, owner)

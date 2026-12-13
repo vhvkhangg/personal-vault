@@ -13,6 +13,7 @@ import pytest
 from django.http import HttpResponse
 from django.test import Client
 
+from apps.portability.exporters import EXPORTERS
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry
@@ -78,6 +79,19 @@ def test_every_endpoint_is_probed_or_allowlisted() -> None:
     assert unaccounted == set(), "add a probe or an allow-list reason in canary/probes.py"
     stale = (probed | set(ALLOWLIST)) - known
     assert stale == set(), "these probes or allow-list entries no longer match an endpoint"
+
+
+def test_every_export_has_public_and_private_probes() -> None:
+    modules = {exporter.module for exporter in EXPORTERS.all()}
+    downloads = [
+        probe for probe in REAL_PROBES if probe.endpoint == ("GET", "/api/export/{module}")
+    ]
+    assert {probe.path for probe in downloads if probe.differential} == {
+        f"/api/export/{module}" for module in modules | {"nothing"}
+    }
+    assert {probe.path for probe in downloads if probe.returns_data} == {
+        f"/api/export/{module}?include_private=true" for module in modules
+    }
 
 
 @pytest.mark.django_db

@@ -70,7 +70,7 @@ def test_ledger_currency_precision_and_bound(expense: dict[str, Any]) -> None:
     assert _add(expense, wallet_id=usd.pk, amount="1.23").amount == 123
     with pytest.raises(services.InvalidLedgerAmount):
         _add(expense, wallet_id=usd.pk, amount="1.234")
-    with pytest.raises(services.WalletAmountOutOfRange) as exc:
+    with pytest.raises(services.FinanceAmountOutOfRange) as exc:
         _add(expense, amount="1000000000000000")
     assert exc.value.public_message == "Số tiền quá lớn."
 
@@ -193,6 +193,27 @@ def test_category_children_take_precedence_over_entries(expense: dict[str, Any])
     assert selectors.get_ledger_entry(entry.pk, mode=PRIVATE).category_id == renamed.pk
 
 
+def test_patch_same_currency_transfer_copies_the_new_amount(expense: dict[str, Any]) -> None:
+    target = make_wallet("Ví nhận")
+    entry = _transfer(expense, to_wallet_id=target.pk)
+    changed = _edit(entry, amount="50000")
+    assert (changed.amount, changed.to_amount) == (50000, 50000)
+    changed.refresh_from_db()
+    assert (changed.amount, changed.to_amount) == (50000, 50000)
+    with pytest.raises(services.TransferAmountMismatch):
+        _edit(changed, amount="55000", to_amount="50000")
+
+
+def test_patch_transfer_to_same_currency_derives_the_destination_amount(
+    expense: dict[str, Any],
+) -> None:
+    usd = make_wallet("Ví USD", currency_id=currency_id("USD"))
+    vnd = make_wallet("Ví VND")
+    entry = _transfer(expense, to_wallet_id=usd.pk, to_amount="1.75")
+    changed = _edit(entry, to_wallet=vnd.pk)
+    assert (changed.to_wallet_id, changed.amount, changed.to_amount) == (vnd.pk, 45000, 45000)
+
+
 def test_patch_checks_merged_fields_and_empty_patch_does_not_write(expense: dict[str, Any]) -> None:
     usd = make_wallet("Ví USD", currency_id=currency_id("USD"))
     entry = _transfer(expense, to_wallet_id=usd.pk, to_amount="1.75")
@@ -210,7 +231,7 @@ def test_patch_checks_merged_fields_and_empty_patch_does_not_write(expense: dict
     another_usd = make_wallet("Ví USD khác", currency_id=currency_id("USD"))
     with pytest.raises(services.LedgerAmountNeeded):
         _edit(entry, wallet=another_usd.pk)
-    other = make_wallet("Ví mới")
+    other = make_wallet("Ví EUR", currency_id=currency_id("EUR"))
     with pytest.raises(services.LedgerAmountNeeded):
         _edit(entry, to_wallet=other.pk)
     with pytest.raises(services.InvalidLedgerCategory):

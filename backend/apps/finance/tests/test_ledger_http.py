@@ -103,6 +103,7 @@ def test_ledger_http_paging_write_statuses_and_wallet_balance() -> None:
     for payload in (
         values,
         values | {"category": str(new_id())},
+        values | {"flow": "transfer", "to_wallet": values["wallet"]},
         values | {"flow": "transfer", "category": None, "to_wallet": values["wallet"]},
         values | {"flow": "transfer", "category": None, "to_wallet": str(new_id())},
     ):
@@ -126,6 +127,16 @@ def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
     values = _values()
     form = client.get(add).context["adminform"].form
     assert form["flow"].value() == "expense"
+    assert [value for value, _ in form.fields["flow"].choices] == ["expense", "income", "transfer"]
+    assert form["amount"].help_text == (
+        "Ví dụ: 45000 (VND), 12.34 (USD). Luôn là số dương: Loại cho biết tiền vào hay ra. "
+        "Không dùng dấu ngăn hàng nghìn."
+    )
+    assert form["to_amount"].help_text == (
+        "Chỉ khi hai ví khác tiền tệ, ví dụ 2540000 khi đổi 100 USD sang ví VND. "
+        "Cùng tiền tệ thì để trống."
+    )
+    assert form["note"].help_text == "Ví dụ: Cà phê với bạn. Tối đa 200 ký tự."
     assert str(form["wallet"].value()) == values["wallet"]
     assert form["occurred_on"].help_text == "Để trống: hôm nay. Không sau hôm nay."
     assert form["category"].help_text == "Không biết chọn gì thì chọn Khác."
@@ -168,7 +179,9 @@ def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
     assert "Ví không dùng nữa thì chọn ô này" in wallet_change
     change = f"{ADMIN}{entry.pk}/change/"
     wrong = client.post(change, values | {"occurred_on": ""})
-    assert wrong.context["adminform"].form["occurred_on"].errors == ["Cần ngày giao dịch."]
+    date_field = wrong.context["adminform"].form["occurred_on"]
+    assert date_field.errors == ["Cần ngày giao dịch."]
+    assert date_field.help_text == "Không sau hôm nay."
 
 
 def test_admin_income_transfer_rate_and_service_deletes() -> None:
@@ -238,17 +251,125 @@ def test_admin_income_transfer_rate_and_service_deletes() -> None:
     )
 
 
+def test_patch_same_currency_transfer_updates_both_wallets() -> None:
+    client = _ready()
+    source = make_wallet("Ví gửi", opened_on=START)
+    target = make_wallet("Ví nhận", opened_on=START)
+    response = client.post(
+        LEDGER,
+        {
+            "flow": "transfer",
+            "wallet": str(source.pk),
+            "to_wallet": str(target.pk),
+            "amount": "200000",
+            "note": f"Chuyển thử {CANARY}",
+        },
+        content_type=FORMAT,
+    )
+    assert response.status_code == 201, response.content
+
+    edited = client.patch(
+        f"{LEDGER}/{response.json()['id']}", {"amount": "250000"}, content_type=FORMAT
+    )
+    assert edited.status_code == 200, edited.content
+    assert (edited.json()["amount"], edited.json()["to_amount"]) == ("250000", "250000")
+    assert client.get(f"/api/wallets/{source.pk}").json()["balance"] == "1250000"
+    assert client.get(f"/api/wallets/{target.pk}").json()["balance"] == "1750000"
+
+
+def test_admin_change_saves_ledger_edits_and_records_each_once() -> None:
+    client = _ready()
+    source = make_wallet("Ví USD", currency_id=currency_id("USD"), opened_on=START)
+    target = make_wallet("Ví USD nhận", currency_id=currency_id("USD"), opened_on=START)
+    eur = make_wallet("Ví EUR", currency_id=currency_id("EUR"), opened_on=START)
+    category = make_category("Chi thử")
+    transfer = {
+        "flow": "transfer",
+        "wallet": source.pk,
+        "to_wallet": target.pk,
+        "amount": "10.00",
+        "note": f"Chuyển thử {CANARY}",
+        "occurred_on": START.isoformat(),
+    }
+    assert client.post(ADMIN + "add/", transfer, follow=True).status_code == 200
+    entry = LedgerEntry.objects.get()
+    change = f"{ADMIN}{entry.pk}/change/"
+
+    def save(values: dict[str, Any]) -> None:
+        before, old_rev = SyncChange.objects.count(), entry.rev
+        response = client.post(change, values)
+        assert response.status_code == 302, response.context["adminform"].form.errors
+        entry.refresh_from_db()
+        assert SyncChange.objects.count() == before + 1
+        assert SyncChange.objects.get(entity_id=entry.pk, rev=entry.rev).base_rev == old_rev
+
+    resized = transfer | {"amount": "12.50"}
+    save(resized)
+    assert (entry.flow, entry.amount, entry.to_amount) == ("transfer", 1250, 1250)
+
+    expense = resized | {
+        "flow": "expense",
+        "category": category.pk,
+        "to_wallet": "",
+        "to_amount": "",
+    }
+    save(expense)
+    assert (entry.flow, entry.category_id, entry.to_wallet_id, entry.to_amount) == (
+        "expense",
+        category.pk,
+        None,
+        None,
+    )
+
+    save(expense | {"wallet": eur.pk})
+    assert (entry.wallet_id, entry.amount) == (eur.pk, 1250)
+
+
+def test_admin_change_keeps_the_amount_typed_for_a_new_destination_currency() -> None:
+    client = _ready()
+    source = make_wallet("Ví VND", opened_on=START)
+    usd = make_wallet("Ví USD", currency_id=currency_id("USD"), opened_on=START)
+    eur = make_wallet("Ví EUR", currency_id=currency_id("EUR"), opened_on=START)
+    transfer = {
+        "flow": "transfer",
+        "wallet": source.pk,
+        "to_wallet": usd.pk,
+        "amount": "450000",
+        "to_amount": "12.50",
+        "note": f"Đổi thử {CANARY}",
+        "occurred_on": START.isoformat(),
+    }
+    assert client.post(ADMIN + "add/", transfer, follow=True).status_code == 200
+    entry = LedgerEntry.objects.get()
+    before, old_rev = SyncChange.objects.count(), entry.rev
+
+    response = client.post(f"{ADMIN}{entry.pk}/change/", transfer | {"to_wallet": eur.pk})
+    assert response.status_code == 302, response.context["adminform"].form.errors
+    entry.refresh_from_db()
+    assert (entry.to_wallet_id, entry.to_amount) == (eur.pk, 1250)
+    assert SyncChange.objects.count() == before + 1
+    assert SyncChange.objects.get(entity_id=entry.pk, rev=entry.rev).base_rev == old_rev
+
+
 def test_category_confirmation_links_to_ledger_without_entry_ids() -> None:
     client = _ready()
     values = _values()
     assert client.post(ADMIN + "add/", values, follow=True).status_code == 200
     entry = LedgerEntry.objects.get()
+    vault.trash_entry(entry.wallet_id, mode=PRIVATE, now=NOW)
     page = f"/admin/finance/category/{values['category']}/delete/"
     for response in (client.get(page), client.post(page, {"post": "yes"})):
         html = response.content.decode()
-        assert services.CategoryHasEntries.public_message in html
+        assert (
+            "Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. "
+            "Giao dịch của ví trong thùng rác chỉ hiện lại khi lấy ví ra khỏi thùng rác."
+        ) in html
         assert f"{ADMIN}?category={values['category']}" in html
         assert str(entry.pk) not in html
+    linked = f"{ADMIN}?category={values['category']}"
+    assert list(client.get(linked).context["cl"].result_list) == []
+    vault.restore_entry(entry.wallet_id, mode=PRIVATE, now=NOW)
+    assert list(client.get(linked).context["cl"].result_list) == [entry]
 
 
 def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:

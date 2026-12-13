@@ -27,6 +27,7 @@ from apps.people.models import (
     Platform,
     Relationship,
 )
+from apps.portability.exporters import EXPORTERS
 from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import (
     CANARY,
@@ -45,6 +46,7 @@ NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the
 PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
 PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
+PRIVATE_WALLET = "{private_wallet}"  # one fixed PRIVATE source wallet in a ledger POST
 
 
 def _reference_id(collection: str, code: str) -> str:
@@ -93,6 +95,8 @@ class Probe:
 CHECK_BY_DESIGN = ("private_exact", "private_similar", "message", "prefill")
 TIKTOK_ID = "01a21afd-4d77-7357-b526-cc329088ca3b"  # seeded (fixed id, people 0003)
 NEW_ACCOUNT = {"names": [{"text": "synthetic", "language": "vi"}], "platform": TIKTOK_ID}
+
+EXPORT_MODULES = tuple(exporter.module for exporter in EXPORTERS.all())
 
 PROBES = [
     Probe(endpoint=("GET", "/api/entries"), path="/api/entries", returns_data=True),
@@ -491,7 +495,7 @@ PROBES = [
             differential=True,
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
-        for module in ("fiction", "film", "people", "accounts", "wallets", "ledger", "nothing")
+        for module in (*EXPORT_MODULES, "nothing")
     ),
     *(
         Probe(
@@ -499,7 +503,7 @@ PROBES = [
             path=f"/api/export/{module}?include_private=true",
             returns_data=True,
         )
-        for module in ("fiction", "film", "people", "accounts", "wallets")
+        for module in EXPORT_MODULES
     ),
     # People: lists (each filter, every id as a tag), detail, writes, relationships.
     *(
@@ -895,6 +899,39 @@ PROBES = [
         returns_data=True,
         mutates=True,
         targets=(Wallet,),
+    ),
+    Probe(
+        endpoint=("POST", "/api/ledger"),
+        path="/api/ledger",
+        body=json.dumps(
+            {
+                "flow": "transfer",
+                "wallet": PRIVATE_WALLET,
+                "to_wallet": ID,
+                "amount": "100",
+                "to_amount": "100",
+                "note": f"Synthetic new transfer {CANARY}",
+            }
+        ),
+        returns_data=True,
+        mutates=True,
+        targets=(Wallet,),
+    ),
+    Probe(
+        endpoint=("POST", "/api/ledger"),
+        path="/api/ledger",
+        body=json.dumps(
+            {
+                "flow": "expense",
+                "wallet": PRIVATE_WALLET,
+                "category": ID,
+                "amount": "45000",
+                "note": f"Synthetic expense with a private category {CANARY}",
+            }
+        ),
+        returns_data=True,
+        mutates=True,
+        targets=(Category,),
     ),
     Probe(endpoint=("GET", "/api/ledger/{entry_id}"), path=f"/api/ledger/{ID}", returns_data=True),
     Probe(

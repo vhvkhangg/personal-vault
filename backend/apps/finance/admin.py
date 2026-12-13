@@ -412,6 +412,7 @@ LEDGER_ADD_DATE_HELP = "Để trống: hôm nay. Không sau hôm nay."
 
 
 class LedgerForm(LedgerFormBase):
+    flow = forms.ChoiceField(label="loại", choices=LedgerFlow.choices)
     wallet = LedgerWalletChoice(queryset=None, label="ví")
     amount = forms.CharField(
         label="số tiền", widget=forms.TextInput(attrs={"inputmode": "decimal"}),
@@ -507,7 +508,11 @@ class LedgerForm(LedgerFormBase):
         if self.instance._state.adding:
             return values
         changes = {key: value for key, value in values.items() if key in self.changed_data}
-        if values["to_amount"] is None and changes.keys() & {"flow", "amount"}:
+        if "wallet" in changes:
+            changes["amount"] = values["amount"]
+        if "to_wallet" in changes and values["to_amount"] is not None:
+            changes["to_amount"] = values["to_amount"]
+        if "flow" in changes and values["to_amount"] is None:
             changes["to_amount"] = None
         return changes
 

@@ -52,7 +52,7 @@ def test_create_wallet_validates_names_amount_date_and_text() -> None:
         make_wallet(names=[])
     with pytest.raises(services.InvalidWalletAmount):
         make_wallet(opening_balance="1000.5")
-    with pytest.raises(services.WalletAmountOutOfRange):
+    with pytest.raises(services.FinanceAmountOutOfRange):
         make_wallet(opening_balance="-1000000000000000")
     with pytest.raises(vault_selectors.ReferenceNotFound):
         make_wallet(currency_id=new_id())
@@ -101,7 +101,7 @@ def test_switching_to_fewer_minor_units_keeps_exact_amounts(amount: str, expecte
 def test_switching_currency_refuses_a_balance_that_would_overflow() -> None:
     wallet = make_wallet(opening_balance=str(10**13))
     known = SyncChange.objects.count()
-    with pytest.raises(services.WalletAmountOutOfRange):
+    with pytest.raises(services.FinanceAmountOutOfRange):
         services.update_wallet(
             wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": currency_id("USD")}
         )
