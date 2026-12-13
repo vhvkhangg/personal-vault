@@ -9,8 +9,8 @@ class FinanceConfig(AppConfig):
     def ready(self) -> None:
         from apps.finance.exports import EXPORTER
         from apps.finance.models import Category, Wallet
-        from apps.finance.record_checks import check_received_category
         from apps.finance.search_sources import wallet_text
+        from apps.finance.sync_checks import check_received_category
         from apps.portability.exporters import register as register_export
         from apps.vault.kinds import NO_PUBLIC_PIN
         from apps.vault.kinds import register as register_kind

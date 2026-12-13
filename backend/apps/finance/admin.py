@@ -1,5 +1,6 @@
 """Finance admin forms; the service layer owns every write."""
 
+from collections.abc import Iterable
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
 
@@ -7,7 +8,6 @@ from django import forms
 from django.contrib import admin
 from django.db.models import ForeignKey, QuerySet
 from django.http import HttpRequest
-from django.utils import timezone
 
 from apps.finance import selectors, services
 from apps.finance.models import Category, Wallet
@@ -15,7 +15,7 @@ from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
 from apps.vault.models import Currency, NameLanguage
-from shared.money import AmountOutOfRange, InvalidAmount, format_amount, parse_amount
+from shared.money import display_amount, format_amount
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -29,10 +29,16 @@ else:
 
 class WalletForm(NamedEntryForm):
     opening_balance_text = forms.CharField(
-        label="số dư đầu", widget=forms.TextInput(attrs={"inputmode": "decimal"})
+        label="số dư đầu",
+        widget=forms.TextInput(attrs={"inputmode": "decimal"}),
+        help_text=(
+            "Ví dụ: 1500000 (VND), -12.34 (USD); số âm cho thẻ tín dụng hay khoản nợ; "
+            "không dùng dấu ngăn hàng nghìn"
+        ),
+        error_messages={"required": services.InvalidWalletAmount.public_message},
     )
     opened_on = forms.DateField(
-        label="ngày bắt đầu", required=False, help_text="Trống khi thêm: hôm nay."
+        label="ngày bắt đầu", required=False, help_text="Ngày tính số dư đầu. Để trống: hôm nay."
     )
 
     class Meta:
@@ -42,27 +48,35 @@ class WalletForm(NamedEntryForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         if not self.instance._state.adding:
-            self.fields["opened_on"].required = True
             self.initial["opening_balance_text"] = format_amount(
                 self.instance.opening_balance, minor_units=self.instance.currency.minor_units
             )
 
-    def clean_opened_on(self) -> date:
+    def clean_opened_on(self) -> date | None:
         opened_on: date | None = self.cleaned_data["opened_on"]
-        return opened_on or timezone.localdate(vault.clock.now())
+        if opened_on is None:
+            return None
+        try:
+            return services.check_opened_on(opened_on)
+        except services.InvalidWalletDate as error:
+            raise forms.ValidationError(error.public_message) from None
 
     def clean(self) -> dict[str, Any]:
         data: dict[str, Any] = super().clean() or {}
         currency, text = data.get("currency"), data.get("opening_balance_text")
-        if currency is not None and text is not None:
-            try:
-                parse_amount(text, minor_units=currency.minor_units)
-            except InvalidAmount:
-                self.add_error(
-                    "opening_balance_text", "Nhập số thập phân theo đơn vị tiền tệ đã chọn."
+        if currency is None or text is None:
+            return data
+        try:
+            if self.instance._state.adding or "opening_balance_text" in self.changed_data:
+                services.check_opening_balance(text, currency=currency)
+            elif currency.pk != self.instance.currency_id:
+                services.check_currency_change(
+                    self.instance.opening_balance,
+                    old_currency=self.instance.currency,
+                    new_currency=currency,
                 )
-            except AmountOutOfRange:
-                self.add_error("opening_balance_text", "Số tiền vượt giới hạn cho phép.")
+        except vault_reads.VaultError as error:
+            self.add_error("opening_balance_text", error.public_message)
         return data
 
 
@@ -83,8 +97,18 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         "closed",
     ]
 
+    list_filter = ["wallet_type", "currency", "closed"]
+
     def get_queryset(self, request: HttpRequest) -> QuerySet[Wallet]:
-        return selectors.wallet_rows(mode=request_mode(request)).order_by("closed", "pk")
+        return selectors.ordered_wallet_admin_rows(mode=request_mode(request))
+
+    def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, str | list[str]]:
+        initial = super().get_changeform_initial_data(request)
+        currencies = selectors.currency_options(mode=request_mode(request))
+        vnd = currencies.filter(code="VND").values_list("pk", flat=True).first()
+        if vnd is not None:
+            initial.setdefault("currency", str(vnd))
+        return initial
 
     def get_fields(self, request: HttpRequest, obj: Wallet | None = None) -> tuple[str, ...]:
         fields = list(WalletForm.Meta.fields)
@@ -96,8 +120,11 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
     ) -> forms.ModelChoiceField[Any]:
-        currencies = selectors.currency_options(mode=request_mode(request))
-        return CurrencyChoiceField(queryset=currencies, **kwargs)
+        kwargs["queryset"] = selectors.currency_options(mode=request_mode(request))
+        return cast(
+            CurrencyChoiceField,
+            db_field.formfield(form_class=CurrencyChoiceField, **kwargs),
+        )
 
     @admin.display(description="tiền tệ")
     def currency_code(self, obj: Wallet) -> str:
@@ -105,7 +132,8 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
 
     @admin.display(description="số dư đầu")
     def balance_text(self, obj: Wallet) -> str:
-        return format_amount(obj.opening_balance, minor_units=obj.currency.minor_units)
+        amount = display_amount(obj.opening_balance, minor_units=obj.currency.minor_units)
+        return f"{amount} {obj.currency.code}"
 
     def save_model(self, request: HttpRequest, obj: Wallet, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -147,16 +175,31 @@ class CategoryChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
     widget = CategoryParentSelect
 
     def label_from_instance(self, obj: Category) -> str:
-        return obj.name
+        return f"{obj.get_flow_display()} · {obj.name}"
 
 
 class CategoryForm(CategoryFormBase):
-    parent = CategoryChoiceField(queryset=None, required=False, label="danh mục cha")
+    parent = CategoryChoiceField(
+        queryset=None,
+        required=False,
+        label="danh mục cha",
+        help_text=(
+            "Chỉ danh mục cấp trên cùng loại Thu/Chi. Danh mục đang có danh mục con "
+            "thì không chuyển được."
+        ),
+        error_messages={"invalid_choice": services.InvalidCategoryParent.public_message},
+    )
 
     class Meta:
         model = Category
         fields = ["name", "flow", "parent"]
         widgets = {"name": forms.TextInput(attrs={"autocomplete": "off"})}
+        error_messages = {
+            "name": {
+                "required": services.InvalidCategoryName.public_message,
+                "max_length": services.InvalidCategoryName.public_message,
+            },
+        }
 
     class Media:
         js = ("finance/category-parent.js",)
@@ -164,8 +207,8 @@ class CategoryForm(CategoryFormBase):
     def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.mode = mode
-        rows = selectors.category_rows(mode=mode)
-        choices = rows.filter(parent__isnull=True).order_by("name")
+        rows = selectors.ordered_category_rows(mode=mode)
+        choices = rows.filter(parent__isnull=True)
         if not self.instance._state.adding:
             choices = (
                 choices.none()
@@ -194,10 +237,11 @@ class CategoryForm(CategoryFormBase):
 class CategoryAdmin(CategoryAdminBase):
     form = CategoryForm
     list_display = ["name", "flow", "parent_name", "seeded"]
+    list_filter = ["flow"]
     actions = None  # Delete one category at a time; a parent blocks until its children move.
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Category]:
-        return selectors.category_rows(mode=request_mode(request)).select_related("parent")
+        return selectors.ordered_category_rows(mode=request_mode(request)).select_related("parent")
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: Category | None = None
@@ -234,6 +278,17 @@ class CategoryAdmin(CategoryAdminBase):
                 mode=mode, name=data["name"], flow=data["flow"], parent_id=parent_id
             )
         obj.pk = saved.pk
+
+    def get_deleted_objects(
+        self, objs: Iterable[Category], request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        objects = list(objs)
+        deleted, counts, permissions, protected = super().get_deleted_objects(objects, request)
+        if protected:
+            rows = selectors.ordered_category_rows(mode=request_mode(request))
+            children = rows.filter(parent_id__in=[obj.pk for obj in objects])
+            protected = list(children.values_list("name", flat=True)) or protected
+        return deleted, counts, permissions, protected
 
     def delete_model(self, request: HttpRequest, obj: Category) -> None:
         services.delete_category(obj.pk, mode=request_mode(request))

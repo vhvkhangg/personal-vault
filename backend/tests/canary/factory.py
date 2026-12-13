@@ -41,6 +41,7 @@ from apps.vault.services import (
     add_name,
     create_group,
     create_tag,
+    set_sensitivity,
     tag_entry,
     trash_entry,
 )
@@ -492,6 +493,11 @@ def _wallets(fixtures: Fixtures) -> list[UUID]:
         tag_entry(wallet.pk, shared_tag.pk, mode=mode, now=now)
         fixtures.private_ids.extend([wallet.pk, *wallet.names.values_list("pk", flat=True)])
         fixtures.private_names.append(name)
+        if wallet_type is WalletType.CASH:
+            # Simulate an override already stored on a row despite the write guard.
+            Entry.objects.filter(pk=wallet.pk).update(sensitivity_override=Sensitivity.PUBLIC)
+        if wallet_type is WalletType.CREDIT_CARD:
+            set_sensitivity(wallet.pk, mode=mode, now=now, override=None, nsfw=True)
         if wallet_type is WalletType.BANK:
             finance.update_wallet(wallet.pk, mode=mode, now=now, changes={"closed": True})
         if wallet_type is WalletType.OTHER:
@@ -500,6 +506,7 @@ def _wallets(fixtures: Fixtures) -> list[UUID]:
 
 
 def _categories(fixtures: Fixtures) -> None:
+    fixtures.private_ids.extend(Category.objects.filter(seeded=True).values_list("pk", flat=True))
     for flow in CategoryFlow:
         parent = finance.create_category(
             mode=PrivacyMode.PRIVATE, name=f"Synthetic {flow} {CANARY}", flow=flow

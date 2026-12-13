@@ -868,7 +868,7 @@ PROBES = [
             "?type=cash",
             f"?currency={VND_ID}",
             "?closed=true",
-            f"?tags={SHARED_TAG_ID}",
+            f"?tags={ID}",
         )
     ),
     Probe(
@@ -1039,7 +1039,14 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/wallets/{entry_id}": (Wallet,),
     "/api/categories/{category_id}": (Category,),
 }
-MODULE_LISTS = ("/api/entries", "/api/fiction", "/api/film", "/api/people", "/api/accounts")
+MODULE_LISTS = (
+    "/api/entries",
+    "/api/fiction",
+    "/api/film",
+    "/api/people",
+    "/api/accounts",
+    "/api/wallets",
+)
 
 
 def _targeted(probe: Probe) -> Probe:

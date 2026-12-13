@@ -142,3 +142,31 @@ def test_sync_holds_category_move_that_would_make_a_cycle(keys: FakeKeys, drive:
     assert conflict.kind == ConflictKind.CLASH
     assert finance_selectors.get_category(second.pk, mode=PrivacyMode.PRIVATE).parent_id is None
     assert finance_selectors.get_category(first.pk, mode=PrivacyMode.PRIVATE).parent_id == second.pk
+
+
+@pytest.mark.django_db
+def test_sync_holds_a_received_category_flow_change(keys: FakeKeys, drive: Path) -> None:
+    from apps.finance.models import CategoryFlow
+    from apps.finance.tests.factories import make_category
+    from apps.sync.models import ConflictKind
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    category = make_category()
+    old_rev = category.rev
+    label = "finance.category"
+    peer = record_now(label, category.pk)
+    assert peer is not None
+    peer["row"]["flow"] = CategoryFlow.INCOME
+    rev = new_id()
+    deliver(
+        drive, [item(label, category.pk, base=category.rev, rev=rev, record=with_rev(peer, rev))]
+    )
+
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity=label, entity_id=category.pk)
+    assert conflict.kind == ConflictKind.CLASH
+    category.refresh_from_db()
+    assert (category.flow, category.rev) == (CategoryFlow.EXPENSE, old_rev)

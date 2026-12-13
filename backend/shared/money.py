@@ -3,7 +3,7 @@
 import re
 
 AMOUNT_LIMIT = 10**15  # exclusive, in either direction
-_AMOUNT = re.compile(r"(-?)(\d+)(?:\.(\d+))?")
+_AMOUNT = re.compile(r"(-?)([0-9]+)(?:\.([0-9]+))?")
 
 
 class InvalidAmount(ValueError):
@@ -40,3 +40,11 @@ def format_amount(value: int, *, minor_units: int) -> str:
     whole, fraction = divmod(abs(value), 10**minor_units)
     sign = "-" if value < 0 else ""
     return f"{sign}{whole}.{fraction:0{minor_units}d}"
+
+
+def display_amount(value: int, *, minor_units: int) -> str:
+    """Display a balance with groups of three whole digits."""
+    whole, point, fraction = format_amount(abs(value), minor_units=minor_units).partition(".")
+    grouped = f"{int(whole):,}".replace(",", " ")
+    sign = "-" if value < 0 else ""
+    return f"{sign}{grouped}{point}{fraction}"

@@ -23,7 +23,7 @@ from apps.finance.models import (
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Currency
-from shared.money import AmountOutOfRange, InvalidAmount, format_amount, parse_amount
+from shared.money import AMOUNT_LIMIT, AmountOutOfRange, InvalidAmount, parse_amount
 from shared.privacy import PrivacyMode
 
 WALLET_FIELDS = ("wallet_type", "currency", "opening_balance", "opened_on", "closed", "note")
@@ -31,43 +31,55 @@ CATEGORY_FIELDS = ("name", "parent")
 
 
 class FinanceNeedsPrivateMode(vault_reads.VaultError):
-    public_message = "Finance is used in PRIVATE mode only."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để dùng phần Tài chính."
 
 
 class InvalidWalletValue(vault_reads.VaultError):
-    public_message = "The wallet fields are invalid."
+    public_message = "Thông tin ví không hợp lệ."
 
 
 class InvalidWalletDate(vault_reads.VaultError):
-    public_message = "The opening date must be between 1900-01-01 and 2100-12-31."
+    public_message = "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100."
 
 
 class InvalidWalletAmount(vault_reads.VaultError):
-    public_message = "Enter a decimal amount with the precision of the currency."
+    public_message = (
+        "Số tiền chỉ gồm chữ số, dấu trừ nếu âm và dấu chấm trước phần lẻ, "
+        "ví dụ 1500000 hoặc -12.34. Không dùng dấu ngăn hàng nghìn; VND không có phần lẻ."
+    )
 
 
 class WalletAmountOutOfRange(vault_reads.VaultError):
-    public_message = "The amount is outside the allowed range."
+    public_message = "Số tiền quá lớn."
+
+
+class CurrencyChangeLosesDecimals(vault_reads.VaultError):
+    public_message = (
+        "Số dư đầu có phần lẻ mà tiền tệ mới không có. Nhập lại số dư đầu khi đổi tiền tệ."
+    )
 
 
 class InvalidCategoryValue(vault_reads.VaultError):
-    public_message = "The category fields are invalid."
+    public_message = "Thông tin danh mục không hợp lệ."
 
 
 class InvalidCategoryName(vault_reads.VaultError):
-    public_message = "A category name needs a letter or digit and at most 50 characters."
+    public_message = "Tên danh mục cần ít nhất một chữ hoặc số, tối đa 50 ký tự."
 
 
 class DuplicateCategoryName(vault_reads.VaultError):
-    public_message = "This category name is already used among its siblings."
+    public_message = "Đã có danh mục cùng tên ở cấp này."
 
 
 class InvalidCategoryParent(vault_reads.VaultError):
-    public_message = "Choose a top-level parent in the same flow for a category without children."
+    public_message = (
+        "Danh mục cha phải là danh mục cấp trên cùng loại Thu/Chi; "
+        "danh mục đang có danh mục con thì không chuyển vào danh mục khác."
+    )
 
 
 class CategoryInUse(vault_reads.VaultError):
-    public_message = "A category with children cannot be deleted."
+    public_message = "Danh mục còn danh mục con: chuyển hoặc xóa các danh mục con trước."
 
 
 def _require_private(mode: PrivacyMode) -> None:
@@ -84,7 +96,8 @@ def _currency(currency_id: object, *, mode: PrivacyMode) -> Currency:
     )
 
 
-def _wallet_amount(value: object, *, currency: Currency) -> int:
+def check_opening_balance(value: object, *, currency: Currency) -> int:
+    """Validate typed decimal text and return the balance in minor units."""
     if not isinstance(value, str):
         raise InvalidWalletAmount
     try:
@@ -95,7 +108,24 @@ def _wallet_amount(value: object, *, currency: Currency) -> int:
         raise WalletAmountOutOfRange from None
 
 
-def _wallet_date(value: object) -> date:
+def check_currency_change(value: int, *, old_currency: Currency, new_currency: Currency) -> int:
+    """Return the same balance in the new currency's minor units."""
+    difference = new_currency.minor_units - old_currency.minor_units
+    if difference < 0:
+        divisor: int = 10**-difference
+        value, remainder = divmod(value, divisor)
+        if remainder:
+            raise CurrencyChangeLosesDecimals
+    else:
+        scale: int = 10**difference
+        value *= scale
+    if abs(value) >= AMOUNT_LIMIT:
+        raise WalletAmountOutOfRange
+    return value
+
+
+def check_opened_on(value: object) -> date:
+    """Validate a supplied opening date for both the write service and admin."""
     if (
         not isinstance(value, date)
         or isinstance(value, datetime)
@@ -103,6 +133,10 @@ def _wallet_date(value: object) -> date:
     ):
         raise InvalidWalletDate
     return value
+
+
+def _opened_on_or_today(value: object, *, now: datetime) -> date:
+    return check_opened_on(timezone.localdate(now) if value is None else value)
 
 
 def _wallet_type(value: object) -> WalletType:
@@ -128,8 +162,8 @@ def create_wallet(
     currency = _currency(currency_id, mode=mode)
     wallet = vault.create_entry(
         Wallet, now=now, wallet_type=_wallet_type(wallet_type), currency=currency,
-        opening_balance=_wallet_amount(opening_balance, currency=currency),
-        opened_on=_wallet_date(timezone.localdate(now) if opened_on is None else opened_on),
+        opening_balance=check_opening_balance(opening_balance, currency=currency),
+        opened_on=_opened_on_or_today(opened_on, now=now),
         note=_wallet_note(note),
     )  # fmt: skip
     vault.add_names(wallet.pk, names, mode=mode, now=now)
@@ -151,17 +185,18 @@ def update_wallet(
         wallet.currency = _currency(changes["currency"], mode=mode)
     fields = list(changes)
     if "opening_balance" in changes:
-        wallet.opening_balance = _wallet_amount(
+        wallet.opening_balance = check_opening_balance(
             changes["opening_balance"], currency=wallet.currency
         )
     elif wallet.currency_id != old_currency.pk:
-        old_text = format_amount(wallet.opening_balance, minor_units=old_currency.minor_units)
-        wallet.opening_balance = _wallet_amount(old_text, currency=wallet.currency)
+        wallet.opening_balance = check_currency_change(
+            wallet.opening_balance, old_currency=old_currency, new_currency=wallet.currency
+        )
         fields.append("opening_balance")
     if "wallet_type" in changes:
         wallet.wallet_type = _wallet_type(changes["wallet_type"])
     if "opened_on" in changes:
-        wallet.opened_on = _wallet_date(changes["opened_on"])
+        wallet.opened_on = _opened_on_or_today(changes["opened_on"], now=now)
     if "closed" in changes:
         closed = changes["closed"]
         if not isinstance(closed, bool):

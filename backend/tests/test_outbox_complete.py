@@ -81,6 +81,8 @@ NOT_WRITES = {
     "check_birthday": "a check", "check_credit": "a check", "check_decision": "a check",
     "check_identity": "a check", "check_platform_name": "a check",
     "check_category_name": "a check", "check_category_parent": "a check",
+    "check_currency_change": "a check", "check_opening_balance": "a check",
+    "check_opened_on": "a check",
     "refuse_public_pin": "a check", "ensure_still_visible": "a check",
     "group_has_multi_tag_entries": "a read", "work_data": "a value builder",
     "rebuild_search_index": "the local search index, not a record",

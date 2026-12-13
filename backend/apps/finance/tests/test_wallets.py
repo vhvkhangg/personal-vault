@@ -18,6 +18,7 @@ from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import Entry, SyncChange
 from apps.vault.sensitivity import effective_sensitivity
+from apps.vault.services.entries import PublicPinNotAllowed
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -38,7 +39,7 @@ def test_wallet_is_always_private(override: Sensitivity | None, nsfw: bool) -> N
 
 def test_wallet_refuses_public_pin() -> None:
     wallet = make_wallet()
-    with pytest.raises(vault_selectors.VaultError):
+    with pytest.raises(PublicPinNotAllowed):
         vault.set_sensitivity(
             wallet.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
         )
@@ -79,7 +80,7 @@ def test_wallet_currency_changes_are_atomic() -> None:
         wallet.pk, mode=PRIVATE, now=NOW, changes={"opening_balance": "12.34"}
     )
     rev = wallet.rev
-    with pytest.raises(services.InvalidWalletAmount):
+    with pytest.raises(services.CurrencyChangeLosesDecimals):
         services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd})
     wallet.refresh_from_db()
     assert (wallet.currency_id, wallet.opening_balance, wallet.rev) == (usd, 1234, rev)
@@ -87,6 +88,25 @@ def test_wallet_currency_changes_are_atomic() -> None:
         wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd, "opening_balance": "12"}
     )
     assert (saved.currency_id, saved.opening_balance) == (vnd, 12)
+
+
+@pytest.mark.parametrize(("amount", "expected"), [("1500000.00", 1500000), ("-12.00", -12)])
+def test_switching_to_fewer_minor_units_keeps_exact_amounts(amount: str, expected: int) -> None:
+    wallet = make_wallet(currency_id=currency_id("USD"), opening_balance=amount)
+    vnd = currency_id("VND")
+    changed = services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd})
+    assert (changed.opening_balance, changed.currency_id) == (expected, vnd)
+
+
+def test_switching_currency_refuses_a_balance_that_would_overflow() -> None:
+    wallet = make_wallet(opening_balance=str(10**13))
+    known = SyncChange.objects.count()
+    with pytest.raises(services.WalletAmountOutOfRange):
+        services.update_wallet(
+            wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": currency_id("USD")}
+        )
+    assert selectors.get_wallet(wallet.pk, mode=PRIVATE).rev == wallet.rev
+    assert SyncChange.objects.count() == known
 
 
 @pytest.mark.parametrize(

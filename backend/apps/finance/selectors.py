@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import Case, QuerySet, When
 
 from apps.finance.models import Category, CategoryFlow, Wallet, WalletType
 from apps.vault import selectors as vault
@@ -21,6 +21,14 @@ class CategoryNotFound(vault.NotFoundError):
 
 def wallet_rows(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Wallet]:
     return vault.entry_rows(Wallet.objects.select_related("currency"), mode=mode, tag_ids=tag_ids)
+
+
+def ordered_wallet_admin_rows(*, mode: PrivacyMode) -> QuerySet[Wallet]:
+    rank = Case(
+        *(When(wallet_type=kind, then=position) for kind, position in _WALLET_TYPE_ORDER.items()),
+        default=len(_WALLET_TYPE_ORDER),
+    )
+    return wallet_rows(mode=mode).order_by("closed", rank, "pk")
 
 
 def _wallet_sort_key(wallet: Wallet) -> tuple[bool, int, tuple[object, ...]]:
@@ -79,6 +87,16 @@ def list_categories(*, mode: PrivacyMode, flow: CategoryFlow | None = None) -> l
     for root in by_parent[None]:
         ordered.extend((root, *by_parent[root.pk]))
     return ordered
+
+
+def ordered_category_rows(*, mode: PrivacyMode) -> QuerySet[Category]:
+    """The tree's display order for callers that still need a queryset."""
+    categories = list_categories(mode=mode)
+    rank = Case(
+        *(When(pk=category.pk, then=position) for position, category in enumerate(categories)),
+        default=len(categories),
+    )
+    return category_rows(mode=mode).order_by(rank, "pk")
 
 
 def get_category(category_id: UUID, *, mode: PrivacyMode) -> Category:

@@ -2,10 +2,10 @@
 from the other machine is checked against this app's models and written as stored.
 
 Only the sync apply, resolve and lost-bundle services may import it (an import-linter
-allow-list). It writes no outbox change and runs no service rule:
-rows are saved as stored (`save_base(raw=True)`, as Django's `loaddata` does), because
-the other machine applied the rules when it wrote them. The search index is kept in
-step, as a local write does.
+allow-list). The receiver checks the cross-record rules that modules register in
+`vault.record_checks`. A refusal is a clash. It saves rows as stored
+(`save_base(raw=True)`, as Django's `loaddata` does) and keeps the search index in step.
+Received writes skip the outbox.
 
 Everything here works by the record table's rules (`vault.internal`): an entry is its
 `Entry` row, its kind's module row and its children; any other synced record is its own
