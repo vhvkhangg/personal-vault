@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.test import Client, RequestFactory
 
 from apps.vault import services as vault
-from apps.vault.models import Entry, SyncChange, Tag, TagGroup
+from apps.vault.models import NAME_MAX_LENGTH, Entry, SyncChange, Tag, TagGroup
 from apps.vault.services import InvalidName
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
@@ -33,6 +33,7 @@ def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
     form = owner.get(ADD).context["adminform"].form
     assert list(form.fields) == ["name", "body", "tags", "favorite", "nsfw", "sensitivity_override"]
     assert form.fields["name"].label == "Tiêu đề"
+    assert form.fields["name"].widget.attrs["maxlength"] == NAME_MAX_LENGTH
     assert form.fields["body"].widget.attrs["rows"] == 20
     assert ("Chủ đề", [(food.pk, "Ẩm Thực")]) in form.fields["tags"].choices
 
@@ -73,6 +74,29 @@ def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
     vault.set_favorite(note.pk, favorite=False, now=T0, mode=PRIVATE)
     html = owner.get(LIST).content.decode()
     assert ">13/12/2026 14:05</td>" in html
+
+
+def test_admin_add_after_edit_starts_with_empty_tags_and_saves_the_selection(owner: Client) -> None:
+    from apps.knowledge.tests.factories import T0, make_note
+
+    existing = make_note()
+    tag = Tag.objects.get(name="1v1")
+    vault.tag_entry(existing.pk, tag.pk, mode=PRIVATE, now=T0)
+    opened = owner.get(f"{LIST}{existing.pk}/change/").context["adminform"].form
+    assert opened["tags"].value() == [tag.pk]
+
+    add_form = owner.get(ADD).context["adminform"].form
+    title = "Ghi chú mới"
+    response = owner.post(ADD, {"name": title, "body": "", "tags": [tag.pk]})
+    assert response.status_code == 302
+    saved = Entry.objects.get(kind="knowledge.note", names__text=title)
+    assert (
+        bool(add_form["tags"].value()),
+        list(saved.tag_links.values_list("tag_id", flat=True)),
+    ) == (
+        False,
+        [tag.pk],
+    )
 
 
 def test_admin_reports_two_single_choice_tags_under_the_field_without_saving(owner: Client) -> None:

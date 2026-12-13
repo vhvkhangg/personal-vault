@@ -50,6 +50,7 @@ ALLOWED_NAMES = {
         "NamedEntryForm",
         "SENSITIVITY_FIELDS",
         "TagFilter",
+        "TaggedEntryForm",
         "TitledEntryForm",
         "entry_tag_choices",
     },

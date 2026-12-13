@@ -158,39 +158,44 @@ def build_fixtures() -> Fixtures:
         _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
         _note(fixtures, private=True, kind=JOINED_KIND),
     ]
-    stories_to_trash = (
+    entries_to_trash = (
         _stories(fixtures)
         + _films(fixtures)
         + _people(fixtures)
         + _accounts(fixtures)
         + _wallets(fixtures)
+        + _knowledge_notes(fixtures)
     )
     _credits(fixtures)
     _categories(fixtures)
     _ledger(fixtures)
-    _knowledge_notes(fixtures)
     _tag_notes(fixtures)
-    for story_id in stories_to_trash:
-        trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
+    for entry_id in entries_to_trash:
+        trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
 
 
-def _knowledge_notes(fixtures: Fixtures) -> None:
+def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    to_trash = []
     for label, nsfw, override in (
         ("public", False, None),
         ("nsfw", True, None),
         ("override", False, Sensitivity.PRIVATE),
+        ("trashed", True, None),
     ):
         private = nsfw or override is Sensitivity.PRIVATE
         marker = f" {CANARY}" if private else ""
         name = f"Synthetic kitchen note {label}{marker}"
+        names = [NewName(name, NameLanguage.EN)]
+        if label == "override":
+            names.append(NewName(f"Sổ pha chế {CANARY}", NameLanguage.VI))
         note = create_note(
             mode=mode,
             now=now,
-            names=[NewName(name, NameLanguage.EN)],
+            names=names,
             body=f"synthetic kitchen guide{marker}",
             nsfw=nsfw,
             sensitivity_override=override,
@@ -199,7 +204,10 @@ def _knowledge_notes(fixtures: Fixtures) -> None:
         ids = [note.pk, *note.names.values_list("pk", flat=True)]
         (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
         if private:
-            fixtures.private_names.append(name)
+            fixtures.private_names.extend(name.text for name in names)
+        if label == "trashed":
+            to_trash.append(note.pk)
+    return to_trash
 
 
 def _tag_notes(fixtures: Fixtures) -> None:

@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from datetime import timedelta
+from uuid import UUID
 
 import pytest
 from hypothesis import given, settings
@@ -171,23 +172,33 @@ def test_list_combines_tags_with_and_and_filters_either_favorite_value() -> None
 @settings(max_examples=20, deadline=None)
 @given(
     st.lists(
-        st.tuples(st.booleans(), st.sampled_from([None, *Sensitivity])), min_size=1, max_size=6
+        st.tuples(st.booleans(), st.sampled_from([None, *Sensitivity]), st.booleans()),
+        min_size=1,
+        max_size=6,
     )
 )
-def test_public_list_matches_the_list_after_hidden_notes_are_deleted(
-    flags: list[tuple[bool, Sensitivity | None]],
+def test_filtered_public_list_matches_the_list_after_hidden_notes_are_deleted(
+    flags: list[tuple[bool, Sensitivity | None, bool]],
 ) -> None:
+    tag_id = Tag.objects.get(name="1v1").pk
     hidden = []
-    for nsfw, override in flags:
+    for nsfw, override, favorite in flags:
         is_hidden = nsfw or override is Sensitivity.PRIVATE
         text = "Ghi chú CANARY-PRIVATE" if is_hidden else "Ghi chú thử"
         note = make_note(text, body=text, nsfw=nsfw, override=override)
+        vault.tag_entry(note.pk, tag_id, mode=PRIVATE, now=T0)
+        vault.set_favorite(note.pk, favorite=favorite, mode=PRIVATE, now=T0)
         if is_hidden:
             hidden.append(note.pk)
-    before = list(selectors.list_notes(mode=PUBLIC).values_list("pk", flat=True))
-    assert not set(before).intersection(hidden)
+
+    def filtered_ids(favorite: bool | None) -> list[UUID]:
+        notes = selectors.list_notes(mode=PUBLIC, favorite=favorite, tag_ids=[tag_id])
+        return list(notes.values_list("pk", flat=True))
+
+    before = {favorite: filtered_ids(favorite) for favorite in (None, True, False)}
+    assert all(set(ids).isdisjoint(hidden) for ids in before.values())
     Entry.objects.filter(pk__in=hidden).delete()
-    assert before == list(selectors.list_notes(mode=PUBLIC).values_list("pk", flat=True))
+    assert before == {favorite: filtered_ids(favorite) for favorite in before}
 
 
 @pytest.mark.django_db

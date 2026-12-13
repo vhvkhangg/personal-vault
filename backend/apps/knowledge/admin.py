@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
-from uuid import UUID
 
 from django import forms
 from django.contrib import admin
@@ -21,11 +20,10 @@ from apps.vault.admin_kit import (
     SENSITIVITY_FIELDS,
     EntryAdminMixin,
     TagFilter,
-    TitledEntryForm,
-    entry_tag_choices,
+    TaggedEntryForm,
 )
 from apps.vault.models import NameLanguage
-from shared.privacy import PrivacyMode, request_mode
+from shared.privacy import request_mode
 
 if TYPE_CHECKING:
     AdminBase = admin.ModelAdmin[Note]
@@ -36,9 +34,7 @@ FORM_FIELDS = ("name", "body", "tags", "favorite", *SENSITIVITY_FIELDS)
 TAG_NAMES = "pv_tag_names"
 
 
-class NoteForm(TitledEntryForm):
-    mode = PrivacyMode.PUBLIC
-
+class NoteForm(TaggedEntryForm):
     body = forms.CharField(
         label="Nội dung",
         required=False,
@@ -46,14 +42,6 @@ class NoteForm(TitledEntryForm):
         help_text=(
             "Viết bằng markdown, ví dụ: ## Tiêu đề nhỏ, - gạch đầu dòng, **chữ đậm**. "
             "Để trống được. Admin hiện nguyên văn; bản trình bày đẹp có ở giao diện sau."
-        ),
-    )
-    tags = forms.MultipleChoiceField(
-        label="Tag",
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-        help_text=(
-            "Thêm tag mới ở Dữ liệu chung → Tag. Nhóm chỉ chọn một (như Kết thúc) nhận một tag."
         ),
     )
 
@@ -69,14 +57,6 @@ class NoteForm(TitledEntryForm):
             return services.clean_body(self.cleaned_data["body"])
         except services.InvalidNoteBody as error:
             raise forms.ValidationError(error.public_message) from error
-
-    def clean_tags(self) -> list[UUID]:
-        tag_ids = [UUID(value) for value in self.cleaned_data["tags"]]
-        try:
-            vault.check_tag_choice(tag_ids, mode=self.mode)
-        except (vault.OneTagPerGroup, vault_reads.TagNotFound) as error:
-            raise forms.ValidationError(error.public_message) from error
-        return tag_ids
 
     class Meta:
         model = Note
@@ -98,13 +78,6 @@ class NoteAdmin(EntryAdminMixin, AdminBase):
     ) -> type[NoteForm]:
         form = cast("type[NoteForm]", super().get_form(request, obj, change=change, **kwargs))
         form.mode = request_mode(request)
-        field = form.base_fields.get("tags")
-        if isinstance(field, forms.MultipleChoiceField):
-            field.choices = entry_tag_choices(mode=form.mode)
-            if obj is not None:
-                field.initial = [
-                    tag.pk for tag in vault_reads.list_entry_tags(obj.pk, mode=form.mode)
-                ]
         return form
 
     def get_changelist_instance(self, request: HttpRequest) -> ChangeList:

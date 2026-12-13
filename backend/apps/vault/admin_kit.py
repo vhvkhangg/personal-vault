@@ -68,7 +68,7 @@ class TitledEntryForm(NamedEntryForm):
 
     name = forms.CharField(
         label="Tiêu đề",
-        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        widget=forms.TextInput(attrs={"autocomplete": "off", "maxlength": NAME_MAX_LENGTH}),
         error_messages={"required": services.InvalidName.public_message},
     )
 
@@ -87,6 +87,39 @@ def entry_tag_choices(*, mode: PrivacyMode) -> list[tuple[str, list[tuple[UUID, 
         for group in selectors.list_tag_groups(mode=mode)
         if group.tags
     ]
+
+
+class TaggedEntryForm(TitledEntryForm):
+    """Edit the visible tags of a titled entry. The admin sets the form class's mode."""
+
+    mode = PrivacyMode.PUBLIC
+    tags = forms.MultipleChoiceField(
+        label="Tag",
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text=(
+            "Thêm tag mới ở Dữ liệu chung → Tag. Nhóm chỉ chọn một (như Kết thúc) nhận một tag."
+        ),
+    )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        field = self.fields.get("tags")
+        if isinstance(field, forms.MultipleChoiceField):
+            field.choices = entry_tag_choices(mode=self.mode)
+            if not self.instance._state.adding:
+                self.initial.setdefault(
+                    "tags",
+                    [tag.pk for tag in selectors.list_entry_tags(self.instance.pk, mode=self.mode)],
+                )
+
+    def clean_tags(self) -> list[UUID]:
+        tag_ids = [UUID(value) for value in self.cleaned_data["tags"]]
+        try:
+            services.check_tag_choice(tag_ids, mode=self.mode)
+        except (services.OneTagPerGroup, selectors.TagNotFound) as error:
+            raise forms.ValidationError(error.public_message) from error
+        return tag_ids
 
 
 class TagFilter(admin.SimpleListFilter):
