@@ -459,3 +459,245 @@ Settled by Claude (technical): labels on the
 models (state-only migrations, one source for forms, columns and filters); Django's
 gaps through a gettext catalogue with a committed `.mo` built by a stdlib script (no
 gettext tools on Windows, no new dependency); the guard test.
+
+## Slice 2 — Ledger entries
+
+### What the owner gets
+In admin and the API (PRIVATE mode): record money that comes in (Thu), goes out (Chi) or
+moves between two of the owner's wallets (Chuyển tiền), each in its wallet's currency,
+with the exchange rate shown when the two wallets' currencies differ. Every wallet shows
+its balance (opening balance plus its entries) in the list, the API and the export; the
+ledger lists newest first with filters by wallet, type, category and month; the export
+gains `ledger.md`. The guards slice 1 left for now: no entry in a closed wallet, the
+currency fixed once a wallet has entries, a category used by an entry is not deleted.
+
+On screen a ledger entry is a "giao dịch", the word of the owner's bank apps.
+
+### Model
+| Model | Kind | Fields |
+|:---|:---|:---|
+| `LedgerEntry` (Giao dịch) | A synced record with its own `rev` (as a credit), not an entry | `flow` (`LedgerFlow`), `wallet` (FK `Wallet`, CASCADE), `amount` (big int, minor units, > 0), `category` (FK `Category`, PROTECT, null), `to_wallet` (FK `Wallet`, CASCADE, null), `to_amount` (big int, minor units, null), `occurred_on` (date), `note` (text ≤ 200), `rev` |
+
+Why this shape (Claude, technical): an entry would bring names, dedup, tags and trash to
+thousands of rows that need none of them. A child row of its wallet would not fit a
+transfer (two wallets), and every child write gives the wallet a new rev, so an expense
+added on each machine offline would conflict on the wallet. With its own rev, two
+machines adding entries never conflict.
+
+- `LedgerFlow` (Loại): Chi `expense`, Thu `income`, Chuyển tiền `transfer`. Chi and Thu
+  use the values of `CategoryFlow`, so "the category has the entry's flow" is one
+  comparison.
+- **Amounts are positive**: the type gives the direction. `amount` is in the minor units
+  of `wallet`'s currency (for a transfer, what left `wallet`); the slice 1 amount rules
+  apply (decimal text in and out, no more decimals than the currency has, below 10^15),
+  plus "greater than 0".
+- **Category** (Danh mục): a Thu or Chi entry has one, of its own flow, top level or
+  child ("Ăn uống" or "Ăn uống › Cà phê"), always ("Khác" exists in both flows); a
+  transfer has none.
+- **Transfer** (Chuyển tiền): `to_wallet` (Đến ví) is another wallet; `to_amount` (Số
+  tiền nhận) is in its currency. Same currency: `to_amount` equals `amount` (left empty,
+  it takes `amount`; a different value is refused: a fee is its own Chi entry).
+  Different currencies: `to_amount` is required: the owner types both amounts, as the
+  bank shows them, and the app shows the rate. Thu and Chi have neither field.
+- **Exchange rate** (Tỷ giá): derived, never stored (one fact, one place):
+  `shared.money.display_rate` shows "1 USD = 25 400 VND", the currency worth more per
+  unit on the left (so the number is ≥ 1), up to 4 decimals with trailing zeros dropped,
+  whole digits grouped by spaces. Same currency: no rate.
+- **Date** (Ngày): default today (Asia/Ho_Chi_Minh); not after today (a
+  coming payment is recorded when paid); not before the `opened_on` of its
+  wallet (both wallets for a transfer), because the opening balance is what the wallet
+  held that day. The database also keeps 01/01/1900–31/12/2100.
+- **Note** (Ghi chú): optional, trimmed, NFC, at most 200 characters.
+- Database constraints (each with its Vietnamese message): amount and to_amount ranges;
+  the shape (a transfer: no category, both `to_` fields; Thu/Chi: a category, no `to_`
+  field); `to_wallet` ≠ `wallet`; the date range.
+
+**Balance** (Số dư) of a wallet = `opening_balance` + Thu amounts + transfer `to_amount`s
+into it − Chi amounts − transfer `amount`s out of it, over its visible entries (below):
+an exact integer sum in the database, never a stored column (nothing to get out of
+step, nothing extra to sync). No entry is dated after today, so it is today's balance.
+
+**Visible entries**: in PUBLIC mode none. In PRIVATE mode an entry is visible when every
+wallet it names is live (not in the trash), the link rule of `vault.visible_links`. A
+wallet in the trash takes its entries out of every list, balance and export, transfers
+too (the other wallet's balance changes until the wallet is restored); purging it
+deletes them (cascade; the other machine does the same). The "Đã đóng" help text
+steers the owner to close a wallet instead.
+
+**Guards that span records** (all in services, checked in PRIVATE mode):
+- An entry that names a **closed wallet**, before or after the change, is not created,
+  changed or deleted (`WalletClosed`). Closing a wallet is allowed whatever its balance.
+- A wallet's **currency** does not change once any entry names it, visible or not (its
+  amounts are in that currency) (`WalletCurrencyFixed`).
+- A wallet's **`opened_on`** does not move after its earliest entry, visible or not
+  (`WalletStartAfterEntries`). Its opening balance changes freely (the balance follows).
+- A **category** with children is not deleted (`CategoryInUse`, as now; checked first),
+  nor one used by an entry (`CategoryHasEntries`, from the PROTECT). Renaming and
+  moving a used category are allowed: its flow never changes, so its entries stay valid.
+
+### Use cases (services)
+Every write needs PRIVATE mode first (`FinanceNeedsPrivateMode`); ids resolve through
+the mode-aware selectors (a trashed or missing wallet, category or entry is 404).
+- `create_ledger_entry(*, mode, now, flow, wallet_id, amount, category_id=None,
+  to_wallet_id=None, to_amount=None, occurred_on=None, note="")`: amounts as decimal
+  text; through `insert_record`.
+- `update_ledger_entry(entry_id, *, mode, now, changes)`: keys `flow`, `wallet`,
+  `amount`, `category`, `to_wallet`, `to_amount`, `occurred_on`, `note`; only the keys
+  given; the merged result is checked by the same function as a new entry (a PATCH that
+  turns a transfer into Chi sends `category` and `to_wallet: null`, `to_amount: null`
+  too); a `wallet` (or `to_wallet`) of another currency needs its amount given again
+  (`LedgerAmountNeeded`); an explicit null `occurred_on` is refused; an empty change
+  writes nothing; through `save_record`.
+- `delete_ledger_entry(entry_id, *, mode)`: for good (records have no trash), through
+  `delete_record`.
+- `update_wallet` gains the currency and start-date guards; `delete_category` the entry
+  guard.
+
+### Reads (selectors)
+- `ledger_rows(*, mode)`: PUBLIC mode none; PRIVATE mode the visible entries above.
+- `list_ledger_entries(*, mode, wallet_id, flow, category_id, date_from, date_to)`: newest
+  first (date, then id, which grows with time); `wallet_id` matches either side; a top
+  `category_id` includes its children; returns a queryset (the API pages it).
+- `get_ledger_entry(entry_id, *, mode)`: `LedgerEntryNotFound` (404).
+- `wallet_rows` annotates `balance` from `ledger_rows`, so `list_wallets`, `get_wallet`,
+  the admin and the export read the same number.
+- For the guards only: whether any entry names a wallet, and its earliest date, over
+  every row (visible or not), in PRIVATE mode.
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/ledger` | Paged (`limit`, `offset`); query `wallet`, `flow`, `category`, `from`, `to` (dates) |
+| POST | `/api/ledger` | Add `{flow, wallet, amount, category, to_wallet, to_amount, occurred_on, note}` |
+| GET | `/api/ledger/{id}` | One entry |
+| PATCH | `/api/ledger/{id}` | Change (keys above) |
+| DELETE | `/api/ledger/{id}` | Delete for good (204) |
+
+An entry reads `id, flow, wallet, amount, currency (code), category, to_wallet,
+to_amount, to_currency (code or null), occurred_on, note`, amounts as decimal text.
+`/api/wallets` (list and detail) gains `balance` (decimal text).
+
+### Messages (class or constraint → text)
+| Rule | Text |
+|:---|:---|
+| `InvalidLedgerValue` (wrong type, unknown key) | Thông tin giao dịch không hợp lệ. |
+| `InvalidLedgerAmount` (format, zero, negative) | Số tiền là số dương, chỉ gồm chữ số và dấu chấm trước phần lẻ, ví dụ 45000 hoặc 12.34. Không dùng dấu ngăn hàng nghìn; VND không có phần lẻ. |
+| amount ≥ 10^15 (service and constraints) | Số tiền quá lớn. (the slice 1 constant) |
+| `InvalidLedgerCategory` (and the shape constraint) | Thu và Chi cần một danh mục cùng loại; Chuyển tiền không có danh mục. |
+| `InvalidTransfer` (and the shape and wallet constraints) | Chuyển tiền cần một ví nhận khác ví chuyển; Thu và Chi không có ví nhận hay số tiền nhận. |
+| `TransferAmountMismatch` | Hai ví cùng tiền tệ nên số tiền nhận phải bằng số tiền chuyển. Phí chuyển tiền ghi thành một khoản Chi riêng. |
+| `TransferAmountNeeded` | Hai ví khác tiền tệ: nhập số tiền ví nhận được. |
+| `LedgerAmountNeeded` | Ví mới khác tiền tệ: nhập lại số tiền. |
+| `InvalidLedgerNote` (over 200 characters) | Ghi chú tối đa 200 ký tự. |
+| `InvalidLedgerDate` (missing, after today) | Ngày giao dịch không được sau hôm nay. |
+| date range constraint | Ngày giao dịch phải từ 01/01/1900 đến 31/12/2100. |
+| `LedgerBeforeWalletStart` | Ngày giao dịch không được trước ngày bắt đầu của ví. Muốn ghi sớm hơn thì sửa ngày bắt đầu của ví. |
+| `WalletClosed` | Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví. |
+| `WalletCurrencyFixed` | Ví đã có giao dịch nên không đổi được tiền tệ. Hãy thêm ví mới với tiền tệ khác rồi chuyển tiền sang. |
+| `WalletStartAfterEntries` | Ví có giao dịch trước ngày này: chọn ngày bắt đầu không sau giao dịch đầu tiên của ví. |
+| `CategoryHasEntries` | Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. |
+| admin, change form, emptied date | Cần ngày giao dịch. |
+
+### Admin
+- **Tài chính → Giao dịch**, newest first. Columns: Ngày · Loại · Ví · Danh mục · Số
+  tiền · Ghi chú. A transfer reads "Ngân hàng A → Tiền mặt" and, across currencies,
+  "100.00 USD → 2 540 000 VND"; other amounts "45 000 VND" (grouped, for reading). Filters:
+  Loại; Ví (either side; open wallets first, as the wallet list); Danh mục (tree labels;
+  a top category includes its children); a month picker on Ngày. No search box: notes
+  are not searched in this slice (admin search puts the words in the URL).
+- **Add form**: Loại (default Chi) · Ví (open, live wallets only, "Tiền mặt · VND", in
+  wallet-list order; preselected when there is only one) · Số tiền · Danh mục ("Chi · Ăn
+  uống", "Chi · Ăn uống › Cà phê", tree order, Chi first) · Đến ví · Số tiền nhận ·
+  Ngày · Ghi chú. A small script (as `category-parent.js`) shows only the fields of the
+  chosen type, and only categories of its flow; without it every field shows and the
+  messages above say what to empty. Change form: the same, the date required, plus a
+  read-only "Tỷ giá" for a transfer across currencies. Saving and deleting (the bulk
+  action too) go through the services; a refusal shows its message on the form.
+- Help texts: Số tiền "Ví dụ: 45000 (VND), 12.34 (USD). Luôn là số dương: Loại cho biết
+  tiền vào hay ra. Không dùng dấu ngăn hàng nghìn."; Danh mục "Không biết chọn gì thì
+  chọn Khác."; Số tiền nhận "Chỉ khi hai ví khác tiền tệ, ví dụ 2540000 khi đổi 100 USD
+  sang ví VND. Cùng tiền tệ thì để trống."; Ngày "Để trống: hôm nay. Không sau hôm nay."
+  (add form; change form: "Không sau hôm nay."); Ghi chú "Ví dụ: Cà phê với bạn. Tối đa
+  200 ký tự.".
+- **Ví**: the list's balance column becomes "Số dư" (today's balance) and each row links
+  "Giao dịch" to the ledger filtered on it; the change form shows a read-only "Số dư
+  hiện tại". "Đã đóng" gets the help text "Ví không dùng nữa thì chọn ô này thay vì xóa.
+  Ví đã đóng không nhận giao dịch mới. Xóa ví sẽ ẩn cả giao dịch của ví, kể cả tiền
+  chuyển qua lại với ví khác."
+- Labels: model "giao dịch" (both); fields "loại", "ví", "số tiền", "danh mục", "đến
+  ví", "số tiền nhận", "ngày", "ghi chú"; choices Chi, Thu, Chuyển tiền; columns and
+  read-only fields "số dư", "giao dịch" (the wallet row's link), "số dư hiện tại", "tỷ
+  giá"; filter titles "loại", "ví", "danh mục".
+- Empty states: with no open wallet the add form's Ví field reads "Chưa có ví đang dùng:
+  thêm ví ở Tài chính → Ví trước." (help text, the field empty); the change form lists
+  the entry's own wallets too. An empty ledger shows Django's "0 giao dịch".
+- **Danh mục**: deleting one used by entries shows `CategoryHasEntries` on the
+  confirmation page with a link to the ledger filtered on it (no count).
+- Outbox and conflict lists: `finance.ledgerentry` reads "Giao dịch" (the label map).
+
+### How the owner uses it (admin)
+1. **Khoản chi**: Giao dịch → Thêm. Loại Chi, Ví "Tiền mặt · VND", Số tiền `45000`,
+   Danh mục "Chi · Ăn uống › Cà phê", Ngày trống, Ghi chú "Cà phê sáng". Saved, it heads
+   the list; in Ví, Tiền mặt reads 1 455 000 VND (it opened with 1 500 000).
+2. **Lương**: Loại Thu, Ví "Ngân hàng A · VND", `20000000`, "Thu · Lương".
+3. **Rút tiền mặt**: Chuyển tiền, Ví "Ngân hàng A", Đến ví "Tiền mặt", `2000000`, Số
+   tiền nhận trống. Ngân hàng A goes down and Tiền mặt up by 2 000 000.
+4. **Đổi tiền**: Chuyển tiền from "Ví USD · USD" `100` (saved as 100.00) to "Ngân hàng A
+   · VND", Số tiền nhận `2540000`. The entry shows "Tỷ giá: 1 USD = 25 400 VND".
+5. **Gõ sai**: `1.500.000` → the amount message; Chi with "Thu · Lương" → the category
+   message; a closed wallet → `WalletClosed`; a date before the wallet's start →
+   `LedgerBeforeWalletStart`, which says to move the wallet's start date.
+6. **Xem một ví**: Ví → the row's "Giao dịch" link → the ledger of that wallet; pick a
+   month on Ngày.
+
+### Export
+`ledger.md` ("Giao dịch"; rows only in an export that includes PRIVATE), newest first:
+Ngày · Loại · Ví · Danh mục ("Ăn uống › Cà phê") · Số tiền ("45000 VND") · Đến ví · Số
+tiền nhận · Tỷ giá · Ghi chú. Wallets by primary name. `wallets.md` gains "Số dư" after
+"Số dư đầu". Entries of a wallet in the trash are left out, as everywhere.
+
+### Privacy notes
+- PUBLIC mode: the ledger list is empty, every id is 404, every write is refused before
+  any lookup, the same whatever the id; no balance, count or total anywhere.
+- No search source and no dedup for entries (notes stay out of the search index in
+  this slice). Logs carry ids only; `LedgerEntry.__str__` returns the id.
+- Sync: `finance.ledgerentry` is a record with its own rev; rows apply as stored, with no
+  record check: every rule above holds on each machine, and two machines' valid writes
+  combine into a valid state except the known limits below. A category deleted on one
+  machine while the other uses it offline: the existing PROTECT and missing-link paths
+  hold it as a conflict.
+- Known limits (both machines offline, each writing the same wallet): a wallet closed on
+  one machine keeps an entry the other added; a start date moved later on one keeps an
+  earlier entry from the other; a currency changed on one (no entries there yet) while
+  the other adds that wallet's first entry reads its amount in the new currency, to be
+  fixed by hand. All need an edit of a wallet made minutes before on the other machine.
+- Canary: entries of each flow with the canary in the note, one in a closed wallet, one
+  whose wallet is in the trash, one transfer across currencies; probes for every ledger
+  endpoint and filter, writes included, with the positive control in PRIVATE mode.
+
+### Tests (written first)
+Amount rules for entries (positive, decimals per currency, bound); the shape per flow
+(category of the same flow, transfer wallets, `to_amount` same / different currency);
+`display_rate` (direction, decimals, grouping; property test against the exact ratio);
+the date rules (default today, not after today, not before either wallet's start);
+balances (every flow, both sides of a transfer, a trashed other wallet, restore);
+closed-wallet, currency and start-date guards on wallets; category delete with entries
+and with children; update merges and `LedgerAmountNeeded`; list order and every filter;
+PUBLIC mode: empty, 404, writes refused before lookup; outbox (`finance.ledgerentry` a
+record, purge of a wallet cascades); export columns; the admin walk-throughs above
+through the services; the owner-text guard and the label map; canary; migrations
+forward and back to zero.
+
+### Deferred
+- Monthly report and totals across currencies: slice 3. Budgets and recurring entries
+  (brief §6.2). Import of bank statements: Phase 7 import.
+- Searching notes, tags on entries, a payee field, a running balance per row,
+  receipts (media, Phase 7): when the owner asks.
+
+Decisions (owner, 2026-12-13): "Giao dịch" on screen; across currencies the owner types
+both amounts and the app shows the rate; a category is required for Thu and Chi; no
+entry dated after today; a wallet in the trash takes its entries with it, "Đã đóng" is
+the way to retire one. Settled by Claude (technical): `LedgerEntry` a synced record
+with its own rev; positive amounts with the direction from the type; the rate and the
+balance derived, never stored; a fee is its own Chi entry; the guards and known limits
+above.
