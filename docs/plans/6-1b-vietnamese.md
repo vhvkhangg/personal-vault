@@ -122,3 +122,70 @@ column, filter, help text, error and confirmation; Django's own buttons and mess
 `uv run python scripts/check.py` is green; every test above exists and passes; no
 English text from the survey is left on an owner screen; the spec and this plan match.
 Claude updates `docs/owner-guide.md` (mode words, `reset_pin`) when closing the slice.
+
+## Review
+Round 1 (Claude, 2026-12-13; gate green 10/10, migrations verified state-only, privacy
+review clean). Fix each, test first, keep the gate green.
+
+1. **important** `backend/apps/vault/admin.py:288` (`SyncChangeAdmin`): no `fields` /
+   `readonly_fields`, so the read-only detail page (the first column links to it) shows
+   "Loại bản ghi: vault.entry", against spec rule 7. Fix as `ConflictAdmin`:
+   `readonly_fields = ["record", "action"]`, `fields = ["record", "entity_id", "action",
+   "base_rev", "rev", "created_at", "sent_at", "bundle"]`. Test: the detail page has
+   "Bản ghi chính" and no `vault.entry`. Also make the list tests in
+   `vault/tests/test_outbox_admin.py:19` and `sync/tests/test_conflicts.py:74` assert on
+   the cell (`class="field-record"`), not the page: the filter sidebar always lists
+   every label, so today they pass whatever the rows show.
+2. **important** one rule, several texts (spec rule 3):
+   - `people/admin/accounts.py:252` retypes the clash ("…với ID này."): use
+     `services.AccountExists.public_message`.
+   - `people/admin/accounts.py:98` and `people/admin/decisions.py:45` both retype
+     "Ngày quyết định không được sau hôm nay.": one constant in `people/models.py`
+     (`DECISION_DATE_MESSAGE`), used by both forms.
+   - The account identity rule has three texts (`accounts.py:107-109`, `:207-210`, the
+     `people_account_has_identity` constraint): one constant
+     `ACCOUNT_IDENTITY_MESSAGE = "Cần ít nhất một trong handle, ID, link; link bắt đầu
+     bằng http:// hoặc https://."` for the constraint and the first form; the
+     quick-add form (`:207`) answers `InvalidAccountValue.public_message` or
+     `InvalidDecision.public_message` by the exception it caught.
+   - `people/admin/credits.py:28` `ROLE_ERROR` rewords `InvalidCredit`: use
+     `services.InvalidCredit.public_message`.
+   - `users/api.py:65` "Sai PIN." and `users/views.py:20` "PIN không đúng." are one rule:
+     one constant in `users` (text "PIN không đúng.") used by both; Claude updates the
+     spec at close.
+3. **important** `people/admin/accounts.py:61` `labels = {"holder": "người"}` overrides
+   the spec's "người sở hữu": delete the override.
+4. **important** `vault/admin_kit.py:43`: the shared name help "ví dụ: Truyện thử" shows
+   on the person, account and wallet forms too. Give `NamedEntryForm.name` the neutral
+   help "Tên chính (tiếng Việt). Tên khác thêm sau." and set the example per form in
+   each subclass's `__init__`: truyện "Ví dụ: Hành trình phương Bắc.", phim "Ví dụ: Mùa
+   hè năm ấy.", người "Ví dụ: Nguyễn Văn A.", tài khoản "Ví dụ: Kênh nấu ăn của Mai.", ví
+   "Ví dụ: Tiền mặt." (each followed by " Tên khác thêm sau."). Test each add form.
+5. **important** `vault/models.py:237-246`: `Language` and `Currency` inherit the country
+   examples ("Ví dụ: Việt Nam."). Override the two help texts per subclass: language
+   "Ví dụ: Tiếng Việt." / "Ví dụ: Vietnamese.", currency "Ví dụ: Đồng Việt Nam." /
+   "Ví dụ: Vietnamese dong."; country keeps its own. One more state-only migration
+   (covered by the no-SQL test); add the rows to the spec table test.
+6. **important** `tests/test_owner_catalogue.py:28`: Django's admin JavaScript catalogue
+   (`djangojs`) lacks 36 Vietnamese texts (the date picker's "Today (%(date)s)", day
+   names and tooltips, the "action without changes" alert…), part of rule 5
+   (`django.contrib.admin`). Add `backend/locale/vi/LC_MESSAGES/djangojs.po` and its
+   `.mo`; `compile_messages.py` builds and `--check`s both files; the catalogue test
+   covers `djangojs` the same way (Django's `en` vs `vi` `djangojs.po`, runtime check
+   through the admin's `jsi18n` view or `translation` with domain `djangojs`).
+
+Nits (fix while there):
+- `tests/test_owner_text.py:58-72` reads only the static admin lists; also call
+  `get_fields(request)` / `get_readonly_fields(request)` (an add request with the
+  owner) so fields and columns shown only there are checked.
+- `fiction/tests/test_fiction_admin.py:68` retypes `UnhideWaitsForHide`'s text: import it.
+- "xoá"/"huỷ" against the spec's "xóa"/"hủy": `sync/models.py:126-127, 196-197`,
+  `sync/templates/sync/conflict_confirm.html:3`, `sync/.../restore_backup.py:71`.
+- `people/admin/credits.py:46-49`: the declared `character` field drops the model help
+  ("Ví dụ: Nhân vật chính."); `Meta.labels` at `:58` only repeats the model: remove it.
+- `vault/models.py:105` `EntryName.text` help is a description: "Ví dụ: Hành trình phương Bắc."
+- `vault/admin_filters.py:19`: filter only on keys of `RECORD_LABELS`, else return the
+  queryset unchanged.
+- `tests/test_architecture.py:296`: add a test that `record_label` runs no query
+  (`django_assert_num_queries(0)`), so the mode exemption stays safe.
+- `.gitattributes`: add `*.mo binary`.
