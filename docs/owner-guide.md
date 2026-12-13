@@ -63,6 +63,24 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   đầu nếu tiền tệ mới không chứa được phần lẻ hiện có.
 - Vào **Tài chính → Danh mục** để quản lý cây Thu/Chi. Nếu muốn xóa một danh mục cha,
   hãy chuyển hoặc xóa những danh mục con được liệt kê trên trang xác nhận trước.
+  Danh mục đang có giao dịch thì phải chuyển các giao dịch đó sang danh mục khác trước.
+
+### Giao dịch
+
+- Vào **Tài chính → Giao dịch → Thêm**. Chọn **Loại**: Chi (mặc định), Thu hoặc
+  Chuyển tiền. Số tiền luôn là số dương, ví dụ `45000`; Loại cho biết tiền vào hay ra.
+  Thu và Chi phải có danh mục (không biết chọn gì thì chọn **Khác**). Ngày để trống là
+  hôm nay; không ghi được ngày sau hôm nay hay trước ngày bắt đầu của ví.
+- **Chuyển tiền** giữa hai ví: chọn **Đến ví**. Hai ví cùng tiền tệ thì để trống **Số
+  tiền nhận**; phí chuyển ghi thành một khoản Chi riêng. Hai ví khác tiền tệ (đổi 100
+  USD sang ví VND) thì nhập số tiền ví nhận được, ví dụ `2540000`; app tự hiện tỷ giá
+  "1 USD = 25 400 VND".
+- Danh sách **Ví** hiện **Số dư** hôm nay (số dư đầu cộng các giao dịch). Bấm
+  **Giao dịch** ở một ví để xem riêng giao dịch của ví đó; lọc theo tháng ở cột Ngày.
+- Ví không dùng nữa: đánh dấu **Đã đóng**, đừng xóa. Ví đã đóng không nhận, sửa hay xóa
+  giao dịch. Xóa ví (bỏ vào thùng rác) sẽ ẩn cả giao dịch của ví, kể cả tiền chuyển qua
+  ví khác, nên số dư ví kia cũng đổi cho tới khi lấy ví ra khỏi thùng rác.
+- Xóa một giao dịch là xóa hẳn, không vào thùng rác.
 
 ## 3. Dùng hai máy: thói quen nên giữ
 

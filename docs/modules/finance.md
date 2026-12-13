@@ -694,6 +694,12 @@ forward and back to zero.
   (brief §6.2). Import of bank statements: Phase 7 import.
 - Searching notes, tags on entries, a payee field, a running balance per row,
   receipts (media, Phase 7): when the owner asks.
+- Wording nits left by review: changing Đến ví to a wallet of another currency with
+  Số tiền nhận left empty answers `LedgerAmountNeeded` ("nhập lại số tiền"), where
+  `TransferAmountNeeded` would point at the right field; `wallet_rows` builds its query
+  before the PUBLIC-mode `.none()` (harmless, lazy); the canary's expense notes are
+  identical, so the PRIVATE-mode scan cannot tell trashed-wallet rows apart (unit tests
+  cover it).
 
 Decisions (owner, 2026-12-13): "Giao dịch" on screen; across currencies the owner types
 both amounts and the app shows the rate; a category is required for Thu and Chi; no
@@ -702,3 +708,9 @@ the way to retire one. Settled by Claude (technical): `LedgerEntry` a synced rec
 with its own rev; positive amounts with the direction from the type; the rate and the
 balance derived, never stored; a fee is its own Chi entry; the guards and known limits
 above.
+Settled in review (Claude, 2026-12-13): on a same-currency transfer a `to_amount` not
+given follows `amount`; the admin change form sends the amount again when a wallet
+changes; `CategoryHasEntries` names the trash (its entries may sit in a trashed wallet);
+`ledger_rows` uses `vault.visible_links`; one `FinanceAmountOutOfRange` for wallets and
+entries; the canary export probes come from the exporter registry. The PRIVATE file is
+`ledger-all.md`, as every export ([portability.md](portability.md)).

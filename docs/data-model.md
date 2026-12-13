@@ -11,7 +11,7 @@ through Django multi-table inheritance: the child table's primary key is also a 
 key to `vault_entry`. Everything cross-cutting attaches to `Entry`, so it is written
 once: sensitivity, tags, names and dedup, rating, favourite, trash, search, collections,
 sync and Reader links. Records that only exist inside one entry (a follow-decision
-history row, a ledger line) are plain models with a `ForeignKey` to their owner.
+history row, an episode) are plain models with a `ForeignKey` to their owner.
 No `GenericForeignKey`.
 
 Rows that join two entries are **link rows** (a credit joins a work and a person, a
@@ -39,6 +39,9 @@ erDiagram
   ENTRY ||--o| WALLET : "is a"
   WALLET }o--|| CURRENCY : "in"
   CATEGORY |o--o{ CATEGORY : "children (two levels)"
+  WALLET ||--o{ LEDGER_ENTRY : "from (own rev)"
+  WALLET |o--o{ LEDGER_ENTRY : "to (transfers)"
+  CATEGORY |o--o{ LEDGER_ENTRY : "Thu / Chi"
 ```
 
 ## `vault.Entry`
@@ -76,8 +79,8 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 
 ## Sync records (Phase 5)
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
-reference rows, platforms, relationships, credits and finance categories (a link has its own rev and leaves
-its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
+reference rows, platforms, relationships, credits, finance categories and ledger entries (a link has its own rev and
+leaves its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
 id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried
 it (so a lost bundle can be sent again). Ids and revs only. Seeded rows share the
 fixed `SEED_REV`. Details: [modules/sync.md](modules/sync.md) → Slice 1.

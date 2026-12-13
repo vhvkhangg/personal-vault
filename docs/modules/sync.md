@@ -30,6 +30,7 @@ A change names one **record**; slice 3 sends the record's full state after the c
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
 | A platform (`people.platform`) | The row | new `rev` |
+| A finance category, a ledger entry (`finance.category`, `finance.ledgerentry`) | The row | its own `rev` (finance slices 1 and 2) |
 | A reference row (`vault.country`, `vault.language`, `vault.currency`) | The owner's edits: names, "thường dùng" | new `rev` |
 
 - **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a relationship or
