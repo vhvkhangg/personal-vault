@@ -1,0 +1,57 @@
+"""Notes API. Name, tag, favourite, sensitivity and trash writes use the vault API."""
+
+from uuid import UUID
+
+from django.db.models import QuerySet
+from django.http import HttpRequest
+from ninja import Query, Router, Status
+from ninja.pagination import LimitOffsetPagination, paginate
+
+from apps.knowledge import selectors, services
+from apps.knowledge.models import Note
+from apps.knowledge.schemas import NoteIn, NoteOut, NotePatch
+from apps.vault import services as vault
+from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
+from shared.privacy import request_mode
+
+router = Router(tags=["notes"])
+
+
+@router.get("", response=list[NoteOut], summary="Notes visible in this mode")
+@paginate(LimitOffsetPagination)
+def list_notes(
+    request: HttpRequest,
+    favorite: bool | None = None,
+    tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
+) -> QuerySet[Note]:
+    return selectors.list_notes(mode=request_mode(request), tag_ids=tags, favorite=favorite)
+
+
+@router.post("", response={201: NoteOut, 400: ErrorOut}, summary="Add a note")
+def create_note(request: HttpRequest, payload: NoteIn) -> Status[Note]:
+    note = services.create_note(
+        mode=request_mode(request),
+        now=vault.clock.now(),
+        names=[vault.NewName(name.text, name.language) for name in payload.names],
+        body=payload.body,
+        nsfw=payload.nsfw,
+        sensitivity_override=payload.sensitivity_override,
+    )
+    return Status(201, note)
+
+
+@router.get("/{entry_id}", response={200: NoteOut, 404: ErrorOut}, summary="One note")
+def get_note(request: HttpRequest, entry_id: UUID) -> Note:
+    return selectors.get_note(entry_id, mode=request_mode(request))
+
+
+@router.patch(
+    "/{entry_id}", response={200: NoteOut, 400: ErrorOut, 404: ErrorOut}, summary="Edit the body"
+)
+def update_note(request: HttpRequest, entry_id: UUID, payload: NotePatch) -> Note:
+    return services.update_note(
+        entry_id,
+        mode=request_mode(request),
+        now=vault.clock.now(),
+        changes=payload.dict(exclude_unset=True),
+    )

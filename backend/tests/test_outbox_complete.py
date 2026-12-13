@@ -33,6 +33,7 @@ from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.finance import services as finance
 from apps.finance.models import CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import currency_id
+from apps.knowledge import services as knowledge
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, PersonRole, Platform
 from apps.people.services import AccountIdentity, DecisionData
@@ -55,6 +56,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "vault.entry": ENTRY, "fiction.fiction": ENTRY, "film.film": ENTRY,
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
+    "knowledge.note": ENTRY,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
     "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
     "people.relationship": RECORD, "people.credit": RECORD,
@@ -76,6 +78,7 @@ NOT_SYNCED_APPS = {
 }
 # Public service functions that write nothing to sync, with the reason.
 NOT_WRITES = {
+    "clean_body": "a check", "check_tag_choice": "a check",
     "clean_group_name": "a check", "clean_reference_name": "a check",
     "clean_tag_name": "a check", "normalized_if_valid": "a check",
     "check_birthday": "a check", "check_credit": "a check", "check_decision": "a check",
@@ -234,6 +237,12 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ('update_wallet', lambda: finance.update_wallet(
             ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
         ('delete_category', lambda: finance.delete_category(ctx['category'].pk, mode=PRIVATE)),
+        ("create_note", lambda: put("note", knowledge.create_note(
+            mode=PRIVATE, now=T0, names=name, body="Thử ghi chú"))),
+        ("update_note", lambda: knowledge.update_note(
+            ctx["note"].pk, mode=PRIVATE, now=T0, changes={"body": "Thử nội dung mới"})),
+        ("rename_entry", lambda: vault.rename_entry(
+            ctx["note"].pk, mode=PRIVATE, now=T0, text="Tiêu đề mới")),
         ("create_fiction", lambda: put("story", fiction.create_fiction(
             mode=PRIVATE, now=T0, names=name, format=FictionFormat.TEXT, work=WorkData()))),
         ("update_fiction", lambda: fiction.update_fiction(
@@ -310,6 +319,8 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("create_tag", lambda: put("tag", vault.create_tag(
             ctx["group"].pk, mode=PRIVATE, name="Tag thử"))),
         ("rename_tag", lambda: vault.rename_tag(ctx["tag"].pk, mode=PRIVATE, name="Tag đổi")),
+        ("set_entry_tags", lambda: vault.set_entry_tags(
+            ctx["note"].pk, [ctx["tag"].pk], mode=PRIVATE, now=T0)),
         ("tag_entry", lambda: vault.tag_entry(
             ctx["story"].pk, ctx["tag"].pk, mode=PRIVATE, now=T0)),
         ("untag_entry", lambda: vault.untag_entry(

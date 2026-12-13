@@ -1,0 +1,147 @@
+from uuid import UUID
+
+import pytest
+from django.contrib import admin
+from django.test import Client, RequestFactory
+
+from apps.vault import services as vault
+from apps.vault.models import Entry, SyncChange, Tag, TagGroup
+from apps.vault.services import InvalidName
+from shared.privacy import PrivacyMode
+from tests.helpers import make_owner_client, unlock
+
+LIST = "/admin/knowledge/note/"
+ADD = f"{LIST}add/"
+PRIVATE = PrivacyMode.PRIVATE
+TITLE = "Cách pha cà phê phin"
+BODY = "## Dụng cụ\n- Phin nhôm\n- 20 g cà phê"
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def owner() -> Client:
+    client = make_owner_client()
+    unlock(client)
+    return client
+
+
+def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
+    from apps.knowledge.tests.factories import T0
+
+    group = TagGroup.objects.get(name="Chủ đề")
+    food = vault.create_tag(group.pk, mode=PRIVATE, name="ẩm thực")
+    form = owner.get(ADD).context["adminform"].form
+    assert list(form.fields) == ["name", "body", "tags", "favorite", "nsfw", "sensitivity_override"]
+    assert form.fields["name"].label == "Tiêu đề"
+    assert form.fields["body"].widget.attrs["rows"] == 20
+    assert ("Chủ đề", [(food.pk, "Ẩm Thực")]) in form.fields["tags"].choices
+
+    assert owner.post(ADD, {"name": TITLE, "body": BODY, "tags": [food.pk]}).status_code == 302
+    note = Entry.objects.get(kind="knowledge.note")
+    entry_url = f"{LIST}{note.pk}/change/"
+    initial = owner.get(entry_url).context["adminform"].form
+    assert initial["name"].value() == TITLE
+    assert initial["tags"].value() == [food.pk]
+    row = owner.get(LIST).content.decode()
+    assert ">## Dụng cụ - Phin nhôm - 20 g cà phê</td>" in row
+    assert ">Ẩm Thực</td>" in row
+    assert '<td class="field-star"></td>' in row
+    other = owner.post(ADD, {"name": "Mục mới hơn", "body": ""})
+    assert other.status_code == 302
+    before = SyncChange.objects.filter(entity_id=note.pk).count()
+
+    edited_title = "Pha cà phê phin"
+    response = owner.post(
+        entry_url,
+        {
+            "name": edited_title,
+            "body": f"{BODY}\n- Nước 92 °C",
+            "tags": [food.pk],
+            "favorite": "on",
+        },
+    )
+    assert response.status_code == 302
+    note.refresh_from_db()
+    assert note.favorite
+    assert list(note.names.values_list("text", flat=True)) == [edited_title]
+    assert SyncChange.objects.filter(entity_id=note.pk).count() == before + 3
+    html = owner.get(LIST).content.decode()
+    assert html.index(f">{edited_title}</a>") < html.index(">Mục mới hơn</a>")
+    assert ">★</td>" in html
+    assert "rating" not in html
+
+    vault.set_favorite(note.pk, favorite=False, now=T0, mode=PRIVATE)
+    html = owner.get(LIST).content.decode()
+    assert ">13/12/2026 14:05</td>" in html
+
+
+def test_admin_reports_two_single_choice_tags_under_the_field_without_saving(owner: Client) -> None:
+    from apps.knowledge.tests.factories import make_note
+
+    note = make_note()
+    ids = list(Tag.objects.filter(name__in=("HE", "BE")).values_list("pk", flat=True))
+    before = SyncChange.objects.count()
+    response = owner.post(
+        f"{LIST}{note.pk}/change/", {"name": "Tên mới", "body": "Chữ mới", "tags": ids}
+    )
+    assert response.status_code == 200
+    assert response.context["adminform"].form["tags"].errors == [
+        "Nhóm tag chỉ chọn một (như Kết thúc) chỉ nhận một tag cho mỗi mục."
+    ]
+    note.refresh_from_db()
+    assert (note.names.get().text, note.body, note.tag_links.count()) == ("Ghi chú thử", "", 0)
+    assert SyncChange.objects.count() == before
+
+
+@pytest.mark.parametrize("title", ["", "???"])
+def test_admin_validates_the_title_on_edit(owner: Client, title: str) -> None:
+    from apps.knowledge.tests.factories import make_note
+
+    note = make_note()
+    response = owner.post(f"{LIST}{note.pk}/change/", {"name": title, "body": "Nội dung mới"})
+    assert response.status_code == 200
+    assert response.context["adminform"].form["name"].errors == [InvalidName.public_message]
+    note.refresh_from_db()
+    assert note.body == ""
+
+
+def test_admin_body_limit_is_reported_under_the_body_field(owner: Client) -> None:
+    response = owner.post(ADD, {"name": TITLE, "body": "x" * 200_001})
+    assert response.status_code == 200
+    assert response.context["adminform"].form["body"].errors == [
+        "Nội dung dài quá 200 000 ký tự. Hãy tách thành nhiều ghi chú."
+    ]
+    assert not Entry.objects.filter(kind="knowledge.note").exists()
+
+
+def test_tag_filter_only_offers_visible_ids_and_invalid_values_give_no_rows(owner: Client) -> None:
+    from apps.knowledge.admin import NoteAdmin
+    from apps.knowledge.models import Note
+    from apps.knowledge.tests.factories import T0, make_note
+    from apps.vault.admin_kit import TagFilter
+
+    visible = make_note()
+    hidden = make_note("Ghi chú CANARY-PRIVATE", nsfw=True)
+    he, be = [Tag.objects.get(name=name).pk for name in ("HE", "BE")]
+    vault.tag_entry(visible.pk, he, mode=PRIVATE, now=T0)
+    vault.tag_entry(hidden.pk, be, mode=PRIVATE, now=T0)
+
+    # PUBLIC admin is PIN-gated. Exercise the shared filter itself with the default mode.
+    request = RequestFactory().get(LIST)
+    notes = NoteAdmin(Note, admin.site)
+    for tag_id, expected in [(str(he), [visible]), (str(be), []), ("invalid", [])]:
+        tag_filter = TagFilter(request, {"tag": [tag_id]}, Note, notes)
+        assert list(tag_filter.lookup_choices) == [(str(he), "Kết thúc · HE")]
+        assert list(tag_filter.queryset(request, notes.get_queryset(request))) == expected
+    assert "Kết thúc · BE" in owner.get(LIST, {"tag": str(be)}).content.decode()
+    assert "Ghi chú CANARY-PRIVATE" not in owner.get(LIST, {"tag": str(he)}).content.decode()
+
+
+def test_admin_delete_moves_the_note_to_the_trash(owner: Client) -> None:
+    assert owner.post(ADD, {"name": TITLE, "body": ""}).status_code == 302
+    note = Entry.objects.get(kind="knowledge.note")
+    entry_id: UUID = note.pk
+    assert owner.post(f"{LIST}{entry_id}/delete/", {"post": "yes"}).status_code == 302
+    note.refresh_from_db()
+    assert note.deleted_at is not None
+    assert TITLE not in owner.get(LIST).content.decode()

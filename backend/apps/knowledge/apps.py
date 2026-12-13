@@ -1,0 +1,19 @@
+from django.apps import AppConfig
+
+
+class KnowledgeConfig(AppConfig):
+    name = "apps.knowledge"
+    label = "knowledge"  # permanent (ADR-0001)
+    verbose_name = "Ghi chú"
+
+    def ready(self) -> None:
+        from apps.knowledge.exports import EXPORTER
+        from apps.knowledge.models import Note
+        from apps.knowledge.search_sources import note_text
+        from apps.portability.exporters import register as register_export
+        from apps.vault.kinds import register as register_kind
+        from apps.vault.search_sources import register as register_source
+
+        register_kind(Note.entry_kind(), public_by_default=True)
+        register_source(Note.entry_kind(), note_text)
+        register_export(EXPORTER)

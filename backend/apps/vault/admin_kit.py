@@ -2,24 +2,24 @@
 API): the primary-name field when adding, the name column, sensitivity changes, and
 deleting by moving to the trash. Extracted when people made the third copy.
 
-Other apps import `NamedEntryForm`, `EntryAdminMixin`, `EntryChoiceField` and
-`SENSITIVITY_FIELDS` only
-(architecture test, ADR-0005).
+The architecture test lists the shared pieces other apps may import (ADR-0005).
 """
 
 from __future__ import annotations
 
+import unicodedata
 from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 
-from apps.vault import services
+from apps.vault import selectors, services
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
-from shared.privacy import request_mode
+from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     FormBase = forms.ModelForm[Any]
@@ -52,11 +52,67 @@ class NamedEntryForm(FormBase):
         name: str = self.cleaned_data.get("name", "")
         if not self.instance._state.adding:
             return name
+        return self._validate_name(name)
+
+    @staticmethod
+    def _validate_name(name: str) -> str:
         cleaned = name.strip()
         # The service's own name rule (one place), shown as a form error, not a 500.
         if services.normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH) is None:
             raise forms.ValidationError(services.InvalidName.public_message)
         return cleaned
+
+
+class TitledEntryForm(NamedEntryForm):
+    """Show and validate the primary title on both add and edit."""
+
+    name = forms.CharField(
+        label="Tiêu đề",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        error_messages={"required": services.InvalidName.public_message},
+    )
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if not self.instance._state.adding:
+            self.initial["name"] = getattr(self.instance, PRIMARY_NAME, "") or ""
+
+    def clean_name(self) -> str:
+        return self._validate_name(unicodedata.normalize("NFC", self.cleaned_data["name"]))
+
+
+def entry_tag_choices(*, mode: PrivacyMode) -> list[tuple[str, list[tuple[UUID, str]]]]:
+    return [
+        (group.name, [(tag.id, tag.name) for tag in group.tags])
+        for group in selectors.list_tag_groups(mode=mode)
+        if group.tags
+    ]
+
+
+class TagFilter(admin.SimpleListFilter):
+    title = "tag"
+    parameter_name = "tag"
+
+    def lookups(self, request: HttpRequest, model_admin: Any) -> list[tuple[str, str]]:
+        return [
+            (str(tag_id), f"{group} · {name}")
+            for group, tags in entry_tag_choices(mode=request_mode(request))
+            for tag_id, name in tags
+        ]
+
+    def has_output(self) -> bool:
+        # Keep an explicitly selected value active even when this mode offers no tags.
+        return self.value() is not None or super().has_output()
+
+    def queryset[M: Entry](self, request: HttpRequest, queryset: QuerySet[M]) -> QuerySet[M]:
+        value = self.value()
+        if value is None:
+            return queryset
+        try:
+            tag_id = UUID(value)
+        except ValueError:
+            return queryset.none()
+        return selectors.entry_rows(queryset, mode=request_mode(request), tag_ids=[tag_id])
 
 
 class EntryChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
@@ -96,6 +152,17 @@ class EntryAdminMixin(_EntryAdminBase):
                 nsfw=data["nsfw"],
                 now=services.clock.now(),
             )
+
+    def save_entry_extras(self, request: HttpRequest, obj: Entry, form: Any) -> None:
+        """Save the title, tags and favourite through their entry services."""
+        data, changed = form.cleaned_data, form.changed_data
+        mode, now = request_mode(request), services.clock.now()
+        if "name" in changed and data["name"] != getattr(obj, PRIMARY_NAME, None):
+            services.rename_entry(obj.pk, mode=mode, now=now, text=data["name"])
+        if "tags" in changed:
+            services.set_entry_tags(obj.pk, data["tags"], mode=mode, now=now)
+        if "favorite" in changed:
+            services.set_favorite(obj.pk, mode=mode, now=now, favorite=data["favorite"])
 
     # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
     # the only ways an entry leaves, so sync records them (Phase 5).

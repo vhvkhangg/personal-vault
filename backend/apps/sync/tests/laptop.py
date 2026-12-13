@@ -20,6 +20,7 @@ from apps.finance import services as finance
 from apps.finance.models import LedgerFlow
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
+from apps.knowledge.tests.factories import make_note
 from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
@@ -51,6 +52,10 @@ def populate() -> None:
     group = vault.create_group(mode=PRIVATE, name="Nhóm")
     tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag")
     vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
+    note = make_note(
+        "Ghi chú CANARY-PRIVATE", body="Công thức pha lạnh CANARY-PRIVATE", nsfw=True, at=NOW
+    )
+    vault.tag_entry(note.pk, tag.pk, mode=PRIVATE, now=NOW)
     movie = make_film("Phim")
     film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": story.pk})
     film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)

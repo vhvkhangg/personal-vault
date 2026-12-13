@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "apps.film",
     "apps.people",
     "apps.finance",
+    "apps.knowledge",
     "apps.sync",
 ]
 

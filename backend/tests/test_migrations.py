@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from importlib import import_module
 from typing import Any
 from uuid import UUID
 
@@ -10,7 +11,7 @@ from django.db.migrations.executor import MigrationExecutor
 from apps.vault import services
 from apps.vault.models import Tag, TagGroup
 from apps.vault.tests.factories import make_entry
-from shared.ids import new_id
+from shared.ids import SEED_REV, new_id
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 
@@ -27,6 +28,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "finance_wallet" not in tables
     assert "finance_category" not in tables
     assert "finance_ledgerentry" not in tables
+    assert "knowledge_note" not in tables
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
     assert {
@@ -37,6 +39,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "finance_wallet",
         "finance_category",
         "finance_ledgerentry",
+        "knowledge_note",
     } <= set(tables)
 
 
@@ -127,6 +130,65 @@ def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() ->
     assert list(TagGroup.objects.values_list("name", flat=True)) == ["Kết thúc"]
     call_command("migrate", verbosity=0)  # every app: those built on vault went back too
     assert set(Tag.objects.values_list("pk", flat=True)) == seeded_ids
+
+
+@pytest.mark.django_db(transaction=True)
+def test_topic_group_seed_is_fixed_insert_only_and_reversible_if_empty() -> None:
+    previous = ("vault", "0018_review_vietnamese")
+    topic_id = UUID("01a26fd4-862a-77e5-8384-771c8e18ad80")
+    call_command("migrate", *previous, verbosity=0)
+    last = services.create_group(mode=PrivacyMode.PRIVATE, name="Nhóm thử", position=25)
+    try:
+        call_command("migrate", verbosity=0)
+        group = TagGroup.objects.get(pk=topic_id)
+        assert (group.name, group.single_choice, group.position, group.rev) == (
+            "Chủ đề",
+            False,
+            last.position + 1,
+            SEED_REV,
+        )
+        assert not group.tags.exists()
+        assert TagGroup.objects.filter(normalized=normalize_name("Chủ đề")).count() == 1
+
+        migration = import_module("apps.vault.migrations.0019_seed_topic_group")
+        latest = ("vault", "0019_seed_topic_group")
+        state = MigrationExecutor(connection).loader.project_state([latest]).apps
+        with connection.schema_editor() as schema_editor:
+            migration.seed(state, schema_editor)
+        assert TagGroup.objects.filter(normalized=normalize_name("Chủ đề")).count() == 1
+
+        call_command("migrate", *previous, verbosity=0)
+        assert not TagGroup.objects.filter(pk=topic_id).exists()
+        call_command("migrate", verbosity=0)
+        tag = services.create_tag(topic_id, mode=PrivacyMode.PRIVATE, name="Ẩm thực")
+        call_command("migrate", *previous, verbosity=0)
+        assert Tag.objects.filter(pk=tag.pk, group_id=topic_id).exists()
+        call_command("migrate", verbosity=0)
+        assert TagGroup.objects.get(normalized=normalize_name("Chủ đề")).pk == topic_id
+    finally:
+        call_command("migrate", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_topic_seed_leaves_a_preexisting_group_with_its_own_id_and_settings() -> None:
+    previous = ("vault", "0018_review_vietnamese")
+    call_command("migrate", *previous, verbosity=0)
+    group = services.create_group(
+        mode=PrivacyMode.PRIVATE, name="Chủ đề", single_choice=True, position=2
+    )
+    try:
+        call_command("migrate", verbosity=0)
+        seeded = TagGroup.objects.get(normalized=group.normalized)
+        assert (seeded.pk, seeded.single_choice, seeded.position, seeded.rev) == (
+            group.pk,
+            True,
+            2,
+            group.rev,
+        )
+        call_command("migrate", *previous, verbosity=0)
+        assert TagGroup.objects.filter(pk=group.pk).exists()
+    finally:
+        call_command("migrate", verbosity=0)
 
 
 @pytest.mark.django_db(transaction=True)

@@ -15,6 +15,7 @@ from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
 from apps.finance import services as finance
 from apps.finance.models import Category, CategoryFlow, LedgerFlow, Wallet, WalletType
+from apps.knowledge.services import create_note
 from apps.people.models import (
     CreditRole,
     FollowStatus,
@@ -41,6 +42,7 @@ from apps.vault.services import (
     add_name,
     create_group,
     create_tag,
+    set_favorite,
     set_sensitivity,
     tag_entry,
     trash_entry,
@@ -166,12 +168,38 @@ def build_fixtures() -> Fixtures:
     _credits(fixtures)
     _categories(fixtures)
     _ledger(fixtures)
+    _knowledge_notes(fixtures)
     _tag_notes(fixtures)
     for story_id in stories_to_trash:
         trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
+
+
+def _knowledge_notes(fixtures: Fixtures) -> None:
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    for label, nsfw, override in (
+        ("public", False, None),
+        ("nsfw", True, None),
+        ("override", False, Sensitivity.PRIVATE),
+    ):
+        private = nsfw or override is Sensitivity.PRIVATE
+        marker = f" {CANARY}" if private else ""
+        name = f"Synthetic kitchen note {label}{marker}"
+        note = create_note(
+            mode=mode,
+            now=now,
+            names=[NewName(name, NameLanguage.EN)],
+            body=f"synthetic kitchen guide{marker}",
+            nsfw=nsfw,
+            sensitivity_override=override,
+        )
+        set_favorite(note.pk, mode=mode, now=now, favorite=True)
+        ids = [note.pk, *note.names.values_list("pk", flat=True)]
+        (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
+        if private:
+            fixtures.private_names.append(name)
 
 
 def _tag_notes(fixtures: Fixtures) -> None:

@@ -21,6 +21,7 @@ from django.utils import timezone
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import Category, LedgerEntry, Wallet
+from apps.knowledge.models import Note
 from apps.people.models import (
     Account,
     Credit,
@@ -1042,6 +1043,47 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    *(
+        Probe(endpoint=("GET", "/api/notes"), path=f"/api/notes{query}", returns_data=True)
+        for query in ("", "?favorite=true", f"?tags={ID}", f"?tags={SHARED_TAG_ID}&tags={ID}")
+    ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/notes"),
+            path="/api/notes",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new note {CANARY}", "language": "en"}],
+                    "body": f"synthetic new body {CANARY}",
+                    **sensitivity,
+                }
+            ),
+            returns_data=True,
+            mutates=True,
+        )
+        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    ),
+    Probe(endpoint=("GET", "/api/notes/{entry_id}"), path=f"/api/notes/{ID}", returns_data=True),
+    Probe(
+        endpoint=("PATCH", "/api/notes/{entry_id}"),
+        path=f"/api/notes/{ID}",
+        body='{"body": "synthetic changed body"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic kitchen guide", "module": "knowledge"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "knowledge.note"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",
@@ -1143,6 +1185,7 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/wallets/{entry_id}": (Wallet,),
     "/api/ledger/{entry_id}": (LedgerEntry,),
     "/api/categories/{category_id}": (Category,),
+    "/api/notes/{entry_id}": (Note,),
 }
 MODULE_LISTS = (
     "/api/entries",
@@ -1151,6 +1194,7 @@ MODULE_LISTS = (
     "/api/people",
     "/api/accounts",
     "/api/wallets",
+    "/api/notes",
 )
 
 

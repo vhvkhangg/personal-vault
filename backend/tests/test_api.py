@@ -44,6 +44,14 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert response.status_code == 200
     paths = response.json()["paths"]
     assert "/api/health" in paths
+    assert set(paths["/api/notes"]) == {"get", "post"}
+    assert set(paths["/api/notes/{entry_id}"]) == {"get", "patch"}
+    assert {item["name"] for item in paths["/api/notes"]["get"]["parameters"]} == {
+        "tags",
+        "favorite",
+        "limit",
+        "offset",
+    }
     assert set(paths["/api/ledger"]) == {"get", "post"}
     assert set(paths["/api/ledger/{entry_id}"]) == {"get", "patch", "delete"}
     assert set(paths["/api/ledger/report"]) == {"get"}

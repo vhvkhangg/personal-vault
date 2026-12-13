@@ -11,8 +11,14 @@ from uuid import UUID
 from django.db import IntegrityError, transaction
 
 from apps.vault import adapters
-from apps.vault.models import DUPLICATE_NAME_MESSAGE, NAME_MAX_LENGTH, EntryName, NameLanguage
-from apps.vault.selectors import VaultError, get_entry, get_name
+from apps.vault.models import (
+    DUPLICATE_NAME_MESSAGE,
+    NAME_MAX_LENGTH,
+    Entry,
+    EntryName,
+    NameLanguage,
+)
+from apps.vault.selectors import VaultError, get_entry, get_name, list_names
 from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from shared.privacy import PrivacyMode
 
@@ -50,6 +56,26 @@ def _make_primary(name: EntryName) -> None:
     name.is_primary = True
 
 
+def _checked_name(text: str) -> tuple[str, str]:
+    cleaned = unicodedata.normalize("NFC", text).strip()
+    normalized = normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH)
+    if normalized is None:
+        raise InvalidName
+    return cleaned, normalized
+
+
+def _insert_name(entry: Entry, text: str, normalized: str, language: str) -> EntryName:
+    try:
+        with transaction.atomic():  # savepoint: a parallel add of the same name
+            name = EntryName.objects.create(
+                entry=entry, text=text, language=language, normalized=normalized
+            )
+    except IntegrityError:
+        raise DuplicateName from None
+    adapters.index_name(name.pk.hex, normalized)
+    return name
+
+
 @transaction.atomic
 def add_name(
     entry_id: UUID,
@@ -61,21 +87,38 @@ def add_name(
     now: datetime,
 ) -> EntryName:
     entry = get_entry(entry_id, mode=mode)
-    cleaned = unicodedata.normalize("NFC", text).strip()
-    normalized = normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH)
-    if normalized is None:
-        raise InvalidName
+    cleaned, normalized = _checked_name(text)
     first = not EntryName.objects.filter(entry=entry).exists()
-    try:
-        with transaction.atomic():  # savepoint: a parallel add of the same name
-            name = EntryName.objects.create(
-                entry=entry, text=cleaned, language=language, normalized=normalized
-            )
-    except IntegrityError:
-        raise DuplicateName from None
+    name = _insert_name(entry, cleaned, normalized, language)
     if primary or first:
         _make_primary(name)
-    adapters.index_name(name.pk.hex, normalized)
+    save_with_stamp(entry, now=now, fields=[])
+    ensure_still_visible(entry.pk, mode=mode)
+    return name
+
+
+@transaction.atomic
+def rename_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime, text: str) -> EntryName:
+    """Replace the primary name, promoting an existing alias when it matches."""
+    entry = get_entry(entry_id, mode=mode)
+    cleaned, normalized = _checked_name(text)
+    names = list_names(entry_id, mode=mode)
+    primary = names.filter(is_primary=True).first()
+    if primary is not None and primary.text == cleaned:
+        return primary
+
+    name = names.filter(normalized=normalized).first()
+    if name is None:
+        language = primary.language if primary is not None else NameLanguage.VI
+        name = _insert_name(entry, cleaned, normalized, language)
+    elif name.text != cleaned:
+        name.text = cleaned
+        name.save(update_fields=["text"])
+
+    if not name.is_primary:
+        _make_primary(name)
+        if primary is not None:
+            primary.delete()  # the deletion trigger drops the old name's index rows
     save_with_stamp(entry, now=now, fields=[])
     ensure_still_visible(entry.pk, mode=mode)
     return name

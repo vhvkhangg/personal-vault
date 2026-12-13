@@ -49,6 +49,9 @@ ALLOWED_NAMES = {
         "EntryChoiceField",
         "NamedEntryForm",
         "SENSITIVITY_FIELDS",
+        "TagFilter",
+        "TitledEntryForm",
+        "entry_tag_choices",
     },
     "apps.vault.admin_filters": {
         "RecordTypeFilter"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -11,7 +12,7 @@ from django.db.models import Count
 
 from apps.vault import indexing
 from apps.vault.models import TAG_NAME_MAX_LENGTH, Entry, EntryTag, Tag, TagGroup
-from apps.vault.selectors import NotFoundError, VaultError, get_entry, get_tag
+from apps.vault.selectors import NotFoundError, VaultError, get_entry, get_tag, list_entry_tags
 from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from apps.vault.services.outbox import delete_record, insert_record, save_record
 from shared.privacy import PrivacyMode
@@ -58,6 +59,10 @@ class PrivateModeRequired(VaultError):
     """Tag and group management works only in PRIVATE mode."""
 
     public_message = "Quản lý tag và nhóm tag chỉ làm được ở chế độ riêng tư (PIN)."
+
+
+class OneTagPerGroup(VaultError):
+    public_message = "Nhóm tag chỉ chọn một (như Kết thúc) chỉ nhận một tag cho mỗi mục."
 
 
 def _require_private(mode: PrivacyMode) -> None:
@@ -236,3 +241,36 @@ def untag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetim
     if deleted:
         save_with_stamp(entry, now=now, fields=[])
         ensure_still_visible(entry.pk, mode=mode)
+
+
+def check_tag_choice(tag_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    """Resolve the chosen ids and enforce each single-choice group."""
+    wanted = dict.fromkeys(tag_ids)
+    tags = [get_tag(tag_id, mode=mode) for tag_id in wanted]
+    single_choice_groups: set[UUID] = set()
+    for tag in tags:
+        if tag.group.single_choice:
+            if tag.group_id in single_choice_groups:
+                raise OneTagPerGroup
+            single_choice_groups.add(tag.group_id)
+    return set(wanted)
+
+
+@transaction.atomic
+def set_entry_tags(
+    entry_id: UUID, tag_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime
+) -> None:
+    """Replace the visible portion of an entry's tags in one sync revision."""
+    entry = get_entry(entry_id, mode=mode)
+    wanted = check_tag_choice(tag_ids, mode=mode)
+    current = {tag.pk for tag in list_entry_tags(entry_id, mode=mode)}
+    if wanted == current:
+        return
+    removed = current - wanted
+    if removed:
+        EntryTag.objects.filter(entry=entry, tag_id__in=removed).delete()
+    EntryTag.objects.bulk_create(
+        EntryTag(entry=entry, tag_id=tag_id) for tag_id in sorted(wanted - current)
+    )
+    save_with_stamp(entry, now=now, fields=[])
+    ensure_still_visible(entry.pk, mode=mode)
