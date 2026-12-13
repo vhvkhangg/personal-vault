@@ -164,6 +164,9 @@ migrations forward and back to zero.
   once a wallet has entries", "category used by an entry": slice 2. Monthly report and
   totals across currencies: slice 3.
 - Budgets and recurring entries (brief §6.2).
+- Wording, for slice 1b (messages): an emptied date on a change answers the range
+  message; a plain "Cần ngày bắt đầu." would read better. The admin currency filter
+  shows Vietnamese names while the list shows codes.
 - Owner-added currencies (gold, crypto, reward points): not in Phase 6; a slice of their
   own when the owner needs them, with a sensitivity rule for the rows the owner adds
   ([privacy.md](../privacy.md) → reference lists).

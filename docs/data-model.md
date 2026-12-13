@@ -36,6 +36,9 @@ erDiagram
   PERSON ||--o{ RELATIONSHIP : "link row"
   PERSON ||--o{ CREDIT : "link row"
   ENTRY ||--o{ CREDIT : "work"
+  ENTRY ||--o| WALLET : "is a"
+  WALLET }o--|| CURRENCY : "in"
+  CATEGORY |o--o{ CATEGORY : "children (two levels)"
 ```
 
 ## `vault.Entry`
@@ -73,7 +76,7 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 
 ## Sync records (Phase 5)
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
-reference rows, platforms, relationships and credits (a link has its own rev and leaves
+reference rows, platforms, relationships, credits and finance categories (a link has its own rev and leaves
 its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
 id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried
 it (so a lost bundle can be sent again). Ids and revs only. Seeded rows share the
