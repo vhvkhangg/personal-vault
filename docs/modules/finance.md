@@ -43,8 +43,9 @@ to markdown. Ledger entries and balances that move come in slice 2.
   đầu, default: today in Asia/Ho_Chi_Minh). Negative is allowed (a credit card or a loan
   owes money).
 - **Currency** can change while the wallet has no entries (slice 2 adds that guard): the
-  opening balance keeps its written value ("1500000" VND → "1500000.00" USD) and the
-  change is refused when that value has more decimals than the new currency allows.
+  opening balance keeps its value ("1500000" VND → "1500000.00" USD; "1500000.00" USD →
+  "1500000" VND, trailing zeros fit). It is refused, with a message that asks for the
+  opening balance again, only when real decimals would be lost ("12.34" USD → VND).
 - **Closed** (Đã đóng): an account the owner no longer uses. It stays with its history,
   sorts last, and slice 2 refuses new entries in it. Closing is not trashing.
 - **Categories** (`CategoryFlow`: Chi (expense), Thu (income)) are two levels at most:
@@ -105,6 +106,21 @@ Admin (PRIVATE mode, like all admin): wallets through the services with the shar
 kit (trash on delete, primary-name field, live rows only), amounts typed as decimal
 text; categories added, renamed, moved and deleted there through the services.
 
+### How the owner uses it (admin)
+- **Thêm ví**: Tài chính → Ví → Thêm. Tên "Tiền mặt", loại Tiền mặt, tiền tệ đã chọn
+  sẵn VND, số dư đầu `1500000` (help text: "Ví dụ: 1500000 (VND), -12.34 (USD); số âm
+  cho thẻ tín dụng hay khoản nợ; không dùng dấu ngăn hàng nghìn"), ngày bắt đầu để trống
+  = hôm nay. Typing `1.500.000` is refused with that same guidance, never guessed.
+- **Danh sách ví**: open wallets first, grouped by type; the balance column reads
+  `1 500 000 VND` (digits grouped by spaces, for reading only); filters by type,
+  currency and "Đã đóng".
+- **Danh mục**: the list reads as the tree (each top category followed by its children,
+  in Vietnamese order) with a filter Thu/Chi; the parent picker shows "Chi · Ăn uống",
+  only top categories of the same flow, and says why it is empty for a category that
+  has children. Deleting a category that has children names those children.
+- Every message the owner reads is Vietnamese (the module's errors included), and
+  admin and API show the same text (one message per rule, in the service).
+
 ### Export
 `wallets.md` (rows only in an export that includes PRIVATE; the PUBLIC-only file has no
 rows, like any module whose entries are all hidden): Tên · Tên khác · Loại · Tiền tệ · Số dư đầu (decimal text with the
@@ -120,6 +136,10 @@ with the ledger (slice 2).
 - The reference currencies stay the same in both modes ([vault.md](vault.md) → Slice 8);
   no count of wallets per currency is shown anywhere.
 - Model `__str__` returns the id (wallets and categories).
+- Sync: a received category goes through the tree rules before it is written (a check
+  registered in `vault.record_checks`, [sync.md](sync.md) → Slice 4); a refusal is a
+  clash in the conflict queue. Two machines that each move one top category under the
+  other would otherwise make a loop with no root.
 - Canary: wallets of each type with the canary in names and notes, one closed, one
   trashed; an owner-made category and a child named with the canary; probes for every
   endpoint and filter, writes included, with the positive control in PRIVATE mode.
@@ -149,3 +169,7 @@ Decisions (owner, 2026-12-13): app label `finance`; the whole module PRIVATE-mod
 refused); no owner-added currencies in Phase 6; categories two levels with a fixed flow
 and the seeded list above; the seven wallet types above; "Đã đóng" on wallets;
 `wallets.md` has rows only in an export that includes PRIVATE.
+Settled in review (Claude, 2026-12-13, under the owner's rules of that day: technical
+choices are Claude's, the owner's experience is part of done): trailing zeros fit on a
+currency change; Vietnamese messages for this module; the admin walk-through above; the
+sync tree check.

@@ -66,6 +66,10 @@ rules apply. Findings are fixed before the next phase starts.
 - [ ] `/check` green and CI green.
 - [ ] Tests for the slice's business and privacy rules, including the canary scan when
       the slice touches data.
+- [ ] The owner's experience (owner, 2026-12-13): what the owner sees and types reads
+      well in Vietnamese (labels, help texts with an example, messages), with sensible
+      defaults and order and no dead end, in admin and commands alike. A gap here is an
+      **important** review finding.
 - [ ] Review has no blocker or important findings.
 - [ ] Spec, docs and diagrams updated; `docs/PROGRESS.md` updated.
 - [ ] No secret or real data in the diff; committed and pushed.

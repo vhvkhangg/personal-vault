@@ -25,6 +25,12 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 - Label claims: verified / inference / assumption / estimate. Say when unsure.
 - Push back when a request or decision has a problem; do not agree for the sake of it.
 - Explain technical terms briefly; the owner is not expected to read code.
+- **Technical choices are the agents' (owner, 2026-12-13)**: pick the option judged best
+  and record why; ask the owner only what they will see or do, in plain words with an
+  everyday example.
+- **The owner's experience is part of done (owner, 2026-12-13)**, before the UI phase
+  too: Vietnamese labels, help texts and messages, sensible defaults
+  (`docs/workflow.md` → Definition of Done).
 - **Hand-offs (owner, 2026-12-08)**: Claude ends every run with the next step; when it
   is Codex's, Claude gives the prompt to paste in a code block. Codex ends with its report
   only, no prompt: the owner pastes that report into Claude Code, which reviews it.

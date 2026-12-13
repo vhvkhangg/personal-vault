@@ -14,6 +14,10 @@ Use this outline, kept to what the slice needs:
 ## Purpose
 One paragraph: what the owner uses it for.
 
+## How the owner uses it
+Two to four everyday walk-throughs with real-looking example values (what the owner
+opens, types and sees, the messages included). Each one becomes a test.
+
 ## Default sensitivity
 PUBLIC or PRIVATE, and which records may differ. NSFW → PRIVATE.
 

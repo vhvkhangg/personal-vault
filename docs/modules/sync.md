@@ -367,6 +367,9 @@ rev of its tombstone (kept, below); a record never seen has none.
   to the record (children not in it are deleted); another record: its row. Rows are
   saved as stored (`save_base(raw=True)`, as Django's `loaddata` does): no `save()`
   override, signal or service rule runs, because the other machine already applied them.
+  The one exception is a rule that spans records, which two machines can each keep and
+  still break together (two category moves that make a loop): a module registers such a
+  check in `vault.record_checks`, and a refusal is a clash (finance, 2026-12-13).
   Then the search index is updated for every entry touched (a tag's entries when a tag
   changed), as a local write does.
 - Tombstones: this machine keeps the rev of every record deleted here (its tombstone in
