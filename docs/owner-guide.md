@@ -41,11 +41,11 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 
 ## 2. Dùng hằng ngày
 
-- **Mở app**: chạy `scripts\start.cmd`. App luôn mở ở chế độ **PUBLIC** (công khai):
+- **Mở app**: chạy `scripts\start.cmd`. App luôn mở ở chế độ **công khai** (PUBLIC):
   chỉ thấy những gì xem trước mặt người khác cũng được.
-- **Xem mục riêng tư** (tài chính, người quen, NSFW…): nhập PIN → chế độ **PRIVATE**.
-  Trang admin chỉ dùng được ở PRIVATE. Bấm **Khóa** ở đầu trang để khóa ngay; để yên 10
-  phút cũng tự khóa.
+- **Xem mục riêng tư** (tài chính, người quen, NSFW…): nhập PIN → **chế độ riêng tư**
+  (PRIVATE). Trang admin chỉ dùng được ở chế độ riêng tư. Bấm **Khóa** ở đầu trang để
+  khóa ngay; để yên 10 phút cũng tự khóa.
 - **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
   **Đồng bộ → Máy này → Đồng bộ ngay**.
 - **Sao lưu tự chạy**: mỗi ngày một lần khi app đang mở, vào `PV-Backup` trên Drive. App
@@ -126,8 +126,8 @@ Khi nào: ổ cứng hỏng, cài lại Windows, hoặc lỡ tay làm hỏng d�
 
 ## 7. Quên mật khẩu, PIN, passphrase
 
-- **Quên PIN**: tắt app, chạy lệnh dưới (gõ `RESET` khi được hỏi), mở app và đặt PIN mới
-  bằng mật khẩu đăng nhập.
+- **Quên PIN**: tắt app, chạy lệnh dưới (gõ `RESET` khi lệnh hỏi "Gõ RESET để quên PIN
+  hiện tại"), mở app và đặt PIN mới bằng mật khẩu đăng nhập.
   ```powershell
   $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py reset_pin
   ```

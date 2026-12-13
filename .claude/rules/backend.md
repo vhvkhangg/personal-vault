@@ -25,6 +25,15 @@ Each app under `backend/apps/<app>/` has only the files it needs from:
 - Text from users is stored NFC-normalised (`unicodedata.normalize("NFC", …)`; names
   are compared through `shared.text.normalize_name`).
 
+## Owner-facing text (owner, 2026-12-13; finance.md → Slice 1b)
+- Labels on the models (`verbose_name`, `help_text` with an example, choice labels,
+  `Meta` and `AppConfig` names), in Vietnamese; familiar English words stay (tag, link,
+  handle, ID, follow, PIN, NSFW, passphrase). Every `public_message`, constraint
+  `violation_error_message` and command `help`/output is a Vietnamese sentence, fixed per
+  rule, one constant when a constraint and a service share the rule.
+  `backend/tests/test_owner_text.py` enforces it; Django's missing texts go in
+  `backend/locale/vi/` (`uv run python scripts/compile_messages.py`).
+
 ## Services (writes)
 - One function per use case, keyword-only arguments, full type hints, returns the model.
 - Wrap multi-row writes in `transaction.atomic()`.

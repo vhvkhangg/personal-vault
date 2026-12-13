@@ -245,6 +245,7 @@ English.
    and no table is rebuilt.
 5. **Django's texts.** A project catalogue (`LOCALE_PATHS`) fills every text Django
    6.1.4's Vietnamese catalogue lacks (missing, empty or fuzzy) in `django.contrib.admin`
+   (its JavaScript catalogue `djangojs` too: the date picker, the action alert)
    and in `django.conf`, except language names, the debug and welcome pages and the
    task states; it also fixes the two the owner sees most: "Hãy sửa lỗi bên dưới." (one
    or several errors), the action button "Chạy", and "Đăng xuất" for both of
@@ -404,7 +405,7 @@ English.
   `sync_received_once` "Gói này đã nhận rồi."; `sync_one_open_conflict` "Bản ghi này
   đã có một xung đột đang mở."; `sync_one_tombstone` "Bản ghi này đã được ghi nhận là
   xóa hẳn."; `sync_one_open_give_up` "Máy này đã có một lần bỏ gói đang chờ."
-- `users`: API "Sai tên đăng nhập hoặc mật khẩu.", "Sai PIN.", "Chưa đăng nhập.",
+- `users`: API "Sai tên đăng nhập hoặc mật khẩu.", "PIN không đúng." (one text with the PIN screen), "Chưa đăng nhập.",
   "Kiểm tra bảo mật (CSRF) không thành công: tải lại trang rồi thử lại.";
   `users_single_account`, `users_is_owner_true` "App chỉ có một tài khoản đăng nhập."
 - `finance` constraints: the matching `public_message` (opening balance: "Số tiền quá
@@ -441,10 +442,20 @@ canary scan unchanged.
 
 ### Deferred
 - The UI phase writes its own field messages for the API's 422 answers.
+- Wording nits left by review (for the next slice that touches these files): the
+  conflict confirmation button still reads "Xoá hẳn" (`conflict_confirm.html`, the spec
+  spells "xóa"); the account and follow-decision forms show the date message for every
+  `InvalidDecision` (a reason over 500 characters after normalisation reads as a date
+  error); `compile_messages.py --po` is unused; the tag-group admin filter reads
+  `TagGroup` without a selector (PRIVATE-only admin, no leak).
 
 Decisions (owner, 2026-12-13): the scope above; familiar English words stay where they
 read better; "công khai" / "riêng tư" on screen; "Dữ liệu chung" and "Đăng nhập" on the
-admin home; the `backend/locale/` folder. Settled by Claude (technical): labels on the
+admin home; the `backend/locale/` folder. Settled in review (Claude, 2026-12-13): the
+outbox detail page shows the record label; one text per rule in the admin forms too
+(identity, decision date, credit role, PIN: "PIN không đúng."); the name field's example
+per form; language and currency name examples of their own; the `djangojs` catalogue.
+Settled by Claude (technical): labels on the
 models (state-only migrations, one source for forms, columns and filters); Django's
 gaps through a gettext catalogue with a committed `.mo` built by a stdlib script (no
 gettext tools on Windows, no new dependency); the guard test.
