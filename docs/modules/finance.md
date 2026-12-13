@@ -714,3 +714,109 @@ changes; `CategoryHasEntries` names the trash (its entries may sit in a trashed 
 `ledger_rows` uses `vault.visible_links`; one `FinanceAmountOutOfRange` for wallets and
 entries; the canary export probes come from the exporter registry. The PRIVATE file is
 `ledger-all.md`, as every export ([portability.md](portability.md)).
+
+## Slice 3 — Monthly report
+
+### What the owner gets
+In admin (PRIVATE mode): **Tài chính → Giao dịch → Báo cáo tháng** for any month up to
+this one. It shows what came in and went out by category, each wallet's balance at the
+start and end of the month, and how the last 12 months compare. The same numbers come
+from the API for the UI phase. Nothing is stored: the report is computed from the
+ledger every time.
+
+### What the report holds (one month, per currency)
+Wallets of different currencies are never added together: each currency the month
+touches gets its own block, VND first, then by code (converting would need a rate the owner
+types every month).
+- **Tổng quan**: Thu, Chi and Chênh lệch (Thu − Chi) of the month. Transfers are neither
+  Thu nor Chi (the owner's money only moves), so a cross-currency transfer changes no
+  total.
+- **Chi theo danh mục** and **Thu theo danh mục**: each top category with the sum of
+  its own entries and its children's, its share of the month's Chi (or Thu) as a whole
+  percent, largest first (ties in Vietnamese order); under it its children, largest
+  first, and a line "Chung" for entries filed on the top category itself (shown only
+  when there are both). A category with no entry that month is left out.
+- **Ví**: each wallet in this currency that existed by the month's last day
+  (`opened_on` ≤ that day) and is not in the trash, in the wallet-list order: Đầu tháng
+  · Thu · Chi · Chuyển vào · Chuyển ra · Cuối tháng. Đầu tháng is the balance at the end
+  of the previous month (the opening balance when the wallet started during this month);
+  Cuối tháng = Đầu tháng + Thu − Chi + Chuyển vào − Chuyển ra, so the row checks against
+  the bank app. A closed wallet shows only when it moved that month or its balance is not
+  zero. The block ends with the sum of the column (Tổng).
+- **12 tháng gần đây**: Thu, Chi, Chênh lệch of the chosen month and the 11 before it,
+  newest first, months without entries showing 0.
+
+Every amount is the visible entries' exact sum (the slice 2 rule: entries of a wallet in
+the trash count nowhere), shown grouped by spaces with the currency code ("1 455 000
+VND"); a share rounds half up ("33%"; a share under 0.5% reads "< 1%").
+
+### Reads (selectors)
+- `monthly_report(*, mode, month: date)` (the month's first day) → `MonthlyReport`, plain
+  frozen dataclasses (`CurrencyBlock`, `CategoryLine`, `WalletLine`, `MonthTotals`), no
+  model instances; database sums grouped by currency, flow and category (no Python loop
+  over entries). PUBLIC mode: a report with no blocks, the same for every month.
+- A month after this one (Asia/Ho_Chi_Minh) or outside 01/1900–12/2100 is refused
+  (`InvalidReportMonth`, "Chọn một tháng từ 01/1900 đến tháng này."), in both modes
+  alike (the check reads no data). Reads only: no
+  write, no outbox, nothing to sync.
+
+### API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/ledger/report?month=2026-12` | The report (default: this month); 400 for a bad month |
+
+It reads `{month, currencies: [{currency, totals: {income, expense, net}, expense,
+income, wallets, wallet_total, months}]}`, amounts as decimal text, shares as whole
+numbers, wallet and category ids with their names. The month goes in the query string
+(a date, not a name).
+
+### Admin
+- **Báo cáo tháng**: a page of the ledger admin (`ledger/report/`), linked from the
+  ledger list ("Báo cáo tháng", top right) and from the wallet list. A month field
+  ("Tháng", the browser's month picker, `max` this month, default this month) and "Xem";
+  the title "Báo cáo tháng 12/2026". Each currency block as above, in tables; each category line links to the
+  ledger filtered on that category and month, each wallet line to the ledger filtered on
+  that wallet and month, each month of the 12-month table to that month's report.
+- Empty states: a month with no entry: "Tháng này chưa có giao dịch." above the wallet
+  table (balances still show); no wallet at all: "Chưa có ví: thêm ví ở Tài chính → Ví
+  trước." A refused month shows `InvalidReportMonth`'s text and this month's report.
+- Labels: "Tổng quan", "Thu", "Chi", "Chênh lệch", "Chi theo danh mục", "Thu theo danh
+  mục", "Danh mục", "Số tiền", "Tỷ lệ", "Chung", "Ví", "Đầu tháng", "Chuyển vào",
+  "Chuyển ra", "Cuối tháng", "Tổng", "12 tháng gần đây", "Tháng".
+
+### How the owner uses it (admin)
+1. **Tháng này**: Giao dịch → Báo cáo tháng. Block VND: Thu 20 000 000, Chi 4 500 000,
+   Chênh lệch 15 500 000. Chi theo danh mục: Ăn uống 1 200 000 (27%), under it Cà phê
+   300 000 and Chung 900 000; Nhà ở 3 000 000 (67%)…
+2. **Đối chiếu ví**: the Ví table, row Tiền mặt: Đầu tháng 1 500 000, Chi 1 200 000,
+   Chuyển vào 2 000 000, Cuối tháng 2 300 000, the same as the wallet list today.
+3. **Xem kỹ**: click "Cà phê" → the ledger of Cà phê in 12/2026.
+4. **Tháng trước**: pick 11/2026, or click it in the 12-month table.
+5. **Có USD**: a second block USD below VND with its own totals; no sum across them.
+
+### Privacy notes
+- PUBLIC mode: the API answers an empty report (no block, no month, no count) whatever
+  the data, so the canary's differential check holds; the admin page is PRIVATE-only, as
+  all admin. No total, share or month list reaches PUBLIC mode.
+- Category and wallet names appear only in PRIVATE mode; the URL carries the month and
+  ids only. Logs: none.
+- Canary: probes for the report with this month, a past month, a refused month and no
+  month; the positive control in PRIVATE mode finds the canary wallet and category names.
+
+### Tests (written first)
+Totals per flow and currency (transfers counted in no total); category roll-up with
+children, "Chung", shares (rounding, "< 1%"), order and ties; wallet rows (start from
+the previous month, a wallet started this month, Cuối tháng equal to today's balance in
+this month, a closed wallet shown or hidden, the column sum); 12 months with empty
+months; trashed wallets counted nowhere; month bounds and the refusal; PUBLIC mode empty
+and identical whatever the data; the API shape; the admin page, its links, picker and
+empty states; the query count stays flat as entries grow; canary.
+
+### Deferred
+- Totals converted to one currency, budgets per category, charts (Phase 9 UI dashboard),
+  a markdown export of the report, a yearly report: when the owner asks.
+
+Decisions (owner, 2026-12-13): totals per currency, never converted; the 12-month table.
+Settled by Claude (technical): computed on every view, nothing stored or synced;
+transfers in no total; the "Chung" line; the wallet table that checks against the bank;
+the browser's month field; an empty report in PUBLIC mode.
