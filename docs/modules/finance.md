@@ -725,8 +725,8 @@ from the API for the UI phase. Nothing is stored: the report is computed from th
 ledger every time.
 
 ### What the report holds (one month, per currency)
-Wallets of different currencies are never added together: each currency the month
-touches gets its own block, VND first, then by code (converting would need a rate the owner
+Wallets of different currencies are never added together: each currency that has a
+wallet row in the month (below) gets its own block, even with no entry that month, VND first, then by code (converting would need a rate the owner
 types every month).
 - **Tổng quan**: Thu, Chi and Chênh lệch (Thu − Chi) of the month. Transfers are neither
   Thu nor Chi (the owner's money only moves), so a cross-currency transfer changes no
@@ -735,7 +735,8 @@ types every month).
   its own entries and its children's, its share of the month's Chi (or Thu) as a whole
   percent, largest first (ties in Vietnamese order); under it its children, largest
   first, and a line "Chung" for entries filed on the top category itself (shown only
-  when there are both). A category with no entry that month is left out.
+  when there are both). A child's and "Chung"'s share are of the month's whole Chi (or
+  Thu), as the top's. A category with no entry that month is left out.
 - **Ví**: each wallet in this currency that existed by the month's last day
   (`opened_on` ≤ that day) and is not in the trash, in the wallet-list order: Đầu tháng
   · Thu · Chi · Chuyển vào · Chuyển ra · Cuối tháng. Đầu tháng is the balance at the end
@@ -766,17 +767,20 @@ VND"); a share rounds half up ("33%"; a share under 0.5% reads "< 1%").
 | GET | `/api/ledger/report?month=2026-12` | The report (default: this month); 400 for a bad month |
 
 It reads `{month, currencies: [{currency, totals: {income, expense, net}, expense,
-income, wallets, wallet_total, months}]}`, amounts as decimal text, shares as whole
-numbers, wallet and category ids with their names. The month goes in the query string
+income, wallets, wallet_total, months}]}`, amounts as decimal text, shares as the text
+shown ("33%", "< 1%"), wallet and category ids with their names. PUBLIC mode answers
+`{"currencies": []}` (no `month` either). The month goes in the query string
 (a date, not a name).
 
 ### Admin
 - **Báo cáo tháng**: a page of the ledger admin (`ledger/report/`), linked from the
   ledger list ("Báo cáo tháng", top right) and from the wallet list. A month field
   ("Tháng", the browser's month picker, `max` this month, default this month) and "Xem";
-  the title "Báo cáo tháng 12/2026". Each currency block as above, in tables; each category line links to the
-  ledger filtered on that category and month, each wallet line to the ledger filtered on
-  that wallet and month, each month of the 12-month table to that month's report.
+  the title "Báo cáo tháng 12/2026". Each currency block as above, in tables; each
+  category line links to the ledger filtered on that category and month ("Chung" stays
+  text: the filter of a top category includes its children), each wallet line to the
+  ledger filtered on that wallet and month, each month of the 12-month table to that
+  month's report (a month before 01/1900 stays text).
 - Empty states: a month with no entry: "Tháng này chưa có giao dịch." above the wallet
   table (balances still show); no wallet at all: "Chưa có ví: thêm ví ở Tài chính → Ví
   trước." A refused month shows `InvalidReportMonth`'s text and this month's report.
@@ -815,8 +819,20 @@ empty states; the query count stays flat as entries grow; canary.
 ### Deferred
 - Totals converted to one currency, budgets per category, charts (Phase 9 UI dashboard),
   a markdown export of the report, a yearly report: when the owner asks.
+- Nits left by review (for the next slice that touches finance): `monthly_report` opens
+  `transaction.atomic` (with `IMMEDIATE`, a write lock for a read; harmless today since
+  every PRIVATE request saves its session anyway, but no other read does it);
+  `reports.py` calls `selectors._ledger_sum` and `_wallet_sort_key` (make them public,
+  input from `ledger_rows` only); a second `"VND"` literal (`admin.py`); the report's
+  label tests match substrings; the canary's last-month probe has no data to find and
+  its months are computed at import (a run across a month's end could fail); a currency
+  whose only wallets are closed at zero and idle that month loses its block, its
+  12-month history too.
 
 Decisions (owner, 2026-12-13): totals per currency, never converted; the 12-month table.
 Settled by Claude (technical): computed on every view, nothing stored or synced;
 transfers in no total; the "Chung" line; the wallet table that checks against the bank;
 the browser's month field; an empty report in PUBLIC mode.
+Settled in review (Claude, 2026-12-13): a block per currency with a wallet row (balances
+show in an empty month); PUBLIC mode's API answer without `month`; shares as text;
+"Chung" and months before 01/1900 without links; children's shares of the whole month.

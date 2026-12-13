@@ -82,6 +82,19 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   ví khác, nên số dư ví kia cũng đổi cho tới khi lấy ví ra khỏi thùng rác.
 - Xóa một giao dịch là xóa hẳn, không vào thùng rác.
 
+### Báo cáo tháng
+
+- Vào **Tài chính → Giao dịch → Báo cáo tháng** (có cả nút ở danh sách Ví). Chọn
+  **Tháng** rồi bấm **Xem**; mặc định là tháng này.
+- Mỗi tiền tệ một khối riêng (VND trước), không cộng chung: **Tổng quan** (Thu, Chi,
+  Chênh lệch), **Chi theo danh mục** và **Thu theo danh mục** (danh mục cha kèm phần
+  trăm, danh mục con bên dưới; "Chung" là phần ghi thẳng vào danh mục cha), bảng **Ví**
+  (Đầu tháng · Thu · Chi · Chuyển vào · Chuyển ra · Cuối tháng, để đối chiếu với app ngân
+  hàng) và **12 tháng gần đây**.
+- Chuyển tiền giữa các ví của anh không tính là Thu hay Chi. Bấm một danh mục hay một ví
+  để xem các giao dịch đó trong tháng; bấm một tháng trong bảng 12 tháng để mở báo cáo
+  tháng đó.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
