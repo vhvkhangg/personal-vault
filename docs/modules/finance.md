@@ -210,15 +210,17 @@ English.
   for a wrong call), the per-field details of the API's 422 answers (the UI phase
   writes its own field messages), Django's built-in command options (`--verbosity`…),
   Django's debug pages.
-- Loan words: [NEEDS CLARIFICATION: keep "tag, link, handle, ID, follow, PIN, NSFW,
-  passphrase" as the owner already uses them, or translate them?]
-- PUBLIC/PRIVATE on screen: [NEEDS CLARIFICATION: "công khai" / "riêng tư" (and
-  "chế độ riêng tư (PIN)") instead of PUBLIC/PRIVATE?]
-- Admin home groups: [NEEDS CLARIFICATION: "Vault" → "Dữ liệu chung", "Users" →
-  "Đăng nhập", its model "tài khoản đăng nhập" (not to be confused with Tài khoản in
-  Người)?]
-- Django's missing texts: a project translation file under `backend/locale/vi/`
-  ([NEEDS CLARIFICATION: new folder, ask-first item]).
+- English words stay where they read better (owner, 2026-12-13: "not everything has
+  to be Vietnamese"): the everyday terms the owner already uses (tag, link, handle,
+  ID, follow / unfollow, PIN, NSFW, passphrase, Extra, HE / BE) and technical names
+  (PowerShell, `.env`, `PV_SYNC_DIR`, file and command names). A translation that reads
+  stiffer than the English word is a review finding too, not only an English leftover.
+- On screen PUBLIC/PRIVATE read "công khai" / "riêng tư", the mode "chế độ riêng tư
+  (PIN)" (owner, 2026-12-13); code, logs and docs keep `PUBLIC`/`PRIVATE`.
+- Admin home: "Vault" → "Dữ liệu chung"; "Users" → "Đăng nhập", its model "tài khoản
+  đăng nhập", apart from the social "Tài khoản" in Người (owner, 2026-12-13).
+- Django's missing texts: a project catalogue in `backend/locale/vi/LC_MESSAGES/`
+  (new folder approved by the owner, 2026-12-13).
 
 ### Rules
 1. **Labels.** Every model in `apps.*` has an explicit `verbose_name` and
@@ -227,9 +229,10 @@ English.
    `fields` or `readonly_fields`) has an explicit Vietnamese `verbose_name`, lower case
    (admin capitalises it); every admin column method has `description` and every list
    filter a `title`. Labels follow [glossary.md](../glossary.md).
-2. **Help texts.** A field where the owner types free text, a number or a date has a
-   help text with an example (the table below); a choice or a tick box has one only
-   when its effect is not obvious.
+2. **Help texts.** A field where the owner types free text or a number has a help text
+   with an example (the list below); a date (the admin's calendar picker) states only its
+   limit or its empty meaning; a choice or a tick box has one only when its effect is
+   not obvious.
 3. **Messages.** Every `public_message` and every message an admin view, form or
    command shows is a Vietnamese sentence ending with a full stop, fixed per rule (never
    a record's value: [privacy.md](../privacy.md)), and says what to do when the owner
@@ -240,16 +243,20 @@ English.
    Vietnamese `violation_error_message` (finance's too). The change is state-only
    (`AlterConstraint`, `AlterField`, `AlterModelOptions`): `sqlmigrate` prints no SQL
    and no table is rebuilt.
-5. **Django's texts.** A project catalogue (`LOCALE_PATHS`) fills what Django 6.1.4's
-   Vietnamese catalogue lacks in `django.contrib.admin` and the form and model
-   validation messages of `django.conf` (language names, debug and welcome pages
-   excluded). The compiled `.mo` is committed (a fresh checkout works without
+5. **Django's texts.** A project catalogue (`LOCALE_PATHS`) fills every text Django
+   6.1.4's Vietnamese catalogue lacks (missing, empty or fuzzy) in `django.contrib.admin`
+   and in `django.conf`, except language names, the debug and welcome pages and the
+   task states; it also fixes the two the owner sees most: "Hãy sửa lỗi bên dưới." (one
+   or several errors), the action button "Chạy", and "Đăng xuất" for both of
+   Django's logout texts. The compiled `.mo` is committed (a fresh checkout works without
    gettext tools) and the gate fails when it is older than the `.po`.
 6. **Commands.** `help`, argument help, prompts and output of every command in
    `apps.*` are Vietnamese; confirmation words stay ASCII (`yes`, `RESET`).
 7. **Raw names.** The owner never reads an internal name: the outbox and conflict lists
-   show record types through one shared label map (`vault.entry` → "Bản ghi chính",
-   finance's records included), never `vault.entry`.
+   (columns and the "loại bản ghi" filter) show record types through one label map that
+   covers every record the outbox can name (`vault.entry` → "Bản ghi chính",
+   `finance.category` → "Danh mục", the rest as today), never `vault.entry`; an unknown
+   name reads "Bản ghi khác".
 8. PUBLIC mode: unchanged. Admin stays PRIVATE-only; the API's messages are fixed
    texts, the same whatever the record (the fixed private-entry messages stay as they
    are); no count, name or value enters a message.
@@ -258,7 +265,7 @@ English.
 - **Thêm truyện** (Truyện → Thêm): Tên, Định dạng, Số chương ("Ví dụ: 120. Để trống
   nếu chưa biết."), Trạng thái, Tiến độ ("Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa
   50 ký tự."), Trạng thái phát hành, Năm ("Năm ra mắt, ví dụ: 2019."), Quốc gia, Ngôn ngữ
-  gốc, Nhận xét, NSFW, Ghim mức nhạy cảm. Typing năm `3000` shows "Hãy sửa lỗi bên
+  gốc, Nhận xét, NSFW, Mức nhạy cảm. Typing năm `3000` shows "Hãy sửa lỗi bên
   dưới." at the top and "Năm phải từ 1000 đến 2100, hoặc để trống." under the field.
 - **Thêm người**: chiều cao `10` → "Chiều cao phải từ 50 đến 250 cm, hoặc để trống.";
   ngày 31 tháng 2 → "Sinh nhật cần có ngày và tháng có thật."
@@ -278,7 +285,7 @@ English.
   first as in the list.
 
 ### Labels (field → nhãn; help text in quotes)
-- `vault` Entry ("mục"): sensitivity_override ghim mức nhạy cảm, choices Công khai /
+- `vault` Entry ("mục"): sensitivity_override mức nhạy cảm, choices Công khai /
   Riêng tư ("Trống: theo mặc định của phần này. NSFW luôn riêng tư."); nsfw NSFW ("Bật:
   mục này luôn riêng tư."); rating điểm ("Từ 1 đến 10; để trống nếu chưa chấm.");
   favorite yêu thích; updated_at sửa lần cuối. EntryName ("tên của mục"): entry mục,
@@ -287,8 +294,8 @@ English.
   HE hoặc BE."), position thứ tự ("Số nhỏ đứng trước, ví dụ: 0."). Tag ("tag"): group
   nhóm, name tên. EntryTag ("tag của mục"): entry mục, tag tag. Country ("quốc gia"),
   Language ("ngôn ngữ"), Currency ("tiền tệ"): code mã, alpha3 mã 3 chữ, symbol ký hiệu,
-  minor_units số chữ số lẻ, name_vi tên tiếng Việt, name_en tên tiếng Anh, common thường
-  dùng ("Bật: đứng đầu danh sách chọn."). SyncChange: entity loại bản ghi, entity_id mã
+  minor_units số chữ số thập phân, name_vi tên tiếng Việt, name_en tên tiếng Anh, common thường
+  dùng ("Bật: đứng đầu danh sách chọn."). SyncChange: entity loại bản ghi, entity_id ID
   bản ghi, base_rev phiên bản trước, rev phiên bản, operation thay đổi (choices tạo /
   sửa, xóa hẳn: the one place for `OPERATION_LABELS`), created_at lúc tạo, sent_at lúc
   gửi, bundle gói số.
@@ -314,7 +321,7 @@ English.
 - `sync` Machine: name tên máy. ReceivedBundle: machine máy gửi, sequence gói số,
   received_at lúc nhận, applied_at lúc áp dụng, given_up_at lúc bỏ hẳn, pending_hides
   lệnh ẩn đang chờ, taken_hides lệnh ẩn đã nhận. SyncProblem: machine máy, kind vấn đề,
-  sequence gói số, seen_at lúc thấy. Conflict: entity loại bản ghi, entity_id mã bản
+  sequence gói số, seen_at lúc thấy. Conflict: entity loại bản ghi, entity_id ID bản
   ghi, kind loại xung đột, machine máy kia, sequence gói số, local_rev phiên bản máy
   này, incoming bản máy kia, detected_at lúc phát hiện, closed_at lúc đóng, closed_how
   cách giải quyết. Tombstone: entity, entity_id, rev as above, deleted_at lúc xóa.
@@ -322,6 +329,8 @@ English.
   entity_id as above, revs phiên bản. GiveUp ("lần bỏ gói"): machine máy, from_sequence
   từ gói, before_sequence đến trước gói, asked_at lúc hỏi, asked_in hỏi trong gói,
   declared_in báo trong gói, resent_in gửi lại trong gói.
+- Admin columns and forms: the shared name field (`NamedEntryForm.name`) tên; the tag
+  list's group column nhóm; every other column reuses its field's label.
 - Apps: fiction Truyện, film Phim, people Người, portability Xuất dữ liệu, sync Đồng
   bộ (unchanged); vault and users per the question above.
 
@@ -423,10 +432,19 @@ A guard test over every app in `apps.*` (finance included) for rules 1, 3, 4 and
 explicit labels (a label equal to Django's default from the field or class name fails),
 a Vietnamese letter (one with a diacritic) in every `public_message`, constraint
 message and command `help`; the walk-throughs above as admin and command tests; each
-listed message asserted where it is raised; the catalogue: every Django admin text
-listed in rule 5 has a Vietnamese translation at runtime; the gate step for a stale
+listed message asserted where it is raised; the record label map covers every
+outbox name; the catalogue: every Django text in rule 5's set (computed from Django's
+own `.po` files, so an upgrade that adds texts fails the test) has a Vietnamese
+translation at runtime; the gate step for a stale
 `.mo`; migrations are state-only (`sqlmigrate` empty) and reversible to zero; the
 canary scan unchanged.
 
 ### Deferred
 - The UI phase writes its own field messages for the API's 422 answers.
+
+Decisions (owner, 2026-12-13): the scope above; familiar English words stay where they
+read better; "công khai" / "riêng tư" on screen; "Dữ liệu chung" and "Đăng nhập" on the
+admin home; the `backend/locale/` folder. Settled by Claude (technical): labels on the
+models (state-only migrations, one source for forms, columns and filters); Django's
+gaps through a gettext catalogue with a committed `.mo` built by a stdlib script (no
+gettext tools on Windows, no new dependency); the guard test.
