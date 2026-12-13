@@ -18,7 +18,7 @@ are never synced (each machine has its own login and PIN).
 
 ### What the owner gets
 - **Exactly one account** per machine (owner decision 2026-11-25), created once with
-  `createsuperuser` (README → First run). The database refuses a second account; admin
+  `createsuperuser` (owner guide → 1). The database refuses a second account; admin
   hides "add user" and "delete user" and shows the active/staff/superuser flags
   read-only, so the owner cannot lock themself out by accident.
 - Sign in at `http://127.0.0.1:8765/admin/` with username and password (Django admin
@@ -107,7 +107,7 @@ PRIVATE-mode tool, browser-side rules). This section is how `users` builds them.
 - Set the first **6-digit PIN** on a small page that asks for the account password.
   Changing it later needs PRIVATE mode (the current PIN) plus the password, so someone
   at a logged-in screen cannot replace it (owner decision 2026-11-25). A forgotten PIN
-  is cleared by the owner in a terminal with `manage.py reset_pin` (README).
+  is cleared by the owner in a terminal with `manage.py reset_pin` (owner guide → 7).
 - After login the app is in **PUBLIC** mode. Opening admin asks for the PIN first;
   the right PIN switches to **PRIVATE** and opens admin.
 - PRIVATE ends when the owner presses **Khóa** (a button in the admin header), after

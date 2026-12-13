@@ -1,0 +1,128 @@
+# Hướng dẫn dùng hằng ngày
+
+Trang này viết cho anh (chủ app), bằng tiếng Việt, theo đúng những gì app làm hôm nay.
+Mỗi khi một slice đổi cách dùng, trang này được sửa cùng lúc. Các lệnh dưới đây chạy
+trong **PowerShell**, mở ở thư mục repo (`personal-vault`).
+
+Hai chữ hay gặp:
+- **Gói thay đổi**: mỗi lần đồng bộ, máy này gói những gì anh vừa sửa thành một tệp
+  khóa bằng passphrase, bỏ vào thư mục `PV-Sync` trên Google Drive; máy kia đọc tệp đó.
+- **Passphrase**: một câu mật khẩu dài (ít nhất 12 ký tự), **giống nhau trên hai máy**,
+  dùng để khóa gói đồng bộ và bản sao lưu. Quên nó là **mất luôn các bản sao lưu**: cất
+  nó trong trình quản lý mật khẩu và chép ra giấy.
+
+## 1. Lần đầu trên một máy
+
+Làm một lần cho laptop, một lần cho máy bàn.
+
+1. Cài [uv](https://docs.astral.sh/uv/), Git và Google Drive for desktop. Trong thư mục
+   repo chạy `uv sync`.
+2. Chọn một thư mục trong Google Drive mà cả hai máy cùng thấy, ví dụ
+   `G:\My Drive\PersonalVault`. Tạo tệp `.env` ở thư mục repo (chép từ `.env.example`)
+   và thêm dòng: `PV_SYNC_DIR=G:\My Drive\PersonalVault`. App tự tạo `PV-Sync` và
+   `PV-Backup` bên trong.
+3. Tạo cơ sở dữ liệu và tài khoản đăng nhập (mật khẩu ít nhất 12 ký tự):
+   ```powershell
+   $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py migrate; uv run python backend/manage.py createsuperuser
+   ```
+4. Đặt tên máy và passphrase (app chưa chạy):
+   ```powershell
+   $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py sync_setup
+   ```
+   Ví dụ: tên `laptop` (máy bàn đặt `desktop`), rồi gõ passphrase hai lần (không hiện
+   chữ khi gõ, đó là bình thường). Passphrase được cất trong Windows Credential Manager,
+   lần sau không phải gõ lại.
+5. Mở app bằng `scripts\start.cmd`. Trình duyệt mở `http://127.0.0.1:8765/admin/`; đăng
+   nhập. Lần đầu app hỏi một **PIN 6 số** (khác mật khẩu đăng nhập).
+
+**Máy thứ hai**: làm lại 1–5 với **cùng thư mục Drive và cùng passphrase**, tên máy khác.
+Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu từ máy kia sang): ở lần đồng bộ
+đầu tiên, máy thứ hai tự nhận hết dữ liệu của máy thứ nhất.
+
+## 2. Dùng hằng ngày
+
+- **Mở app**: chạy `scripts\start.cmd`. App luôn mở ở chế độ **PUBLIC** (công khai):
+  chỉ thấy những gì xem trước mặt người khác cũng được.
+- **Xem mục riêng tư** (tài chính, người quen, NSFW…): nhập PIN → chế độ **PRIVATE**.
+  Trang admin chỉ dùng được ở PRIVATE. Bấm **Khóa** ở đầu trang để khóa ngay; để yên 10
+  phút cũng tự khóa.
+- **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
+  **Đồng bộ → Máy này → Đồng bộ ngay**.
+- **Sao lưu tự chạy**: mỗi ngày một lần khi app đang mở, vào `PV-Backup` trên Drive. App
+  giữ 14 bản theo ngày và 12 bản theo tháng. Muốn sao lưu ngay: **Máy này → Sao lưu
+  ngay**.
+- **Tắt app**: đóng cửa sổ đen của `start.cmd` (hoặc bấm Ctrl+C trong đó).
+
+## 3. Dùng hai máy: thói quen nên giữ
+
+Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
+
+1. Trên laptop, trước khi gập máy: **Đồng bộ ngay**, rồi đợi biểu tượng Google Drive báo
+   đã tải lên xong.
+2. Trên máy bàn: bật máy, đợi Google Drive tải xong, rồi mới mở app. App tự đồng bộ khi
+   mở; 3 truyện hiện ra.
+
+Quên bước 1 cũng không mất gì: những thay đổi đó nằm chờ trên laptop và sang máy bàn ở
+lần laptop đồng bộ tiếp theo. Chỉ là máy bàn chưa thấy chúng ngay.
+
+## 4. Khi có xung đột
+
+Ví dụ: anh sửa điểm của cùng một truyện trên laptop (8) và trên máy bàn (9) trước khi
+hai máy kịp đồng bộ. App không tự chọn hộ anh.
+
+1. Admin → **Đồng bộ → Xung đột**: mở dòng đó, app hiện hai bản cạnh nhau.
+2. Bấm **Giữ bản máy này** hoặc **Lấy bản máy kia**. Lựa chọn có hiệu lực ngay ở máy
+   này; lần đồng bộ tới, máy kia tự đóng xung đột của nó.
+3. Nếu lựa chọn đó xóa hẳn một bản ghi, app hỏi lại một lần, vì xóa là xóa trên cả hai
+   máy.
+
+## 5. Khi trang "Máy này" báo vấn đề
+
+| App báo | Nghĩa là | Anh làm gì |
+|:---|:---|:---|
+| thiếu gói (kèm số gói) | Drive chưa tải tệp đó về | Đợi Drive xong, bấm **Đồng bộ ngay** |
+| passphrase khác | Hai máy gõ passphrase khác nhau | Chạy `sync_setup --passphrase-only` (như mục 1.4) ở máy gõ sai |
+| app mới hơn | Máy kia chạy bản app mới hơn | Cập nhật máy này (`git pull`, `uv sync`), mở lại app |
+| trùng tên máy | Hai máy đặt cùng tên | Chạy lại `sync_setup` ở một máy với tên khác |
+| Nút **"Gói N đã mất hẳn: nhờ máy kia gửi lại"** | Tệp đó bị xóa hay hỏng trên Drive | Chỉ bấm khi chắc chắn Drive không còn tệp đó. Máy kia gửi lại ở lần đồng bộ tới |
+
+## 6. Khôi phục từ bản sao lưu
+
+Khi nào: ổ cứng hỏng, cài lại Windows, hoặc lỡ tay làm hỏng dữ liệu.
+
+1. Tắt app. Xem các bản sao lưu của máy này:
+   ```powershell
+   scripts\restore.cmd --list
+   ```
+2. Đợi Google Drive báo `PV-Sync` đã đồng bộ xong, rồi khôi phục bản muốn dùng (ví dụ
+   bản hôm qua):
+   ```powershell
+   scripts\restore.cmd <tên-tệp>
+   ```
+   Kiểm tra ngày, gõ `yes`. App đặt bản sao lưu vào chỗ cũ, rồi tự lấy lại những gì máy
+   này đã gửi lên Drive sau lúc sao lưu. Thường chỉ mất những gì chưa kịp đồng bộ (khoảng
+   15 phút, ước lượng).
+3. Nếu app báo thiếu gói: đợi Drive rồi chạy lại. Nếu chắc chắn các gói đó đã mất hẳn,
+   chạy lại với `--give-up`; app ghi rõ bỏ những gói nào, máy kia gửi lại phần nó đã
+   nhận, phần còn lại mất.
+4. Mở app, đăng nhập, xem thử một mục anh nhớ chắc. Nếu app trống hay sai: tắt app; trong
+   thư mục dữ liệu (`%LOCALAPPDATA%\PersonalVault`) chuyển `vault.sqlite3` (cùng
+   `vault.sqlite3-wal`, `vault.sqlite3-shm` nếu có) ra chỗ khác, rồi đổi tên
+   `vault.sqlite3.before-restore-<thời-điểm>` thành `vault.sqlite3` (và các tệp `-wal`,
+   `-shm` đi kèm nếu có). Mở app lại: anh có lại dữ liệu trước lúc khôi phục.
+
+**Diễn tập** mỗi phase lớn một lần: **Sao lưu ngay**, rồi làm 1–4 với bản vừa tạo.
+
+## 7. Quên mật khẩu, PIN, passphrase
+
+- **Quên PIN**: tắt app, chạy lệnh dưới (gõ `RESET` khi được hỏi), mở app và đặt PIN mới
+  bằng mật khẩu đăng nhập.
+  ```powershell
+  $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py reset_pin
+  ```
+- **Quên mật khẩu đăng nhập**:
+  ```powershell
+  $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py changepassword <tên-đăng-nhập>
+  ```
+- **Quên passphrase**: không có cách lấy lại. Các bản sao lưu cũ không mở được nữa. Cách
+  phòng: cất passphrase trong trình quản lý mật khẩu và một bản trên giấy.

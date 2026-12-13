@@ -8,55 +8,9 @@ Ollama). Runs natively on Windows 11 and binds to `127.0.0.1` only.
 - Guide for coding agents: [AGENTS.md](AGENTS.md) (developer commands are listed there);
   Claude Code's part: [CLAUDE.md](CLAUDE.md)
 
-## First run on a machine (owner)
+## Using it (owner)
 
-Run these in PowerShell in the repo folder.
-
-1. Install [uv](https://docs.astral.sh/uv/) and Git, then run `uv sync`.
-2. Create the database and your one account (username, and a password of at least 12
-   characters):
-   ```powershell
-   $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py migrate; uv run python backend/manage.py createsuperuser
-   ```
-3. Start the app with `scripts\start.cmd`; the browser opens
-   `http://127.0.0.1:8765/admin/`. Log in.
-4. The first time, the app asks you to set a 6-digit PIN. From then on, admin opens only
-   after the PIN (PRIVATE mode). Press **Khóa** in the admin header to lock at once; it
-   also locks by itself after 10 minutes without use.
-
-Real data lives in `%LOCALAPPDATA%\PersonalVault`, outside the repo.
-
-## Forgot the PIN
-
-Stop the app, then run (it asks you to type `RESET`):
-
-```powershell
-$env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py reset_pin
-```
-
-Start the app again and set a new PIN with your account password.
-
-## Restore a backup
-
-In PRIVATE mode, open **Máy này** and use **Sao lưu ngay** to create a fresh backup
-before the rehearsal. Make sure yesterday's backup has arrived in the Drive folder.
-
-1. Stop Personal Vault and list this machine's copies with `scripts\restore.cmd --list`.
-2. Wait until Google Drive shows `PV-Sync` fully synced before restoring. Run
-   `scripts\restore.cmd <filename>` with yesterday's filename. Check the date and type
-   `yes` to confirm. Restore applies this machine's newer sync bundles before it
-   finishes. If it reports missing or unreadable bundles, wait for Drive and retry.
-   If Drive will never have them (deleted or damaged), run
-   `scripts\restore.cmd <filename> --give-up`. The command lists the bundles it gives up.
-   The other machine sends back what it received from them at the next sync. The rest is lost.
-3. Start the app with `scripts\start.cmd`, sign in, and check a known record. If the
-   app opens empty, follow step 4 to put the previous database back.
-4. To return to the database from before the restore, stop the app. In the app data
-   folder, move the current `vault.sqlite3` and any `vault.sqlite3-wal` and
-   `vault.sqlite3-shm` to another location. Rename the chosen
-   `vault.sqlite3.before-restore-<timestamp>` back to `vault.sqlite3`. If the
-   matching saved `-wal` or `-shm` files exist, rename those to the original names
-   as well. Start the app again.
-
-Run this rehearsal once per major phase. See the
-[backup and restore design](docs/sync-backup.md#backup-and-restore) for retention and keys.
+Everything the owner does (first run on each machine, daily use, the two machines,
+conflicts, backups, restore, a forgotten PIN or passphrase) is in the Vietnamese
+[owner guide](docs/owner-guide.md). Real data lives in `%LOCALAPPDATA%\PersonalVault`,
+outside the repo.

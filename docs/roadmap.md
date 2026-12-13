@@ -61,6 +61,9 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
 
 ## Phase 6 — finance
 1. Wallets (in the reference currencies) and categories.
+   Then **1b**: every message the owner reads in Vietnamese, in the modules built
+   before finance (vault, users, fiction, film, people, portability, sync; owner,
+   2026-12-13).
 2. Ledger entries (income, expense, transfer with exchange rate); balance = opening
    balance + posted entries.
 3. Monthly report.

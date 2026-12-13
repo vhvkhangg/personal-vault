@@ -623,7 +623,7 @@ machine's are never touched), after a new backup is checked:
 A command run with the app stopped, with the real settings (like `start.cmd`); Claude
 and Codex never run it (the guard hook refuses it).
 - `restore_backup --list`: this machine's backups, newest first, with date and size.
-- Before restoring, wait until Google Drive shows `PV-Sync` fully synced (README): a
+- Before restoring, wait until Google Drive shows `PV-Sync` fully synced (owner guide → 6): a
   new computer that pushes before every own bundle has downloaded could reuse a number.
 - `restore_backup <file name>`: refuses when the app answers on its port,
   when this machine's later bundles are missing or unreadable (see below), when the
@@ -709,7 +709,7 @@ sent; its changes are all here already and are skipped.
   `restore(...)` for the command.
 - `services/transfer.py`: own newer bundles received in pull; apply orders them first.
 - Admin status block and button; commands `backup_now`, `restore_backup`;
-  `scripts\restore.cmd`; README "Restore a backup" for the owner's rehearsal.
+  `scripts\restore.cmd`; owner guide → 6 for the owner's rehearsal.
 
 ### Privacy
 - Backups hold PRIVATE records like the database; only sealed files leave the machine.

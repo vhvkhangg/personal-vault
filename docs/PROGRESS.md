@@ -26,7 +26,8 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 (order only, `people` slice 5).
 
 ## Next
-- Phase 6 (finance) slices 1–3 (`docs/roadmap.md`); Phase 5 slice 10 (real run) when
+- Phase 6 (finance) slice 1b (Vietnamese messages in the older modules), then slices
+  2–3 (`docs/roadmap.md`); Phase 5 slice 10 (real run) when
   the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
@@ -34,7 +35,7 @@ Known limits: a credit with a trashed end keeps its old position number when oth
 - [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`
       (a folder inside Google Drive for desktop) to `.env`; the laptop alone is enough
       for backups, both machines for slice 10.
-- [ ] Optional now: first real run (README → "First run on a machine"): create the
+- [ ] Optional now: first real run (owner guide → 1): create the
       account, set the PIN, open admin with it.
 
 ## Resume
