@@ -9,6 +9,7 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client
 
 from apps.users import selectors, services
+from apps.users.api import PIN_REJECTED
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
 from shared.privacy import PrivacyMode
 
@@ -227,6 +228,7 @@ def test_api_unlock_and_lock(owner_client: Client) -> None:
         "/api/privacy/unlock", data=json.dumps({"pin": "314159"}), content_type="application/json"
     )
     assert wrong.status_code == 401
+    assert wrong.json() == {"detail": PIN_REJECTED}
     right = owner_client.post(
         "/api/privacy/unlock", data=json.dumps({"pin": PIN}), content_type="application/json"
     )

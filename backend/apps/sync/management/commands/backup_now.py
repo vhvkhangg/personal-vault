@@ -9,7 +9,7 @@ from apps.vault import services as vault
 
 
 class Command(BaseCommand):
-    help = "Create and verify a sealed backup for this machine."
+    help = "Tạo và kiểm tra một bản sao lưu mã hóa của máy này."
 
     def handle(self, *args: Any, **options: Any) -> None:
         try:

@@ -21,6 +21,7 @@ from apps.people import selectors
 from apps.people.models import (
     CHARACTER_MAX_LENGTH,
     CREDIT_ROLES,
+    DUPLICATE_CREDIT_MESSAGE,
     Credit,
     CreditRole,
     PersonRole,
@@ -40,9 +41,9 @@ class InvalidCredit(VaultError, ValueError):
     """A role that fits the work, a character (actors only) up to 100 characters."""
 
     public_message = (
-        "A credit needs a role that fits the work (a story: author, artist, other; a film:"
-        " director, screenwriter, actor, other); only an actor has a character, up to 100"
-        " characters; the position is 1 or more."
+        "Vai trò phải hợp với tác phẩm (truyện: tác giả, họa sĩ, khác; phim: đạo diễn, biên "
+        "kịch, diễn viên, khác); chỉ diễn viên có nhân vật, tối đa 100 ký tự; thứ tự từ 1 trở "
+        "lên."
     )
 
 
@@ -51,13 +52,13 @@ class CreditOrderNeedsPrivateMode(VaultError):
     the hidden credits, so a move there would reorder them without telling (as for a
     film's source)."""
 
-    public_message = "Unlock PRIVATE mode to change the order of credits."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự người tham gia."
 
 
 class DuplicateCredit(VaultError):
     """This person already has this role in this work."""
 
-    public_message = "This person already has this role in this work."
+    public_message = DUPLICATE_CREDIT_MESSAGE
 
 
 def check_credit(*, kind: str, role: object, character: object) -> str:

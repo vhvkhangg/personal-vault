@@ -16,24 +16,24 @@ PASSPHRASE_MIN_LENGTH = 12  # owner, 2026-12-01
 
 
 class SetupError(Exception):
-    public_message = "Sync setup failed."
+    public_message = "Thiết lập đồng bộ không thành công."
 
 
 class InvalidMachineName(SetupError):
     public_message = (
-        "A machine name is 1-20 of a-z, 0-9 and '-', starting with a letter or digit"
-        " (e.g. desktop, laptop)."
+        "Tên máy dài 1\u201320 ký tự, chỉ gồm a-z, 0-9 và dấu -, bắt đầu bằng chữ hoặc số (ví dụ: "
+        "desktop, laptop)."
     )
 
 
 class MachineNameLocked(SetupError):
     """Bundles already carry the old name; a new one would look like a third machine."""
 
-    public_message = "This machine has sent bundles under its name; it cannot change now."
+    public_message = "Máy này đã gửi gói dưới tên hiện tại nên không đổi tên được nữa."
 
 
 class PassphraseTooShort(SetupError):
-    public_message = "The passphrase needs at least 12 characters."
+    public_message = "Passphrase cần ít nhất 12 ký tự."
 
 
 @transaction.atomic

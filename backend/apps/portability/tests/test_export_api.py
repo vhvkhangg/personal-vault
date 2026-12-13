@@ -4,6 +4,8 @@ import pytest
 from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
+from apps.portability.selectors import CrossSiteExportRefused, IncludePrivateNeedsPrivateMode
+from apps.vault.selectors import NotFoundError
 from tests.helpers import make_owner_client, unlock
 
 
@@ -32,10 +34,12 @@ def test_a_download_is_a_markdown_attachment(client_public: Client) -> None:
 
 @pytest.mark.django_db
 def test_bad_requests_answer_like_the_rest_of_the_api(client_public: Client) -> None:
-    assert client_public.get("/api/export/nothing").json() == {"detail": "Not found."}
+    assert client_public.get("/api/export/nothing").json() == {
+        "detail": NotFoundError.public_message
+    }
     refused = client_public.get("/api/export/fiction?include_private=true")
     assert refused.status_code == 400
-    assert "PRIVATE" in refused.json()["detail"]
+    assert refused.json() == {"detail": IncludePrivateNeedsPrivateMode.public_message}
 
 
 @pytest.mark.django_db
@@ -67,6 +71,7 @@ def test_another_site_cannot_start_a_private_download() -> None:
     for site in ("cross-site", "same-site"):
         refused = client.get(path, headers={"Sec-Fetch-Site": site})
         assert refused.status_code == 400
+        assert refused.json() == {"detail": CrossSiteExportRefused.public_message}
     for site in ("same-origin", "none"):
         assert client.get(path, headers={"Sec-Fetch-Site": site}).status_code == 200
     # The PUBLIC-only file reveals nothing private, so any site may link to it.

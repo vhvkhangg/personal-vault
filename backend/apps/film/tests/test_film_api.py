@@ -10,11 +10,12 @@ from apps.film import services
 from apps.film.models import Episode, Film
 from apps.film.tests.factories import T0, make_film
 from apps.vault.models import Country
+from apps.vault.selectors import NotFoundError
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client
 
-NOT_FOUND = {"detail": "Not found."}
+NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
 @pytest.fixture

@@ -30,8 +30,8 @@ class InvalidDecision(VaultError, ValueError):
     """A known decision, a date not after today, reason and place up to 500 characters."""
 
     public_message = (
-        "A follow decision needs a known status and a date not after today; reason and"
-        " place up to 500 characters."
+        "Quyết định follow cần trạng thái trong danh sách và ngày không sau hôm nay; lý do và "
+        "nơi thấy tối đa 500 ký tự."
     )
 
 

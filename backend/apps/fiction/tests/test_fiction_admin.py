@@ -115,8 +115,8 @@ def test_admin_lists_live_stories_only(admin_client: Client) -> None:
 def test_admin_reads_statuses_as_reading(admin_client: Client) -> None:
     make_fiction(work=WorkData(status=ProgressStatus.IN_PROGRESS))
     page = admin_client.get("/admin/fiction/fiction/").content.decode()
-    assert "Đang đọc" in page
-    assert "xem" not in page
+    assert 'class="field-status_label">Đang đọc</td>' in page
+    assert 'class="field-status_label">Đang xem</td>' not in page
 
 
 def test_every_status_has_a_story_label() -> None:
@@ -157,3 +157,28 @@ def test_admin_can_add_a_private_story(admin_client: Client) -> None:
     story = Fiction.objects.get()
     assert story.nsfw is True
     assert not visible(Fiction.objects.all(), mode=PrivacyMode.PUBLIC).exists()
+
+
+@pytest.mark.django_db
+def test_story_admin_explains_an_out_of_range_year(admin_client: Client) -> None:
+    from apps.vault.models import WORK_YEAR_MESSAGE
+
+    response = admin_client.post(
+        "/admin/fiction/fiction/add/", {"name": "Truyện thử", "format": "text", "year": 3000}
+    )
+    assert response.status_code == 200
+    assert "Hãy sửa lỗi bên dưới." in response.content.decode()
+    assert WORK_YEAR_MESSAGE in response.context["adminform"].form.errors["year"]
+    assert not Fiction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_action_and_delete_confirmation_read_in_vietnamese(admin_client: Client) -> None:
+    story = make_fiction("Truyện thử")
+    page = admin_client.get("/admin/fiction/fiction/").content.decode()
+    assert ">Chạy</button>" in page
+    confirmation = admin_client.get(f"/admin/fiction/fiction/{story.pk}/delete/").content.decode()
+    assert "Bạn có chắc" in confirmation
+    assert "Are you sure" not in confirmation
+    assert "Yes, I\u2019m sure" not in confirmation
+    assert "Take me back" not in confirmation

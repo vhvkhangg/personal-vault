@@ -29,14 +29,16 @@ clock: Clock = SystemClock()
 class PrivateRecordNeedsPrivateMode(VaultError):
     """PUBLIC mode never creates, keeps or answers with a PRIVATE record."""
 
-    public_message = "Unlock PRIVATE mode to add or keep a private record."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để thêm hoặc giữ một mục riêng tư."
 
 
 class PublicModeCanOnlyHide(VaultError):
     """In PUBLIC mode a sensitivity change may only hide the entry (NSFW, or an override
     to PRIVATE); showing it, or pinning it PUBLIC, needs PRIVATE mode."""
 
-    public_message = "In PUBLIC mode an entry can only be hidden; unlock PRIVATE mode to show it."
+    public_message = (
+        "Ở chế độ công khai chỉ ẩn được mục; mở khóa chế độ riêng tư (PIN) để hiện lại."
+    )
 
 
 def refuse_public_pin(

@@ -11,7 +11,7 @@ from uuid import UUID
 from django.db import IntegrityError, transaction
 
 from apps.vault import adapters
-from apps.vault.models import NAME_MAX_LENGTH, EntryName, NameLanguage
+from apps.vault.models import DUPLICATE_NAME_MESSAGE, NAME_MAX_LENGTH, EntryName, NameLanguage
 from apps.vault.selectors import VaultError, get_entry, get_name
 from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from shared.privacy import PrivacyMode
@@ -26,19 +26,19 @@ class NewName:
 class InvalidName(VaultError, ValueError):
     """A name must contain a letter or digit and be at most 500 characters."""
 
-    public_message = "A name must contain a letter or digit and be at most 500 characters."
+    public_message = "Tên cần có chữ hoặc số, tối đa 500 ký tự."
 
 
 class LastNameRequired(VaultError):
     """An entry keeps at least one name: add another before removing this one."""
 
-    public_message = "An entry keeps at least one name: add another before removing this one."
+    public_message = "Mục cần giữ ít nhất một tên: thêm tên khác trước khi xóa tên này."
 
 
 class DuplicateName(VaultError):
     """This entry already has that name (compared normalised)."""
 
-    public_message = "This entry already has that name (compared normalised)."
+    public_message = DUPLICATE_NAME_MESSAGE
 
 
 def _make_primary(name: EntryName) -> None:

@@ -412,3 +412,28 @@ def test_finance_seeds_are_fixed_and_idempotent() -> None:
     call_command("migrate", "finance", "zero", verbosity=0)
     call_command("migrate", "finance", verbosity=0)
     assert set(Category.objects.values_list("pk", "name", "flow", "seeded", "rev")) == baseline
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("app", "number"),
+    [
+        ("fiction", "0003"),
+        ("film", "0004"),
+        ("finance", "0003"),
+        ("people", "0009"),
+        ("sync", "0012"),
+        ("users", "0004"),
+        ("vault", "0017"),
+    ],
+)
+def test_vietnamese_migration_has_no_sql_in_either_direction(app: str, number: str) -> None:
+    from io import StringIO
+
+    for backwards in (False, True):
+        sql = StringIO()
+        call_command("sqlmigrate", app, number, backwards=backwards, stdout=sql)
+        assert all(
+            not line.strip() or line.startswith("--") or line in {"BEGIN;", "COMMIT;"}
+            for line in sql.getvalue().splitlines()
+        ), sql.getvalue()

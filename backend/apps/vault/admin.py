@@ -7,16 +7,20 @@ with the service rules, and save/delete call the services.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
+from django.contrib.admin.utils import unquote
 from django.db.models import QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect
 
 from apps.vault import services
+from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup
-from apps.vault.selectors import ReferenceList, list_changes
+from apps.vault.selectors import ReferenceList, list_changes, record_label
 from shared.privacy import PrivacyMode, request_mode
 
 # ModelForm and ModelAdmin are generic only in the type stubs, not at runtime.
@@ -46,12 +50,6 @@ class GroupFilter(admin.RelatedFieldListFilter):
         return list(TagGroup.objects.values_list("pk", "name"))
 
 
-def _service_error(error: Exception) -> forms.ValidationError:
-    if isinstance(error, services.DuplicateTagName):
-        return forms.ValidationError("Tên này đã có.")
-    return forms.ValidationError("Tên cần có chữ hoặc số, tối đa 100 ký tự.")
-
-
 class TagGroupForm(GroupFormBase):
     class Meta:
         model = TagGroup
@@ -67,7 +65,7 @@ class TagGroupForm(GroupFormBase):
                 self.cleaned_data["name"], mode=self.mode, exclude_id=self.instance.pk
             )
         except (services.DuplicateTagName, services.InvalidTagName) as error:
-            raise _service_error(error) from None
+            raise forms.ValidationError(error.public_message) from None
 
     def clean_single_choice(self) -> bool:
         single_choice: bool = self.cleaned_data["single_choice"]
@@ -78,9 +76,7 @@ class TagGroupForm(GroupFormBase):
             and not self.instance.single_choice
             and services.group_has_multi_tag_entries(self.instance.pk, mode=self.mode)
         ):
-            raise forms.ValidationError(
-                "Có mục đang mang nhiều tag của nhóm này; bỏ bớt tag trước khi bật."
-            )
+            raise forms.ValidationError(services.GroupHasMultiTagEntries.public_message)
         return single_choice
 
 
@@ -103,7 +99,7 @@ class TagForm(TagFormBase):
                     group.pk, cleaned["name"], mode=self.mode, exclude_id=self.instance.pk
                 )
             except (services.DuplicateTagName, services.InvalidTagName) as error:
-                self.add_error("name", _service_error(error))
+                self.add_error("name", forms.ValidationError(error.public_message))
         return cleaned
 
 
@@ -143,6 +139,24 @@ class TagGroupAdmin(GroupAdminBase):
         # A group that still has tags cannot be deleted (services.GroupNotEmpty).
         return obj is None or not obj.tags.exists()
 
+    def delete_view(
+        self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        if request_mode(request) is PrivacyMode.PRIVATE and super().has_delete_permission(request):
+            group = self.get_object(request, unquote(object_id))
+            if group is not None and not self.has_delete_permission(request, group):
+                self.message_user(request, services.GroupNotEmpty.public_message, messages.ERROR)
+                return redirect("admin:vault_taggroup_change", group.pk)
+        return super().delete_view(request, object_id, extra_context)
+
+    def get_deleted_objects(
+        self, objs: Sequence[TagGroup] | QuerySet[TagGroup], request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        deleted, counts, lacking, protected = super().get_deleted_objects(objs, request)
+        if protected and request_mode(request) is PrivacyMode.PRIVATE:
+            self.message_user(request, services.GroupNotEmpty.public_message, messages.ERROR)
+        return deleted, counts, lacking, protected
+
     def delete_model(self, request: HttpRequest, obj: TagGroup) -> None:
         services.delete_group(obj.pk, mode=request_mode(request))
 
@@ -166,7 +180,7 @@ class TagAdmin(TagAdminBase):
     ) -> Any:
         return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
 
-    @admin.display(description="group", ordering="group__position")
+    @admin.display(description="nhóm", ordering="group__position")
     def group_name(self, obj: Tag) -> str:
         return obj.group.name
 
@@ -205,7 +219,7 @@ class ReferenceForm(forms.ModelForm):  # type: ignore[type-arg]
         # Owner decision (2026-11-26): these edits are shown in PUBLIC mode too.
         for name in ("name_vi", "name_en", "common"):
             if name in self.fields:
-                self.fields[name].help_text = SHOWN_IN_BOTH_MODES
+                self.fields[name].help_text = f"{self.fields[name].help_text} {SHOWN_IN_BOTH_MODES}"
 
     def clean_name_vi(self) -> str:
         return self._clean_name("name_vi")
@@ -217,7 +231,7 @@ class ReferenceForm(forms.ModelForm):  # type: ignore[type-arg]
         try:
             return services.clean_reference_name(self.cleaned_data[field])
         except services.InvalidReferenceName:
-            raise forms.ValidationError("Tên cần có chữ hoặc số, tối đa 100 ký tự.") from None
+            raise forms.ValidationError(services.InvalidReferenceName.public_message) from None
 
 
 class ReferenceAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
@@ -270,14 +284,6 @@ class CurrencyAdmin(ReferenceAdmin):
 
 # --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------
 
-ENTITY_LABELS = {
-    "vault.entry": "Bản ghi chính", "vault.taggroup": "Nhóm tag", "vault.tag": "Tag",
-    "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
-    "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
-    "people.credit": "Người tham gia",
-}  # fmt: skip
-OPERATION_LABELS = {"upsert": "tạo / sửa", "tombstone": "xóa hẳn"}
-
 
 @admin.register(SyncChange)
 class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
@@ -285,18 +291,18 @@ class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     Ids only, never a title (the change holds none)."""
 
     list_display = ["record", "entity_id", "action", "created_at", "sent_at"]
-    list_filter = ["entity", "operation"]
+    list_filter = [RecordTypeFilter, "operation"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[SyncChange]:
         return list_changes(mode=request_mode(request))
 
     @admin.display(description="loại bản ghi", ordering="entity")
     def record(self, obj: SyncChange) -> str:
-        return ENTITY_LABELS.get(obj.entity, obj.entity)
+        return record_label(obj.entity)
 
     @admin.display(description="thay đổi", ordering="operation")
     def action(self, obj: SyncChange) -> str:
-        return OPERATION_LABELS.get(obj.operation, obj.operation)
+        return obj.get_operation_display()
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False

@@ -68,7 +68,13 @@ def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> N
     client = make_owner_client()
     assert client.get("/admin/sync/conflict/").status_code == 302  # PUBLIC: to the PIN
     unlock(client)
-    assert client.get("/admin/sync/conflict/").status_code == 200
+    queue = client.get("/admin/sync/conflict/")
+    assert queue.status_code == 200
+    assert "Loại bản ghi" in queue.content.decode()
+    assert "Bản ghi chính" in queue.content.decode()
+    assert "vault.entry</" not in queue.content.decode()
+    narrowed = client.get("/admin/sync/conflict/", {"entity": "vault.entry"})
+    assert str(conflict.sequence) in narrowed.content.decode()
     page = client.get(f"/admin/sync/conflict/{conflict.id}/change/").content.decode()
     assert "rating" in page
     assert SECRET not in page

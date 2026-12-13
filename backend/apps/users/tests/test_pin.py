@@ -98,8 +98,13 @@ def test_changing_an_existing_pin_needs_private_mode() -> None:
 @pytest.mark.django_db
 @pytest.mark.usefixtures("account_with_pin")
 def test_reset_pin_command_forgets_the_pin() -> None:
-    call_command("reset_pin", "--yes", stdout=StringIO())
+    output = StringIO()
+    call_command("reset_pin", "--yes", stdout=output)
+    assert output.getvalue() == "Đã quên PIN. Đăng nhập rồi đặt PIN mới tại /privacy/pin/.\n"
     assert not selectors.account_has_pin()
+    output = StringIO()
+    call_command("reset_pin", "--yes", stdout=output)
+    assert output.getvalue() == "Chưa có PIN nào; không thay đổi gì.\n"
     # The first PIN can then be set again with the password alone.
     services.set_pin(password=OWNER_PASSWORD, new_pin="582047", now=T0, mode=PrivacyMode.PUBLIC)
     assert selectors.account_has_pin()
@@ -108,9 +113,14 @@ def test_reset_pin_command_forgets_the_pin() -> None:
 @pytest.mark.django_db
 @pytest.mark.usefixtures("account_with_pin")
 def test_reset_pin_command_asks_for_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("builtins.input", lambda _prompt: "no")
-    with pytest.raises(CommandError):
+    def refuse(prompt: str) -> str:
+        assert prompt == "Gõ RESET để quên PIN hiện tại: "
+        return "no"
+
+    monkeypatch.setattr("builtins.input", refuse)
+    with pytest.raises(CommandError) as error:
         call_command("reset_pin", stdout=StringIO())
+    assert str(error.value) == "Chưa thay đổi gì."
     assert selectors.account_has_pin()
 
 

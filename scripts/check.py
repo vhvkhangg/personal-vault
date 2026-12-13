@@ -90,6 +90,7 @@ STEPS = [
         "migrations", lambda _: [*MANAGE, "makemigrations", "--check", "--dry-run", TEST_SETTINGS]
     ),
     Step("django", lambda _: [*MANAGE, "check", "--fail-level", "WARNING", TEST_SETTINGS]),
+    Step("messages", lambda _: [PY, "scripts/compile_messages.py", "--check"]),
     Step(
         "tests",
         lambda fast: (

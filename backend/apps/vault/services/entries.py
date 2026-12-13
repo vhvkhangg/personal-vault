@@ -14,7 +14,7 @@ from django.db import transaction
 
 from apps.vault.hide_guards import pending_hide
 from apps.vault.kinds import NO_PUBLIC_PIN, PUBLIC_PIN_RULES
-from apps.vault.models import RATING_MAX, RATING_MIN, Entry
+from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
 from apps.vault.services.core import (
     PublicModeCanOnlyHide,
@@ -29,17 +29,17 @@ from shared.privacy import PrivacyMode, Sensitivity
 class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
-    public_message = "A rating must be a whole number from 1 to 10, or empty."
+    public_message = RATING_MESSAGE
 
 
 class PublicPinNotAllowed(VaultError):
-    public_message = "This kind of entry cannot be pinned PUBLIC."
+    public_message = "Loại mục này không ghim công khai được."
 
 
 class UnhideWaitsForHide(VaultError):
     """The requested sensitivity would undo a verified hide waiting for sync."""
 
-    public_message = "This entry has a pending hide from the other machine. Sync and try again."
+    public_message = "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
 
 
 @transaction.atomic

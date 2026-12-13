@@ -12,6 +12,7 @@ from django.utils.html import format_html_join
 
 from apps.people import selectors, services
 from apps.people.models import (
+    BIRTHDAY_MESSAGE,
     Person,
     PersonRole,
     Relationship,
@@ -61,7 +62,7 @@ class PersonForm(NamedEntryForm):
                 day=data.get("birth_day"),
             )
         except services.InvalidPersonValue:
-            raise forms.ValidationError("Sinh nhật cần có ngày và tháng có thật.") from None
+            raise forms.ValidationError(BIRTHDAY_MESSAGE) from None
         return data
 
 

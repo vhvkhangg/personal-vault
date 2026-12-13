@@ -14,9 +14,9 @@ from apps.vault import services
 
 
 class Command(BaseCommand):
-    help = "Rebuild the search index from every entry."
+    help = "Dựng lại chỉ mục tìm kiếm từ mọi mục."
 
     def handle(self, *args: Any, **options: Any) -> None:
         services.rebuild_search_index()
         if options["verbosity"]:
-            self.stdout.write("Search index rebuilt.")
+            self.stdout.write("Đã dựng lại chỉ mục tìm kiếm.")

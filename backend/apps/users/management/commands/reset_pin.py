@@ -16,19 +16,19 @@ CONFIRM_WORD = "RESET"
 
 
 class Command(BaseCommand):
-    help = "Forget the PIN so a new one can be set with the account password."
+    help = "Quên PIN hiện tại để đặt PIN mới bằng mật khẩu tài khoản."
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
-            "--yes", action="store_true", help="Do not ask for confirmation (for tests)."
+            "--yes", action="store_true", help="Không hỏi xác nhận (dùng cho test)."
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
         if not options["yes"]:
-            answer = input(f"Type {CONFIRM_WORD} to forget the current PIN: ")
+            answer = input(f"Gõ {CONFIRM_WORD} để quên PIN hiện tại: ")
             if answer.strip() != CONFIRM_WORD:
-                raise CommandError("Nothing changed.")
+                raise CommandError("Chưa thay đổi gì.")
         if services.reset_pin():
-            self.stdout.write("PIN forgotten. Set a new one at /privacy/pin/.")
+            self.stdout.write("Đã quên PIN. Đăng nhập rồi đặt PIN mới tại /privacy/pin/.")
         else:
-            self.stdout.write("No PIN was set; nothing changed.")
+            self.stdout.write("Chưa có PIN nào; không thay đổi gì.")

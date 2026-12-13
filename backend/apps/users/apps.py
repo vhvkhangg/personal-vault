@@ -6,7 +6,7 @@ from django.apps import AppConfig
 class UsersConfig(AppConfig):
     name = "apps.users"
     label = "users"  # permanent (ADR-0001)
-    verbose_name = "Users"
+    verbose_name = "Đăng nhập"
 
     def ready(self) -> None:
         from django.contrib.auth.signals import user_logged_in

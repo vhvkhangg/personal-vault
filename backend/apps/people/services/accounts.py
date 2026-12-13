@@ -19,6 +19,7 @@ from django.db import IntegrityError, transaction
 
 from apps.people import links, selectors
 from apps.people.models import (
+    ACCOUNT_EXISTS_MESSAGE,
     EXTERNAL_ID_MAX_LENGTH,
     HANDLE_MAX_LENGTH,
     PLATFORM_NAME_MAX_LENGTH,
@@ -38,15 +39,15 @@ class InvalidAccountValue(VaultError, ValueError):
     """An account needs a name and one of handle, id and link; texts within their size."""
 
     public_message = (
-        "An account needs a name and at least one of handle, id and link (http or https);"
-        " handle and id up to 100 characters, link up to 500."
+        "Tài khoản cần có tên và ít nhất một trong handle, ID, link (bắt đầu bằng http:// hoặc "
+        "https://); handle và ID tối đa 100 ký tự, link tối đa 500."
     )
 
 
 class AccountExists(VaultError):
     """This platform already has an account with this id (a visible one)."""
 
-    public_message = "This platform already has an account with this id."
+    public_message = ACCOUNT_EXISTS_MESSAGE
 
 
 class HiddenAccountExists(VaultError):
@@ -59,21 +60,21 @@ class PersonChangeNeedsPrivateMode(VaultError):
     """Who holds an account changes in PRIVATE mode only: PUBLIC mode cannot see a hidden
     person, so it could neither keep nor replace that link without telling."""
 
-    public_message = "Unlock PRIVATE mode to change the person of an account."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi người sở hữu tài khoản."
 
 
 class PlatformsNeedPrivateMode(VaultError):
     """Platforms are added and renamed in PRIVATE mode only (like tags)."""
 
-    public_message = "Platforms are added and renamed in PRIVATE mode only."
+    public_message = "Thêm và đổi tên nền tảng chỉ làm được ở chế độ riêng tư (PIN)."
 
 
 class InvalidPlatformName(VaultError, ValueError):
-    public_message = "A platform name needs a letter or digit and at most 50 characters."
+    public_message = "Tên nền tảng cần có chữ hoặc số, tối đa 50 ký tự."
 
 
 class DuplicatePlatformName(VaultError):
-    public_message = "There is already a platform with this name."
+    public_message = "Đã có nền tảng tên này."
 
 
 @dataclass(frozen=True)

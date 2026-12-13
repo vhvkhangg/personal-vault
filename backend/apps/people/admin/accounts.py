@@ -212,7 +212,7 @@ class QuickAddForm(forms.Form):
             vault.normalized_if_valid(data.get("name", "").strip(), max_length=NAME_MAX_LENGTH)
             is None
         ):
-            raise forms.ValidationError("Tên cần có chữ hoặc số.")
+            raise forms.ValidationError(vault.InvalidName.public_message)
         return data
 
     def save(self, *, mode: PrivacyMode) -> Account:
@@ -384,9 +384,9 @@ class PlatformForm(forms.ModelForm):  # type: ignore[type-arg]
         try:  # the service's name rules (one place), shown as form errors
             return services.check_platform_name(self.cleaned_data["name"], exclude=exclude)
         except services.InvalidPlatformName:
-            raise forms.ValidationError("Tên cần có chữ hoặc số, tối đa 50 ký tự.") from None
+            raise forms.ValidationError(services.InvalidPlatformName.public_message) from None
         except services.DuplicatePlatformName:
-            raise forms.ValidationError("Đã có nền tảng tên này.") from None
+            raise forms.ValidationError(services.DuplicatePlatformName.public_message) from None
 
 
 @admin.register(Platform)

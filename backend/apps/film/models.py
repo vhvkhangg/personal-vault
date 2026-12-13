@@ -38,12 +38,17 @@ class FilmStyle(models.TextChoices):
 
 
 class Film(Entry, Work):
-    format = models.CharField(max_length=10, choices=FilmFormat.choices)
-    style = models.CharField(max_length=15, choices=FilmStyle.choices)
+    format = models.CharField(verbose_name="định dạng", max_length=10, choices=FilmFormat.choices)
+    style = models.CharField(verbose_name="hình thức", max_length=15, choices=FilmStyle.choices)
     # Chuyển thể từ: the story this film was made from, a link to another entry shown
     # only when the story is visible too. Always a story (checked by the services).
     adapted_from = models.ForeignKey(
-        Entry, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+        Entry,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="chuyển thể từ",
     )
 
     class Meta(Work.Meta):
@@ -58,26 +63,42 @@ class Episode(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    film = models.ForeignKey(Film, on_delete=models.CASCADE, related_name="episodes")
-    season = models.PositiveSmallIntegerField(default=1)
-    number = models.PositiveSmallIntegerField()
-    title = models.CharField(max_length=EPISODE_TITLE_MAX_LENGTH, blank=True, default="")
-    watched = models.BooleanField(default=False)
-    watched_on = models.DateField(null=True, blank=True)
+    film = models.ForeignKey(
+        Film, on_delete=models.CASCADE, related_name="episodes", verbose_name="phim"
+    )
+    season = models.PositiveSmallIntegerField(verbose_name="mùa", help_text="Ví dụ: 1.", default=1)
+    number = models.PositiveSmallIntegerField(verbose_name="số tập", help_text="Ví dụ: 3.")
+    title = models.CharField(
+        verbose_name="tên tập",
+        help_text="Ví dụ: Tập đặc biệt; tối đa 200 ký tự.",
+        max_length=EPISODE_TITLE_MAX_LENGTH,
+        blank=True,
+        default="",
+    )
+    watched = models.BooleanField(verbose_name="đã xem", default=False)
+    watched_on = models.DateField(
+        verbose_name="ngày xem", help_text="Để trống nếu chưa ghi ngày xem.", null=True, blank=True
+    )
 
     class Meta:
+        verbose_name = "tập"
+        verbose_name_plural = "tập"
         ordering = ["season", "number"]
         constraints = [
             models.UniqueConstraint(
-                fields=["film", "season", "number"], name="film_episode_unique_number"
+                fields=["film", "season", "number"],
+                name="film_episode_unique_number",
+                violation_error_message="Phim đã có tập này trong mùa này.",
             ),
             models.CheckConstraint(
                 condition=models.Q(season__gte=1, number__gte=1),
                 name="film_episode_numbers_from_one",
+                violation_error_message="Mùa và số tập bắt đầu từ 1.",
             ),
             models.CheckConstraint(
                 condition=models.Q(watched=True) | models.Q(watched_on__isnull=True),
                 name="film_episode_date_only_if_watched",
+                violation_error_message="Chỉ ghi ngày xem khi tập đã xem.",
             ),
         ]
 

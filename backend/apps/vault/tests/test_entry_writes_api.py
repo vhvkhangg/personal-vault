@@ -7,6 +7,7 @@ import pytest
 from django.test import Client
 
 from apps.vault.models import EntryName, Tag
+from apps.vault.selectors import NotFoundError
 from apps.vault.services import PrivateRecordNeedsPrivateMode
 from apps.vault.tests.factories import CONDITIONAL_KIND, PRIVATE_KIND, make_entry
 from apps.vault.tests.search_helpers import named
@@ -96,7 +97,9 @@ def test_hidden_entries_answer_like_missing_ones(client_public: Client) -> None:
             send(client_public, "put", f"/api/entries/{entry_id}/rating", {"rating": 5}),
             send(client_public, "put", f"/api/entries/{entry_id}/favorite", {"favorite": True}),
         ]
-        assert [(a.status_code, a.json()) for a in answers] == [(404, {"detail": "Not found."})] * 4
+        assert [(a.status_code, a.json()) for a in answers] == [
+            (404, {"detail": NotFoundError.public_message})
+        ] * 4
     assert not EntryName.objects.filter(entry=hidden).exists()
 
 
@@ -169,5 +172,7 @@ def test_more_hidden_ids_answer_like_missing_ones(client_public: Client) -> None
             client_public.delete(f"/api/entries/{entry_id}/tags/{he.pk}"),
             send(client_public, "put", f"/api/entries/{entry_id}/sensitivity", {"nsfw": True}),
         ]
-        assert [(a.status_code, a.json()) for a in answers] == [(404, {"detail": "Not found."})] * 4
+        assert [(a.status_code, a.json()) for a in answers] == [
+            (404, {"detail": NotFoundError.public_message})
+        ] * 4
     assert hidden.names.count() == 2

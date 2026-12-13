@@ -40,7 +40,9 @@ EPISODES_PER_ADD = 500
 class InvalidFilmValue(VaultError, ValueError):
     """A film's format and style must be in their lists; its source is a story id."""
 
-    public_message = "Unknown film format or style, or a source that is not a story id."
+    public_message = (
+        "Định dạng hoặc hình thức phim không có trong danh sách, hoặc truyện gốc không đúng."
+    )
 
 
 class SourceChangeNeedsPrivateMode(VaultError):
@@ -48,15 +50,14 @@ class SourceChangeNeedsPrivateMode(VaultError):
     hidden story, so it could neither keep nor replace that link without telling (as for
     an account's person)."""
 
-    public_message = "Unlock PRIVATE mode to change the story a film was adapted from."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi truyện gốc của phim."
 
 
 class InvalidEpisodeRange(VaultError, ValueError):
     """Seasons and numbers start at 1, the first is at most the last, 500 at once."""
 
     public_message = (
-        "Seasons and episode numbers start at 1; the first is at most the last;"
-        " at most 500 episodes at once."
+        "Mùa và số tập bắt đầu từ 1; tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."
     )
 
 
@@ -64,7 +65,7 @@ class InvalidEpisodeValue(VaultError, ValueError):
     """An episode change: a title up to 200 characters, a watched mark, a date only when
     watched."""
 
-    public_message = "An episode has a title up to 200 characters and a date only when watched."
+    public_message = "Tên tập tối đa 200 ký tự; ngày xem chỉ có khi tập đã xem."
 
 
 def _cleaned_own(values: Mapping[str, object], *, mode: PrivacyMode) -> dict[str, object]:

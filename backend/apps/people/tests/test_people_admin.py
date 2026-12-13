@@ -107,3 +107,24 @@ def test_the_relationship_page_shows_names_not_ids(admin_client: Client) -> None
     relationship = link(a, b)
     page = admin_client.get(f"/admin/people/relationship/{relationship.pk}/change/")
     assert "Người A — Người B" in page.content.decode()  # both names, read-only
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("details", "constraint_name", "field"),
+    [
+        ({"height_cm": 10}, "people_person_height_range", "__all__"),
+        ({"birth_day": 31, "birth_month": 2}, "people_person_birthday_month_and_day", "__all__"),
+    ],
+)
+def test_admin_explains_the_invalid_person_detail(
+    admin_client: Client, details: dict[str, int], constraint_name: str, field: str
+) -> None:
+    response = admin_client.post(
+        "/admin/people/person/add/", {"name": "Người thử", "role": "creator", **details}
+    )
+    assert response.status_code == 200
+    constraint = next(rule for rule in Person._meta.constraints if rule.name == constraint_name)
+    assert list(response.context["adminform"].form.errors[field]) == [
+        constraint.violation_error_message
+    ]

@@ -24,13 +24,13 @@ class VaultError(Exception):
     record, so an error on a PRIVATE record says nothing about it (docs/privacy.md).
     """
 
-    public_message = "The request was refused."
+    public_message = "Yêu cầu bị từ chối."
 
 
 class NotFoundError(VaultError):
     """No such row visible in this mode: hidden and missing answer the same 404."""
 
-    public_message = "Not found."
+    public_message = "Không tìm thấy."
 
     def __init__(self) -> None:
         super().__init__(self.public_message)

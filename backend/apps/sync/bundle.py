@@ -35,19 +35,19 @@ _MACHINE_FILE = re.compile(_NAME + r"\.machine\.age")
 
 
 class BundleError(Exception):
-    public_message = "This bundle cannot be used."
+    public_message = "Không dùng được gói này."
 
 
 class UnreadableBundle(BundleError):
-    public_message = "This bundle cannot be opened: another passphrase, or a damaged file."
+    public_message = "Không mở được gói này: passphrase khác, hoặc file bị hỏng."
 
 
 class UnknownBundleFormat(BundleError):
-    public_message = "This file is not a sync bundle this app knows."
+    public_message = "File này không phải gói đồng bộ mà app biết."
 
 
 class NewerSchema(BundleError):
-    public_message = "This bundle was made by a newer version of the app: update this one first."
+    public_message = "Gói này do bản app mới hơn tạo: cập nhật app trên máy này trước."
 
 
 @dataclass(frozen=True)

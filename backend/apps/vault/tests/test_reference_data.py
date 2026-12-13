@@ -1,9 +1,11 @@
 """Countries, languages and currencies (docs/modules/vault.md → Slice 8)."""
 
 import json
+from io import StringIO
 from pathlib import Path
 
 import pytest
+from django.core.management import call_command
 
 from apps.vault import reference_loader, services
 from apps.vault.models import Country, Currency, Language
@@ -45,7 +47,9 @@ def test_a_missing_row_comes_back_with_its_id() -> None:
     thai = Language.objects.get(code="th")
     thai_id = thai.pk
     thai.delete()
-    services.load_reference_data()
+    output = StringIO()
+    call_command("load_reference_data", stdout=output)
+    assert output.getvalue() == "Đã nạp dữ liệu tham chiếu.\n"
     assert Language.objects.get(code="th").pk == thai_id
 
 

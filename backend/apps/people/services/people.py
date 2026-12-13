@@ -23,8 +23,10 @@ from apps.people import selectors
 from apps.people.models import (
     BIRTH_YEAR_MAX,
     BIRTH_YEAR_MIN,
+    DUPLICATE_RELATIONSHIP_MESSAGE,
     HEIGHT_CM_MAX,
     HEIGHT_CM_MIN,
+    ONLY_ONE_ME_MESSAGE,
     PUBLIC_ROLES,
     RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
     WEIGHT_KG_MAX,
@@ -57,30 +59,30 @@ class InvalidPersonValue(VaultError, ValueError):
     """A person needs a name and a known role; numbers in range; a real birthday."""
 
     public_message = (
-        "A person needs a name and a known role; year 1000-2100, height 50-250 cm, weight"
-        " 20-300 kg; a birthday needs a month and a day that exist."
+        "Người cần có tên và loại người; năm sinh từ 1000 đến 2100, chiều cao từ 50 đến 250 cm, "
+        "cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và tháng có thật."
     )
 
 
 class OnlyOneMe(VaultError):
     """There is already a "Chính tôi" (perhaps in the trash)."""
 
-    public_message = 'There is already a "Chính tôi" (look in the trash too).'
+    public_message = ONLY_ONE_ME_MESSAGE
 
 
 class InvalidRelationship(VaultError, ValueError):
     """Two different people, a known kind, a description up to 200 characters."""
 
     public_message = (
-        "A relationship links two different people, with a known kind and a description"
-        " up to 200 characters."
+        "Mối quan hệ nối hai người khác nhau, có kiểu quan hệ trong danh sách và mô tả tối đa "
+        "200 ký tự."
     )
 
 
 class DuplicateRelationship(VaultError):
     """These two people already have a relationship of this kind."""
 
-    public_message = "These two people already have a relationship of this kind."
+    public_message = DUPLICATE_RELATIONSHIP_MESSAGE
 
 
 @dataclass(frozen=True)

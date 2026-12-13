@@ -21,7 +21,7 @@ from shared.privacy import PrivacyMode
 class InvalidReferenceName(VaultError, ValueError):
     """A name needs a letter or digit and at most 100 characters."""
 
-    public_message = "A name needs a letter or digit and at most 100 characters."
+    public_message = "Tên cần có chữ hoặc số, tối đa 100 ký tự."
 
 
 def clean_reference_name(text: str) -> str:

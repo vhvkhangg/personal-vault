@@ -40,8 +40,8 @@ class InvalidWorkValue(VaultError, ValueError):
     """A work needs a name, a valid year and progress, and known statuses and fields."""
 
     public_message = (
-        "A work needs a name, a year from 1000 to 2100 if set, progress up to 50 characters,"
-        " and known statuses and fields."
+        "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; tiến độ tối đa 50 ký tự; trạng "
+        "thái phải có trong danh sách."
     )
 
 

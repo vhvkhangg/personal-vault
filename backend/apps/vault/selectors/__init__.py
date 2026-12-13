@@ -17,9 +17,7 @@ from apps.vault.selectors.names import (
     list_names,
     other_names_by_entry,
 )
-from apps.vault.selectors.outbox import (
-    list_changes,
-)
+from apps.vault.selectors.outbox import RECORD_LABELS, list_changes, record_label
 from apps.vault.selectors.reference import (
     REFERENCE_MODELS,
     ReferenceList,
@@ -66,6 +64,7 @@ __all__ = [
     "PRIMARY_NAME",
     "PRIVATE_EXACT_MESSAGE",
     "PRIVATE_SIMILAR_MESSAGE",
+    "RECORD_LABELS",
     "REFERENCE_MODELS",
     "Duplicates",
     "EntryNotFound",
@@ -97,6 +96,7 @@ __all__ = [
     "list_tag_groups",
     "list_trash",
     "other_names_by_entry",
+    "record_label",
     "search_global",
     "search_module",
     "tags_by_entry",

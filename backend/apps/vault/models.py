@@ -4,15 +4,23 @@ Child models inherit `Entry` (multi-table inheritance) and their create service 
 `kind`. `deleted_at` marks an entry in the trash (slice 6).
 """
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
 from shared.ids import new_id
 from shared.privacy import Sensitivity
 
-SENSITIVITY_CHOICES = [(level.value, level.value) for level in Sensitivity]
+SENSITIVITY_CHOICES = [
+    (Sensitivity.PUBLIC.value, "Công khai"),
+    (Sensitivity.PRIVATE.value, "Riêng tư"),
+]
 RATING_MIN = 1
 RATING_MAX = 10
+
+RATING_MESSAGE = "Điểm là số nguyên từ 1 đến 10, hoặc để trống."
+DUPLICATE_NAME_MESSAGE = "Mục này đã có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."
+WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
 
 
 class Entry(models.Model):
@@ -21,31 +29,42 @@ class Entry(models.Model):
     kind = models.CharField(max_length=100, db_index=True, default="", editable=False)
     # null = "use the module default"; the check constraint below rules out "".
     sensitivity_override = models.CharField(  # noqa: DJ001
-        max_length=7, choices=SENSITIVITY_CHOICES, null=True, blank=True
+        verbose_name="mức nhạy cảm",
+        help_text="Trống: theo mặc định của phần này. NSFW luôn riêng tư.",
+        max_length=7,
+        choices=SENSITIVITY_CHOICES,
+        null=True,
+        blank=True,
     )
-    nsfw = models.BooleanField(default=False)
-    rating = models.PositiveSmallIntegerField(null=True, blank=True)
-    favorite = models.BooleanField(default=False)
+    nsfw = models.BooleanField(
+        verbose_name="NSFW", help_text="Bật: mục này luôn riêng tư.", default=False
+    )
+    rating = models.PositiveSmallIntegerField(
+        verbose_name="điểm", help_text="Từ 1 đến 10; để trống nếu chưa chấm.", null=True, blank=True
+    )
+    favorite = models.BooleanField(verbose_name="yêu thích", default=False)
     # Sync revision: a new UUIDv7 on every write (docs/sync-backup.md).
     rev = models.UUIDField(default=new_id, editable=False)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
-    updated_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(verbose_name="sửa lần cuối", default=timezone.now)
     # null = live; set = in the trash (docs/modules/vault.md → Slice 6).
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True, editable=False)
 
     class Meta:
-        verbose_name = "entry"
-        verbose_name_plural = "entries"
+        verbose_name = "mục"
+        verbose_name_plural = "mục"
         constraints = [
             models.CheckConstraint(
                 condition=models.Q(rating__isnull=True)
                 | models.Q(rating__gte=RATING_MIN, rating__lte=RATING_MAX),
                 name="vault_entry_rating_range",
+                violation_error_message=RATING_MESSAGE,
             ),
             models.CheckConstraint(
                 condition=models.Q(sensitivity_override__isnull=True)
                 | models.Q(sensitivity_override__in=[level.value for level in Sensitivity]),
                 name="vault_entry_sensitivity_valid",
+                violation_error_message="Mức nhạy cảm chỉ là Công khai, Riêng tư hoặc để trống.",
             ),
         ]
 
@@ -79,21 +98,30 @@ class EntryName(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="names")
-    text = models.CharField(max_length=NAME_MAX_LENGTH)
-    language = models.CharField(max_length=5, choices=NameLanguage.choices)
+    entry = models.ForeignKey(
+        Entry, on_delete=models.CASCADE, related_name="names", verbose_name="mục"
+    )
+    text = models.CharField(
+        verbose_name="tên", help_text="Ví dụ: Tên tiếng Việt của mục.", max_length=NAME_MAX_LENGTH
+    )
+    language = models.CharField(verbose_name="ngôn ngữ", max_length=5, choices=NameLanguage.choices)
     normalized = models.CharField(max_length=NAME_MAX_LENGTH, db_index=True, editable=False)
-    is_primary = models.BooleanField(default=False)
+    is_primary = models.BooleanField(verbose_name="tên chính", default=False)
 
     class Meta:
+        verbose_name = "tên của mục"
+        verbose_name_plural = "tên của mục"
         constraints = [
             models.UniqueConstraint(
                 fields=["entry"],
                 condition=models.Q(is_primary=True),
                 name="vault_entryname_one_primary",
+                violation_error_message="Mỗi mục chỉ có một tên chính.",
             ),
             models.UniqueConstraint(
-                fields=["entry", "normalized"], name="vault_entryname_unique_per_entry"
+                fields=["entry", "normalized"],
+                name="vault_entryname_unique_per_entry",
+                violation_error_message=DUPLICATE_NAME_MESSAGE,
             ),
         ]
 
@@ -108,15 +136,25 @@ class TagGroup(models.Model):
     """A family of tags (Kết thúc, Cặp đôi…). Groups are structure, always listed."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    name = models.CharField(max_length=TAG_NAME_MAX_LENGTH)
+    name = models.CharField(
+        verbose_name="tên", help_text="Ví dụ: Kết thúc.", max_length=TAG_NAME_MAX_LENGTH
+    )
     normalized = models.CharField(max_length=TAG_NAME_MAX_LENGTH, unique=True, editable=False)
     # At most one tag of this group per entry (an ending is HE or BE, not both).
-    single_choice = models.BooleanField(default=False)
-    position = models.PositiveSmallIntegerField(default=0)
+    single_choice = models.BooleanField(
+        verbose_name="chỉ chọn một",
+        help_text="Bật: mỗi mục chỉ mang một tag của nhóm, ví dụ Kết thúc: HE hoặc BE.",
+        default=False,
+    )
+    position = models.PositiveSmallIntegerField(
+        verbose_name="thứ tự", help_text="Số nhỏ đứng trước, ví dụ: 0.", default=0
+    )
     # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
     rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:
+        verbose_name = "nhóm tag"
+        verbose_name_plural = "nhóm tag"
         ordering = ["position", "name"]
 
     def __str__(self) -> str:
@@ -130,16 +168,24 @@ class Tag(models.Model):
     lists a tag only when a visible entry has it (docs/modules/vault.md → Slice 5)."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    group = models.ForeignKey(TagGroup, on_delete=models.PROTECT, related_name="tags")
-    name = models.CharField(max_length=TAG_NAME_MAX_LENGTH)
+    group = models.ForeignKey(
+        TagGroup, on_delete=models.PROTECT, related_name="tags", verbose_name="nhóm"
+    )
+    name = models.CharField(
+        verbose_name="tên", help_text="Ví dụ: HE.", max_length=TAG_NAME_MAX_LENGTH
+    )
     normalized = models.CharField(max_length=TAG_NAME_MAX_LENGTH, editable=False)
     # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
     rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:
+        verbose_name = "tag"
+        verbose_name_plural = "tag"
         constraints = [
             models.UniqueConstraint(
-                fields=["group", "normalized"], name="vault_tag_unique_per_group"
+                fields=["group", "normalized"],
+                name="vault_tag_unique_per_group",
+                violation_error_message="Nhóm này đã có tag tên này.",
             ),
         ]
 
@@ -151,12 +197,22 @@ class EntryTag(models.Model):
     """A tag on an entry: a child record of the entry."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="tag_links")
-    tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name="entry_tags")
+    entry = models.ForeignKey(
+        Entry, on_delete=models.CASCADE, related_name="tag_links", verbose_name="mục"
+    )
+    tag = models.ForeignKey(
+        Tag, on_delete=models.CASCADE, related_name="entry_tags", verbose_name="tag"
+    )
 
     class Meta:
+        verbose_name = "tag của mục"
+        verbose_name_plural = "tag của mục"
         constraints = [
-            models.UniqueConstraint(fields=["entry", "tag"], name="vault_entrytag_unique"),
+            models.UniqueConstraint(
+                fields=["entry", "tag"],
+                name="vault_entrytag_unique",
+                violation_error_message="Mục này đã mang tag này.",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -178,10 +234,20 @@ class ReferenceItem(models.Model):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     # Sync revision: a new UUIDv7 on every write; SEED_REV for a seeded row (docs/modules/sync.md).
     rev = models.UUIDField(default=new_id, editable=False)
-    name_vi = models.CharField(max_length=REFERENCE_NAME_MAX_LENGTH)
-    name_en = models.CharField(max_length=REFERENCE_NAME_MAX_LENGTH)
+    name_vi = models.CharField(
+        verbose_name="tên tiếng Việt",
+        help_text="Ví dụ: Việt Nam.",
+        max_length=REFERENCE_NAME_MAX_LENGTH,
+    )
+    name_en = models.CharField(
+        verbose_name="tên tiếng Anh",
+        help_text="Ví dụ: Vietnam.",
+        max_length=REFERENCE_NAME_MAX_LENGTH,
+    )
     # Shown first in pickers ("thường dùng").
-    common = models.BooleanField(default=False)
+    common = models.BooleanField(
+        verbose_name="thường dùng", help_text="Bật: đứng đầu danh sách chọn.", default=False
+    )
 
     class Meta:
         abstract = True
@@ -191,25 +257,39 @@ class ReferenceItem(models.Model):
 
 
 class Country(ReferenceItem):
-    code = models.CharField(max_length=2, unique=True, editable=False)  # ISO 3166-1 alpha-2
-    alpha3 = models.CharField(max_length=3, unique=True, editable=False)
+    code = models.CharField(
+        verbose_name="mã", max_length=2, unique=True, editable=False
+    )  # ISO 3166-1 alpha-2
+    alpha3 = models.CharField(verbose_name="mã 3 chữ", max_length=3, unique=True, editable=False)
 
     class Meta:
-        verbose_name_plural = "countries"
+        verbose_name = "quốc gia"
+        verbose_name_plural = "quốc gia"
 
 
 class Language(ReferenceItem):
-    code = models.CharField(max_length=3, unique=True, editable=False)  # ISO 639-1
+    code = models.CharField(
+        verbose_name="mã", max_length=3, unique=True, editable=False
+    )  # ISO 639-1
+
+    class Meta:
+        verbose_name = "ngôn ngữ"
+        verbose_name_plural = "ngôn ngữ"
 
 
 class Currency(ReferenceItem):
-    code = models.CharField(max_length=3, unique=True, editable=False)  # ISO 4217
-    symbol = models.CharField(max_length=10, editable=False)
+    code = models.CharField(
+        verbose_name="mã", max_length=3, unique=True, editable=False
+    )  # ISO 4217
+    symbol = models.CharField(verbose_name="ký hiệu", max_length=10, editable=False)
     # Decimal places of an amount (VND 0, USD 2, KWD 3): finance stores amounts with it.
-    minor_units = models.PositiveSmallIntegerField(editable=False)
+    minor_units = models.PositiveSmallIntegerField(
+        verbose_name="số chữ số thập phân", editable=False
+    )
 
     class Meta:
-        verbose_name_plural = "currencies"
+        verbose_name = "tiền tệ"
+        verbose_name_plural = "tiền tệ"
 
 
 # --- the base of fiction and film (docs/modules/vault.md → Phase 3 — Work) ------------
@@ -251,19 +331,59 @@ class Work(models.Model):
 
     # "+": no reverse relation from a country to every work; lists come from selectors.
     country = models.ForeignKey(
-        Country, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+        Country,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name="quốc gia",
     )
     original_language = models.ForeignKey(
-        Language, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+        Language,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        verbose_name="ngôn ngữ gốc",
     )
-    year = models.PositiveSmallIntegerField(null=True, blank=True)
+    year = models.PositiveSmallIntegerField(
+        verbose_name="năm",
+        help_text="Năm ra mắt, ví dụ: 2019.",
+        null=True,
+        blank=True,
+        validators=[
+            MinValueValidator(WORK_YEAR_MIN, message=WORK_YEAR_MESSAGE),
+            MaxValueValidator(WORK_YEAR_MAX, message=WORK_YEAR_MESSAGE),
+        ],
+    )
     # "" = not set.
     release_status = models.CharField(
-        max_length=20, choices=ReleaseStatus.choices, blank=True, default=""
+        verbose_name="trạng thái phát hành",
+        max_length=20,
+        choices=ReleaseStatus.choices,
+        blank=True,
+        default="",
     )
-    status = models.CharField(max_length=20, choices=ProgressStatus.choices, blank=True, default="")
-    progress = models.CharField(max_length=WORK_PROGRESS_MAX_LENGTH, blank=True, default="")
-    review = models.TextField(blank=True, default="")
+    status = models.CharField(
+        verbose_name="trạng thái",
+        max_length=20,
+        choices=ProgressStatus.choices,
+        blank=True,
+        default="",
+    )
+    progress = models.CharField(
+        verbose_name="tiến độ",
+        help_text="Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.",
+        max_length=WORK_PROGRESS_MAX_LENGTH,
+        blank=True,
+        default="",
+    )
+    review = models.TextField(
+        verbose_name="nhận xét",
+        help_text="Ví dụ: Cốt truyện chậm nhưng nhân vật thú vị.",
+        blank=True,
+        default="",
+    )
 
     class Meta:
         abstract = True
@@ -272,6 +392,7 @@ class Work(models.Model):
                 condition=models.Q(year__isnull=True)
                 | models.Q(year__gte=WORK_YEAR_MIN, year__lte=WORK_YEAR_MAX),
                 name="%(app_label)s_%(class)s_year_range",
+                violation_error_message=WORK_YEAR_MESSAGE,
             ),
         ]
 
@@ -282,8 +403,8 @@ ENTRY_ENTITY = "vault.entry"  # every entry kind is one record type for sync
 
 
 class SyncOperation(models.TextChoices):
-    UPSERT = "upsert"  # created or changed: the record's state travels
-    TOMBSTONE = "tombstone"  # deleted for good
+    UPSERT = "upsert", "tạo / sửa"  # created or changed: the record's state travels
+    TOMBSTONE = "tombstone", "xóa hẳn"  # deleted for good
 
 
 class SyncChange(models.Model):
@@ -294,14 +415,22 @@ class SyncChange(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)  # the order
-    entity = models.CharField(max_length=50)  # "vault.entry", "vault.tag", "people.credit"…
-    entity_id = models.UUIDField(db_index=True)
-    base_rev = models.UUIDField(null=True, blank=True)  # null: a new record
-    rev = models.UUIDField()
-    operation = models.CharField(max_length=10, choices=SyncOperation.choices)
-    created_at = models.DateTimeField(default=timezone.now)
-    sent_at = models.DateTimeField(null=True, blank=True)
-    bundle = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    entity = models.CharField(
+        verbose_name="loại bản ghi", max_length=50
+    )  # "vault.entry", "vault.tag", "people.credit"…
+    entity_id = models.UUIDField(verbose_name="ID bản ghi", db_index=True)
+    base_rev = models.UUIDField(
+        verbose_name="phiên bản trước", null=True, blank=True
+    )  # null: a new record
+    rev = models.UUIDField(verbose_name="phiên bản")
+    operation = models.CharField(
+        verbose_name="thay đổi", max_length=10, choices=SyncOperation.choices
+    )
+    created_at = models.DateTimeField(verbose_name="lúc tạo", default=timezone.now)
+    sent_at = models.DateTimeField(verbose_name="lúc gửi", null=True, blank=True)
+    bundle = models.PositiveIntegerField(
+        verbose_name="gói số", null=True, blank=True, db_index=True
+    )
 
     class Meta:
         ordering = ["id"]

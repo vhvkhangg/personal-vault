@@ -17,6 +17,11 @@ def test_admin_lists_changes_read_only_with_ids_and_no_titles() -> None:
     page = client.get("/admin/vault/syncchange/").content.decode()
     assert str(story.pk) in page
     assert "Bản ghi chính" in page
+    assert "Loại bản ghi" in page
+    assert "tạo / sửa" in page
+    assert "vault.entry</" not in page
+    narrowed = client.get("/admin/vault/syncchange/", {"entity": "vault.entry"})
+    assert str(story.pk) in narrowed.content.decode()
     assert "CANARY-PRIVATE" not in page  # a change holds no title
     change = SyncChange.objects.first()
     assert change is not None

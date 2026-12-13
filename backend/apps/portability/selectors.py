@@ -24,14 +24,14 @@ PRIVATE_MARK = "✓"
 class IncludePrivateNeedsPrivateMode(VaultError):
     """Private entries are exported only from PRIVATE mode."""
 
-    public_message = "Unlock PRIVATE mode to export private entries."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để xuất cả mục riêng tư."
 
 
 class CrossSiteExportRefused(VaultError):
     """Another site may not make the browser download PRIVATE entries (they would land
     in the download folder in plain text)."""
 
-    public_message = "Open the export from this app to include private entries."
+    public_message = "Mở trang xuất từ chính app này để xuất cả mục riêng tư."
 
 
 # `Sec-Fetch-Site` values of a request the owner started here: a link in the app, or the

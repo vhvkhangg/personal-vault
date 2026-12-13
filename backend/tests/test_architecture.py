@@ -48,6 +48,9 @@ ALLOWED_NAMES = {
         "NamedEntryForm",
         "SENSITIVITY_FIELDS",
     },
+    "apps.vault.admin_filters": {
+        "RecordTypeFilter"
+    },  # outbox and conflicts share this display filter
     "apps.vault.record_checks": {"register"},  # enforce tree validity on received records
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
@@ -289,6 +292,8 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
 
 # `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
 SELECTOR_MODE_EXEMPT = {"users"}
+# This helper formats a static record-type code without loading any rows.
+PURE_SELECTOR_HELPERS = {("vault/selectors/outbox.py", "record_label")}
 
 
 def selector_functions_missing_mode(source: str) -> list[str]:
@@ -330,6 +335,7 @@ def test_selectors_take_the_privacy_mode() -> None:
         for path in files
         if path.relative_to(APPS_DIR).parts[0] not in SELECTOR_MODE_EXEMPT
         for name in selector_functions_missing_mode(path.read_text(encoding="utf-8"))
+        if (path.relative_to(APPS_DIR).as_posix(), name) not in PURE_SELECTOR_HELPERS
     ]
     assert problems == []
 

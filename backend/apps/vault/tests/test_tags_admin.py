@@ -41,7 +41,22 @@ def test_admin_refuses_a_duplicate_tag_with_a_form_error(admin_client: Client) -
 @pytest.mark.django_db
 def test_admin_cannot_delete_a_group_that_has_tags(admin_client: Client) -> None:
     group = TagGroup.objects.get(name="Bối cảnh")
-    admin_client.post(f"/admin/vault/taggroup/{group.pk}/delete/", {"post": "yes"})
+    response = admin_client.post(
+        f"/admin/vault/taggroup/{group.pk}/delete/", {"post": "yes"}, follow=True
+    )
+    assert services.GroupNotEmpty.public_message in response.content.decode()
+    assert TagGroup.objects.filter(pk=group.pk).exists()
+
+
+@pytest.mark.django_db
+def test_bulk_delete_explains_why_a_group_with_tags_is_kept(admin_client: Client) -> None:
+    group = TagGroup.objects.get(name="Bối cảnh")
+    response = admin_client.post(
+        "/admin/vault/taggroup/",
+        {"action": "delete_selected", "_selected_action": [group.pk], "post": "yes"},
+    )
+    assert response.status_code == 200
+    assert services.GroupNotEmpty.public_message in response.content.decode()
     assert TagGroup.objects.filter(pk=group.pk).exists()
 
 
@@ -96,5 +111,6 @@ def test_admin_refuses_single_choice_while_an_entry_has_two_tags(admin_client: C
         {"name": group.name, "single_choice": "on", "position": group.position},
     )
     assert response.status_code == 200
+    assert services.GroupHasMultiTagEntries.public_message in response.content.decode()
     group.refresh_from_db()
     assert group.single_choice is False

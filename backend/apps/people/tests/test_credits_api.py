@@ -13,10 +13,11 @@ from apps.film.tests.factories import T0, make_film
 from apps.people import services
 from apps.people.models import CreditRole, PersonRole
 from apps.people.tests.factories import PRIVATE, make_person
+from apps.vault.selectors import NotFoundError
 from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client
 
-NOT_FOUND = {"detail": "Not found."}
+NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
 @pytest.fixture

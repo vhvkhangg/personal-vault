@@ -7,6 +7,7 @@ from django.test import Client
 from django.utils import timezone
 
 from apps.finance import selectors, services
+from apps.finance.admin import WALLET_DATE_REQUIRED
 from apps.finance.models import Category, CategoryFlow, Wallet, WalletType
 from apps.finance.tests.factories import (
     CANARY,
@@ -277,7 +278,7 @@ def test_wallet_admin_currency_change_uses_the_same_rules_as_the_api() -> None:
     rejected = client.post(url, {**values, "opened_on": ""})
     assert rejected.status_code == 200
     field = rejected.context["adminform"].form["opened_on"]
-    assert field.errors == [services.InvalidWalletDate.public_message]
+    assert field.errors == [WALLET_DATE_REQUIRED]
     assert field.field.required
     assert field.help_text == "Ngày tính số dư đầu."
     wallet.refresh_from_db()
@@ -421,3 +422,22 @@ def test_category_admin_name_error_matches_the_api() -> None:
     admin_result = client.post("/admin/finance/category/add/", posted)
     errors = admin_result.context["adminform"].form.non_field_errors()
     assert result.json()["detail"] in errors
+
+
+def test_wallet_admin_explains_a_cleared_start_date_and_names_the_currency_filter() -> None:
+    wallet = make_wallet()
+    client = make_owner_client()
+    unlock(client)
+    response = client.post(
+        f"/admin/finance/wallet/{wallet.pk}/change/",
+        {
+            "wallet_type": wallet.wallet_type,
+            "currency": wallet.currency_id,
+            "opening_balance_text": "0",
+        },
+    )
+    assert response.status_code == 200
+    assert list(response.context["adminform"].form.errors["opened_on"]) == [WALLET_DATE_REQUIRED]
+    make_wallet(currency_id=currency_id("USD"))
+    wallet_list = client.get("/admin/finance/wallet/").content.decode()
+    assert ">VND · Đồng Việt Nam</a>" in wallet_list

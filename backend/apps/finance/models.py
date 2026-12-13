@@ -16,6 +16,10 @@ CATEGORY_NAME_MAX_LENGTH = 50
 FIRST_OPENED_ON = date(1900, 1, 1)
 LAST_OPENED_ON = date(2100, 12, 31)
 
+WALLET_AMOUNT_LIMIT_MESSAGE = "Số tiền quá lớn."
+WALLET_DATE_RANGE_MESSAGE = "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100."
+DUPLICATE_CATEGORY_MESSAGE = "Đã có danh mục cùng tên ở cấp này."
+
 
 class WalletType(models.TextChoices):
     CASH = "cash", "Tiền mặt"
@@ -44,7 +48,9 @@ class Wallet(Entry):
     opening_balance = models.BigIntegerField("số dư đầu")
     opened_on = models.DateField("ngày bắt đầu")
     closed = models.BooleanField("đã đóng", default=False)
-    note = models.TextField("ghi chú", blank=True, default="")
+    note = models.TextField(
+        "ghi chú", blank=True, default="", help_text="Ví dụ: Ví dùng để chi tiêu hằng ngày."
+    )
 
     class Meta:
         verbose_name = "ví"
@@ -55,10 +61,12 @@ class Wallet(Entry):
                     opening_balance__gt=-AMOUNT_LIMIT, opening_balance__lt=AMOUNT_LIMIT
                 ),
                 name="finance_wallet_opening_balance_range",
+                violation_error_message=WALLET_AMOUNT_LIMIT_MESSAGE,
             ),
             models.CheckConstraint(
                 condition=models.Q(opened_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
                 name="finance_wallet_opened_on_range",
+                violation_error_message=WALLET_DATE_RANGE_MESSAGE,
             ),
         ]
 
@@ -87,11 +95,13 @@ class Category(models.Model):
                 fields=["flow", "normalized"],
                 condition=models.Q(parent__isnull=True),
                 name="finance_category_unique_root",
+                violation_error_message=DUPLICATE_CATEGORY_MESSAGE,
             ),
             models.UniqueConstraint(
                 fields=["parent", "normalized"],
                 condition=models.Q(parent__isnull=False),
                 name="finance_category_unique_sibling",
+                violation_error_message=DUPLICATE_CATEGORY_MESSAGE,
             ),
         ]
 

@@ -13,9 +13,9 @@ from apps.vault import services
 
 
 class Command(BaseCommand):
-    help = "Add missing countries, languages and currencies from reference_data.json."
+    help = "Thêm các quốc gia, ngôn ngữ và tiền tệ còn thiếu (tên bạn đã đổi được giữ nguyên)."
 
     def handle(self, *args: Any, **options: Any) -> None:
         services.load_reference_data()
         if options["verbosity"]:
-            self.stdout.write("Reference data loaded.")
+            self.stdout.write("Đã nạp dữ liệu tham chiếu.")

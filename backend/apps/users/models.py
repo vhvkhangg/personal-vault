@@ -8,6 +8,8 @@ from django.db import models
 
 from shared.ids import new_id
 
+ONE_ACCOUNT_MESSAGE = "App chỉ có một tài khoản đăng nhập."
+
 
 class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
@@ -21,9 +23,19 @@ class User(AbstractUser):
     pin_locked_until = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta(AbstractUser.Meta):
+        verbose_name = "tài khoản đăng nhập"
+        verbose_name_plural = "tài khoản đăng nhập"
         constraints = [
-            models.UniqueConstraint(fields=["is_owner"], name="users_single_account"),
-            models.CheckConstraint(condition=models.Q(is_owner=True), name="users_is_owner_true"),
+            models.UniqueConstraint(
+                fields=["is_owner"],
+                name="users_single_account",
+                violation_error_message=ONE_ACCOUNT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(is_owner=True),
+                name="users_is_owner_true",
+                violation_error_message=ONE_ACCOUNT_MESSAGE,
+            ),
         ]
 
     def __str__(self) -> str:

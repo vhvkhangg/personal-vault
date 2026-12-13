@@ -9,10 +9,11 @@ from django.test import Client
 from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import link, make_person
 from apps.vault.models import Country
+from apps.vault.selectors import NotFoundError
 from shared.ids import new_id
 from tests.helpers import make_owner_client
 
-NOT_FOUND = {"detail": "Not found."}
+NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
 @pytest.fixture

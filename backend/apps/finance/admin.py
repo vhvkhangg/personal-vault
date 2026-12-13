@@ -1,5 +1,7 @@
 """Finance admin forms; the service layer owns every write."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
@@ -18,7 +20,12 @@ from apps.vault.models import Currency, NameLanguage
 from shared.money import display_amount, format_amount
 from shared.privacy import PrivacyMode, request_mode
 
+WALLET_DATE_REQUIRED = "Cần ngày bắt đầu."
+
 if TYPE_CHECKING:
+    from django.db.models.fields.related import RelatedField
+    from django.utils.functional import _StrOrPromise
+
     WalletAdminBase = admin.ModelAdmin[Wallet]
     CategoryAdminBase = admin.ModelAdmin[Category]
     CategoryFormBase = forms.ModelForm[Category]
@@ -41,7 +48,7 @@ class WalletForm(NamedEntryForm):
         label="ngày bắt đầu",
         required=False,
         help_text="Ngày tính số dư đầu. Để trống: hôm nay.",
-        error_messages={"required": services.InvalidWalletDate.public_message},
+        error_messages={"required": WALLET_DATE_REQUIRED},
     )
 
     class Meta:
@@ -85,9 +92,30 @@ class WalletForm(NamedEntryForm):
         return data
 
 
+def _currency_label(currency: Currency) -> str:
+    return f"{currency.code} · {currency.name_vi}"
+
+
+class CurrencyFilter(admin.RelatedOnlyFieldListFilter):
+    def field_choices(
+        self,
+        field: RelatedField[Any, Any],
+        request: HttpRequest,
+        model_admin: admin.ModelAdmin[Any],
+    ) -> list[tuple[Any, _StrOrPromise]]:
+        currency_ids = model_admin.get_queryset(request).order_by().values("currency_id").distinct()
+        ordering = self.field_admin_ordering(field, request, model_admin)
+        currencies = selectors.currency_options(mode=request_mode(request)).filter(
+            pk__in=currency_ids
+        )
+        return [
+            (currency.pk, _currency_label(currency)) for currency in currencies.order_by(*ordering)
+        ]
+
+
 class CurrencyChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
     def label_from_instance(self, obj: Currency) -> str:
-        return f"{obj.code} · {obj.name_vi}"
+        return _currency_label(obj)
 
 
 @admin.register(Wallet)
@@ -102,7 +130,7 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         "closed",
     ]
 
-    list_filter = ["wallet_type", ("currency", admin.RelatedOnlyFieldListFilter), "closed"]
+    list_filter = ["wallet_type", ("currency", CurrencyFilter), "closed"]
     show_facets = admin.ShowFacets.NEVER
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Wallet]:

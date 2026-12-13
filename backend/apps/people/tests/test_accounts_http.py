@@ -10,12 +10,12 @@ from django.test import Client
 from apps.people.exports import ACCOUNT_COLUMNS, account_rows
 from apps.people.models import Account, PersonRole
 from apps.people.tests.factories import make_account, make_person, tiktok
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
+from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, NotFoundError
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
 
-NOT_FOUND = {"detail": "Not found."}
+NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
 @pytest.fixture

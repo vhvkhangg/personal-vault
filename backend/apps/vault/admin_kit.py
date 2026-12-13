@@ -36,10 +36,11 @@ class NamedEntryForm(FormBase):
     go through the vault API. Subclasses set `Meta`."""
 
     name = forms.CharField(
+        label="tên",
         max_length=NAME_MAX_LENGTH,
         required=False,
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
-        help_text="Tên chính (tiếng Việt). Tên khác thêm sau.",
+        help_text="Tên chính (tiếng Việt), ví dụ: Truyện thử. Tên khác thêm sau.",
     )
 
     def clean_name(self) -> str:
@@ -49,7 +50,7 @@ class NamedEntryForm(FormBase):
         cleaned = name.strip()
         # The service's own name rule (one place), shown as a form error, not a 500.
         if services.normalized_if_valid(cleaned, max_length=NAME_MAX_LENGTH) is None:
-            raise forms.ValidationError("Tên cần có chữ hoặc số.")
+            raise forms.ValidationError(services.InvalidName.public_message)
         return cleaned
 
 
@@ -76,9 +77,7 @@ class EntryAdminMixin(_EntryAdminBase):
             return super().change_view(request, object_id, form_url, extra_context)
         except services.UnhideWaitsForHide:
             # The admin's save transaction has rolled back the entire edit.
-            messages.error(
-                request, "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
-            )
+            messages.error(request, services.UnhideWaitsForHide.public_message)
             return HttpResponseRedirect(request.path)
 
     def save_sensitivity(self, request: HttpRequest, obj: Entry, form: Any) -> None:

@@ -25,8 +25,15 @@ class FictionFormat(models.TextChoices):
 
 
 class Fiction(Entry, Work):
-    format = models.CharField(max_length=10, choices=FictionFormat.choices)
-    chapter_count = models.PositiveIntegerField(null=True, blank=True)
+    format = models.CharField(
+        verbose_name="định dạng", max_length=10, choices=FictionFormat.choices
+    )
+    chapter_count = models.PositiveIntegerField(
+        verbose_name="số chương",
+        help_text="Ví dụ: 120. Để trống nếu chưa biết.",
+        null=True,
+        blank=True,
+    )
 
     class Meta(Work.Meta):
         verbose_name = "truyện"

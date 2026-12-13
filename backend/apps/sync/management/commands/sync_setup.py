@@ -16,11 +16,11 @@ from apps.sync import services
 
 
 class Command(BaseCommand):
-    help = "Set this machine's name and the shared sync passphrase."
+    help = "Đặt tên máy này và passphrase đồng bộ dùng chung."
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
-            "--passphrase-only", action="store_true", help="Type the passphrase again only."
+            "--passphrase-only", action="store_true", help="Chỉ nhập lại passphrase."
         )
 
     @sensitive_variables("secret")

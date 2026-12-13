@@ -13,7 +13,7 @@ from shared.privacy import PrivacyMode
 
 
 class Command(BaseCommand):
-    help = "Send this machine's waiting changes and receive the other machine's bundles."
+    help = "Gửi các thay đổi đang chờ của máy này và nhận gói của máy kia."
 
     def handle(self, *args: Any, **options: Any) -> None:
         try:

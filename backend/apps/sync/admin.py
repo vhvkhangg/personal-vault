@@ -32,6 +32,8 @@ from django.views.decorators.http import require_POST
 from apps.sync import selectors, services
 from apps.sync.models import Conflict, Machine, ProblemKind
 from apps.vault import services as vault
+from apps.vault.admin_filters import RecordTypeFilter
+from apps.vault.selectors import record_label
 from shared.privacy import PrivacyMode, request_mode
 
 
@@ -152,12 +154,17 @@ def _seen(request: HttpRequest) -> services.Seen:
 
 @admin.register(Conflict)
 class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
-    list_display = ["entity", "kind", "machine", "sequence", "detected_at", "closed_how"]
-    list_filter = ["kind", ("closed_at", admin.EmptyFieldListFilter)]
+    list_display = ["record", "kind", "machine", "sequence", "detected_at", "closed_how"]
+    list_filter = [RecordTypeFilter, "kind", ("closed_at", admin.EmptyFieldListFilter)]
     # The other machine's record is shown through the selector below, never as raw JSON.
-    fields = ["entity", "entity_id", "kind", "machine", "sequence", "detected_at",
+    readonly_fields = ["record"]
+    fields = ["record", "entity_id", "kind", "machine", "sequence", "detected_at",
               "closed_at", "closed_how"]  # fmt: skip
     change_form_template = "sync/conflict_change_form.html"
+
+    @admin.display(description="loại bản ghi", ordering="entity")
+    def record(self, conflict: Conflict) -> str:
+        return record_label(conflict.entity)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Conflict]:
         return selectors.list_conflicts(mode=request_mode(request))

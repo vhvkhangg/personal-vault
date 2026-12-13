@@ -1,5 +1,7 @@
 """The search index follows every write (docs/modules/vault.md → Slice 7 → Index)."""
 
+from io import StringIO
+
 import pytest
 from django.core.management import call_command
 
@@ -79,7 +81,9 @@ def test_rebuild_gives_the_same_rows_as_incremental_indexing() -> None:
     incremental = all_index_rows()
     rebuild_index()
     assert all_index_rows() == incremental
-    call_command("rebuild_search_index", verbosity=0)
+    output = StringIO()
+    call_command("rebuild_search_index", stdout=output)
+    assert output.getvalue() == "Đã dựng lại chỉ mục tìm kiếm.\n"
     assert all_index_rows() == incremental
 
 

@@ -24,7 +24,12 @@ class Machine(models.Model):
     machines of the same name apart, and the last bundle number it wrote. One row."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    name = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
+    name = models.CharField(
+        verbose_name="tên máy",
+        help_text="Ví dụ: desktop hoặc laptop.",
+        max_length=MACHINE_NAME_MAX_LENGTH,
+        unique=True,
+    )
     machine_id = models.UUIDField(default=uuid.uuid4, editable=False)
     sequence = models.PositiveIntegerField(default=0, editable=False)
     last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
@@ -50,21 +55,25 @@ class ReceivedBundle(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
-    sequence = models.PositiveIntegerField()
-    received_at = models.DateTimeField()
-    applied_at = models.DateTimeField(null=True, blank=True)
-    given_up_at = models.DateTimeField(null=True, blank=True)
+    machine = models.CharField(verbose_name="máy gửi", max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField(verbose_name="gói số")
+    received_at = models.DateTimeField(verbose_name="lúc nhận")
+    applied_at = models.DateTimeField(verbose_name="lúc áp dụng", null=True, blank=True)
+    given_up_at = models.DateTimeField(verbose_name="lúc bỏ hẳn", null=True, blank=True)
     # Entry UUID to NSFW flag. A hide can stay pending after apply if the entry is absent.
-    pending_hides = models.JSONField(default=dict, blank=True)
+    pending_hides = models.JSONField(verbose_name="lệnh ẩn đang chờ", default=dict, blank=True)
     # The pending hides inherited from given-up bundles, until this bundle applies.
-    taken_hides = models.JSONField(default=dict, blank=True)
+    taken_hides = models.JSONField(verbose_name="lệnh ẩn đã nhận", default=dict, blank=True)
 
     class Meta:
         verbose_name = "gói đã nhận"
         verbose_name_plural = "gói đã nhận"
         constraints = [
-            models.UniqueConstraint(fields=["machine", "sequence"], name="sync_received_once")
+            models.UniqueConstraint(
+                fields=["machine", "sequence"],
+                name="sync_received_once",
+                violation_error_message="Gói này đã nhận rồi.",
+            )
         ]
 
     def __str__(self) -> str:
@@ -99,10 +108,10 @@ class SyncProblem(models.Model):
     the next sync no longer meets it."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
-    kind = models.CharField(max_length=20, choices=ProblemKind.choices)
-    sequence = models.PositiveIntegerField(null=True, blank=True)
-    seen_at = models.DateTimeField()
+    machine = models.CharField(verbose_name="máy", max_length=MACHINE_NAME_MAX_LENGTH, unique=True)
+    kind = models.CharField(verbose_name="vấn đề", max_length=20, choices=ProblemKind.choices)
+    sequence = models.PositiveIntegerField(verbose_name="gói số", null=True, blank=True)
+    seen_at = models.DateTimeField(verbose_name="lúc thấy")
 
     class Meta:
         verbose_name = "vấn đề đồng bộ"
@@ -136,16 +145,22 @@ class Conflict(models.Model):
     (its record included): read only through the PRIVATE-mode selectors."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    entity = models.CharField(max_length=100)
-    entity_id = models.UUIDField()
-    kind = models.CharField(max_length=20, choices=ConflictKind.choices)
-    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
-    sequence = models.PositiveIntegerField()
-    local_rev = models.UUIDField(null=True, blank=True)
-    incoming = models.TextField()  # the item as JSON text (`incoming_item`)
-    detected_at = models.DateTimeField()
-    closed_at = models.DateTimeField(null=True, blank=True)
-    closed_how = models.CharField(max_length=20, choices=ConflictClosed.choices, blank=True)
+    entity = models.CharField(verbose_name="loại bản ghi", max_length=100)
+    entity_id = models.UUIDField(verbose_name="ID bản ghi")
+    kind = models.CharField(
+        verbose_name="loại xung đột", max_length=20, choices=ConflictKind.choices
+    )
+    machine = models.CharField(verbose_name="máy kia", max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField(verbose_name="gói số")
+    local_rev = models.UUIDField(verbose_name="phiên bản máy này", null=True, blank=True)
+    incoming = models.TextField(
+        verbose_name="bản máy kia"
+    )  # the item as JSON text (`incoming_item`)
+    detected_at = models.DateTimeField(verbose_name="lúc phát hiện")
+    closed_at = models.DateTimeField(verbose_name="lúc đóng", null=True, blank=True)
+    closed_how = models.CharField(
+        verbose_name="cách giải quyết", max_length=20, choices=ConflictClosed.choices, blank=True
+    )
 
     class Meta:
         verbose_name = "xung đột"
@@ -155,6 +170,7 @@ class Conflict(models.Model):
                 fields=["entity", "entity_id"],
                 condition=models.Q(closed_at__isnull=True),
                 name="sync_one_open_conflict",
+                violation_error_message="Bản ghi này đã có một xung đột đang mở.",
             )
         ]
 
@@ -171,16 +187,20 @@ class Tombstone(models.Model):
     deletion (a restore) applies. Records deleted here keep theirs in the outbox."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    entity = models.CharField(max_length=100)
-    entity_id = models.UUIDField()
-    rev = models.UUIDField()
-    deleted_at = models.DateTimeField()
+    entity = models.CharField(verbose_name="loại bản ghi", max_length=100)
+    entity_id = models.UUIDField(verbose_name="ID bản ghi")
+    rev = models.UUIDField(verbose_name="phiên bản")
+    deleted_at = models.DateTimeField(verbose_name="lúc xóa")
 
     class Meta:
         verbose_name = "bản ghi đã xoá"
         verbose_name_plural = "bản ghi đã xoá"
         constraints = [
-            models.UniqueConstraint(fields=["entity", "entity_id"], name="sync_one_tombstone")
+            models.UniqueConstraint(
+                fields=["entity", "entity_id"],
+                name="sync_one_tombstone",
+                violation_error_message="Bản ghi này đã được ghi nhận là xóa hẳn.",
+            )
         ]
 
     def __str__(self) -> str:
@@ -191,13 +211,15 @@ class AppliedChange(models.Model):
     """Revision history from an applied peer item, without the record itself."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
-    sequence = models.PositiveIntegerField()
-    entity = models.CharField(max_length=100)
-    entity_id = models.UUIDField()
-    revs = models.JSONField()
+    machine = models.CharField(verbose_name="máy gửi", max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField(verbose_name="gói số")
+    entity = models.CharField(verbose_name="loại bản ghi", max_length=100)
+    entity_id = models.UUIDField(verbose_name="ID bản ghi")
+    revs = models.JSONField(verbose_name="phiên bản")
 
     class Meta:
+        verbose_name = "thay đổi đã áp dụng"
+        verbose_name_plural = "thay đổi đã áp dụng"
         indexes = [
             models.Index(fields=["machine", "sequence"], name="sync_applied_stream"),
             models.Index(fields=["entity", "entity_id"], name="sync_applied_entity"),
@@ -211,20 +233,25 @@ class GiveUp(models.Model):
     """A pending ask or declaration, or a closed range whose applied items go back."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    machine = models.CharField(max_length=MACHINE_NAME_MAX_LENGTH)
-    from_sequence = models.PositiveIntegerField()
-    before_sequence = models.PositiveIntegerField(null=True, blank=True)
-    asked_at = models.DateTimeField(null=True, blank=True)
-    asked_in = models.PositiveIntegerField(null=True, blank=True)
-    declared_in = models.PositiveIntegerField(null=True, blank=True)
-    resent_in = models.PositiveIntegerField(null=True, blank=True)
+    machine = models.CharField(verbose_name="máy", max_length=MACHINE_NAME_MAX_LENGTH)
+    from_sequence = models.PositiveIntegerField(verbose_name="từ gói")
+    before_sequence = models.PositiveIntegerField(
+        verbose_name="đến trước gói", null=True, blank=True
+    )
+    asked_at = models.DateTimeField(verbose_name="lúc hỏi", null=True, blank=True)
+    asked_in = models.PositiveIntegerField(verbose_name="hỏi trong gói", null=True, blank=True)
+    declared_in = models.PositiveIntegerField(verbose_name="báo trong gói", null=True, blank=True)
+    resent_in = models.PositiveIntegerField(verbose_name="gửi lại trong gói", null=True, blank=True)
 
     class Meta:
+        verbose_name = "lần bỏ gói"
+        verbose_name_plural = "lần bỏ gói"
         constraints = [
             models.UniqueConstraint(
                 fields=["machine"],
                 condition=models.Q(before_sequence__isnull=True),
                 name="sync_one_open_give_up",
+                violation_error_message="Máy này đã có một lần bỏ gói đang chờ.",
             )
         ]
 

@@ -13,8 +13,11 @@ from django.utils import timezone
 from apps.finance import selectors
 from apps.finance.models import (
     CATEGORY_NAME_MAX_LENGTH,
+    DUPLICATE_CATEGORY_MESSAGE,
     FIRST_OPENED_ON,
     LAST_OPENED_ON,
+    WALLET_AMOUNT_LIMIT_MESSAGE,
+    WALLET_DATE_RANGE_MESSAGE,
     Category,
     CategoryFlow,
     Wallet,
@@ -39,7 +42,7 @@ class InvalidWalletValue(vault_reads.VaultError):
 
 
 class InvalidWalletDate(vault_reads.VaultError):
-    public_message = "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100."
+    public_message = WALLET_DATE_RANGE_MESSAGE
 
 
 class InvalidWalletAmount(vault_reads.VaultError):
@@ -50,7 +53,7 @@ class InvalidWalletAmount(vault_reads.VaultError):
 
 
 class WalletAmountOutOfRange(vault_reads.VaultError):
-    public_message = "Số tiền quá lớn."
+    public_message = WALLET_AMOUNT_LIMIT_MESSAGE
 
 
 class CurrencyChangeLosesDecimals(vault_reads.VaultError):
@@ -68,7 +71,7 @@ class InvalidCategoryName(vault_reads.VaultError):
 
 
 class DuplicateCategoryName(vault_reads.VaultError):
-    public_message = "Đã có danh mục cùng tên ở cấp này."
+    public_message = DUPLICATE_CATEGORY_MESSAGE
 
 
 class InvalidCategoryParent(vault_reads.VaultError):

@@ -27,7 +27,7 @@ from tests.helpers import make_owner_client, unlock
 PUBLIC = PrivacyMode.PUBLIC
 # 2026-06-01 20:00 UTC is already 2026-06-02 in Vietnam: "today" is the owner's day.
 EVENING = datetime(2026, 6, 1, 20, 0, tzinfo=UTC)
-NOT_FOUND = {"detail": "Not found."}
+NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
 def decide(account: Account, status: FollowStatus, **fields: Any) -> FollowDecision:

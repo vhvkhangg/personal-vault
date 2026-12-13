@@ -6,7 +6,7 @@ from django.test import Client, RequestFactory
 from ninja.security import django_auth
 
 from apps.vault import services
-from apps.vault.selectors import EntryNotFound, ReferenceNotFound, TagNotFound
+from apps.vault.selectors import EntryNotFound, NotFoundError, ReferenceNotFound, TagNotFound
 from config.api import ANONYMOUS_OPERATIONS, api
 
 
@@ -53,7 +53,7 @@ def test_domain_errors_map_to_fixed_answers() -> None:
         response = api.on_exception(request, error)
         assert (response.status_code, json.loads(response.content)) == (
             404,
-            {"detail": "Not found."},
+            {"detail": NotFoundError.public_message},
         )
     response = api.on_exception(request, services.InvalidName())
     assert response.status_code == 400

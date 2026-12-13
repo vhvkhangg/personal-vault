@@ -1,0 +1,342 @@
+"""Guard owner-facing text across apps, including future modules."""
+
+import inspect
+import re
+from collections.abc import Iterator
+from importlib import import_module
+from pkgutil import iter_modules
+from types import ModuleType
+from typing import Any
+
+import pytest
+from django import forms
+from django.apps import apps
+from django.contrib import admin
+from django.core.management import get_commands, load_command_class
+from django.core.management.base import BaseCommand
+from django.db.models import BaseConstraint
+from django.utils import translation
+
+from tests.test_outbox_complete import RECORD, SYNC_TABLE
+
+APP_CONFIGS = [config for config in apps.get_app_configs() if config.name.startswith("apps.")]
+MODELS = [model for config in APP_CONFIGS for model in config.get_models()]
+DIACRITIC = re.compile(
+    r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.I
+)
+
+
+def _modules(package: ModuleType) -> Iterator[ModuleType]:
+    yield package
+    for module in iter_modules(getattr(package, "__path__", ()), f"{package.__name__}."):
+        if module.name.rsplit(".", 1)[-1] not in {"tests", "migrations"}:
+            yield from _modules(import_module(module.name))
+
+
+def _app_classes() -> Iterator[type[Any]]:
+    for config in APP_CONFIGS:
+        for module in _modules(import_module(config.name)):
+            for value in vars(module).values():
+                if inspect.isclass(value) and value.__module__ == module.__name__:
+                    yield value
+
+
+def _assert_sentence(message: str) -> None:
+    assert DIACRITIC.search(message)
+    assert message.endswith(".")
+
+
+@pytest.mark.parametrize("config", APP_CONFIGS, ids=lambda config: config.label)
+def test_project_app_has_an_explicit_vietnamese_name(config: Any) -> None:
+    assert config.verbose_name != config.label.title()
+
+
+@pytest.mark.parametrize("model", MODELS, ids=lambda model: model._meta.label)
+def test_models_name_owner_visible_fields_and_constraints(model: Any) -> None:
+    with translation.override("vi"):
+        assert {"verbose_name", "verbose_name_plural"} <= model._meta.original_attrs.keys()
+        model_admin = admin.site._registry.get(model)
+        visible = set()
+        if model_admin is not None:
+            for option in ("list_display", "list_filter", "fields", "readonly_fields"):
+                for item in getattr(model_admin, option) or ():
+                    if isinstance(item, tuple):
+                        item = item[0]
+                    if isinstance(item, str):
+                        visible.add(item)
+                    elif inspect.isclass(item) and issubclass(item, admin.SimpleListFilter):
+                        assert item.title, item.__name__
+            for column in (*model_admin.list_display, *model_admin.readonly_fields):
+                accessor = getattr(model_admin, column, None) if isinstance(column, str) else column
+                if callable(accessor):
+                    assert getattr(accessor, "short_description", None), column
+        for field in (*model._meta.fields, *model._meta.many_to_many):
+            if (field.editable and not field.auto_created) or field.name in visible:
+                if (model._meta.label, field.name) in {
+                    ("people.Account", "handle"),
+                    ("vault.EntryTag", "tag"),
+                }:
+                    assert field._verbose_name is not None, field.name
+                else:
+                    assert field.verbose_name != field.name.replace("_", " "), field.name
+        for constraint in model._meta.constraints:
+            assert (
+                constraint.violation_error_message != BaseConstraint.default_violation_error_message
+            )
+            _assert_sentence(constraint.violation_error_message)
+
+
+@pytest.mark.parametrize(
+    "cls",
+    [cls for cls in _app_classes() if isinstance(getattr(cls, "public_message", None), str)],
+    ids=lambda cls: f"{cls.__module__}.{cls.__name__}",
+)
+def test_public_messages_are_vietnamese(cls: Any) -> None:
+    from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, PRIVATE_SIMILAR_MESSAGE
+
+    # These fixed responses are part of the privacy contract, including punctuation.
+    if cls.public_message in (PRIVATE_EXACT_MESSAGE, PRIVATE_SIMILAR_MESSAGE):
+        assert DIACRITIC.search(cls.public_message)
+    else:
+        _assert_sentence(cls.public_message)
+
+
+def test_declared_admin_form_fields_have_labels() -> None:
+    for cls in _app_classes():
+        if issubclass(cls, forms.BaseForm) and ".admin" in cls.__module__:
+            fields: dict[str, forms.Field] = getattr(cls, "declared_fields", {})
+            for name, field in fields.items():
+                assert field.label, f"{cls.__name__}.{name}"
+
+
+@pytest.mark.parametrize(
+    ("app", "name"),
+    [(app, name) for name, app in get_commands().items() if app.startswith("apps.")],
+)
+def test_management_commands_explain_their_own_options_in_vietnamese(app: str, name: str) -> None:
+    command = load_command_class(app, name)
+    _assert_sentence(command.help)
+    base = BaseCommand().create_parser("manage.py", name)
+    for argument in command.create_parser("manage.py", name)._actions[len(base._actions) :]:
+        assert isinstance(argument.help, str), argument.dest
+        _assert_sentence(argument.help)
+
+
+@pytest.mark.parametrize(
+    ("app", "label"),
+    [
+        ("vault", "Dữ liệu chung"),
+        ("users", "Đăng nhập"),
+        ("fiction", "Truyện"),
+        ("film", "Phim"),
+        ("people", "Người"),
+        ("portability", "Xuất dữ liệu"),
+        ("sync", "Đồng bộ"),
+        ("finance", "Tài chính"),
+    ],
+)
+def test_app_label_matches_the_spec(app: str, label: str) -> None:
+    assert apps.get_app_config(app).verbose_name == label
+
+
+@pytest.mark.parametrize(
+    ("model", "label"),
+    [
+        ("vault.Entry", "mục"),
+        ("vault.EntryName", "tên của mục"),
+        ("vault.TagGroup", "nhóm tag"),
+        ("vault.Tag", "tag"),
+        ("vault.EntryTag", "tag của mục"),
+        ("vault.Country", "quốc gia"),
+        ("vault.Language", "ngôn ngữ"),
+        ("vault.Currency", "tiền tệ"),
+        ("vault.SyncChange", "thay đổi chờ đồng bộ"),
+        ("fiction.Fiction", "truyện"),
+        ("film.Film", "phim"),
+        ("film.Episode", "tập"),
+        ("people.Person", "người"),
+        ("people.Relationship", "mối quan hệ"),
+        ("people.Platform", "nền tảng"),
+        ("people.Account", "tài khoản"),
+        ("people.FollowDecision", "quyết định follow"),
+        ("people.Credit", "người tham gia"),
+        ("sync.Machine", "máy này"),
+        ("sync.ReceivedBundle", "gói đã nhận"),
+        ("sync.SyncProblem", "vấn đề đồng bộ"),
+        ("sync.Conflict", "xung đột"),
+        ("sync.Tombstone", "bản ghi đã xoá"),
+        ("sync.AppliedChange", "thay đổi đã áp dụng"),
+        ("sync.GiveUp", "lần bỏ gói"),
+        ("users.User", "tài khoản đăng nhập"),
+        ("finance.Wallet", "ví"),
+        ("finance.Category", "danh mục"),
+    ],
+)
+def test_model_labels_match_the_spec(model: str, label: str) -> None:
+    meta = apps.get_model(model)._meta
+    assert meta.verbose_name == meta.verbose_name_plural == label
+
+
+FIELD_TEXT = """\
+vault.Entry|sensitivity_override|mức nhạy cảm|Trống: theo mặc định của phần này. NSFW luôn riêng tư.
+vault.Entry|nsfw|NSFW|Bật: mục này luôn riêng tư.
+vault.Entry|rating|điểm|Từ 1 đến 10; để trống nếu chưa chấm.
+vault.Entry|favorite|yêu thích
+vault.Entry|updated_at|sửa lần cuối
+vault.EntryName|entry|mục
+vault.EntryName|text|tên
+vault.EntryName|language|ngôn ngữ
+vault.EntryName|is_primary|tên chính
+vault.TagGroup|name|tên
+vault.TagGroup|single_choice|chỉ chọn một|Bật: mỗi mục chỉ mang một tag của nhóm, ví dụ \
+Kết thúc: HE hoặc BE.
+vault.TagGroup|position|thứ tự|Số nhỏ đứng trước, ví dụ: 0.
+vault.Tag|group|nhóm
+vault.Tag|name|tên
+vault.EntryTag|entry|mục
+vault.EntryTag|tag|tag
+vault.Country|code|mã
+vault.Country|alpha3|mã 3 chữ
+vault.Language|code|mã
+vault.Currency|code|mã
+vault.Currency|symbol|ký hiệu
+vault.Currency|minor_units|số chữ số thập phân
+vault.SyncChange|entity|loại bản ghi
+vault.SyncChange|entity_id|ID bản ghi
+vault.SyncChange|base_rev|phiên bản trước
+vault.SyncChange|rev|phiên bản
+vault.SyncChange|operation|thay đổi
+vault.SyncChange|created_at|lúc tạo
+vault.SyncChange|sent_at|lúc gửi
+vault.SyncChange|bundle|gói số
+fiction.Fiction|format|định dạng
+fiction.Fiction|chapter_count|số chương|Ví dụ: 120. Để trống nếu chưa biết.
+film.Film|format|định dạng
+film.Film|style|hình thức
+film.Film|adapted_from|chuyển thể từ
+film.Episode|film|phim
+film.Episode|season|mùa
+film.Episode|number|số tập
+film.Episode|title|tên tập|Ví dụ: Tập đặc biệt; tối đa 200 ký tự.
+film.Episode|watched|đã xem
+film.Episode|watched_on|ngày xem
+people.Person|role|loại người
+people.Person|country|quốc gia
+people.Person|gender|giới tính
+people.Person|birth_year|năm sinh|Ví dụ: 1995.
+people.Person|birth_month|tháng sinh
+people.Person|birth_day|ngày sinh|Sinh nhật cần cả ngày và tháng.
+people.Person|height_cm|chiều cao (cm)|Ví dụ: 170.
+people.Person|weight_kg|cân nặng (kg)|Ví dụ: 60.
+people.Person|note|ghi chú
+people.Relationship|person_a|người thứ nhất
+people.Relationship|person_b|người thứ hai
+people.Relationship|kind|kiểu quan hệ
+people.Relationship|in_contact|còn liên lạc
+people.Relationship|description|mô tả|Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.
+people.Platform|name|tên
+people.Platform|seeded|có sẵn
+people.Account|platform|nền tảng
+people.Account|handle|handle|Ví dụ: @tenkenh.
+people.Account|external_id|ID|Mã số của tài khoản trên nền tảng, nếu biết.
+people.Account|url|link|Ví dụ: https://www.tiktok.com/@tenkenh.
+people.Account|holder|người sở hữu
+people.Account|note|ghi chú
+people.FollowDecision|account|tài khoản
+people.FollowDecision|status|quyết định
+people.FollowDecision|decided_on|ngày|Không sau hôm nay.
+people.FollowDecision|reason|lý do
+people.FollowDecision|seen_at|nơi thấy|Ví dụ: video gợi ý trên TikTok.
+people.Credit|work|tác phẩm
+people.Credit|person|người
+people.Credit|role|vai trò
+people.Credit|character|nhân vật
+people.Credit|position|thứ tự
+sync.Machine|name|tên máy
+sync.ReceivedBundle|machine|máy gửi
+sync.ReceivedBundle|sequence|gói số
+sync.ReceivedBundle|received_at|lúc nhận
+sync.ReceivedBundle|applied_at|lúc áp dụng
+sync.ReceivedBundle|given_up_at|lúc bỏ hẳn
+sync.ReceivedBundle|pending_hides|lệnh ẩn đang chờ
+sync.ReceivedBundle|taken_hides|lệnh ẩn đã nhận
+sync.SyncProblem|machine|máy
+sync.SyncProblem|kind|vấn đề
+sync.SyncProblem|sequence|gói số
+sync.SyncProblem|seen_at|lúc thấy
+sync.Conflict|entity|loại bản ghi
+sync.Conflict|entity_id|ID bản ghi
+sync.Conflict|kind|loại xung đột
+sync.Conflict|machine|máy kia
+sync.Conflict|sequence|gói số
+sync.Conflict|local_rev|phiên bản máy này
+sync.Conflict|incoming|bản máy kia
+sync.Conflict|detected_at|lúc phát hiện
+sync.Conflict|closed_at|lúc đóng
+sync.Conflict|closed_how|cách giải quyết
+sync.Tombstone|entity|loại bản ghi
+sync.Tombstone|entity_id|ID bản ghi
+sync.Tombstone|rev|phiên bản
+sync.Tombstone|deleted_at|lúc xóa
+sync.AppliedChange|machine|máy gửi
+sync.AppliedChange|sequence|gói số
+sync.AppliedChange|entity|loại bản ghi
+sync.AppliedChange|entity_id|ID bản ghi
+sync.AppliedChange|revs|phiên bản
+sync.GiveUp|machine|máy
+sync.GiveUp|from_sequence|từ gói
+sync.GiveUp|before_sequence|đến trước gói
+sync.GiveUp|asked_at|lúc hỏi
+sync.GiveUp|asked_in|hỏi trong gói
+sync.GiveUp|declared_in|báo trong gói
+sync.GiveUp|resent_in|gửi lại trong gói
+fiction.Fiction film.Film|country|quốc gia
+fiction.Fiction film.Film|original_language|ngôn ngữ gốc
+fiction.Fiction film.Film|year|năm|Năm ra mắt, ví dụ: 2019.
+fiction.Fiction film.Film|release_status|trạng thái phát hành
+fiction.Fiction film.Film|status|trạng thái
+fiction.Fiction film.Film|progress|tiến độ|Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.
+fiction.Fiction film.Film|review|nhận xét
+vault.Country vault.Language vault.Currency|name_vi|tên tiếng Việt
+vault.Country vault.Language vault.Currency|name_en|tên tiếng Anh
+vault.Country vault.Language vault.Currency|common|thường dùng|Bật: đứng đầu danh sách chọn.
+"""
+
+
+@pytest.mark.parametrize(
+    ("models", "field", "label", "help_text"),
+    [tuple((row + "|").split("|")[:4]) for row in FIELD_TEXT.splitlines()],
+)
+def test_model_field_text_matches_the_spec(
+    models: str, field: str, label: str, help_text: str
+) -> None:
+    for model in models.split():
+        meta_field = apps.get_model(model)._meta.get_field(field)
+        assert meta_field.verbose_name == label
+        if help_text:
+            assert meta_field.help_text == help_text
+
+
+@pytest.mark.parametrize(
+    ("model", "name", "expected"),
+    [
+        ("vault.Entry", "sensitivity_override", [("PUBLIC", "Công khai"), ("PRIVATE", "Riêng tư")]),
+        ("vault.SyncChange", "operation", [("upsert", "tạo / sửa"), ("tombstone", "xóa hẳn")]),
+    ],
+)
+def test_choice_values_and_labels_match_the_spec(
+    model: str, name: str, expected: list[tuple[str, str]]
+) -> None:
+    assert list(apps.get_model(model)._meta.get_field(name).choices) == expected
+
+
+def test_record_labels_cover_every_synced_record() -> None:
+    from apps.vault import selectors
+
+    label = selectors.record_label
+    assert label("vault.entry") == "Bản ghi chính"
+    assert label("finance.category") == "Danh mục"
+    assert label("some.unknown") == "Bản ghi khác"
+    for entity, kind in SYNC_TABLE.items():
+        if kind == RECORD:
+            assert label(entity) not in (entity, "Bản ghi khác")

@@ -9,6 +9,7 @@ from django.test import Client
 from apps.fiction.models import Fiction
 from apps.fiction.tests.factories import make_fiction
 from apps.vault.models import Country
+from apps.vault.selectors import NotFoundError
 from shared.ids import new_id
 from tests.helpers import make_owner_client
 
@@ -71,7 +72,7 @@ def test_hidden_stories_answer_like_missing_ones(client_public: Client) -> None:
         assert client_public.get(f"/api/fiction/{path_id}").status_code == 404
         response = send(client_public, "patch", f"/api/fiction/{path_id}", {"progress": "1"})
         assert response.status_code == 404
-        assert response.json() == {"detail": "Not found."}
+        assert response.json() == {"detail": NotFoundError.public_message}
 
 
 @pytest.mark.django_db

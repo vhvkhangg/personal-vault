@@ -10,13 +10,17 @@ from apps.vault import services as vault
 
 
 class Command(BaseCommand):
-    help = "List or restore this machine's sealed backups."
+    help = "Liệt kê hoặc khôi phục các bản sao lưu mã hóa của máy này."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
-        parser.add_argument("name", nargs="?")
-        parser.add_argument("--list", action="store_true")
-        parser.add_argument("--yes", action="store_true")
-        parser.add_argument("--give-up", action="store_true")
+        parser.add_argument("name", nargs="?", help="Tên file sao lưu (xem bằng --list).")
+        parser.add_argument("--list", action="store_true", help="Liệt kê các bản sao lưu.")
+        parser.add_argument("--yes", action="store_true", help="Không hỏi xác nhận.")
+        parser.add_argument(
+            "--give-up",
+            action="store_true",
+            help="Khôi phục và bỏ hẳn các gói của máy này mà bản sao lưu không có (xem hướng dẫn).",
+        )
 
     def _announce(self, choice: services.RestoreChoice) -> bool:
         if choice.given_up:

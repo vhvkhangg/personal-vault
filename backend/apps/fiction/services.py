@@ -21,7 +21,7 @@ FICTION_FIELDS = frozenset({"format", "chapter_count"})
 class InvalidFictionValue(VaultError, ValueError):
     """A story's format must be one of the list; its chapter count a whole number >= 0."""
 
-    public_message = "Unknown story format, or a chapter count below 0."
+    public_message = "Định dạng truyện không có trong danh sách, hoặc số chương nhỏ hơn 0."
 
 
 def _checked_own(values: Mapping[str, object]) -> None:

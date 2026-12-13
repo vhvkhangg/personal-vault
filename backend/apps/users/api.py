@@ -17,7 +17,9 @@ from shared.privacy import request_mode
 router = Router(tags=["auth"])
 
 # One message for a wrong password and a locked login, so a lock is not revealed.
-LOGIN_FAILED = "Wrong username or password."
+LOGIN_FAILED = "Sai tên đăng nhập hoặc mật khẩu."
+CSRF_FAILED = "Kiểm tra bảo mật (CSRF) không thành công: tải lại trang rồi thử lại."
+NOT_LOGGED_IN = "Chưa đăng nhập."
 
 
 @router.get("/csrf", auth=None, response={204: None}, summary="Set the CSRF cookie")
@@ -32,7 +34,7 @@ def csrf(request: HttpRequest) -> HttpResponse:
 def login_view(request: HttpRequest, payload: LoginIn) -> Status[AccountOut | ErrorOut]:
     # Anonymous operations skip ninja's CSRF check; login still needs one.
     if check_csrf(request) is not None:
-        return Status(403, ErrorOut(detail="CSRF check failed."))
+        return Status(403, ErrorOut(detail=CSRF_FAILED))
     user = authenticate(request, username=payload.username, password=payload.password)
     if user is None:
         return Status(401, ErrorOut(detail=LOGIN_FAILED))
@@ -51,7 +53,7 @@ def me(request: HttpRequest) -> AccountOut:
     # django_auth has already required a login, and there is only one account.
     account = get_account()
     if account is None:
-        raise HttpError(401, "Not logged in.")
+        raise HttpError(401, NOT_LOGGED_IN)
     return AccountOut(id=account.pk, username=account.get_username())
 
 
@@ -60,7 +62,7 @@ def me(request: HttpRequest) -> AccountOut:
 privacy_router = Router(tags=["privacy"])
 
 # One message for a wrong and a locked PIN, so a lock is not revealed.
-PIN_REJECTED = "Wrong PIN."
+PIN_REJECTED = "Sai PIN."
 
 
 @privacy_router.get("/status", response=PrivacyStatusOut, summary="Current privacy mode")

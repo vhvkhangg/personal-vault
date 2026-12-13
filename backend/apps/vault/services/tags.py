@@ -26,19 +26,19 @@ from shared.text import capitalize_words, normalize_name
 class InvalidTagName(VaultError, ValueError):
     """A group or tag name needs a letter or digit and at most 100 characters."""
 
-    public_message = "A group or tag name needs a letter or digit and at most 100 characters."
+    public_message = "Tên nhóm hoặc tag cần có chữ hoặc số, tối đa 100 ký tự."
 
 
 class DuplicateTagName(VaultError):
     """A group with this name, or a tag with this name in the group, already exists."""
 
-    public_message = "A group with this name, or a tag with this name in the group, already exists."
+    public_message = "Đã có nhóm tên này, hoặc trong nhóm đã có tag tên này."
 
 
 class GroupNotEmpty(VaultError):
     """A group that still has tags cannot be deleted."""
 
-    public_message = "A group that still has tags cannot be deleted."
+    public_message = "Nhóm còn tag nên chưa xóa được: xóa các tag của nhóm trước."
 
 
 class GroupNotFound(NotFoundError):
@@ -48,13 +48,16 @@ class GroupNotFound(NotFoundError):
 class GroupHasMultiTagEntries(VaultError):
     """A group cannot become single-choice while an entry has several of its tags."""
 
-    public_message = "A group cannot become single-choice while an entry has several of its tags."
+    public_message = (
+        "Chưa đặt được “Chỉ chọn một”: có mục đang mang nhiều tag của nhóm này. Bỏ bớt tag ở "
+        "các mục đó trước."
+    )
 
 
 class PrivateModeRequired(VaultError):
     """Tag and group management works only in PRIVATE mode."""
 
-    public_message = "Tag and group management works only in PRIVATE mode."
+    public_message = "Quản lý tag và nhóm tag chỉ làm được ở chế độ riêng tư (PIN)."
 
 
 def _require_private(mode: PrivacyMode) -> None:

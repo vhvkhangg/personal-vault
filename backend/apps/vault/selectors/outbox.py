@@ -8,6 +8,18 @@ from django.db.models import QuerySet
 from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
 
+RECORD_LABELS = {
+    "vault.entry": "Bản ghi chính", "vault.taggroup": "Nhóm tag", "vault.tag": "Tag",
+    "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
+    "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
+    "people.credit": "Người tham gia", "finance.category": "Danh mục",
+}  # fmt: skip
+
+
+def record_label(entity: str) -> str:
+    """Display a sync entity without exposing its internal name."""
+    return RECORD_LABELS.get(entity, "Bản ghi khác")
+
 
 def list_changes(*, mode: PrivacyMode) -> QuerySet[SyncChange]:
     """Every change, newest first, in PRIVATE mode; none otherwise (fail-closed)."""
