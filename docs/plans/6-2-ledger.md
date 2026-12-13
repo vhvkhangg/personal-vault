@@ -129,3 +129,56 @@ balance with a link to each wallet's entries; the export has `ledger.md`.
 ## Done when
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md` (Giao dịch) when closing.
+
+## Review
+Round 1 (Claude, 2026-12-13), on `a183e19`. The spec gained two lines from it
+(finance.md → Slice 2: Use cases, `update_ledger_entry`; Messages, `CategoryHasEntries`).
+
+1. **Important**: `services.py:496-508` and `admin.py:509-512`. A same-currency
+   transfer's `to_amount` is kept from the old row when not given, so
+   `PATCH /api/ledger/{id} {"amount": "2500000"}` on a 2 000 000 VND transfer
+   Ngân hàng A → Tiền mặt answers 400 `TransferAmountMismatch`. The admin only escapes
+   by adding `to_amount: None` itself (the rule in two places). Fix: in `_checked_entry`,
+   when `to_amount_text is _UNCHANGED_AMOUNT` and the new `wallet` and `to_wallet` share
+   one currency, set it to `None` (it then takes `amount`). Drop the admin's
+   `"amount"` trigger; keep the `flow` one (transfer → Chi). Test it through the service
+   and the API.
+2. **Important**: `admin.py:509-512` with `services.py:496-499`. Moving an entry to a
+   wallet of another currency in the change form, with the amount text unchanged
+   (`12.50` from Ví USD to Ví EUR), sends no `amount`, so the form answers
+   `LedgerAmountNeeded` on every save, even after retyping `12.50` (not in
+   `changed_data`). The only way out is typing `12.5`. The same applies to `to_wallet` and
+   `to_amount`. Fix: in the change branch of `values()`, send `amount` whenever
+   `wallet` is in the changes, and `to_amount` (when not empty) whenever `to_wallet` is.
+3. **Important (test gap)**: `tests/test_ledger_http.py`. No test saves an admin change
+   form successfully, which is how item 2 got through. Add one test through
+   `/admin/finance/ledgerentry/<id>/change/`: (a) the amount of a same-currency transfer
+   (`to_amount` follows); (b) a transfer turned into Chi with a category and the `to_`
+   fields emptied; (c) a Chi moved to a wallet of another currency with the same amount
+   text. Assert the stored values and one outbox change each.
+4. **Important (privacy test gap)**: `tests/canary/probes.py:494-503`. The
+   `include_private=true` export probes (the positive control) leave out `ledger`, so a
+   ledger export that dropped its rows or ignored `include_private` would still pass.
+   Fix: build both module tuples from `EXPORTERS.all()` (plus `"nothing"` for the
+   differential), so a new exporter cannot be missed.
+5. **Important (owner experience)**: `services.py` `CategoryHasEntries`. A category whose
+   only entries belong to a wallet in the trash cannot be deleted, and its "Giao dịch" link
+   opens an empty list, a dead end. Fix: the new text in the spec's Messages table (it
+   says the trashed wallet's entries come back with the wallet); assert it in the
+   category delete test, with one entry in a trashed wallet.
+
+Nits (fix while there):
+- `selectors.py:137-139`: use `vault.visible_links(rows, mode=mode, ends=("wallet",
+  "to_wallet"))` after the PUBLIC `.none()` (a null `to_wallet` passes through the LEFT
+  JOIN; the existing every-combination test proves it), so the link rule lives once.
+- `services.py:500-505`: the `to_amount_text = None` fallback and the two `is not None`
+  checks are always true once the shape is checked; simplify with item 1. Define
+  `_UNCHANGED_AMOUNT` above `_checked_entry`.
+- `services.py:451`: a ledger amount raises `WalletAmountOutOfRange`; rename it
+  `AmountOutOfRange`-style (e.g. `FinanceAmountOutOfRange`) for both, same text.
+- Loại shows Django's blank "---------" choice; picking it hides every category and the
+  transfer fields. Drop the blank choice (the default is Chi).
+- `tests/test_ledger_http.py:130`: assert the help texts of Số tiền, Số tiền nhận, Ghi
+  chú and the change-form Ngày ("Không sau hôm nay.").
+- Canary: add one transfer into the wallet that is later trashed (the `to_wallet` side)
+  and one POST transfer probe with a PRIVATE `to_wallet` and `category` id.

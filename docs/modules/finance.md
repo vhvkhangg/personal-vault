@@ -545,8 +545,9 @@ the mode-aware selectors (a trashed or missing wallet, category or entry is 404)
   `amount`, `category`, `to_wallet`, `to_amount`, `occurred_on`, `note`; only the keys
   given; the merged result is checked by the same function as a new entry (a PATCH that
   turns a transfer into Chi sends `category` and `to_wallet: null`, `to_amount: null`
-  too); a `wallet` (or `to_wallet`) of another currency needs its amount given again
-  (`LedgerAmountNeeded`); an explicit null `occurred_on` is refused; an empty change
+  too); on a transfer between wallets of one currency a `to_amount` not given follows
+  `amount` (it is not the owner's figure there); a `wallet` (or `to_wallet`) of another
+  currency needs its amount given again (`LedgerAmountNeeded`); an explicit null `occurred_on` is refused; an empty change
   writes nothing; through `save_record`.
 - `delete_ledger_entry(entry_id, *, mode)`: for good (records have no trash), through
   `delete_record`.
@@ -595,7 +596,7 @@ to_amount, to_currency (code or null), occurred_on, note`, amounts as decimal te
 | `WalletClosed` | Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví. |
 | `WalletCurrencyFixed` | Ví đã có giao dịch nên không đổi được tiền tệ. Hãy thêm ví mới với tiền tệ khác rồi chuyển tiền sang. |
 | `WalletStartAfterEntries` | Ví có giao dịch trước ngày này: chọn ngày bắt đầu không sau giao dịch đầu tiên của ví. |
-| `CategoryHasEntries` | Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. |
+| `CategoryHasEntries` | Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. Giao dịch của ví trong thùng rác chỉ hiện lại khi lấy ví ra khỏi thùng rác. |
 | admin, change form, emptied date | Cần ngày giao dịch. |
 
 ### Admin
