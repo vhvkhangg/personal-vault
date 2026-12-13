@@ -21,9 +21,10 @@ PRIVATE (no pin rule: any note may be pinned PUBLIC).
    - Phin nhôm
    - 20 g cà phê
    ```
-   tick the tag `Ẩm thực` under "Chủ đề" (added before at Dữ liệu chung → Tag). Lưu →
-   the list shows it on top: Tiêu đề "Cách pha cà phê phin", Trích đoạn "## Dụng cụ -
-   Phin nhôm - 20 g cà phê", Tag "Ẩm thực", ★ empty, Cập nhật "13/12/2026 14:05".
+   tick the tag `Ẩm Thực` under "Chủ đề" (added before at Dữ liệu chung → Tag; the
+   vault capitalises each word of a tag name). Lưu → the list shows it on top: Tiêu đề
+   "Cách pha cà phê phin", Trích đoạn "## Dụng cụ - Phin nhôm - 20 g cà phê", Tag
+   "Ẩm Thực", ★ empty, Cập nhật "13/12/2026 14:05".
 2. **Sửa, đổi tên, tìm lại.** Days later the owner opens it, adds the line
    `- Nước 92 °C`, changes the title to `Pha cà phê phin`, ticks Yêu thích, saves: it
    is back on top with ★. The vault search with `nước 92` (module Ghi chú) finds it by
@@ -58,12 +59,12 @@ Vietnamese, one message per rule, the same text in the API.
 - List columns: Tiêu đề · Trích đoạn (the first 80 characters of the body on one line,
   "…" when cut; empty body → "—") · Tag (comma-separated) · ★ (Yêu thích) · Cập nhật
   (dd/mm/yyyy HH:MM, Vietnam time). Filters: "tag" (one tag, listed as "Chủ đề · Ẩm
-  thực", only tags this mode sees; a shared kit filter) and "yêu thích" (Có / Không).
-  Order: most recently updated first, then newest created. Empty list: Django's usual "0 ghi chú" with the
-  Thêm button.
-- No rating anywhere in the note admin or export (owner, 2026-12-13): ★ Yêu thích marks
-  the notes that matter. The shared vault rating endpoint still accepts any entry; nothing
-  shows it for notes.
+  Thực", only tags this mode sees; a shared kit filter) and "yêu thích" (Có / Không).
+  Order: most recently updated first, then newest created. Empty list: Django's usual
+  "0 ghi chú" with the Thêm button.
+- No rating in the note admin or export (owner, 2026-12-13): ★ Yêu thích marks the notes
+  that matter. The shared vault rating endpoint still accepts any entry, and the API
+  detail carries the shared entry fields (`rating` included, null unless set there).
 - Deleting moves the note to the trash (Dữ liệu chung → Thùng rác), as for every entry.
 
 ## Models

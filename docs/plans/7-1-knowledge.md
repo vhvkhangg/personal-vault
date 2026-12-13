@@ -126,3 +126,39 @@ Ghi chú in admin: write, rename, tag, star, filter and find notes; `notes.md` e
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md` (Ghi chú), `vault.md` (the two
 services, the seed) and the data-model diagram when closing.
+
+## Review
+Round 1 (2026-12-13). Findings checked against the code; fix all three, gate green, commit.
+
+1. **Blocker**: `backend/apps/knowledge/admin.py:101-107`. `get_form` writes `choices`
+   and `initial` on `form.base_fields["tags"]`, which is the same `Field` object as
+   `NoteForm.declared_fields["tags"]` (Django's form metaclass copies the dict, not the
+   fields; `self.fields` is deep-copied only per instance). Failure: the owner edits a
+   note tagged "Ẩm Thực", then opens Ghi chú → Thêm: "Ẩm Thực" is ticked; saving with it
+   ticked leaves `tags` out of `changed_data` (posted value = stale `initial`), so
+   `set_entry_tags` never runs and the new note has no tag. Fix: never write to
+   `base_fields`; set the per-request choices and initial on the form instance in
+   `__init__` (`self.fields["tags"].choices = entry_tag_choices(mode=self.mode)`; when
+   editing, `self.initial.setdefault("tags", [visible tag ids])`); `get_form` only sets
+   `mode`. Test: GET a tagged note's change page, then GET the add page → no tag ticked;
+   POST an add with that tag → the tag is saved.
+2. **Important**: `backend/apps/knowledge/admin.py:51-58, 73-79, 96-108`. The spec puts
+   "the grouped tag field" in `vault.admin_kit` (Deferred: "the kit pieces are ready"),
+   but the field, `clean_tags` and the setup live in `NoteForm`/`NoteAdmin`; the next
+   entry admin would copy them (and finding 1). Fix with finding 1: a
+   `TaggedEntryForm(TitledEntryForm)` in `admin_kit` with the `tags` field, `clean_tags`
+   (`check_tag_choice` → field error) and the per-instance setup, `mode` set by the
+   admin's `get_form`; `NoteForm` extends it; add the name to the admin_kit allow-list in
+   `backend/tests/test_architecture.py`.
+3. **Important**: `backend/apps/knowledge/tests/test_notes.py:170-190`. The spec asks for
+   the tag and favourite filters under the hypothesis property; the property only checks
+   `list_notes(mode=PUBLIC)` with no filter. Fix: draw `favorite` per note and tag each
+   note with one seeded tag ("1v1"); compare `list_notes(mode=PUBLIC, favorite=f,
+   tag_ids=[tag])` before and after deleting the hidden notes for `f` in `(None, True,
+   False)`.
+
+Nits (once, no loop): `admin_kit.py:69-73` `TitledEntryForm.name` lost
+`max_length=NAME_MAX_LENGTH` (no `maxlength` on the box; the rule itself still holds);
+the canary notes have no PRIVATE alias and none in the trash (other modules' probes cover
+the shared helpers). Spec texts corrected by Claude: tags read "Ẩm Thực" (the vault
+capitalises tag words), and the API detail keeps the shared `rating` field.
