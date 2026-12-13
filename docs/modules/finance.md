@@ -40,8 +40,10 @@ to markdown. Ledger entries and balances that move come in slice 2.
   10^15 minor units or more either way. `vault.Currency.minor_units` comes from ISO
   4217 ([vault.md](vault.md) → Slice 8).
 - The **opening balance** (Số dư đầu) is what the wallet held on `opened_on` (Ngày bắt
-  đầu, default: today in Asia/Ho_Chi_Minh). Negative is allowed (a credit card or a loan
-  owes money).
+  đầu, default when a wallet is added: today in Asia/Ho_Chi_Minh). Changing it later
+  needs a date: an empty or null date on a change is refused ("Ngày bắt đầu phải từ
+  01/01/1900 đến 31/12/2100."), never turned into today, because slice 2 computes
+  balances from it. Negative balances are allowed (a credit card or a loan owes money).
 - **Currency** can change while the wallet has no entries (slice 2 adds that guard): the
   opening balance keeps its value ("1500000" VND → "1500000.00" USD; "1500000.00" USD →
   "1500000" VND, trailing zeros fit). It is refused, with a message that asks for the
@@ -113,7 +115,8 @@ text; categories added, renamed, moved and deleted there through the services.
   = hôm nay. Typing `1.500.000` is refused with that same guidance, never guessed.
 - **Danh sách ví**: open wallets first, grouped by type; the balance column reads
   `1 500 000 VND` (digits grouped by spaces, for reading only); filters by type,
-  currency and "Đã đóng".
+  currency (only the currencies its wallets use) and "Đã đóng". Editing a wallet, the
+  date is required (its help text says so; "Để trống: hôm nay" is on the add form only).
 - **Danh mục**: the list reads as the tree (each top category followed by its children,
   in Vietnamese order) with a filter Thu/Chi; the parent picker shows "Chi · Ăn uống",
   only top categories of the same flow, and says why it is empty for a category that
@@ -134,7 +137,8 @@ with the ledger (slice 2).
 - The PRIVATE-mode-only write check comes before any lookup, so a PUBLIC-mode write
   answers the same whatever the id.
 - The reference currencies stay the same in both modes ([vault.md](vault.md) → Slice 8);
-  no count of wallets per currency is shown anywhere.
+  PUBLIC mode shows no count of wallets of any kind (the admin, PRIVATE only, shows no
+  filter counts either: `show_facets` off).
 - Model `__str__` returns the id (wallets and categories).
 - Sync: a received category goes through the tree rules before it is written (a check
   registered in `vault.record_checks`, [sync.md](sync.md) → Slice 4); a refusal is a
@@ -172,4 +176,4 @@ and the seeded list above; the seven wallet types above; "Đã đóng" on wallet
 Settled in review (Claude, 2026-12-13, under the owner's rules of that day: technical
 choices are Claude's, the owner's experience is part of done): trailing zeros fit on a
 currency change; Vietnamese messages for this module; the admin walk-through above; the
-sync tree check.
+sync tree check; a date is required when a wallet's date is changed (round 2).

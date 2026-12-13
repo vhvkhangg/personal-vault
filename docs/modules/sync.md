@@ -369,7 +369,9 @@ rev of its tombstone (kept, below); a record never seen has none.
   override, signal or service rule runs, because the other machine already applied them.
   The one exception is a rule that spans records, which two machines can each keep and
   still break together (two category moves that make a loop): a module registers such a
-  check in `vault.record_checks`, and a refusal is a clash (finance, 2026-12-13).
+  check in `vault.record_checks`, and a refusal is a clash (finance, 2026-12-13). Such a
+  check may read through its module's selectors in PRIVATE mode (it sees the whole
+  tree); only its fixed refusal leaves it, and display code never copies the pattern.
   Then the search index is updated for every entry touched (a tag's entries when a tag
   changed), as a local write does.
 - Tombstones: this machine keeps the rev of every record deleted here (its tombstone in

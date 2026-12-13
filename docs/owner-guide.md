@@ -56,8 +56,8 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 ### Ví và danh mục
 
 - Mở khóa bằng PIN rồi vào **Tài chính → Ví → Thêm**. Tiền tệ mặc định là VND. Nhập số
-  dư đầu như 1500000 hoặc -12.34, không dùng dấu ngăn hàng nghìn. Ngày bắt đầu để
-  trống sẽ dùng hôm nay.
+  dư đầu như 1500000 hoặc -12.34, không dùng dấu ngăn hàng nghìn. Khi thêm ví, ngày
+  bắt đầu để trống sẽ dùng hôm nay; khi sửa ví thì phải có ngày.
 - Danh sách ví có bộ lọc loại ví, tiền tệ và trạng thái **Đã đóng**. Khi đổi tiền tệ,
   nhập lại số dư đầu nếu tiền tệ mới không chứa được phần lẻ hiện có.
 - Vào **Tài chính → Danh mục** để quản lý cây Thu/Chi. Nếu muốn xóa một danh mục cha,

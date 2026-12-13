@@ -122,63 +122,23 @@ canary scan covers every new endpoint; committed (no push); the report per
 `implement-plan` step 6.
 
 ## Review
-Round 1 (2026-12-13, on `05fe1a0`; gate green). The spec now holds the settled
-behaviour (Slice 1 → "How the owner uses it", Currency, Privacy notes). UX gaps are
-**important** from today (`docs/workflow.md` → Definition of Done).
+Round 2 (2026-12-13, on `af68a4e`). Every round-1 item and nit is fixed with tests. The
+spec now settles the date on a change (Slice 1 → opening balance) and the admin counts.
 
-1. **important — sync tree check: one branch untested, docstring stale, no layer.**
-   `apps/finance/record_checks.py:14-15`, `apps/vault/replica.py:4-6`, `pyproject.toml:114`.
-   A received flow change goes to the clash queue, but no test shows it; the replica
-   docstring still says no service rule runs. Fix: a round-trip test (laptop bundle
-   changes a category's `flow` → `CLASH`, local row unchanged); the docstring says
-   "…except the cross-record checks modules register in `vault.record_checks` (a refusal
-   is a clash)", as sync.md now does; rename `apps/finance/record_checks.py` →
-   `sync_checks.py` and add `(sync_checks)` to the top layer group and `(record_checks)`
-   just below `(kinds)`, so both modules are layered.
-2. **important (UX) — currency change refuses trailing zeros.** `services.py:157-159`.
-   USD "1500000.00" → VND is refused with an amount message although the owner typed no
-   amount. Fix: convert minor units directly: more units → multiply; fewer → divide when
-   exact, else `CurrencyChangeLosesDecimals` ("Số dư đầu có phần lẻ mà tiền tệ mới không
-   có. Nhập lại số dư đầu khi đổi tiền tệ."); the bound still applies. Tests: "1500000.00"
-   USD → 1500000 VND; "12.34" USD → VND refused with that class; VND 10^13 → USD →
-   `WalletAmountOutOfRange`.
-3. **important (UX) — messages are English.** `services.py:32-70`. The owner reads them
-   in admin and later in the UI. Fix: these `public_message`s, in this order:
-   "Mở khóa chế độ riêng tư (PIN) để dùng phần Tài chính." · "Thông tin ví không hợp
-   lệ." · "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100." · "Số tiền chỉ gồm chữ số,
-   dấu trừ nếu âm và dấu chấm trước phần lẻ, ví dụ 1500000 hoặc -12.34. Không dùng dấu
-   ngăn hàng nghìn; VND không có phần lẻ." · "Số tiền quá lớn." · "Thông tin danh mục
-   không hợp lệ." · "Tên danh mục cần ít nhất một chữ hoặc số, tối đa 50 ký tự." · "Đã
-   có danh mục cùng tên ở cấp này." · "Danh mục cha phải là danh mục cấp trên cùng loại
-   Thu/Chi; danh mục đang có danh mục con thì không chuyển vào danh mục khác." · "Danh
-   mục còn danh mục con: chuyển hoặc xóa các danh mục con trước." The admin shows the
-   service's text, never a second copy (form errors call the service checks).
-4. **important (UX) — wallet admin.** `admin.py:31-100`.
-   - The currency field is labelled "Currency": build it with
-     `db_field.formfield(form_class=CurrencyChoiceField, queryset=…, **kwargs)`; on add
-     its initial value is the VND row.
-   - Help texts: số dư đầu as the spec's walk-through; ngày bắt đầu "Ngày tính số dư
-     đầu. Để trống: hôm nay."
-   - An opening date out of range shows the model constraint's English name: add
-     `services.check_opened_on(value)` (used by the service and the form); the form
-     returns `None` for an empty date and the service applies today.
-   - List: `list_filter` type, currency, closed; ordering closed, then type order
-     (`Case`/`When`), then pk; the balance column via a new pure
-     `shared.money.display_amount(value, *, minor_units)` → "1 500 000", "-12.34",
-     "-1 234 567.89" (spaces between groups of three in the whole part), plus the code.
-5. **important (UX) — category admin.** `admin.py:150-239`.
-   - The changelist in `selectors.list_categories` order (ids ordered with
-     `Case`/`When`; one ordering rule, no copy), `list_filter = ["flow"]`.
-   - Parent choices in the same Vietnamese order (same `Case`/`When`), labelled
-     "Chi · Ăn uống"; `help_text` "Chỉ danh mục cấp trên cùng loại Thu/Chi. Danh mục đang
-     có danh mục con thì không chuyển được."
-   - Deleting a category with children: the confirmation names the children (override
-     `get_deleted_objects` so protected rows show their names, never ids).
-   - Tests for each point, through the admin client.
+1. **important — an emptied date on a change becomes today.** `services.py:198-199`,
+   `schemas.py:27`, `admin.py:40-41, 55-58`, `test_finance_http.py:254-261`. PATCH
+   `{"opened_on": null}` or clearing the date in the admin change form silently moves
+   the wallet's start date to today; slice 2 computes balances from that date. Fix: on
+   update `wallet.opened_on = check_opened_on(changes["opened_on"])` (null →
+   `InvalidWalletDate`); `_opened_on_or_today` stays for create only; the admin change
+   form makes the date required and its help text "Ngày tính số dư đầu." (the add form
+   keeps "… Để trống: hôm nay."). Rewrite the two tests to expect the refusal (API 400,
+   admin form error, date unchanged, no `SyncChange`).
+2. **important (UX) — the currency filter lists all 155 currencies.** `admin.py:100`.
+   Fix: `("currency", admin.RelatedOnlyFieldListFilter)`; an admin-client test that only
+   the currencies of live wallets are offered.
 
-Nits (once): `test_wallets.py:41` assert `PublicPinNotAllowed`, not any `VaultError`;
-`shared/money.py:6` `[0-9]` instead of `\d` (full-width digits), with a test; canary:
-one wallet with a PUBLIC override set by `update()` and one NSFW wallet
-(`factory.py:480-499`); the seeded category ids in `fixtures.private_ids`
-(`factory.py:502-513`); `/api/wallets` in `MODULE_LISTS` with `?tags={ID}`
-(`probes.py:871, 1042`). Django 6.1.4 (security patch) is fine to keep.
+Nits (once): `WalletAdmin.show_facets = admin.ShowFacets.NEVER` (spec: no counts);
+`test_money.py:45-53` a 3-minor-unit `display_amount` case ("1 234.567");
+`test_finance_http.py:332-338` name the child with the canary so the PUBLIC-mode
+assertion can fail, and assert the redirect `Location` holds no name.
