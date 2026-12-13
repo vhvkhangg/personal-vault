@@ -10,13 +10,16 @@ from uuid import UUID
 from django import forms
 from django.contrib import admin
 from django.contrib.admin.actions import delete_selected
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import ForeignKey, Q, QuerySet
-from django.http import HttpRequest, HttpResponse
-from django.urls import reverse
+from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
+from django.template.response import TemplateResponse
+from django.urls import path, reverse
+from django.utils import timezone
 from django.utils.html import format_html
 
-from apps.finance import selectors, services
+from apps.finance import reports, selectors, services
 from apps.finance.displays import category_path, ledger_rate
 from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet
 from apps.vault import selectors as vault_reads
@@ -30,6 +33,7 @@ WALLET_DATE_REQUIRED = "Cần ngày bắt đầu."
 
 if TYPE_CHECKING:
     from django.db.models.fields.related import RelatedField
+    from django.urls.resolvers import URLPattern
     from django.utils.functional import _StrOrPromise
 
     WalletAdminBase = admin.ModelAdmin[Wallet]
@@ -146,6 +150,7 @@ class CurrencyChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
 
 @admin.register(Wallet)
 class WalletAdmin(EntryAdminMixin, WalletAdminBase):
+    change_list_template = "finance/wallet_change_list.html"
     form = WalletForm
     list_display = [
         "primary_name",
@@ -584,12 +589,48 @@ class LedgerCategoryFilter(admin.SimpleListFilter):
 
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(LedgerAdminBase):
+    change_list_template = "finance/ledger_change_list.html"
     form = LedgerForm
     list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]
     list_filter = ["flow", LedgerWalletFilter, LedgerCategoryFilter]
     date_hierarchy = "occurred_on"
     show_facets = admin.ShowFacets.NEVER
     actions = ["delete_selected"]
+
+    def get_urls(self) -> list[URLPattern]:
+        report = path(
+            "report/", self.admin_site.admin_view(self.report_view), name="finance_ledger_report"
+        )
+        return [report, *super().get_urls()]
+
+    def report_view(self, request: HttpRequest) -> HttpResponse:
+        if request.method != "GET":
+            return HttpResponseNotAllowed(["GET"])
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+
+        today = timezone.localdate(vault.clock.now())
+        latest = min(today.replace(day=1), reports.LAST_REPORT_MONTH)
+        message = ""
+        try:
+            month = reports.parse_report_month(request.GET.get("month"), today=today)
+        except reports.InvalidReportMonth as exc:
+            month = latest
+            message = exc.public_message
+
+        mode = request_mode(request)
+        report = reports.monthly_report(mode=mode, month=month)
+        context = {
+            **self.admin_site.each_context(request),
+            "title": f"Báo cáo tháng {month:%m/%Y}",
+            "report": report,
+            "has_wallets": bool(report.currencies) or selectors.wallet_rows(mode=mode).exists(),
+            "month": month,
+            "earliest_month": reports.FIRST_REPORT_MONTH,
+            "latest_month": latest,
+            "refusal_message": message,
+        }
+        return TemplateResponse(request, "finance/ledger_report.html", context)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[LedgerEntry]:
         mode = request_mode(request)

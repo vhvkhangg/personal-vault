@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import date, datetime
 from typing import cast
 from uuid import UUID
@@ -6,8 +8,108 @@ from ninja import Schema
 from pydantic import ConfigDict, Field
 
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
+from apps.finance.reports import CategoryLine, CurrencyBlock, MonthlyReport, MonthTotals, WalletLine
 from apps.vault.schemas import EntryOut, EntryTagOut, NameIn, NameOut
 from shared.money import format_amount
+
+
+class ReportTotalsOut(Schema):
+    income: str
+    expense: str
+    net: str
+
+
+class ReportMonthOut(ReportTotalsOut):
+    month: date
+
+
+class ReportCategoryOut(Schema):
+    category_id: UUID | None
+    name: str
+    amount: str
+    share: str
+    children: list[ReportCategoryOut]
+
+    @classmethod
+    def from_line(cls, line: CategoryLine, *, minor_units: int) -> ReportCategoryOut:
+        return cls(
+            category_id=line.category_id, name=line.name, share=line.share,
+            amount=format_amount(line.amount, minor_units=minor_units),
+            children=[cls.from_line(child, minor_units=minor_units) for child in line.children],
+        )  # fmt: skip
+
+
+class ReportWalletOut(Schema):
+    wallet_id: UUID | None
+    name: str
+    start: str
+    income: str
+    expense: str
+    transfer_in: str
+    transfer_out: str
+    end: str
+
+    @classmethod
+    def from_line(cls, line: WalletLine, *, minor_units: int) -> ReportWalletOut:
+        return cls(
+            wallet_id=line.wallet_id, name=line.name,
+            start=format_amount(line.start, minor_units=minor_units),
+            income=format_amount(line.income, minor_units=minor_units),
+            expense=format_amount(line.expense, minor_units=minor_units),
+            transfer_in=format_amount(line.transfer_in, minor_units=minor_units),
+            transfer_out=format_amount(line.transfer_out, minor_units=minor_units),
+            end=format_amount(line.end, minor_units=minor_units),
+        )  # fmt: skip
+
+
+def _formatted_totals(totals: MonthTotals, *, minor_units: int) -> dict[str, str]:
+    return {
+        "income": format_amount(totals.income, minor_units=minor_units),
+        "expense": format_amount(totals.expense, minor_units=minor_units),
+        "net": format_amount(totals.net, minor_units=minor_units),
+    }
+
+
+class ReportCurrencyOut(Schema):
+    currency: str
+    totals: ReportTotalsOut
+    expense: list[ReportCategoryOut]
+    income: list[ReportCategoryOut]
+    wallets: list[ReportWalletOut]
+    wallet_total: ReportWalletOut
+    months: list[ReportMonthOut]
+
+    @classmethod
+    def from_block(cls, block: CurrencyBlock) -> ReportCurrencyOut:
+        units = block.minor_units
+        return cls(
+            currency=block.code,
+            totals=ReportTotalsOut(**_formatted_totals(block.totals, minor_units=units)),
+            expense=[
+                ReportCategoryOut.from_line(line, minor_units=units) for line in block.expense
+            ],
+            income=[ReportCategoryOut.from_line(line, minor_units=units) for line in block.income],
+            wallets=[ReportWalletOut.from_line(line, minor_units=units) for line in block.wallets],
+            wallet_total=ReportWalletOut.from_line(block.wallet_total, minor_units=units),
+            months=[
+                ReportMonthOut(month=row.month, **_formatted_totals(row, minor_units=units))
+                for row in block.months
+            ],
+        )
+
+
+class ReportOut(Schema):
+    month: date | None = None
+    currencies: list[ReportCurrencyOut]
+
+    @classmethod
+    def from_report(cls, report: MonthlyReport) -> ReportOut:
+        if report.month is None:
+            return cls(currencies=[])
+        return cls(
+            month=report.month,
+            currencies=[ReportCurrencyOut.from_block(block) for block in report.currencies],
+        )
 
 
 class WalletIn(Schema):

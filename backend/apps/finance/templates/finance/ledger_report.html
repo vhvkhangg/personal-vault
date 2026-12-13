@@ -1,0 +1,99 @@
+{% extends "admin/base_site.html" %}
+{% load finance_report i18n %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='finance' %}">Tài chính</a></li>
+    <li><a href="{% url 'admin:finance_ledgerentry_changelist' %}">Giao dịch</a></li>
+    <li aria-current="page">Báo cáo tháng</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+  <form method="get" action="{% url 'admin:finance_ledger_report' %}">
+    <label for="report-month">Tháng</label>
+    <input id="report-month" name="month" type="month" value="{{ month|date:'Y-m' }}"
+           min="{{ earliest_month|date:'Y-m' }}" max="{{ latest_month|date:'Y-m' }}">
+    <button type="submit" class="button">Xem</button>
+  </form>
+  {% if refusal_message %}<p class="errornote" role="alert">{{ refusal_message }}</p>{% endif %}
+
+  {% url 'admin:finance_ledgerentry_changelist' as ledger_url %}
+  {% for block in report.currencies %}
+    <section>
+      <h2>{{ block.code }}</h2>
+      <h3>Tổng quan</h3>
+      <table>
+        <thead><tr><th scope="col">Thu</th><th scope="col">Chi</th><th scope="col">Chênh lệch</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>{{ block.totals.income|report_amount:block }}</td>
+            <td>{{ block.totals.expense|report_amount:block }}</td>
+            <td>{{ block.totals.net|report_amount:block }}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3>Chi theo danh mục</h3>
+      {% include "finance/report_categories.html" with lines=block.expense block=block ledger_url=ledger_url month=month only %}
+      <h3>Thu theo danh mục</h3>
+      {% include "finance/report_categories.html" with lines=block.income block=block ledger_url=ledger_url month=month only %}
+
+      <h3>Ví</h3>
+      {% if forloop.first and not report.has_entries %}<p>Tháng này chưa có giao dịch.</p>{% endif %}
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Ví</th><th scope="col">Đầu tháng</th>
+            <th scope="col">Thu</th><th scope="col">Chi</th>
+            <th scope="col">Chuyển vào</th><th scope="col">Chuyển ra</th><th scope="col">Cuối tháng</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in block.wallets %}
+            <tr>
+              <th scope="row"><a href="{{ ledger_url }}?wallet={{ row.wallet_id }}&amp;occurred_on__year={{ month|date:'Y' }}&amp;occurred_on__month={{ month|date:'n' }}">{{ row.name }}</a></th>
+              {% include "finance/report_wallet_amounts.html" with row=row block=block only %}
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">{{ block.wallet_total.name }}</th>
+            {% include "finance/report_wallet_amounts.html" with row=block.wallet_total block=block only %}
+          </tr>
+        </tfoot>
+      </table>
+
+      <h3>12 tháng gần đây</h3>
+      <table>
+        <thead>
+          <tr><th scope="col">Tháng</th><th scope="col">Thu</th><th scope="col">Chi</th><th scope="col">Chênh lệch</th></tr>
+        </thead>
+        <tbody>
+          {% for row in block.months %}
+            <tr>
+              <th scope="row">
+                {% if row.month >= earliest_month %}
+                  <a href="?month={{ row.month|date:'Y-m' }}">{{ row.month|date:'m/Y' }}</a>
+                {% else %}
+                  {{ row.month|date:'m/Y' }}
+                {% endif %}
+              </th>
+              <td>{{ row.income|report_amount:block }}</td>
+              <td>{{ row.expense|report_amount:block }}</td>
+              <td>{{ row.net|report_amount:block }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+  {% empty %}
+    {% if has_wallets %}
+      <p>Tháng này chưa có giao dịch.</p>
+    {% else %}
+      <p>Chưa có ví: thêm ví ở Tài chính → Ví trước.</p>
+    {% endif %}
+  {% endfor %}
+{% endblock %}

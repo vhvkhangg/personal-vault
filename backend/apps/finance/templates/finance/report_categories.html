@@ -1,0 +1,26 @@
+{% load finance_report %}
+<table>
+  <thead><tr><th scope="col">Danh mục</th><th scope="col">Số tiền</th><th scope="col">Tỷ lệ</th></tr></thead>
+  <tbody>
+    {% for line in lines %}
+      <tr>
+        <th scope="row"><a href="{{ ledger_url }}?category={{ line.category_id }}&amp;occurred_on__year={{ month|date:'Y' }}&amp;occurred_on__month={{ month|date:'n' }}">{{ line.name }}</a></th>
+        <td>{{ line.amount|report_amount:block }}</td>
+        <td>{{ line.share }}</td>
+      </tr>
+      {% for child in line.children %}
+        <tr>
+          <th scope="row" style="padding-inline-start: 2em">
+            {% if child.category_id %}
+              <a href="{{ ledger_url }}?category={{ child.category_id }}&amp;occurred_on__year={{ month|date:'Y' }}&amp;occurred_on__month={{ month|date:'n' }}">{{ child.name }}</a>
+            {% else %}
+              {{ child.name }}
+            {% endif %}
+          </th>
+          <td>{{ child.amount|report_amount:block }}</td>
+          <td>{{ child.share }}</td>
+        </tr>
+      {% endfor %}
+    {% endfor %}
+  </tbody>
+</table>

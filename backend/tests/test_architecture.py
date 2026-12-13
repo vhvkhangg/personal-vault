@@ -342,6 +342,12 @@ def test_selectors_take_the_privacy_mode() -> None:
     assert problems == []
 
 
+def test_finance_report_uses_mode_aware_selectors() -> None:
+    source = (APPS_DIR / "finance" / "reports.py").read_text(encoding="utf-8")
+    assert orm_bypasses(source) == []
+    assert set(selector_functions_missing_mode(source)) <= {"parse_report_month", "share_text"}
+
+
 @pytest.mark.django_db
 def test_record_type_formatter_never_queries_the_database(django_assert_num_queries: Any) -> None:
     from apps.vault.selectors import record_label

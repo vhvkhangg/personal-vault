@@ -53,11 +53,13 @@ def ordered_wallet_admin_rows(*, mode: PrivacyMode) -> QuerySet[Wallet]:
     return wallet_rows(mode=mode).order_by("closed", rank, "pk")
 
 
-def _wallet_sort_key(wallet: Wallet) -> tuple[bool, int, tuple[object, ...]]:
+def _wallet_sort_key(
+    wallet_type: str, *, closed: bool, name: str
+) -> tuple[bool, int, tuple[object, ...]]:
     return (
-        wallet.closed,
-        _WALLET_TYPE_ORDER.get(wallet.wallet_type, len(_WALLET_TYPE_ORDER)),
-        vietnamese_sort_key(getattr(wallet, vault.PRIMARY_NAME, "") or ""),
+        closed,
+        _WALLET_TYPE_ORDER.get(wallet_type, len(_WALLET_TYPE_ORDER)),
+        vietnamese_sort_key(name),
     )
 
 
@@ -72,7 +74,12 @@ def list_wallets(
         rows = rows.filter(currency_id=currency_id)
     if closed is not None:
         rows = rows.filter(closed=closed)
-    return sorted(rows.order_by("pk"), key=_wallet_sort_key)
+    return sorted(
+        rows.order_by("pk"),
+        key=lambda wallet: _wallet_sort_key(
+            wallet.wallet_type, closed=wallet.closed, name=getattr(wallet, vault.PRIMARY_NAME) or ""
+        ),
+    )
 
 
 def get_wallet(entry_id: UUID, *, mode: PrivacyMode) -> Wallet:
@@ -188,13 +195,15 @@ def categories_with_ledger_entries(category_ids: Sequence[UUID], *, mode: Privac
 
 
 def _ledger_sum(
-    rows: QuerySet[LedgerEntry], flow: LedgerFlow, *, wallet_field: str, amount_field: str
-) -> Coalesce:
+    rows: QuerySet[LedgerEntry], flow: LedgerFlow, *, wallet_field: str, amount_field: str,
+    period: Q | None = None,
+) -> Coalesce:  # fmt: skip
+    """Sum a ledger supplied by the caller for an outer wallet and optional period."""
     total = (
         rows.filter(flow=flow, **{wallet_field: OuterRef("pk")})
         .order_by()
         .values(wallet_field)
-        .annotate(total=Sum(amount_field))
+        .annotate(total=Sum(amount_field, filter=period))
         .values("total")
     )
     return Coalesce(Subquery(total), 0, output_field=BigIntegerField())

@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from pathlib import Path
 
 from django.db.models import Model
+from django.utils import timezone
 
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
@@ -865,6 +867,21 @@ PROBES = [
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
     # Finance is PRIVATE-only, including writes with real and missing ids.
+    *(
+        Probe(
+            endpoint=("GET", "/api/ledger/report"),
+            path=f"/api/ledger/report{query}",
+            returns_data=returns_data,
+            differential=True,
+        )
+        for query, returns_data in (
+            ("", True),
+            (f"?month={timezone.localdate():%Y-%m}", True),
+            # The canary ledger's entries are all in the current month.
+            (f"?month={timezone.localdate().replace(day=1) - timedelta(days=1):%Y-%m}", False),
+            ("?month=2026-13", False),
+        )
+    ),
     *(
         Probe(
             endpoint=("GET", "/api/ledger"),

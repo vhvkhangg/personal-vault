@@ -4,10 +4,11 @@ from uuid import UUID
 
 from django.db.models import QuerySet
 from django.http import HttpRequest
+from django.utils import timezone
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.finance import selectors, services
+from apps.finance import reports, selectors, services
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
 from apps.finance.schemas import (
     CategoryIn,
@@ -17,6 +18,7 @@ from apps.finance.schemas import (
     LedgerIn,
     LedgerOut,
     LedgerPatch,
+    ReportOut,
     WalletDetailOut,
     WalletIn,
     WalletOut,
@@ -136,6 +138,15 @@ def create_ledger_entry(request: HttpRequest, payload: LedgerIn) -> Status[Ledge
         to_amount=payload.to_amount, occurred_on=payload.occurred_on, note=payload.note,
     )  # fmt: skip
     return Status(201, entry)
+
+
+@ledger_router.get(
+    "/report", response={200: ReportOut, 400: ErrorOut}, exclude_unset=True,
+    summary="Monthly ledger report",
+)  # fmt: skip
+def get_monthly_report(request: HttpRequest, month: str | None = None) -> ReportOut:
+    selected = reports.parse_report_month(month, today=timezone.localdate(vault.clock.now()))
+    return ReportOut.from_report(reports.monthly_report(mode=request_mode(request), month=selected))
 
 
 @ledger_router.get(

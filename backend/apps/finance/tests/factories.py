@@ -1,9 +1,9 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
 from apps.finance import services
-from apps.finance.models import Category, CategoryFlow, Wallet, WalletType
+from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
 from apps.vault.models import Currency, NameLanguage
 from apps.vault.services import NewName
 from shared.privacy import PrivacyMode
@@ -36,3 +36,21 @@ def make_category(
     return services.create_category(
         mode=PRIVATE, name=f"{name} {CANARY}", flow=flow, parent_id=parent_id
     )
+
+
+def book(wallet: Wallet, category: Category, amount: str, *, occurred_on: date) -> LedgerEntry:
+    return services.create_ledger_entry(
+        mode=PRIVATE, now=NOW, flow=LedgerFlow(category.flow), wallet_id=wallet.pk,
+        category_id=category.pk, amount=amount, occurred_on=occurred_on, note=CANARY,
+    )  # fmt: skip
+
+
+def transfer(
+    wallet: Wallet, to_wallet: Wallet, amount: str, *, occurred_on: date,
+    to_amount: str | None = None,
+) -> LedgerEntry:  # fmt: skip
+    return services.create_ledger_entry(
+        mode=PRIVATE, now=NOW, flow=LedgerFlow.TRANSFER, wallet_id=wallet.pk,
+        to_wallet_id=to_wallet.pk, amount=amount, to_amount=to_amount,
+        occurred_on=occurred_on, note=CANARY,
+    )  # fmt: skip

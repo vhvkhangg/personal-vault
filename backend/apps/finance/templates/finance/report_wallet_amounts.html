@@ -1,0 +1,7 @@
+{% load finance_report %}
+<td>{{ row.start|report_amount:block }}</td>
+<td>{{ row.income|report_amount:block }}</td>
+<td>{{ row.expense|report_amount:block }}</td>
+<td>{{ row.transfer_in|report_amount:block }}</td>
+<td>{{ row.transfer_out|report_amount:block }}</td>
+<td>{{ row.end|report_amount:block }}</td>
