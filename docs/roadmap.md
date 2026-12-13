@@ -60,7 +60,7 @@ Tools · git and GitHub · harness · docs and ADRs · Django skeleton with `che
     review and Phase 6 go first (owner, 2026-12-09).
 
 ## Phase 6 — finance
-1. Wallets, currencies, categories.
+1. Wallets (in the reference currencies) and categories.
 2. Ledger entries (income, expense, transfer with exchange rate); balance = opening
    balance + posted entries.
 3. Monthly report.
