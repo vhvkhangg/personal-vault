@@ -7,12 +7,13 @@ and builds its rows from its own selectors with the mode it is given.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
 from apps.vault.selectors import NotFoundError
 from shared.privacy import PrivacyMode
+from shared.text import vietnamese_sort_key
 
 
 @dataclass(frozen=True)
@@ -23,16 +24,21 @@ class ExportRow:
 
 class RowSource(Protocol):
     def __call__(self, *, mode: PrivacyMode) -> Iterable[ExportRow]:
-        """The live entries `mode` may see, one row each, in any order."""
+        """The live records `mode` may see, one row each."""
         ...
+
+
+def _primary_name_order(row: ExportRow) -> tuple[object, ...]:
+    return vietnamese_sort_key(row.cells[0])
 
 
 @dataclass(frozen=True)
 class Exporter:
     module: str  # the URL key and the file name: "fiction" → fiction.md
     title: str  # the file heading: "Truyện"
-    columns: tuple[str, ...]  # Vietnamese headings; the first is the primary name
+    columns: tuple[str, ...]  # Vietnamese headings
     rows: RowSource
+    sort_key: Callable[[ExportRow], tuple[object, ...]] | None = _primary_name_order
 
 
 class UnknownModule(NotFoundError):

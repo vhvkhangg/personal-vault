@@ -3,7 +3,7 @@
 import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from typing import cast
+from typing import TypedDict, cast
 from uuid import UUID
 
 from django.db import IntegrityError, transaction
@@ -12,25 +12,42 @@ from django.utils import timezone
 
 from apps.finance import selectors
 from apps.finance.models import (
+    AMOUNT_LIMIT_MESSAGE,
     CATEGORY_NAME_MAX_LENGTH,
     DUPLICATE_CATEGORY_MESSAGE,
     FIRST_OPENED_ON,
     LAST_OPENED_ON,
-    WALLET_AMOUNT_LIMIT_MESSAGE,
+    LEDGER_AMOUNT_MESSAGE,
+    LEDGER_CATEGORY_MESSAGE,
+    LEDGER_DATE_RANGE_MESSAGE,
+    LEDGER_TRANSFER_MESSAGE,
+    NOTE_MAX_LENGTH,
     WALLET_DATE_RANGE_MESSAGE,
     Category,
     CategoryFlow,
+    LedgerEntry,
+    LedgerFlow,
     Wallet,
     WalletType,
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Currency
-from shared.money import AMOUNT_LIMIT, AmountOutOfRange, InvalidAmount, parse_amount
+from shared.money import AMOUNT_LIMIT, AmountOutOfRange, InvalidAmount, format_amount, parse_amount
 from shared.privacy import PrivacyMode
 
 WALLET_FIELDS = ("wallet_type", "currency", "opening_balance", "opened_on", "closed", "note")
 CATEGORY_FIELDS = ("name", "parent")
+LEDGER_FIELDS = (
+    "flow",
+    "wallet",
+    "amount",
+    "category",
+    "to_wallet",
+    "to_amount",
+    "occurred_on",
+    "note",
+)
 
 
 class FinanceNeedsPrivateMode(vault_reads.VaultError):
@@ -53,7 +70,7 @@ class InvalidWalletAmount(vault_reads.VaultError):
 
 
 class WalletAmountOutOfRange(vault_reads.VaultError):
-    public_message = WALLET_AMOUNT_LIMIT_MESSAGE
+    public_message = AMOUNT_LIMIT_MESSAGE
 
 
 class CurrencyChangeLosesDecimals(vault_reads.VaultError):
@@ -83,6 +100,77 @@ class InvalidCategoryParent(vault_reads.VaultError):
 
 class CategoryInUse(vault_reads.VaultError):
     public_message = "Danh mục còn danh mục con: chuyển hoặc xóa các danh mục con trước."
+
+
+class InvalidLedgerValue(vault_reads.VaultError):
+    public_message = "Thông tin giao dịch không hợp lệ."
+
+
+class InvalidLedgerAmount(vault_reads.VaultError):
+    public_message = LEDGER_AMOUNT_MESSAGE
+
+
+class InvalidLedgerCategory(vault_reads.VaultError):
+    public_message = LEDGER_CATEGORY_MESSAGE
+
+
+class InvalidTransfer(vault_reads.VaultError):
+    public_message = LEDGER_TRANSFER_MESSAGE
+
+
+class TransferAmountMismatch(vault_reads.VaultError):
+    public_message = (
+        "Hai ví cùng tiền tệ nên số tiền nhận phải bằng số tiền chuyển. "
+        "Phí chuyển tiền ghi thành một khoản Chi riêng."
+    )
+
+
+class TransferAmountNeeded(vault_reads.VaultError):
+    public_message = "Hai ví khác tiền tệ: nhập số tiền ví nhận được."
+
+
+class LedgerAmountNeeded(vault_reads.VaultError):
+    public_message = "Ví mới khác tiền tệ: nhập lại số tiền."
+
+
+class InvalidLedgerNote(vault_reads.VaultError):
+    public_message = "Ghi chú tối đa 200 ký tự."
+
+
+class InvalidLedgerDate(vault_reads.VaultError):
+    public_message = "Ngày giao dịch không được sau hôm nay."
+
+
+class InvalidLedgerDateRange(vault_reads.VaultError):
+    public_message = LEDGER_DATE_RANGE_MESSAGE
+
+
+class LedgerBeforeWalletStart(vault_reads.VaultError):
+    public_message = (
+        "Ngày giao dịch không được trước ngày bắt đầu của ví. "
+        "Muốn ghi sớm hơn thì sửa ngày bắt đầu của ví."
+    )
+
+
+class WalletClosed(vault_reads.VaultError):
+    public_message = 'Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví.'
+
+
+class WalletCurrencyFixed(vault_reads.VaultError):
+    public_message = (
+        "Ví đã có giao dịch nên không đổi được tiền tệ. "
+        "Hãy thêm ví mới với tiền tệ khác rồi chuyển tiền sang."
+    )
+
+
+class WalletStartAfterEntries(vault_reads.VaultError):
+    public_message = (
+        "Ví có giao dịch trước ngày này: chọn ngày bắt đầu không sau giao dịch đầu tiên của ví."
+    )
+
+
+class CategoryHasEntries(vault_reads.VaultError):
+    public_message = "Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước."
 
 
 def _require_private(mode: PrivacyMode) -> None:
@@ -173,6 +261,21 @@ def create_wallet(
     return selectors.get_wallet(wallet.pk, mode=mode)
 
 
+def check_wallet_entry_guards(
+    wallet: Wallet, *, mode: PrivacyMode, currency_id: UUID, opened_on: date
+) -> None:
+    _require_private(mode)
+    if currency_id == wallet.currency_id and opened_on == wallet.opened_on:
+        return
+    earliest = selectors.wallet_entry_dates(wallet.pk, mode=mode)
+    if earliest is None:
+        return
+    if currency_id != wallet.currency_id:
+        raise WalletCurrencyFixed
+    if opened_on > earliest:
+        raise WalletStartAfterEntries
+
+
 @transaction.atomic
 def update_wallet(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
@@ -184,8 +287,14 @@ def update_wallet(
     if changes.keys() - set(WALLET_FIELDS):
         raise InvalidWalletValue
     old_currency = wallet.currency
-    if "currency" in changes:
-        wallet.currency = _currency(changes["currency"], mode=mode)
+    new_currency = (
+        _currency(changes["currency"], mode=mode) if "currency" in changes else old_currency
+    )
+    opened_on = (
+        check_opened_on(changes["opened_on"]) if "opened_on" in changes else wallet.opened_on
+    )
+    check_wallet_entry_guards(wallet, mode=mode, currency_id=new_currency.pk, opened_on=opened_on)
+    wallet.currency = new_currency
     fields = list(changes)
     if "opening_balance" in changes:
         wallet.opening_balance = check_opening_balance(
@@ -199,7 +308,7 @@ def update_wallet(
     if "wallet_type" in changes:
         wallet.wallet_type = _wallet_type(changes["wallet_type"])
     if "opened_on" in changes:
-        wallet.opened_on = check_opened_on(changes["opened_on"])
+        wallet.opened_on = opened_on
     if "closed" in changes:
         closed = changes["closed"]
         if not isinstance(closed, bool):
@@ -208,7 +317,7 @@ def update_wallet(
     if "note" in changes:
         wallet.note = _wallet_note(changes["note"])
     vault.save_with_stamp(wallet, now=now, fields=fields)
-    return wallet
+    return selectors.get_wallet(wallet.pk, mode=mode)
 
 
 def check_category_parent(
@@ -306,7 +415,210 @@ def update_category(
 def delete_category(category_id: UUID, *, mode: PrivacyMode) -> None:
     _require_private(mode)
     category = selectors.get_category(category_id, mode=mode)
+    if selectors.category_rows(mode=mode).filter(parent_id=category_id).exists():
+        raise CategoryInUse
     try:
-        vault.delete_record(category)  # PROTECT is the authoritative child check.
+        vault.delete_record(category)
     except ProtectedError:
-        raise CategoryInUse from None
+        raise CategoryHasEntries from None
+
+
+class _LedgerValues(TypedDict):
+    flow: str
+    wallet: Wallet
+    amount: int
+    category: Category | None
+    to_wallet: Wallet | None
+    to_amount: int | None
+    occurred_on: date
+    note: str
+
+
+def _ledger_id(value: object) -> UUID:
+    if not isinstance(value, UUID):
+        raise InvalidLedgerValue
+    return value
+
+
+def _ledger_amount(value: object, *, wallet: Wallet) -> int:
+    if not isinstance(value, str):
+        raise InvalidLedgerValue
+    try:
+        amount = parse_amount(value, minor_units=wallet.currency.minor_units)
+    except InvalidAmount:
+        raise InvalidLedgerAmount from None
+    except AmountOutOfRange:
+        raise WalletAmountOutOfRange from None
+    if amount <= 0:
+        raise InvalidLedgerAmount
+    return amount
+
+
+def _require_open_wallets(*wallets: Wallet | None) -> None:
+    if any(wallet is not None and wallet.closed for wallet in wallets):
+        raise WalletClosed
+
+
+def _checked_entry(
+    *,
+    mode: PrivacyMode,
+    now: datetime,
+    values: Mapping[str, object],
+    previous: LedgerEntry | None = None,
+) -> _LedgerValues:
+    _require_private(mode)
+    wallet = selectors.get_wallet(_ledger_id(values["wallet"]), mode=mode)
+    dest_id, category_id = values["to_wallet"], values["category"]
+    to_wallet = None if dest_id is None else selectors.get_wallet(_ledger_id(dest_id), mode=mode)
+    category = (
+        None if category_id is None else selectors.get_category(_ledger_id(category_id), mode=mode)
+    )
+    _require_open_wallets(wallet, to_wallet)
+    if previous is not None:
+        _require_open_wallets(previous.wallet, previous.to_wallet)
+
+    flow = values["flow"]
+    if not isinstance(flow, str) or flow not in LedgerFlow.values:
+        raise InvalidLedgerValue
+    transfer = flow == LedgerFlow.TRANSFER
+    if (transfer and category is not None) or (
+        not transfer and (category is None or category.flow != flow)
+    ):
+        raise InvalidLedgerCategory
+    to_amount_text = values["to_amount"]
+    if (transfer and (to_wallet is None or to_wallet.pk == wallet.pk)) or (
+        not transfer and (to_wallet is not None or to_amount_text is not None)
+    ):
+        raise InvalidTransfer
+
+    amount_text = values["amount"]
+    if previous is not None:
+        if amount_text is _UNCHANGED_AMOUNT:
+            if previous.wallet.currency_id != wallet.currency_id:
+                raise LedgerAmountNeeded
+            amount_text = format_amount(previous.amount, minor_units=wallet.currency.minor_units)
+        if to_amount_text is _UNCHANGED_AMOUNT:
+            to_amount_text = None
+            if previous.to_wallet is not None and to_wallet is not None:
+                if previous.to_wallet.currency_id != to_wallet.currency_id:
+                    raise LedgerAmountNeeded
+                if previous.to_amount is not None:
+                    to_amount_text = format_amount(
+                        previous.to_amount, minor_units=to_wallet.currency.minor_units
+                    )
+
+    amount = _ledger_amount(amount_text, wallet=wallet)
+    to_amount = None
+    if to_wallet is not None:
+        same_currency = wallet.currency_id == to_wallet.currency_id
+        if to_amount_text is None:
+            if not same_currency:
+                raise TransferAmountNeeded
+            to_amount = amount
+        else:
+            to_amount = _ledger_amount(to_amount_text, wallet=to_wallet)
+        if same_currency and to_amount != amount:
+            raise TransferAmountMismatch
+
+    today = timezone.localdate(now)
+    occurred_on = values["occurred_on"]
+    if occurred_on is None and previous is None:
+        occurred_on = today
+    if occurred_on is None:
+        raise InvalidLedgerDate
+    if not isinstance(occurred_on, date) or isinstance(occurred_on, datetime):
+        raise InvalidLedgerValue
+    if occurred_on > today:
+        raise InvalidLedgerDate
+    if not FIRST_OPENED_ON <= occurred_on <= LAST_OPENED_ON:
+        raise InvalidLedgerDateRange
+    if occurred_on < wallet.opened_on or (
+        to_wallet is not None and occurred_on < to_wallet.opened_on
+    ):
+        raise LedgerBeforeWalletStart
+    note = values["note"]
+    if not isinstance(note, str):
+        raise InvalidLedgerValue
+    note = unicodedata.normalize("NFC", note).strip()
+    if len(note) > NOTE_MAX_LENGTH:
+        raise InvalidLedgerNote
+    return {
+        "flow": flow, "wallet": wallet, "amount": amount, "category": category,
+        "to_wallet": to_wallet, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
+    }  # fmt: skip
+
+
+_UNCHANGED_AMOUNT = object()
+
+
+def _merged_entry(entry: LedgerEntry, changes: Mapping[str, object]) -> Mapping[str, object]:
+    if changes.keys() - set(LEDGER_FIELDS):
+        raise InvalidLedgerValue
+    return {
+        "flow": entry.flow, "wallet": entry.wallet_id, "amount": _UNCHANGED_AMOUNT,
+        "category": entry.category_id, "to_wallet": entry.to_wallet_id,
+        "to_amount": _UNCHANGED_AMOUNT if entry.to_amount is not None else None,
+        "occurred_on": entry.occurred_on, "note": entry.note,
+        **changes,
+    }  # fmt: skip
+
+
+def check_ledger_entry(
+    *, mode: PrivacyMode, now: datetime, values: Mapping[str, object], entry_id: UUID | None = None
+) -> None:
+    """Validate the admin form with the same rules as the write transaction."""
+    _require_private(mode)
+    if entry_id is None:
+        _checked_entry(mode=mode, now=now, values=values)
+    elif values:
+        entry = selectors.get_ledger_entry(entry_id, mode=mode)
+        _checked_entry(mode=mode, now=now, values=_merged_entry(entry, values), previous=entry)
+
+
+@transaction.atomic
+def create_ledger_entry(
+    *, mode: PrivacyMode, now: datetime, flow: LedgerFlow, wallet_id: UUID, amount: str,
+    category_id: UUID | None = None, to_wallet_id: UUID | None = None, to_amount: str | None = None,
+    occurred_on: date | None = None, note: str = "",
+) -> LedgerEntry:  # fmt: skip
+    fields = _checked_entry(mode=mode, now=now, values={
+        "flow": flow, "wallet": wallet_id, "amount": amount, "category": category_id,
+        "to_wallet": to_wallet_id, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
+    })  # fmt: skip
+    entry = LedgerEntry(**fields)
+    vault.insert_record(entry)
+    return entry
+
+
+@transaction.atomic
+def update_ledger_entry(
+    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+) -> LedgerEntry:
+    _require_private(mode)
+    entry = selectors.get_ledger_entry(entry_id, mode=mode)
+    if not changes:
+        return entry
+    fields = _checked_entry(
+        mode=mode, now=now, values=_merged_entry(entry, changes), previous=entry
+    )
+    changed_fields = set(changes)
+    if fields["to_amount"] != entry.to_amount:
+        changed_fields.add("to_amount")
+    for key, value in fields.items():
+        if key in changed_fields:
+            setattr(entry, key, value)
+    vault.save_record(entry, fields=changed_fields)
+    return entry
+
+
+def check_ledger_delete(entry: LedgerEntry, *, mode: PrivacyMode) -> None:
+    _require_private(mode)
+    _require_open_wallets(entry.wallet, entry.to_wallet)
+
+
+@transaction.atomic
+def delete_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
+    _require_private(mode)
+    entry = selectors.get_ledger_entry(entry_id, mode=mode)
+    check_ledger_delete(entry, mode=mode)
+    vault.delete_record(entry)

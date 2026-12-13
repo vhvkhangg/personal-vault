@@ -1,4 +1,4 @@
-"""Wallets and the two-level category list (docs/modules/finance.md → Slice 1)."""
+"""Wallets, categories and ledger entries."""
 
 from datetime import date
 from typing import TYPE_CHECKING
@@ -16,7 +16,17 @@ CATEGORY_NAME_MAX_LENGTH = 50
 FIRST_OPENED_ON = date(1900, 1, 1)
 LAST_OPENED_ON = date(2100, 12, 31)
 
-WALLET_AMOUNT_LIMIT_MESSAGE = "Số tiền quá lớn."
+AMOUNT_LIMIT_MESSAGE = "Số tiền quá lớn."
+LEDGER_AMOUNT_MESSAGE = (
+    "Số tiền là số dương, chỉ gồm chữ số và dấu chấm trước phần lẻ, ví dụ 45000 hoặc 12.34. "
+    "Không dùng dấu ngăn hàng nghìn; VND không có phần lẻ."
+)
+LEDGER_CATEGORY_MESSAGE = "Thu và Chi cần một danh mục cùng loại; Chuyển tiền không có danh mục."
+LEDGER_TRANSFER_MESSAGE = (
+    "Chuyển tiền cần một ví nhận khác ví chuyển; Thu và Chi không có ví nhận hay số tiền nhận."
+)
+LEDGER_DATE_RANGE_MESSAGE = "Ngày giao dịch phải từ 01/01/1900 đến 31/12/2100."
+NOTE_MAX_LENGTH = 200
 WALLET_DATE_RANGE_MESSAGE = "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100."
 DUPLICATE_CATEGORY_MESSAGE = "Đã có danh mục cùng tên ở cấp này."
 
@@ -36,8 +46,15 @@ class CategoryFlow(models.TextChoices):
     INCOME = "income", "Thu"
 
 
+class LedgerFlow(models.TextChoices):
+    EXPENSE = CategoryFlow.EXPENSE.value, "Chi"
+    INCOME = CategoryFlow.INCOME.value, "Thu"
+    TRANSFER = "transfer", "Chuyển tiền"
+
+
 class Wallet(Entry):
     if TYPE_CHECKING:
+        balance: int
         pv_wallet_names: list[EntryName]
         pv_wallet_tags: list[Tag]
 
@@ -47,7 +64,14 @@ class Wallet(Entry):
     )
     opening_balance = models.BigIntegerField("số dư đầu")
     opened_on = models.DateField("ngày bắt đầu")
-    closed = models.BooleanField("đã đóng", default=False)
+    closed = models.BooleanField(
+        "đã đóng",
+        default=False,
+        help_text=(
+            "Ví không dùng nữa thì chọn ô này thay vì xóa. Ví đã đóng không nhận giao dịch mới. "
+            "Xóa ví sẽ ẩn cả giao dịch của ví, kể cả tiền chuyển qua lại với ví khác."
+        ),
+    )
     note = models.TextField(
         "ghi chú", blank=True, default="", help_text="Ví dụ: Ví dùng để chi tiêu hằng ngày."
     )
@@ -61,7 +85,7 @@ class Wallet(Entry):
                     opening_balance__gt=-AMOUNT_LIMIT, opening_balance__lt=AMOUNT_LIMIT
                 ),
                 name="finance_wallet_opening_balance_range",
-                violation_error_message=WALLET_AMOUNT_LIMIT_MESSAGE,
+                violation_error_message=AMOUNT_LIMIT_MESSAGE,
             ),
             models.CheckConstraint(
                 condition=models.Q(opened_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
@@ -102,6 +126,83 @@ class Category(models.Model):
                 condition=models.Q(parent__isnull=False),
                 name="finance_category_unique_sibling",
                 violation_error_message=DUPLICATE_CATEGORY_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class LedgerEntry(models.Model):
+    if TYPE_CHECKING:
+        wallet_name: str | None
+        to_wallet_name: str | None
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    flow = models.CharField("loại", max_length=10, choices=LedgerFlow.choices)
+    wallet = models.ForeignKey(Wallet, models.CASCADE, related_name="+", verbose_name="ví")
+    amount = models.BigIntegerField("số tiền")
+    category = models.ForeignKey(
+        Category, models.PROTECT, related_name="+", null=True, blank=True, verbose_name="danh mục"
+    )
+    to_wallet = models.ForeignKey(
+        Wallet, models.CASCADE, related_name="+", null=True, blank=True, verbose_name="đến ví"
+    )
+    to_amount = models.BigIntegerField("số tiền nhận", null=True, blank=True)
+    occurred_on = models.DateField("ngày")
+    note = models.CharField("ghi chú", max_length=NOTE_MAX_LENGTH, blank=True, default="")
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        verbose_name = "giao dịch"
+        verbose_name_plural = "giao dịch"
+        indexes = [
+            models.Index(fields=["wallet", "occurred_on"], name="finance_ledger_wallet_date"),
+            models.Index(fields=["to_wallet", "occurred_on"], name="finance_ledger_to_date"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gt=0)
+                & (models.Q(to_amount__isnull=True) | models.Q(to_amount__gt=0)),
+                name="finance_ledger_positive",
+                violation_error_message=LEDGER_AMOUNT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(amount__lt=AMOUNT_LIMIT)
+                & (models.Q(to_amount__isnull=True) | models.Q(to_amount__lt=AMOUNT_LIMIT)),
+                name="finance_ledger_amount_limit",
+                violation_error_message=AMOUNT_LIMIT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(flow=LedgerFlow.TRANSFER, category__isnull=True)
+                    | models.Q(flow__in=CategoryFlow.values, category__isnull=False)
+                ),
+                name="finance_ledger_category",
+                violation_error_message=LEDGER_CATEGORY_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        flow=LedgerFlow.TRANSFER, to_wallet__isnull=False, to_amount__isnull=False
+                    )
+                    | models.Q(
+                        flow__in=CategoryFlow.values, to_wallet__isnull=True, to_amount__isnull=True
+                    )
+                ),
+                name="finance_ledger_transfer",
+                violation_error_message=LEDGER_TRANSFER_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(to_wallet__isnull=True)
+                | ~models.Q(wallet=models.F("to_wallet")),
+                name="finance_ledger_distinct_wallets",
+                violation_error_message=LEDGER_TRANSFER_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(occurred_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
+                name="finance_ledger_occurred_on_range",
+                violation_error_message=LEDGER_DATE_RANGE_MESSAGE,
             ),
         ]
 

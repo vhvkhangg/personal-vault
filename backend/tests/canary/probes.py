@@ -18,7 +18,7 @@ from django.db.models import Model
 
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
-from apps.finance.models import Category, Wallet
+from apps.finance.models import Category, LedgerEntry, Wallet
 from apps.people.models import (
     Account,
     Credit,
@@ -491,7 +491,7 @@ PROBES = [
             differential=True,
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
-        for module in ("fiction", "film", "people", "accounts", "wallets", "nothing")
+        for module in ("fiction", "film", "people", "accounts", "wallets", "ledger", "nothing")
     ),
     *(
         Probe(
@@ -862,6 +862,56 @@ PROBES = [
     ),
     # Finance is PRIVATE-only, including writes with real and missing ids.
     *(
+        Probe(
+            endpoint=("GET", "/api/ledger"),
+            path=f"/api/ledger{query}",
+            returns_data=True,
+            targets=targets,
+        )
+        for query, targets in (
+            ("", ()),
+            (f"?wallet={ID}", (Wallet,)),
+            ("?flow=expense", ()),
+            ("?flow=income", ()),
+            ("?flow=transfer", ()),
+            (f"?category={ID}", (Category,)),
+            ("?from=2000-01-01", ()),
+            ("?to=2100-12-31", ()),
+            ("?limit=1&offset=1", ()),
+        )
+    ),
+    Probe(
+        endpoint=("POST", "/api/ledger"),
+        path="/api/ledger",
+        body=json.dumps(
+            {
+                "flow": "expense",
+                "wallet": ID,
+                "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
+                "amount": "45000",
+                "note": f"Synthetic new expense {CANARY}",
+            }
+        ),  # The seeded "Ăn uống" category (finance 0002).
+        returns_data=True,
+        mutates=True,
+        targets=(Wallet,),
+    ),
+    Probe(endpoint=("GET", "/api/ledger/{entry_id}"), path=f"/api/ledger/{ID}", returns_data=True),
+    Probe(
+        endpoint=("PATCH", "/api/ledger/{entry_id}"),
+        path=f"/api/ledger/{ID}",
+        body=json.dumps({"note": f"Synthetic edited expense {CANARY}"}),
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/ledger/{entry_id}"),
+        path=f"/api/ledger/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    *(
         Probe(endpoint=("GET", "/api/wallets"), path=f"/api/wallets{query}", returns_data=True)
         for query in (
             "",
@@ -1037,6 +1087,7 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/people/{entry_id}/accounts": (Person,),
     "/api/platforms/{platform_id}": (Platform,),
     "/api/wallets/{entry_id}": (Wallet,),
+    "/api/ledger/{entry_id}": (LedgerEntry,),
     "/api/categories/{category_id}": (Category,),
 }
 MODULE_LISTS = (

@@ -16,6 +16,11 @@ from django.apps import apps as django_apps
 from django.db import connection
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.finance import selectors as finance_reads
+from apps.finance import services as finance
+from apps.finance.models import LedgerEntry, LedgerFlow
+from apps.finance.tests.factories import NOW as FINANCE_NOW
+from apps.finance.tests.factories import make_category, make_wallet
 from apps.people import services as people
 from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import make_person
@@ -742,3 +747,31 @@ def test_sync_now_applies_what_it_receives(desktop: Path) -> None:
     result = services.sync_now(now=NOW)
     assert result.applied == 1
     assert Entry.objects.get(pk=story.pk).rating == 5
+
+
+@pytest.mark.django_db
+def test_peer_ledger_applies_and_used_category_tombstone_is_held(desktop: Path) -> None:
+    wallet, category = make_wallet(), make_category()
+    entry = finance.create_ledger_entry(
+        mode=PRIVATE, now=FINANCE_NOW, flow=LedgerFlow.EXPENSE, wallet_id=wallet.pk,
+        category_id=category.pk, amount="45000", note="Chi thử CANARY-PRIVATE",
+    )  # fmt: skip
+    label = "finance.ledgerentry"
+    incoming = item(label, entry.pk, base=None, rev=entry.rev, record=record_now(label, entry.pk))
+    LedgerEntry.objects.filter(pk=entry.pk).delete()
+    SyncChange.objects.filter(entity_id=entry.pk).delete()
+    deliver(desktop, [incoming])
+    assert services.apply_received(now=NOW) == 1
+    saved = finance_reads.get_ledger_entry(entry.pk, mode=PRIVATE)
+    assert (saved.amount, saved.rev, saved.note) == (45000, entry.rev, entry.note)
+    assert finance_reads.get_wallet(wallet.pk, mode=PRIVATE).balance == 1455000
+    assert not SyncChange.objects.filter(entity_id=entry.pk).exists()
+
+    gone = item("finance.category", category.pk, base=category.rev, rev=new_id(), record=None,
+                operation="tombstone")  # fmt: skip
+    deliver(desktop, [gone])
+    services.apply_received(now=NOW)
+    conflict = _open_conflict(category.pk)
+    assert conflict.entity == "finance.category"
+    assert finance_reads.get_category(category.pk, mode=PRIVATE) == category
+    assert finance_reads.get_ledger_entry(entry.pk, mode=PRIVATE) == saved

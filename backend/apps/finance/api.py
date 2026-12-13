@@ -1,16 +1,22 @@
-"""Wallet and category HTTP routes (docs/modules/finance.md → API)."""
+"""Wallet, category and ledger HTTP routes (docs/modules/finance.md → API)."""
 
 from uuid import UUID
 
+from django.db.models import QuerySet
 from django.http import HttpRequest
 from ninja import Query, Router, Status
+from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.finance import selectors, services
-from apps.finance.models import Category, CategoryFlow, Wallet, WalletType
+from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
 from apps.finance.schemas import (
     CategoryIn,
     CategoryOut,
     CategoryPatch,
+    LedgerFilters,
+    LedgerIn,
+    LedgerOut,
+    LedgerPatch,
     WalletDetailOut,
     WalletIn,
     WalletOut,
@@ -22,6 +28,7 @@ from shared.privacy import request_mode
 
 wallets_router = Router(tags=["finance"])
 categories_router = Router(tags=["finance"])
+ledger_router = Router(tags=["finance"])
 
 
 @wallets_router.get("", response=list[WalletOut], summary="Wallets visible in this mode")
@@ -104,4 +111,57 @@ def update_category(request: HttpRequest, category_id: UUID, payload: CategoryPa
 )
 def delete_category(request: HttpRequest, category_id: UUID) -> Status[None]:
     services.delete_category(category_id, mode=request_mode(request))
+    return Status(204, None)
+
+
+@ledger_router.get("", response=list[LedgerOut], summary="Ledger entries visible in this mode")
+@paginate(LimitOffsetPagination)
+def list_ledger_entries(
+    request: HttpRequest, filters: Query[LedgerFilters]
+) -> QuerySet[LedgerEntry]:
+    return selectors.list_ledger_entries(
+        mode=request_mode(request), wallet_id=filters.wallet, flow=filters.flow,
+        category_id=filters.category, date_from=filters.date_from, date_to=filters.date_to,
+    )  # fmt: skip
+
+
+@ledger_router.post(
+    "", response={201: LedgerOut, 400: ErrorOut, 404: ErrorOut}, summary="Add ledger entry"
+)
+def create_ledger_entry(request: HttpRequest, payload: LedgerIn) -> Status[LedgerEntry]:
+    entry = services.create_ledger_entry(
+        mode=request_mode(request), now=vault.clock.now(), flow=payload.flow,
+        wallet_id=payload.wallet, amount=payload.amount, category_id=payload.category,
+        to_wallet_id=payload.to_wallet,
+        to_amount=payload.to_amount, occurred_on=payload.occurred_on, note=payload.note,
+    )  # fmt: skip
+    return Status(201, entry)
+
+
+@ledger_router.get(
+    "/{entry_id}", response={200: LedgerOut, 404: ErrorOut}, summary="One ledger entry"
+)
+def get_ledger_entry(request: HttpRequest, entry_id: UUID) -> LedgerEntry:
+    return selectors.get_ledger_entry(entry_id, mode=request_mode(request))
+
+
+@ledger_router.patch(
+    "/{entry_id}",
+    response={200: LedgerOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Change ledger entry",
+)
+def update_ledger_entry(request: HttpRequest, entry_id: UUID, payload: LedgerPatch) -> LedgerEntry:
+    return services.update_ledger_entry(
+        entry_id,
+        mode=request_mode(request),
+        now=vault.clock.now(),
+        changes=payload.model_dump(exclude_unset=True),
+    )
+
+
+@ledger_router.delete(
+    "/{entry_id}", response={204: None, 400: ErrorOut, 404: ErrorOut}, summary="Delete ledger entry"
+)
+def delete_ledger_entry(request: HttpRequest, entry_id: UUID) -> Status[None]:
+    services.delete_ledger_entry(entry_id, mode=request_mode(request))
     return Status(204, None)

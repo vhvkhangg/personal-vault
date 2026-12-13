@@ -7,7 +7,7 @@ class FinanceConfig(AppConfig):
     verbose_name = "Tài chính"
 
     def ready(self) -> None:
-        from apps.finance.exports import EXPORTER
+        from apps.finance.exports import EXPORTER, LEDGER_EXPORTER
         from apps.finance.models import Category, Wallet
         from apps.finance.search_sources import wallet_text
         from apps.finance.sync_checks import check_received_category
@@ -22,4 +22,5 @@ class FinanceConfig(AppConfig):
         )
         register_source(Wallet.entry_kind(), wallet_text)
         register_export(EXPORTER)
+        register_export(LEDGER_EXPORTER)
         register_check(Category, check_received_category)

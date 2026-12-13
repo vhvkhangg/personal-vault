@@ -1,6 +1,8 @@
 """Exact conversion between decimal text and integer minor units."""
 
 import re
+from fractions import Fraction
+from math import floor
 
 AMOUNT_LIMIT = 10**15  # exclusive, in either direction
 _AMOUNT = re.compile(r"(-?)([0-9]+)(?:\.([0-9]+))?")
@@ -48,3 +50,19 @@ def display_amount(value: int, *, minor_units: int) -> str:
     grouped = f"{int(whole):,}".replace(",", " ")
     sign = "-" if value < 0 else ""
     return f"{sign}{grouped}{point}{fraction}"
+
+
+def display_rate(
+    *, amount: int, minor_units: int, code: str,
+    to_amount: int, to_minor_units: int, to_code: str,
+) -> str:  # fmt: skip
+    """Display the exact conversion rounded half-up to four decimal places."""
+    if code == to_code:
+        return ""
+    ratio = Fraction(to_amount * 10**minor_units, amount * 10**to_minor_units)
+    if ratio < 1:
+        ratio = 1 / ratio
+        code, to_code = to_code, code
+    rounded = floor(ratio * 10000 + Fraction(1, 2))
+    shown = display_amount(rounded, minor_units=4).rstrip("0").rstrip(".")
+    return f"1 {code} = {shown} {to_code}"

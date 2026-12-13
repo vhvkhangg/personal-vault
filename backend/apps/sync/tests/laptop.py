@@ -16,6 +16,9 @@ from uuid import UUID, uuid4
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
+from apps.finance import services as finance
+from apps.finance.models import LedgerFlow
+from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
 from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
@@ -35,8 +38,12 @@ LAPTOP_ID = uuid4()
 
 def populate() -> None:
     """At least one row of every synced model, with the canary in PRIVATE text."""
-    make_wallet()
+    wallet = make_wallet()
     category = make_category()
+    finance.create_ledger_entry(
+        mode=PRIVATE, now=FINANCE_NOW, flow=LedgerFlow.EXPENSE, wallet_id=wallet.pk,
+        category_id=category.pk, amount="45000", note="Chi thử CANARY-PRIVATE",
+    )  # fmt: skip
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,

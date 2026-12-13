@@ -13,7 +13,6 @@ from apps.portability.exporters import EXPORTERS, Exporter
 from apps.portability.render import markdown_file
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
-from shared.text import vietnamese_sort_key
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +66,9 @@ def export_module(
     if include_private and fetch_site is not None and fetch_site not in OWN_REQUEST_SITES:
         raise CrossSiteExportRefused
     export_mode = PrivacyMode.PRIVATE if include_private else PrivacyMode.PUBLIC
-    rows = sorted(exporter.rows(mode=export_mode), key=lambda r: vietnamese_sort_key(r.cells[0]))
+    rows = list(exporter.rows(mode=export_mode))
+    if exporter.sort_key is not None:
+        rows.sort(key=exporter.sort_key)
     columns, cells = exporter.columns, [row.cells for row in rows]
     if include_private:
         columns = (*columns, PRIVATE_COLUMN)

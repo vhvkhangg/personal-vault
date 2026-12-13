@@ -5,14 +5,20 @@ from __future__ import annotations
 from collections.abc import Iterable
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from django import forms
 from django.contrib import admin
-from django.db.models import ForeignKey, QuerySet
-from django.http import HttpRequest
+from django.contrib.admin.actions import delete_selected
+from django.db import transaction
+from django.db.models import ForeignKey, Q, QuerySet
+from django.http import HttpRequest, HttpResponse
+from django.urls import reverse
+from django.utils.html import format_html
 
 from apps.finance import selectors, services
-from apps.finance.models import Category, Wallet
+from apps.finance.displays import category_path, ledger_rate
+from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
@@ -29,12 +35,19 @@ if TYPE_CHECKING:
     WalletAdminBase = admin.ModelAdmin[Wallet]
     CategoryAdminBase = admin.ModelAdmin[Category]
     CategoryFormBase = forms.ModelForm[Category]
+    LedgerFormBase = forms.ModelForm[LedgerEntry]
+    LedgerAdminBase = admin.ModelAdmin[LedgerEntry]
+    LedgerWalletFieldBase = forms.ModelChoiceField[Wallet]
 else:
     WalletAdminBase = CategoryAdminBase = admin.ModelAdmin
-    CategoryFormBase = forms.ModelForm
+    CategoryFormBase = LedgerFormBase = forms.ModelForm
+    LedgerAdminBase = admin.ModelAdmin
+    LedgerWalletFieldBase = forms.ModelChoiceField
 
 
 class WalletForm(NamedEntryForm):
+    finance_mode = PrivacyMode.PUBLIC
+
     opening_balance_text = forms.CharField(
         label="số dư đầu",
         widget=forms.TextInput(attrs={"inputmode": "decimal"}),
@@ -79,6 +92,18 @@ class WalletForm(NamedEntryForm):
         currency, text = data.get("currency"), data.get("opening_balance_text")
         if currency is None or text is None:
             return data
+        if not self.instance._state.adding:
+            try:
+                services.check_wallet_entry_guards(
+                    self.instance, mode=self.finance_mode, currency_id=currency.pk,
+                    opened_on=data.get("opened_on") or self.instance.opened_on,
+                )  # fmt: skip
+            except services.WalletCurrencyFixed as error:
+                self.add_error("currency", error.public_message)
+                return data
+            except services.WalletStartAfterEntries as error:
+                self.add_error("opened_on", error.public_message)
+                return data
         try:
             if self.instance._state.adding or "opening_balance_text" in self.changed_data:
                 services.check_opening_balance(text, currency=currency)
@@ -127,6 +152,7 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         "wallet_type",
         "currency_code",
         "balance_text",
+        "ledger_link",
         "opened_on",
         "closed",
     ]
@@ -150,7 +176,21 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         if obj is None:
             fields.insert(0, "name")
             fields.remove("closed")
+        else:
+            fields.insert(fields.index("opened_on"), "current_balance")
         return tuple(fields)
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: Wallet | None = None
+    ) -> tuple[str, ...]:
+        return ("current_balance",) if obj is not None else ()
+
+    def get_form(
+        self, request: HttpRequest, obj: Wallet | None = None, change: bool = False, **kwargs: Any
+    ) -> type[WalletForm]:
+        form_class = cast(type[WalletForm], super().get_form(request, obj, change, **kwargs))
+        form_class.finance_mode = request_mode(request)
+        return form_class
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
@@ -165,10 +205,18 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
     def currency_code(self, obj: Wallet) -> str:
         return obj.currency.code
 
-    @admin.display(description="số dư đầu")
+    @admin.display(description="số dư")
     def balance_text(self, obj: Wallet) -> str:
-        amount = display_amount(obj.opening_balance, minor_units=obj.currency.minor_units)
+        amount = display_amount(obj.balance, minor_units=obj.currency.minor_units)
         return f"{amount} {obj.currency.code}"
+
+    @admin.display(description="số dư hiện tại")
+    def current_balance(self, obj: Wallet) -> str:
+        return self.balance_text(obj)
+
+    @admin.display(description="giao dịch")
+    def ledger_link(self, obj: Wallet) -> str:
+        return _ledger_link("wallet", obj.pk)
 
     def save_model(self, request: HttpRequest, obj: Wallet, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -320,10 +368,316 @@ class CategoryAdmin(CategoryAdminBase):
         objects = list(objs)
         deleted, counts, permissions, protected = super().get_deleted_objects(objects, request)
         if protected:
-            rows = selectors.ordered_category_rows(mode=request_mode(request))
-            children = rows.filter(parent_id__in=[obj.pk for obj in objects])
-            protected = list(children.values_list("name", flat=True)) or protected
+            mode = request_mode(request)
+            ids = [obj.pk for obj in objects]
+            children = selectors.ordered_category_rows(mode=mode).filter(parent_id__in=ids)
+            blocked = selectors.categories_with_ledger_entries(ids, mode=mode)
+            protected = list(children.values_list("name", flat=True))
+            protected.extend(
+                format_html(
+                    "{} {}",
+                    services.CategoryHasEntries.public_message,
+                    _ledger_link("category", pk),
+                )
+                for pk in ids
+                if pk in blocked
+            )
         return deleted, counts, permissions, protected
 
     def delete_model(self, request: HttpRequest, obj: Category) -> None:
         services.delete_category(obj.pk, mode=request_mode(request))
+
+
+def _ledger_link(parameter: str, pk: UUID) -> str:
+    return format_html(
+        '<a href="{}?{}={}">Giao dịch</a>',
+        reverse("admin:finance_ledgerentry_changelist"),
+        parameter,
+        pk,
+    )
+
+
+class LedgerWalletChoice(LedgerWalletFieldBase):
+    def label_from_instance(self, obj: Wallet) -> str:
+        return f"{getattr(obj, vault_reads.PRIMARY_NAME, '') or ''} · {obj.currency.code}"
+
+
+class LedgerCategoryChoice(CategoryChoiceField):
+    def label_from_instance(self, obj: Category) -> str:
+        return f"{obj.get_flow_display()} · {category_path(obj)}"
+
+
+LEDGER_DATE_REQUIRED = "Cần ngày giao dịch."
+LEDGER_ADD_DATE_HELP = "Để trống: hôm nay. Không sau hôm nay."
+
+
+class LedgerForm(LedgerFormBase):
+    wallet = LedgerWalletChoice(queryset=None, label="ví")
+    amount = forms.CharField(
+        label="số tiền", widget=forms.TextInput(attrs={"inputmode": "decimal"}),
+        help_text=(
+            "Ví dụ: 45000 (VND), 12.34 (USD). Luôn là số dương: Loại cho biết tiền vào hay ra. "
+            "Không dùng dấu ngăn hàng nghìn."
+        ),
+        error_messages={"required": services.InvalidLedgerAmount.public_message},
+    )  # fmt: skip
+    category = LedgerCategoryChoice(
+        queryset=None,
+        required=False,
+        label="danh mục",
+        help_text="Không biết chọn gì thì chọn Khác.",
+    )
+    to_wallet = LedgerWalletChoice(queryset=None, required=False, label="đến ví")
+    to_amount = forms.CharField(
+        label="số tiền nhận", required=False,
+        widget=forms.TextInput(attrs={"inputmode": "decimal"}),
+        help_text=(
+            "Chỉ khi hai ví khác tiền tệ, ví dụ 2540000 khi đổi 100 USD sang ví VND. "
+            "Cùng tiền tệ thì để trống."
+        ),
+    )  # fmt: skip
+    occurred_on = forms.DateField(
+        label="ngày", required=False, help_text=LEDGER_ADD_DATE_HELP,
+        error_messages={"required": LEDGER_DATE_REQUIRED},
+    )  # fmt: skip
+    note = forms.CharField(
+        label="ghi chú", required=False, help_text="Ví dụ: Cà phê với bạn. Tối đa 200 ký tự.",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+    )  # fmt: skip
+
+    class Meta:
+        model = LedgerEntry
+        fields = list(services.LEDGER_FIELDS)
+
+    class Media:
+        js = ("finance/ledger-form.js",)
+
+    def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.mode = mode
+        self.now = vault.clock.now()
+        wallets = selectors.ordered_wallet_admin_rows(mode=mode)
+        choices = wallets.filter(closed=False)
+        if self.instance._state.adding:
+            self.initial.setdefault("flow", LedgerFlow.EXPENSE)
+            open_ids = list(choices.values_list("pk", flat=True)[:2])
+            if len(open_ids) == 1:
+                self.initial["wallet"] = open_ids[0]
+            elif not open_ids:
+                self.fields[
+                    "wallet"
+                ].help_text = "Chưa có ví đang dùng: thêm ví ở Tài chính → Ví trước."
+        else:
+            entry = self.instance
+            choices = wallets.filter(
+                Q(closed=False) | Q(pk__in=[entry.wallet_id, entry.to_wallet_id])
+            )
+            self.fields["occurred_on"].required = True
+            self.fields["occurred_on"].help_text = "Không sau hôm nay."
+            self.initial["amount"] = format_amount(
+                entry.amount, minor_units=entry.wallet.currency.minor_units
+            )
+            to_wallet = entry.to_wallet
+            self.initial["to_amount"] = (
+                format_amount(entry.to_amount, minor_units=to_wallet.currency.minor_units)
+                if to_wallet is not None
+                and to_wallet.currency_id != entry.wallet.currency_id
+                and entry.to_amount is not None
+                else ""
+            )
+        offered_wallets = list(choices)
+        for key in ("wallet", "to_wallet"):
+            field = cast(LedgerWalletChoice, self.fields[key])
+            # Validate against live wallets so the service can explain a closed choice.
+            field.queryset = wallets
+            field.widget.choices = [
+                ("", field.empty_label),
+                *((wallet.pk, field.label_from_instance(wallet)) for wallet in offered_wallets),
+            ]
+        cast(
+            LedgerCategoryChoice, self.fields["category"]
+        ).queryset = selectors.ledger_category_options(mode=mode)
+
+    def values(self) -> dict[str, Any]:
+        data = self.cleaned_data
+        values = {key: data[key] for key in services.LEDGER_FIELDS}
+        for key in ("wallet", "to_wallet", "category"):
+            values[key] = data[key].pk if data[key] is not None else None
+        values["to_amount"] = data["to_amount"] or None
+        if self.instance._state.adding:
+            return values
+        changes = {key: value for key, value in values.items() if key in self.changed_data}
+        if values["to_amount"] is None and changes.keys() & {"flow", "amount"}:
+            changes["to_amount"] = None
+        return changes
+
+    def _post_clean(self) -> None:
+        # The form carries decimal text, so validate through the service before saving minor units.
+        if self.errors:
+            return
+        entry_id = None if self.instance._state.adding else self.instance.pk
+        try:
+            services.check_ledger_entry(
+                mode=self.mode, now=self.now, values=self.values(), entry_id=entry_id
+            )
+        except vault_reads.VaultError as error:
+            self.add_error(None, error.public_message)
+
+
+class LedgerWalletFilter(admin.SimpleListFilter):
+    title = "ví"
+    parameter_name = "wallet"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin[Any]
+    ) -> list[tuple[str, str]]:
+        rows = selectors.ordered_wallet_admin_rows(mode=request_mode(request))
+        return [
+            (str(wallet.pk), getattr(wallet, vault_reads.PRIMARY_NAME, "") or "") for wallet in rows
+        ]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
+    ) -> QuerySet[LedgerEntry]:
+        selected = self.value()
+        if selected is None:
+            return queryset
+        try:
+            return selectors.filter_ledger_wallet(
+                queryset, UUID(selected), mode=request_mode(request)
+            )
+        except ValueError:
+            return queryset.none()
+
+
+class LedgerCategoryFilter(admin.SimpleListFilter):
+    title = "danh mục"
+    parameter_name = "category"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin[Any]
+    ) -> list[tuple[str, str]]:
+        categories = selectors.ledger_category_options(mode=request_mode(request))
+        return [
+            (str(category.pk), f"{category.get_flow_display()} · {category_path(category)}")
+            for category in categories
+        ]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
+    ) -> QuerySet[LedgerEntry]:
+        selected = self.value()
+        if selected is None:
+            return queryset
+        try:
+            return selectors.filter_ledger_category(
+                queryset, UUID(selected), mode=request_mode(request)
+            )
+        except ValueError:
+            return queryset.none()
+
+
+@admin.register(LedgerEntry)
+class LedgerEntryAdmin(LedgerAdminBase):
+    form = LedgerForm
+    list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]
+    list_filter = ["flow", LedgerWalletFilter, LedgerCategoryFilter]
+    date_hierarchy = "occurred_on"
+    show_facets = admin.ShowFacets.NEVER
+    actions = ["delete_selected"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[LedgerEntry]:
+        mode = request_mode(request)
+        return selectors.with_ledger_wallet_names(
+            selectors.list_ledger_entries(mode=mode), mode=mode
+        )
+
+    def get_readonly_fields(
+        self, request: HttpRequest, obj: LedgerEntry | None = None
+    ) -> tuple[str, ...]:
+        return ("rate_text",) if obj is not None and ledger_rate(obj) else ()
+
+    def get_form(
+        self,
+        request: HttpRequest,
+        obj: LedgerEntry | None = None,
+        change: bool = False,
+        **kwargs: Any,
+    ) -> type[LedgerForm]:
+        form_class = cast(type[LedgerForm], super().get_form(request, obj, change, **kwargs))
+        mode = request_mode(request)
+
+        class RequestLedgerForm(form_class):  # type: ignore[valid-type, misc]
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                super().__init__(*args, mode=mode, **kwargs)
+
+        return cast(type[LedgerForm], RequestLedgerForm)
+
+    @admin.display(description="ví")
+    def wallet_text(self, obj: LedgerEntry) -> str:
+        source = obj.wallet_name or ""
+        return f"{source} → {obj.to_wallet_name or ''}" if obj.to_wallet_id is not None else source
+
+    @admin.display(description="danh mục")
+    def category_text(self, obj: LedgerEntry) -> str:
+        return category_path(obj.category) if obj.category is not None else ""
+
+    @admin.display(description="số tiền")
+    def amount_text(self, obj: LedgerEntry) -> str:
+        currency = obj.wallet.currency
+        source = f"{display_amount(obj.amount, minor_units=currency.minor_units)} {currency.code}"
+        if (
+            obj.to_amount is None
+            or obj.to_wallet is None
+            or currency.pk == obj.to_wallet.currency_id
+        ):
+            return source
+        destination = obj.to_wallet.currency
+        amount = display_amount(obj.to_amount, minor_units=destination.minor_units)
+        return f"{source} → {amount} {destination.code}"
+
+    @admin.display(description="tỷ giá")
+    def rate_text(self, obj: LedgerEntry) -> str:
+        return ledger_rate(obj)
+
+    def save_model(
+        self, request: HttpRequest, obj: LedgerEntry, form: LedgerForm, change: bool
+    ) -> None:
+        mode, values = request_mode(request), form.values()
+        if change:
+            saved = services.update_ledger_entry(obj.pk, mode=mode, now=form.now, changes=values)
+        else:
+            saved = services.create_ledger_entry(
+                mode=mode, now=form.now, flow=values["flow"], wallet_id=values["wallet"],
+                amount=values["amount"], category_id=values["category"],
+                to_wallet_id=values["to_wallet"], to_amount=values["to_amount"],
+                occurred_on=values["occurred_on"], note=values["note"],
+            )  # fmt: skip
+        obj.pk = saved.pk
+
+    def get_deleted_objects(
+        self, objs: Iterable[LedgerEntry], request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        entries = list(objs)
+        deleted, counts, permissions, protected = super().get_deleted_objects(entries, request)
+        for entry in entries:
+            try:
+                services.check_ledger_delete(entry, mode=request_mode(request))
+            except services.WalletClosed as error:
+                protected.append(error.public_message)
+                break
+        return deleted, counts, permissions, protected
+
+    def delete_model(self, request: HttpRequest, obj: LedgerEntry) -> None:
+        services.delete_ledger_entry(obj.pk, mode=request_mode(request))
+
+    def delete_queryset(self, request: HttpRequest, queryset: QuerySet[LedgerEntry]) -> None:
+        for entry in queryset:
+            self.delete_model(request, entry)
+
+    @admin.action(permissions=["delete"], description="Xóa các giao dịch đã chọn")
+    @transaction.atomic
+    def delete_selected(
+        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
+    ) -> HttpResponse | None:
+        return delete_selected(self, request, queryset)

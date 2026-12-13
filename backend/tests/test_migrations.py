@@ -26,6 +26,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "people_relationship" not in tables
     assert "finance_wallet" not in tables
     assert "finance_category" not in tables
+    assert "finance_ledgerentry" not in tables
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
     assert {
@@ -35,6 +36,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "people_relationship",
         "finance_wallet",
         "finance_category",
+        "finance_ledgerentry",
     } <= set(tables)
 
 

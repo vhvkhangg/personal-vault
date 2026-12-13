@@ -1,12 +1,14 @@
-"""Mode-aware reads for wallets and categories."""
+"""Mode-aware reads for wallets, categories and ledger entries."""
 
 from collections import defaultdict
 from collections.abc import Sequence
+from datetime import date
 from uuid import UUID
 
-from django.db.models import Case, QuerySet, When
+from django.db.models import BigIntegerField, Case, F, OuterRef, Q, QuerySet, Subquery, Sum, When
+from django.db.models.functions import Coalesce
 
-from apps.finance.models import Category, CategoryFlow, Wallet, WalletType
+from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
 from apps.vault import selectors as vault
 from apps.vault.models import Currency
 from shared.privacy import PrivacyMode
@@ -19,8 +21,28 @@ class CategoryNotFound(vault.NotFoundError):
     """No category this mode can see with this id."""
 
 
+class LedgerEntryNotFound(vault.NotFoundError):
+    """No transaction this mode can see with this id."""
+
+
 def wallet_rows(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Wallet]:
-    return vault.entry_rows(Wallet.objects.select_related("currency"), mode=mode, tag_ids=tag_ids)
+    rows = vault.entry_rows(Wallet.objects.select_related("currency"), mode=mode, tag_ids=tag_ids)
+    if mode is not PrivacyMode.PRIVATE:
+        return rows.none()
+    entries = ledger_rows(mode=mode)
+    return rows.annotate(
+        **{
+            "balance": F("opening_balance")
+            + _ledger_sum(entries, LedgerFlow.INCOME, wallet_field="wallet", amount_field="amount")
+            - _ledger_sum(entries, LedgerFlow.EXPENSE, wallet_field="wallet", amount_field="amount")
+            - _ledger_sum(
+                entries, LedgerFlow.TRANSFER, wallet_field="wallet", amount_field="amount"
+            )
+            + _ledger_sum(
+                entries, LedgerFlow.TRANSFER, wallet_field="to_wallet", amount_field="to_amount"
+            )
+        }
+    )
 
 
 def ordered_wallet_admin_rows(*, mode: PrivacyMode) -> QuerySet[Wallet]:
@@ -96,7 +118,7 @@ def ordered_category_rows(*, mode: PrivacyMode) -> QuerySet[Category]:
         *(When(pk=category.pk, then=position) for position, category in enumerate(categories)),
         default=len(categories),
     )
-    return category_rows(mode=mode).order_by(rank, "pk")
+    return category_rows(mode=mode).alias(tree_order=rank).order_by("tree_order", "pk")
 
 
 def get_category(category_id: UUID, *, mode: PrivacyMode) -> Category:
@@ -104,3 +126,119 @@ def get_category(category_id: UUID, *, mode: PrivacyMode) -> Category:
     if category is None:
         raise CategoryNotFound
     return category
+
+
+def ledger_rows(*, mode: PrivacyMode) -> QuerySet[LedgerEntry]:
+    rows = LedgerEntry.objects.select_related(
+        "wallet__currency", "to_wallet__currency", "category__parent"
+    )
+    if mode is not PrivacyMode.PRIVATE:
+        return rows.none()
+    return rows.filter(wallet__deleted_at__isnull=True).filter(
+        Q(to_wallet__isnull=True) | Q(to_wallet__deleted_at__isnull=True)
+    )
+
+
+def list_ledger_entries(
+    *, mode: PrivacyMode, wallet_id: UUID | None = None, flow: LedgerFlow | None = None,
+    category_id: UUID | None = None, date_from: date | None = None, date_to: date | None = None,
+) -> QuerySet[LedgerEntry]:  # fmt: skip
+    rows = ledger_rows(mode=mode)
+    if wallet_id is not None:
+        rows = filter_ledger_wallet(rows, wallet_id, mode=mode)
+    if flow is not None:
+        rows = rows.filter(flow=flow)
+    if category_id is not None:
+        rows = filter_ledger_category(rows, category_id, mode=mode)
+    if date_from is not None:
+        rows = rows.filter(occurred_on__gte=date_from)
+    if date_to is not None:
+        rows = rows.filter(occurred_on__lte=date_to)
+    return rows.order_by("-occurred_on", "-pk")
+
+
+def get_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> LedgerEntry:
+    entry = ledger_rows(mode=mode).filter(pk=entry_id).first()
+    if entry is None:
+        raise LedgerEntryNotFound
+    return entry
+
+
+def wallet_entry_dates(wallet_id: UUID, *, mode: PrivacyMode) -> date | None:
+    """Earliest transaction for guards, including transfers to or from trashed wallets."""
+    if mode is not PrivacyMode.PRIVATE:
+        return None
+    return (
+        LedgerEntry.objects.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id))
+        .order_by("occurred_on")
+        .values_list("occurred_on", flat=True)
+        .first()
+    )
+
+
+def categories_with_ledger_entries(category_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    """Include hidden entries because their category is protected too."""
+    if mode is not PrivacyMode.PRIVATE:
+        return set()
+    return {
+        category_id
+        for category_id in LedgerEntry.objects.filter(category_id__in=category_ids)
+        .values_list("category_id", flat=True)
+        .distinct()
+        if category_id is not None
+    }
+
+
+def _ledger_sum(
+    rows: QuerySet[LedgerEntry], flow: LedgerFlow, *, wallet_field: str, amount_field: str
+) -> Coalesce:
+    total = (
+        rows.filter(flow=flow, **{wallet_field: OuterRef("pk")})
+        .order_by()
+        .values(wallet_field)
+        .annotate(total=Sum(amount_field))
+        .values("total")
+    )
+    return Coalesce(Subquery(total), 0, output_field=BigIntegerField())
+
+
+def with_ledger_wallet_names(
+    rows: QuerySet[LedgerEntry], *, mode: PrivacyMode
+) -> QuerySet[LedgerEntry]:
+    if mode is not PrivacyMode.PRIVATE:
+        return rows.none()
+    wallets = wallet_rows(mode=mode)
+    return rows.annotate(
+        **{
+            "wallet_name": Subquery(
+                wallets.filter(pk=OuterRef("wallet_id")).values(vault.PRIMARY_NAME)
+            ),
+            "to_wallet_name": Subquery(
+                wallets.filter(pk=OuterRef("to_wallet_id")).values(vault.PRIMARY_NAME)
+            ),
+        }
+    )
+
+
+def filter_ledger_wallet(
+    rows: QuerySet[LedgerEntry], wallet_id: UUID, *, mode: PrivacyMode
+) -> QuerySet[LedgerEntry]:
+    if mode is not PrivacyMode.PRIVATE:
+        return rows.none()
+    return rows.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id))
+
+
+def filter_ledger_category(
+    rows: QuerySet[LedgerEntry], category_id: UUID, *, mode: PrivacyMode
+) -> QuerySet[LedgerEntry]:
+    if mode is not PrivacyMode.PRIVATE:
+        return rows.none()
+    return rows.filter(Q(category_id=category_id) | Q(category__parent_id=category_id))
+
+
+def ledger_category_options(*, mode: PrivacyMode) -> QuerySet[Category]:
+    return (
+        ordered_category_rows(mode=mode)
+        .select_related("parent")
+        .order_by("flow", F("tree_order"), "pk")
+    )

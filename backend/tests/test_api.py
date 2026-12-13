@@ -42,7 +42,19 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     client.force_login(staff)
     response = client.get("/api/openapi.json")
     assert response.status_code == 200
-    assert "/api/health" in response.json()["paths"]
+    paths = response.json()["paths"]
+    assert "/api/health" in paths
+    assert set(paths["/api/ledger"]) == {"get", "post"}
+    assert set(paths["/api/ledger/{entry_id}"]) == {"get", "patch", "delete"}
+    assert {item["name"] for item in paths["/api/ledger"]["get"]["parameters"]} == {
+        "wallet",
+        "flow",
+        "category",
+        "from",
+        "to",
+        "limit",
+        "offset",
+    }
 
 
 def test_domain_errors_map_to_fixed_answers() -> None:
