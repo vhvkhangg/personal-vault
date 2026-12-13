@@ -61,6 +61,10 @@ class PinChangeNeedsPrivate(Exception):
     """An existing PIN can only be changed in PRIVATE mode."""
 
 
+# Wrong and locked PINs share one message across the form and API.
+PIN_REJECTED_MESSAGE = "PIN không đúng."
+
+
 class PinRejected(Exception):
     """Wrong PIN, or PIN locked (indistinguishable on purpose)."""
 

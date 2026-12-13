@@ -9,7 +9,6 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client
 
 from apps.users import selectors, services
-from apps.users.api import PIN_REJECTED
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
 from shared.privacy import PrivacyMode
 
@@ -83,6 +82,7 @@ def test_unlock_only_redirects_inside_admin(owner_client: Client) -> None:
 def test_wrong_pin_keeps_public(owner_client: Client) -> None:
     response = owner_client.post("/privacy/unlock/", {"pin": "314159", "next": "/admin/"})
     assert response.status_code == 200
+    assert services.PIN_REJECTED_MESSAGE in response.content.decode()
     assert status(owner_client) == "PUBLIC"
 
 
@@ -228,7 +228,7 @@ def test_api_unlock_and_lock(owner_client: Client) -> None:
         "/api/privacy/unlock", data=json.dumps({"pin": "314159"}), content_type="application/json"
     )
     assert wrong.status_code == 401
-    assert wrong.json() == {"detail": PIN_REJECTED}
+    assert wrong.json() == {"detail": services.PIN_REJECTED_MESSAGE}
     right = owner_client.post(
         "/api/privacy/unlock", data=json.dumps({"pin": PIN}), content_type="application/json"
     )

@@ -16,9 +16,6 @@ from apps.users.forms import SetPinForm, UnlockForm
 from apps.users.selectors import account_has_pin
 from shared.privacy import PrivacyMode, request_mode
 
-# One message for a wrong and a locked PIN, so a lock is not revealed.
-PIN_REJECTED = "PIN không đúng."
-
 
 def _safe_next(request: HttpRequest, candidate: str | None) -> str:
     """Return to an admin page or the set-PIN page only; anything else → admin."""
@@ -44,7 +41,7 @@ def unlock_view(request: HttpRequest) -> HttpResponse:
         except services.PinNotSet:  # reset_pin ran in another terminal meanwhile
             return redirect("privacy-set-pin")
         except services.PinRejected:
-            form.add_error("pin", PIN_REJECTED)
+            form.add_error("pin", services.PIN_REJECTED_MESSAGE)
         else:
             return redirect(next_url)
     return render(

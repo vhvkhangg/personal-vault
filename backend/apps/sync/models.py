@@ -123,8 +123,8 @@ class SyncProblem(models.Model):
 
 class ConflictKind(models.TextChoices):
     BOTH_EDITED = "both_edited", "cả hai máy cùng sửa"
-    DELETED_HERE = "deleted_here", "máy này đã xoá, máy kia sửa"
-    DELETED_THERE = "deleted_there", "máy kia đã xoá, máy này sửa"
+    DELETED_HERE = "deleted_here", "máy này đã xóa, máy kia sửa"
+    DELETED_THERE = "deleted_there", "máy kia đã xóa, máy này sửa"
     NEVER_HERE = "never_here", "máy này chưa từng có bản ghi này"
     CLASH = "clash", "trùng với một bản ghi ở máy này"
     MISSING_LINK = "missing_link", "thiếu bản ghi liên kết"
@@ -193,8 +193,8 @@ class Tombstone(models.Model):
     deleted_at = models.DateTimeField(verbose_name="lúc xóa")
 
     class Meta:
-        verbose_name = "bản ghi đã xoá"
-        verbose_name_plural = "bản ghi đã xoá"
+        verbose_name = "bản ghi đã xóa"
+        verbose_name_plural = "bản ghi đã xóa"
         constraints = [
             models.UniqueConstraint(
                 fields=["entity", "entity_id"],

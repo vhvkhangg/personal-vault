@@ -49,6 +49,10 @@ WORKS_ATTR = "pv_works"  # set by `get_object`, read by `works`
 
 
 class PersonForm(NamedEntryForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._set_name_example("Nguyễn Văn A")
+
     class Meta:
         model = Person
         fields = FORM_FIELDS

@@ -29,6 +29,7 @@ else:
     _EntryAdminBase = object
 
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
+_OTHER_NAMES_HELP = "Tên khác thêm sau."
 
 
 class NamedEntryForm(FormBase):
@@ -40,8 +41,12 @@ class NamedEntryForm(FormBase):
         max_length=NAME_MAX_LENGTH,
         required=False,
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
-        help_text="Tên chính (tiếng Việt), ví dụ: Truyện thử. Tên khác thêm sau.",
+        help_text=f"Tên chính (tiếng Việt). {_OTHER_NAMES_HELP}",
     )
+
+    def _set_name_example(self, example: str) -> None:
+        if "name" in self.fields:
+            self.fields["name"].help_text = f"Ví dụ: {example}. {_OTHER_NAMES_HELP}"
 
     def clean_name(self) -> str:
         name: str = self.cleaned_data.get("name", "")

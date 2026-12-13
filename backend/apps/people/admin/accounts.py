@@ -3,7 +3,7 @@ through the services."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django import forms
@@ -16,6 +16,8 @@ from django.utils.html import format_html_join
 
 from apps.people import selectors, services
 from apps.people.models import (
+    ACCOUNT_IDENTITY_MESSAGE,
+    DECISION_DATE_MESSAGE,
     FOLLOW_TEXT_MAX_LENGTH,
     Account,
     FollowStatus,
@@ -55,10 +57,13 @@ class PlatformChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
 
 
 class AccountForm(NamedEntryForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._set_name_example("Kênh nấu ăn của Mai")
+
     class Meta:
         model = Account
         fields = ACCOUNT_FORM_FIELDS
-        labels = {"holder": "người"}
         # Handles and ids are names too: kept out of the browser's autofill.
         widgets = {
             "handle": forms.TextInput(attrs={"autocomplete": "off"}),
@@ -95,7 +100,7 @@ class AccountForm(NamedEntryForm):
             try:  # the service's decision rule (one place), shown as a form error
                 services.check_decision(decision, now=vault.clock.now())
             except services.InvalidDecision:
-                raise forms.ValidationError("Ngày quyết định không được sau hôm nay.") from None
+                raise forms.ValidationError(DECISION_DATE_MESSAGE) from None
         identity = services.AccountIdentity(
             handle=data.get("handle") or "",
             external_id=data.get("external_id") or None,
@@ -104,9 +109,7 @@ class AccountForm(NamedEntryForm):
         try:  # the service's identity rule (one place), shown as a form error
             services.check_identity(identity)
         except services.InvalidAccountValue:
-            raise forms.ValidationError(
-                "Cần ít nhất một trong handle, ID, link; link bắt đầu bằng http:// hoặc https://."
-            ) from None
+            raise forms.ValidationError(ACCOUNT_IDENTITY_MESSAGE) from None
         return data
 
 
@@ -203,11 +206,8 @@ class QuickAddForm(forms.Form):
             decision = self._decision()
             if decision is not None:
                 services.check_decision(decision, now=vault.clock.now())
-        except services.InvalidAccountValue, services.InvalidDecision:
-            raise forms.ValidationError(
-                "Cần ít nhất một trong handle, ID, link (http:// hoặc https://); lý do và nơi "
-                "thấy tối đa 500 ký tự."
-            ) from None
+        except (services.InvalidAccountValue, services.InvalidDecision) as error:
+            raise forms.ValidationError(error.public_message) from None
         if (
             vault.normalized_if_valid(data.get("name", "").strip(), max_length=NAME_MAX_LENGTH)
             is None
@@ -249,7 +249,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
                 try:
                     account = add_form.save(mode=mode)
                 except services.AccountExists:
-                    add_form.add_error(None, "Nền tảng này đã có tài khoản với ID này.")
+                    add_form.add_error(None, services.AccountExists.public_message)
                 except services.HiddenAccountExists as clash:
                     add_form.add_error(None, clash.public_message)  # the fixed private text
                 else:
@@ -300,13 +300,19 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
     ) -> forms.ModelChoiceField[Any]:
         mode = request_mode(request)
+        form_class: type[forms.ModelChoiceField[Any]]
         if db_field.name == "platform":
             kwargs["queryset"] = Platform.objects.filter(
                 pk__in=[p.pk for p in selectors.list_platforms(mode=mode)]
             )
-            return PlatformChoiceField(**kwargs)
-        kwargs["queryset"] = selectors.list_people(mode=mode)
-        return EntryChoiceField(required=False, **kwargs)
+            form_class = PlatformChoiceField
+        else:
+            kwargs["queryset"] = selectors.list_people(mode=mode)
+            form_class = EntryChoiceField
+        return cast(
+            PlatformChoiceField | EntryChoiceField,
+            db_field.formfield(form_class=form_class, **kwargs),
+        )
 
     def get_object(
         self, request: HttpRequest, object_id: str, from_field: str | None = None

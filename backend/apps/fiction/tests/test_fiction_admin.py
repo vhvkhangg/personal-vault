@@ -9,7 +9,7 @@ from apps.sync.models import ReceivedBundle
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
 from apps.vault.selectors import visible
-from apps.vault.services import WorkData
+from apps.vault.services import UnhideWaitsForHide, WorkData
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
@@ -64,10 +64,7 @@ def test_admin_shows_why_a_waiting_hide_refuses_an_edit(admin_client: Client) ->
     )  # fmt: skip
 
     assert response.status_code == 200
-    assert (
-        "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
-        in response.content.decode()
-    )
+    assert UnhideWaitsForHide.public_message in response.content.decode()
     story.refresh_from_db()
     assert (story.rev, story.nsfw, story.format) == (rev, True, FictionFormat.TEXT)
 

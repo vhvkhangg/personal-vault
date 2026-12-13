@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import Any
 
+import pytest
 from django.apps import apps as django_apps
 from django.db.models import Model
 
@@ -338,6 +340,15 @@ def test_selectors_take_the_privacy_mode() -> None:
         if (path.relative_to(APPS_DIR).as_posix(), name) not in PURE_SELECTOR_HELPERS
     ]
     assert problems == []
+
+
+@pytest.mark.django_db
+def test_record_type_formatter_never_queries_the_database(django_assert_num_queries: Any) -> None:
+    from apps.vault.selectors import record_label
+
+    with django_assert_num_queries(0):
+        assert record_label("vault.entry") == "Bản ghi chính"
+        assert record_label("vault.unlisted") == "Bản ghi khác"
 
 
 def entry_models() -> list[type[Model]]:

@@ -18,4 +18,4 @@ class RecordTypeFilter(admin.SimpleListFilter):
 
     def queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> QuerySet[Any]:
         entity = self.value()
-        return queryset if entity is None else queryset.filter(entity=entity)
+        return queryset.filter(entity=entity) if entity in RECORD_LABELS else queryset

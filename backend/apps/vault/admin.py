@@ -292,6 +292,8 @@ class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     list_display = ["record", "entity_id", "action", "created_at", "sent_at"]
     list_filter = [RecordTypeFilter, "operation"]
+    readonly_fields = ["record", "action"]
+    fields = ["record", "entity_id", "action", "base_rev", "rev", "created_at", "sent_at", "bundle"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[SyncChange]:
         return list_changes(mode=request_mode(request))

@@ -15,6 +15,10 @@ ONLY_ONE_ME_MESSAGE = "Đã có một “Chính tôi” (xem cả trong thùng r
 BIRTHDAY_MESSAGE = "Sinh nhật cần có ngày và tháng có thật."
 DUPLICATE_RELATIONSHIP_MESSAGE = "Hai người này đã có mối quan hệ kiểu này."
 ACCOUNT_EXISTS_MESSAGE = "Nền tảng này đã có tài khoản mang ID này."
+ACCOUNT_IDENTITY_MESSAGE = (
+    "Cần ít nhất một trong handle, ID, link; link bắt đầu bằng http:// hoặc https://."
+)
+DECISION_DATE_MESSAGE = "Ngày quyết định không được sau hôm nay."
 DUPLICATE_CREDIT_MESSAGE = "Người này đã có vai trò này trong tác phẩm."
 
 
@@ -247,7 +251,7 @@ class Account(Entry):
                 | models.Q(external_id__gt="")
                 | models.Q(url__gt=""),
                 name="people_account_has_identity",
-                violation_error_message="Cần ít nhất một trong handle, ID, link.",
+                violation_error_message=ACCOUNT_IDENTITY_MESSAGE,
             ),
             models.UniqueConstraint(
                 "platform",

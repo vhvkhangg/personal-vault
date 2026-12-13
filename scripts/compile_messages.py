@@ -1,4 +1,4 @@
-"""Compile the Vietnamese gettext catalogue without external tools."""
+"""Compile the Vietnamese gettext catalogues without external tools."""
 
 import argparse
 import ast
@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-PO = Path(__file__).resolve().parents[1] / "backend/locale/vi/LC_MESSAGES/django.po"
+LOCALE_DIR = Path(__file__).resolve().parents[1] / "backend/locale/vi/LC_MESSAGES"
+CATALOGUES = (LOCALE_DIR / "django.po", LOCALE_DIR / "djangojs.po")
 DIRECTIVE = re.compile(r'(msgctxt|msgid|msgid_plural|msgstr(?:\[\d+\])?)\s+(".*")')
 
 
@@ -100,18 +101,22 @@ def catalogue_bytes(path: Path) -> bytes:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--po", type=Path, default=PO)
+    parser.add_argument("--po", type=Path)
     args = parser.parse_args()
-    po: Path = args.po
-    mo = po.with_suffix(".mo")
-    compiled = catalogue_bytes(po)
-    if args.check:
-        if not mo.is_file() or mo.read_bytes() != compiled:
-            sys.stderr.write("django.mo is stale: run uv run python scripts/compile_messages.py\n")
-            return 1
-    else:
-        mo.write_bytes(compiled)
-    return 0
+    catalogues = (args.po,) if args.po is not None else CATALOGUES
+    stale = False
+    for po in catalogues:
+        mo = po.with_suffix(".mo")
+        compiled = catalogue_bytes(po)
+        if args.check:
+            if not mo.is_file() or mo.read_bytes() != compiled:
+                sys.stderr.write(
+                    f"{mo.name} is stale: run uv run python scripts/compile_messages.py\n"
+                )
+                stale = True
+        else:
+            mo.write_bytes(compiled)
+    return int(stale)
 
 
 if __name__ == "__main__":

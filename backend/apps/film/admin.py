@@ -94,6 +94,10 @@ class StatusFilter(admin.SimpleListFilter):
 
 
 class FilmForm(NamedEntryForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._set_name_example("Mùa hè năm ấy")
+
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
     )

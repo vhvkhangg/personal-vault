@@ -68,4 +68,4 @@ class Command(BaseCommand):
             )
         except services.BackupError as error:
             raise CommandError(str(error)) from None
-        self.stdout.write("Đã khôi phục. Hãy mở lại Personal Vault." if restored else "Đã huỷ.")
+        self.stdout.write("Đã khôi phục. Hãy mở lại Personal Vault." if restored else "Đã hủy.")

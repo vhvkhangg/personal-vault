@@ -61,9 +61,6 @@ def me(request: HttpRequest) -> AccountOut:
 
 privacy_router = Router(tags=["privacy"])
 
-# One message for a wrong and a locked PIN, so a lock is not revealed.
-PIN_REJECTED = "Sai PIN."
-
 
 @privacy_router.get("/status", response=PrivacyStatusOut, summary="Current privacy mode")
 def privacy_status(request: HttpRequest) -> PrivacyStatusOut:
@@ -76,7 +73,7 @@ def privacy_unlock(request: HttpRequest, payload: UnlockIn) -> Status[ErrorOut |
     try:
         services.unlock(request.session, pin=payload.pin, now=services.clock.now())
     except services.PinRejected, services.PinNotSet:
-        return Status(401, ErrorOut(detail=PIN_REJECTED))
+        return Status(401, ErrorOut(detail=services.PIN_REJECTED_MESSAGE))
     return Status(204, None)
 
 

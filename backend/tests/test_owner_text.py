@@ -15,8 +15,12 @@ from django.contrib import admin
 from django.core.management import get_commands, load_command_class
 from django.core.management.base import BaseCommand
 from django.db.models import BaseConstraint
+from django.test import RequestFactory
 from django.utils import translation
 
+from apps.users.models import User
+from shared.privacy import REQUEST_MODE_ATTR, PrivacyMode
+from tests.helpers import make_owner_client, unlock
 from tests.test_outbox_complete import RECORD, SYNC_TABLE
 
 APP_CONFIGS = [config for config in apps.get_app_configs() if config.name.startswith("apps.")]
@@ -51,6 +55,7 @@ def test_project_app_has_an_explicit_vietnamese_name(config: Any) -> None:
     assert config.verbose_name != config.label.title()
 
 
+@pytest.mark.django_db
 @pytest.mark.parametrize("model", MODELS, ids=lambda model: model._meta.label)
 def test_models_name_owner_visible_fields_and_constraints(model: Any) -> None:
     with translation.override("vi"):
@@ -58,15 +63,26 @@ def test_models_name_owner_visible_fields_and_constraints(model: Any) -> None:
         model_admin = admin.site._registry.get(model)
         visible = set()
         if model_admin is not None:
-            for option in ("list_display", "list_filter", "fields", "readonly_fields"):
-                for item in getattr(model_admin, option) or ():
+            request = RequestFactory().get("/admin/add/")
+            request.user = User(is_staff=True, is_superuser=True)
+            setattr(request, REQUEST_MODE_ATTR, PrivacyMode.PRIVATE)
+            readonly_fields = model_admin.get_readonly_fields(request)
+            for option in (
+                model_admin.list_display,
+                model_admin.list_filter,
+                model_admin.fields or (),
+                model_admin.readonly_fields,
+                model_admin.get_fields(request),
+                readonly_fields,
+            ):
+                for item in option:
                     if isinstance(item, tuple):
                         item = item[0]
                     if isinstance(item, str):
                         visible.add(item)
                     elif inspect.isclass(item) and issubclass(item, admin.SimpleListFilter):
                         assert item.title, item.__name__
-            for column in (*model_admin.list_display, *model_admin.readonly_fields):
+            for column in (*model_admin.list_display, *readonly_fields):
                 accessor = getattr(model_admin, column, None) if isinstance(column, str) else column
                 if callable(accessor):
                     assert getattr(accessor, "short_description", None), column
@@ -164,7 +180,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("sync.ReceivedBundle", "gói đã nhận"),
         ("sync.SyncProblem", "vấn đề đồng bộ"),
         ("sync.Conflict", "xung đột"),
-        ("sync.Tombstone", "bản ghi đã xoá"),
+        ("sync.Tombstone", "bản ghi đã xóa"),
         ("sync.AppliedChange", "thay đổi đã áp dụng"),
         ("sync.GiveUp", "lần bỏ gói"),
         ("users.User", "tài khoản đăng nhập"),
@@ -184,7 +200,7 @@ vault.Entry|rating|điểm|Từ 1 đến 10; để trống nếu chưa chấm.
 vault.Entry|favorite|yêu thích
 vault.Entry|updated_at|sửa lần cuối
 vault.EntryName|entry|mục
-vault.EntryName|text|tên
+vault.EntryName|text|tên|Ví dụ: Hành trình phương Bắc.
 vault.EntryName|language|ngôn ngữ
 vault.EntryName|is_primary|tên chính
 vault.TagGroup|name|tên
@@ -297,8 +313,12 @@ fiction.Fiction film.Film|release_status|trạng thái phát hành
 fiction.Fiction film.Film|status|trạng thái
 fiction.Fiction film.Film|progress|tiến độ|Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.
 fiction.Fiction film.Film|review|nhận xét
-vault.Country vault.Language vault.Currency|name_vi|tên tiếng Việt
-vault.Country vault.Language vault.Currency|name_en|tên tiếng Anh
+vault.Country|name_vi|tên tiếng Việt|Ví dụ: Việt Nam.
+vault.Country|name_en|tên tiếng Anh|Ví dụ: Vietnam.
+vault.Language|name_vi|tên tiếng Việt|Ví dụ: Tiếng Việt.
+vault.Language|name_en|tên tiếng Anh|Ví dụ: Vietnamese.
+vault.Currency|name_vi|tên tiếng Việt|Ví dụ: Đồng Việt Nam.
+vault.Currency|name_en|tên tiếng Anh|Ví dụ: Vietnamese dong.
 vault.Country vault.Language vault.Currency|common|thường dùng|Bật: đứng đầu danh sách chọn.
 """
 
@@ -340,3 +360,53 @@ def test_record_labels_cover_every_synced_record() -> None:
     for entity, kind in SYNC_TABLE.items():
         if kind == RECORD:
             assert label(entity) not in (entity, "Bản ghi khác")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("admin_name", "example"),
+    [
+        ("fiction_fiction", "Hành trình phương Bắc"),
+        ("film_film", "Mùa hè năm ấy"),
+        ("people_person", "Nguyễn Văn A"),
+        ("people_account", "Kênh nấu ăn của Mai"),
+        ("finance_wallet", "Tiền mặt"),
+    ],
+)
+def test_admin_add_form_uses_a_name_example_for_its_record(admin_name: str, example: str) -> None:
+    from django.urls import reverse
+
+    client = make_owner_client()
+    unlock(client)
+    page = client.get(reverse(f"admin:{admin_name}_add"))
+    assert page.status_code == 200
+    assert f"Ví dụ: {example}. Tên khác thêm sau." in page.content.decode()
+
+
+@pytest.mark.django_db
+def test_admin_account_add_form_uses_model_labels_for_its_pickers() -> None:
+    client = make_owner_client()
+    unlock(client)
+    response = client.get("/admin/people/account/add/")
+    assert response.status_code == 200
+    fields = response.context["adminform"].form.fields
+    assert fields["holder"].label == "Người sở hữu"
+    assert fields["platform"].label == "Nền tảng"
+
+
+@pytest.mark.django_db
+def test_account_form_and_constraint_explain_identity_the_same_way() -> None:
+    from apps.people.models import ACCOUNT_IDENTITY_MESSAGE, Account
+    from apps.people.tests.factories import tiktok
+
+    client = make_owner_client()
+    unlock(client)
+    page = client.post("/admin/people/account/add/", {"name": "Kênh thử", "platform": tiktok().pk})
+    assert page.status_code == 200
+    constraint = next(
+        c for c in Account._meta.constraints if c.name == "people_account_has_identity"
+    )
+    assert constraint.violation_error_message == ACCOUNT_IDENTITY_MESSAGE
+    assert set(page.context["adminform"].form.non_field_errors()) == {
+        constraint.violation_error_message
+    }

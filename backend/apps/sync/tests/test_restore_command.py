@@ -191,7 +191,7 @@ def test_give_up_warns_before_confirmation_and_declining_leaves_files_unchanged(
     monkeypatch.setattr("builtins.input", decline)
     call_command("restore_backup", name, "--give-up", stdout=output)
 
-    assert "Đã huỷ" in output.getvalue()
+    assert "Đã hủy" in output.getvalue()
     assert _files(tmp_path) == before
 
 

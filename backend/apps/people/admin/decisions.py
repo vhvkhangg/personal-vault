@@ -10,9 +10,7 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 
 from apps.people import selectors, services
-from apps.people.models import (
-    FollowDecision,
-)
+from apps.people.models import DECISION_DATE_MESSAGE, FollowDecision
 from apps.vault import services as vault
 from shared.privacy import request_mode
 
@@ -42,7 +40,7 @@ class FollowDecisionForm(DecisionFormBase):
         try:  # the service's decision rule (one place), shown as a form error
             services.check_decision(decision, now=vault.clock.now())
         except services.InvalidDecision:
-            raise forms.ValidationError("Ngày quyết định không được sau hôm nay.") from None
+            raise forms.ValidationError(DECISION_DATE_MESSAGE) from None
         return data
 
 

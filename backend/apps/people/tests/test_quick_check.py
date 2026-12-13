@@ -245,6 +245,9 @@ def test_the_admin_add_shows_a_clash_as_a_form_error() -> None:
         "url": "", "status": "", "reason": "", "seen_at": "",
     })  # fmt: skip
     assert page.status_code == 200  # a form error, not a 500
+    assert list(page.context["add_form"].non_field_errors()) == [
+        services.AccountExists.public_message
+    ]
     assert Account.objects.count() == 1
 
 
@@ -283,3 +286,27 @@ def test_digits_read_from_a_link_fill_the_id_field() -> None:
     prefill = check_account("https://weibo.com/1234567890", mode=PUBLIC, platform_id=None).prefill
     assert prefill is not None
     assert (prefill.handle, prefill.external_id) == (None, "1234567890")
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("identity", "decision", "error"),
+    [
+        ({}, {}, services.InvalidAccountValue),
+        # NFC expands this combining mark to two characters, past the service's limit.
+        ({"handle": "kenhthu"}, {"status": "considering", "reason": "\u0344" * 251},
+         services.InvalidDecision),
+    ],
+)  # fmt: skip
+def test_quick_add_shows_the_specific_validation_message(
+    identity: dict[str, str],
+    decision: dict[str, str],
+    error: type[services.InvalidAccountValue | services.InvalidDecision],
+) -> None:
+    client = make_owner_client()
+    unlock(client)
+    page = client.post("/admin/people/account/check/", {
+        "add": "1", "name": "Kênh thử", "platform": tiktok().pk, **identity, **decision,
+    })  # fmt: skip
+    assert page.status_code == 200
+    assert list(page.context["add_form"].non_field_errors()) == [error.public_message]

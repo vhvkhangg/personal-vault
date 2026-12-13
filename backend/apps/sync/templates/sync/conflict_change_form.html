@@ -25,7 +25,7 @@
 <form method="post" action="{% url 'admin:sync_conflict_'|add:choice.name conflict_detail.conflict.pk %}">{% csrf_token %}
 <input type="hidden" name="here_rev" value="{{ conflict_detail.here_rev|default_if_none:'' }}">
 <input type="hidden" name="there_rev" value="{{ conflict_detail.there_rev }}">
-<input type="submit" value="{{ choice.label }}">{% if deletes %} (xoá hẳn ở cả hai máy){% endif %}
+<input type="submit" value="{{ choice.label }}">{% if deletes %} (xóa hẳn ở cả hai máy){% endif %}
 </form>
 {% endfor %}
 </div>

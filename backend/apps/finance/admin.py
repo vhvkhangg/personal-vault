@@ -57,6 +57,7 @@ class WalletForm(NamedEntryForm):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        self._set_name_example("Tiền mặt")
         if not self.instance._state.adding:
             self.fields["opened_on"].required = True
             self.fields["opened_on"].help_text = "Ngày tính số dư đầu."

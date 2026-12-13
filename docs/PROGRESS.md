@@ -6,7 +6,7 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 6 (finance), slice 1b** (every message the owner reads in Vietnamese, older
-  modules): step **fixing review round 1 (Codex)**, plan
+  modules): step **review (Claude)**, plan
   `docs/plans/6-1b-vietnamese.md` → Review (2026-12-13). Phase 5
   slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,

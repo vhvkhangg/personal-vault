@@ -1,0 +1,127 @@
+# Vietnamese texts missing from the Django admin JavaScript catalogue.
+msgid ""
+msgstr ""
+"Project-Id-Version: Personal Vault\n"
+"Language: vi\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Choose %s by selecting them and then select the \"Choose\" arrow button."
+msgstr "Chọn %s rồi bấm nút mũi tên “Chọn”."
+
+msgid "Choose all %s"
+msgstr "Chọn tất cả %s"
+
+msgid "Choose selected %s"
+msgstr "Đưa %s đã chọn vào danh sách"
+
+msgid "Remove selected %s"
+msgstr "Bỏ %s đã chọn"
+
+msgid "Remove %s by selecting them and then select the \"Remove\" arrow button."
+msgstr "Chọn %s cần bỏ rồi bấm nút mũi tên “Bỏ”."
+
+msgid "Type into this box to filter down the list of selected %s."
+msgstr "Nhập vào ô này để lọc danh sách %s đã chọn."
+
+msgid "(click to clear)"
+msgstr "(bấm để xóa)"
+
+msgid "Remove all %s"
+msgstr "Bỏ tất cả %s"
+
+msgid "%s selected option not visible"
+msgid_plural "%s selected options not visible"
+msgstr[0] "Có %s mục đã chọn đang bị ẩn"
+
+msgid "You have selected an action, and you haven’t made any changes on individual fields. You’re probably looking for the Run button rather than the Save button."
+msgstr "Bạn đã chọn một thao tác và chưa sửa trường nào. Bấm Chạy để thực hiện thao tác đó."
+
+msgid "server"
+msgstr "máy chủ"
+
+msgid "Note: Enter times in the %(timezone)s timezone. (You are %(offset)s hour ahead.)"
+msgid_plural "Note: Enter times in the %(timezone)s timezone. (You are %(offset)s hours ahead.)"
+msgstr[0] "Lưu ý: Nhập giờ theo múi giờ %(timezone)s. (Giờ của bạn nhanh hơn %(offset)s giờ.)"
+
+msgid "Note: Enter times in the %(timezone)s timezone. (You are %(offset)s hour behind.)"
+msgid_plural "Note: Enter times in the %(timezone)s timezone. (You are %(offset)s hours behind.)"
+msgstr[0] "Lưu ý: Nhập giờ theo múi giờ %(timezone)s. (Giờ của bạn chậm hơn %(offset)s giờ.)"
+
+msgid "Today (%(date)s)"
+msgstr "Hôm nay (%(date)s)"
+
+msgid "Yesterday (%(date)s)"
+msgstr "Hôm qua (%(date)s)"
+
+msgid "Tomorrow (%(date)s)"
+msgstr "Ngày mai (%(date)s)"
+
+msgid "Previous (%(month)s %(year)s)"
+msgstr "Tháng trước (%(month)s %(year)s)"
+
+msgid "Next (%(month)s %(year)s)"
+msgstr "Tháng sau (%(month)s %(year)s)"
+
+msgid "Sunday"
+msgstr "Chủ nhật"
+
+msgid "Monday"
+msgstr "Thứ hai"
+
+msgid "Tuesday"
+msgstr "Thứ ba"
+
+msgid "Wednesday"
+msgstr "Thứ tư"
+
+msgid "Thursday"
+msgstr "Thứ năm"
+
+msgid "Friday"
+msgstr "Thứ sáu"
+
+msgid "Saturday"
+msgstr "Thứ bảy"
+
+msgctxt "abbrev. day Sunday"
+msgid "Sun"
+msgstr "CN"
+
+msgctxt "abbrev. day Monday"
+msgid "Mon"
+msgstr "T2"
+
+msgctxt "abbrev. day Tuesday"
+msgid "Tue"
+msgstr "T3"
+
+msgctxt "abbrev. day Wednesday"
+msgid "Wed"
+msgstr "T4"
+
+msgctxt "abbrev. day Thursday"
+msgid "Thur"
+msgstr "T5"
+
+msgctxt "abbrev. day Friday"
+msgid "Fri"
+msgstr "T6"
+
+msgctxt "abbrev. day Saturday"
+msgid "Sat"
+msgstr "T7"
+
+msgid "%(month)s %(day)s, %(year)s"
+msgstr "Ngày %(day)s %(month)s, %(year)s"
+
+msgid "%s (today, current selection)"
+msgstr "%s (hôm nay, đang chọn)"
+
+msgid "%s (today)"
+msgstr "%s (hôm nay)"
+
+msgid "%s (current selection)"
+msgstr "%s (đang chọn)"

@@ -11,7 +11,7 @@ from django.db.models import ForeignKey, QuerySet
 from django.http import HttpRequest
 
 from apps.people import selectors, services
-from apps.people.models import CHARACTER_MAX_LENGTH, Credit
+from apps.people.models import Credit
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryChoiceField
 from apps.vault.models import NAME_MAX_LENGTH
@@ -25,10 +25,6 @@ else:
     CreditFormBase = forms.ModelForm
 
 NO_AUTOFILL = {"autocomplete": "off"}  # person and character names: not kept by the browser
-ROLE_ERROR = (
-    "Vai trò không hợp với tác phẩm (truyện: tác giả, họa sĩ, khác; phim: đạo diễn, biên "
-    "kịch, diễn viên, khác); chỉ diễn viên có nhân vật, tối đa 100 ký tự."
-)
 
 
 class WorkChoiceField(EntryChoiceField):
@@ -43,10 +39,6 @@ class CreditForm(CreditFormBase):
         widget=forms.TextInput(attrs=NO_AUTOFILL),
         help_text="Một Người sáng tác mới; riêng tư nếu tác phẩm không công khai.",
     )  # fmt: skip
-    character = forms.CharField(
-        max_length=CHARACTER_MAX_LENGTH, required=False, label="nhân vật",
-        widget=forms.TextInput(attrs=NO_AUTOFILL),
-    )  # fmt: skip
     position = forms.IntegerField(
         required=False, min_value=1, max_value=services.POSITION_MAX, label="thứ tự",
         help_text="1 là người đầu tiên. Trống: sau người cuối.",
@@ -55,7 +47,7 @@ class CreditForm(CreditFormBase):
     class Meta:
         model = Credit
         fields = ["work", "person", "role", "character", "position"]
-        labels = {"work": "tác phẩm", "person": "người", "role": "vai trò"}
+        widgets = {"character": forms.TextInput(attrs=NO_AUTOFILL)}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -83,7 +75,7 @@ class CreditForm(CreditFormBase):
                 kind=kind, role=data["role"], character=data.get("character") or ""
             )
         except services.InvalidCredit:
-            raise forms.ValidationError(ROLE_ERROR) from None
+            raise forms.ValidationError(services.InvalidCredit.public_message) from None
         return data
 
 

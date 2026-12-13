@@ -73,19 +73,19 @@ class TakeMissingLink(CannotTake):
 
 
 class TakeDeleteNotSent(CannotTake):
-    message = "chưa lấy được: máy này vừa xoá nó và chưa gửi đi; đồng bộ trước rồi chọn lại"
+    message = "chưa lấy được: máy này vừa xóa nó và chưa gửi đi; đồng bộ trước rồi chọn lại"
 
 
 class TakeLinkDeleted(CannotTake):
     message = (
-        "chưa lấy được: nó liên kết tới một bản ghi đã xoá ở máy này; giữ bản máy này để"
-        " xoá nó ở máy kia"
+        "chưa lấy được: nó liên kết tới một bản ghi đã xóa ở máy này; giữ bản máy này để"
+        " xóa nó ở máy kia"
     )
 
 
 class TakeClash(CannotTake):
     message = (
-        "chưa lấy được: trùng hoặc vướng một bản ghi ở máy này; đổi hoặc xoá bản ghi đó"
+        "chưa lấy được: trùng hoặc vướng một bản ghi ở máy này; đổi hoặc xóa bản ghi đó"
         " trước, hoặc giữ bản máy này"
     )
 

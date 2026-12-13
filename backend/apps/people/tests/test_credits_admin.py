@@ -32,6 +32,7 @@ def test_admin_credits_a_person_picked_by_name(admin_client: Client) -> None:
     form = admin_client.get(f"/admin/people/credit/add/?work={movie.pk}").content.decode()
     assert "Phim A" in form  # works and people are picked by name, not by id
     assert "Diễn viên A" in form
+    assert "Ví dụ: Nhân vật chính." in form
     added = admin_client.post("/admin/people/credit/add/", {
         "work": movie.pk, "person": actor.pk, "new_person_name": "", "role": "actor",
         "character": "Vai A", "position": "",
@@ -54,6 +55,7 @@ def test_admin_types_a_new_person_and_checks_the_role(admin_client: Client) -> N
         "/admin/people/credit/add/", {**base, "new_person_name": "Ai đó", "role": "actor"}
     )
     assert wrong.status_code == 200  # a form error, not a 500
+    assert services.InvalidCredit.public_message in wrong.content.decode()
     assert not Person.objects.exists()
     neither = admin_client.post(
         "/admin/people/credit/add/", {**base, "new_person_name": "", "role": "author"}

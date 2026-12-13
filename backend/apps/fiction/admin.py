@@ -47,6 +47,10 @@ class StatusFilter(admin.SimpleListFilter):
 
 
 class FictionForm(NamedEntryForm):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._set_name_example("Hành trình phương Bắc")
+
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
     )

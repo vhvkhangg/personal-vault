@@ -102,7 +102,7 @@ class EntryName(models.Model):
         Entry, on_delete=models.CASCADE, related_name="names", verbose_name="mục"
     )
     text = models.CharField(
-        verbose_name="tên", help_text="Ví dụ: Tên tiếng Việt của mục.", max_length=NAME_MAX_LENGTH
+        verbose_name="tên", help_text="Ví dụ: Hành trình phương Bắc.", max_length=NAME_MAX_LENGTH
     )
     language = models.CharField(verbose_name="ngôn ngữ", max_length=5, choices=NameLanguage.choices)
     normalized = models.CharField(max_length=NAME_MAX_LENGTH, db_index=True, editable=False)
@@ -268,6 +268,16 @@ class Country(ReferenceItem):
 
 
 class Language(ReferenceItem):
+    name_vi = models.CharField(
+        verbose_name="tên tiếng Việt",
+        help_text="Ví dụ: Tiếng Việt.",
+        max_length=REFERENCE_NAME_MAX_LENGTH,
+    )
+    name_en = models.CharField(
+        verbose_name="tên tiếng Anh",
+        help_text="Ví dụ: Vietnamese.",
+        max_length=REFERENCE_NAME_MAX_LENGTH,
+    )
     code = models.CharField(
         verbose_name="mã", max_length=3, unique=True, editable=False
     )  # ISO 639-1
@@ -278,6 +288,16 @@ class Language(ReferenceItem):
 
 
 class Currency(ReferenceItem):
+    name_vi = models.CharField(
+        verbose_name="tên tiếng Việt",
+        help_text="Ví dụ: Đồng Việt Nam.",
+        max_length=REFERENCE_NAME_MAX_LENGTH,
+    )
+    name_en = models.CharField(
+        verbose_name="tên tiếng Anh",
+        help_text="Ví dụ: Vietnamese dong.",
+        max_length=REFERENCE_NAME_MAX_LENGTH,
+    )
     code = models.CharField(
         verbose_name="mã", max_length=3, unique=True, editable=False
     )  # ISO 4217

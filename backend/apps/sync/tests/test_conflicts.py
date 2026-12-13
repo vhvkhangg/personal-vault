@@ -3,6 +3,7 @@ mode only (docs/modules/sync.md → Slice 4), and the two choices that resolve i
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -71,7 +72,7 @@ def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> N
     queue = client.get("/admin/sync/conflict/")
     assert queue.status_code == 200
     assert "Loại bản ghi" in queue.content.decode()
-    assert "Bản ghi chính" in queue.content.decode()
+    assert re.search(r'class="field-record">\s*<a\b[^>]*>Bản ghi chính</a>', queue.content.decode())
     assert "vault.entry</" not in queue.content.decode()
     narrowed = client.get("/admin/sync/conflict/", {"entity": "vault.entry"})
     assert str(conflict.sequence) in narrowed.content.decode()
@@ -144,7 +145,7 @@ def test_a_choice_that_deletes_asks_first(keys: FakeKeys, drive: Path) -> None:
     client = _private_client()
     asked = client.post(_url(conflict.id, "take"), _form(conflict))
     assert asked.status_code == 200
-    assert "xoá hẳn" in asked.content.decode()
+    assert "xóa hẳn" in asked.content.decode()
     assert "CANARY" not in asked.content.decode()
     assert Entry.objects.filter(pk=story.pk).exists()
     done = client.post(_url(conflict.id, "take"), _form(conflict, confirmed="1"))
