@@ -6,7 +6,8 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 6 (finance), slice 1b** (every message the owner reads in Vietnamese, older
-  modules): step **spec (Claude)**, in a fresh session with `/resume`. Phase 5
+  modules): step **spec (Claude)**, drafted in `finance.md` → Slice 1b, waiting for the
+  owner's answers to its four questions (2026-12-13). Phase 5
   slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

@@ -180,3 +180,253 @@ Settled in review (Claude, 2026-12-13, under the owner's rules of that day: tech
 choices are Claude's, the owner's experience is part of done): trailing zeros fit on a
 currency change; Vietnamese messages for this module; the admin walk-through above; the
 sync tree check; a date is required when a wallet's date is changed (round 2).
+
+## Slice 1b — Vietnamese for the older modules
+
+### What the owner gets
+Every word the owner reads in admin and in the commands of `vault`, `users`, `fiction`,
+`film`, `people`, `portability` and `sync` is Vietnamese, as finance already is (owner,
+2026-12-13; [workflow.md](../workflow.md) → Definition of Done): field names, columns,
+filters, page titles, help texts with an example where the owner types a value, every
+error and refusal, Django's own admin texts, and what the commands print. Nothing about
+what is stored, shown or hidden changes; only words. A guard test keeps every later
+module the same.
+
+Survey (verified 2026-12-13, by introspection and by posting bad values in admin):
+~150 field, column and filter names fall back to English (`Chapter count`, `Birth
+year`, `single choice`…); ~45 service errors are English; every database rule shows
+Django's `Constraint “fiction_fiction_year_range” is violated.`; Django 6.1.4's
+Vietnamese catalogue misses ~40 admin texts (`Please correct the errors below.`, the
+`Run` button, the delete confirmation) and some form messages; five commands print
+English.
+
+### In scope, out of scope
+- In: model, field and app names (`verbose_name`), help texts, choice labels, admin
+  columns, filters, form labels and messages, `public_message` of every domain error
+  (admin and API answer the same text), constraint messages, Django's missing admin
+  and form texts, management command `help`, argument help, prompts and output.
+- Out (read by agents, not the owner): log lines (English, ids only), API operation
+  summaries in the OpenAPI docs, programmer-error exceptions (`ValueError`/`TypeError`
+  for a wrong call), the per-field details of the API's 422 answers (the UI phase
+  writes its own field messages), Django's built-in command options (`--verbosity`…),
+  Django's debug pages.
+- Loan words: [NEEDS CLARIFICATION: keep "tag, link, handle, ID, follow, PIN, NSFW,
+  passphrase" as the owner already uses them, or translate them?]
+- PUBLIC/PRIVATE on screen: [NEEDS CLARIFICATION: "công khai" / "riêng tư" (and
+  "chế độ riêng tư (PIN)") instead of PUBLIC/PRIVATE?]
+- Admin home groups: [NEEDS CLARIFICATION: "Vault" → "Dữ liệu chung", "Users" →
+  "Đăng nhập", its model "tài khoản đăng nhập" (not to be confused with Tài khoản in
+  Người)?]
+- Django's missing texts: a project translation file under `backend/locale/vi/`
+  ([NEEDS CLARIFICATION: new folder, ask-first item]).
+
+### Rules
+1. **Labels.** Every model in `apps.*` has an explicit `verbose_name` and
+   `verbose_name_plural`; every app has an explicit `verbose_name`; every field the
+   owner can see (editable, or named in a `ModelAdmin`'s `list_display`, `list_filter`,
+   `fields` or `readonly_fields`) has an explicit Vietnamese `verbose_name`, lower case
+   (admin capitalises it); every admin column method has `description` and every list
+   filter a `title`. Labels follow [glossary.md](../glossary.md).
+2. **Help texts.** A field where the owner types free text, a number or a date has a
+   help text with an example (the table below); a choice or a tick box has one only
+   when its effect is not obvious.
+3. **Messages.** Every `public_message` and every message an admin view, form or
+   command shows is a Vietnamese sentence ending with a full stop, fixed per rule (never
+   a record's value: [privacy.md](../privacy.md)), and says what to do when the owner
+   can fix it. One rule, one text: when a database constraint, a form and a service
+   state the same rule, they show the same constant (defined next to the model, the
+   service's `public_message` uses it).
+4. **Constraints.** Every `CheckConstraint` and `UniqueConstraint` in `apps.*` has a
+   Vietnamese `violation_error_message` (finance's too). The change is state-only
+   (`AlterConstraint`, `AlterField`, `AlterModelOptions`): `sqlmigrate` prints no SQL
+   and no table is rebuilt.
+5. **Django's texts.** A project catalogue (`LOCALE_PATHS`) fills what Django 6.1.4's
+   Vietnamese catalogue lacks in `django.contrib.admin` and the form and model
+   validation messages of `django.conf` (language names, debug and welcome pages
+   excluded). The compiled `.mo` is committed (a fresh checkout works without
+   gettext tools) and the gate fails when it is older than the `.po`.
+6. **Commands.** `help`, argument help, prompts and output of every command in
+   `apps.*` are Vietnamese; confirmation words stay ASCII (`yes`, `RESET`).
+7. **Raw names.** The owner never reads an internal name: the outbox and conflict lists
+   show record types through one shared label map (`vault.entry` → "Bản ghi chính",
+   finance's records included), never `vault.entry`.
+8. PUBLIC mode: unchanged. Admin stays PRIVATE-only; the API's messages are fixed
+   texts, the same whatever the record (the fixed private-entry messages stay as they
+   are); no count, name or value enters a message.
+
+### How the owner uses it (admin and commands)
+- **Thêm truyện** (Truyện → Thêm): Tên, Định dạng, Số chương ("Ví dụ: 120. Để trống
+  nếu chưa biết."), Trạng thái, Tiến độ ("Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa
+  50 ký tự."), Trạng thái phát hành, Năm ("Năm ra mắt, ví dụ: 2019."), Quốc gia, Ngôn ngữ
+  gốc, Nhận xét, NSFW, Ghim mức nhạy cảm. Typing năm `3000` shows "Hãy sửa lỗi bên
+  dưới." at the top and "Năm phải từ 1000 đến 2100, hoặc để trống." under the field.
+- **Thêm người**: chiều cao `10` → "Chiều cao phải từ 50 đến 250 cm, hoặc để trống.";
+  ngày 31 tháng 2 → "Sinh nhật cần có ngày và tháng có thật."
+- **Nhóm tag**: deleting a group that still has tags → "Nhóm còn tag nên chưa xóa được:
+  xóa các tag của nhóm trước."; ticking "Chỉ chọn một" while an entry has two of its
+  tags → "Chưa đặt được “Chỉ chọn một”: có mục đang mang nhiều tag của nhóm này. Bỏ bớt
+  tag ở các mục đó trước."
+- **Xóa một mục**: the confirmation page, the `Chạy` button of actions and the theme,
+  search and page links are Vietnamese.
+- **Thay đổi chờ đồng bộ / Xung đột**: column and filter "Loại bản ghi" read "Bản ghi
+  chính", "Danh mục"…; "Thay đổi" reads "tạo / sửa", "xóa hẳn".
+- **`reset_pin`** in PowerShell: "Gõ RESET để quên PIN hiện tại: "; anything else →
+  "Chưa thay đổi gì."; done → "Đã quên PIN. Đăng nhập rồi đặt PIN mới tại
+  /privacy/pin/."
+- **Finance leftovers** (slice 1 → Deferred): emptying a wallet's date on a change
+  answers "Cần ngày bắt đầu."; the currency filter reads "VND · Đồng Việt Nam", the code
+  first as in the list.
+
+### Labels (field → nhãn; help text in quotes)
+- `vault` Entry ("mục"): sensitivity_override ghim mức nhạy cảm, choices Công khai /
+  Riêng tư ("Trống: theo mặc định của phần này. NSFW luôn riêng tư."); nsfw NSFW ("Bật:
+  mục này luôn riêng tư."); rating điểm ("Từ 1 đến 10; để trống nếu chưa chấm.");
+  favorite yêu thích; updated_at sửa lần cuối. EntryName ("tên của mục"): entry mục,
+  text tên, language ngôn ngữ, is_primary tên chính. TagGroup ("nhóm tag"): name tên,
+  single_choice chỉ chọn một ("Bật: mỗi mục chỉ mang một tag của nhóm, ví dụ Kết thúc:
+  HE hoặc BE."), position thứ tự ("Số nhỏ đứng trước, ví dụ: 0."). Tag ("tag"): group
+  nhóm, name tên. EntryTag ("tag của mục"): entry mục, tag tag. Country ("quốc gia"),
+  Language ("ngôn ngữ"), Currency ("tiền tệ"): code mã, alpha3 mã 3 chữ, symbol ký hiệu,
+  minor_units số chữ số lẻ, name_vi tên tiếng Việt, name_en tên tiếng Anh, common thường
+  dùng ("Bật: đứng đầu danh sách chọn."). SyncChange: entity loại bản ghi, entity_id mã
+  bản ghi, base_rev phiên bản trước, rev phiên bản, operation thay đổi (choices tạo /
+  sửa, xóa hẳn: the one place for `OPERATION_LABELS`), created_at lúc tạo, sent_at lúc
+  gửi, bundle gói số.
+- Work (fiction and film): country quốc gia, original_language ngôn ngữ gốc, year năm
+  ("Năm ra mắt, ví dụ: 2019."), release_status trạng thái phát hành, status trạng thái,
+  progress tiến độ ("Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự."), review
+  nhận xét. Fiction: format định dạng, chapter_count số chương ("Ví dụ: 120. Để trống
+  nếu chưa biết."). Film: format định dạng, style hình thức, adapted_from chuyển thể
+  từ. Episode ("tập"): film phim, season mùa, number số tập, title tên tập ("Ví dụ: Tập
+  đặc biệt; tối đa 200 ký tự."), watched đã xem, watched_on ngày xem.
+- `people` Person: role loại người, country quốc gia, gender giới tính, birth_year năm
+  sinh ("Ví dụ: 1995."), birth_month tháng sinh, birth_day ngày sinh ("Sinh nhật cần cả
+  ngày và tháng."), height_cm chiều cao (cm) ("Ví dụ: 170."), weight_kg cân nặng (kg)
+  ("Ví dụ: 60."), note ghi chú. Relationship ("mối quan hệ"): person_a người thứ nhất,
+  person_b người thứ hai, kind kiểu quan hệ, in_contact còn liên lạc, description mô tả
+  ("Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự."). Platform: name tên, seeded có sẵn.
+  Account: platform nền tảng, handle handle ("Ví dụ: @tenkenh."), external_id ID ("Mã số
+  của tài khoản trên nền tảng, nếu biết."), url link ("Ví dụ:
+  https://www.tiktok.com/@tenkenh."), holder người sở hữu, note ghi chú. FollowDecision:
+  account tài khoản, status quyết định, decided_on ngày ("Không sau hôm nay."), reason
+  lý do, seen_at nơi thấy ("Ví dụ: video gợi ý trên TikTok."). Credit: work tác phẩm,
+  person người, role vai trò, character nhân vật, position thứ tự.
+- `sync` Machine: name tên máy. ReceivedBundle: machine máy gửi, sequence gói số,
+  received_at lúc nhận, applied_at lúc áp dụng, given_up_at lúc bỏ hẳn, pending_hides
+  lệnh ẩn đang chờ, taken_hides lệnh ẩn đã nhận. SyncProblem: machine máy, kind vấn đề,
+  sequence gói số, seen_at lúc thấy. Conflict: entity loại bản ghi, entity_id mã bản
+  ghi, kind loại xung đột, machine máy kia, sequence gói số, local_rev phiên bản máy
+  này, incoming bản máy kia, detected_at lúc phát hiện, closed_at lúc đóng, closed_how
+  cách giải quyết. Tombstone: entity, entity_id, rev as above, deleted_at lúc xóa.
+  AppliedChange ("thay đổi đã áp dụng"): machine máy gửi, sequence gói số, entity,
+  entity_id as above, revs phiên bản. GiveUp ("lần bỏ gói"): machine máy, from_sequence
+  từ gói, before_sequence đến trước gói, asked_at lúc hỏi, asked_in hỏi trong gói,
+  declared_in báo trong gói, resent_in gửi lại trong gói.
+- Apps: fiction Truyện, film Phim, people Người, portability Xuất dữ liệu, sync Đồng
+  bộ (unchanged); vault and users per the question above.
+
+### Messages (class or constraint → text)
+- `vault`: VaultError "Yêu cầu bị từ chối."; NotFoundError "Không tìm thấy.";
+  PrivateRecordNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để thêm hoặc giữ một mục
+  riêng tư."; PublicModeCanOnlyHide "Ở chế độ công khai chỉ ẩn được mục; mở khóa chế độ
+  riêng tư (PIN) để hiện lại."; InvalidRating and `vault_entry_rating_range` "Điểm là
+  số nguyên từ 1 đến 10, hoặc để trống."; PublicPinNotAllowed "Loại mục này không ghim
+  công khai được."; UnhideWaitsForHide (and the admin kit's text) "Mục này đang chờ lệnh
+  ẩn từ máy kia: đồng bộ xong rồi thử lại."; InvalidName "Tên cần có chữ hoặc số, tối
+  đa 500 ký tự."; LastNameRequired "Mục cần giữ ít nhất một tên: thêm tên khác trước
+  khi xóa tên này."; DuplicateName and `vault_entryname_unique_per_entry` "Mục này đã
+  có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."; InvalidReferenceName
+  "Tên cần có chữ hoặc số, tối đa 100 ký tự."; InvalidTagName "Tên nhóm hoặc tag cần có
+  chữ hoặc số, tối đa 100 ký tự."; DuplicateTagName "Đã có nhóm tên này, hoặc trong
+  nhóm đã có tag tên này."; GroupNotEmpty, GroupHasMultiTagEntries as in the
+  walk-through; PrivateModeRequired "Quản lý tag và nhóm tag chỉ làm được ở chế độ
+  riêng tư (PIN)."; InvalidWorkValue "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến
+  2100; tiến độ tối đa 50 ký tự; trạng thái phải có trong danh sách.";
+  `vault_entry_sensitivity_valid` "Mức nhạy cảm chỉ là Công khai, Riêng tư hoặc để
+  trống."; `vault_entryname_one_primary` "Mỗi mục chỉ có một tên chính.";
+  `vault_tag_unique_per_group` "Nhóm này đã có tag tên này."; `vault_entrytag_unique`
+  "Mục này đã mang tag này."
+- `fiction`, `film`: `*_year_range` "Năm phải từ 1000 đến 2100, hoặc để trống.";
+  InvalidFictionValue "Định dạng truyện không có trong danh sách, hoặc số chương nhỏ
+  hơn 0."; InvalidFilmValue "Định dạng hoặc hình thức phim không có trong danh sách,
+  hoặc truyện gốc không đúng."; SourceChangeNeedsPrivateMode "Mở khóa chế độ riêng tư
+  (PIN) để đổi truyện gốc của phim."; InvalidEpisodeRange "Mùa và số tập bắt đầu từ 1;
+  tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."; InvalidEpisodeValue
+  "Tên tập tối đa 200 ký tự; ngày xem chỉ có khi tập đã xem.";
+  `film_episode_unique_number` "Phim đã có tập này trong mùa này.";
+  `film_episode_numbers_from_one` "Mùa và số tập bắt đầu từ 1.";
+  `film_episode_date_only_if_watched` "Chỉ ghi ngày xem khi tập đã xem."
+- `people`: InvalidPersonValue "Người cần có tên và loại người; năm sinh từ 1000 đến
+  2100, chiều cao từ 50 đến 250 cm, cân nặng từ 20 đến 300 kg; sinh nhật cần ngày và
+  tháng có thật."; `people_person_birth_year_range` "Năm sinh phải từ 1000 đến 2100,
+  hoặc để trống."; `people_person_birthday_month_and_day` "Sinh nhật cần có ngày và
+  tháng có thật."; `people_person_height_range`, `people_person_weight_range` as in the
+  walk-through ("Cân nặng phải từ 20 đến 300 kg, hoặc để trống."); OnlyOneMe and
+  `people_person_one_me` "Đã có một “Chính tôi” (xem cả trong thùng rác)."
+  InvalidRelationship "Mối quan hệ nối hai người khác nhau, có kiểu quan hệ trong danh
+  sách và mô tả tối đa 200 ký tự."; DuplicateRelationship and
+  `people_relationship_unique` "Hai người này đã có mối quan hệ kiểu này.";
+  `people_relationship_ordered_pair` "Mối quan hệ nối hai người khác nhau.";
+  InvalidAccountValue "Tài khoản cần có tên và ít nhất một trong handle, ID, link (bắt
+  đầu bằng http:// hoặc https://); handle và ID tối đa 100 ký tự, link tối đa 500.";
+  `people_account_has_identity` "Cần ít nhất một trong handle, ID, link.";
+  AccountExists and `people_account_unique_external_id` "Nền tảng này đã có tài khoản
+  mang ID này."; PersonChangeNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để đổi
+  người sở hữu tài khoản."; PlatformsNeedPrivateMode "Thêm và đổi tên nền tảng chỉ làm
+  được ở chế độ riêng tư (PIN)."; InvalidPlatformName "Tên nền tảng cần có chữ hoặc số,
+  tối đa 50 ký tự."; DuplicatePlatformName "Đã có nền tảng tên này."; InvalidCredit
+  "Vai trò phải hợp với tác phẩm (truyện: tác giả, họa sĩ, khác; phim: đạo diễn, biên
+  kịch, diễn viên, khác); chỉ diễn viên có nhân vật, tối đa 100 ký tự; thứ tự từ 1 trở
+  lên."; CreditOrderNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự người
+  tham gia."; DuplicateCredit and `people_credit_unique` "Người này đã có vai trò này
+  trong tác phẩm."; `people_credit_character_only_for_actors` "Chỉ diễn viên mới có
+  nhân vật."; InvalidDecision "Quyết định follow cần trạng thái trong danh sách và ngày
+  không sau hôm nay; lý do và nơi thấy tối đa 500 ký tự."
+- `portability`: IncludePrivateNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để xuất
+  cả mục riêng tư."; CrossSiteExportRefused "Mở trang xuất từ chính app này để xuất cả
+  mục riêng tư."
+- `sync`: BundleError "Không dùng được gói này."; UnreadableBundle "Không mở được gói
+  này: passphrase khác, hoặc file bị hỏng."; UnknownBundleFormat "File này không phải
+  gói đồng bộ mà app biết."; NewerSchema "Gói này do bản app mới hơn tạo: cập nhật app
+  trên máy này trước."; setup's base error "Thiết lập đồng bộ không thành công.";
+  machine name "Tên máy dài 1–20 ký tự, chỉ gồm a-z, 0-9 và dấu -, bắt đầu bằng chữ hoặc
+  số (ví dụ: desktop, laptop)."; name fixed "Máy này đã gửi gói dưới tên hiện tại nên
+  không đổi tên được nữa."; short passphrase "Passphrase cần ít nhất 12 ký tự.";
+  `sync_received_once` "Gói này đã nhận rồi."; `sync_one_open_conflict` "Bản ghi này
+  đã có một xung đột đang mở."; `sync_one_tombstone` "Bản ghi này đã được ghi nhận là
+  xóa hẳn."; `sync_one_open_give_up` "Máy này đã có một lần bỏ gói đang chờ."
+- `users`: API "Sai tên đăng nhập hoặc mật khẩu.", "Sai PIN.", "Chưa đăng nhập.",
+  "Kiểm tra bảo mật (CSRF) không thành công: tải lại trang rồi thử lại.";
+  `users_single_account`, `users_is_owner_true` "App chỉ có một tài khoản đăng nhập."
+- `finance` constraints: the matching `public_message` (opening balance: "Số tiền quá
+  lớn."; date range: the date message; category rules: theirs).
+
+### Commands (help · prompts · output)
+- `load_reference_data`: "Thêm các quốc gia, ngôn ngữ và tiền tệ còn thiếu (tên bạn đã
+  đổi được giữ nguyên)." · "Đã nạp dữ liệu tham chiếu."
+- `rebuild_search_index`: "Dựng lại chỉ mục tìm kiếm từ mọi mục." · "Đã dựng lại chỉ
+  mục tìm kiếm."
+- `reset_pin`: "Quên PIN hiện tại để đặt PIN mới bằng mật khẩu tài khoản."; `--yes`
+  "Không hỏi xác nhận (dùng cho test)."; prompts and output as in the walk-through; no
+  PIN → "Chưa có PIN nào; không thay đổi gì."
+- `backup_now`: "Tạo và kiểm tra một bản sao lưu mã hóa của máy này."
+- `restore_backup`: "Liệt kê hoặc khôi phục các bản sao lưu mã hóa của máy này.";
+  `name` "Tên file sao lưu (xem bằng --list)."; `--list` "Liệt kê các bản sao lưu.";
+  `--yes` "Không hỏi xác nhận."; `--give-up` "Khôi phục và bỏ hẳn các gói của máy này
+  mà bản sao lưu không có (xem hướng dẫn)."
+- `sync_now`: "Gửi các thay đổi đang chờ của máy này và nhận gói của máy kia."
+- `sync_setup`: "Đặt tên máy này và passphrase đồng bộ dùng chung.";
+  `--passphrase-only` "Chỉ nhập lại passphrase."
+
+### Tests (written first)
+A guard test over every app in `apps.*` (finance included) for rules 1, 3, 4 and 6:
+explicit labels (a label equal to Django's default from the field or class name fails),
+a Vietnamese letter (one with a diacritic) in every `public_message`, constraint
+message and command `help`; the walk-throughs above as admin and command tests; each
+listed message asserted where it is raised; the catalogue: every Django admin text
+listed in rule 5 has a Vietnamese translation at runtime; the gate step for a stale
+`.mo`; migrations are state-only (`sqlmigrate` empty) and reversible to zero; the
+canary scan unchanged.
+
+### Deferred
+- The UI phase writes its own field messages for the API's 422 answers.
