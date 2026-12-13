@@ -23,7 +23,7 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 
 | Package | Version | Why / notes |
 |:---|:---|:---|
-| django | 6.1.3 | Auth (Argon2), sessions, CSRF, migrations, admin. Supports Python 3.12–3.15 |
+| django | 6.1.4 | Auth (Argon2), sessions, CSRF, migrations, admin. Supports Python 3.12–3.15. [Security patch](https://www.djangoproject.com/weblog/2026/dec/02/security-releases/) checked on PyPI 2026-12-13 |
 | django-ninja | 1.8.0 | API with automatic OpenAPI |
 | argon2-cffi | 25.1.0 | Argon2 password hashing |
 | waitress | 3.0.2 | WSGI server for Windows, bound to 127.0.0.1 |

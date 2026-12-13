@@ -1,0 +1,25 @@
+from django.apps import AppConfig
+
+
+class FinanceConfig(AppConfig):
+    name = "apps.finance"
+    label = "finance"  # permanent (ADR-0001)
+    verbose_name = "Tài chính"
+
+    def ready(self) -> None:
+        from apps.finance.exports import EXPORTER
+        from apps.finance.models import Category, Wallet
+        from apps.finance.record_checks import check_received_category
+        from apps.finance.search_sources import wallet_text
+        from apps.portability.exporters import register as register_export
+        from apps.vault.kinds import NO_PUBLIC_PIN
+        from apps.vault.kinds import register as register_kind
+        from apps.vault.record_checks import register as register_check
+        from apps.vault.search_sources import register as register_source
+
+        register_kind(
+            Wallet.entry_kind(), public_by_default=False, public_pin_allowed=NO_PUBLIC_PIN
+        )
+        register_source(Wallet.entry_kind(), wallet_text)
+        register_export(EXPORTER)
+        register_check(Category, check_received_category)

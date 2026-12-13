@@ -18,7 +18,7 @@ from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, populate
 from apps.vault import internal
 from apps.vault import selectors as vault_selectors
-from apps.vault.models import ENTRY_ENTITY, Entry
+from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
 from shared.privacy import PrivacyMode
 
 
@@ -79,3 +79,66 @@ def test_a_populated_database_comes_back_whole(
     flagged = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PUBLIC, kind=None)
     assert not flagged.similar
     assert flagged.private_similar
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("reverse", [False, True])
+def test_category_parent_and_child_travel_together(
+    keys: FakeKeys, drive: Path, reverse: bool
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import make_category
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    parent = make_category("Cha")
+    child = make_category("Con", parent_id=parent.pk)
+    _, items = records.unsent_items()
+    assert [(item["entity"], item["id"]) for item in items] == [
+        ("finance.category", str(parent.pk)),
+        ("finance.category", str(child.pk)),
+    ]
+    # Simulate the peer before it saw either record. Keep the outbound bundle, erase
+    # these two test rows in dependency order, then deliver the original bundle.
+    finance.delete_category(child.pk, mode=PrivacyMode.PRIVATE)
+    finance.delete_category(parent.pk, mode=PrivacyMode.PRIVATE)
+    SyncChange.objects.filter(entity_id__in=[parent.pk, child.pk]).delete()
+    if reverse:
+        items.reverse()  # a recovered bundle can carry records in a different order
+    deliver(drive, items)
+    assert services.apply_received(now=NOW) == 1
+    assert not Conflict.objects.exists()
+    received = finance_selectors.get_category(child.pk, mode=PrivacyMode.PRIVATE)
+    assert (received.parent_id, received.rev) == (parent.pk, child.rev)
+    assert finance_selectors.get_category(parent.pk, mode=PrivacyMode.PRIVATE).rev == parent.rev
+
+
+@pytest.mark.django_db
+def test_sync_holds_category_move_that_would_make_a_cycle(keys: FakeKeys, drive: Path) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import make_category
+    from apps.sync.models import ConflictKind
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    first, second = make_category("Một"), make_category("Hai")
+    # The laptop moved the second top-level category under the first. Independently,
+    # this machine moved the first under the second, then received that laptop change.
+    label = "finance.category"
+    peer = record_now(label, second.pk)
+    assert peer is not None
+    peer["row"]["parent_id"] = first.pk
+    rev = new_id()
+    incoming = item(label, second.pk, base=second.rev, rev=rev, record=with_rev(peer, rev))
+    finance.update_category(first.pk, mode=PrivacyMode.PRIVATE, changes={"parent": second.pk})
+    deliver(drive, [incoming])
+
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity=label, entity_id=second.pk)
+    assert conflict.kind == ConflictKind.CLASH
+    assert finance_selectors.get_category(second.pk, mode=PrivacyMode.PRIVATE).parent_id is None
+    assert finance_selectors.get_category(first.pk, mode=PrivacyMode.PRIVATE).parent_id == second.pk

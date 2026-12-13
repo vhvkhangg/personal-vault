@@ -18,6 +18,7 @@ from django.db.models import Model
 
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
+from apps.finance.models import Category, Wallet
 from apps.people.models import (
     Account,
     Credit,
@@ -28,6 +29,7 @@ from apps.people.models import (
 )
 from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import (
+    CANARY,
     PRIVATE_EXTERNAL_ID,
     PRIVATE_HANDLE,
     PRIVATE_LINK,
@@ -45,16 +47,17 @@ PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 
 
-def _country_id(code: str) -> str:
+def _reference_id(collection: str, code: str) -> str:
     """A fixed reference row (reference_data.json)."""
     path = Path(__file__).resolve().parents[2] / "apps/vault/reference_data.json"
-    countries = json.loads(path.read_text(encoding="utf-8"))["countries"]
-    found: str = next(row["id"] for row in countries if row["code"] == code)
+    rows = json.loads(path.read_text(encoding="utf-8"))[collection]
+    found: str = next(row["id"] for row in rows if row["code"] == code)
     return found
 
 
-VIETNAM_ID = _country_id("VN")  # the PRIVATE comic is from here
-JAPAN_ID = _country_id("JP")  # the PRIVATE animated series is from here
+VIETNAM_ID = _reference_id("countries", "VN")  # the PRIVATE comic is from here
+JAPAN_ID = _reference_id("countries", "JP")  # the PRIVATE animated series is from here
+VND_ID = _reference_id("currencies", "VND")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -488,7 +491,7 @@ PROBES = [
             differential=True,
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
-        for module in ("fiction", "film", "people", "accounts", "nothing")
+        for module in ("fiction", "film", "people", "accounts", "wallets", "nothing")
     ),
     *(
         Probe(
@@ -496,7 +499,7 @@ PROBES = [
             path=f"/api/export/{module}?include_private=true",
             returns_data=True,
         )
-        for module in ("fiction", "film", "people", "accounts")
+        for module in ("fiction", "film", "people", "accounts", "wallets")
     ),
     # People: lists (each filter, every id as a tag), detail, writes, relationships.
     *(
@@ -857,6 +860,84 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    # Finance is PRIVATE-only, including writes with real and missing ids.
+    *(
+        Probe(endpoint=("GET", "/api/wallets"), path=f"/api/wallets{query}", returns_data=True)
+        for query in (
+            "",
+            "?type=cash",
+            f"?currency={VND_ID}",
+            "?closed=true",
+            f"?tags={SHARED_TAG_ID}",
+        )
+    ),
+    Probe(
+        endpoint=("GET", "/api/wallets/{entry_id}"), path=f"/api/wallets/{ID}", returns_data=True
+    ),
+    Probe(
+        endpoint=("POST", "/api/wallets"),
+        path="/api/wallets",
+        body=json.dumps(
+            {
+                "names": [{"text": f"Synthetic new wallet {CANARY}", "language": "en"}],
+                "wallet_type": "cash",
+                "currency": VND_ID,
+                "opening_balance": "10",
+            }
+        ),
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/wallets/{entry_id}"),
+        path=f"/api/wallets/{ID}",
+        body='{"closed": true}',
+        returns_data=True,
+        mutates=True,
+    ),
+    *(
+        Probe(
+            endpoint=("GET", "/api/categories"), path=f"/api/categories{query}", returns_data=True
+        )
+        for query in ("", "?flow=expense", "?flow=income")
+    ),
+    Probe(
+        endpoint=("POST", "/api/categories"),
+        path="/api/categories",
+        body=json.dumps(
+            {"name": f"Synthetic new category {CANARY}", "flow": "expense", "parent": ID}
+        ),
+        returns_data=True,
+        mutates=True,
+        targets=(Category,),
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/categories/{category_id}"),
+        path=f"/api/categories/{ID}",
+        body='{"parent": null}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/categories/{category_id}"),
+        path=f"/api/categories/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic wallet reserve", "module": "finance"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "finance.wallet"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",
@@ -955,6 +1036,8 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/decisions/{decision_id}": (FollowDecision,),
     "/api/people/{entry_id}/accounts": (Person,),
     "/api/platforms/{platform_id}": (Platform,),
+    "/api/wallets/{entry_id}": (Wallet,),
+    "/api/categories/{category_id}": (Category,),
 }
 MODULE_LISTS = ("/api/entries", "/api/fiction", "/api/film", "/api/people", "/api/accounts")
 

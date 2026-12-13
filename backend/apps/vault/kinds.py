@@ -26,6 +26,8 @@ REGISTRY: dict[str, bool | Q] = {}
 # kind → the rows on which a PUBLIC override counts; elsewhere it resolves to PRIVATE
 # (people: "Chính tôi" may never be pinned PUBLIC). A kind without a rule may be pinned.
 PUBLIC_PIN_RULES: dict[str, Q] = {}
+# An unconditional refusal applies to both the stored override and its visibility.
+NO_PUBLIC_PIN = Q(pk__in=[])
 
 
 KIND_FORMAT = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")  # "<app_label>.<model>"

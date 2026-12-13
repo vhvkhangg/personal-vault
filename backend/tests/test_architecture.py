@@ -21,6 +21,9 @@ ALLOWED_NAMES = {
     # A module's main record inherits Entry and Work; names and statuses use vault's enums.
     "apps.vault.models": {
         "Entry",
+        "EntryName",  # finance wallet detail includes these shared record types
+        "Tag",
+        "Currency",  # the reference row provides each currency's precision
         "Work",
         "ReleaseStatus",
         "ProgressStatus",
@@ -29,8 +32,15 @@ ALLOWED_NAMES = {
         "WORK_FIELD_ORDER",
     },
     # Its responses extend the shared entry shape and error body.
-    "apps.vault.schemas": {"EntryOut", "ErrorOut", "MAX_TAG_FILTER", "NameIn"},
-    "apps.vault.kinds": {"register"},
+    "apps.vault.schemas": {
+        "EntryOut",
+        "EntryTagOut",
+        "ErrorOut",
+        "MAX_TAG_FILTER",
+        "NameIn",
+        "NameOut",
+    },
+    "apps.vault.kinds": {"NO_PUBLIC_PIN", "register"},
     # A module's entry admin reuses the shared admin pieces (trash on delete, names).
     "apps.vault.admin_kit": {
         "EntryAdminMixin",
@@ -38,6 +48,7 @@ ALLOWED_NAMES = {
         "NamedEntryForm",
         "SENSITIVITY_FIELDS",
     },
+    "apps.vault.record_checks": {"register"},  # enforce tree validity on received records
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
@@ -486,7 +497,11 @@ def test_vault_imports_no_other_app() -> None:
 # Credits and sources point at works by kind strings and through selectors, so the
 # dependency only runs work app -> people and film -> fiction (docs/modules/people.md →
 # Slice 5): a cycle would make every work app need every other.
-FORBIDDEN_APP_IMPORTS = {"people": {"fiction", "film"}, "fiction": {"film"}}
+FORBIDDEN_APP_IMPORTS = {
+    "finance": {"fiction", "film", "people"},
+    "people": {"fiction", "film"},
+    "fiction": {"film"},
+}
 
 
 def test_people_imports_no_work_app_and_fiction_no_film() -> None:

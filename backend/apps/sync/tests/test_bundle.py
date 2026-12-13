@@ -125,7 +125,7 @@ def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
     # A migration this database has not applied (here not even a file) is refused.
     with pytest.raises(bundle.NewerSchema):
         bundle.read_bundle(_sealed({**good, "schema": newer}), secret=SECRET)
-    unknown_app = {**good["schema"], "finance": "0001_initial"}  # type: ignore[dict-item]
+    unknown_app = {**good["schema"], "unknown_test_app": "0001_initial"}  # type: ignore[dict-item]
     with pytest.raises(bundle.NewerSchema):
         bundle.read_bundle(_sealed({**good, "schema": unknown_app}), secret=SECRET)
 

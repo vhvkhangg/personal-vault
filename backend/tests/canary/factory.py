@@ -13,6 +13,8 @@ from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
+from apps.finance import services as finance
+from apps.finance.models import Category, CategoryFlow, WalletType
 from apps.people.models import (
     CreditRole,
     FollowStatus,
@@ -31,7 +33,7 @@ from apps.people.services import (
     create_person,
     create_platform,
 )
-from apps.vault.models import Country, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
+from apps.vault.models import Country, Currency, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
     NewName,
@@ -153,9 +155,14 @@ def build_fixtures() -> Fixtures:
         _note(fixtures, private=True, kind=JOINED_KIND),
     ]
     stories_to_trash = (
-        _stories(fixtures) + _films(fixtures) + _people(fixtures) + _accounts(fixtures)
+        _stories(fixtures)
+        + _films(fixtures)
+        + _people(fixtures)
+        + _accounts(fixtures)
+        + _wallets(fixtures)
     )
     _credits(fixtures)
+    _categories(fixtures)
     _tag_notes(fixtures)
     for story_id in stories_to_trash:
         trash_entry(story_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -470,9 +477,48 @@ def _credits(fixtures: Fixtures) -> None:
         fixtures.public_ids.extend([adapted.pk, *names])
 
 
+def _wallets(fixtures: Fixtures) -> list[UUID]:
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    vnd = Currency.objects.get(code="VND")
+    shared_tag = Tag.objects.get(name="Cổ Trang")
+    trashed = []
+    for wallet_type in WalletType:
+        name = f"Synthetic {wallet_type} {CANARY}"
+        wallet = finance.create_wallet(
+            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)],
+            wallet_type=wallet_type, currency_id=vnd.pk, opening_balance='73000',
+            note=f'synthetic wallet reserve {CANARY}',
+        )  # fmt: skip
+        tag_entry(wallet.pk, shared_tag.pk, mode=mode, now=now)
+        fixtures.private_ids.extend([wallet.pk, *wallet.names.values_list("pk", flat=True)])
+        fixtures.private_names.append(name)
+        if wallet_type is WalletType.BANK:
+            finance.update_wallet(wallet.pk, mode=mode, now=now, changes={"closed": True})
+        if wallet_type is WalletType.OTHER:
+            trashed.append(wallet.pk)
+    return trashed
+
+
+def _categories(fixtures: Fixtures) -> None:
+    for flow in CategoryFlow:
+        parent = finance.create_category(
+            mode=PrivacyMode.PRIVATE, name=f"Synthetic {flow} {CANARY}", flow=flow
+        )
+        child = finance.create_category(
+            mode=PrivacyMode.PRIVATE,
+            name=f"Synthetic child {CANARY}",
+            flow=flow,
+            parent_id=parent.pk,
+        )
+        fixtures.private_ids.extend([parent.pk, child.pk])
+
+
 def delete_private(fixtures: Fixtures) -> None:
     """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
     app, by cascade), then the PRIVATE-only tags and group."""
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()
+    categories = Category.objects.filter(pk__in=fixtures.private_ids)
+    categories.filter(parent__isnull=False).delete()
+    categories.delete()

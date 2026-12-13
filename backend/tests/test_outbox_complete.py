@@ -30,6 +30,9 @@ from apps.fiction.models import FictionFormat
 from apps.fiction.tests.factories import T0
 from apps.film import services as film
 from apps.film.models import Episode, FilmFormat, FilmStyle
+from apps.finance import services as finance
+from apps.finance.models import CategoryFlow, WalletType
+from apps.finance.tests.factories import currency_id
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, PersonRole, Platform
 from apps.people.services import AccountIdentity, DecisionData
@@ -51,6 +54,7 @@ ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
 SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "vault.entry": ENTRY, "fiction.fiction": ENTRY, "film.film": ENTRY,
     "people.person": ENTRY, "people.account": ENTRY,
+    "finance.wallet": ENTRY, "finance.category": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
     "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
     "people.relationship": RECORD, "people.credit": RECORD,
@@ -76,6 +80,7 @@ NOT_WRITES = {
     "clean_tag_name": "a check", "normalized_if_valid": "a check",
     "check_birthday": "a check", "check_credit": "a check", "check_decision": "a check",
     "check_identity": "a check", "check_platform_name": "a check",
+    "check_category_name": "a check", "check_category_parent": "a check",
     "refuse_public_pin": "a check", "ensure_still_visible": "a check",
     "group_has_multi_tag_entries": "a read", "work_data": "a value builder",
     "rebuild_search_index": "the local search index, not a record",
@@ -209,6 +214,16 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         return list(Credit.objects.filter(work_id=ctx[work].pk).order_by("position"))
 
     return [
+        ('create_wallet', lambda: put('wallet', finance.create_wallet(
+            mode=PRIVATE, now=T0, names=[NewName('Ví CANARY-PRIVATE', NameLanguage.VI)],
+            wallet_type=WalletType.CASH, currency_id=currency_id('VND'), opening_balance='10'))),
+        ('update_wallet', lambda: finance.update_wallet(
+            ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
+        ('create_category', lambda: put('category', finance.create_category(
+            mode=PRIVATE, name='Danh mục CANARY-PRIVATE', flow=CategoryFlow.EXPENSE))),
+        ('update_category', lambda: finance.update_category(
+            ctx['category'].pk, mode=PRIVATE, changes={'name': 'Đổi tên CANARY-PRIVATE'})),
+        ('delete_category', lambda: finance.delete_category(ctx['category'].pk, mode=PRIVATE)),
         ("create_fiction", lambda: put("story", fiction.create_fiction(
             mode=PRIVATE, now=T0, names=name, format=FictionFormat.TEXT, work=WorkData()))),
         ("update_fiction", lambda: fiction.update_fiction(

@@ -25,7 +25,7 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
-from apps.vault import adapters, indexing, internal, sensitivity
+from apps.vault import adapters, indexing, internal, record_checks, sensitivity
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
 from apps.vault.models import Entry, EntryName, SyncChange, SyncOperation
 from shared.privacy import Sensitivity
@@ -277,6 +277,7 @@ def write_received(prepared: Prepared) -> None:
     empty: frozenset[str] = frozenset()
     for row in prepared.rows:
         present = _keep_local(row, prepared.missing.get(type(row), empty))
+        record_checks.check_received(row)
         row.save_base(raw=True, force_insert=not present, force_update=present)
     for model, (link, rows) in prepared.children.items():
         for row in rows:

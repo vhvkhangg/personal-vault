@@ -28,6 +28,7 @@ from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
 
+from apps.finance.models import Category, CategoryFlow, Wallet
 from apps.people.links import read
 from apps.people.models import Platform
 from apps.users import selectors as user_selectors
@@ -114,7 +115,7 @@ def all_ids(fixtures: Fixtures) -> list[UUID]:
 
 def sample_ids(fixtures: Fixtures) -> list[UUID]:
     """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag, and a live
-    row of every entry type and child model, so a film and an episode too) and the
+    row of every entry type and child model, plus a finance category) and the
     unknown id: enough for the states that differ only in how the middleware decides the
     mode, and every id-taking probe gets an id it could find."""
     private = fixtures.private_ids
@@ -127,6 +128,9 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
         .first(),
         EntryName.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
         Tag.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
+        Category.objects.filter(pk__in=private, flow=CategoryFlow.EXPENSE, parent__isnull=True)
+        .values_list("pk", flat=True)
+        .first(),
     ]
     if None in picks:
         raise ValueError("the fixtures lack a PRIVATE id for one of the sampled roles")
@@ -245,8 +249,10 @@ def _entry_owned_models() -> list[tuple[type[models.Model], str]]:
 def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any]]]:
     """Every column of every row that belongs to a PRIVATE fixture entry (in every app, so
     a module's tables are watched with no change here), plus the PRIVATE-only groups and
-    their tags. A row added to a PRIVATE entry or group shows up too."""
-    entries = Entry.objects.filter(pk__in=fixtures.private_ids).values("pk")
+    their tags. Wallets and categories are always PRIVATE, including any new rows."""
+    entries = Entry.objects.filter(
+        Q(pk__in=fixtures.private_ids) | Q(kind=Wallet.entry_kind())
+    ).values("pk")
     groups = TagGroup.objects.filter(pk__in=fixtures.private_ids).values("pk")
     snapshots: list[tuple[type[models.Model], list[Any]]] = []
     for model, lookup in _entry_owned_models():
@@ -259,7 +265,12 @@ def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any
             snapshots.append((model, list(rows.values())))
     tags = Tag.objects.filter(Q(group__in=groups) | Q(pk__in=fixtures.private_ids))
     platforms = Platform.objects.filter(pk__in=fixtures.private_ids)  # owner-added, PRIVATE
-    for queryset in (TagGroup.objects.filter(pk__in=groups), tags, platforms):
+    for queryset in (
+        TagGroup.objects.filter(pk__in=groups),
+        tags,
+        platforms,
+        Category.objects.all(),
+    ):
         snapshots.append((queryset.model, list(queryset.order_by("pk").values())))
     return snapshots
 

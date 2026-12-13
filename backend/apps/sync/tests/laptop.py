@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
+from apps.finance.tests.factories import make_category, make_wallet
 from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
@@ -34,6 +35,9 @@ LAPTOP_ID = uuid4()
 
 def populate() -> None:
     """At least one row of every synced model, with the canary in PRIVATE text."""
+    make_wallet()
+    category = make_category()
+    make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
                    primary=False, now=T0)  # fmt: skip

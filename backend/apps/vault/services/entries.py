@@ -13,6 +13,7 @@ from uuid import UUID
 from django.db import transaction
 
 from apps.vault.hide_guards import pending_hide
+from apps.vault.kinds import NO_PUBLIC_PIN, PUBLIC_PIN_RULES
 from apps.vault.models import RATING_MAX, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
 from apps.vault.services.core import (
@@ -29,6 +30,10 @@ class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
     public_message = "A rating must be a whole number from 1 to 10, or empty."
+
+
+class PublicPinNotAllowed(VaultError):
+    public_message = "This kind of entry cannot be pinned PUBLIC."
 
 
 class UnhideWaitsForHide(VaultError):
@@ -52,6 +57,8 @@ def set_sensitivity(
     Raise UnhideWaitsForHide when a pending hide would change the requested fields.
     """
     entry = get_entry(entry_id, mode=mode)
+    if override == Sensitivity.PUBLIC and PUBLIC_PIN_RULES.get(entry.kind) == NO_PUBLIC_PIN:
+        raise PublicPinNotAllowed
     hides = nsfw or override == Sensitivity.PRIVATE
     if mode is PrivacyMode.PRIVATE and not nsfw:
         pending = pending_hide(entry_id)

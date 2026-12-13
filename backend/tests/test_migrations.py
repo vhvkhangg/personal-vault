@@ -24,9 +24,18 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "users_user" not in tables
     assert "fiction_fiction" not in tables  # its child table goes with vault's
     assert "people_relationship" not in tables
+    assert "finance_wallet" not in tables
+    assert "finance_category" not in tables
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
-    assert {"vault_entry", "users_user", "fiction_fiction", "people_relationship"} <= set(tables)
+    assert {
+        "vault_entry",
+        "users_user",
+        "fiction_fiction",
+        "people_relationship",
+        "finance_wallet",
+        "finance_category",
+    } <= set(tables)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -347,3 +356,59 @@ def test_first_changes_record_every_existing_record_but_seeded_rows() -> None:
     }
     assert all("rev" not in columns for columns in tables.values())
     call_command("migrate", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finance_seeds_are_fixed_and_idempotent() -> None:
+    from apps.finance import services as finance
+    from apps.finance.models import Category, CategoryFlow
+    from apps.vault.models import SyncChange
+    from shared.ids import SEED_REV
+
+    call_command("migrate", "finance", "0001", verbosity=0)
+    call_command("migrate", "finance", verbosity=0)
+    baseline = set(Category.objects.values_list("pk", "name", "flow", "seeded", "rev"))
+    assert len(baseline) == 15
+    assert {name for _, name, flow, _, _ in baseline if flow == "expense"} == {
+        "Ăn uống",
+        "Đi lại",
+        "Nhà ở",
+        "Hóa đơn",
+        "Mua sắm",
+        "Giải trí",
+        "Sức khỏe",
+        "Giáo dục",
+        "Quà tặng",
+        "Khác",
+    }
+    assert {name for _, name, flow, _, _ in baseline if flow == "income"} == {
+        "Lương",
+        "Thưởng",
+        "Lãi",
+        "Được cho",
+        "Khác",
+    }
+    assert all(pk.version == 7 and seeded and rev == SEED_REV for pk, _, _, seeded, rev in baseline)
+    assert not SyncChange.objects.filter(entity="finance.category").exists()
+
+    call_command("migrate", "finance", "zero", verbosity=0)
+    assert {"finance_wallet", "finance_category"}.isdisjoint(connection.introspection.table_names())
+    call_command("migrate", "finance", "0001", verbosity=0)
+    own = finance.create_category(
+        mode=PrivacyMode.PRIVATE, name="Đi lại", flow=CategoryFlow.EXPENSE
+    )
+    first_id = UUID("01a26cdb-d37f-7551-a269-f33a2b7be60b")
+    Category.objects.create(
+        pk=first_id, name="Thử CANARY-PRIVATE", normalized="thử canary-private", flow="expense"
+    )
+    count = SyncChange.objects.count()
+    for _ in range(2):
+        call_command("migrate", "finance", verbosity=0)
+        assert Category.objects.count() == 15
+        assert Category.objects.filter(pk=own.pk, name="Đi lại", seeded=False).exists()
+        assert Category.objects.get(pk=first_id).name == "Thử CANARY-PRIVATE"
+        call_command("migrate", "finance", "0001", verbosity=0)
+    assert SyncChange.objects.count() == count
+    call_command("migrate", "finance", "zero", verbosity=0)
+    call_command("migrate", "finance", verbosity=0)
+    assert set(Category.objects.values_list("pk", "name", "flow", "seeded", "rev")) == baseline
