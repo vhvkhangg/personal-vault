@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from apps.collection.services import add_item, create_collection
 from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
@@ -73,6 +74,7 @@ class Fixtures:
     public_person: UUID | None = None  # one fixed PUBLIC person (a body's second id)
     purgeable_person: UUID | None = None  # a trashed PUBLIC person with PRIVATE links
     public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
+    public_collection: UUID | None = None  # one fixed PUBLIC parent for item writes
     private_wallet: UUID | None = None  # source for ledger writes with a second id
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
@@ -169,12 +171,48 @@ def build_fixtures() -> Fixtures:
     _credits(fixtures)
     _categories(fixtures)
     _ledger(fixtures)
+    _collections(fixtures, trashed_entry=to_trash[0].pk)
     _tag_notes(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
+
+
+def _collections(fixtures: Fixtures, *, trashed_entry: UUID) -> None:
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    public_name = "Synthetic winter collection"
+    private_name = f"Synthetic winter collection {CANARY}"
+    public, private = [
+        create_collection(
+            mode=mode,
+            now=now,
+            names=[NewName(name, NameLanguage.EN)],
+            description=f"synthetic winter anthology{marker}",
+            nsfw=bool(marker),
+        )
+        for name, marker in ((public_name, ""), (private_name, f" {CANARY}"))
+    ]
+    fixtures.public_collection = public.pk
+    fixtures.public_ids.extend([public.pk, *public.names.values_list("pk", flat=True)])
+    fixtures.private_ids.extend([private.pk, *private.names.values_list("pk", flat=True)])
+    fixtures.private_names.append(private_name)
+    set_favorite(public.pk, mode=mode, now=now, favorite=True)
+    set_favorite(private.pk, mode=mode, now=now, favorite=True)
+    visible = fixtures.public_ids[0]
+    hidden = fixtures.private_ids[0]
+    assert fixtures.public_person is not None
+    for collection_id, entry_id, is_private in (
+        (public.pk, visible, False),
+        (public.pk, hidden, True),
+        (public.pk, fixtures.public_person, False),
+        (public.pk, trashed_entry, False),
+        (private.pk, visible, True),
+    ):
+        note = f"synthetic item note {CANARY}" if is_private else "synthetic item note"
+        item = add_item(collection_id, mode=mode, entry_id=entry_id, note=note)
+        (fixtures.private_ids if is_private else fixtures.public_ids).append(item.pk)
 
 
 def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:

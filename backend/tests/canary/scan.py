@@ -43,6 +43,7 @@ from tests.canary.probes import (
     ID,
     NAME,
     PRIVATE_WALLET,
+    PUBLIC_COLLECTION,
     PUBLIC_ENTRY,
     PUBLIC_PERSON,
     PUBLIC_WORK,
@@ -160,6 +161,7 @@ def requests(
     public_person: UUID | None,
     public_work: UUID | None = None,
     private_wallet: UUID | None = None,
+    public_collection: UUID | None = None,
 ) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
@@ -176,6 +178,9 @@ def requests(
     if probe.body is not None and PRIVATE_WALLET in probe.body:
         assert private_wallet is not None
         probe = replace(probe, body=probe.body.replace(PRIVATE_WALLET, str(private_wallet)))
+    if PUBLIC_COLLECTION in probe.path:
+        assert public_collection is not None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_COLLECTION, str(public_collection)))
     template = f"{probe.path} {probe.body}"
     takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
@@ -227,6 +232,7 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
         private_wallet=fixtures.private_wallet,
+        public_collection=fixtures.public_collection,
     )
 
 
@@ -473,6 +479,7 @@ def scan_public(
                 public_person=fixtures.public_person,
                 public_work=fixtures.public_work,
                 private_wallet=fixtures.private_wallet,
+                public_collection=fixtures.public_collection,
             )
             for request in sampled:
                 client = set_state(state, owner)

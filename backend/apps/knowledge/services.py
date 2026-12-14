@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
@@ -12,6 +11,7 @@ from apps.knowledge.models import NOTE_BODY_MAX, Note
 from apps.vault import services as vault
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode, Sensitivity
+from shared.text import clean_multiline
 
 
 class InvalidNoteBody(VaultError, ValueError):
@@ -21,7 +21,7 @@ class InvalidNoteBody(VaultError, ValueError):
 def clean_body(text: object) -> str:
     if not isinstance(text, str):
         raise InvalidNoteBody
-    cleaned = unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n").strip()
+    cleaned = clean_multiline(text)
     if len(cleaned) > NOTE_BODY_MAX:
         raise InvalidNoteBody
     return cleaned

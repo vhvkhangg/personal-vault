@@ -109,7 +109,7 @@ root_packages = ["config", "apps", "shared"]
 [[tool.importlinter.contracts]]
 name = "App layers: api/admin -> schemas -> services -> selectors -> adapters -> models"
 type = "layers"
-containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge"]
+containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
 layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources)", "(internal)", "(adapters)", "(reference_loader)", "models"]
 

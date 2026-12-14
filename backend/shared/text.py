@@ -23,6 +23,11 @@ _CJK_RANGES = (
 )
 
 
+def clean_multiline(text: str) -> str:
+    """Store paragraph text in NFC with LF line endings and no outer whitespace."""
+    return unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
 def normalize_name(text: str) -> str:
     """The form used to compare names (docs/modules/vault.md → Normalisation).
 

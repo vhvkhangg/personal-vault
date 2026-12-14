@@ -18,6 +18,7 @@ from pathlib import Path
 from django.db.models import Model
 from django.utils import timezone
 
+from apps.collection.models import Collection, CollectionItem
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import Category, LedgerEntry, Wallet
@@ -49,6 +50,7 @@ NAME = "{name}"  # in a body: replaced by every PRIVATE name (which contains the
 PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
 PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
+PUBLIC_COLLECTION = "{public_collection}"  # one fixed PUBLIC collection (path)
 PRIVATE_WALLET = "{private_wallet}"  # one fixed PRIVATE source wallet in a ledger POST
 
 
@@ -1084,6 +1086,90 @@ PROBES = [
         returns_data=True,
         differential_ignore=("private_exact", "private_similar", "message"),
     ),
+    *(
+        Probe(
+            endpoint=("GET", "/api/collections"), path=f"/api/collections{query}", returns_data=True
+        )
+        for query in ("", "?favorite=true", f"?tags={ID}", f"?tags={SHARED_TAG_ID}&tags={ID}")
+    ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/collections"),
+            path="/api/collections",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new collection {CANARY}", "language": "en"}],
+                    "description": f"synthetic new description {CANARY}",
+                    **sensitivity,
+                }
+            ),
+            returns_data=True,
+            mutates=True,
+        )
+        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    ),
+    Probe(
+        endpoint=("GET", "/api/collections/{entry_id}"),
+        path=f"/api/collections/{ID}",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/collections/{entry_id}"),
+        path=f"/api/collections/{ID}",
+        body='{"description": "synthetic changed description"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("GET", "/api/collections/{entry_id}/items"),
+        path=f"/api/collections/{ID}/items",
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/collections/{entry_id}/items"),
+        path=f"/api/collections/{ID}/items",
+        body=json.dumps({"entry": PUBLIC_WORK, "position": 32_767}),
+        returns_data=False,  # the response describes the fixed PUBLIC entry, not the parent
+        differential=True,
+        differential_ignore=("id",),  # the new link gets a fresh UUID on each request
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/collections/{entry_id}/items"),
+        path=f"/api/collections/{PUBLIC_COLLECTION}/items",
+        body=json.dumps({"entry": ID}),
+        targets=(Entry,),
+        returns_data=True,
+        differential_ignore=("id",),  # the new link gets a fresh UUID on each request
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/collection-items/{item_id}"),
+        path=f"/api/collection-items/{ID}",
+        body="{}",  # still returns the current note, sensitive when either end is PRIVATE
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/collection-items/{item_id}"),
+        path=f"/api/collection-items/{ID}",
+        returns_data=False,
+        differential=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic winter anthology", "module": "collection"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "collection.collection"}',
+        returns_data=True,
+        differential_ignore=("private_exact", "private_similar", "message"),
+    ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
         path="/api/canary-test/notes",
@@ -1186,6 +1272,9 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/ledger/{entry_id}": (LedgerEntry,),
     "/api/categories/{category_id}": (Category,),
     "/api/notes/{entry_id}": (Note,),
+    "/api/collections/{entry_id}": (Collection,),
+    "/api/collections/{entry_id}/items": (Collection,),
+    "/api/collection-items/{item_id}": (CollectionItem,),
 }
 MODULE_LISTS = (
     "/api/entries",
@@ -1195,6 +1284,7 @@ MODULE_LISTS = (
     "/api/accounts",
     "/api/wallets",
     "/api/notes",
+    "/api/collections",
 )
 
 

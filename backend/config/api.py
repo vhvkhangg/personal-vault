@@ -11,6 +11,8 @@ from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.security import django_auth
 
+from apps.collection.api import items_router as collection_items_router
+from apps.collection.api import router as collections_router
 from apps.fiction.api import router as fiction_router
 from apps.film.api import episodes_router
 from apps.film.api import router as film_router
@@ -76,6 +78,8 @@ api.add_router("/wallets", wallets_router)
 api.add_router("/categories", categories_router)
 api.add_router("/ledger", ledger_router)
 api.add_router("/notes", notes_router)
+api.add_router("/collections", collections_router)
+api.add_router("/collection-items", collection_items_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific

@@ -149,6 +149,7 @@ def test_management_commands_explain_their_own_options_in_vietnamese(app: str, n
         ("portability", "Xuất dữ liệu"),
         ("sync", "Đồng bộ"),
         ("finance", "Tài chính"),
+        ("collection", "Bộ sưu tập"),
     ],
 )
 def test_app_label_matches_the_spec(app: str, label: str) -> None:
@@ -159,6 +160,8 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
     ("model", "label"),
     [
         ("vault.Entry", "mục"),
+        ("collection.Collection", "bộ sưu tập"),
+        ("collection.CollectionItem", "mục trong bộ sưu tập"),
         ("vault.EntryName", "tên của mục"),
         ("vault.TagGroup", "nhóm tag"),
         ("vault.Tag", "tag"),

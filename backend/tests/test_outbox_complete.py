@@ -25,6 +25,7 @@ import pytest
 from django.apps import apps as django_apps
 from django.db import models
 
+from apps.collection import services as collection
 from apps.fiction import services as fiction
 from apps.fiction.models import FictionFormat
 from apps.fiction.tests.factories import T0
@@ -57,6 +58,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "knowledge.note": ENTRY,
+    "collection.collection": ENTRY, "collection.collectionitem": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
     "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
     "people.relationship": RECORD, "people.credit": RECORD,
@@ -79,6 +81,8 @@ NOT_SYNCED_APPS = {
 # Public service functions that write nothing to sync, with the reason.
 NOT_WRITES = {
     "clean_body": "a check", "check_tag_choice": "a check",
+    "clean_description": "a check", "check_item_entry": "a check",
+    "clean_item_note": "a check", "check_rank": "a check", "order_by_typed_numbers": "a check",
     "clean_group_name": "a check", "clean_reference_name": "a check",
     "clean_tag_name": "a check", "normalized_if_valid": "a check",
     "check_birthday": "a check", "check_credit": "a check", "check_decision": "a check",
@@ -252,6 +256,19 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             style=FilmStyle.LIVE_ACTION))),
         ("update_film", lambda: film.update_film(
             ctx["film"].pk, mode=PRIVATE, now=T0, changes={"adapted_from": ctx["story"].pk})),
+        ("create_collection", lambda: put("collection", collection.create_collection(
+            mode=PRIVATE, now=T0, names=name))),
+        ("update_collection", lambda: collection.update_collection(
+            ctx["collection"].pk, mode=PRIVATE, now=T0, changes={"description": "Mô tả mới"})),
+        ("add_item", lambda: [put(f"item_{key}", collection.add_item(
+            ctx["collection"].pk, mode=PRIVATE, entry_id=ctx[key].pk))
+            for key in ("note", "film")]),
+        ("update_item", lambda: collection.update_item(
+            ctx["item_note"].pk, mode=PRIVATE, changes={"note": "Ghi chú mới"})),
+        ("reorder_items", lambda: collection.reorder_items(
+            ctx["collection"].pk, mode=PRIVATE,
+            item_ids=[ctx["item_film"].pk, ctx["item_note"].pk])),
+        ("remove_item", lambda: collection.remove_item(ctx["item_film"].pk, mode=PRIVATE)),
         ("add_episodes", lambda: film.add_episodes(
             ctx["film"].pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)),
         ("update_episode", lambda: film.update_episode(

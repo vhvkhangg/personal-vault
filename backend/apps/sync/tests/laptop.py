@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+from apps.collection.services import add_item
+from apps.collection.tests.factories import make_collection
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
@@ -59,6 +61,9 @@ def populate() -> None:
     movie = make_film("Phim")
     film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": story.pk})
     film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)
+    collection = make_collection(description="Một cảnh quay và một ghi chú.")
+    add_item(collection.pk, mode=PRIVATE, entry_id=movie.pk, note="Cảnh mở đầu")
+    add_item(collection.pk, mode=PRIVATE, entry_id=note.pk, note="Ghi chú CANARY-PRIVATE")
     a, b = make_person("A"), make_person("B")
     people.add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
     people.add_credit(movie.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.DIRECTOR)
