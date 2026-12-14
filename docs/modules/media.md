@@ -138,7 +138,11 @@ with the UI (Phase 9).
   key at most once a minute. A machine never makes a new key while any image row names
   its key id (after a restore, Drive may not have downloaded `keys/` yet): it answers
   "Ảnh chưa tải về máy này…" instead, so no second key can replace the one those
-  images need (Claude, 2026-12-14, review).
+  images need (Claude, 2026-12-14, review). A key is made only in PRIVATE mode: in PUBLIC
+  mode a missing key file always answers the one fixed message "Máy này chưa có khóa ảnh:
+  mở khóa chế độ riêng tư (PIN) để thêm ảnh đầu tiên, hoặc chờ Google Drive tải khóa về.",
+  so whether hidden images name the key never changes the answer (raised by Codex in
+  round 1; the admin is PRIVATE-only, so only the API sees it).
 - Files are written whole under a temporary name, then renamed (the sync folder rule).
   The app never rewrites or deletes a media file: deleting an image removes its row only.
   So a restored backup always finds its files, and an upload that fails after writing

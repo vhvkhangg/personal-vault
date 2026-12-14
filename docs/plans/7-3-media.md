@@ -176,6 +176,11 @@ Each finding: test first, then the smallest fix.
    Fix: create the key only when no `Media` row (internal read, any mode) has
    `key == key_id`; otherwise raise `MediaFileMissing`. Test: a row with the key id and
    no key file → `MediaFileMissing`, no file written.
+   Settled after Codex's question: make the key only in PRIVATE mode (rows checked as
+   above). In PUBLIC mode a missing key file always raises one new error whose
+   `public_message` is the spec's "Máy này chưa có khóa ảnh: …" (Storage and
+   encryption), whatever rows exist. Tests: PUBLIC with no rows, with only a hidden row
+   naming the key, and with a visible one → the same status and body; no file written.
 3. **Important**, the start script's Waitress cap (`--max-request-body-size`, 201 MiB)
    with `templates/media/add.html`: Waitress refuses a larger body with its own English
    413 page, so the owner sees "Mỗi lần thêm tối đa 10 ảnh và 200 MB; hãy chia thành
