@@ -8,19 +8,29 @@ from __future__ import annotations
 import json
 import logging
 from datetime import timedelta
+from pathlib import Path
+from typing import Any
 
 import pytest
 from django.http import HttpResponse
 from django.test import Client
 
+from apps.media.tests.factories import configure_drive
 from apps.portability.exporters import EXPORTERS
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry
+from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
-from tests.canary.probes import ALLOWLIST, ALLOWLIST_PREFIXES, PROBES, Probe
+from tests.canary.probes import (
+    ALLOWLIST,
+    ALLOWLIST_PREFIXES,
+    PRIVATE_IMAGE_DUPLICATE,
+    PROBES,
+    Probe,
+)
 from tests.canary.scan import (
     WRITE_LEAK,
     all_requests,
@@ -62,7 +72,8 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
 
 
 @pytest.fixture
-def fixtures() -> Fixtures:
+def fixtures(settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixtures:
+    configure_drive(settings, tmp_path, monkeypatch)
     return build_fixtures()
 
 
@@ -118,6 +129,24 @@ def test_public_responses_ignore_private_data(
     without_private = snapshot_public([probe], fixtures, owner)
     changed = [path for path in with_private if with_private[path] != without_private[path]]
     assert changed == []
+
+
+@pytest.mark.django_db
+def test_public_upload_of_a_hidden_duplicate_reports_only_the_fixed_error(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    probe = PRIVATE_IMAGE_DUPLICATE
+    [request] = all_requests(probe, fixtures)
+    with_private = send(owner, probe, request)
+    assert (with_private.status_code, with_private.json()) == (
+        400,
+        {"detail": PRIVATE_EXACT_MESSAGE, "file": "probe.png"},
+    )
+    delete_private(fixtures)
+    without_private = send(owner, probe, request)
+    assert without_private.status_code == 201
+    [image] = without_private.json()
+    assert image["is_private"] is False
 
 
 def test_the_purges_are_write_probes() -> None:
@@ -214,7 +243,7 @@ def test_scan_finds_private_text_in_every_form(owner: Client, fixtures: Fixtures
     alias = next(name for name in fixtures.private_names if CANARY not in name)
     escaped = HttpResponse(json.dumps({"name": alias}), content_type="application/json")
     assert alias in secrets
-    assert alias in _text(escaped)
+    assert alias.encode() in _text(escaped)
 
 
 @pytest.mark.django_db

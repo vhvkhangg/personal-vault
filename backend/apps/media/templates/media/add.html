@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:media_media_changelist' %}">Ảnh</a> &rsaquo; Thêm ảnh
+</div>
+{% endblock %}
+{% block content %}
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  <fieldset class="module aligned">{{ form.as_div }}</fieldset>
+  <div class="submit-row"><input type="submit" value="Lưu" class="default"></div>
+</form>
+{% endblock %}

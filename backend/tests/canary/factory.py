@@ -17,6 +17,9 @@ from apps.film.services import add_episodes, create_film, update_episode, update
 from apps.finance import services as finance
 from apps.finance.models import Category, CategoryFlow, LedgerFlow, Wallet, WalletType
 from apps.knowledge.services import create_note
+from apps.media.models import Media
+from apps.media.services import add_media
+from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people.models import (
     CreditRole,
     FollowStatus,
@@ -172,12 +175,33 @@ def build_fixtures() -> Fixtures:
     _categories(fixtures)
     _ledger(fixtures)
     _collections(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
+    _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[1].pk)
     _tag_notes(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
+
+
+def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
+    now = SystemClock().now()
+    for entry, mark_private, hidden in (
+        (fixtures.public_ids[0], False, False),
+        (fixtures.public_ids[0], True, True),
+        (hidden_entry, False, True),
+        (trashed_entry, False, True),
+    ):
+        data = private_picture() if hidden else picture_bytes()
+        [row] = add_media(
+            entry,
+            mode=PrivacyMode.PRIVATE,
+            files=[upload(data=data)],
+            private=mark_private,
+            now=now,
+        )
+        ids = fixtures.private_ids if hidden else fixtures.public_ids
+        ids.append(row.pk)
 
 
 def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
@@ -656,6 +680,7 @@ def _ledger(fixtures: Fixtures) -> None:
 def delete_private(fixtures: Fixtures) -> None:
     """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
     app, by cascade), then the PRIVATE-only tags and group."""
+    Media.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()

@@ -21,7 +21,7 @@ PASSIVE_HEADER = "X-PV-Passive"
 
 def _is_passive(request: HttpRequest) -> bool:
     """Requests that are not a user action and must never keep PRIVATE open: polling
-    (status, or anything sending the header), the PIN page shown by the idle guard
+    (status, thumbnails, or anything sending the header), the PIN page shown by the idle guard
     (otherwise two idle tabs keep each other alive), and paths that match no page, such
     as the browser's own `/favicon.ico` request."""
     if request.headers.get(PASSIVE_HEADER) == "1":
@@ -31,10 +31,10 @@ def _is_passive(request: HttpRequest) -> bool:
     if request.method == "GET" and request.path == reverse("privacy-unlock"):
         return True
     try:
-        resolve(request.path_info)
+        match = resolve(request.path_info)
     except Resolver404:
         return True
-    return False
+    return match.view_name == "api:media_small"
 
 
 def _admin_gate(request: HttpRequest, mode: PrivacyMode) -> HttpResponse | None:

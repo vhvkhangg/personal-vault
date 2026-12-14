@@ -47,6 +47,7 @@ ALLOWED_NAMES = {
     "apps.vault.admin_kit": {
         "EntryAdminMixin",
         "EntryChoiceField",
+        "EntryKindChoiceField",
         "NamedEntryForm",
         "SENSITIVITY_FIELDS",
         "TagFilter",
@@ -298,8 +299,11 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
 
 # `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
 SELECTOR_MODE_EXEMPT = {"users"}
-# This helper formats a static record-type code without loading any rows.
-PURE_SELECTOR_HELPERS = {("vault/selectors/outbox.py", "record_label")}
+# These helpers look up static type labels without loading any rows.
+PURE_SELECTOR_HELPERS = {
+    ("vault/selectors/entries.py", "kind_label"),
+    ("vault/selectors/outbox.py", "record_label"),
+}
 
 
 def selector_functions_missing_mode(source: str) -> list[str]:

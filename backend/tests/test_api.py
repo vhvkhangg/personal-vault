@@ -50,6 +50,20 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(paths["/api/collections/{entry_id}"]) == {"get", "patch"}
     assert set(paths["/api/collections/{entry_id}/items"]) == {"get", "post"}
     assert set(paths["/api/collection-items/{item_id}"]) == {"patch", "delete"}
+    assert set(paths["/api/media"]) == {"get", "post"}
+    assert set(paths["/api/media/{media_id}"]) == {"patch", "delete"}
+    assert set(paths["/api/media/{media_id}/file"]) == {"get"}
+    assert set(paths["/api/media/{media_id}/small"]) == {"get"}
+    original = paths["/api/media/{media_id}/file"]["get"]["responses"]["200"]["content"]
+    assert set(original) == {"image/jpeg", "image/png", "image/webp", "image/gif"}
+    thumbnail = paths["/api/media/{media_id}/small"]["get"]["responses"]["200"]["content"]
+    assert thumbnail == {"image/webp": {"schema": {"type": "string", "format": "binary"}}}
+    multipart = paths["/api/media"]["post"]["requestBody"]["content"]
+    assert set(multipart["multipart/form-data"]["schema"]["properties"]) == {
+        "entry",
+        "files",
+        "private",
+    }
     assert {item["name"] for item in paths["/api/collections"]["get"]["parameters"]} == {
         "tags",
         "favorite",

@@ -31,6 +31,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "knowledge_note" not in tables
     assert "collection_collection" not in tables
     assert "collection_collectionitem" not in tables
+    assert "media_media" not in tables
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
     assert {
@@ -44,6 +45,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "knowledge_note",
         "collection_collection",
         "collection_collectionitem",
+        "media_media",
     } <= set(tables)
 
 

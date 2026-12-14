@@ -1,0 +1,131 @@
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from django.test import Client
+
+from apps.collection.tests.factories import make_collection
+from apps.fiction.tests.factories import make_fiction
+from apps.media import errors, services
+from apps.media.models import Media
+from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
+from apps.sync import services as sync
+from apps.vault import services as vault
+from shared.privacy import PrivacyMode
+from tests.helpers import make_owner_client, unlock
+
+LIST = "/admin/media/media/"
+ADD = f"{LIST}add/"
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
+    class Clock:
+        def now(self) -> datetime:
+            return T0
+
+    monkeypatch.setattr(vault, "clock", Clock())
+    client = make_owner_client()
+    unlock(client)
+    return client
+
+
+def test_admin_adds_poster_then_adds_batch_and_can_change_or_delete(
+    owner: Client, drive: Path
+) -> None:
+    story = make_fiction("Truyện A")
+    collection = make_collection("Bộ B")
+    add_page = owner.get(ADD).content.decode()
+    assert add_page.index("Bộ B (Bộ sưu tập)</option>") < add_page.index(
+        "Truyện A (Truyện)</option>"
+    )
+    assert "multiple" in add_page
+    assert "Tệp ảnh" in add_page
+    poster = upload("poster.jpg", data=picture_bytes("JPEG", size=(1200, 1800)))
+    response = owner.post(ADD, {"entry": story.pk, "pictures": poster}, follow=True)
+    first = Media.objects.get()
+    html = response.content.decode()
+    for text in (
+        "Đã thêm 1 ảnh.",
+        "Truyện A (Truyện)",
+        "1200 \N{MULTIPLICATION SIGN} 1800",
+        "14/12/2026 10:05",
+        f"/api/media/{first.pk}/small",
+    ):
+        assert text in html
+    response = owner.post(
+        ADD,
+        {
+            "entry": collection.pk,
+            "pictures": [
+                upload(),
+                upload(data=picture_bytes(color="blue")),
+                upload(data=private_picture()),
+            ],
+        },
+        follow=True,
+    )
+    assert "Đã thêm 3 ảnh." in response.content.decode()
+    one, two, three = Media.objects.filter(entry=collection).order_by("id")
+    assert one.is_primary
+    assert not two.is_primary
+    assert not three.is_primary
+    assert owner.post(f"{LIST}{two.pk}/change/", {"is_primary": "on"}).status_code == 302
+    assert owner.post(f"{LIST}{three.pk}/change/", {"is_private": "on"}).status_code == 302
+    one.refresh_from_db()
+    two.refresh_from_db()
+    three.refresh_from_db()
+    assert not one.is_primary
+    assert two.is_primary
+    assert three.is_private
+    assert owner.post(f"{LIST}{one.pk}/delete/", {"post": "yes"}).status_code == 302
+    assert not Media.objects.filter(pk=one.pk).exists()
+    assert (drive / services.original_path(one)).is_file()
+
+
+def test_admin_shows_file_errors_and_rejects_private_primary(owner: Client, drive: Path) -> None:
+    entry = make_fiction("Rejected synthetic upload")
+    result = owner.post(
+        ADD, {"entry": entry.pk, "pictures": [upload(), upload("fake.jpg", data=b"bad")]}
+    )
+    assert f"fake.jpg: {errors.NotAPicture.public_message}" in result.content.decode()
+    assert not Media.objects.exists()
+    for files, error in (
+        ([], errors.NoPicture),
+        ([upload() for _ in range(11)], errors.TooManyFiles),
+    ):
+        assert (
+            error.public_message
+            in owner.post(ADD, {"entry": entry.pk, "pictures": files}).content.decode()
+        )
+    [row] = services.add_media(entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False)
+    result = owner.post(f"{LIST}{row.pk}/change/", {"is_primary": "on", "is_private": "on"})
+    assert errors.PrivateNotPrimary.public_message in result.content.decode()
+    row.refresh_from_db()
+    assert row.is_primary
+    assert not row.is_private
+
+
+def test_admin_shows_missing_picture_and_setup_messages(
+    owner: Client, drive: Path, settings: Any
+) -> None:
+    entry = make_fiction("Synthetic entry with offline picture")
+    [row] = services.add_media(entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False)
+    small = drive / services.small_path(row)
+    encrypted = small.read_bytes()
+    small.unlink()
+    assert errors.MediaFileMissing.public_message in owner.get(LIST).content.decode()
+    small.write_bytes(encrypted)
+    assert f"/api/media/{row.pk}/small" in owner.get(LIST).content.decode()
+    settings.SYNC_DIR = None
+    assert sync.NoSyncFolder.public_message in owner.get(LIST).content.decode()
+    form = owner.post(ADD, {"entry": entry.pk, "pictures": upload(data=private_picture())})
+    assert sync.NoSyncFolder.public_message in form.content.decode()
+
+
+def test_admin_large_request_returns_to_form_without_parsing_files(owner: Client) -> None:
+    result = owner.post(ADD, {}, CONTENT_LENGTH=str(200 * 1024**2 + 1), follow=True)
+    assert result.status_code == 200
+    assert errors.UploadTooLarge.public_message in result.content.decode()

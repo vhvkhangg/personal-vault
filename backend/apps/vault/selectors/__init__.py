@@ -5,7 +5,13 @@ selectors`), never from a submodule. Every function takes the privacy mode keywo
 (docs/privacy.md → Where filtering happens).
 """
 
-from apps.vault.selectors.entries import get_trashed_entry, list_entries, list_trash
+from apps.vault.selectors.entries import (
+    get_trashed_entry,
+    kind_label,
+    list_entries,
+    list_trash,
+    picker_entries,
+)
 from apps.vault.selectors.names import (
     MAX_SIMILAR,
     PRIVATE_EXACT_MESSAGE,
@@ -88,6 +94,7 @@ __all__ = [
     "get_tag",
     "get_trashed_entry",
     "in_trash",
+    "kind_label",
     "list_changes",
     "list_entries",
     "list_entry_tags",
@@ -96,6 +103,7 @@ __all__ = [
     "list_tag_groups",
     "list_trash",
     "other_names_by_entry",
+    "picker_entries",
     "record_label",
     "search_global",
     "search_module",

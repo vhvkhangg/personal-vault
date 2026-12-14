@@ -11,7 +11,6 @@ settings) open the same bundles.
 
 from __future__ import annotations
 
-import os
 import socket
 import sqlite3
 import stat
@@ -34,6 +33,7 @@ from django.views.decorators.debug import sensitive_variables
 from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 
 from apps.sync.backups import parse_backup_name
+from shared.files import write_new_file
 
 KEY_ENTRY = "sync-passphrase"
 
@@ -132,19 +132,7 @@ class SyncFolder:
 
     def write_new(self, name: str, data: bytes) -> None:
         """Add `name`; FileExistsError if it is already there (never replaced)."""
-        self.path.mkdir(parents=True, exist_ok=True)
-        target = self.path / name
-        temporary = self.path / f".{name}.{uuid.uuid4().hex}.tmp"
-        try:
-            with temporary.open("xb") as file:
-                file.write(data)
-                file.flush()
-                os.fsync(file.fileno())
-            if target.exists():
-                raise FileExistsError(name)
-            temporary.rename(target)  # on Windows, rename also refuses an existing name
-        finally:
-            temporary.unlink(missing_ok=True)  # our own temporary file, never a bundle
+        write_new_file(self.path / name, data)
 
 
 def sync_folder() -> SyncFolder | None:

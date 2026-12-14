@@ -156,6 +156,14 @@ class EntryChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
         return getattr(obj, PRIMARY_NAME, None) or "—"
 
 
+class EntryKindChoiceField(EntryChoiceField):
+    """Show an entry's primary name and kind in pickers shared across modules."""
+
+    def label_from_instance(self, obj: Entry) -> str:
+        name = super().label_from_instance(obj)
+        return f"{name} ({selectors.kind_label(obj.kind)})"
+
+
 class EntryAdminMixin(_EntryAdminBase):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 

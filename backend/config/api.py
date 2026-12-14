@@ -18,6 +18,8 @@ from apps.film.api import episodes_router
 from apps.film.api import router as film_router
 from apps.finance.api import categories_router, ledger_router, wallets_router
 from apps.knowledge.api import router as notes_router
+from apps.media.api import router as media_router
+from apps.media.errors import FileError, MediaFileMissing
 from apps.people.api import (
     accounts_router,
     credits_router,
@@ -28,6 +30,7 @@ from apps.people.api import (
 )
 from apps.people.api import router as people_router
 from apps.portability.api import router as export_router
+from apps.sync.services import SyncError
 from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
 from apps.vault.api import (
@@ -80,6 +83,7 @@ api.add_router("/ledger", ledger_router)
 api.add_router("/notes", notes_router)
 api.add_router("/collections", collections_router)
 api.add_router("/collection-items", collection_items_router)
+api.add_router("/media", media_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific
@@ -97,6 +101,23 @@ def not_found(request: HttpRequest, exc: NotFoundError) -> HttpResponse:
 def refused(request: HttpRequest, exc: VaultError) -> HttpResponse:
     # A fixed text per error class, never a value of the record (docs/privacy.md).
     return api.create_response(request, {"detail": type(exc).public_message}, status=400)
+
+
+@api.exception_handler(FileError)
+def media_file_error(request: HttpRequest, exc: FileError) -> HttpResponse:
+    return api.create_response(
+        request, {"detail": exc.public_message, "file": exc.file_name}, status=400
+    )
+
+
+@api.exception_handler(MediaFileMissing)
+def media_file_missing(request: HttpRequest, exc: MediaFileMissing) -> HttpResponse:
+    return api.create_response(request, {"detail": exc.public_message}, status=404)
+
+
+@api.exception_handler(SyncError)
+def sync_error(request: HttpRequest, exc: SyncError) -> HttpResponse:
+    return api.create_response(request, {"detail": exc.public_message}, status=400)
 
 
 class HealthOut(Schema):

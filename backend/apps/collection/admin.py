@@ -23,7 +23,7 @@ from apps.vault import services as vault
 from apps.vault.admin_kit import (
     SENSITIVITY_FIELDS,
     EntryAdminMixin,
-    EntryChoiceField,
+    EntryKindChoiceField,
     TagFilter,
     TaggedEntryForm,
 )
@@ -73,12 +73,8 @@ class CollectionForm(TaggedEntryForm):
             raise forms.ValidationError(error.public_message) from error
 
 
-class ItemEntryChoiceField(EntryChoiceField):
+class ItemEntryChoiceField(EntryKindChoiceField):
     mode = PrivacyMode.PUBLIC
-
-    def label_from_instance(self, obj: Entry) -> str:
-        entry = selectors.EntryRef.from_entry(obj)
-        return f"{entry.name or '—'} ({entry.kind_label})"
 
     def to_python(self, value: Any) -> Entry | None:
         try:

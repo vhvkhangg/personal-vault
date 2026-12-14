@@ -5,11 +5,34 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
+from django.apps import apps
 from django.db.models import QuerySet
 
 from apps.vault.models import Entry
-from apps.vault.selectors.visibility import EntryNotFound, _with_entry_fields, entry_rows, in_trash
+from apps.vault.selectors.visibility import (
+    PRIMARY_NAME,
+    EntryNotFound,
+    _with_entry_fields,
+    entry_rows,
+    in_trash,
+)
 from shared.privacy import PrivacyMode
+from shared.text import vietnamese_sort_key
+
+
+def kind_label(kind: str) -> str:
+    try:
+        name = str(apps.get_model(kind)._meta.verbose_name)
+    except LookupError, ValueError:
+        return "Mục"
+    return name[:1].upper() + name[1:]
+
+
+def picker_entries(*, mode: PrivacyMode, exclude_kinds: Sequence[str] = ()) -> list[Entry]:
+    rows = entry_rows(Entry.objects.exclude(kind__in=exclude_kinds).order_by("pk"), mode=mode)
+    return sorted(
+        rows, key=lambda entry: vietnamese_sort_key(getattr(entry, PRIMARY_NAME, None) or "")
+    )
 
 
 def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:

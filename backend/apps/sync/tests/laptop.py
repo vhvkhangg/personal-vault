@@ -23,6 +23,8 @@ from apps.finance.models import LedgerFlow
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
 from apps.knowledge.tests.factories import make_note
+from apps.media.services import add_media
+from apps.media.tests.factories import private_picture, upload
 from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
@@ -39,7 +41,7 @@ NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 LAPTOP_ID = uuid4()
 
 
-def populate() -> None:
+def populate() -> UUID:
     """At least one row of every synced model, with the canary in PRIVATE text."""
     wallet = make_wallet()
     category = make_category()
@@ -49,6 +51,9 @@ def populate() -> None:
     )  # fmt: skip
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    [picture] = add_media(
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
+    )
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
                    primary=False, now=T0)  # fmt: skip
     group = vault.create_group(mode=PRIVATE, name="Nhóm")
@@ -78,6 +83,7 @@ def populate() -> None:
         ReferenceList.COUNTRY, Country.objects.get(code="VN").pk, mode=PRIVATE,
         common=not Country.objects.get(code="VN").common,
     )  # fmt: skip
+    return picture.pk
 
 
 def record_now(entity: str, entity_id: UUID) -> dict[str, Any] | None:

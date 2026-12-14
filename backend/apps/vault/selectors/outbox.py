@@ -14,6 +14,7 @@ RECORD_LABELS = {
     "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
     "people.credit": "Người tham gia", "finance.category": "Danh mục",
     "finance.ledgerentry": "Giao dịch", "collection.collectionitem": "Mục trong bộ sưu tập",
+    "media.media": "Ảnh",
 }  # fmt: skip
 
 

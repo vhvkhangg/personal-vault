@@ -1,0 +1,126 @@
+"""Pattern: Adapter — access to the shared folder, age and Pillow."""
+
+from __future__ import annotations
+
+import warnings
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from typing import Protocol
+
+from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
+from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
+from pyrage import DecryptError, decrypt, encrypt, x25519  # type: ignore[import-untyped]
+
+from apps.media.errors import DamagedPicture, MediaCannotOpen, NotAPicture, TooManyPixels
+from apps.media.models import ContentType
+from apps.sync.services import NoSyncFolder
+from shared.files import write_new_file
+
+FORMATS = {
+    "JPEG": ContentType.JPEG,
+    "PNG": ContentType.PNG,
+    "WEBP": ContentType.WEBP,
+    "GIF": ContentType.GIF,
+}
+MAX_PIXELS = 64_000_000
+
+
+class MediaFolder:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def read(self, rel: str) -> bytes:
+        return (self.path / rel).read_bytes()
+
+    def exists(self, rel: str) -> bool:
+        return (self.path / rel).is_file()
+
+    def write_new(self, rel: str, data: bytes) -> None:
+        write_new_file(self.path / rel, data)
+
+
+def media_folder() -> MediaFolder:
+    if settings.SYNC_DIR is None:
+        raise NoSyncFolder
+    return MediaFolder(Path(settings.SYNC_DIR) / "PV-Media")
+
+
+class KeyCipher(Protocol):
+    def new_identity(self) -> str: ...
+    def encrypt(self, data: bytes, *, identity: str) -> bytes: ...
+    def decrypt(self, data: bytes, *, identity: str) -> bytes: ...
+
+
+class X25519Cipher:
+    def new_identity(self) -> str:
+        return str(x25519.Identity.generate())
+
+    @sensitive_variables()
+    def encrypt(self, data: bytes, *, identity: str) -> bytes:
+        recipient = x25519.Identity.from_str(identity).to_public()
+        sealed: bytes = encrypt(data, [recipient])
+        return sealed
+
+    @sensitive_variables()
+    def decrypt(self, data: bytes, *, identity: str) -> bytes:
+        try:
+            opened: bytes = decrypt(data, [x25519.Identity.from_str(identity)])
+        except DecryptError, ValueError, TypeError:
+            raise MediaCannotOpen from None
+        return opened
+
+
+key_cipher: KeyCipher = X25519Cipher()
+
+
+@dataclass(frozen=True)
+class PictureFacts:
+    content_type: ContentType
+    width: int
+    height: int
+
+
+def _check_pixels(image: Image.Image) -> None:
+    if image.width * image.height > MAX_PIXELS:
+        raise TooManyPixels("")
+
+
+@sensitive_variables()
+def inspect(data: bytes) -> PictureFacts:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(data), formats=tuple(FORMATS)) as image:
+                _check_pixels(image)
+                facts = PictureFacts(FORMATS[image.format or ""], image.width, image.height)
+                image.verify()
+            with Image.open(BytesIO(data), formats=tuple(FORMATS)) as image:
+                for frame in ImageSequence.Iterator(image):
+                    _check_pixels(frame)
+                    frame.load()
+    except UnidentifiedImageError:
+        raise NotAPicture("") from None
+    except Image.DecompressionBombWarning, Image.DecompressionBombError:
+        raise TooManyPixels("") from None
+    except OSError, SyntaxError, ValueError:
+        raise DamagedPicture("") from None
+    return facts
+
+
+@sensitive_variables()
+def small_picture(data: bytes) -> bytes:
+    try:
+        with (
+            Image.open(BytesIO(data), formats=tuple(FORMATS)) as image,
+            ImageOps.exif_transpose(image) as upright,
+        ):
+            mode = "RGBA" if upright.has_transparency_data else "RGB"
+            with upright.convert(mode) as small:
+                small.thumbnail((480, 480))
+                result = BytesIO()
+                small.save(result, format="WEBP", quality=80)
+                return result.getvalue()
+    except OSError, SyntaxError, ValueError:
+        raise DamagedPicture("") from None

@@ -16,6 +16,11 @@ DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 APP_PORT = 8765  # keep scripts/start.cmd in sync
 
+# Plaintext uploads must stay in memory. The media guard rejects oversized requests
+# before the upload handler can silently drop their files.
+FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
+FILE_UPLOAD_MAX_MEMORY_SIZE = 200 * 1024 * 1024
+
 INSTALLED_APPS = [
     # Before django.contrib.admin so their admin templates are used: users
     # admin/base_site.html (lock button), portability admin/index.html (export box).
@@ -35,6 +40,7 @@ INSTALLED_APPS = [
     "apps.finance",
     "apps.knowledge",
     "apps.collection",
+    "apps.media",
     "apps.sync",
 ]
 
@@ -43,6 +49,7 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "apps.media.middleware.MediaUploadLimitMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.users.middleware.PrivacyModeMiddleware",

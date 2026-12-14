@@ -23,6 +23,8 @@ from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import Category, LedgerEntry, Wallet
 from apps.knowledge.models import Note
+from apps.media.models import Media
+from apps.media.tests.factories import picture_bytes, private_picture
 from apps.people.models import (
     Account,
     Credit,
@@ -75,6 +77,7 @@ class Probe:
     # (positive control), otherwise the scan proves nothing for it.
     returns_data: bool
     body: str | None = None  # JSON for unsafe methods; may contain NAME
+    multipart_files: tuple[tuple[str, str, bytes], ...] = ()  # field, filename, raw bytes
     # JSON keys left out of the "same answer with and without PRIVATE rows" check, with
     # the reason in a comment next to the probe. Everything else must stay identical.
     differential_ignore: tuple[str, ...] = ()
@@ -103,7 +106,63 @@ NEW_ACCOUNT = {"names": [{"text": "synthetic", "language": "vi"}], "platform": T
 
 EXPORT_MODULES = tuple(exporter.module for exporter in EXPORTERS.all())
 
+# The exact bytes authorize only the fixed duplicate message. The differential
+# check for this probe compares the specified 400 and 201 in test_canary.py.
+PRIVATE_IMAGE_DUPLICATE = Probe(
+    endpoint=("POST", "/api/media"),
+    path="/api/media",
+    body=json.dumps({"entry": PUBLIC_ENTRY}),
+    multipart_files=(("files", "probe.png", private_picture()),),
+    returns_data=False,
+    mutates=True,
+)
+
 PROBES = [
+    Probe(
+        endpoint=("GET", "/api/media"),
+        path=f"/api/media?entry={ID}",
+        returns_data=True,
+        targets=(Entry,),
+    ),
+    Probe(
+        endpoint=("POST", "/api/media"),
+        path="/api/media",
+        body=json.dumps({"entry": ID}),
+        multipart_files=(("files", "probe.png", picture_bytes(color="blue")),),
+        returns_data=False,
+        mutates=True,
+    ),
+    PRIVATE_IMAGE_DUPLICATE,
+    Probe(
+        endpoint=("PATCH", "/api/media/{media_id}"),
+        path=f"/api/media/{ID}",
+        body='{"is_primary": false}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("PATCH", "/api/media/{media_id}"),
+        path=f"/api/media/{ID}",
+        body='{"is_private": true}',
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    Probe(
+        endpoint=("DELETE", "/api/media/{media_id}"),
+        path=f"/api/media/{ID}",
+        returns_data=False,
+        mutates=True,
+        differential=True,
+    ),
+    *(
+        Probe(
+            endpoint=("GET", f"/api/media/{{media_id}}/{kind}"),
+            path=f"/api/media/{ID}/{kind}",
+            returns_data=True,
+        )
+        for kind in ("file", "small")
+    ),
     Probe(endpoint=("GET", "/api/entries"), path="/api/entries", returns_data=True),
     Probe(
         endpoint=("GET", "/api/entries/{entry_id}"), path=f"/api/entries/{ID}", returns_data=True
@@ -1283,6 +1342,9 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/collections/{entry_id}": (Collection,),
     "/api/collections/{entry_id}/items": (Collection,),
     "/api/collection-items/{item_id}": (CollectionItem,),
+    "/api/media/{media_id}": (Media,),
+    "/api/media/{media_id}/file": (Media,),
+    "/api/media/{media_id}/small": (Media,),
 }
 MODULE_LISTS = (
     "/api/entries",
@@ -1300,6 +1362,8 @@ def _targeted(probe: Probe) -> Probe:
     if probe.targets:
         return probe
     route = probe.endpoint[1]
+    if probe.endpoint == ("POST", "/api/media") and probe.body and ID in probe.body:
+        return replace(probe, targets=(Entry,))
     if probe.path.startswith(f"/api/entries/{PUBLIC_ENTRY}/tags/"):
         return replace(probe, targets=(Tag,))  # every id as the tag of one PUBLIC entry
     if route in ROUTE_TARGETS:

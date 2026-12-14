@@ -30,6 +30,7 @@ from apps.sync.services.resolve import (
     keep_here,
     take_there,
 )
+from apps.sync.services.secrets import SecretCannotOpen, machine_key_id, open_secret, seal_secret
 from apps.sync.services.setup import (
     PASSPHRASE_MIN_LENGTH,
     InvalidMachineName,
@@ -74,6 +75,7 @@ __all__ = [
     "ResolveError",
     "RestoreChoice",
     "SameMachineName",
+    "SecretCannotOpen",
     "Seen",
     "SetupError",
     "SyncBusy",
@@ -91,11 +93,14 @@ __all__ = [
     "check_passphrase",
     "keep_here",
     "list_backups",
+    "machine_key_id",
     "note_unexpected_failure",
+    "open_secret",
     "pull",
     "push",
     "restore_backup",
     "restore_backup_giving_up",
+    "seal_secret",
     "set_machine_name",
     "set_passphrase",
     "sync_now",

@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.apps import apps
 from django.db.models import Count, IntegerField, Max, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
@@ -14,7 +13,6 @@ from apps.collection.models import Collection, CollectionItem
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode, Sensitivity
-from shared.text import vietnamese_sort_key
 
 ITEM_ENDS = ("collection", "entry")
 ITEM_COUNT = "item_count"
@@ -37,7 +35,7 @@ class EntryRef:
             entry.pk,
             getattr(entry, vault.PRIMARY_NAME, None) or "",
             entry.kind,
-            _kind_label(entry.kind),
+            vault.kind_label(entry.kind),
         )
 
 
@@ -48,14 +46,6 @@ class ItemView:
     note: str
     entry: EntryRef
     entry_sensitivity: Sensitivity
-
-
-def _kind_label(kind: str) -> str:
-    try:
-        name = str(apps.get_model(kind)._meta.verbose_name)
-    except LookupError, ValueError:
-        return "Mục"
-    return name[:1].upper() + name[1:]
 
 
 def item_rows(*, mode: PrivacyMode) -> QuerySet[CollectionItem]:
@@ -144,7 +134,4 @@ def addable_entry_rows(*, mode: PrivacyMode) -> QuerySet[Entry]:
 
 
 def addable_entries(*, mode: PrivacyMode) -> list[Entry]:
-    return sorted(
-        addable_entry_rows(mode=mode).order_by("pk"),
-        key=lambda entry: vietnamese_sort_key(getattr(entry, vault.PRIMARY_NAME, None) or ""),
-    )
+    return vault.picker_entries(mode=mode, exclude_kinds=(Collection.entry_kind(),))

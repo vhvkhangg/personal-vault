@@ -22,6 +22,7 @@ from typing import Any
 from uuid import UUID
 
 from django.apps import apps as django_apps
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import models, transaction
 from django.db.models import Q
 from django.http import HttpResponseBase
@@ -29,6 +30,7 @@ from django.test import Client
 from django.urls import URLResolver, get_resolver
 
 from apps.finance.models import Category, CategoryFlow, Wallet
+from apps.media.models import Media
 from apps.people.links import read
 from apps.people.models import Platform
 from apps.users import selectors as user_selectors
@@ -167,6 +169,8 @@ def requests(
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
     PUBLIC entry, for paths that take a second id (an entry's tag)."""
     probe = replace(probe, path=probe.path.replace(PUBLIC_ENTRY, str(public_entry)))
+    if probe.body is not None and PUBLIC_ENTRY in probe.body:
+        probe = replace(probe, body=probe.body.replace(PUBLIC_ENTRY, str(public_entry)))
     if PUBLIC_PERSON in f"{probe.path} {probe.body}":
         person = str(public_person)  # `{public_person}`: one fixed PUBLIC person
         body = probe.body.replace(PUBLIC_PERSON, person) if probe.body else None
@@ -289,6 +293,7 @@ def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any
         tags,
         platforms,
         Category.objects.all(),
+        Media.objects.filter(pk__in=fixtures.private_ids),
     ):
         snapshots.append((queryset.model, list(queryset.order_by("pk").values())))
     return snapshots
@@ -321,7 +326,7 @@ def _gone_with_a_purged_end(
         if key in ends or (key == "id" and issubclass(model, Entry))
     }
     ids.discard(None)
-    if len(ids) < 2:
+    if len(ids) < 2 and model is not Media:
         return False
     gone = ids - set(Entry.objects.filter(pk__in=ids).values_list("pk", flat=True))
     return bool(gone) and gone <= purgeable
@@ -396,10 +401,15 @@ def _request(client: Client, probe: Probe, request: Request) -> Any:
     if method == "get":
         return client.get(request.path)
     data = request.body or "{}"
+    if probe.multipart_files:
+        parts = json.loads(data)
+        for field, name, content in probe.multipart_files:
+            parts.setdefault(field, []).append(SimpleUploadedFile(name, content))
+        return getattr(client, method)(request.path, data=parts)
     return getattr(client, method)(request.path, data=data, content_type="application/json")
 
 
-def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> str:
+def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> bytes:
     """The response text to search for secrets. For a probe that echoes its input, only
     the `prefill` values read from the pasted text are blanked; every other field, and a
     prefill value that is not the paste, is searched as is."""
@@ -420,10 +430,10 @@ def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> str:
         data["prefill"] = {k: (None if v in echoes else v) for k, v in prefill.items()}
     headers = "\n".join(f"{name}: {value}" for name, value in response.items())
     body = json.dumps(data, ensure_ascii=False)
-    return f"{headers}\n{response.cookies.output()}\n{body}\n{json.dumps(data)}"
+    return f"{headers}\n{response.cookies.output()}\n{body}\n{json.dumps(data)}".encode()
 
 
-def _text(response: HttpResponseBase) -> str:
+def _text(response: HttpResponseBase) -> bytes:
     """Headers, cookies and body; a JSON body also re-encoded without \\u escapes, so
     PRIVATE text in any script (CJK aliases) is found as written."""
     headers = "\n".join(f"{name}: {value}" for name, value in response.items())
@@ -434,7 +444,7 @@ def _text(response: HttpResponseBase) -> str:
         readable = json.dumps(json.loads(text), ensure_ascii=False)
     except ValueError:
         readable = ""
-    return f"{headers}\n{cookies}\n{text}\n{readable}"
+    return f"{headers}\n{cookies}\n".encode() + body + b"\n" + readable.encode()
 
 
 @dataclass
@@ -488,7 +498,9 @@ def scan_public(
                     answers[request.probe_id] = (response.status_code, response.content)
                 label = f"{probe.endpoint[0]} {request.path} {request.body or ''}".rstrip()
                 text = _scanned(probe, request, response)
-                leaks += [Leak(state, label, f"contains {s!r}") for s in secrets if s in text]
+                leaks += [
+                    Leak(state, label, f"contains {s!r}") for s in secrets if s.encode() in text
+                ]
                 if damaged:
                     leaks.append(Leak(state, label, WRITE_LEAK))
             if answers:
@@ -539,6 +551,6 @@ def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client)
             _scanned(probe, request, send(owner, probe, request))
             for request in all_requests(probe, fixtures)
         )
-        if not any(secret in text for text in texts for secret in secrets):
+        if not any(secret.encode() in text for text in texts for secret in secrets):
             blind.append(" ".join(probe.endpoint))
     return blind

@@ -1,0 +1,43 @@
+from datetime import UTC, datetime
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+
+from apps.sync import adapters, services
+from apps.sync.tests.fakes import FakeCipher, FakeKeys
+
+T0 = datetime(2026, 12, 14, 3, 5, tzinfo=UTC)
+TEST_PASSPHRASE = "synthetic same passphrase"
+
+
+def configure_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    settings.SYNC_DIR = folder
+    monkeypatch.setattr(adapters, "keys", FakeKeys())
+    monkeypatch.setattr(adapters, "cipher", FakeCipher())
+    services.set_machine_name("laptop")
+    services.set_passphrase(TEST_PASSPHRASE)
+    return folder / "PV-Media"
+
+
+def picture_bytes(
+    format: str = "PNG", *, size: tuple[int, int] = (24, 18), color: str = "red", **options: Any
+) -> bytes:
+    result = BytesIO()
+    with Image.new("RGB", size, color=color) as image:
+        image.save(result, format=format, **options)
+    return result.getvalue()
+
+
+def private_picture() -> bytes:
+    info = PngInfo()
+    info.add_text("Comment", "CANARY-PRIVATE")
+    return picture_bytes(pnginfo=info)
+
+
+def upload(name: str = "example.png", *, data: bytes | None = None) -> SimpleUploadedFile:
+    return SimpleUploadedFile(name, picture_bytes() if data is None else data)

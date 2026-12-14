@@ -18,6 +18,7 @@ import importlib
 import importlib.util
 import inspect
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -35,6 +36,8 @@ from apps.finance import services as finance
 from apps.finance.models import CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import currency_id
 from apps.knowledge import services as knowledge
+from apps.media import services as media
+from apps.media.tests.factories import configure_drive, private_picture, upload
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, PersonRole, Platform
 from apps.people.services import AccountIdentity, DecisionData
@@ -59,6 +62,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "knowledge.note": ENTRY,
     "collection.collection": ENTRY, "collection.collectionitem": RECORD,
+    "media.media": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
     "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
     "people.relationship": RECORD, "people.credit": RECORD,
@@ -110,6 +114,11 @@ NOT_WRITES = {
     "list_backups": "a read", "note_unexpected_failure": "records a local sync problem",
     "push": "sends bundles and marks local outbox rows", "set_machine_name": "local setup",
     "set_passphrase": "local key store",
+    "machine_key_id": "local setup lookup",
+    "seal_secret": "encryption", "open_secret": "decryption",
+    "check_upload_size": "a check", "check_primary_and_private": "a check",
+    "original_path": "a path builder", "small_path": "a path builder", "key_path": "a path builder",
+    "read_picture": "a read", "picture_problem": "a read",
 }  # fmt: skip
 # These operations apply peer revisions, replay backups, or issue sync resolutions.
 # Their dedicated tests distinguish changes that travel again from ones applied locally.
@@ -315,6 +324,13 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("remove_credit", lambda: people.remove_credit(credits_of("film")[0].pk, mode=PRIVATE)),
         ("set_sensitivity", lambda: vault.set_sensitivity(
             ctx["story"].pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=T0)),
+        ("add_media", lambda: put("photo", media.add_media(ctx["story"].pk, mode=PRIVATE,
+            files=[upload(), upload(data=private_picture())], private=False, now=T0)[1])),
+        ("set_primary", lambda: media.set_primary(ctx["photo"].pk, mode=PRIVATE, primary=True)),
+        ("set_private", lambda: media.set_private(ctx["photo"].pk, mode=PRIVATE, private=True)),
+        ("change_media", lambda: media.change_media(ctx["photo"].pk, mode=PRIVATE,
+            primary=True, private=False)),
+        ("delete_media", lambda: media.delete_media(ctx["photo"].pk, mode=PRIVATE)),
         ("set_rating", lambda: vault.set_rating(ctx["story"].pk, mode=PRIVATE, rating=8, now=T0)),
         ("set_favorite", lambda: vault.set_favorite(
             ctx["story"].pk, mode=PRIVATE, favorite=True, now=T0)),
@@ -414,7 +430,7 @@ def test_the_record_table_lists_every_model_as_it_is() -> None:
 
 def test_every_app_with_services_is_scanned() -> None:
     scanned = {m.__name__.split(".")[1] for m in _service_modules()}
-    assert {"vault", "fiction", "film", "people", "sync"} <= scanned
+    assert {"vault", "fiction", "film", "people", "sync", "media"} <= scanned
 
 
 def test_every_write_service_is_in_the_scripted_run() -> None:
@@ -423,7 +439,10 @@ def test_every_write_service_is_in_the_scripted_run() -> None:
 
 
 @pytest.mark.django_db
-def test_every_write_records_a_change_of_every_row_it_touches() -> None:
+def test_every_write_records_a_change_of_every_row_it_touches(
+    settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configure_drive(settings, tmp_path, monkeypatch)
     failures = []
     for step, call in _steps():
         known = set(SyncChange.objects.values_list("id", flat=True))

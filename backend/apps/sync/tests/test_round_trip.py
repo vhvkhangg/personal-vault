@@ -12,6 +12,8 @@ import pytest
 from django.apps import apps as django_apps
 from django.db.models import ProtectedError
 
+from apps.media.services import read_picture
+from apps.media.tests.factories import private_picture
 from apps.sync import records, services
 from apps.sync.models import Conflict
 from apps.sync.tests.fakes import FakeKeys
@@ -58,7 +60,7 @@ def test_a_populated_database_comes_back_whole(
 ) -> None:
     keys.set(SECRET)
     services.set_machine_name("desktop")
-    populate()
+    picture_id = populate()
     _, items = records.unsent_items()
     items = [dict(i, id=str(i["id"])) for i in items]
     before = _snapshot()
@@ -68,6 +70,7 @@ def test_a_populated_database_comes_back_whole(
     assert services.apply_received(now=NOW) == 1
     assert not Conflict.objects.exists()
     assert _snapshot() == before
+    assert read_picture(picture_id, mode=PrivacyMode.PRIVATE, small=False).data == private_picture()
     found = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PRIVATE, tag_ids=())
     assert found.groups  # the search index was rebuilt for what arrived
     hidden = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PUBLIC, tag_ids=())
