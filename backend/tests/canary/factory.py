@@ -17,6 +17,8 @@ from apps.film.services import add_episodes, create_film, update_episode, update
 from apps.finance import services as finance
 from apps.finance.models import Category, CategoryFlow, LedgerFlow, Wallet, WalletType
 from apps.knowledge.services import create_note
+from apps.location.models import Province, Ward
+from apps.location.services import create_place
 from apps.media.models import Media
 from apps.media.services import add_media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
@@ -176,12 +178,47 @@ def build_fixtures() -> Fixtures:
     _ledger(fixtures)
     _collections(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
+    _places(fixtures)
     _tag_notes(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
+
+
+def _places(fixtures: Fixtures) -> None:
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    private_ward = Ward.objects.get(province__code="68", name="Phường Xuân Hương - Đà Lạt")
+    for nsfw, override, code in (
+        (False, None, "79"),
+        (False, Sensitivity.PRIVATE, "68"),
+        (True, None, None),
+    ):
+        hidden = nsfw or override is not None
+        marker = f" {CANARY}" if hidden else ""
+        name = f"Synthetic place {code or 'abroad'}{marker}"
+        fields = {
+            "street": f"Synthetic street{marker}",
+            "review": f"Synthetic review{marker}",
+            "coordinates": "10.772300, 106.698000",
+            "place_type": "food",
+            "status": "visited",
+        }  # fmt: skip
+        place = create_place(
+            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)], nsfw=nsfw,
+            sensitivity_override=override,
+            fields={
+                **fields,
+                "province": Province.objects.get(code=code).pk if code else None,
+                "ward": private_ward.pk if code == "68" else None,
+                "country": Country.objects.get(code="JP").pk if not code else None,
+            },
+        )  # fmt: skip
+        ids = fixtures.private_ids if hidden else fixtures.public_ids
+        ids.extend([place.pk, *place.names.values_list("pk", flat=True)])
+        if hidden:
+            fixtures.private_names.append(name)
 
 
 def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:

@@ -23,6 +23,8 @@ from apps.finance.models import LedgerFlow
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
 from apps.knowledge.tests.factories import make_note
+from apps.location.models import Ward
+from apps.location.tests.factories import make_place
 from apps.media.services import add_media
 from apps.media.tests.factories import private_picture, upload
 from apps.people import services as people
@@ -63,6 +65,15 @@ def populate() -> UUID:
         "Ghi chú CANARY-PRIVATE", body="Công thức pha lạnh CANARY-PRIVATE", nsfw=True, at=NOW
     )
     vault.tag_entry(note.pk, tag.pk, mode=PRIVATE, now=NOW)
+    make_place(
+        "Địa điểm CANARY-PRIVATE",
+        now=NOW,
+        nsfw=True,
+        ward=Ward.objects.get(name="Phường Bến Thành").pk,
+        street="Đường CANARY-PRIVATE",
+        coordinates="10.772300, 106.698000",
+        review="Nhận xét CANARY-PRIVATE",
+    )
     movie = make_film("Phim")
     film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": story.pk})
     film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)

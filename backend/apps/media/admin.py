@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
+from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
@@ -149,7 +150,7 @@ class MediaAdmin(AdminBase):
         form = (
             AddMediaForm(request.POST, request.FILES, mode=mode)
             if request.method == "POST"
-            else AddMediaForm(mode=mode)
+            else AddMediaForm(initial={"entry": _preset_entry(request)}, mode=mode)
         )
         if form.is_valid():
             data = form.cleaned_data
@@ -195,3 +196,13 @@ class MediaAdmin(AdminBase):
         mode = request_mode(request)
         for row in queryset:
             services.delete_media(row.pk, mode=mode)
+
+
+def _preset_entry(request: HttpRequest) -> UUID | None:
+    value = request.GET.get("entry")
+    if value is None:
+        return None
+    try:
+        return UUID(value)
+    except ValueError:
+        return None

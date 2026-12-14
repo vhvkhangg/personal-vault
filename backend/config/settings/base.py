@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     "apps.people",
     "apps.finance",
     "apps.knowledge",
+    "apps.location",
     "apps.collection",
     "apps.media",
     "apps.sync",

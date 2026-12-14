@@ -47,6 +47,20 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(paths["/api/notes"]) == {"get", "post"}
     assert set(paths["/api/notes/{entry_id}"]) == {"get", "patch"}
     assert set(paths["/api/collections"]) == {"get", "post"}
+    assert set(paths["/api/places"]) == {"get", "post"}
+    assert set(paths["/api/places/{entry_id}"]) == {"get", "patch"}
+    assert set(paths["/api/provinces"]) == {"get"}
+    assert set(paths["/api/provinces/{province_id}/wards"]) == {"get"}
+    assert {item["name"] for item in paths["/api/places"]["get"]["parameters"]} == {
+        "type",
+        "status",
+        "province",
+        "country",
+        "tags",
+        "favorite",
+        "limit",
+        "offset",
+    }
     assert set(paths["/api/collections/{entry_id}"]) == {"get", "patch"}
     assert set(paths["/api/collections/{entry_id}/items"]) == {"get", "post"}
     assert set(paths["/api/collection-items/{item_id}"]) == {"patch", "delete"}

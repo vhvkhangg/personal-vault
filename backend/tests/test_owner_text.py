@@ -151,6 +151,7 @@ def test_management_commands_explain_their_own_options_in_vietnamese(app: str, n
         ("finance", "Tài chính"),
         ("collection", "Bộ sưu tập"),
         ("media", "Ảnh"),
+        ("location", "Địa điểm"),
     ],
 )
 def test_app_label_matches_the_spec(app: str, label: str) -> None:

@@ -1,0 +1,79 @@
+from typing import Literal
+from uuid import UUID
+
+from ninja import Schema
+from pydantic import ConfigDict, Field
+
+from apps.location import selectors
+from apps.location.models import Place, PlaceStatus, PlaceType
+from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
+from shared.privacy import Sensitivity
+
+
+class PlaceFilters(Schema):
+    type: PlaceType | Literal[""] | None = None
+    status: PlaceStatus | Literal[""] | None = None
+    province: UUID | None = None
+    country: UUID | None = None
+    tags: list[UUID] = Field(default_factory=list, max_length=MAX_TAG_FILTER)
+    favorite: bool | None = None
+
+
+class PlacePatch(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    place_type: PlaceType | Literal[""] = ""
+    status: PlaceStatus | Literal[""] = ""
+    street: str = ""
+    ward: UUID | None = None
+    province: UUID | None = None
+    country: UUID | None = None
+    coordinates: str = ""
+    review: str = ""
+
+
+class PlaceIn(PlacePatch):
+    names: list[NameIn] = Field(max_length=20)
+    nsfw: bool = False
+    sensitivity_override: Sensitivity | None = None
+
+
+class UnitRef(Schema):
+    id: UUID
+    name: str
+    closed: bool
+
+
+class UnitOut(Schema):
+    id: UUID
+    code: str
+    name: str
+
+
+class PlaceOut(EntryOut):
+    place_type: str
+    status: str
+    street: str
+    ward: UnitRef | None
+    province: UnitRef | None
+    country: UUID | None
+    address: str
+    latitude: str | None
+    longitude: str | None
+    review: str
+
+    @staticmethod
+    def resolve_address(place: Place) -> str:
+        return selectors.address_text(place)
+
+    @staticmethod
+    def resolve_country(place: Place) -> UUID | None:
+        return place.country_id
+
+    @staticmethod
+    def resolve_latitude(place: Place) -> str | None:
+        return None if place.latitude is None else f"{place.latitude:.6f}"
+
+    @staticmethod
+    def resolve_longitude(place: Place) -> str | None:
+        return None if place.longitude is None else f"{place.longitude:.6f}"

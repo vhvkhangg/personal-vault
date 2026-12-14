@@ -36,6 +36,7 @@ from apps.finance import services as finance
 from apps.finance.models import CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import currency_id
 from apps.knowledge import services as knowledge
+from apps.location import services as location
 from apps.media import services as media
 from apps.media.tests.factories import configure_drive, private_picture, upload
 from apps.people import services as people
@@ -49,6 +50,7 @@ from shared.privacy import PrivacyMode, Sensitivity
 
 PRIVATE = PrivacyMode.PRIVATE
 ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
+OFFICIAL_UNITS = "official list shipped with the code; a data migration loads it on each machine"
 
 # The record table (docs/modules/sync.md → Slice 1): what each model is for sync.
 # - ENTRY: an entry's own table (the entry and its module row travel as `vault.entry`);
@@ -61,6 +63,9 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "knowledge.note": ENTRY,
+    "location.place": ENTRY,
+    "location.province": (NOT_SYNCED, OFFICIAL_UNITS),
+    "location.ward": (NOT_SYNCED, OFFICIAL_UNITS),
     "collection.collection": ENTRY, "collection.collectionitem": RECORD,
     "media.media": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
@@ -84,6 +89,8 @@ NOT_SYNCED_APPS = {
 }
 # Public service functions that write nothing to sync, with the reason.
 NOT_WRITES = {
+    "load_admin_units": "the official reference list, never sent to the peer",
+    "clean_place_fields": "a check", "parse_coordinates": "a value parser",
     "clean_body": "a check", "check_tag_choice": "a check",
     "clean_description": "a check", "check_item_entry": "a check",
     "clean_item_note": "a check", "check_rank": "a check", "order_by_typed_numbers": "a check",
@@ -278,6 +285,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx["collection"].pk, mode=PRIVATE,
             item_ids=[ctx["item_film"].pk, ctx["item_note"].pk])),
         ("remove_item", lambda: collection.remove_item(ctx["item_film"].pk, mode=PRIVATE)),
+        ("create_place", lambda: put("place", location.create_place(
+            mode=PRIVATE, now=T0, names=name, fields={"coordinates": "10.7,106.2"}))),
+        ("update_place", lambda: location.update_place(
+            ctx["place"].pk, mode=PRIVATE, now=T0, changes={"street": "Đường A"})),
         ("add_episodes", lambda: film.add_episodes(
             ctx["film"].pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)),
         ("update_episode", lambda: film.update_episode(

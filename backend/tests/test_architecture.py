@@ -26,11 +26,15 @@ ALLOWED_NAMES = {
         "EntryName",  # finance wallet detail includes these shared record types
         "Tag",
         "Currency",  # the reference row provides each currency's precision
+        "Country",  # location's country selector annotates the rows of the reference list
         "Work",
         "ReleaseStatus",
         "ProgressStatus",
         "NameLanguage",
         "NAME_MAX_LENGTH",
+        "RATING_MIN",
+        "RATING_MAX",
+        "RATING_MESSAGE",
         "WORK_FIELD_ORDER",
     },
     # Its responses extend the shared entry shape and error body.
@@ -247,6 +251,7 @@ def test_checker_flags_model_imports_and_allows_services() -> None:
         "from apps.vault.kinds import REGISTRY\n"
         "from apps.vault import kinds\n"
         "from apps.vault.models import Entry, RATING_MAX\n"
+        "from apps.vault.models import Entry, ENTRY_ENTITY\n"
         "from apps.vault.selectors.visibility import entry_rows\n"
         "from apps.vault.selectors import _with_entry_fields, entry_rows\n"
         "import apps.vault.services.core\n"
@@ -304,6 +309,14 @@ PURE_SELECTOR_HELPERS = {
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
 }
+# These selectors read the shipped administrative catalogue, which has no owner data.
+OFFICIAL_UNIT_SELECTORS = {
+    ("location/selectors.py", name)
+    for name in (
+        "province_rows", "ward_rows", "province_choices", "ward_choices", "get_province",
+        "get_ward", "list_provinces", "province_wards", "search_wards", "search_provinces",
+    )
+}  # fmt: skip
 
 
 def selector_functions_missing_mode(source: str) -> list[str]:
@@ -345,7 +358,8 @@ def test_selectors_take_the_privacy_mode() -> None:
         for path in files
         if path.relative_to(APPS_DIR).parts[0] not in SELECTOR_MODE_EXEMPT
         for name in selector_functions_missing_mode(path.read_text(encoding="utf-8"))
-        if (path.relative_to(APPS_DIR).as_posix(), name) not in PURE_SELECTOR_HELPERS
+        if (path.relative_to(APPS_DIR).as_posix(), name)
+        not in PURE_SELECTOR_HELPERS | OFFICIAL_UNIT_SELECTORS
     ]
     assert problems == []
 

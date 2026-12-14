@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
+
+from django.db import transaction
+
+from apps.location import selectors
+from apps.location.admin_units import apply_units, read_units
+from apps.location.models import (
+    COORDINATES_MESSAGE,
+    LATITUDE_MAX,
+    LONGITUDE_MAX,
+    REVIEW_MAX,
+    STREET_MAX,
+    WARD_PROVINCE_HELP,
+    WARD_PROVINCE_MESSAGE,
+    Place,
+    PlaceStatus,
+    PlaceType,
+    Province,
+    Ward,
+)
+from apps.vault import selectors as vault_reads
+from apps.vault import services as vault
+from shared.privacy import PrivacyMode, Sensitivity
+from shared.text import clean_multiline
+
+PLACE_FIELDS = (
+    "place_type",
+    "status",
+    "street",
+    "ward",
+    "province",
+    "country",
+    "coordinates",
+    "review",
+)
+_COORDINATES = re.compile(r"\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*|\s+)(-?\d+(?:\.\d+)?)\s*")
+_PRECISION = Decimal("0.000001")
+
+
+class StreetTooLong(vault_reads.VaultError):
+    field = "street"
+    public_message = "Số nhà, đường dài quá 200 ký tự."
+
+
+class ReviewTooLong(vault_reads.VaultError):
+    field = "review"
+    public_message = "Nhận xét dài quá 20 000 ký tự."
+
+
+class InvalidCoordinates(vault_reads.VaultError):
+    field = "coordinates"
+    public_message = COORDINATES_MESSAGE
+
+
+class WardNotInProvince(vault_reads.VaultError):
+    field = "ward"
+    public_message = WARD_PROVINCE_MESSAGE
+
+    def __init__(self, ward: Ward) -> None:
+        self.public_message = (
+            f"Phường/xã này thuộc {ward.province.name}, không thuộc tỉnh/thành đã chọn. "
+            f"{WARD_PROVINCE_HELP}"
+        )
+
+
+class VietnamOnly(vault_reads.VaultError):
+    public_message = (
+        "Phường/xã và tỉnh/thành chỉ dùng cho địa điểm ở Việt Nam. "
+        "Ở nước khác, ghi cả địa chỉ vào ô Số nhà, đường."
+    )
+
+    def __init__(self, field: str) -> None:
+        self.field = field
+
+
+class UnitClosed(vault_reads.VaultError):
+    public_message = "Phường/xã hoặc tỉnh/thành này đã sáp nhập; hãy chọn đơn vị mới."
+
+    def __init__(self, field: str) -> None:
+        self.field = field
+
+
+class InvalidPlace(vault_reads.VaultError):
+    public_message = "Không sửa được trường này của địa điểm."
+
+    def __init__(self, field: str | None = None) -> None:
+        self.field = field
+
+
+def parse_coordinates(text: object) -> tuple[Decimal, Decimal] | None:
+    if not isinstance(text, str):
+        raise InvalidCoordinates
+    if not text.strip():
+        return None
+    match = _COORDINATES.fullmatch(text)
+    if match is None:
+        raise InvalidCoordinates
+    latitude, longitude = Decimal(match[1]), Decimal(match[2])
+    if latitude.copy_abs() > LATITUDE_MAX or longitude.copy_abs() > LONGITUDE_MAX:
+        raise InvalidCoordinates
+    return (
+        latitude.quantize(_PRECISION, rounding=ROUND_HALF_UP),
+        longitude.quantize(_PRECISION, rounding=ROUND_HALF_UP),
+    )
+
+
+def _reference_id(value: object, error: type[vault_reads.NotFoundError]) -> UUID | None:
+    if value is None or isinstance(value, UUID):
+        return value
+    if not isinstance(value, str):
+        raise error
+    try:
+        return UUID(value)
+    except ValueError as invalid:
+        raise error from invalid
+
+
+def _address_fields(
+    fields: Mapping[str, object], *, mode: PrivacyMode, current: Place | None
+) -> dict[str, UUID | None]:
+    ward_id = _reference_id(
+        fields.get("ward", current.ward_id if current else None), selectors.WardNotFound
+    )
+    province_id = _reference_id(
+        fields.get("province", current.province_id if current else None), selectors.ProvinceNotFound
+    )
+    country_id = _reference_id(
+        fields.get("country", current.country_id if current else None),
+        vault_reads.ReferenceNotFound,
+    )
+    ward = selectors.get_ward(ward_id) if ward_id is not None else None
+    province = selectors.get_province(province_id) if province_id is not None else None
+    country = selectors.get_country(country_id, mode=mode) if country_id is not None else None
+    if ward is not None:
+        if province is not None and province.pk != ward.province_id:
+            raise WardNotInProvince(ward)
+        province = ward.province
+        if ward.closed and (current is None or current.ward_id != ward.pk):
+            raise UnitClosed("ward")
+    if province is not None:
+        if province.closed and (current is None or current.province_id != province.pk):
+            raise UnitClosed("province")
+        if country is None:
+            country_id = selectors.vietnam_country_id(mode=mode)
+        elif country.code != "VN":
+            raise VietnamOnly("ward" if ward is not None else "province")
+    return {
+        "ward_id": ward.pk if ward is not None else None,
+        "province_id": province.pk if province is not None else None,
+        "country_id": country_id,
+    }
+
+
+def clean_place_fields(
+    fields: Mapping[str, object], *, mode: PrivacyMode, current: Place | None
+) -> dict[str, object]:
+    if set(fields).difference(PLACE_FIELDS):
+        raise InvalidPlace
+    clean: dict[str, object] = {}
+    for field, choices in (("place_type", PlaceType.values), ("status", PlaceStatus.values)):
+        value = fields.get(field, getattr(current, field, ""))
+        if value != "" and value not in choices:
+            raise InvalidPlace(field)
+        clean[field] = value
+
+    street = fields.get("street", current.street if current else "")
+    if not isinstance(street, str):
+        raise StreetTooLong
+    street = " ".join(unicodedata.normalize("NFC", street).split())
+    if len(street) > STREET_MAX:
+        raise StreetTooLong
+    review = fields.get("review", current.review if current else "")
+    if not isinstance(review, str):
+        raise ReviewTooLong
+    review = clean_multiline(review)
+    if len(review) > REVIEW_MAX:
+        raise ReviewTooLong
+
+    if "coordinates" in fields:
+        latitude, longitude = parse_coordinates(fields["coordinates"]) or (None, None)
+    else:
+        latitude, longitude = (current.latitude, current.longitude) if current else (None, None)
+    clean.update(street=street, review=review, latitude=latitude, longitude=longitude)
+    clean.update(_address_fields(fields, mode=mode, current=current))
+    return clean
+
+
+@transaction.atomic
+def create_place(
+    *,
+    mode: PrivacyMode,
+    now: datetime,
+    names: Sequence[vault.NewName],
+    fields: Mapping[str, object],
+    nsfw: bool = False,
+    sensitivity_override: Sensitivity | None = None,
+) -> Place:
+    if not names:
+        raise vault.InvalidName
+    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
+    values = clean_place_fields(fields, mode=mode, current=None)
+    place = vault.create_entry(
+        Place, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values
+    )
+    vault.ensure_still_visible(place.pk, mode=mode)
+    vault.add_names(place.pk, names, mode=mode, now=now)
+    return selectors.get_place(place.pk, mode=mode)
+
+
+@transaction.atomic
+def update_place(
+    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+) -> Place:
+    place = selectors.get_place(entry_id, mode=mode)
+    values = clean_place_fields(changes, mode=mode, current=place)
+    changed = {key: value for key, value in values.items() if getattr(place, key) != value}
+    if changed:
+        for key, value in changed.items():
+            setattr(place, key, value)
+        vault.save_with_stamp(place, now=now, fields=changed)
+        vault.ensure_still_visible(entry_id, mode=mode)
+    return place
+
+
+def load_admin_units() -> None:
+    apply_units(Province, Ward, read_units())

@@ -23,6 +23,8 @@ from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import Category, LedgerEntry, Wallet
 from apps.knowledge.models import Note
+from apps.location.admin_units import read_units
+from apps.location.models import Place
 from apps.media.models import Media
 from apps.media.tests.factories import picture_bytes, private_picture
 from apps.people.models import (
@@ -67,6 +69,7 @@ def _reference_id(collection: str, code: str) -> str:
 VIETNAM_ID = _reference_id("countries", "VN")  # the PRIVATE comic is from here
 JAPAN_ID = _reference_id("countries", "JP")  # the PRIVATE animated series is from here
 VND_ID = _reference_id("currencies", "VND")
+LAM_DONG_ID = next(row["id"] for row in read_units()["provinces"] if row["code"] == "68")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1284,6 +1287,62 @@ PROBES = [
         returns_data=False,
         leaky=True,
     ),
+    *(
+        Probe(endpoint=("GET", "/api/places"), path=f"/api/places{query}", returns_data=True)
+        for query in (
+            "",
+            "?type=food&status=visited",
+            f"?province={LAM_DONG_ID}",
+            f"?country={JAPAN_ID}",
+            f"?tags={SHARED_TAG_ID}",
+            f"?tags={ID}",
+        )
+    ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/places"),
+            path="/api/places",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new place {CANARY}", "language": "en"}],
+                    "street": f"Synthetic new street {CANARY}",
+                    "review": f"Synthetic new review {CANARY}",
+                    **flags,
+                }
+            ),
+            returns_data=True,
+            mutates=True,
+            differential_ignore=("id",),
+        )
+        for flags in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    ),
+    Probe(endpoint=("GET", "/api/places/{entry_id}"), path=f"/api/places/{ID}", returns_data=True),
+    Probe(
+        endpoint=("PATCH", "/api/places/{entry_id}"),
+        path=f"/api/places/{ID}",
+        body='{"status": "want"}',
+        returns_data=True,
+        mutates=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body='{"text": "synthetic review", "module": "location"}',
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body='{"text": "' + NAME + '", "kind": "location.place"}',
+        returns_data=True,
+        differential_ignore=CHECK_BY_DESIGN,
+    ),
+    Probe(
+        endpoint=("GET", "/api/provinces/{province_id}/wards"),
+        path=f"/api/provinces/{LAM_DONG_ID}/wards",
+        returns_data=False,
+        differential=True,
+    ),
     # Reference lists: public standards, no PRIVATE data by design (no positive control).
     *(
         Probe(endpoint=("GET", path), path=path, returns_data=False, differential=True)
@@ -1291,6 +1350,7 @@ PROBES = [
             "/api/reference/countries",
             "/api/reference/languages",
             "/api/reference/currencies",
+            "/api/provinces",
         )
     ),
     Probe(endpoint=("GET", "/api/health"), path="/api/health", returns_data=False),
@@ -1339,6 +1399,7 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/ledger/{entry_id}": (LedgerEntry,),
     "/api/categories/{category_id}": (Category,),
     "/api/notes/{entry_id}": (Note,),
+    "/api/places/{entry_id}": (Place,),
     "/api/collections/{entry_id}": (Collection,),
     "/api/collections/{entry_id}/items": (Collection,),
     "/api/collection-items/{item_id}": (CollectionItem,),
@@ -1354,6 +1415,7 @@ MODULE_LISTS = (
     "/api/accounts",
     "/api/wallets",
     "/api/notes",
+    "/api/places",
     "/api/collections",
 )
 

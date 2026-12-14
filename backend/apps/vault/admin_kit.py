@@ -195,7 +195,7 @@ class EntryAdminMixin(_EntryAdminBase):
             )
 
     def save_entry_extras(self, request: HttpRequest, obj: Entry, form: Any) -> None:
-        """Save the title, tags and favourite through their entry services."""
+        """Save the title, tags, favourite and rating through their entry services."""
         data, changed = form.cleaned_data, form.changed_data
         mode, now = request_mode(request), services.clock.now()
         if "name" in changed and data["name"] != getattr(obj, PRIMARY_NAME, None):
@@ -204,6 +204,8 @@ class EntryAdminMixin(_EntryAdminBase):
             services.set_entry_tags(obj.pk, data["tags"], mode=mode, now=now)
         if "favorite" in changed:
             services.set_favorite(obj.pk, mode=mode, now=now, favorite=data["favorite"])
+        if "rating" in changed and data["rating"] != obj.rating:
+            services.set_rating(obj.pk, mode=mode, now=now, rating=data["rating"])
 
     # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
     # the only ways an entry leaves, so sync records them (Phase 5).

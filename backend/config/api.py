@@ -18,6 +18,9 @@ from apps.film.api import episodes_router
 from apps.film.api import router as film_router
 from apps.finance.api import categories_router, ledger_router, wallets_router
 from apps.knowledge.api import router as notes_router
+from apps.location.api import provinces_router
+from apps.location.api import router as places_router
+from apps.location.services import WardNotInProvince
 from apps.media.api import router as media_router
 from apps.media.errors import FileError, MediaFileMissing
 from apps.people.api import (
@@ -84,6 +87,8 @@ api.add_router("/notes", notes_router)
 api.add_router("/collections", collections_router)
 api.add_router("/collection-items", collection_items_router)
 api.add_router("/media", media_router)
+api.add_router("/places", places_router)
+api.add_router("/provinces", provinces_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific
@@ -101,6 +106,12 @@ def not_found(request: HttpRequest, exc: NotFoundError) -> HttpResponse:
 def refused(request: HttpRequest, exc: VaultError) -> HttpResponse:
     # A fixed text per error class, never a value of the record (docs/privacy.md).
     return api.create_response(request, {"detail": type(exc).public_message}, status=400)
+
+
+@api.exception_handler(WardNotInProvince)
+def mismatched_address(request: HttpRequest, exc: WardNotInProvince) -> HttpResponse:
+    # The province named by this error comes from the official public list.
+    return api.create_response(request, {"detail": exc.public_message}, status=400)
 
 
 @api.exception_handler(FileError)

@@ -1,0 +1,282 @@
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+from django.test import Client
+
+from apps.location.models import Place, Province, Ward
+from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
+from apps.media import services as media
+from apps.media.tests.factories import configure_drive, picture_bytes, upload
+from apps.vault import services as vault
+from apps.vault.models import RATING_MESSAGE, Tag
+from shared.ids import new_id
+from tests.helpers import make_owner_client, unlock
+
+LIST = "/admin/location/place/"
+ADD = f"{LIST}add/"
+AUTOCOMPLETE = "/admin/autocomplete/"
+PROVINCES = "/admin/location/province/"
+WARDS = "/admin/location/ward/"
+MEDIA_ADD = "/admin/media/media/add/"
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def owner() -> Client:
+    client = make_owner_client()
+    unlock(client)
+    return client
+
+
+def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> None:
+    response = owner.get(ADD)
+    form = response.context["adminform"].form
+    assert list(form.fields) == [
+        "name",
+        "place_type",
+        "status",
+        "street",
+        "ward",
+        "province",
+        "country",
+        "coordinates",
+        "rating",
+        "review",
+        "tags",
+        "favorite",
+        "nsfw",
+        "sensitivity_override",
+    ]
+    assert form["name"].label == "Tên"
+    assert str(form["country"].value()) == country_id("VN")
+    assert form.fields["review"].widget.attrs["rows"] == 10
+    assert "Mở trên Google Maps" not in response.content.decode()
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    tag = Tag.objects.get(name="HE")
+    created = owner.post(
+        ADD,
+        {
+            "name": "Phở Gió",
+            "place_type": "food",
+            "status": "visited",
+            "ward": ward.pk,
+            "street": "12 Hoa Sữa",
+            "coordinates": "10.772300, 106.698000",
+            "rating": 8,
+            "review": "Nước dùng trong, nên gọi tái nạm.",
+            "tags": [tag.pk],
+        },
+    )
+    assert created.status_code == 302
+    place = Place.objects.get()
+    assert (place.province_id, place.rating) == (ward.province_id, 8)
+    assert str(place.country_id) == country_id("VN")
+    assert list(place.tag_links.values_list("tag_id", flat=True)) == [tag.pk]
+    vault.set_favorite(place.pk, mode=PRIVATE, now=T0, favorite=True)
+    html = owner.get(LIST).content.decode()
+    for label in ("Tên", "Loại", "Trạng thái", "Địa chỉ", "Điểm", "★", "Cập nhật"):
+        assert f">{label}<" in html
+    for cell in (
+        "Phở Gió",
+        "Quán ăn",
+        "Đã đến",
+        "12 Hoa Sữa, Phường Bến Thành, Thành phố Hồ Chí Minh",
+        "14/12/2026 16:20",
+        "8",
+    ):
+        assert f">{cell}<" in html
+    edit = f"{LIST}{place.pk}/change/"
+    response = owner.get(edit)
+    assert response.context["adminform"].form["province"].value() == ward.province_id
+    html = response.content.decode()
+    assert (
+        'href="https://www.google.com/maps/search/?api=1&amp;query=10.772300%2C106.698000"'
+        ' target="_blank" rel="noopener noreferrer">Mở trên Google Maps</a>'
+    ) in html
+    assert "Chưa có ảnh." in html
+    assert f'href="{MEDIA_ADD}?entry={place.pk}">Thêm ảnh</a>' in html
+    assert owner.post(edit, {"name": "Phở Gió", "coordinates": "", "rating": ""}).status_code == 302
+    place.refresh_from_db()
+    assert (place.latitude, place.longitude, place.rating) == (None, None, None)
+    assert "Mở trên Google Maps" not in owner.get(edit).content.decode()
+
+
+def test_want_to_go_filter_then_edit_and_show_foreign_address(owner: Client) -> None:
+    lam_dong = Province.objects.get(name="Tỉnh Lâm Đồng")
+    assert (
+        owner.post(
+            ADD,
+            {
+                "name": "Hồ Tuyền Lâm",
+                "place_type": "nature",
+                "status": "want",
+                "province": lam_dong.pk,
+            },
+        ).status_code
+        == 302
+    )
+    place = Place.objects.get()
+    html = owner.get(LIST, {"status": "want", "province": str(lam_dong.pk)}).content.decode()
+    assert "Hồ Tuyền Lâm" in html
+    assert "Muốn đến" in html
+    assert "Hồ Tuyền Lâm" not in owner.get(LIST, {"status": "visited"}).content.decode()
+    assert (
+        owner.post(
+            f"{LIST}{place.pk}/change/",
+            {
+                "name": "Hồ Tuyền Lâm",
+                "place_type": "nature",
+                "status": "visited",
+                "province": lam_dong.pk,
+                "rating": 9,
+            },
+        ).status_code
+        == 302
+    )
+    place.refresh_from_db()
+    assert (place.status, place.rating) == ("visited", 9)
+    assert (
+        owner.post(
+            ADD,
+            {
+                "name": "Ichiran Shibuya",
+                "country": country_id("JP"),
+                "street": "1-22-7 Jinnan, Shibuya, Tokyo",
+            },
+        ).status_code
+        == 302
+    )
+    html = owner.get(LIST, {"country": country_id("JP")}).content.decode()
+    assert "1-22-7 Jinnan, Shibuya, Tokyo" in html
+    assert "Hồ Tuyền Lâm" not in html
+
+
+def test_validation_messages_are_attached_to_the_correct_fields(owner: Client) -> None:
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    province = Province.objects.get(name="Tỉnh Lâm Đồng")
+    cases: list[tuple[dict[str, str | UUID], str, str]] = [
+        (
+            {"ward": ward.pk, "province": province.pk}, "ward",
+            "Phường/xã này thuộc Thành phố Hồ Chí Minh, không thuộc tỉnh/thành đã chọn. "
+            "Để trống ô Tỉnh/thành thì app tự điền.",
+        ),
+        (
+            {"ward": ward.pk, "country": country_id("JP")}, "ward",
+            "Phường/xã và tỉnh/thành chỉ dùng cho địa điểm ở Việt Nam. Ở nước khác, "
+            "ghi cả địa chỉ vào ô Số nhà, đường.",
+        ),
+        ({"coordinates": "10,7723 106,698"}, "coordinates",
+         "Tọa độ là vĩ độ, kinh độ dạng số thập phân, ví dụ: 10.772300, 106.698000."),
+        ({"coordinates": "200, 106.7"}, "coordinates",
+         "Tọa độ là vĩ độ, kinh độ dạng số thập phân, ví dụ: 10.772300, 106.698000."),
+        ({"street": "a" * 201}, "street", "Số nhà, đường dài quá 200 ký tự."),
+        ({"review": "a" * 20_001}, "review", "Nhận xét dài quá 20 000 ký tự."),
+        ({"rating": "8.5"}, "rating", RATING_MESSAGE),
+    ]  # fmt: skip
+    for data, field, message in cases:
+        response = owner.post(ADD, {"name": "Phở Gió", **data})
+        assert response.context["adminform"].form.errors[field] == [message]
+    assert not Place.objects.exists()
+
+
+def test_autocomplete_hides_closed_wards_but_keeps_the_current_ward(owner: Client) -> None:
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    place = make_place(ward=ward.pk)
+    query = {
+        "app_label": "location",
+        "model_name": "place",
+        "field_name": "ward",
+        "term": "BẾN THÀNH",
+    }
+    assert {"id": str(ward.pk), "text": str(ward)} in owner.get(AUTOCOMPLETE, query).json()[
+        "results"
+    ]
+    Ward.objects.filter(pk=ward.pk).update(closed=True)
+    assert str(ward.pk) not in {
+        row["id"] for row in owner.get(AUTOCOMPLETE, query).json()["results"]
+    }
+    edit = f"{LIST}{place.pk}/change/"
+    assert "Phường Bến Thành" in owner.get(edit).content.decode()
+    assert "(đã sáp nhập)" in owner.get(edit).content.decode()
+    assert (
+        owner.post(
+            edit,
+            {
+                "name": "Phở Gió",
+                "ward": ward.pk,
+                "province": ward.province_id,
+                "review": "Hay",
+            },
+        ).status_code
+        == 302
+    )
+    place.refresh_from_db()
+    assert (place.ward_id, place.review) == (ward.pk, "Hay")
+    owner.post("/api/privacy/lock")
+    assert owner.get(AUTOCOMPLETE, query).status_code == 302
+
+
+def test_unit_pages_are_read_only_sorted_searchable_and_filterable(owner: Client) -> None:
+    ward = Ward.objects.select_related("province").get(name="Phường Bến Thành")
+    province = Province.objects.get(name="Tỉnh An Giang")
+    for url, row in ((PROVINCES, province), (WARDS, ward)):
+        page = owner.get(url)
+        assert page.context["has_add_permission"] is False
+        rows = list(page.context["cl"].result_list)
+        assert [unit.position for unit in rows] == sorted(unit.position for unit in rows)
+        view = owner.get(f"{url}{row.pk}/change/")
+        assert view.status_code == 200
+        assert not view.context["has_change_permission"]
+        assert not view.context["has_delete_permission"]
+        assert owner.get(f"{url}add/").status_code == 403
+        assert owner.post(f"{url}{row.pk}/change/", {"name": "Sửa thử"}).status_code == 403
+        assert owner.get(f"{url}{row.pk}/delete/").status_code == 403
+    assert province == owner.get(PROVINCES).context["cl"].result_list[0]
+    assert list(owner.get(PROVINCES, {"q": "an giang"}).context["cl"].result_list) == [province]
+    page = owner.get(WARDS, {"q": "bến thành", "province": str(ward.province_id)})
+    assert list(page.context["cl"].result_list) == [ward]
+
+
+def test_place_photos_show_main_first_and_media_add_preset(
+    owner: Client,
+    settings: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    place = make_place()
+    edit = f"{LIST}{place.pk}/change/"
+    assert "Chưa có ảnh." in owner.get(edit).content.decode()
+    media_dir = configure_drive(settings, tmp_path, monkeypatch)
+    primary, secondary = media.add_media(
+        place.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=picture_bytes(color="blue"), name="second.png")],
+        private=False,
+    )
+    html = owner.get(edit).content.decode()
+    assert f'<img src="/api/media/{primary.pk}/small" width="80" alt="">' in html
+    assert html.index(f"/api/media/{primary.pk}/small") < html.index(
+        f"/api/media/{secondary.pk}/small"
+    )
+    for blob in media_dir.rglob("*"):
+        if blob.is_file():
+            blob.unlink()
+    problem = media.picture_problem(primary)
+    assert problem is not None
+    assert problem in owner.get(edit).content.decode()
+    preset = owner.get(MEDIA_ADD, {"entry": str(place.pk)})
+    assert preset.context["form"]["entry"].value() == place.pk
+    assert "Phở Gió (Địa điểm)" in preset.content.decode()
+    for value in ("not-a-uuid", str(new_id())):
+        html = owner.get(MEDIA_ADD, {"entry": value}).content.decode()
+        assert f'<option value="{place.pk}" selected>' not in html
+
+
+def test_place_address_truncates_and_deletion_moves_to_trash(owner: Client) -> None:
+    place = make_place(street="A" * 70)
+    assert f">{'A' * 60}…</td>" in owner.get(LIST).content.decode()
+    assert owner.post(f"{LIST}{place.pk}/delete/", {"post": "yes"}).status_code == 302
+    place.refresh_from_db()
+    assert place.deleted_at is not None

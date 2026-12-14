@@ -1,0 +1,352 @@
+"""The PRIVATE-mode place editor and public reference catalogue."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Literal, cast
+from uuid import UUID
+
+from django import forms
+from django.contrib import admin
+from django.db.models import Model, QuerySet
+from django.http import HttpRequest
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.html import format_html, format_html_join
+
+from apps.location import selectors, services
+from apps.location.displays import coordinates_text
+from apps.location.models import STREET_HELP, Place, Province, Ward
+from apps.media import selectors as media_reads
+from apps.media import services as media
+from apps.vault import selectors as vault_reads
+from apps.vault import services as vault
+from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, TagFilter, TaggedEntryForm
+from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, NameLanguage
+from shared.privacy import request_mode
+
+if TYPE_CHECKING:
+    AdminBase = admin.ModelAdmin[Place]
+    UnitAdminBase = admin.ModelAdmin[Any]
+else:
+    AdminBase = UnitAdminBase = admin.ModelAdmin
+
+FORM_FIELDS = (
+    "name", "place_type", "status", "street", "ward", "province", "country",
+    "coordinates", "rating", "review", "tags", "favorite", *SENSITIVITY_FIELDS,
+)  # fmt: skip
+PHOTOS_ATTR = "pv_location_photos"
+RATING_ERRORS = dict.fromkeys(("invalid", "min_value", "max_value"), RATING_MESSAGE)
+
+
+class PlaceForm(TaggedEntryForm):
+    street = forms.CharField(label="Số nhà, đường", required=False, help_text=STREET_HELP)
+    coordinates = forms.CharField(
+        label="Tọa độ",
+        required=False,
+        help_text=(
+            "Vĩ độ, kinh độ. Ví dụ: 10.772300, 106.698000. Trên Google Maps, nhấp chuột phải "
+            "vào điểm rồi nhấp dòng số đầu tiên để chép."
+        ),
+    )
+    rating = forms.IntegerField(
+        label="Điểm", required=False, min_value=RATING_MIN, max_value=RATING_MAX,
+        error_messages=RATING_ERRORS, help_text="Chấm sau khi đã đến. Để trống nếu chưa.",
+    )  # fmt: skip
+
+    class Meta:
+        model = Place
+        fields = FORM_FIELDS
+        widgets = {"review": forms.Textarea(attrs={"rows": 10})}
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        place = self.instance
+        if "name" in self.fields:
+            self.fields["name"].label = "Tên"
+            self.fields[
+                "name"
+            ].help_text = "Ví dụ: Phở Gió. Hai địa điểm trùng tên (như hai chi nhánh) vẫn lưu được."
+        ward = self.fields.get("ward")
+        if isinstance(ward, forms.ModelChoiceField):
+            ward.queryset = selectors.ward_choices(place.ward_id)
+        province = self.fields.get("province")
+        if isinstance(province, forms.ModelChoiceField):
+            province.queryset = selectors.province_choices(place.province_id)
+        country_field = self.fields.get("country")
+        if isinstance(country_field, forms.ModelChoiceField):
+            countries = selectors.countries(mode=self.mode)
+            country_field.choices = [
+                ("", "---------"), *((country.pk, country.name_vi) for country in countries),
+            ]  # fmt: skip
+            if place._state.adding:
+                self.initial["country"] = next(
+                    country.pk for country in countries if country.code == "VN"
+                )
+        self.initial["coordinates"] = coordinates_text(place)
+
+    def place_fields(self) -> dict[str, object]:
+        data = self.cleaned_data
+        values = {field: data[field] for field in services.PLACE_FIELDS if field in data}
+        for field in ("ward", "province", "country"):
+            if field in values and data[field] is not None:
+                values[field] = data[field].pk
+        return values
+
+    def _get_validation_exclusions(self) -> set[str]:
+        # Django's FK model validation reapplies the open-only limit even after the form
+        # accepts the current closed ward. The service validates both cases on every write.
+        # The protected hook exists at runtime but is absent from django-stubs.
+        excluded: set[str] = super()._get_validation_exclusions()  # type: ignore[misc]
+        return excluded | {"ward"}
+
+    def _describe_closed_choices(self) -> None:
+        for field, lookup in (("ward", selectors.get_ward), ("province", selectors.get_province)):
+            if not self.has_error(field, "invalid_choice"):
+                continue
+            try:
+                unit = lookup(UUID(self[field].data))
+            except ValueError, vault_reads.NotFoundError:
+                continue
+            if unit.closed:
+                del self.errors[field]
+                self.add_error(field, services.UnitClosed.public_message)
+
+    def clean(self) -> dict[str, Any]:
+        data = super().clean() or self.cleaned_data
+        self._describe_closed_choices()
+        if any(self.has_error(field) for field in services.PLACE_FIELDS):
+            return data
+        current = None if self.instance._state.adding else self.instance
+        try:
+            cleaned = services.clean_place_fields(
+                self.place_fields(), mode=self.mode, current=current
+            )
+        except vault_reads.VaultError as error:
+            self.add_error(getattr(error, "field", None), error.public_message)
+        else:
+            data.update(street=cleaned["street"], review=cleaned["review"])
+        return data
+
+
+class PlaceChoiceFilter(admin.SimpleListFilter):
+    parameter_name: Literal["place_type", "status"]
+
+    def lookups(self, request: HttpRequest, model_admin: AdminBase) -> list[tuple[str, str]]:
+        return selectors.place_choices(self.parameter_name, mode=request_mode(request))
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Place]) -> QuerySet[Place]:
+        selected = self.value()
+        return queryset if selected is None else queryset.filter(**{self.parameter_name: selected})
+
+
+class TypeFilter(PlaceChoiceFilter):
+    title = "loại"
+    parameter_name = "place_type"
+
+
+class StatusFilter(PlaceChoiceFilter):
+    title = "trạng thái"
+    parameter_name = "status"
+
+
+class ProvinceFilter(admin.SimpleListFilter):
+    title = "tỉnh/thành"
+    parameter_name = "province"
+
+    def lookups(self, request: HttpRequest, model_admin: AdminBase) -> list[tuple[str, str]]:
+        return [
+            (str(row.pk), str(row)) for row in selectors.place_provinces(mode=request_mode(request))
+        ]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Place]) -> QuerySet[Place]:
+        return _filter_uuid(queryset, "province_id", self.value())
+
+
+class CountryFilter(admin.SimpleListFilter):
+    title = "quốc gia"
+    parameter_name = "country"
+
+    def lookups(self, request: HttpRequest, model_admin: AdminBase) -> list[tuple[str, str]]:
+        return [
+            (str(row.pk), row.name_vi)
+            for row in selectors.place_countries(mode=request_mode(request))
+        ]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Place]) -> QuerySet[Place]:
+        return _filter_uuid(queryset, "country_id", self.value())
+
+
+def _filter_uuid[M: Model](rows: QuerySet[M], field: str, value: str | None) -> QuerySet[M]:
+    if value is None:
+        return rows
+    try:
+        return rows.filter(**{field: UUID(value)})
+    except ValueError:
+        return rows.none()
+
+
+@admin.register(Place)
+class PlaceAdmin(EntryAdminMixin, AdminBase):
+    form = PlaceForm
+    list_display = (
+        "title",
+        "type_label",
+        "status_label",
+        "address",
+        "rating_display",
+        "star",
+        "updated",
+    )
+    list_filter = (TypeFilter, StatusFilter, ProvinceFilter, CountryFilter, TagFilter, "favorite")
+    autocomplete_fields = ("ward",)
+    readonly_fields = ("map_link", "photos")
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Place]:
+        return selectors.list_places(mode=request_mode(request))
+
+    def get_form(
+        self, request: HttpRequest, obj: Place | None = None, change: bool = False, **kwargs: Any
+    ) -> type[PlaceForm]:
+        form = cast("type[PlaceForm]", super().get_form(request, obj, change=change, **kwargs))
+        form.mode = request_mode(request)
+        return form
+
+    def get_fields(self, request: HttpRequest, obj: Place | None = None) -> tuple[str, ...]:
+        if obj is None:
+            return FORM_FIELDS
+        fields = list(FORM_FIELDS)
+        if obj.latitude is not None:
+            fields.insert(fields.index("coordinates") + 1, "map_link")
+        return (*fields, "photos")
+
+    def get_object(
+        self, request: HttpRequest, object_id: str, from_field: str | None = None
+    ) -> Place | None:
+        place = super().get_object(request, object_id, from_field)
+        if place is not None:
+            setattr(
+                place, PHOTOS_ATTR, media_reads.list_media(place.pk, mode=request_mode(request))
+            )
+        return place
+
+    @admin.display(description="Tên")
+    def title(self, obj: Place) -> str:
+        return self.primary_name(obj)
+
+    @admin.display(description="Loại", empty_value="—")
+    def type_label(self, obj: Place) -> str | None:
+        return obj.get_place_type_display() or None
+
+    @admin.display(description="Trạng thái", empty_value="—")
+    def status_label(self, obj: Place) -> str | None:
+        return obj.get_status_display() or None
+
+    @admin.display(description="Địa chỉ", empty_value="—")
+    def address(self, obj: Place) -> str | None:
+        address = selectors.address_text(obj)
+        return f"{address[:60]}…" if len(address) > 60 else address or None
+
+    @admin.display(description="Điểm", empty_value="—")
+    def rating_display(self, obj: Place) -> int | None:
+        return obj.rating
+
+    @admin.display(description="★", empty_value="")
+    def star(self, obj: Place) -> str:
+        return "★" if obj.favorite else ""
+
+    @admin.display(description="Cập nhật")
+    def updated(self, obj: Place) -> str:
+        return timezone.localtime(obj.updated_at).strftime("%d/%m/%Y %H:%M")
+
+    @admin.display(description="Bản đồ")
+    def map_link(self, obj: Place) -> str:
+        if obj.latitude is None or obj.longitude is None:
+            return ""
+        url = f"https://www.google.com/maps/search/?api=1&query={obj.latitude:.6f}%2C{obj.longitude:.6f}"
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener noreferrer">Mở trên Google Maps</a>', url
+        )
+
+    @admin.display(description="Ảnh")
+    def photos(self, obj: Place) -> str:
+        images = (
+            (
+                media.picture_problem(picture)
+                or format_html(
+                    '<img src="{}" width="80" alt="">',
+                    reverse("api:media_small", args=[picture.pk]),
+                ),
+            )
+            for picture in getattr(obj, PHOTOS_ATTR, ())
+        )
+        thumbnails = format_html_join("", "<span>{}</span> ", images)
+        add = reverse("admin:media_media_add") + f"?entry={obj.pk}"
+        return format_html('{}<p><a href="{}">Thêm ảnh</a></p>', thumbnails or "Chưa có ảnh.", add)
+
+    def save_model(self, request: HttpRequest, obj: Place, form: Any, change: bool) -> None:
+        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
+        if change:
+            saved = services.update_place(obj.pk, mode=mode, now=now, changes=form.place_fields())
+            self.save_entry_extras(request, saved, form)
+            self.save_sensitivity(request, saved, form)
+        else:
+            saved = services.create_place(
+                mode=mode, now=now, names=[vault.NewName(data["name"], NameLanguage.VI)],
+                fields=form.place_fields(), nsfw=data["nsfw"],
+                sensitivity_override=data["sensitivity_override"] or None,
+            )  # fmt: skip
+            self.save_entry_extras(request, saved, form)
+        obj.pk = saved.pk
+
+
+class ReadOnlyUnitAdmin(UnitAdminBase):
+    ordering = ("position",)
+
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        return False
+
+
+@admin.register(Province)
+class ProvinceAdmin(ReadOnlyUnitAdmin):
+    fields = list_display = ("code", "name", "closed")
+    search_fields = ("name",)
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Province]:
+        return selectors.province_rows()
+
+    def get_search_results(
+        self, request: HttpRequest, queryset: QuerySet[Province], search_term: str
+    ) -> tuple[QuerySet[Province], bool]:
+        return selectors.search_provinces(queryset, search_term), False
+
+
+class WardProvinceFilter(admin.SimpleListFilter):
+    title = "tỉnh/thành"
+    parameter_name = "province"
+
+    def lookups(self, request: HttpRequest, model_admin: UnitAdminBase) -> list[tuple[str, str]]:
+        return [(str(row.pk), str(row)) for row in selectors.province_rows()]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Ward]) -> QuerySet[Ward]:
+        return _filter_uuid(queryset, "province_id", self.value())
+
+
+@admin.register(Ward)
+class WardAdmin(ReadOnlyUnitAdmin):
+    fields = list_display = ("code", "name", "province", "closed")
+    search_fields = ("normalized",)
+    list_filter = (WardProvinceFilter,)
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Ward]:
+        return selectors.ward_rows()
+
+    def get_search_results(
+        self, request: HttpRequest, queryset: QuerySet[Ward], search_term: str
+    ) -> tuple[QuerySet[Ward], bool]:
+        return selectors.search_wards(queryset, search_term), False

@@ -32,6 +32,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "collection_collection" not in tables
     assert "collection_collectionitem" not in tables
     assert "media_media" not in tables
+    assert "location_place" not in tables
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
     assert {
@@ -46,7 +47,32 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "collection_collection",
         "collection_collectionitem",
         "media_media",
+        "location_place",
+        "location_province",
+        "location_ward",
     } <= set(tables)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_location_data_migration_can_be_reversed_and_applied_again() -> None:
+    previous = ("location", "0001_initial")
+    call_command("migrate", *previous, verbosity=0)
+    apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    province = apps.get_model("location", "Province")
+    ward = apps.get_model("location", "Ward")
+    try:
+        call_command("migrate", "location", "zero", verbosity=0)
+        call_command("migrate", *previous, verbosity=0)
+        assert not ward.objects.exists()
+        call_command("migrate", "location", verbosity=0)
+        ids = set(ward.objects.values_list("id", flat=True))
+        assert len(ids) == 3321
+        assert province.objects.count() == 34
+        call_command("migrate", *previous, verbosity=0)
+        assert set(ward.objects.values_list("id", flat=True)) == ids
+    finally:
+        call_command("migrate", "location", verbosity=0)
+    assert set(ward.objects.values_list("id", flat=True)) == ids
 
 
 @pytest.mark.django_db(transaction=True)
