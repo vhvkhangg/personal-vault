@@ -7,8 +7,8 @@ session-start hook prints it every time.
 ## Now
 - **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
   (notes), 2 (collections) and 3 (media) done. Slice 4 `location`: spec and plan
-  `docs/plans/7-4-location.md` written; step **owner approves the ask-first items in
-  the plan (xlrd one-off, data migration)**, then Codex implements. Phase 5 slice 10
+  `docs/plans/7-4-location.md` written, ask-first items approved (owner, 2026-12-14);
+  step **implementing (Codex)**. Phase 5 slice 10
   (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

@@ -14,6 +14,7 @@ patch exists (`AGENTS.md` → Versions). Update through `/version-check`.
 | Git for Windows | 2.56.1 | GitHub Releases, winget | 2026-11-25 | `core.longpaths true` set globally |
 | Node.js | 22.19.0 (already installed) | — | 2026-11-25 | Only for Archify now; UI phase pins the LTS |
 | Babel (one-off, not a dependency) | 2.18.0 | PyPI | 2026-11-26 | CLDR names (vi, en), currency symbols and decimals for `scripts/gen_reference_data.py`, run with `uv run --with babel==2.18.0`. Owner approved 2026-11-26. 2.19.0 was < 2 weeks old |
+| xlrd (one-off, not a dependency) | 2.0.2 | PyPI | 2026-12-14 | Reads the statistics office's `.xls` exports for `scripts/gen_admin_units.py`, run with `uv run --no-project --with xlrd==2.0.2`; latest stable (2025-06-14), pure Python, checked on Python 3.14. Owner approved 2026-12-14 |
 
 Verified on 2026-11-25: Python 3.14 `uuid.uuid7()` returns version-7 UUIDs.
 
