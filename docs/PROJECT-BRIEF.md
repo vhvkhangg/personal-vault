@@ -109,7 +109,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 
 ### 4.4 Mã hóa, sao lưu, khôi phục (đơn giản)
 
-- **Một passphrase chung do tôi nhập**, mã hóa theo chuẩn age/scrypt. Dùng cho gói đồng bộ, bản sao lưu và media PRIVATE.
+- **Một passphrase chung do tôi nhập**, mã hóa theo chuẩn age/scrypt. Dùng cho gói đồng bộ, bản sao lưu và mọi media (mọi ảnh đều mã hóa, cả ảnh PUBLIC; chủ dự án chốt 2026-12-14).
 - Mỗi máy nhập passphrase một lần, lưu vào Windows Credential Manager qua `keyring`.
 - Tôi tự cất passphrase trong Google Password Manager hoặc Bitwarden, và chép thêm một bản ra giấy. Quên passphrase là mất bản sao lưu.
 - Sao lưu: mỗi ngày chạy `VACUUM INTO` → mã hóa → `PV-Backup/` trên Drive. Giữ 14 bản theo ngày và 12 bản theo tháng.
@@ -131,7 +131,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 | Laptop có được ghi không | Có, như máy bàn |
 | Xung đột | **Hỏi tôi chọn tay.** Hiện hai bản cạnh nhau theo từng trường, chọn A/B hoặc từng trường. Một máy xóa, máy kia sửa cũng là xung đột. Không tự ghi đè |
 | Kiểm tra | Test kịch bản: cả hai cùng sửa, xóa vs sửa, đổi mức nhạy cảm, gói đến không theo thứ tự, gói trùng |
-| Media | File nằm trong thư mục Drive, DB lưu đường dẫn tương đối. Media PRIVATE được mã hóa bằng passphrase, nên Explorer và Drive web không hiện được thumbnail |
+| Media | File nằm trong thư mục Drive (`PV-Media/`), đường dẫn tương đối tính từ mã ảnh. Mọi ảnh đều được mã hóa (chủ dự án chốt 2026-12-14), nên Explorer và Drive web không hiện được thumbnail |
 | Dung lượng media ước tính | < 20 GB [ƯT] |
 
 ---

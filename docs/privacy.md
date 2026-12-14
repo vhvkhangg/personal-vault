@@ -23,7 +23,9 @@ Resolved in one place (`apps/vault/sensitivity.py`), in this order:
 5. Nothing applies → PRIVATE (fail-closed).
 
 A child record (ledger line, decision history row) has its owner entry's sensitivity.
-Media follows its owner record; unattached media is PRIVATE.
+Media follows its owner record; unattached media is PRIVATE. An image may also be
+marked Riêng tư, which hides it even when its entry is PUBLIC (owner, 2026-12-14;
+[modules/media.md](modules/media.md)).
 
 Fail-closed also covers sources that are not plain entries:
 

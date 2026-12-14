@@ -82,8 +82,9 @@ flowchart TD
 ## Keys
 
 One passphrase typed by the owner, stored once per machine in Windows Credential
-Manager through `keyring`. Used for sync bundles, backups and PRIVATE media. Losing it
-means losing the backups; the owner keeps copies in a password manager and on paper.
+Manager through `keyring`. Used for sync bundles, backups and media (every image is
+sealed with a per-machine key that the passphrase seals: [modules/media.md](modules/media.md)).
+Losing it means losing the backups and the images; the owner keeps copies in a password manager and on paper.
 
 ## Required tests
 

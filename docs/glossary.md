@@ -36,6 +36,9 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Địa điểm | Location | A place with address and coordinates |
 | Ghi chú | Note (`knowledge`) | A tagged markdown note |
 | Bộ sưu tập | Collection | Ordered list of mixed entries |
+| Ảnh | Media (`media.Media`) | A picture attached to an entry, sealed in `PV-Media/` |
+| Ảnh chính | Primary image (`is_primary`) | The entry's poster, avatar or cover; one per entry |
+| Ảnh nhỏ | Small picture | The 480 px WebP copy shown in lists |
 | Nhật ký | Journal entry | A dated journal post; several per day allowed |
 | Gói thay đổi | Change bundle | Encrypted file of changes used for sync |
 | Hộp thư đi | Outbox | Changes waiting to be bundled and pushed |
