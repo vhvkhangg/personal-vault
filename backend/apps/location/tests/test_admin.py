@@ -218,6 +218,35 @@ def test_autocomplete_hides_closed_wards_but_keeps_the_current_ward(owner: Clien
     assert owner.get(AUTOCOMPLETE, query).status_code == 302
 
 
+@pytest.mark.parametrize("origin_closed", [False, True], ids=["open-origin", "closed-origin"])
+def test_editing_ward_in_admin_moves_the_place_when_the_province_box_is_unchanged(
+    owner: Client,
+    origin_closed: bool,
+) -> None:
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    destination = Ward.objects.get(name="Phường Xuân Hương - Đà Lạt")
+    place = make_place(ward=ward.pk)
+    if origin_closed:
+        Ward.objects.filter(pk=ward.pk).update(closed=True)
+        Province.objects.filter(pk=ward.province_id).update(closed=True)
+    edit = f"{LIST}{place.pk}/change/"
+    form = owner.get(edit).context["adminform"].form
+    assert form["province"].value() == ward.province_id
+
+    edited = owner.post(
+        edit,
+        {
+            "name": "Phở Gió",
+            "ward": destination.pk,
+            "province": form["province"].value(),
+        },
+    )
+
+    assert edited.status_code == 302
+    place.refresh_from_db()
+    assert (place.ward_id, place.province_id) == (destination.pk, destination.province_id)
+
+
 def test_unit_pages_are_read_only_sorted_searchable_and_filterable(owner: Client) -> None:
     ward = Ward.objects.select_related("province").get(name="Phường Bến Thành")
     province = Province.objects.get(name="Tỉnh An Giang")

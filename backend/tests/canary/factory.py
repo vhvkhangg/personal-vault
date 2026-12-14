@@ -190,10 +190,10 @@ def build_fixtures() -> Fixtures:
 def _places(fixtures: Fixtures) -> None:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
     private_ward = Ward.objects.get(province__code="68", name="Phường Xuân Hương - Đà Lạt")
-    for nsfw, override, code in (
-        (False, None, "79"),
-        (False, Sensitivity.PRIVATE, "68"),
-        (True, None, None),
+    for nsfw, override, code, coordinates in (
+        (False, None, "79", "10.772300, 106.698000"),
+        (False, Sensitivity.PRIVATE, "68", "11.930501, 108.447901"),
+        (True, None, None, "35.689502, 139.691702"),
     ):
         hidden = nsfw or override is not None
         marker = f" {CANARY}" if hidden else ""
@@ -201,7 +201,7 @@ def _places(fixtures: Fixtures) -> None:
         fields = {
             "street": f"Synthetic street{marker}",
             "review": f"Synthetic review{marker}",
-            "coordinates": "10.772300, 106.698000",
+            "coordinates": coordinates,
             "place_type": "food",
             "status": "visited",
         }  # fmt: skip

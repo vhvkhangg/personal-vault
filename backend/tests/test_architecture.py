@@ -26,7 +26,7 @@ ALLOWED_NAMES = {
         "EntryName",  # finance wallet detail includes these shared record types
         "Tag",
         "Currency",  # the reference row provides each currency's precision
-        "Country",  # location's country selector annotates the rows of the reference list
+        "Country",  # location's country selector types the rows of the reference list
         "Work",
         "ReleaseStatus",
         "ProgressStatus",

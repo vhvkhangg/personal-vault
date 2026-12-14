@@ -18,7 +18,6 @@ from apps.location.models import (
     REVIEW_MAX,
     STREET_MAX,
     WARD_PROVINCE_HELP,
-    WARD_PROVINCE_MESSAGE,
     Place,
     PlaceStatus,
     PlaceType,
@@ -61,7 +60,7 @@ class InvalidCoordinates(vault_reads.VaultError):
 
 class WardNotInProvince(vault_reads.VaultError):
     field = "ward"
-    public_message = WARD_PROVINCE_MESSAGE
+    public_message = "Phường/xã này không thuộc tỉnh/thành đã chọn."
 
     def __init__(self, ward: Ward) -> None:
         self.public_message = (
@@ -125,11 +124,12 @@ def _reference_id(value: object, error: type[vault_reads.NotFoundError]) -> UUID
 def _address_fields(
     fields: Mapping[str, object], *, mode: PrivacyMode, current: Place | None
 ) -> dict[str, UUID | None]:
+    current_province_id = current.province_id if current is not None else None
     ward_id = _reference_id(
         fields.get("ward", current.ward_id if current else None), selectors.WardNotFound
     )
     province_id = _reference_id(
-        fields.get("province", current.province_id if current else None), selectors.ProvinceNotFound
+        fields.get("province", current_province_id), selectors.ProvinceNotFound
     )
     country_id = _reference_id(
         fields.get("country", current.country_id if current else None),
@@ -139,13 +139,17 @@ def _address_fields(
     province = selectors.get_province(province_id) if province_id is not None else None
     country = selectors.get_country(country_id, mode=mode) if country_id is not None else None
     if ward is not None:
-        if province is not None and province.pk != ward.province_id:
+        if (
+            province_id is not None
+            and province_id != current_province_id
+            and province_id != ward.province_id
+        ):
             raise WardNotInProvince(ward)
         province = ward.province
         if ward.closed and (current is None or current.ward_id != ward.pk):
             raise UnitClosed("ward")
     if province is not None:
-        if province.closed and (current is None or current.province_id != province.pk):
+        if province.closed and province.pk != current_province_id:
             raise UnitClosed("province")
         if country is None:
             country_id = selectors.vietnam_country_id(mode=mode)
@@ -226,6 +230,7 @@ def update_place(
             setattr(place, key, value)
         vault.save_with_stamp(place, now=now, fields=changed)
         vault.ensure_still_visible(entry_id, mode=mode)
+        return selectors.get_place(entry_id, mode=mode)
     return place
 
 

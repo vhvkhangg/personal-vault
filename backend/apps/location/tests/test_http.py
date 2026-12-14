@@ -126,6 +126,21 @@ def test_http_address_validation_returns_the_public_ward_message(owner: Client) 
     }
 
 
+def test_patching_only_the_ward_moves_the_place_to_its_province(owner: Client) -> None:
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    destination = Ward.objects.select_related("province").get(name="Phường Xuân Hương - Đà Lạt")
+    place = make_place(ward=ward.pk)
+    detail = f"{URL}/{place.pk}"
+
+    edited = owner.patch(detail, {"ward": str(destination.pk)}, content_type=JSON)
+
+    assert edited.status_code == 200
+    assert edited.json()["ward"]["id"] == str(destination.pk)
+    assert edited.json()["province"]["id"] == str(destination.province_id)
+    assert edited.json()["address"] == f"{destination.name}, {destination.province.name}"
+    assert owner.get(detail).json() == edited.json()
+
+
 def test_reference_routes_have_the_same_open_rows_in_both_modes(owner: Client) -> None:
     first = Province.objects.get(name="Tỉnh An Giang")
     ward = Ward.objects.get(name="Phường Bến Thành")

@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from apps.location import selectors, services
-from apps.location.displays import coordinates_text
+from apps.location.displays import coordinates_text, format_coordinate
 from apps.location.models import STREET_HELP, Place, Province, Ward
 from apps.media import selectors as media_reads
 from apps.media import services as media
@@ -262,7 +262,8 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     def map_link(self, obj: Place) -> str:
         if obj.latitude is None or obj.longitude is None:
             return ""
-        url = f"https://www.google.com/maps/search/?api=1&query={obj.latitude:.6f}%2C{obj.longitude:.6f}"
+        point = f"{format_coordinate(obj.latitude)}%2C{format_coordinate(obj.longitude)}"
+        url = f"https://www.google.com/maps/search/?api=1&query={point}"
         return format_html(
             '<a href="{}" target="_blank" rel="noopener noreferrer">Mở trên Google Maps</a>', url
         )

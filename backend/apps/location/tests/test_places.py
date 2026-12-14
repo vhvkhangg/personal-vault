@@ -90,11 +90,27 @@ def test_ward_requires_its_province_and_a_vietnamese_address() -> None:
     for field, key in (("ward", ward.pk), ("province", others.pk)):
         with pytest.raises(services.VietnamOnly):
             _make_with_fields({"country": country_id("JP"), field: key})
-    row = make_place(ward=ward.pk)
-    other_ward = Ward.objects.filter(province=others).first()
-    assert other_ward is not None
-    with pytest.raises(services.WardNotInProvince):
-        services.update_place(row.pk, mode=PRIVATE, now=T0, changes={"ward": other_ward.pk})
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("province_selection", ["omitted", "empty", "current", "destination"])
+def test_changing_ward_uses_its_province_when_the_selection_agrees(
+    province_selection: str,
+) -> None:
+    ward = Ward.objects.get(name="Phường Bến Thành")
+    destination = Ward.objects.get(name="Phường Xuân Hương - Đà Lạt")
+    place = make_place(ward=ward.pk)
+    changes: dict[str, object] = {"ward": destination.pk}
+    if province_selection != "omitted":
+        changes["province"] = {
+            "empty": None,
+            "current": ward.province_id,
+            "destination": destination.province_id,
+        }[province_selection]
+
+    saved = services.update_place(place.pk, mode=PRIVATE, now=T0, changes=changes)
+
+    assert (saved.ward_id, saved.province_id) == (destination.pk, destination.province_id)
 
 
 @pytest.mark.django_db

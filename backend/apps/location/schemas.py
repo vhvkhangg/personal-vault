@@ -5,6 +5,7 @@ from ninja import Schema
 from pydantic import ConfigDict, Field
 
 from apps.location import selectors
+from apps.location.displays import format_coordinate
 from apps.location.models import Place, PlaceStatus, PlaceType
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
 from shared.privacy import Sensitivity
@@ -72,8 +73,8 @@ class PlaceOut(EntryOut):
 
     @staticmethod
     def resolve_latitude(place: Place) -> str | None:
-        return None if place.latitude is None else f"{place.latitude:.6f}"
+        return None if place.latitude is None else format_coordinate(place.latitude)
 
     @staticmethod
     def resolve_longitude(place: Place) -> str | None:
-        return None if place.longitude is None else f"{place.longitude:.6f}"
+        return None if place.longitude is None else format_coordinate(place.longitude)

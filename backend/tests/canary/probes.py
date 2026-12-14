@@ -1324,11 +1324,14 @@ PROBES = [
         returns_data=True,
         mutates=True,
     ),
-    Probe(
-        endpoint=("POST", "/api/search/module"),
-        path="/api/search/module",
-        body='{"text": "synthetic review", "module": "location"}',
-        returns_data=True,
+    *(
+        Probe(
+            endpoint=("POST", "/api/search/module"),
+            path="/api/search/module",
+            body=json.dumps({"text": text, "module": "location"}),
+            returns_data=True,
+        )
+        for text in ("synthetic review", "xuân hương")
     ),
     Probe(
         endpoint=("POST", "/api/dedup"),
