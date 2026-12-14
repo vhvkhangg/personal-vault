@@ -109,6 +109,23 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Hai ghi chú trùng tiêu đề vẫn lưu được. Ghi chú đánh dấu NSFW hoặc Riêng tư chỉ hiện ở
   chế độ riêng tư. Xóa ghi chú là bỏ vào thùng rác.
 
+### Bộ sưu tập
+
+- Vào **Bộ sưu tập → Thêm**. Nhập **Tên** (ví dụ "Top truyện cổ trang") và **Mô tả**
+  nếu muốn. Tag, Yêu thích, NSFW và Riêng tư dùng như ở Ghi chú.
+- Bảng **Các mục** ở cuối trang: chọn **Mục** ở dòng trống (truyện, phim, người, tài
+  khoản, ví, ghi chú; hiện dạng "Tên (Loại)") và viết **Ghi chú** nếu muốn, tối đa
+  1 000 ký tự. Mục phải có sẵn trong module của nó, ví dụ thêm truyện ở **Truyện →
+  Thêm** trước. Cần thêm nhiều mục thì lưu rồi mở lại: mỗi lần có 3 dòng trống mới.
+- Đổi thứ tự bằng cách gõ số vào **Thứ tự**: có A, B, C, D, gõ `2` cho D thì thành A, D,
+  B, C. Để trống Thứ tự thì mục mới đứng cuối. Tick **Xóa** để bỏ mục khỏi bộ sưu tập
+  (truyện hay phim đó vẫn còn).
+- Một mục chỉ có một lần trong mỗi bộ sưu tập, nhưng có thể nằm trong nhiều bộ sưu tập.
+  Bộ sưu tập không chứa bộ sưu tập khác.
+- Ở chế độ công khai, mục riêng tư bị ẩn hẳn: số mục và số thứ tự chỉ đếm các mục còn
+  lại. Mục bỏ vào thùng rác cũng biến khỏi bộ sưu tập; khôi phục thì nó trở lại gần chỗ
+  cũ. Bộ sưu tập không có điểm, dùng ★ Yêu thích.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.

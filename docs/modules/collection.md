@@ -213,3 +213,11 @@ canary; `SYNC_TABLE` and the owner-text checks cover both models.
 Decisions (owner, 2026-12-13): no collection inside a collection; an optional note per
 item, longer than 200 characters (Claude set 1 000); an optional description; "Nằm trong
 bộ sưu tập" on other pages waits for the UI; no rating, ★ Yêu thích, as for notes.
+Settled in the build (reviews 2026-12-14): the stored `position` is a 64-bit integer (on
+SQLite the same column as a small one; it may pass the rank limit after many appends,
+and only ranks are ever shown or compared). The admin form detects a stale table by a
+fingerprint of the items' ids and revs, checked in the form validation, which runs under
+the admin's IMMEDIATE write transaction, so nothing can change between the check and
+the save. The table skips Django's per-row constraint check: the form checks duplicates
+over the rows kept after Xóa, so removing an item and adding the same entry again in one
+save works.
