@@ -44,8 +44,8 @@ class CollectionItem(models.Model):
         verbose_name="mục",
     )
     note = models.TextField("ghi chú", blank=True)
-    # A stored position can span gaps from invisible rows or past removals. The
-    # input rank limit is independent so those gaps cannot refuse a PUBLIC append.
+    # Stored order may exceed the rank limit after many appends. Only ranks among
+    # visible items are shown, accepted as input or compared with an input rank.
     position = models.PositiveBigIntegerField("thứ tự")
     rev = models.UUIDField("phiên bản", default=new_id, editable=False)
 

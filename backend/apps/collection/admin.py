@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django import forms
-from django.contrib import admin, messages
+from django.contrib import admin
 from django.contrib.admin.views.main import ChangeList
 from django.db.models import QuerySet
 from django.forms.formsets import ManagementForm
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest
 from django.utils import timezone
 from django.utils.functional import cached_property
 
@@ -118,6 +118,12 @@ class ItemForm(ItemFormBase):
         model = CollectionItem
         fields = ("rank", "entry", "note")
 
+    def validate_constraints(self) -> None:
+        """The formset checks duplicates after planned deletions against its snapshot.
+
+        The add service and the database enforce uniqueness when the item is written.
+        """
+
     def clean_rank(self) -> int | None:
         rank = self.cleaned_data["rank"]
         try:
@@ -183,21 +189,21 @@ class ItemFormSet(ItemFormSetBase):
         form.fields["DELETE"].label = "Xóa"
         form.fields["DELETE"].widget.attrs["aria-label"] = "Xóa"
 
-    def check_snapshot(self, current: Iterable[CollectionItem]) -> None:
-        if self.data.get(self.add_prefix(ITEM_SNAPSHOT)) != _snapshot(current):
-            raise services.ItemsChanged
-
     def clean(self) -> None:
-        try:
-            self.check_snapshot(self.get_queryset())
-            submitted = [form.instance.pk for form in self.initial_forms]
-            if len(submitted) != len(self.old_ranks) or set(submitted) != self.old_ranks.keys():
-                raise services.ItemsChanged
-        except services.ItemsChanged as error:
-            raise forms.ValidationError(error.public_message) from error
+        # The admin POST holds the SQLite write lock from validation through saving.
+        submitted_snapshot = self.data.get(self.add_prefix(ITEM_SNAPSHOT))
+        submitted = [form.instance.pk for form in self.initial_forms]
+        if (
+            submitted_snapshot != _snapshot(self.get_queryset())
+            or len(submitted) != len(self.old_ranks)
+            or set(submitted) != self.old_ranks.keys()
+        ):
+            raise forms.ValidationError(services.ItemsChanged.public_message)
 
         # A saved row owns its entry unless it is marked for deletion. Check it before
         # any new row, regardless of where another browser tab placed its fields.
+        # Django's uniqueness pass can include deleted rows when a different row has
+        # errors, so check the kept rows here even when the formset is invalid.
         seen: set[UUID] = set()
         for form in self.kept_forms():
             entry = form.cleaned_data.get("entry")
@@ -206,7 +212,6 @@ class ItemFormSet(ItemFormSetBase):
             if entry.pk in seen:
                 form.add_error("entry", services.DuplicateCollectionItem.public_message)
             seen.add(entry.pk)
-        super().clean()
 
     def kept_forms(self) -> Iterator[forms.ModelForm[CollectionItem]]:
         for form in self.forms:
@@ -317,7 +322,6 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
         self, request: HttpRequest, form: Any, formset: ItemFormSet, change: bool
     ) -> None:
         collection_id, mode = form.instance.pk, request_mode(request)
-        formset.check_snapshot(selectors.items_in_order(collection_id, mode=mode))
         # Django reads these lists for its admin change history. Keep all actual writes in
         # the collection services, including inserts and deletes that would bypass outbox.
         formset.new_objects = []
@@ -348,16 +352,3 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
             rows.append(services.TypedRow(item.pk, data["rank"], old_rank))
         order = cast("list[UUID]", services.order_by_typed_numbers(rows))
         services.reorder_items(collection_id, mode=mode, item_ids=order)
-
-    def change_view(
-        self,
-        request: HttpRequest,
-        object_id: str,
-        form_url: str = "",
-        extra_context: dict[str, Any] | None = None,
-    ) -> HttpResponse:
-        try:
-            return super().change_view(request, object_id, form_url, extra_context)
-        except services.ItemsChanged as error:
-            messages.error(request, error.public_message)
-            return HttpResponseRedirect(request.path)

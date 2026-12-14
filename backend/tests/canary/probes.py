@@ -1134,21 +1134,29 @@ PROBES = [
         differential_ignore=("id",),  # the new link gets a fresh UUID on each request
         mutates=True,
     ),
-    Probe(
-        endpoint=("POST", "/api/collections/{entry_id}/items"),
-        path=f"/api/collections/{PUBLIC_COLLECTION}/items",
-        body=json.dumps({"entry": ID}),
-        targets=(Entry,),
-        returns_data=True,
-        differential_ignore=("id",),  # the new link gets a fresh UUID on each request
-        mutates=True,
+    *(
+        Probe(
+            endpoint=("POST", "/api/collections/{entry_id}/items"),
+            path=f"/api/collections/{PUBLIC_COLLECTION}/items",
+            body=json.dumps({"entry": ID, **order}),
+            targets=(Entry,),
+            returns_data=True,
+            differential_ignore=("id",),  # the new link gets a fresh UUID on each request
+            mutates=True,
+        )
+        # 3 appends after the two PUBLIC items, even though PRIVATE sees a third.
+        for order in ({}, {"position": 1}, {"position": 3})
     ),
-    Probe(
-        endpoint=("PATCH", "/api/collection-items/{item_id}"),
-        path=f"/api/collection-items/{ID}",
-        body="{}",  # still returns the current note, sensitive when either end is PRIVATE
-        returns_data=True,
-        mutates=True,
+    *(
+        Probe(
+            endpoint=("PATCH", "/api/collection-items/{item_id}"),
+            path=f"/api/collection-items/{ID}",
+            body=body,  # returns the current note when the item is visible
+            returns_data=True,
+            mutates=True,
+        )
+        # 2 is the shown rank of the PUBLIC item immediately after the hidden one.
+        for body in ("{}", '{"position": 1}', '{"position": 2}')
     ),
     Probe(
         endpoint=("DELETE", "/api/collection-items/{item_id}"),

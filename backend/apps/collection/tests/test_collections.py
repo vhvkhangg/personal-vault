@@ -73,8 +73,19 @@ def test_update_only_description_and_resend_keeps_rev() -> None:
         assert (
             services.update_collection(row.pk, mode=PUBLIC, now=T0, changes=changes).rev == row.rev
         )
-    with pytest.raises(services.InvalidCollection):
-        services.update_collection(row.pk, mode=PRIVATE, now=T0, changes={"name": "Mới"})
+    assert SyncChange.objects.count() == before
+
+
+@pytest.mark.django_db
+def test_update_refuses_fields_other_than_description() -> None:
+    row = make_collection(description="Giới thiệu")
+    before = SyncChange.objects.count()
+    with pytest.raises(services.InvalidCollectionChange) as error:
+        services.update_collection(
+            row.pk, mode=PRIVATE, now=T0, changes={"name": "Mới", "description": "Mô tả mới"}
+        )
+    assert error.value.public_message == "Bộ sưu tập chỉ đổi được mô tả."
+    assert selectors.get_collection(row.pk, mode=PRIVATE).description == "Giới thiệu"
     assert SyncChange.objects.count() == before
 
 

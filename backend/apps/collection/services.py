@@ -30,6 +30,10 @@ class InvalidCollection(vault_reads.VaultError):
     public_message = "Mô tả dài quá 2 000 ký tự."
 
 
+class InvalidCollectionChange(vault_reads.VaultError):
+    public_message = "Bộ sưu tập chỉ đổi được mô tả."
+
+
 class InvalidItemNote(vault_reads.VaultError):
     public_message = "Ghi chú của mục dài quá 1 000 ký tự."
 
@@ -118,7 +122,7 @@ def update_collection(
 ) -> Collection:
     row = selectors.get_collection(entry_id, mode=mode)
     if changes.keys() - {"description"}:
-        raise InvalidCollection
+        raise InvalidCollectionChange
     if "description" not in changes:
         return row
     description = clean_description(changes["description"])

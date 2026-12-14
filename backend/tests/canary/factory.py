@@ -135,7 +135,7 @@ def build_fixtures() -> Fixtures:
     _note(fixtures, private=False, kind=JOINED_KIND, body="shown body")
     # PRIVATE: one per resolution path.
     _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True)
-    _note(  # shares three characters with the PUBLIC "花园日记" (trigram path competes)
+    private_override = _note(  # competes with the PUBLIC "花园日记" in the trigram path
         fixtures,
         private=True,
         kind=PUBLIC_KIND,
@@ -171,7 +171,7 @@ def build_fixtures() -> Fixtures:
     _credits(fixtures)
     _categories(fixtures)
     _ledger(fixtures)
-    _collections(fixtures, trashed_entry=to_trash[0].pk)
+    _collections(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _tag_notes(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -180,7 +180,7 @@ def build_fixtures() -> Fixtures:
     return fixtures
 
 
-def _collections(fixtures: Fixtures, *, trashed_entry: UUID) -> None:
+def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
     public_name = "Synthetic winter collection"
     private_name = f"Synthetic winter collection {CANARY}"
@@ -201,11 +201,10 @@ def _collections(fixtures: Fixtures, *, trashed_entry: UUID) -> None:
     set_favorite(public.pk, mode=mode, now=now, favorite=True)
     set_favorite(private.pk, mode=mode, now=now, favorite=True)
     visible = fixtures.public_ids[0]
-    hidden = fixtures.private_ids[0]
     assert fixtures.public_person is not None
     for collection_id, entry_id, is_private in (
         (public.pk, visible, False),
-        (public.pk, hidden, True),
+        (public.pk, hidden_entry, True),
         (public.pk, fixtures.public_person, False),
         (public.pk, trashed_entry, False),
         (private.pk, visible, True),

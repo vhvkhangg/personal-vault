@@ -78,18 +78,16 @@ def test_public_add_uses_visible_last_and_refuses_insertion() -> None:
 
 
 @pytest.mark.django_db
-def test_public_append_ignores_the_storage_gap_left_by_hidden_items() -> None:
+def test_public_append_accepts_a_stored_position_beyond_the_input_rank_limit() -> None:
     row = make_collection()
-    hidden = make_note("Mục CANARY-PRIVATE", nsfw=True)
     visible = make_note("Mục công khai")
     extra = make_note("Mục mới")
-    services.add_item(row.pk, mode=PRIVATE, entry_id=hidden.pk)
     item = services.add_item(row.pk, mode=PRIVATE, entry_id=visible.pk)
-    # A saved position at the input limit represents a previous PRIVATE ordering
-    # with many hidden rows. PUBLIC mode only sees rank 1.
+    # Simulate the stored order after many appends and removals.
     item.position = 32_767
     vault.save_record(item, fields=["position"])
     inserted = services.add_item(row.pk, mode=PUBLIC, entry_id=extra.pk, position=2)
+    assert inserted.position == 32_768
     assert item_ids(row.pk, mode=PUBLIC) == [item.pk, inserted.pk]
     assert selectors.get_item(item.pk, mode=PUBLIC).rev == item.rev
 

@@ -43,7 +43,11 @@ def test_create_list_detail_patch_and_filters(owner: Client) -> None:
     response = owner.patch(url, {"description": "Mới"}, content_type=JSON)
     assert response.status_code == 200
     assert response.json()["description"] == "Mới"
-    assert owner.patch(url, {"name": "Khác"}, content_type=JSON).status_code == 400
+    refused = owner.patch(url, {"name": "x"}, content_type=JSON)
+    assert (refused.status_code, refused.json()) == (
+        400,
+        {"detail": "Bộ sưu tập chỉ đổi được mô tả."},
+    )
     make_collection("Bộ khác")
     tag = Tag.objects.get(name="HE").pk
     vault.tag_entry(UUID(entry_id), tag, mode=PRIVATE, now=T0)
@@ -138,6 +142,7 @@ def test_module_search_only_indexes_collection_text_and_dedup_uses_kind(owner: C
 def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Client) -> None:
     row = make_collection("Bản thử", description="Dòng một\nDòng hai")
     hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
+    public_row = make_collection("Bộ công khai")
     shown, hidden = make_note("Mục A"), make_note("Mục CANARY-PRIVATE", nsfw=True)
     vault.add_name(
         row.pk, mode=PRIVATE, text="Draft", language=NameLanguage.EN, primary=False, now=T0
@@ -147,6 +152,7 @@ def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Cli
     services.add_item(row.pk, mode=PRIVATE, entry_id=hidden.pk, note="CANARY-PRIVATE")
     services.add_item(row.pk, mode=PRIVATE, entry_id=shown.pk, note="Nhớ đọc\nlại")
     services.add_item(hidden_row.pk, mode=PRIVATE, entry_id=shown.pk)
+    services.add_item(public_row.pk, mode=PUBLIC, entry_id=shown.pk)
     response = owner.get("/api/export/collections")
     assert response.status_code == 200
     assert response["Content-Disposition"] == 'attachment; filename="collections.md"'
@@ -164,4 +170,5 @@ def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Cli
         "1. Mục CANARY-PRIVATE (Ghi chú) — CANARY-PRIVATE; "
         "2. Mục A (Ghi chú) — Nhớ đọc lại | Dòng một Dòng hai | ✓ |" in private
     )
-    assert "| Bộ CANARY-PRIVATE |" in private
+    assert "| Bộ CANARY-PRIVATE |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  | ✓ |" in private
+    assert "| Bộ công khai |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  |  |" in private

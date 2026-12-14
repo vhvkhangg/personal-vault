@@ -103,11 +103,9 @@ def test_admin_add_edit_and_reorder_walkthrough(
             f"{prefix}-2-entry": note.pk,
         }
     )
-    before = len(selectors.list_items(row.pk, mode=PRIVATE))
     removed = inline.initial_forms[0].instance
     assert owner.post(url, data).status_code == 302
     items = selectors.list_items(row.pk, mode=PRIVATE)
-    assert len(items) == before
     assert [(i.rank, i.entry.id) for i in items] == [(1, film.pk), (2, note.pk)]
     assert Entry.objects.filter(pk=story.pk, deleted_at=None).exists()
     assert all(
@@ -122,6 +120,34 @@ def test_admin_add_edit_and_reorder_walkthrough(
     row.refresh_from_db()
     assert row.updated_at == T0
     assert row.rev == created_rev
+
+
+def test_admin_can_remove_and_add_the_same_entry_in_one_save(owner: Client) -> None:
+    row, note = make_collection(), make_note()
+    old = services.add_item(row.pk, mode=PRIVATE, entry_id=note.pk, note="Ghi chú cũ")
+    url = f"{LIST}{row.pk}/change/"
+    data, prefix = _data(owner, url)
+    data.update(
+        {
+            f"{prefix}-0-DELETE": "on",
+            f"{prefix}-1-entry": note.pk,
+            f"{prefix}-1-note": "Ghi chú mới",
+        }
+    )
+    previous_change = SyncChange.objects.latest("id").pk
+
+    assert owner.post(url, data).status_code == 302
+    [new] = selectors.list_items(row.pk, mode=PRIVATE)
+    assert new.id != old.pk
+    assert (new.entry.id, new.note, new.rank) == (note.pk, "Ghi chú mới", 1)
+    assert list(
+        SyncChange.objects.filter(entity="collection.collectionitem", pk__gt=previous_change)
+        .order_by("id")
+        .values_list("entity_id", "operation", "base_rev")
+    ) == [
+        (old.pk, SyncOperation.TOMBSTONE, old.rev),
+        (new.id, SyncOperation.UPSERT, None),
+    ]
 
 
 @pytest.mark.parametrize("saved_duplicate", [False, True])
@@ -147,11 +173,36 @@ def test_admin_row_errors_write_nothing(owner: Client, saved_duplicate: bool) ->
     assert response.status_code == 200
     errors = _inline(response).forms
     assert errors[1]["entry"].errors == ["Mục này đã có trong bộ sưu tập."]
+    assert errors[1].non_field_errors() == []
     assert errors[2]["entry"].errors == ["Bộ sưu tập không chứa bộ sưu tập khác."]
     assert errors[2]["rank"].errors == ["Thứ tự từ 1 đến 32 767."]
     assert errors[2]["note"].errors == ["Ghi chú của mục dài quá 1 000 ký tự."]
     assert SyncChange.objects.count() == before
     assert selectors.get_collection(row.pk, mode=PRIVATE).description == ""
+
+
+def test_admin_reports_only_the_invalid_row_when_replacing_an_item(owner: Client) -> None:
+    row, note = make_collection(), make_note()
+    services.add_item(row.pk, mode=PRIVATE, entry_id=note.pk)
+    url = f"{LIST}{row.pk}/change/"
+    data, prefix = _data(owner, url)
+    data.update(
+        {
+            f"{prefix}-0-DELETE": "on",
+            f"{prefix}-1-entry": note.pk,
+            f"{prefix}-2-entry": make_note("Mục khác").pk,
+            f"{prefix}-2-rank": 0,
+        }
+    )
+    before = SyncChange.objects.count()
+
+    response = owner.post(url, data)
+    assert response.status_code == 200
+    formset = _inline(response)
+    assert formset.forms[2]["rank"].errors == ["Thứ tự từ 1 đến 32 767."]
+    assert not formset.forms[1].errors
+    assert not formset.non_form_errors()
+    assert SyncChange.objects.count() == before
 
 
 @pytest.mark.parametrize("change", ["add", "remove", "update"])
