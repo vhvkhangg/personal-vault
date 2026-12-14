@@ -20,7 +20,9 @@ Làm một lần cho laptop, một lần cho máy bàn.
 2. Chọn một thư mục trong Google Drive mà cả hai máy cùng thấy, ví dụ
    `G:\My Drive\PersonalVault`. Tạo tệp `.env` ở thư mục repo (chép từ `.env.example`)
    và thêm dòng: `PV_SYNC_DIR=G:\My Drive\PersonalVault`. App tự tạo `PV-Sync` và
-   `PV-Backup` bên trong.
+   `PV-Backup` bên trong; `PV-Media` (ảnh) có từ lần thêm ảnh đầu tiên. Nên bấm chuột
+   phải vào thư mục đó trong Explorer → **Available offline** (Luôn giữ trên thiết bị)
+   để ảnh mở ngay, không phải chờ Drive tải.
 3. Tạo cơ sở dữ liệu và tài khoản đăng nhập (mật khẩu ít nhất 12 ký tự):
    ```powershell
    $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py migrate; uv run python backend/manage.py createsuperuser
@@ -126,6 +128,22 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   lại. Mục bỏ vào thùng rác cũng biến khỏi bộ sưu tập; khôi phục thì nó trở lại gần chỗ
   cũ. Bộ sưu tập không có điểm, dùng ★ Yêu thích.
 
+### Ảnh
+
+- Vào **Ảnh → Thêm**. Chọn **Mục** (ví dụ "Truyện A (Truyện)") và một hoặc nhiều tệp
+  ảnh: JPG, PNG, WebP hoặc GIF, mỗi ảnh tối đa 30 MB, mỗi lần tối đa 10 ảnh và 200 MB.
+  Ảnh HEIC của iPhone: đổi sang JPG trước. Một tệp lỗi thì cả lần thêm không lưu gì,
+  form báo tên tệp và lý do.
+- Ảnh đầu tiên của một mục tự thành **Ảnh chính** (poster, ảnh đại diện). Muốn đổi: mở
+  ảnh khác, tick Ảnh chính, lưu. Danh sách Ảnh hiện ảnh nhỏ, mục, kích thước, ngày thêm.
+- Tick **Riêng tư** để ẩn một ảnh ở chế độ công khai dù mục là công khai; ảnh riêng tư
+  không làm ảnh chính được. Mục bị ẩn (NSFW, Riêng tư) hay vào thùng rác thì mọi ảnh của
+  nó cũng ẩn theo.
+- Mọi ảnh được khóa bằng passphrase trong `PV-Media` trên Drive: mở bằng Explorer hay
+  Drive web chỉ thấy tệp `.age`. **Quên passphrase là mất cả ảnh.** Xóa ảnh trong app
+  chỉ bỏ nó khỏi app; tệp trên Drive vẫn còn.
+- "Ảnh chưa tải về máy này…" ở máy kia: chờ Google Drive tải xong, ảnh tự hiện.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
@@ -134,6 +152,10 @@ Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
    đã tải lên xong.
 2. Trên máy bàn: bật máy, đợi Google Drive tải xong, rồi mới mở app. App tự đồng bộ khi
    mở; 3 truyện hiện ra.
+
+Hai máy cùng thêm ảnh đầu tiên cho một mục trước khi đồng bộ thì mỗi máy báo một xung
+đột "trùng với một bản ghi ở máy này": ở một máy, bỏ tick Ảnh chính của ảnh mình (hoặc
+xóa bớt một bản nếu là cùng một ảnh); lần đồng bộ sau cả hai máy tự khớp.
 
 Quên bước 1 cũng không mất gì: những thay đổi đó nằm chờ trên laptop và sang máy bàn ở
 lần laptop đồng bộ tiếp theo. Chỉ là máy bàn chưa thấy chúng ngay.

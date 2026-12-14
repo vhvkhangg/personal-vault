@@ -105,7 +105,9 @@ Special cases handled in their own selector or service:
   (owner, 2026-11-27): purging a PUBLIC entry from the trash deletes its links (a
   relationship, later a credit), including those to hidden entries, with the same answer
   as when there are none; refusing would tell that a hidden link exists. Sync stays
-  right: the purge's tombstone removes the same links on the other machine.
+  right: the purge's tombstone removes the same links on the other machine. The same
+  holds for an entry's Riêng tư images (Claude, 2026-12-14, media slice: rows owned
+  by the entry, removed with it).
 - **Sync, backup and indexing** need every row (trash, tombstones, PRIVATE). Sync and
   indexing read through an internal scope in `vault` that `api` and `admin` cannot
   import directly (import-linter; the sync conflict page reaches it only through a

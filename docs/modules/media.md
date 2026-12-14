@@ -165,11 +165,11 @@ with the UI (Phase 9).
 
 ## Use cases (services)
 - `add_media(entry_id, *, mode, files, private, now) -> list[Media]`: the entry resolves
-  by mode (hidden, trashed, missing → 404); every file is checked first (the Rules, in
-  this order: size, type, pixels, opens fully, duplicate; the first failing file is
-  reported), then the sealed files are
-  written, then the rows in one transaction; errors carry the file's name and the
-  message.
+  by mode (hidden, trashed, missing → 404); in PUBLIC mode a missing key file is answered
+  next (Storage and encryption); then every file is checked (the Rules, in this order:
+  size, type, pixels, opens fully, duplicate; the first failing file is reported), then
+  the sealed files are written, then the rows in one transaction; errors carry the
+  file's name and the message.
 - `set_primary(media_id, *, mode, primary)`, `set_private(media_id, *, mode, private)`:
   the Rules; same value → no write.
 - `delete_media(media_id, *, mode)`: removes the row (a tombstone for sync).

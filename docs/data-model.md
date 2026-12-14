@@ -41,6 +41,7 @@ erDiagram
   ENTRY ||--o| COLLECTION : "is a"
   COLLECTION ||--o{ COLLECTION_ITEM : "link row"
   ENTRY ||--o{ COLLECTION_ITEM : "item"
+  ENTRY ||--o{ MEDIA : "images (own rev)"
   WALLET }o--|| CURRENCY : "in"
   CATEGORY |o--o{ CATEGORY : "children (two levels)"
   WALLET ||--o{ LEDGER_ENTRY : "from (own rev)"
@@ -84,8 +85,8 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 
 ## Sync records (Phase 5)
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
-reference rows, platforms, relationships, credits, finance categories, ledger entries
-and collection items (a link has its own rev and
+reference rows, platforms, relationships, credits, finance categories, ledger entries,
+collection items and images (a link has its own rev and
 leaves its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
 id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried
 it (so a lost bundle can be sent again). Ids and revs only. Seeded rows share the

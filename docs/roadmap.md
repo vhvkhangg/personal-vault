@@ -76,8 +76,7 @@ system, brief §7).
 2. `collection`: ordered lists of entries of any kind; an item the request may not see
    is left out, with no count or placeholder.
 3. `media`: images attached to an entry (poster, avatar, place photo) in the Drive media
-   folder, PRIVATE files encrypted, served only by a mode-aware view; unattached media is
-   PRIVATE. One or two slices, settled in its spec (thumbnails, media in backups).
+   folder, every file encrypted, served only by a mode-aware view (`media.md`).
 4. `location`: places with address, coordinates, type, rating and photos.
 5. `feed`: RSS/Atom sources fetched through an adapter (feedparser), read and save
    articles; needs the owner's sources (brief §16 #2).

@@ -5,10 +5,10 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slice 1
-  (notes) and 2 (collections) done. Step **review (Claude)** for slice 3 `media`
-  (`docs/plans/7-3-media.md`). Phase 5 slice 10 (real run) waits for the desktop
-  (owner, 2026-12-09).
+- **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
+  (notes), 2 (collections) and 3 (media) done. Step **spec slice 4 `location`
+  (Claude)**, in a fresh session (`/resume`). Phase 5 slice 10 (real run) waits for the
+  desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
@@ -23,7 +23,7 @@ session-start hook prints it every time.
 | 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`) | 2026-11-30 |
 | 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore, slice 6 review items, a lost bundle of the other machine, restoring past an own lost bundle (`sync.md`); phase review 2 rounds; slice 10 (real run) left | slices 1–5 by 2026-12-02; slices 6–9 and review 2026-12-09 |
 | 6 Finance | wallets and categories (`finance.md`); review 3 rounds; Vietnamese for the older modules (`finance.md` → Slice 1b); review 2 rounds; ledger entries and balances (Slice 2); review 2 rounds; monthly report (Slice 3); review 1 round | 2026-12-13 |
-| 7 Remaining modules (in progress) | notes (`knowledge.md`; title, tags and Yêu thích in admin through the shared kit, `vault.md` → Phase 7); review 2 rounds; collections (`collection.md`; ordered items with notes, edited in one admin table); review 2 rounds | slice 1 2026-12-13; slice 2 2026-12-14 |
+| 7 Remaining modules (in progress) | notes (`knowledge.md`; title, tags and Yêu thích in admin through the shared kit, `vault.md` → Phase 7); review 2 rounds; collections (`collection.md`; ordered items with notes, edited in one admin table); review 2 rounds; media (`media.md`; encrypted images in `PV-Media`, main image, per-image Riêng tư); review 2 rounds | slice 1 2026-12-13; slices 2–3 2026-12-14 |
 
 Known limits: a credit or a collection item with a trashed end keeps its old position
 number when others move (order only, `people` slice 5, `collection` slice 2).
