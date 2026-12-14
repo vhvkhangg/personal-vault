@@ -104,8 +104,11 @@ Vietnamese, one message per rule, the same text in the API.
 - **Name**: the entry's primary name, required (vault name rules).
 - **Street** (số nhà, đường): NFC, inner runs of blank space become one space, trimmed;
   may be empty; ≤ 200 characters.
-- **Ward and province**: both optional. A ward sets the province (empty province →
-  the ward's; another province → the "không thuộc" message). Either one with a country
+- **Ward and province**: both optional. A ward sets the province: a province left as
+  it was (empty, not sent, or the place's current one) becomes the ward's, so picking a
+  ward in another province just moves the place there (walk-through 9; Claude,
+  2026-12-14, review); only a province chosen in the same edit that differs from the
+  ward's → the "không thuộc" message (walk-through 3). Either one with a country
   other than Việt Nam → the "chỉ dùng cho địa điểm ở Việt Nam" message; with no country,
   the country becomes Việt Nam. A merged ward or province (`closed`) cannot be newly
   chosen ("Phường/xã hoặc tỉnh/thành này đã sáp nhập; hãy chọn đơn vị mới.") but stays

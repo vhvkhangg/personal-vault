@@ -134,3 +134,39 @@ review, tags and photos; read-only lists of provinces and wards.
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md`, `docs/data-model.md`,
 `docs/architecture.md` (location → media) and the diagrams when closing.
+
+## Review
+Round 1 (Claude, 2026-12-14), on `76ead3d`. Gate, code and privacy reviews: no blocker.
+
+1. **Important — changing the ward is refused when the province box keeps the old
+   province** (`backend/apps/location/services.py:139-144`; test
+   `backend/apps/location/tests/test_places.py:96-97` locks the old behaviour in).
+   Scenario: Phở Gió is on Phường Bến Thành (Thành phố Hồ Chí Minh). The owner picks a
+   ward in Tỉnh Lâm Đồng in admin (the form still posts Tỉnh/thành = Hồ Chí Minh), or
+   sends `PATCH {"ward": <Lâm Đồng ward>}` → "Phường/xã này thuộc Tỉnh Lâm Đồng, không
+   thuộc…". Same after a list update closes a province (walk-through 9 promises "picking
+   a current ward replaces it"; today it fails). The spec rule is now precise
+   (`docs/modules/location.md` → Rules → Ward and province): a province left as it was
+   (empty, not sent, or equal to `current.province_id`) becomes the ward's; only a
+   province chosen in this edit that differs from the ward's raises `WardNotInProvince`.
+   Fix in `_address_fields`: raise only when `province_id` is not None and differs from
+   `current.province_id` (or `current` is None) and from `ward.province_id`; otherwise
+   take `ward.province`. Tests: update replaces the ward with one in another province
+   (PATCH with ward only, and the admin form posting the old province); a place on a
+   closed ward and closed province moves to an open ward elsewhere; walk-through 3
+   (new place, or a changed province, that mismatches) still gives the message.
+
+Nits (fix while there):
+- `services.py:62`: `WardNotInProvince.public_message` at class level is the
+  constraint text; make it a fixed generic mismatch sentence.
+- `backend/tests/test_architecture.py:29`: the comment says the country selector
+  annotates rows; it only types them. Correct the comment.
+- `pyproject.toml:115`: add `(displays)` as a layer just above `(adapters)`, so it
+  cannot import selectors or services later.
+- The `:.6f` format lives in `displays.py:17`, `schemas.py:75,79` and `admin.py:265`;
+  one per-number helper in `displays.py`.
+- `services.py:229`: `update_place` returns the in-memory place; return
+  `selectors.get_place(entry_id, mode=mode)` like `create_place`.
+- Canary: give the PRIVATE place fixtures their own coordinates (not the public
+  `10.772300, 106.698000`), and add one `/api/search/module` probe for `xuân hương`
+  (module `location`), the ward only a hidden place uses.
