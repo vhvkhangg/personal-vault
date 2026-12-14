@@ -56,6 +56,13 @@ with the UI (Phase 9).
 8. **Ảnh chưa về.** On the other machine, an image whose file Drive has not downloaded
    yet shows "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong." in place of the
    picture; it appears by itself once Drive has it.
+9. **Hai máy cùng thêm ảnh chính.** Before a sync, the laptop adds the first poster of
+   `Phim B` and the desktop adds another first poster (each becomes main), or both add
+   the same picture. After the sync each machine has a conflict "trùng với một bản ghi
+   ở máy này" for the other's image. The owner, on one machine, unticks Ảnh chính (or
+   deletes one copy of the same picture); the held image applies by itself there, the
+   change reaches the other machine and closes its conflict (sync rules for a clash;
+   Claude, 2026-12-14, review: rare with one owner, so no special sync rule).
 
 ### Admin texts and layout
 - Section "Ảnh" (app), model "ảnh" (singular and plural).
@@ -81,9 +88,14 @@ with the UI (Phase 9).
 - **Types**: JPEG, PNG, WebP, GIF, judged from the content, never from the file name or
   the browser's type. SVG, HEIC and the rest are refused (HEIC: convert to JPG first;
   owner, 2026-12-14). The app therefore never serves a picture that can run script.
+  A JPEG carrying extra frames (MPO, written by some cameras and phones) is a JPEG
+  (Claude, 2026-12-14, review).
 - **Limits** (owner, 2026-12-14): 30 MB per file; 64 megapixels (64 000 000 pixels);
   one upload at most 10 files and 200 MB (1 MB = 1 048 576 bytes). More than 200 MB in
-  one request gets the "tối đa 10 ảnh và 200 MB" message before any file is read.
+  one request gets the "tối đa 10 ảnh và 200 MB" message before any file is read; the
+  admin form shows it before sending (the browser adds up the chosen files), because
+  the web server itself refuses a request above about 201 MB with its own page, so it
+  never spills an upload to a temporary file (Claude, 2026-12-14, review).
 - **Main image**: at most one per entry. The first image added to an entry without a
   main one becomes main, unless it is Riêng tư. Ticking Ảnh chính unsets the entry's
   other main image; unticking leaves the entry without one. A Riêng tư image cannot be
@@ -121,7 +133,12 @@ with the UI (Phase 9).
   (`key id` = the machine's sync `machine_id`), sealed with the passphrase, created on the
   machine's first upload; each image row names the key that sealed it. Per-machine keys
   mean two machines never race to create one shared key. A key is opened once per app
-  process (about 2 s for the first picture after a start) and kept in memory only.
+  process (about 2 s for the first picture after a start) and kept in memory only; a
+  failed open (wrong passphrase) is remembered for 60 s, so a list of images tries each
+  key at most once a minute. A machine never makes a new key while any image row names
+  its key id (after a restore, Drive may not have downloaded `keys/` yet): it answers
+  "Ảnh chưa tải về máy này…" instead, so no second key can replace the one those
+  images need (Claude, 2026-12-14, review).
 - Files are written whole under a temporary name, then renamed (the sync folder rule).
   The app never rewrites or deletes a media file: deleting an image removes its row only.
   So a restored backup always finds its files, and an upload that fails after writing

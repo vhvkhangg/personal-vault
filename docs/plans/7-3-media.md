@@ -158,3 +158,63 @@ one, hide one, delete; pictures sealed in `PV-Media/` on Drive.
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md` (Ảnh, `PV-Media` offline),
 `docs/data-model.md` and the data-model diagram when closing.
+
+## Review
+Round 1 (Claude, 2026-12-14, on `0da7f29`). No privacy leak found. The spec gained the
+decisions below (Rules → Types and Limits, walk-through 9, Storage and encryption).
+Each finding: test first, then the smallest fix.
+
+1. **Important**, `apps/media/adapters.py:97`: a JPEG with an MP header and more than one
+   image opens as `MpoImageFile` (`format == "MPO"`, Pillow's `jpeg_factory`), so
+   `FORMATS["MPO"]` raises `KeyError` → 500. Reproduced: a two-frame MPO from
+   `Image.save(format="MPO", save_all=True)`. Fix: map `"MPO"` to `ContentType.JPEG`
+   (stored and served as `image/jpeg`); tests for `inspect` and `add_media` with an MPO.
+2. **Important**, `apps/media/services.py:62-70` (`_own_key`): with `keys/<machine_id>.age`
+   absent and no cached identity, a new identity is written under the same key id. After
+   a restore (same `machine_id`) before Drive has downloaded `keys/`, Drive ends up with
+   two key files for one name and every image sealed with the other one fails for good.
+   Fix: create the key only when no `Media` row (internal read, any mode) has
+   `key == key_id`; otherwise raise `MediaFileMissing`. Test: a row with the key id and
+   no key file → `MediaFileMissing`, no file written.
+3. **Important**, the start script's Waitress cap (`--max-request-body-size`, 201 MiB)
+   with `templates/media/add.html`: Waitress refuses a larger body with its own English
+   413 page, so the owner sees "Mỗi lần thêm tối đa 10 ảnh và 200 MB; hãy chia thành
+   nhiều lần." only between 200 and 201 MiB. Keep the cap. Fix: an `onsubmit` check in
+   the add form that counts the chosen files and adds up their sizes (`> 10` files or
+   `> 200 * 1024 * 1024` bytes) and shows that same message without sending (the text
+   and both limits rendered from the constants, not copied). Test: the rendered form
+   carries the message and both limits.
+4. **Important**, `apps/media/tests/test_storage.py:184-209`: patching
+   `tempfile.NamedTemporaryFile` never reaches Django's upload handler (on Windows
+   `django/core/files/temp.py` uses its own class over `tempfile.mkstemp`), and the temp
+   file is deleted when the request closes, so the test passes without the protection.
+   Fix: during the post, make `TemporaryFileUploadHandler.new_file` and `tempfile.mkstemp`
+   fail the test; assert `settings.FILE_UPLOAD_MAX_MEMORY_SIZE >= services.MAX_UPLOAD_SIZE`
+   and that `FILE_UPLOAD_HANDLERS` is the memory handler only. Check that the test fails
+   with the handler setting removed.
+5. **Important**, `apps/media/services.py:42-55` with `admin.py:127`: `_identity` caches
+   only successes, so with a wrong passphrase each list row repeats the ~2 s passphrase
+   open while holding `_identity_lock`: 100 rows ≈ 200 s. Fix: remember a failed open
+   per key id for 60 s (time from `vault.clock`), raising `MediaCannotOpen` at once
+   meanwhile. Test with the fake clock: two reads → one open; after 61 s → opened again.
+6. **Important**, `apps/media/admin.py:83-91, 185`: on the main image's page Ảnh chính is
+   already ticked, so ticking Riêng tư is refused with "Ảnh riêng tư không làm ảnh chính
+   được."; the spec says it makes the image not main. Fix: when `is_private` is newly
+   ticked and `is_primary` is not in `changed_data`, pass `primary=None` (the service
+   unsets it) and skip the form error; ticking both on a non-main image is still refused.
+   Test: walk-through 3 on the main image.
+7. **Important**, `tests/canary/factory.py:178`: the canary's trashed-entry image sits on
+   a PRIVATE note (`to_trash[1]`), so a leak of a trashed PUBLIC entry's image would pass
+   the scan. Fix: use `to_trash[0]` (PUBLIC) for that image, and add a Riêng tư image on
+   the same entry so the PUBLIC purge probes exercise the Media exception in
+   `scan.py:329`.
+8. **Important (test only)**: spec walk-through 9 has no test. Add sync round trips:
+   both machines add a first (main) image to one entry; both add the same picture. Each
+   ends with one clash conflict per machine; unticking Ảnh chính (or deleting one copy)
+   on one machine applies the held image there and closes the other machine's conflict
+   after the next sync. If it does not converge, stop and report.
+
+Nits (take them if cheap): the custom `EditMediaForm.clean` may show the constraint's
+message twice next to the model's `CheckConstraint` (check, keep one); the second
+`check_upload_size` in `add_media` (`services.py:166`) repeats line 164; the admin uses
+`mode=PRIVATE` where `request_mode(request)` would add depth behind the admin gate.
