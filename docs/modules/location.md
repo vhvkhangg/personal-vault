@@ -1,0 +1,269 @@
+# Location (`location`)
+
+Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 7 slice 4
+([roadmap.md](../roadmap.md) → Phase 7). Built on the vault core (names, tags, rating,
+favourite, trash, search, dedup, reference countries: [vault.md](vault.md)), the admin
+kit of notes ([vault.md](vault.md) → Phase 7) and images ([media.md](media.md)).
+
+## Purpose
+The owner's places (Địa điểm): restaurants and cafés they liked, spots they want to
+visit, hotels, viewpoints. Each place has a name, a type, a status (want to go / been
+there), an address picked from the official list of wards and provinces, a country, map
+coordinates, a rating, the owner's review and photos (brief §6.2). The owner adds a place
+after a visit or when a friend recommends one, and finds it again by name, by a word of
+its address, by its province or by its type. Suggestions in plain words ("một quán cà
+phê yên tĩnh ở Đà Lạt") come with RAG (Phase 8).
+
+## Default sensitivity
+PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry, PUBLIC or
+PRIVATE (no pin rule: any place may be pinned PUBLIC). A place the owner wants hidden
+(their home, a relative's house) is marked Riêng tư; its address and coordinates then
+leave every PUBLIC answer with it. Wards and provinces are a public official list, the
+same in both modes (like countries).
+
+## How the owner uses it (admin)
+The admin is a PRIVATE-mode tool; walk-through 7 shows PUBLIC mode through the API.
+Places and streets are made up; ward and province names come from the official list.
+1. **Thêm quán đã đến.** Địa điểm → Thêm. Tên `Phở Gió`; Loại `Quán ăn`; Trạng thái
+   `Đã đến`; Số nhà, đường `12 Hoa Sữa`; Phường/xã: types `bến thành` and picks "Phường
+   Bến Thành — Thành phố Hồ Chí Minh"; Tỉnh/thành left empty; Quốc gia `Việt Nam`
+   (already chosen); Tọa độ `10.772300, 106.698000` (copied from Google Maps); Điểm `8`;
+   Nhận xét `Nước dùng trong, nên gọi tái nạm.`; Lưu → the list shows it on top: Tên
+   "Phở Gió", Loại "Quán ăn", Trạng thái "Đã đến", Địa chỉ "12 Hoa Sữa, Phường Bến
+   Thành, Thành phố Hồ Chí Minh", Điểm 8, ★ empty, Cập nhật "14/12/2026 16:20". Opening
+   it shows Tỉnh/thành "Thành phố Hồ Chí Minh", filled from the ward.
+2. **Lưu chỗ muốn đến.** Tên `Hồ Tuyền Lâm`, Loại `Thiên nhiên`, Trạng thái `Muốn đến`,
+   Tỉnh/thành `Tỉnh Lâm Đồng`, nothing else. The filters "trạng thái: Muốn đến" and
+   "tỉnh/thành: Tỉnh Lâm Đồng" list it. After the trip the owner sets `Đã đến`, Điểm `9`.
+3. **Địa chỉ không khớp.** Phường/xã "Phường Bến Thành — Thành phố Hồ Chí Minh" with
+   Tỉnh/thành `Tỉnh Lâm Đồng` → under Phường/xã: "Phường/xã này thuộc Thành phố Hồ Chí
+   Minh, không thuộc tỉnh/thành đã chọn. Để trống ô Tỉnh/thành thì app tự điền." A
+   province or ward with Quốc gia `Nhật Bản` → "Phường/xã và tỉnh/thành chỉ dùng cho địa
+   điểm ở Việt Nam. Ở nước khác, ghi cả địa chỉ vào ô Số nhà, đường." Nothing is saved.
+4. **Tọa độ không đúng.** Typing `10,7723 106,698` (commas as decimal marks) or
+   `200, 106.7` shows under Tọa độ the message in Rules → Coordinates; nothing is saved.
+   Emptying the box removes the coordinates.
+5. **Mở bản đồ.** On a place with coordinates, the link "Mở trên Google Maps" under Tọa
+   độ opens Google Maps at that point in a new tab.
+6. **Ảnh của địa điểm.** The place's edit page has a section "Ảnh" with its small
+   pictures, the main one first, and the link "Thêm ảnh" that opens Ảnh → Thêm with Mục
+   already set to "Phở Gió (Địa điểm)". No photo yet: "Chưa có ảnh."
+7. **Tìm lại, trùng tên, riêng tư.** The vault search with `bến thành` (module Địa
+   điểm) finds Phở Gió by its ward, `hoa sữa` by its street, `tái nạm` by its review.
+   Adding a second place named `phở gió` (another branch): the dedup check answers "đã
+   có"; saving still works. A place `Nhà ngoại` marked Riêng tư is saved only in PRIVATE
+   mode; in PUBLIC mode it is absent from every list, search, dedup answer, count, filter
+   choice and export, and its address answers 404.
+8. **Nước ngoài.** Tên `Ichiran Shibuya`, Quốc gia `Nhật Bản`, Số nhà, đường `1-22-7
+   Jinnan, Shibuya, Tokyo`; Phường/xã and Tỉnh/thành empty. Địa chỉ in the list: "1-22-7
+   Jinnan, Shibuya, Tokyo".
+9. **Phường đã sáp nhập.** After a later update of the official list (Official list
+   below) merges a ward away, Phở Gió still shows it, as "Phường Bến Thành (đã sáp
+   nhập)"; the Phường/xã search no longer offers it; picking a current ward replaces it.
+
+### Admin texts and layout
+Vietnamese, one message per rule, the same text in the API.
+- Section "Địa điểm" (app); models "địa điểm", "tỉnh/thành", "phường/xã" (singular and
+  plural alike).
+- Place form, in this order, on add and on edit:
+  - **Tên** (kit title): help "Ví dụ: Phở Gió. Hai địa điểm trùng tên (như hai chi
+    nhánh) vẫn lưu được."
+  - **Loại** (empty allowed): help "Quán nước gồm cà phê, trà sữa, quán bar. Chi tiết
+    hơn thì thêm tag."
+  - **Trạng thái** (Muốn đến / Đã đến, empty allowed).
+  - **Số nhà, đường**: help "Ví dụ: 12 Hoa Sữa. Ở nước ngoài thì ghi cả địa chỉ ở đây."
+    Too long → "Số nhà, đường dài quá 200 ký tự."
+  - **Phường/xã** (type to search): help "Gõ vài chữ của tên, ví dụ: bến thành. Theo
+    danh sách từ 01/07/2025 (không còn quận/huyện). Chọn phường/xã thì tỉnh/thành tự
+    điền."
+  - **Tỉnh/thành** (a list of the 34): help "Ví dụ: Tỉnh Lâm Đồng. Dùng khi chưa biết
+    phường/xã."
+  - **Quốc gia** (reference countries, common ones first; Việt Nam chosen on add).
+  - **Tọa độ** (one box): help "Vĩ độ, kinh độ. Ví dụ: 10.772300, 106.698000. Trên
+    Google Maps, nhấp chuột phải vào điểm rồi nhấp dòng số đầu tiên để chép." On edit,
+    the link of walk-through 5 under it when set.
+  - **Điểm** (1–10, empty allowed): help "Chấm sau khi đã đến. Để trống nếu chưa."
+  - **Nhận xét** (a large text box, 10 lines): help "Món nên gọi, giờ mở cửa, đi cùng
+    ai… Để trống được." Too long → "Nhận xét dài quá 20 000 ký tự."
+  - **Tag** and **Yêu thích** (kit), NSFW and the sensitivity override as in every entry
+    admin.
+  - Edit only: the "Ảnh" section of walk-through 6.
+- Place list: Tên · Loại · Trạng thái · Địa chỉ (the joined address, first 60
+  characters, "…" when cut; empty → "—") · Điểm ("—" when empty) · ★ · Cập nhật
+  (dd/mm/yyyy HH:MM, Vietnam time). Filters: loại, trạng thái, tỉnh/thành and quốc gia
+  (each offering only values of places this mode sees), tag (kit), yêu thích. Order:
+  most recently updated first, then newest created. Empty: Django's "0 địa điểm" with
+  the Thêm button.
+- "Tỉnh/thành" and "Phường/xã" pages: read only (no add, edit or delete), for looking a
+  name up. Columns Mã · Tên · (wards: Tỉnh/thành) · Đã sáp nhập; search by name; wards
+  filter by tỉnh/thành. Order: the Vietnamese order of the name without its prefix
+  ("Tỉnh ", "Thành phố ", "Phường ", "Xã ", "Đặc khu "), so An Giang comes first.
+- Deleting a place moves it to the trash, as for every entry.
+
+## Rules
+- **Name**: the entry's primary name, required (vault name rules).
+- **Street** (số nhà, đường): NFC, inner runs of blank space become one space, trimmed;
+  may be empty; ≤ 200 characters.
+- **Ward and province**: both optional. A ward sets the province (empty province →
+  the ward's; another province → the "không thuộc" message). Either one with a country
+  other than Việt Nam → the "chỉ dùng cho địa điểm ở Việt Nam" message; with no country,
+  the country becomes Việt Nam. A merged ward or province (`closed`) cannot be newly
+  chosen ("Phường/xã hoặc tỉnh/thành này đã sáp nhập; hãy chọn đơn vị mới.") but stays
+  on a place that has it until changed. An unknown id → not found.
+- **Address** (shown in the list, export and search): the non-empty parts street, ward
+  name, province name joined with ", " (walk-throughs 1, 8); a closed unit's name gets
+  " (đã sáp nhập)".
+- **Coordinates** (Claude, 2026-12-14): decimal degrees, latitude first, as Google Maps
+  copies them. Accepted: two numbers with a dot as decimal mark and an optional leading
+  minus, separated by a comma and/or spaces (`10.7723,106.698`, `10.7723 106.698`); more
+  than 6 decimals are rounded half-up to 6 (about 10 cm). Latitude −90…90, longitude
+  −180…180. Anything else → "Tọa độ là vĩ độ, kinh độ dạng số thập phân, ví dụ:
+  10.772300, 106.698000." Both set or both empty (a database check). Shown back as
+  `10.772300, 106.698000`. An empty box clears them.
+- **Map link**: `https://www.google.com/maps/search/?api=1&query=<lat>%2C<lng>`
+  (Google Maps URLs, verified 2026-12-14: no key needed, `api=1` required), opened with
+  `target="_blank" rel="noopener noreferrer"`. Only the coordinates go to Google, and only
+  when the owner clicks (owner, 2026-12-14).
+- **Review**: NFC, CRLF → LF, trimmed; ≤ 20 000 characters (keeps sync bundles and the
+  search index small).
+- **Rating**: the vault's 1–10 or empty (`RATING_MESSAGE`), through `set_rating`.
+- **Duplicates**: dedup by name warns, never blocks (two branches share a name).
+
+## Official list of wards and provinces (Claude, 2026-12-14)
+- Source: the administrative units lookup of the General Statistics Office
+  (`danhmuchanhchinh.nso.gov.vn`, Cục Thống kê), which keeps Decision 19/2025/QĐ-TTg
+  (in force 01/07/2025: 34 provinces, 3 321 communes, codes never reused) up to date with
+  later resolutions (three provinces became "Thành phố" in 2026). Checked 2026-12-14:
+  34 provinces (9 centrally governed cities, 25 provinces) and 3 321 wards (709 phường,
+  2 599 xã, 13 đặc khu), codes unique, every ward's province code known (verified).
+- `scripts/gen_admin_units.py`, run by hand, never by the app, with xlrd as a one-off
+  tool (`uv run --no-project --with xlrd==2.0.2`, like Babel): `fetch <dir>` saves the
+  site's two Excel exports (province level, ward level, as of today); `build
+  <provinces.xls> <wards.xls>` writes `backend/apps/location/admin_units.json`. The
+  file only grows: a known code keeps its id and takes the new name; a new code gets a
+  new UUIDv7; a code missing from the export stays with `closed: true`. Names are NFC
+  with blank runs collapsed (40 names in the export hold line breaks or double spaces)
+  and a capital first letter (one ward starts with "xã").
+- Loading: `services.load_admin_units()` makes the tables equal the file (insert
+  missing codes, update name, short name, province and `closed`; never delete). A data
+  migration calls it; **every later update of the file adds a new data migration that
+  calls it again**. Sync reads a bundle only when this machine has applied all of the
+  sender's migrations ([sync.md](sync.md) → bundle `schema`), so a place never arrives
+  pointing at a ward this machine lacks: the other machine is told to update the app
+  first.
+- Not synced: both machines load the same file from the code; the owner cannot edit it.
+- Updating (owner, 2026-12-14): when the owner hears of a change, Claude refetches,
+  rebuilds and adds the migration (a short slice), and runs `rebuild_search_index`:
+  a place's search document holds its ward and province names as of its last save
+  (known limit until then: a renamed ward finds its places by the old name only).
+
+## Models
+| Model | Inherits | Fields | Notes |
+|:---|:---|:---|:---|
+| `Province` (tỉnh/thành) | — | `id` (fixed from the file), `code` (2 digits, unique, "mã"), `name` ("tên", ≤ 100), `short_name` (≤ 100, name without "Tỉnh "/"Thành phố "), `position` (int, set by the loader), `closed` ("đã sáp nhập") | Not an entry, no sensitivity; ordered by `position`; `__str__` = name, plus " (đã sáp nhập)" when closed |
+| `Ward` (phường/xã) | — | `id`, `code` (5 digits, unique), `name` ("Phường Bến Thành"), `short_name`, `normalized` (`shared.text.normalize_name` of the name, for search), `province` (FK `Province`, PROTECT), `position`, `closed` | Same; `__str__` = "Phường Bến Thành — Thành phố Hồ Chí Minh", plus " (đã sáp nhập)" when closed |
+| `Place` (địa điểm) | `Entry` | `place_type` ("loại", `PlaceType`, "" = not set), `status` ("trạng thái", `PlaceStatus`, "" = not set), `street` ("số nhà, đường", ≤ 200), `ward` (FK `Ward`, null, PROTECT, "phường/xã"), `province` (FK `Province`, null, PROTECT, "tỉnh/thành"), `country` (FK `vault.Country`, null, PROTECT, "quốc gia"), `latitude`, `longitude` (decimal 9,6, null, "vĩ độ", "kinh độ"), `review` ("nhận xét") | Checks: both coordinates or neither, each in range; a ward needs a province. `entry_ptr` with `related_name="+"` (as `Note`) |
+
+- `PlaceType` (owner, 2026-12-14): `food` "Quán ăn", `drink` "Quán nước", `stay` "Chỗ
+  ở", `sight` "Tham quan", `nature` "Thiên nhiên", `shopping` "Mua sắm", `fun` "Vui
+  chơi", `other` "Khác". Stored codes never change; a label may. A new type: the owner
+  asks, Claude adds it.
+- `PlaceStatus` (owner, 2026-12-14): `want` "Muốn đến", `visited` "Đã đến". No visit date.
+- `position`: the rank in Vietnamese order (`shared.text.vietnamese_sort_key`) of the
+  short name, then the name, then the code, recomputed by every load, so the database
+  can sort as a Vietnamese reader expects (SQLite cannot).
+- `Place.ward` has `limit_choices_to={"closed": False}`, so the admin's type-to-search
+  offers open wards only; the place form adds the place's current ward to its choices,
+  so a place on a merged ward still saves (walk-through 9).
+- Coordinates are decimals, not floats, so `10.772300` comes back exactly; sync bundles
+  carry decimals as text (verified: `sync/bundle.py`).
+
+## Use cases (services)
+- `create_place(*, mode, now, names, fields, nsfw, sensitivity_override)`: `fields`
+  holds the place's own fields, named as in the API (`place_type`, `status`, `street`,
+  `ward`, `province`, `country` as ids, `coordinates` as text, `review`); the Rules
+  through one `clean_place_fields(fields, *, mode, current)`, which the admin form also
+  calls (each error names its form field); country by `vault.selectors
+  .get_reference`; through `vault.create_entry`, then `ensure_still_visible` and
+  `add_names`, as `create_note`. PUBLIC mode: a place that would be PRIVATE, or a PUBLIC
+  pin, is refused as for notes.
+- `update_place(entry_id, *, mode, now, changes)`: only those keys (another →
+  `InvalidPlace`, "Không sửa được trường này của địa điểm."); hidden, trashed or missing
+  → not found; the Rules on the merged result (changing only the ward re-checks the
+  province); no real change → no write; through `vault.save_with_stamp`.
+- `parse_coordinates(text) -> tuple[Decimal, Decimal] | None`: the Coordinates rule
+  (`None` for an empty box); the admin form and the API share it.
+- `load_admin_units()`: the Loading rule above.
+- Kit (vault): `EntryAdminMixin.save_entry_extras` also saves a changed Điểm through
+  `set_rating`, so other entry admins can show it later.
+
+## Reads (selectors)
+- `list_places(*, mode, place_type, status, province_id, country_id, tag_ids,
+  favorite)`: most recently updated first, then newest created; through `entry_rows`.
+- `get_place(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
+- `place_provinces(*, mode)`, `place_countries(*, mode)`: the provinces and countries
+  of places this mode sees (admin filters); one used only by hidden places is absent.
+- `list_provinces()`, `province_wards(province_id)`: open units by `position`;
+  `search_wards(queryset, text)`: the rows whose `normalized` contains the normalised
+  text, by `position` (the ward admin's search and the type-to-search, which pages by
+  20 and adds the open-only limit).
+- `address_text(place)`: the Address rule (list, export, search).
+- Search: module `location`; the search source adds the address and the review. Dedup
+  kind `location.place`.
+- Photos: `media.selectors.list_media(entry_id, mode=…)` (location → media, one way).
+
+## API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/places` | List (query `type`, `status`, `province`, `country`, `tags`, `favorite`), paged |
+| POST | `/api/places` | Create `{names, place_type, status, street, ward, province, country, coordinates, review, nsfw, sensitivity_override}` |
+| GET | `/api/places/{id}` | Detail: entry fields, own fields, `ward` and `province` `{id, name, closed}` or null, `address`, `latitude`, `longitude` (decimal text or null) |
+| PATCH | `/api/places/{id}` | Change own fields (`coordinates`: text, or "" to clear) |
+| GET | `/api/provinces` | The open provinces `{id, code, name}` (whole) |
+| GET | `/api/provinces/{id}/wards` | Its open wards `{id, code, name}` (whole, ≤ 200) |
+
+Photos stay on `/api/media?entry={id}`.
+
+## Export
+`places.md`, title "Địa điểm": Tên · Tên khác · Loại · Trạng thái · Địa chỉ · Quốc gia ·
+Tọa độ · Điểm · Yêu thích · Tag · Cập nhật (dd/mm/yyyy) · Nhận xét (one line). Sorted
+by name in Vietnamese order.
+
+## Privacy notes
+- Reads through `entry_rows` / `get_entry`; street, ward, province, coordinates and
+  review follow the place's sensitivity (search document, export row, filter choices,
+  canary).
+- The province and ward lists are the same in both modes and say nothing about places.
+- The map link sends only coordinates, only on the owner's click, from the PRIVATE-only
+  admin; `noreferrer` keeps the admin address from Google.
+- Photos through the media selectors only (their Riêng tư rule applies).
+- Canary: PRIVATE places (NSFW, override) with `CANARY-PRIVATE` in name, street and
+  review, one in a province no PUBLIC place uses; probes for every endpoint, writes
+  included; export, module search and the filter choices.
+
+## Tests (written first)
+Rules (street cleaning and limit; ward sets province, mismatch, foreign country, no
+country → Việt Nam, closed unit refused but kept; every accepted and refused coordinate
+form, rounding, ranges, both-or-neither, clearing; review cleaning and limit); create
+and update (own fields only, no-change no write, PUBLIC-mode refusals, hidden/trashed →
+404); address text (all parts, missing parts, foreign, closed); order and filters with a
+hypothesis property (PUBLIC list equals the list without hidden entries); filter choices
+hide values used only by hidden places; ward search (case-insensitive, accents as typed, `đà
+lạt` finds "Phường Xuân Hương - Đà Lạt", closed absent from the type-to-search, in
+`position` order); loader (inserts, updates names, marks closed, never deletes, idempotent,
+fixed ids); generator build on a tiny synthetic pair of rows (cleaning, kept ids, closed);
+search by street, ward and review; dedup kind; export columns; admin walk-throughs 1–6,
+8–9 through the services (columns, defaults, messages, map link, photo section, Thêm ảnh
+preset, read-only unit pages); kit Điểm; canary; `SYNC_TABLE` and owner-text checks.
+
+## Deferred
+A map view and "near me" (UI, Phase 9); places as a RAG source (Phase 8); visit dates
+and visit history (journal, Phase 10); old district names and old-to-new ward lookup;
+links from places to people; opening hours and prices as fields; importing places
+(import slices).
+
+Decisions (owner, 2026-12-14): a Muốn đến / Đã đến status without a visit date; a fixed
+type list with Quán nước for cafés and bars; the "Mở trên Google Maps" link; the address
+as street (free text) plus ward and province picked from the official list; photos shown
+on the place's page with a Thêm ảnh link; downloading the official lists from the
+statistics office site; Claude updates the list when told of a change.
