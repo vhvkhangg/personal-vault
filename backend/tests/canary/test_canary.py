@@ -15,6 +15,7 @@ import pytest
 from django.http import HttpResponse
 from django.test import Client
 
+from apps.media.models import Media
 from apps.media.tests.factories import configure_drive
 from apps.portability.exporters import EXPORTERS
 from apps.users import selectors as user_selectors
@@ -264,3 +265,27 @@ def test_only_a_purge_cascade_may_touch_private_link_rows(fixtures: Fixtures) ->
     before, purgeable = _private_rows(fixtures), _purgeable()
     Relationship.objects.filter(pk__in=fixtures.private_ids).first().delete()  # type: ignore[union-attr]
     assert _damaged(before, _private_rows(fixtures), purgeable=purgeable) is True
+
+
+@pytest.mark.django_db
+def test_public_trash_hides_its_images_and_purge_can_remove_them(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    from tests.canary.scan import _damaged, _private_rows, _purgeable
+
+    images = list(
+        Media.objects.filter(entry_id__in=fixtures.public_ids, entry__deleted_at__isnull=False)
+    )
+    assert sorted(image.is_private for image in images) == [False, True]
+    entry_id = images[0].entry_id
+    assert all(image.entry_id == entry_id for image in images)
+    for suffix in ("file", "small"):
+        missing = owner.get(f"/api/media/{fixtures.missing_id}/{suffix}")
+        for image in images:
+            response = owner.get(f"/api/media/{image.pk}/{suffix}")
+            assert (response.status_code, response.content) == (404, missing.content)
+
+    before, purgeable = _private_rows(fixtures), _purgeable()
+    assert owner.delete(f"/api/trash/{entry_id}").status_code == 204
+    assert not Media.objects.filter(entry_id=entry_id).exists()
+    assert _damaged(before, _private_rows(fixtures), purgeable=purgeable) is False

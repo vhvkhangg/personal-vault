@@ -6,9 +6,9 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slice 1
-  (notes) and 2 (collections) done. Step **fixing review round 1 (Codex)** for slice 3
-  `media`: `sửa theo mục Review trong docs/plans/7-3-media.md`; then Claude reviews.
-  Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
+  (notes) and 2 (collections) done. Step **review (Claude)** for slice 3 `media`
+  (`docs/plans/7-3-media.md`). Phase 5 slice 10 (real run) waits for the desktop
+  (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).

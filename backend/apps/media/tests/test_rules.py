@@ -88,9 +88,10 @@ def test_duplicate_at_insert_uses_the_same_message_and_rolls_back_the_batch(
     drive: Path, monkeypatch: pytest.MonkeyPatch, private: bool, expected: str
 ) -> None:
     entry = make_fiction("Synthetic concurrent upload entry")
+    [seed] = add(make_fiction("Synthetic earlier picture set up in private mode"), upload())
     data = private_picture() if private else picture_bytes(color="blue")
     existing = Media(
-        entry=entry, is_private=private, key=uuid4(), content_type=ContentType.PNG,
+        entry=entry, is_private=private, key=seed.key, content_type=ContentType.PNG,
         size=len(data), width=24, height=18, sha256=sha256(data).hexdigest(), created_at=T0,
     )  # fmt: skip
 
@@ -112,7 +113,7 @@ def test_duplicate_at_insert_uses_the_same_message_and_rolls_back_the_batch(
         )
     assert caught.value.public_message == expected
     assert caught.value.file_name == "late.png"
-    assert Media.objects.get().pk == existing.pk
+    assert Media.objects.get(entry=entry).pk == existing.pk
     assert SyncChange.objects.count() == initial + 1  # the competing row only
 
 

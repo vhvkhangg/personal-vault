@@ -4,18 +4,23 @@ bundle and applied to a database that does not have them, comes back the same
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
 from django.apps import apps as django_apps
+from django.db import connection
 from django.db.models import ProtectedError
 
-from apps.media.services import read_picture
-from apps.media.tests.factories import private_picture
+from apps.film.tests.factories import make_film
+from apps.media import services as media
+from apps.media.selectors import list_media
+from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.sync import records, services
-from apps.sync.models import Conflict
+from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Machine
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, populate
 from apps.vault import internal
@@ -70,7 +75,10 @@ def test_a_populated_database_comes_back_whole(
     assert services.apply_received(now=NOW) == 1
     assert not Conflict.objects.exists()
     assert _snapshot() == before
-    assert read_picture(picture_id, mode=PrivacyMode.PRIVATE, small=False).data == private_picture()
+    assert (
+        media.read_picture(picture_id, mode=PrivacyMode.PRIVATE, small=False).data
+        == private_picture()
+    )
     found = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PRIVATE, tag_ids=())
     assert found.groups  # the search index was rebuilt for what arrived
     hidden = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PUBLIC, tag_ids=())
@@ -82,6 +90,72 @@ def test_a_populated_database_comes_back_whole(
     flagged = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PUBLIC, kind=None)
     assert not flagged.similar
     assert flagged.private_similar
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("same_picture", [False, True], ids=["two-primary-images", "same-image"])
+def test_concurrent_images_converge_after_fixing_the_clash_on_one_machine(
+    keys: FakeKeys, drive: Path, same_picture: bool
+) -> None:
+    mode = PrivacyMode.PRIVATE
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    entry = make_film("Synthetic film with competing posters")
+    services.sync_now(now=NOW)
+    connection.ensure_connection()
+    db = connection.connection
+    with (
+        closing(sqlite3.connect(":memory:")) as desktop,
+        closing(sqlite3.connect(":memory:")) as laptop,
+    ):
+        db.backup(laptop)  # Both machines start with the same film and no pictures.
+        [desktop_image] = media.add_media(
+            entry.pk, mode=mode, files=[upload()], private=False, now=NOW
+        )
+        services.sync_now(now=NOW)
+        db.backup(desktop)
+
+        laptop.backup(db)
+        Machine.objects.all().delete()
+        services.set_machine_name("laptop")
+        other = upload() if same_picture else upload(data=picture_bytes(color="blue"))
+        [laptop_image] = media.add_media(entry.pk, mode=mode, files=[other], private=False, now=NOW)
+        assert desktop_image.is_primary == laptop_image.is_primary is True
+        services.sync_now(now=NOW)
+        clash = Conflict.objects.get(closed_at__isnull=True)
+        assert (clash.kind, clash.entity_id) == (ConflictKind.CLASH, desktop_image.pk)
+        db.backup(laptop)
+
+        desktop.backup(db)
+        services.sync_now(now=NOW)
+        clash = Conflict.objects.get(closed_at__isnull=True)
+        assert (clash.kind, clash.entity_id) == (ConflictKind.CLASH, laptop_image.pk)
+        db.backup(desktop)
+
+        laptop.backup(db)
+        if same_picture:
+            media.delete_media(laptop_image.pk, mode=mode)
+        else:
+            media.set_primary(laptop_image.pk, mode=mode, primary=False)
+        services.sync_now(now=NOW)
+        assert (
+            Conflict.objects.get(entity_id=desktop_image.pk).closed_how
+            == ConflictClosed.APPLIED_AFTER_CLASH
+        )
+        expected = [(row.pk, row.is_primary) for row in list_media(entry.pk, mode=mode)]
+
+        desktop.backup(db)
+        services.sync_now(now=NOW)
+        assert (
+            Conflict.objects.get(entity_id=laptop_image.pk).closed_how
+            == ConflictClosed.RESOLVED_THERE
+        )
+        assert [(row.pk, row.is_primary) for row in list_media(entry.pk, mode=mode)] == expected
+        assert expected == (
+            [(desktop_image.pk, True)]
+            if same_picture
+            else [(desktop_image.pk, True), (laptop_image.pk, False)]
+        )
 
 
 @pytest.mark.django_db

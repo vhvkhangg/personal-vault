@@ -1,6 +1,6 @@
 import struct
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from importlib import import_module
 from io import BytesIO
 from pathlib import Path
@@ -8,13 +8,25 @@ from typing import Any
 from zlib import crc32
 
 import pytest
+from django.core.files.uploadhandler import TemporaryFileUploadHandler
 from PIL import Image
 
 from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters, errors, services
-from apps.media.tests.factories import T0, TEST_PASSPHRASE, picture_bytes, private_picture, upload
+from apps.media.tests.factories import (
+    T0,
+    TEST_PASSPHRASE,
+    mpo_picture,
+    picture_bytes,
+    private_picture,
+    upload,
+)
+from apps.sync import adapters as sync_adapters
 from apps.sync import services as sync
 from apps.sync.models import Machine
+from apps.sync.tests.fakes import FakeCipher
+from apps.users.tests.test_privacy_http import FakeClock
+from apps.vault import services as vault
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -27,6 +39,23 @@ PRIVATE = PrivacyMode.PRIVATE
 def test_inspects_supported_image_content(format: str, content_type: str) -> None:
     facts = adapters.inspect(picture_bytes(format, size=(19, 27)))
     assert (facts.content_type, facts.width, facts.height) == (content_type, 19, 27)
+
+
+def test_inspects_multiframe_jpeg_as_jpeg() -> None:
+    image = adapters.inspect(mpo_picture())
+    assert (image.content_type, image.width, image.height) == ("image/jpeg", 24, 18)
+
+
+@pytest.mark.django_db
+def test_add_media_preserves_multiframe_jpeg_and_creates_a_thumbnail(drive: Path) -> None:
+    entry = make_fiction("Synthetic multiframe JPEG")
+    data = mpo_picture()
+    [row] = services.add_media(
+        entry.pk, mode=PRIVATE, files=[upload("camera.jpg", data=data)], private=False, now=T0
+    )
+    original = services.read_picture(row.pk, mode=PRIVATE, small=False)
+    assert (original.data, original.content_type) == (data, "image/jpeg")
+    assert services.read_picture(row.pk, mode=PRIVATE, small=True).content_type == "image/webp"
 
 
 @pytest.mark.parametrize(
@@ -140,6 +169,109 @@ def test_machine_key_is_reused_and_other_machine_can_read_its_images(drive: Path
 
 
 @pytest.mark.django_db
+def test_missing_machine_key_is_not_recreated_when_the_trash_references_it(
+    drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trashed = make_fiction("Synthetic CANARY-PRIVATE discarded picture", nsfw=True)
+    target = make_fiction("Synthetic entry waiting for its first picture")
+    [row] = services.add_media(
+        trashed.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
+    )
+    vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
+    key = drive / services.key_path(row.key)
+    key.unlink()
+    monkeypatch.setattr(services, "_identities", {})  # The app restarted after a restore.
+    existing_files = set(drive.rglob("*.age"))
+
+    with pytest.raises(errors.MediaFileMissing):
+        services.add_media(target.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
+
+    assert not key.exists()
+    assert set(drive.rglob("*.age")) == existing_files
+
+
+@pytest.mark.django_db
+def test_failed_key_open_is_retried_after_one_minute(
+    drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class CountingCipher(FakeCipher):
+        opens = 0
+
+        def decrypt(self, data: bytes, secret: str) -> bytes:
+            self.opens += 1
+            return super().decrypt(data, secret)
+
+    entry = make_fiction("Synthetic image with an unavailable key")
+    [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
+    cipher = CountingCipher()
+    clock = FakeClock(T0)
+    monkeypatch.setattr(sync_adapters, "cipher", cipher)
+    monkeypatch.setattr(vault, "clock", clock)
+    monkeypatch.setattr(services, "_identities", {})
+    sync.set_passphrase("different synthetic passphrase")
+
+    assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
+    assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
+    assert cipher.opens == 1
+    clock.current += timedelta(seconds=61)
+    sync.set_passphrase(TEST_PASSPHRASE)
+    assert services.picture_problem(row) is None
+    assert cipher.opens == 2
+
+
+@pytest.mark.django_db
+def test_private_key_open_failure_does_not_change_the_public_picture_answer(
+    drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = make_fiction("Synthetic pictures sharing a key")
+    [public] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
+    [private] = services.add_media(
+        entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
+    )
+    monkeypatch.setattr(services, "_identities", {})
+    monkeypatch.setattr(vault, "clock", FakeClock(T0))
+    sync.set_passphrase("different synthetic passphrase")
+
+    assert services.picture_problem(private) == errors.MediaCannotOpen.public_message
+    sync.set_passphrase(TEST_PASSPHRASE)
+    assert (
+        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False).data
+        == picture_bytes()
+    )
+
+
+@pytest.mark.django_db
+def test_successful_private_read_does_not_clear_the_public_key_cooldown(
+    drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = make_fiction("Synthetic pictures with independent key retry times")
+    [public, private] = services.add_media(
+        entry.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=private_picture())],
+        private=False,
+        now=T0,
+    )
+    services.set_private(private.pk, mode=PRIVATE, private=True)
+    clock = FakeClock(T0)
+    monkeypatch.setattr(vault, "clock", clock)
+    monkeypatch.setattr(services, "_identities", {})
+    sync.set_passphrase("different synthetic passphrase")
+
+    with pytest.raises(errors.MediaCannotOpen):
+        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
+    sync.set_passphrase(TEST_PASSPHRASE)
+    assert services.read_picture(private.pk, mode=PRIVATE, small=False).data == private_picture()
+    with pytest.raises(errors.MediaCannotOpen):
+        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
+    clock.current += timedelta(seconds=61)
+    assert (
+        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False).data
+        == picture_bytes()
+    )
+
+
+@pytest.mark.django_db
 def test_missing_and_wrong_key_have_fixed_messages(drive: Path) -> None:
     entry = make_fiction("Synthetic unavailable picture")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
@@ -182,22 +314,27 @@ def test_viewing_and_adding_need_a_configured_machine(drive: Path) -> None:
 
 @pytest.mark.django_db
 def test_http_upload_keeps_the_system_temporary_directory_empty(
-    drive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    drive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
     from tests.helpers import make_owner_client, unlock
 
+    assert settings.FILE_UPLOAD_MAX_MEMORY_SIZE >= services.MAX_UPLOAD_SIZE
+    assert settings.FILE_UPLOAD_HANDLERS == [
+        "django.core.files.uploadhandler.MemoryFileUploadHandler"
+    ]
     spool = tmp_path / "plain-temp"
     spool.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(spool))
+    client = make_owner_client()
+    unlock(client)
+    entry = make_fiction("Synthetic upload with no temp file")
     with pytest.MonkeyPatch.context() as patches:
 
         def forbidden(*args: Any, **kwargs: Any) -> None:
             pytest.fail("an upload attempted to open a plaintext temporary file")
 
-        patches.setattr(tempfile, "NamedTemporaryFile", forbidden)
-        client = make_owner_client()
-        unlock(client)
-        entry = make_fiction("Synthetic upload with no temp file")
+        patches.setattr(TemporaryFileUploadHandler, "new_file", forbidden)
+        patches.setattr(tempfile, "mkstemp", forbidden)
         response = client.post(
             "/api/media",
             {

@@ -33,10 +33,20 @@ def picture_bytes(
     return result.getvalue()
 
 
-def private_picture() -> bytes:
+def private_picture(*, color: str = "red") -> bytes:
     info = PngInfo()
     info.add_text("Comment", "CANARY-PRIVATE")
-    return picture_bytes(pnginfo=info)
+    return picture_bytes(color=color, pnginfo=info)
+
+
+def mpo_picture() -> bytes:
+    result = BytesIO()
+    with (
+        Image.new("RGB", (24, 18), color="red") as first,
+        Image.new("RGB", (24, 18), color="blue") as second,
+    ):
+        first.save(result, format="MPO", save_all=True, append_images=[second])
+    return result.getvalue()
 
 
 def upload(name: str = "example.png", *, data: bytes | None = None) -> SimpleUploadedFile:

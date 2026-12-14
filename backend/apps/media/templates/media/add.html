@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% load i18n %}
+{% load i18n l10n %}
 {% block breadcrumbs %}
 <div class="breadcrumbs">
   <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
@@ -7,9 +7,30 @@
 </div>
 {% endblock %}
 {% block content %}
-<form method="post" enctype="multipart/form-data">
+<form id="media-add" method="post" enctype="multipart/form-data"
+      data-max-files="{{ max_upload_files|unlocalize }}" data-max-bytes="{{ max_upload_size|unlocalize }}">
   {% csrf_token %}
+  <div id="media-upload-error" tabindex="-1" hidden>
+    <p class="errornote" role="alert">{{ upload_limit_message }}</p>
+  </div>
   <fieldset class="module aligned">{{ form.as_div }}</fieldset>
   <div class="submit-row"><input type="submit" value="Lưu" class="default"></div>
 </form>
+<script>
+  (() => {
+    const form = document.getElementById("media-add");
+    const pictures = form.elements.namedItem("pictures");
+    const error = document.getElementById("media-upload-error");
+    pictures.addEventListener("change", () => { error.hidden = true; });
+    form.addEventListener("submit", (event) => {
+      const files = Array.from(pictures.files);
+      const total = files.reduce((size, file) => size + file.size, 0);
+      if (files.length > Number(form.dataset.maxFiles) || total > Number(form.dataset.maxBytes)) {
+        event.preventDefault();
+        error.hidden = false;
+        error.focus();
+      }
+    });
+  })();
+</script>
 {% endblock %}

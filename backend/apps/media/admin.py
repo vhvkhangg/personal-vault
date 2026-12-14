@@ -20,7 +20,7 @@ from apps.sync.services import SyncError
 from apps.vault import selectors as vault
 from apps.vault.admin_kit import EntryKindChoiceField
 from apps.vault.models import Entry
-from shared.privacy import PrivacyMode
+from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     AdminBase = admin.ModelAdmin[Media]
@@ -28,8 +28,6 @@ if TYPE_CHECKING:
 else:
     AdminBase = admin.ModelAdmin
     EditFormBase = forms.ModelForm
-
-PRIVATE = PrivacyMode.PRIVATE
 
 
 class MultipleFileInput(forms.ClearableFileInput):
@@ -62,16 +60,13 @@ class AddMediaForm(forms.Form):
     )
     private = forms.BooleanField(label="Riêng tư", required=False, help_text=PRIVATE_HELP)
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         field = cast("EntryKindChoiceField", self.fields["entry"])
-        field.queryset = vault.entry_rows(Entry.objects.all(), mode=PRIVATE)
+        field.queryset = vault.entry_rows(Entry.objects.all(), mode=mode)
         field.choices = [
             ("", "---------"),
-            *(
-                (row.pk, field.label_from_instance(row))
-                for row in vault.picker_entries(mode=PRIVATE)
-            ),
+            *((row.pk, field.label_from_instance(row)) for row in vault.picker_entries(mode=mode)),
         ]
 
 
@@ -82,12 +77,13 @@ class EditMediaForm(EditFormBase):
 
     def clean(self) -> dict[str, Any]:
         data = super().clean() or self.cleaned_data
-        try:
-            services.check_primary_and_private(
-                primary=data.get("is_primary", False), private=data.get("is_private", False)
-            )
-        except errors.PrivateNotPrimary as error:
-            raise forms.ValidationError(error.public_message) from None
+        if (
+            data.get("is_private")
+            and "is_private" in self.changed_data
+            and "is_primary" not in self.changed_data
+        ):
+            # Normalize before the model constraint validates the submitted flags.
+            data["is_primary"] = False
         return data
 
 
@@ -120,7 +116,7 @@ class MediaAdmin(AdminBase):
     ordering = ("-created_at", "-id")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Media]:
-        return selectors.admin_rows(mode=PRIVATE)
+        return selectors.admin_rows(mode=request_mode(request))
 
     @admin.display(description="Ảnh")
     def thumbnail(self, obj: Media) -> str:
@@ -149,16 +145,17 @@ class MediaAdmin(AdminBase):
     ) -> HttpResponse:  # fmt: skip
         if not self.has_add_permission(request):
             raise PermissionDenied
+        mode = request_mode(request)
         form = (
-            AddMediaForm(request.POST, request.FILES)
+            AddMediaForm(request.POST, request.FILES, mode=mode)
             if request.method == "POST"
-            else AddMediaForm()
+            else AddMediaForm(mode=mode)
         )
         if form.is_valid():
             data = form.cleaned_data
             try:
                 rows = services.add_media(
-                    data["entry"].pk, mode=PRIVATE, files=data["pictures"], private=data["private"]
+                    data["entry"].pk, mode=mode, files=data["pictures"], private=data["private"]
                 )
             except errors.FileError as error:
                 form.add_error("pictures", f"{error.file_name}: {error.public_message}")
@@ -174,6 +171,9 @@ class MediaAdmin(AdminBase):
             "title": "Thêm ảnh",
             "opts": self.opts,
             "form": form,
+            "max_upload_files": services.MAX_UPLOAD_FILES,
+            "max_upload_size": services.MAX_UPLOAD_SIZE,
+            "upload_limit_message": errors.TooManyFiles.public_message,
             **(extra_context or {}),
         }
         request.current_app = self.admin_site.name
@@ -182,12 +182,16 @@ class MediaAdmin(AdminBase):
     def save_model(
         self, request: HttpRequest, obj: Media, form: forms.ModelForm[Media], change: bool
     ) -> None:
-        services.change_media(obj.pk, mode=PRIVATE, primary=obj.is_primary, private=obj.is_private)
+        primary = obj.is_primary if "is_primary" in form.changed_data else None
+        services.change_media(
+            obj.pk, mode=request_mode(request), primary=primary, private=obj.is_private
+        )
 
     def delete_model(self, request: HttpRequest, obj: Media) -> None:
-        services.delete_media(obj.pk, mode=PRIVATE)
+        services.delete_media(obj.pk, mode=request_mode(request))
 
     @transaction.atomic
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Media]) -> None:
+        mode = request_mode(request)
         for row in queryset:
-            services.delete_media(row.pk, mode=PRIVATE)
+            services.delete_media(row.pk, mode=mode)

@@ -139,6 +139,45 @@ def test_public_upload_uses_different_messages_for_visible_and_hidden_duplicates
     assert accepted_elsewhere.status_code == 201
 
 
+@pytest.mark.parametrize(
+    "reference", ["empty", "hidden", "visible", "hidden-match", "visible-match"]
+)
+def test_public_upload_with_missing_key_answers_the_same_regardless_of_references(
+    drive: Path, reference: str
+) -> None:
+    owner = make_owner_client()
+    target = make_fiction("Synthetic upload target")
+    key_file = drive / services.key_path(sync.machine_key_id())
+    submitted = private_picture()
+    if reference != "empty":
+        same_entry = reference.endswith("-match")
+        other = target if same_entry else make_fiction("Synthetic entry with a key reference")
+        data = submitted if same_entry else private_picture(color="blue")
+        services.add_media(
+            other.pk,
+            mode=PrivacyMode.PRIVATE,
+            files=[upload(data=data)],
+            private=reference.startswith("hidden"),
+            now=T0,
+        )
+        key_file.unlink()  # Drive has the encrypted images, but the key file is absent.
+    before = {path: path.read_bytes() for path in drive.rglob("*.age")}
+    listing = owner.get(URL, {"entry": str(target.pk)}).json()
+
+    response = owner.post(URL, {"entry": target.pk, "files": upload(data=submitted)})
+
+    assert response.status_code == 400
+    assert response.json() == {
+        "detail": (
+            "Máy này chưa có khóa ảnh: mở khóa chế độ riêng tư (PIN) để thêm ảnh đầu tiên, "
+            "hoặc chờ Google Drive tải khóa về."
+        )
+    }
+    assert not key_file.exists()
+    assert {path: path.read_bytes() for path in drive.rglob("*.age")} == before
+    assert owner.get(URL, {"entry": str(target.pk)}).json() == listing
+
+
 def test_large_multipart_request_is_refused_before_parsing() -> None:
     owner = make_owner_client()
     unlock(owner)

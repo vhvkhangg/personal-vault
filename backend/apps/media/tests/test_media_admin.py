@@ -100,12 +100,18 @@ def test_admin_shows_file_errors_and_rejects_private_primary(owner: Client, driv
             error.public_message
             in owner.post(ADD, {"entry": entry.pk, "pictures": files}).content.decode()
         )
-    [row] = services.add_media(entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False)
+    [_, row] = services.add_media(
+        entry.pk,
+        mode=PrivacyMode.PRIVATE,
+        files=[upload(), upload(data=private_picture())],
+        private=False,
+    )
     result = owner.post(f"{LIST}{row.pk}/change/", {"is_primary": "on", "is_private": "on"})
-    assert errors.PrivateNotPrimary.public_message in result.content.decode()
+    assert list(result.context["adminform"].form.non_field_errors()) == [
+        errors.PrivateNotPrimary.public_message
+    ]
     row.refresh_from_db()
-    assert row.is_primary
-    assert not row.is_private
+    assert (row.is_primary, row.is_private) == (False, False)
 
 
 def test_admin_shows_missing_picture_and_setup_messages(
@@ -129,3 +135,26 @@ def test_admin_large_request_returns_to_form_without_parsing_files(owner: Client
     result = owner.post(ADD, {}, CONTENT_LENGTH=str(200 * 1024**2 + 1), follow=True)
     assert result.status_code == 200
     assert errors.UploadTooLarge.public_message in result.content.decode()
+
+
+def test_admin_add_form_includes_the_limits_for_a_browser_upload_check(owner: Client) -> None:
+    response = owner.get(ADD)
+    page = response.content.decode()
+    assert f'data-max-files="{services.MAX_UPLOAD_FILES}"' in page
+    assert f'data-max-bytes="{services.MAX_UPLOAD_SIZE}"' in page
+    assert errors.TooManyFiles.public_message in page
+
+
+def test_admin_marking_the_main_image_private_clears_its_preselected_primary_checkbox(
+    owner: Client, drive: Path
+) -> None:
+    entry = make_fiction("Synthetic poster to hide")
+    [row] = services.add_media(
+        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())], private=False
+    )
+    assert row.is_primary
+    url = f"{LIST}{row.pk}/change/"
+    response = owner.post(url, {"is_primary": "on", "is_private": "on"})
+    assert response.status_code == 302
+    row.refresh_from_db()
+    assert (row.is_primary, row.is_private) == (False, True)

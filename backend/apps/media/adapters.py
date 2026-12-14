@@ -18,8 +18,10 @@ from apps.media.models import ContentType
 from apps.sync.services import NoSyncFolder
 from shared.files import write_new_file
 
-FORMATS = {
+OPEN_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
+CONTENT_TYPES = {
     "JPEG": ContentType.JPEG,
+    "MPO": ContentType.JPEG,  # Pillow's JPEG loader uses MPO for multi-frame JPEGs.
     "PNG": ContentType.PNG,
     "WEBP": ContentType.WEBP,
     "GIF": ContentType.GIF,
@@ -92,11 +94,11 @@ def inspect(data: bytes) -> PictureFacts:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(data), formats=tuple(FORMATS)) as image:
+            with Image.open(BytesIO(data), formats=OPEN_FORMATS) as image:
                 _check_pixels(image)
-                facts = PictureFacts(FORMATS[image.format or ""], image.width, image.height)
+                facts = PictureFacts(CONTENT_TYPES[image.format or ""], image.width, image.height)
                 image.verify()
-            with Image.open(BytesIO(data), formats=tuple(FORMATS)) as image:
+            with Image.open(BytesIO(data), formats=OPEN_FORMATS) as image:
                 for frame in ImageSequence.Iterator(image):
                     _check_pixels(frame)
                     frame.load()
@@ -113,7 +115,7 @@ def inspect(data: bytes) -> PictureFacts:
 def small_picture(data: bytes) -> bytes:
     try:
         with (
-            Image.open(BytesIO(data), formats=tuple(FORMATS)) as image,
+            Image.open(BytesIO(data), formats=OPEN_FORMATS) as image,
             ImageOps.exif_transpose(image) as upright,
         ):
             mode = "RGBA" if upright.has_transparency_data else "RGB"

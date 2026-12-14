@@ -175,7 +175,7 @@ def build_fixtures() -> Fixtures:
     _categories(fixtures)
     _ledger(fixtures)
     _collections(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
-    _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[1].pk)
+    _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _tag_notes(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
@@ -186,13 +186,14 @@ def build_fixtures() -> Fixtures:
 
 def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
     now = SystemClock().now()
-    for entry, mark_private, hidden in (
-        (fixtures.public_ids[0], False, False),
-        (fixtures.public_ids[0], True, True),
-        (hidden_entry, False, True),
-        (trashed_entry, False, True),
+    public_entry = fixtures.public_ids[0]
+    for entry, mark_private, data in (
+        (public_entry, False, picture_bytes()),
+        (public_entry, True, private_picture()),
+        (hidden_entry, False, private_picture()),
+        (trashed_entry, False, private_picture()),
+        (trashed_entry, True, private_picture(color="blue")),
     ):
-        data = private_picture() if hidden else picture_bytes()
         [row] = add_media(
             entry,
             mode=PrivacyMode.PRIVATE,
@@ -200,7 +201,7 @@ def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> No
             private=mark_private,
             now=now,
         )
-        ids = fixtures.private_ids if hidden else fixtures.public_ids
+        ids = fixtures.private_ids if mark_private or entry != public_entry else fixtures.public_ids
         ids.append(row.pk)
 
 
