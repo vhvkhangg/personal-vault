@@ -30,7 +30,7 @@ collection is absent and a hidden item leaves no name, count or number gap.
 - `Collection(Entry)`: `entry_ptr` with `related_name="+"` as `Note`; `description =
   TextField("mô tả", blank=True)`; `DESCRIPTION_MAX = 2_000`. `CollectionItem`: fields
   as the spec, `note = TextField("ghi chú", blank=True)`, `ITEM_NOTE_MAX = 1_000`,
-  `position = PositiveSmallIntegerField("thứ tự")`, `rev` as `Credit`;
+  `position = PositiveBigIntegerField("thứ tự")` (amended in review), `rev` as `Credit`;
   `UniqueConstraint(collection, entry)` with `violation_error_message =
   DUPLICATE_ITEM_MESSAGE` (one constant, shared with `DuplicateCollectionItem`);
   `related_name="+"` on both FKs; Meta labels from the spec.
@@ -82,9 +82,8 @@ collection is absent and a hidden item leaves no name, count or number gap.
     as a non-form error.
   - Saving (`save_related`, after `save_model`): remove ticked rows; `update_item` for
     changed notes; `add_item` for new rows; then `reorder_items` with
-    `order_by_typed_numbers` over kept and new rows. `change_view` catches
-    `ItemsChanged` (a race after `clean`) like `EntryAdminMixin` catches
-    `UnhideWaitsForHide`: error message, redirect, nothing written. No `CollectionItem`
+    `order_by_typed_numbers` over kept and new rows. (Amended in review: no re-check
+    at save time; the formset `clean()` runs under the admin's IMMEDIATE transaction.) No `CollectionItem`
     admin page of its own.
 
 ## Files and functions (outside the new app)
@@ -149,3 +148,49 @@ remove items; `collections.md` export.
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md` (Bộ sưu tập) and the
 data-model doc and diagram when closing.
+
+## Review
+Round 1 (Claude, 2026-12-14). Gate green (854 s); pushed `b457e7d`. Privacy review: no
+blocker or important finding.
+
+**Important 1 — the model constraint check runs on new inline rows** (verified by a
+probe test). `backend/apps/collection/admin.py:99` `ItemForm`: Django's
+`ModelForm._post_clean` calls `validate_constraints()`, and the inline formset adds
+`collection` to the form's fields, so `collection_item_once` is checked against the
+database for each new row.
+- A: walk-through 3 with a saved `Phim B` and a new row `Phim B`: the row shows
+  "Mục này đã có trong bộ sưu tập." twice (field error and non-field error).
+- B: Xóa ticked on `Truyện A` and `Truyện A` picked in an empty row: the save is refused
+  with that message, though the spec removes first and the formset allows it.
+- Fix: in `ItemForm`, override `validate_constraints(self) -> None` to skip it, with a
+  docstring saying why (the formset checks duplicates over the saved set the snapshot
+  guarantees; `add_item` and the DB constraint enforce it on write). Tests: in
+  `test_admin_row_errors_write_nothing`, assert `errors[1].non_field_errors() == []`;
+  a new admin test that removes a saved item and adds the same entry in one save (302,
+  one item, the new note, outbox has the tombstone and the insert).
+
+**Nits** (fix in the same round)
+1. `models.py:47` comment and `tests/test_items.py:81` test: on SQLite a small and a big
+   integer field are the same 64-bit column with the same validator range, so the
+   comment's reason and the test name are wrong. Keep the field (the spec and this plan
+   are amended); rewrite the comment as "stored order, not a rank: may exceed the rank
+   limit after many appends; only ranks among visible items are shown, accepted or
+   compared", and drop or rename that test so it states what it checks.
+2. `admin.py:320` (`formset.check_snapshot` in `save_formset`) and `admin.py:352`
+   (`change_view` catching `ItemsChanged`) are unreachable: `transaction_mode` is
+   IMMEDIATE (`config/settings/base.py:80`) and `changeform_view` holds the write lock
+   from before `clean()`. Remove both (plan amended).
+3. `services.py:121`: an unknown key in `update_collection` raises a new
+   `InvalidCollectionChange` "Bộ sưu tập chỉ đổi được mô tả." (spec amended; one
+   message per rule). Test it in the service and through `PATCH` (`{"name": "x"}` →
+   400 with that text). Add it to the owner-text checks if they list messages.
+4. `tests/test_collections_http.py:167`: assert the PRIVATE collection's row carries the
+   riêng tư mark, and add a negative control: an all-PUBLIC collection's row stays
+   unmarked in the "gồm cả mục riêng tư" export.
+5. `tests/test_collections_admin.py:106-110`: drop `before` and `assert len(items) ==
+   before` (the next assertion checks the exact list).
+6. Canary (`backend/tests/canary/probes.py:1137-1152`): add a `PATCH
+   /api/collection-items/{id}` probe with body `{"position": 1}` and a variant of the
+   `PUBLIC_COLLECTION` item POST with `"position": 1`, so the PUBLIC order paths are
+   scanned; make one hidden item's entry PRIVATE by `sensitivity_override` instead of
+   NSFW (`factory.py:204`).

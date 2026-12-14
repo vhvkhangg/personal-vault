@@ -92,7 +92,7 @@ order typed; rows with no number go last, in the order typed. The result is numb
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Collection` (bộ sưu tập) | `Entry` | `description` (text "mô tả", may be empty, ≤ 2 000 characters) | Title = the primary name; aliases, tags, favourite, trash from the vault |
-| `CollectionItem` (mục trong bộ sưu tập) | — (links a collection and an entry) | `collection` (FK `Collection`, CASCADE), `entry` (FK `vault.Entry`, CASCADE), `note` (text "ghi chú" ≤ 1 000, may be empty), `position` (positive small int), `rev` | Unique (collection, entry), message "Mục này đã có trong bộ sưu tập."; ordered by `position`, then id |
+| `CollectionItem` (mục trong bộ sưu tập) | — (links a collection and an entry) | `collection` (FK `Collection`, CASCADE), `entry` (FK `vault.Entry`, CASCADE), `note` (text "ghi chú" ≤ 1 000, may be empty), `position` (positive integer: the stored order, not a rank; ranks stay 1–32 767), `rev` | Unique (collection, entry), message "Mục này đã có trong bộ sưu tập."; ordered by `position`, then id |
 
 - `description` and `note` are stored NFC, LF line ends, trimmed (the note body rule).
 - `CollectionItem` is a link row: its own `rev`, both ends unstamped, read through
@@ -106,7 +106,7 @@ order typed; rows with no number go last, in the order typed. The result is numb
 `collection`:
 - `create_collection(*, mode, now, names, description, nsfw, sensitivity_override)` and
   `update_collection(entry_id, *, mode, now, changes)` (only `description`; any other
-  key → `InvalidCollection`): as `create_note` / `update_note` (`InvalidCollection`
+  key → `InvalidCollectionChange`, "Bộ sưu tập chỉ đổi được mô tả."): as `create_note` / `update_note` (`InvalidCollection`
   "Mô tả dài quá 2 000 ký tự."; the PUBLIC-mode refusals; an empty or same change writes
   nothing).
 - `check_item_entry(entry)`: a collection → `NestedCollection` ("Bộ sưu tập không chứa
