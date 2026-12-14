@@ -88,7 +88,9 @@ Special cases handled in their own selector or service:
 - **Links** from a PUBLIC entry to a PRIVATE one are dropped, with no count or marker.
 - **Dedup** in PUBLIC mode: an exact match on a PRIVATE name returns only the fixed
   message "Đã có trong mục riêng tư" (one constant); a fuzzy match returns only "Có thể
-  trùng với một mục riêng tư". Neither carries an id, name or field.
+  trùng với một mục riêng tư". Neither carries an id, name or field. The same exact
+  message answers a PUBLIC-mode upload of a picture already on the entry as a Riêng tư
+  image ([media](modules/media.md) → Rules).
 - **RAG** stores the effective sensitivity on every chunk; PUBLIC mode retrieves only
   PUBLIC chunks. A sensitivity change, local or synced, re-flags the chunks and search
   rows through the same service.

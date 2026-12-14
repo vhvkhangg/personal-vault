@@ -121,7 +121,9 @@ serves them. Every file is sealed in `PV-Media/`; PUBLIC mode never sees a hidde
   `TooManyPixels` (no warning escapes). `small_picture`: 480 longest side, WebP, EXIF
   orientation 6 comes out upright, GIF first frame, small inputs not enlarged.
 - `add_media` rules: 30 MiB ok, +1 byte → `PictureTooBig`; 0 files, 11 files; 200 MiB
-  `check_upload_size`; duplicate on the entry and inside one upload; one bad file of
+  `check_upload_size`; duplicate on the entry and inside one upload; PUBLIC upload of a
+  picture already on the entry as a Riêng tư image → the vault's `PRIVATE_EXACT_MESSAGE`
+  (400 with `file`, no id), also when the clash is found at insert; one bad file of
   three → nothing written (no row, no outbox row; files may stay); hidden, trashed,
   missing entry → 404; PUBLIC + private → refused; entry `rev` unchanged.
 - Main rules: first becomes main; first private does not; next upload does not replace

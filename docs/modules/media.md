@@ -97,6 +97,13 @@ with the UI (Phase 9).
   creates a PRIVATE record); a Riêng tư image is not found in PUBLIC mode, so only
   PRIVATE mode can remove the mark.
 - **Duplicates**: the same picture (same bytes) once per entry; another entry may have it.
+  The check covers every image of the entry, Riêng tư ones too (the database allows one
+  copy). When the only match is a Riêng tư image that the mode cannot see (PUBLIC), the
+  answer is the vault's fixed dedup message "Đã có trong mục riêng tư" with nothing else,
+  as for names (`docs/privacy.md` → Dedup); a visible match gives "Ảnh này đã có trong
+  mục." (Claude, 2026-12-14, raised by Codex during the build: the plain message would
+  have confirmed a hidden image as a normal one, and asking for the PIN on every upload
+  would break adding a poster to a PUBLIC film in PUBLIC mode.)
 
 ## Storage and encryption (Claude, 2026-12-14)
 - Folder `PV-Media/` beside `PV-Sync/` and `PV-Backup/` in `PV_SYNC_DIR`, one subfolder
@@ -187,6 +194,11 @@ hidden); not set up → 400 with the sync message.
   image here when its bundle applies (normally the next sync). While that bundle waits
   behind a missing one, or its change waits in a conflict, the image stays as this
   machine had it. The entry-level hide (NSFW, Riêng tư on the entry) still wins at once.
+- Known limit (Claude, 2026-12-14): the original is checked against its `sha256` when
+  opened; the small picture is not. Someone who can write to the Drive folder could put
+  one sealed small picture in place of another sealed by the same machine key. That is
+  outside the threat model (`docs/privacy.md`: privacy is a display mode against someone
+  looking at the screen), so it is accepted.
 - Canary: a PUBLIC entry with a public image and a Riêng tư image, a PRIVATE entry with
   an image, a trashed entry with an image; the originals carry `CANARY-PRIVATE` in a PNG
   text chunk; probes for every endpoint (writes included); PUBLIC answers for hidden ids
