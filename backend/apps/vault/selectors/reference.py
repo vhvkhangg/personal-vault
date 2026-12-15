@@ -17,6 +17,9 @@ class ReferenceList(StrEnum):
     CURRENCY = "currencies"
 
 
+type ReferenceCache = dict[tuple[PrivacyMode, ReferenceList], dict[str, ReferenceItem]]
+
+
 REFERENCE_MODELS: dict[ReferenceList, type[ReferenceItem]] = {
     ReferenceList.COUNTRY: Country,
     ReferenceList.LANGUAGE: Language,
@@ -42,21 +45,30 @@ def get_reference(kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode) -> R
     return item
 
 
-def find_reference(kind: ReferenceList, text: str, *, mode: PrivacyMode) -> ReferenceItem | None:
-    """Look up a name or code in the same reference list the owner can read."""
-    key = " ".join(text.casefold().split())
-    return next(
-        (
-            row
-            for row in list_reference(kind, mode=mode)
-            if key
-            in {
-                " ".join(value.casefold().split())
-                for value in (row.name_vi, row.name_en, getattr(row, "code", ""))
-            }
-        ),
-        None,
-    )
+def _reference_key(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def find_reference(
+    kind: ReferenceList,
+    text: str,
+    *,
+    mode: PrivacyMode,
+    cache: ReferenceCache | None = None,
+) -> ReferenceItem | None:
+    """Look up a name or code, optionally sharing the index within one preview."""
+    if cache is None:
+        cache = {}
+    read_mode = PrivacyMode.PRIVATE if mode is PrivacyMode.PRIVATE else PrivacyMode.PUBLIC
+    key = (read_mode, kind)
+    if key not in cache:
+        matches: dict[str, ReferenceItem] = {}
+        for row in list_reference(kind, mode=read_mode):
+            for value in (row.name_vi, row.name_en, getattr(row, "code", "")):
+                # Preserve the precedence of the ordered list when two labels coincide.
+                matches.setdefault(_reference_key(value), row)
+        cache[key] = matches
+    return cache[key].get(_reference_key(text))
 
 
 class ReferenceNotFound(NotFoundError):

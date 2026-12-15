@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
+from pytest_django.fixtures import DjangoAssertNumQueries
 
+from apps.fiction.imports import IMPORTER as FICTION_IMPORTER
+from apps.fiction.imports import FictionValues
 from apps.fiction.models import Fiction, FictionFormat
-from apps.fiction.services import create_fiction
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.models import Film, FilmFormat, FilmStyle
 from apps.people import services as people
 from apps.people.models import Credit, Person, PersonRole
+from apps.portability import selectors as portability_reads
+from apps.portability import services as portability_services
+from apps.portability.importers import ImportContext, Registry
 from apps.portability.parse import FileError, FileKind
 from apps.portability.selectors import ImportNeedsPrivateMode, Preview, RowStatus, preview_import
 from apps.portability.services import (
@@ -89,6 +97,20 @@ def test_unknown_heading_lists_the_template_columns() -> None:
     )
 
 
+@pytest.mark.parametrize("extra_heading", ["", "   "])
+def test_csv_ignores_a_blank_heading_with_empty_cells(extra_heading: str) -> None:
+    data = f"Tên,{extra_heading},Nhận xét,\nA, ,Thử,\nB,,Khác\n".encode()
+    shown = preview(data, file_kind=FileKind.CSV)
+    assert [row.status for row in shown.rows] == [RowStatus.NEW, RowStatus.NEW]
+
+
+def test_csv_reports_a_filled_cell_under_a_blank_heading_as_a_row_error() -> None:
+    data = b"T\xc3\xaan,\nA,\nB,extra\n"
+    shown = preview(data, file_kind=FileKind.CSV)
+    assert shown.rows[0].status is RowStatus.NEW
+    assert [error.message for error in shown.rows[1].errors] == ["Dòng có nhiều ô hơn số cột."]
+
+
 def test_rows_report_all_errors_including_bad_types_and_whole_numbers() -> None:
     data = json_file(
         {
@@ -153,6 +175,25 @@ def test_references_use_vietnamese_english_or_code(given: str, code: str) -> Non
     country = Fiction.objects.get().country
     assert country is not None
     assert country.code == code
+
+
+def test_each_preview_reads_each_reference_list_once(
+    django_assert_max_num_queries: DjangoAssertNumQueries,
+) -> None:
+    data = json_file(
+        {"Tên": "A", "Quốc gia": "CN", "Ngôn ngữ gốc": "en"},
+        {"Tên": "B", "Quốc gia": "China", "Ngôn ngữ gốc": "English"},
+    )
+    for _ in range(2):
+        with django_assert_max_num_queries(20) as queries:
+            shown = preview(data)
+        assert not shown.error_count
+        assert (
+            sum('FROM "vault_country"' in query["sql"] for query in queries.captured_queries) == 1
+        )
+        assert (
+            sum('FROM "vault_language"' in query["sql"] for query in queries.captured_queries) == 1
+        )
 
 
 def test_preview_classifies_rows_and_lists_primary_names_with_trash_state() -> None:
@@ -285,6 +326,32 @@ def test_film_links_live_stories_and_writes_ordered_credits() -> None:
     ]
 
 
+@pytest.mark.parametrize("value", ["Người A", "Người A ()"])
+def test_other_film_credit_without_role_explains_the_expected_format(value: str) -> None:
+    assert messages(
+        json_file({"Tên": "Phim thử", "Người tham gia khác": value}),
+        module="film",
+    ) == [
+        "Người tham gia khác: ghi vai trò trong ngoặc, ví dụ “Đỗ An (Biên kịch)”; "
+        "dùng: Đạo diễn, Biên kịch, Diễn viên, Khác."
+    ]
+
+
+def test_film_role_name_over_the_limit_has_a_specific_error() -> None:
+    near_limit = "A" * 100
+    assert (
+        messages(
+            json_file({"Tên": "Phim thử", "Diễn viên": f"Người A (vai {near_limit})"}),
+            module="film",
+        )
+        == []
+    )
+    assert messages(
+        json_file({"Tên": "Phim thử", "Diễn viên": f"Người A (vai {near_limit}A)"}),
+        module="film",
+    ) == ["Diễn viên: tên vai tối đa 100 ký tự."]
+
+
 def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person() -> None:
     tag = Tag.objects.get(normalized="cổ trang")
     data = json_file(
@@ -330,7 +397,14 @@ def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person()
     assert (first.rating, first.favorite, first.review, first.nsfw) == (9, True, "A\nB", True)
     assert reads.list_entry_tags(first.pk, mode=PRIVATE) == [tag]
     assert third.sensitivity_override == Sensitivity.PRIVATE
+    assert (
+        reads.find_live_entries(
+            "Ba CANARY-PRIVATE", kind="fiction.fiction", mode=PrivacyMode.PUBLIC
+        )
+        == []
+    )
     person = Person.objects.get()
+    assert person.role == PersonRole.CREATOR
     assert person.sensitivity_override == Sensitivity.PRIVATE
     assert Credit.objects.filter(person=person, work__in=[first, second]).count() == 2
     assert (
@@ -370,21 +444,31 @@ def test_nothing_chosen_including_ids_from_outside_the_file() -> None:
     assert not Fiction.objects.exists()
 
 
+def _fail_second_import_row(
+    values: object,
+    *,
+    mode: PrivacyMode,
+    now: datetime,
+    context: ImportContext,
+) -> UUID:
+    assert isinstance(values, FictionValues)
+    if values.common.names[0] == "B":
+        raise vault.InvalidWorkValue
+    return FICTION_IMPORTER.write(values, mode=mode, now=now, context=context)
+
+
 def test_a_late_service_error_rolls_back_works_people_and_outbox(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from apps.fiction import imports
-
-    def fail_second(**kwargs: Any) -> Fiction:
-        if kwargs["names"][0].text == "B":
-            raise vault.InvalidWorkValue
-        return create_fiction(**kwargs)
-
-    monkeypatch.setattr(imports, "create_fiction", fail_second)
+    importer = replace(FICTION_IMPORTER, module="test-rollback", write=_fail_second_import_row)
+    registry = Registry()
+    registry.register(importer)
+    monkeypatch.setattr(portability_reads, "IMPORTERS", registry)
+    monkeypatch.setattr(portability_services, "IMPORTERS", registry)
     data = json_file({"Tên": "A", "Tác giả": "Người A"}, {"Tên": "B"})
     before = SyncChange.objects.count()
     with pytest.raises(RowWriteFailed) as caught:
-        write(data, chosen={1, 2})
+        write(data, chosen={1, 2}, module=importer.module)
     assert caught.value.preview.rows[1].errors[-1].message == vault.InvalidWorkValue.public_message
     assert not Fiction.objects.exists()
     assert not Person.objects.exists()

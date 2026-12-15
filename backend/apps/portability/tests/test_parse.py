@@ -1,6 +1,7 @@
 """The import file grammar and cell helpers."""
 
 import json
+from unicodedata import normalize
 
 import pytest
 
@@ -27,14 +28,27 @@ def read(text: str, kind: FileKind = FileKind.CSV) -> RawFile:
 
 @pytest.mark.parametrize("bom", ["", "\ufeff"])
 @pytest.mark.parametrize("sep", [",", ";", "\t"])
-def test_csv_dialect_and_physical_row_numbers(bom: str, sep: str) -> None:
-    file = read(f'{bom}Tên{sep}Nhận xét\r\nTruyện{sep}"a{sep}b\r\nc"\r\n\r\nHai{sep}đẹp\r\n')
+def test_csv_dialect_and_spreadsheet_row_numbers(bom: str, sep: str) -> None:
+    file = read(f'{bom}Tên{sep}Nhận xét\r\nTruyện{sep}"a{sep}b\r\nc"\r\n\r\nHai{sep}đẹp\r\n')
     assert file.headings == ("Tên", "Nhận xét")
     assert [(r.number, r.cells["Nhận xét"]) for r in file.rows] == [
         (2, f"a{sep}b\r\nc"),
-        (5, "đẹp"),
+        (4, "đẹp"),
     ]
     assert file.rows[0].cells["Tên"] == "Truyện"
+
+
+@pytest.mark.parametrize(
+    ("kind", "text"),
+    [
+        (FileKind.CSV, normalize("NFD", "Tên\nSách\n")),
+        (FileKind.JSON, r'[{"Te\u0302n":"Sa\u0301ch"}]'),
+    ],
+)
+def test_import_normalizes_headings_and_cells_to_nfc(kind: FileKind, text: str) -> None:
+    file = read(text, kind)
+    assert file.headings == ("Tên",)
+    assert file.rows[0].cells == {"Tên": "Sách"}
 
 
 def test_heading_and_label_matching_preserve_accents() -> None:

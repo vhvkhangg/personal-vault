@@ -112,6 +112,10 @@ STATUS_LABELS = {
 }
 
 
+def _row_label(file_kind: FileKind) -> str:
+    return "Dòng" if file_kind is FileKind.CSV else "Mục"
+
+
 @dataclass(frozen=True)
 class PreviewRow:
     number: int
@@ -149,7 +153,7 @@ class Preview:
 
     @property
     def first_column(self) -> str:
-        return "Dòng" if self.file_kind is FileKind.CSV else "Mục"
+        return _row_label(self.file_kind)
 
     def with_error(self, number: int, error: RowError) -> Preview:
         rows = [
@@ -246,7 +250,7 @@ def preview_import(module: str, *, mode: PrivacyMode, file_kind: FileKind, data:
     context = ImportContext()
     rows: list[PreviewRow] = []
     checked: list[CheckedRow] = []
-    label = "Dòng" if file_kind is FileKind.CSV else "Mục"
+    label = _row_label(file_kind)
     for row in raw.rows:
         cells, errors = _row_cells(row, importer, headings)
         values = importer.check(cells, mode=mode, context=context)

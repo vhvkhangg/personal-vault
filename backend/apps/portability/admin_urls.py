@@ -13,9 +13,4 @@ urlpatterns = [
         admin.site.admin_view(admin_views.template_view),
         name="template",
     ),
-    path(
-        "<slug:module>/trash/<uuid:entry_id>/",
-        admin.site.admin_view(admin_views.trash_match_view),
-        name="trash_match",
-    ),
 ]

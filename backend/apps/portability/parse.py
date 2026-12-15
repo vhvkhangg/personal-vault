@@ -77,17 +77,20 @@ def _csv_file(text: str, headings: Sequence[str]) -> RawFile:
     rows: list[RawRow] = []
     try:
         columns = tuple(next(reader, []))
-        number = reader.line_num + 1
-        for cells in reader:
-            if any(cell.strip() for cell in cells) or len(cells) > len(columns):
-                issues = (None,) if len(cells) > len(columns) else ()
-                rows.append(RawRow(number, dict(zip(columns, cells, strict=False)), issues))
-                if len(rows) > MAX_ROWS:
-                    raise FileError(TOO_LARGE)
-            number = reader.line_num + 1
+        for number, cells in enumerate(reader, start=2):
+            paired = list(zip(columns, cells, strict=False))
+            extra = len(cells) > len(columns) or any(
+                cell.strip() for column, cell in paired if not column.strip()
+            )
+            if not extra and not any(cell.strip() for cell in cells):
+                continue
+            values: dict[str, Cell] = {column: cell for column, cell in paired if column.strip()}
+            rows.append(RawRow(number, values, (None,) if extra else ()))
+            if len(rows) > MAX_ROWS:
+                raise FileError(TOO_LARGE)
     except csv.Error:
         raise FileError(f"File CSV bị lỗi ở dòng {reader.line_num}.") from None
-    return RawFile(columns, rows)
+    return RawFile(tuple(column for column in columns if column.strip()), rows)
 
 
 @dataclass(frozen=True)

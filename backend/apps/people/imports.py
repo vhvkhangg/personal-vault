@@ -9,7 +9,7 @@ from datetime import datetime
 from uuid import UUID
 
 from apps.people import selectors, services
-from apps.people.models import CREDIT_ROLES, CreditRole, Person
+from apps.people.models import CHARACTER_MAX_LENGTH, CREDIT_ROLES, CreditRole, Person
 from apps.portability.importers import ImportContext, RowError
 from apps.portability.parse import Cell, match_label, split_credit, split_several
 from apps.portability.work_columns import name_error, valid_name
@@ -43,12 +43,16 @@ def check_credits(
             role, character = _credit_role(default, inside, labels)
             if role is None:
                 allowed = ", ".join(labels.values())
-                errors.append(
-                    RowError(
-                        column,
-                        f"{column}: vai trò “{inside or ''}” không dùng ở đây; dùng: {allowed}.",
+                if default is None and not inside:
+                    message = (
+                        f"{column}: ghi vai trò trong ngoặc, ví dụ “Đỗ An (Biên kịch)”; "
+                        f"dùng: {allowed}."
                     )
-                )
+                else:
+                    message = (
+                        f"{column}: vai trò “{inside or ''}” không dùng ở đây; dùng: {allowed}."
+                    )
+                errors.append(RowError(column, message))
                 continue
             error = _credit_error(column, name, role, character, kind=kind)
             if error is not None:
@@ -99,6 +103,8 @@ def _credit_error(
 ) -> RowError | None:
     if not valid_name(name):
         return name_error(column)
+    if len(character) > CHARACTER_MAX_LENGTH:
+        return RowError(column, f"{column}: tên vai tối đa {CHARACTER_MAX_LENGTH} ký tự.")
     try:
         services.check_credit(kind=kind, role=role, character=character)
     except services.InvalidCredit as error:

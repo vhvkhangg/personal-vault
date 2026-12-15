@@ -28,6 +28,7 @@ from apps.vault.selectors.names import (
 from apps.vault.selectors.outbox import RECORD_LABELS, list_changes, record_label
 from apps.vault.selectors.reference import (
     REFERENCE_MODELS,
+    ReferenceCache,
     ReferenceList,
     ReferenceNotFound,
     find_reference,
@@ -81,6 +82,7 @@ __all__ = [
     "GlobalResults",
     "NameMatch",
     "NotFoundError",
+    "ReferenceCache",
     "ReferenceList",
     "ReferenceNotFound",
     "SearchGroup",

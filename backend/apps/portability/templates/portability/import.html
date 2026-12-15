@@ -47,7 +47,7 @@
               {% elif row.matches %}
                 <ul>{% for match in row.matches %}
                   <li>{% if match.in_trash %}
-                    <a href="{% url 'portability:trash_match' importer.module match.entry_id %}" target="_blank" rel="noopener">{{ match.name }}</a> (trong thùng rác)
+                    {{ match.name }} (trong thùng rác)
                   {% else %}
                     <a href="{% url change_url match.entry_id %}" target="_blank" rel="noopener">{{ match.name }}</a>
                   {% endif %}</li>

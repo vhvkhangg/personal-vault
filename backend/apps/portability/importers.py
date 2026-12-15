@@ -9,7 +9,7 @@ from typing import Protocol
 from uuid import UUID
 
 from apps.portability.parse import Cell
-from apps.vault.selectors import NotFoundError
+from apps.vault.selectors import NotFoundError, ReferenceCache
 from shared.privacy import PrivacyMode
 
 
@@ -39,6 +39,7 @@ class CheckedRow:
 class ImportContext:
     names_seen: dict[str, str] = field(default_factory=dict)
     people: dict[str, UUID | None] = field(default_factory=dict)
+    references: ReferenceCache = field(default_factory=dict, repr=False)
 
 
 class Check(Protocol):

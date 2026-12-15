@@ -8,7 +8,6 @@ import json
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import PurePath
-from uuid import UUID
 
 from django.contrib import admin
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseNotAllowed
@@ -17,7 +16,7 @@ from django.urls import reverse
 
 from apps.portability.importers import IMPORTERS, Importer, UnknownModule
 from apps.portability.parse import MAX_BYTES, TOO_LARGE, FileError, FileKind
-from apps.portability.selectors import Preview, preview_import
+from apps.portability.selectors import ImportNeedsPrivateMode, Preview, preview_import
 from apps.portability.services import (
     ImportHasErrors,
     NothingChosen,
@@ -25,7 +24,6 @@ from apps.portability.services import (
     RowWriteFailed,
     run_import,
 )
-from apps.vault.selectors import EntryNotFound, get_trashed_entry
 from apps.vault.services import clock
 from shared.privacy import request_mode
 
@@ -90,6 +88,8 @@ def _upload(request: HttpRequest, importer: Importer) -> HttpResponse:
         )
     except FileError as error:
         return _page(request, importer, message=error.message)
+    except ImportNeedsPrivateMode as error:
+        return _page(request, importer, message=error.public_message)
     request.session[SESSION_KEY] = {
         "module": importer.module,
         "file_kind": file_kind.value,
@@ -123,11 +123,15 @@ def _confirm(request: HttpRequest, importer: Importer) -> HttpResponse:
         request.session.pop(SESSION_KEY, None)
         return _page(request, importer, message=GONE)
     file_kind, data = waiting
-    chosen = {
-        int(raw)
-        for raw in request.POST.getlist("chosen")
-        if len(raw) <= len(str(MAX_BYTES)) and raw.isascii() and raw.isdecimal()
-    }
+    chosen: set[int] = set()
+    for raw in request.POST.getlist("chosen"):
+        try:
+            number = int(raw)
+        except ValueError:
+            continue
+        # Blank records consume row numbers, so these can exceed MAX_ROWS.
+        if 1 <= number <= MAX_BYTES:
+            chosen.add(number)
     mode = request_mode(request)
     try:
         result = run_import(
@@ -145,6 +149,8 @@ def _confirm(request: HttpRequest, importer: Importer) -> HttpResponse:
         return _page(request, importer, preview=error.preview)
     except NothingChosen as error:
         return _page(request, importer, preview=error.preview, message=error.public_message)
+    except ImportNeedsPrivateMode as error:
+        return _page(request, importer, message=error.public_message)
     request.session.pop(SESSION_KEY, None)
     return _page(request, importer, message=result.message, success=True)
 
@@ -176,26 +182,3 @@ def template_view(request: HttpRequest, module: str) -> HttpResponse:
     response = HttpResponse(line.encode("utf-8-sig"), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="{importer.module}-template.csv"'
     return response
-
-
-def trash_match_view(request: HttpRequest, module: str, entry_id: UUID) -> HttpResponse:
-    """The admin edit pages only accept live entries. Show a trashed match read-only."""
-    importer = _importer(module)
-    if request.method not in ("GET", "HEAD"):
-        return HttpResponseNotAllowed(["GET", "HEAD"])
-    try:
-        entry = get_trashed_entry(entry_id, mode=request_mode(request))
-    except EntryNotFound:
-        raise Http404 from None
-    if entry.kind != importer.kind:
-        raise Http404
-    return render(
-        request,
-        "portability/import_trash.html",
-        {
-            **admin.site.each_context(request),
-            "title": "Trong thùng rác",
-            "entry": entry,
-            "importer": importer,
-        },
-    )

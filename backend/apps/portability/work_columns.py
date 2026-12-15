@@ -43,14 +43,13 @@ WORK_EXTRAS = (
     Column("Riêng tư", False, False, YES_NO, "✓"),
     Column("Nhận xét", False, False, "Chữ, giữ xuống dòng", "Rất hay."),
 )
-WORK_COLUMNS = (*NAME_COLUMNS, *WORK_DETAILS, *WORK_EXTRAS)
 
 
 def work_columns(
     *, formats: tuple[Column, ...], details: tuple[Column, ...], status: Column
 ) -> tuple[Column, ...]:
     return (
-        *WORK_COLUMNS[:2],
+        *NAME_COLUMNS,
         *formats,
         *(status if column.heading == status.heading else column for column in WORK_DETAILS),
         *details,
@@ -153,11 +152,12 @@ def _ref(
     errors: list[RowError],
     *,
     mode: PrivacyMode,
+    context: ImportContext,
 ) -> UUID | None:
     text = cell_text(cells, column)
     if not text:
         return None
-    found = selectors.find_reference(kind, text, mode=mode)
+    found = selectors.find_reference(kind, text, mode=mode, cache=context.references)
     if found is None:
         errors.append(RowError(column, f"{column}: không tìm thấy “{text}” trong danh sách."))
         return None
@@ -241,13 +241,21 @@ def check_work_cells(
     if len(progress) > WORK_PROGRESS_MAX_LENGTH:
         errors.append(RowError("Tiến độ", "Tiến độ: tối đa 50 ký tự."))
     work = services.WorkData(
-        country_id=_ref(cells, "Quốc gia", selectors.ReferenceList.COUNTRY, errors, mode=mode),
+        country_id=_ref(
+            cells,
+            "Quốc gia",
+            selectors.ReferenceList.COUNTRY,
+            errors,
+            mode=mode,
+            context=context,
+        ),
         original_language_id=_ref(
             cells,
             "Ngôn ngữ gốc",
             selectors.ReferenceList.LANGUAGE,
             errors,
             mode=mode,
+            context=context,
         ),
         year=read_int(cells, "Năm", errors, low=1000, high=2100),
         release_status=read_label(cells, "Phát hành", dict(ReleaseStatus.choices), errors),

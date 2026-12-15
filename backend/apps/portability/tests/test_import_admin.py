@@ -11,8 +11,10 @@ from django.test import Client
 
 from apps.fiction.models import Fiction
 from apps.fiction.tests.factories import make_fiction
+from apps.vault import services as vault
 from apps.vault.models import EntryName
 from apps.vault.services import clock
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
@@ -99,6 +101,25 @@ def test_invalid_file_disables_import_and_new_upload_discards_waiting_file(owner
     assert "Chỉ nhận file .csv hoặc .json." in refused.content.decode()
     assert SESSION not in owner.session
     assert GONE in confirm(owner, shown, [1]).content.decode()
+
+
+def test_preview_shows_trashed_match_as_text_without_a_link(owner: Client) -> None:
+    story = make_fiction("Truyện thử CANARY-PRIVATE", nsfw=True)
+    vault.trash_entry(story.pk, mode=PrivacyMode.PRIVATE, now=clock.now())
+    shown = upload(owner, "Tên\nTruyện thử CANARY-PRIVATE".encode(), "book.csv")
+    page = shown.content.decode()
+    assert "Truyện thử CANARY-PRIVATE (trong thùng rác)" in page
+    assert str(story.pk) not in page
+    assert owner.get(f"{FICTION}trash/{story.pk}/").status_code == 404
+
+
+def test_admin_refuses_non_utf8_csv_with_excel_instructions(owner: Client) -> None:
+    response = upload(owner, "Tên\nSách".encode("cp1252"), "excel.csv")
+    assert (
+        "File không phải UTF-8. Trong Excel chọn Lưu thành “CSV UTF-8 (Comma delimited)” "
+        "rồi tải lên lại."
+    ) in response.content.decode()
+    assert SESSION not in owner.session
 
 
 def test_nothing_chosen_then_cancel(owner: Client) -> None:
