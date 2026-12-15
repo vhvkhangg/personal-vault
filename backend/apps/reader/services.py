@@ -9,14 +9,15 @@ from itertools import batched
 from pathlib import PurePosixPath
 from threading import Lock
 from time import perf_counter
+from uuid import UUID
 
 from django.db import transaction
 
-from apps.reader.adapters import MAX_PAGE_BYTES, FileInfo, LocalFolder, VaultFolder, is_link
+from apps.reader.adapters import MAX_PAGE_BYTES, FileInfo, LocalFolder, VaultFolder
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from apps.reader.resolve import LinkRef, PageRef, resolve_links
 from apps.reader.sources import Source
-from shared.markdown import ParsedPage, heading_key, parse_page
+from shared.markdown import ParsedHeading, ParsedLink, ParsedPage, heading_key, parse_page
 from shared.text import vietnamese_sort_key
 
 _LOG = logging.getLogger(__name__)
@@ -176,11 +177,26 @@ def _new_page(source: str, file: FileInfo) -> Page:
     return Page(source=source, path=file.path, title=path.stem, folder=file.path.rpartition("/")[0])
 
 
+def _indexed_content(
+    source: str,
+) -> tuple[dict[UUID, list[ParsedHeading]], dict[UUID, list[ParsedLink]]]:
+    headings: dict[UUID, list[ParsedHeading]] = defaultdict(list)
+    links: dict[UUID, list[ParsedLink]] = defaultdict(list)
+    for row in PageHeading.objects.filter(page__source=source).order_by("order").iterator():
+        headings[row.page_id].append(ParsedHeading(row.order, row.level, row.text, row.line))
+    for link in PageLink.objects.filter(page__source=source).order_by("order").iterator():
+        links[link.page_id].append(
+            ParsedLink(link.line, link.target, link.heading, link.embed, markdown=link.markdown)
+        )
+    return headings, links
+
+
 @transaction.atomic
 def _save_scan(
     source: str, scanned: list[_ScannedPage], others: list[str], now: datetime
 ) -> ScanResult:
     old = {page.path: page for page in Page.objects.filter(source=source)}
+    old_headings, old_links = _indexed_content(source)
     added: list[Page] = []
     updated: list[Page] = []
     replacements: list[tuple[Page, ParsedPage]] = []
@@ -194,8 +210,15 @@ def _save_scan(
         page.position, page.scanned_at = position, now
         page.problems = list(parsed.problems) if parsed is not None else [_READ_ERROR]
         if parsed is not None:
-            if is_new or page.sha256 != scanned_page.digest:
-                changed += not is_new
+            bytes_changed = page.sha256 != scanned_page.digest
+            changed += not is_new and bytes_changed
+            # A parser fix can change the index for a file whose bytes still match.
+            if (
+                is_new
+                or bytes_changed
+                or parsed.headings != tuple(old_headings.get(page.pk, ()))
+                or parsed.links != tuple(old_links.get(page.pk, ()))
+            ):
                 replacements.append((page, parsed))
             page.sha256 = scanned_page.digest
             page.frontmatter = parsed.frontmatter
@@ -235,7 +258,7 @@ def scan_source(source: Source, *, now: datetime, folder: VaultFolder | None = N
                 "Chưa đặt thư mục Ideaverse. Thêm IDEAVERSE_PATH vào file .env "
                 "rồi khởi động lại app."
             )
-        if is_link(root) or not root.is_dir():
+        if not root.is_dir():
             raise SourceFolderMissing(
                 f"Không thấy thư mục Ideaverse: {root}. Sửa IDEAVERSE_PATH trong "
                 "file .env rồi khởi động lại app."

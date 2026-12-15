@@ -59,6 +59,9 @@ def test_scan_repairs_and_breaks_links_from_unchanged_pages(
     assert scan_source(source, now=NOW).message(source.label) == (
         "Ideaverse: 3 trang, không có gì thay đổi. 1 liên kết hỏng, 0 trang có vấn đề."
     )
+    assert any(
+        record.getMessage().startswith("Reader scan source=ideaverse ") for record in caplog.records
+    )
     assert not any(
         value in caplog.text for value in ("Nhân Vật", "Quá khứ", "Sketch", str(tmp_path))
     )
@@ -232,7 +235,10 @@ def test_scan_does_not_follow_file_or_directory_symlinks(tmp_path: Path) -> None
     assert not Page.objects.exists()
 
 
-def test_windows_directory_junction_is_not_indexed(tmp_path: Path) -> None:
+@pytest.mark.parametrize("use_junction_root", [False, True])
+def test_scan_skips_a_nested_junction_even_if_the_source_root_is_a_junction(
+    tmp_path: Path, use_junction_root: bool
+) -> None:
     winapi = pytest.importorskip("_winapi")
     root = tmp_path / "Vault"
     root.mkdir()
@@ -241,6 +247,10 @@ def test_windows_directory_junction_is_not_indexed(tmp_path: Path) -> None:
     (outside / "CANARY-PRIVATE.md").touch()
     try:
         winapi.CreateJunction(str(outside), str(root / "Junction"))
+        if use_junction_root:
+            junction_root = tmp_path / "Configured"
+            winapi.CreateJunction(str(root), str(junction_root))
+            root = junction_root
     except OSError:
         pytest.skip("This account cannot create junctions")
     (root / "Local.md").write_text("# Local\n", encoding="utf-8")
@@ -249,3 +259,46 @@ def test_windows_directory_junction_is_not_indexed(tmp_path: Path) -> None:
     assert scan_source(source, now=NOW).total == 1
     assert Page.objects.get().path == "Local.md"
     assert PageHeading.objects.get().text == "Local"
+
+
+def test_scan_keeps_the_first_of_two_nfc_equivalent_paths(source: Source, tmp_path: Path) -> None:
+    (tmp_path / "CA\u0301.md").write_text("# First\n", encoding="utf-8")
+    try:
+        with (tmp_path / "CÁ.md").open("x", encoding="utf-8") as duplicate:
+            duplicate.write("# Second\n")
+    except FileExistsError:
+        pytest.skip("This filesystem treats NFC-equivalent names as the same file")
+
+    assert scan_source(source, now=NOW).total == 1
+    assert Page.objects.get().path == "CÁ.md"
+    assert PageHeading.objects.get().text == "First"
+
+
+def test_index_models_display_their_ids(source: Source, tmp_path: Path) -> None:
+    (tmp_path / "Sample.md").write_text("# Title\n[[#Title]]\n", encoding="utf-8")
+    scan_source(source, now=NOW)
+
+    for row in (Page.objects.get(), PageHeading.objects.get(), PageLink.objects.get()):
+        assert str(row) == str(row.pk)
+
+
+def test_rescan_repairs_stale_parser_rows_without_counting_a_file_edit(
+    source: Source, tmp_path: Path
+) -> None:
+    (tmp_path / "Sample.md").write_text(
+        "Line one\nLine two\n===\n\nGiá $5 và [[Missing]] $10\n", encoding="utf-8"
+    )
+    scan_source(source, now=NOW)
+    page = Page.objects.get()
+    # Simulate the previous parser's output for precisely the same bytes.
+    PageHeading.objects.filter(page=page).update(text="Line oneLine two")
+    PageLink.objects.filter(page=page).delete()
+
+    result = scan_source(source, now=NOW)
+
+    assert (result.changed, result.broken) == (0, 1)
+    assert PageHeading.objects.get(page=page).text == "Line one Line two"
+    link = PageLink.objects.get(page=page)
+    assert link.target == "Missing"
+    scan_source(source, now=NOW)
+    assert PageLink.objects.get(page=page).pk == link.pk

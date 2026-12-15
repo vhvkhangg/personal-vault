@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from hashlib import sha256
 from json import dumps
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from django.conf import settings
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.admin.views.main import ChangeList
-from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, OuterRef, QuerySet, Subquery
+from django.db.models import Count, F, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.defaultfilters import filesizeformat
@@ -42,7 +39,6 @@ else:
     PageAdminBase = PageLinkAdminBase = admin.ModelAdmin
 
 _clock = SystemClock()
-_SCAN_NOTICE_TIMEOUT = 600
 
 
 class _ReadOnly:
@@ -123,12 +119,8 @@ def _value_text(value: Any) -> str:
     return value if isinstance(value, str) else dumps(value, ensure_ascii=False)
 
 
-def _scan_notice_key(request: HttpRequest) -> str | None:
-    session_cookie = request.COOKIES.get(settings.SESSION_COOKIE_NAME)
-    if not session_cookie:
-        return None
-    scope = sha256(session_cookie.encode()).hexdigest()
-    return f"reader:scan-notice:{request.user.pk}:{scope}"
+def _backlinks(links: QuerySet[PageLink]) -> QuerySet[PageLink]:
+    return links.exclude(page_id=F("target_page_id"))
 
 
 @admin.register(Page)
@@ -165,7 +157,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
             .annotate(
                 heading_count=_count_related(PageHeading.objects.all(), "page_id"),
                 outgoing_count=_count_related(PageLink.objects.all(), "page_id"),
-                incoming_count=_count_related(PageLink.objects.all(), "target_page_id"),
+                incoming_count=_count_related(_backlinks(PageLink.objects.all()), "target_page_id"),
             )
         )
 
@@ -227,25 +219,11 @@ class PageAdmin(_ReadOnly, PageAdminBase):
             context.update(
                 headings=obj.headings.order_by("order"),
                 outgoing=obj.outgoing_links.select_related("target_page").order_by("order"),
-                incoming=obj.incoming_links.select_related("page").order_by(
-                    "page__position", "line", "order"
-                ),
+                incoming=_backlinks(obj.incoming_links.all())
+                .select_related("page")
+                .order_by("page__position", "line", "order"),
             )
         return super().render_change_form(request, context, add, change, form_url, obj)
-
-    def changelist_view(
-        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
-    ) -> HttpResponse:
-        if (
-            request_mode(request) is PrivacyMode.PRIVATE
-            and self.has_view_permission(request)
-            and (key := _scan_notice_key(request)) is not None
-        ):
-            notice = cache.get(key)
-            if notice is not None:
-                cache.delete(key)
-                extra_context = {**(extra_context or {}), "scan_notice": notice}
-        return super().changelist_view(request, extra_context)
 
     def get_urls(self) -> list[URLPattern]:
         scan = self.admin_site.admin_view(require_POST(self.scan_view))
@@ -260,12 +238,9 @@ class PageAdmin(_ReadOnly, PageAdminBase):
         try:
             result = services.scan_source(source, now=_clock.now())
         except services.ReaderError as error:
-            notice = {"level": "error", "text": error.message}
+            self.message_user(request, error.message, level=messages.ERROR)
         else:
-            notice = {"level": "success", "text": result.message(source.label)}
-        # Keep feedback off the PIN page, which also renders Django's global messages.
-        if (key := _scan_notice_key(request)) is not None:
-            cache.set(key, notice, timeout=_SCAN_NOTICE_TIMEOUT)
+            self.message_user(request, result.message(source.label), level=messages.SUCCESS)
         return HttpResponseRedirect(reverse("admin:reader_page_changelist"))
 
 

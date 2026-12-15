@@ -1,10 +1,4 @@
 {% extends "admin/change_list.html" %}
-{% block messages %}
-{{ block.super }}
-{% if scan_notice %}
-<ul class="messagelist"><li class="{{ scan_notice.level }}">{{ scan_notice.text }}</li></ul>
-{% endif %}
-{% endblock %}
 {% block content_title %}
 {{ block.super }}
 <form method="post" action="{% url 'admin:reader_page_scan' %}">

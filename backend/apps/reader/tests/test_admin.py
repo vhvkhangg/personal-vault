@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from django.contrib.auth import get_user_model
+from django.contrib import messages
 from django.test import Client
 from pytest_django.fixtures import Settings
 
@@ -57,13 +57,17 @@ def test_page_list_shows_the_scan_button_help_and_empty_text(owner: Client) -> N
 
 
 def test_scan_post_indexes_vault_and_list_filters_by_problem(owner: Client, tmp_path: Path) -> None:
-    (tmp_path / "Đá.md").write_text("# Đích\n[[Dune]]\n", encoding="utf-8")
+    (tmp_path / "Đá.md").write_text("# Đích\n[[Dune]]\n[[#Đích]]\n", encoding="utf-8")
     (tmp_path / "Dune.md").write_bytes(b"\xff")
 
     response = owner.post(SCAN, follow=True)
     html = response.content.decode()
     assert response.status_code == 200
-    assert "Ideaverse: 2 trang (2 mới, 0 đổi, 0 bỏ đi). 0 liên kết hỏng, 1 trang có vấn đề." in html
+    notice = "Ideaverse: 2 trang (2 mới, 0 đổi, 0 bỏ đi). 0 liên kết hỏng, 1 trang có vấn đề."
+    feedback = [(m.level, str(m)) for m in messages.get_messages(response.wsgi_request)]
+    assert feedback[-1:] == [(messages.SUCCESS, notice)]
+    assert notice in html
+    headers = html.split("<thead>", 1)[1].split("</thead>", 1)[0]
     for label in (
         "Trang",
         "Thư mục",
@@ -73,12 +77,12 @@ def test_scan_post_indexes_vault_and_list_filters_by_problem(owner: Client, tmp_
         "Vấn đề",
         "Sửa lần cuối",
     ):
-        assert label in html
+        assert label in headers
     rows = list(response.context["cl"].result_list)
     assert [row.title for row in rows] == ["Dune", "Đá"]
     assert [(row.heading_count, row.outgoing_count, row.incoming_count) for row in rows] == [
         (0, 0, 1),
-        (1, 1, 0),
+        (1, 2, 0),
     ]
     assert "Không phải UTF-8" in html
     assert [r.title for r in owner.get(PAGES, {"van-de": "yes"}).context["cl"].result_list] == [
@@ -93,33 +97,18 @@ def test_scan_error_is_displayed_and_keeps_existing_index(
     (tmp_path / "Keep.md").touch()
     owner.post(SCAN)
 
-    settings.IDEAVERSE_DIR = tmp_path / "missing"
+    missing = tmp_path / "missing"
+    settings.IDEAVERSE_DIR = missing
     response = owner.post(SCAN, follow=True)
 
-    assert "Không thấy thư mục Ideaverse:" in response.content.decode()
+    notice = (
+        f"Không thấy thư mục Ideaverse: {missing}. Sửa IDEAVERSE_PATH trong "
+        "file .env rồi khởi động lại app."
+    )
+    feedback = [(m.level, str(m)) for m in messages.get_messages(response.wsgi_request)]
+    assert feedback[-1:] == [(messages.ERROR, notice)]
+    assert notice in response.content.decode()
     assert Page.objects.get().title == "Keep"
-
-
-def test_pending_scan_error_is_only_shown_in_the_private_session_that_scanned(
-    owner: Client, tmp_path: Path, settings: Settings
-) -> None:
-    settings.IDEAVERSE_DIR = tmp_path / "CANARY-PRIVATE"
-    assert owner.post(SCAN).status_code == 302
-    parallel_session = Client()
-    parallel_session.force_login(get_user_model().objects.get())
-    unlock(parallel_session)
-    assert "CANARY-PRIVATE" not in parallel_session.get(PAGES).content.decode()
-    owner.post("/privacy/lock/")
-
-    public = owner.get(PAGES, follow=True)
-
-    assert public.status_code == 200
-    assert "CANARY-PRIVATE" not in public.content.decode()
-    assert "Không thấy thư mục Ideaverse" not in public.content.decode()
-    unlock(owner)
-    assert "CANARY-PRIVATE" not in owner.get(PAGES).content.decode()
-    assert "CANARY-PRIVATE" in owner.post(SCAN, follow=True).content.decode()
-    assert "CANARY-PRIVATE" not in owner.get(PAGES).content.decode()
 
 
 def test_page_detail_shows_tables_escaped_text_and_only_read_actions(
@@ -158,7 +147,9 @@ def test_page_detail_shows_tables_escaped_text_and_only_read_actions(
         "Missing (nhúng)",
     ):
         assert label in html
-    assert f'href="{PAGES}{origin.pk}/change/"' in html
+    incoming = html.split("<caption>Liên kết tới</caption>", 1)[1].split("</table>", 1)[0]
+    assert f'href="{PAGES}{origin.pk}/change/"' in incoming
+    assert f'href="{url}"' not in incoming
     assert "Focus" not in html.split("<title>", 1)[1].split("</title>", 1)[0]
     assert "<script>test</script>" not in html
     assert owner.post(url, {"path": "Other.md"}).status_code == 403

@@ -19,7 +19,7 @@ _MARKDOWN = (
     MarkdownIt("commonmark", {"html": True})
     .enable(["table", "strikethrough"])
     .use(front_matter_plugin)
-    .use(dollarmath_plugin, double_inline=True)
+    .use(dollarmath_plugin, double_inline=True, allow_space=False, allow_digits=False)
     .use(wikilinks_plugin)
 )
 _MARKDOWN.core.ruler.before("block", "obsidian_comments", strip_comments)
@@ -103,9 +103,9 @@ def parse_page(text: str) -> ParsedPage:
             frontmatter, problems = read_frontmatter(token.content, line + 1)
         elif token.type == "heading_open":
             plain = "".join(
-                child.content
+                " " if child.type in {"softbreak", "hardbreak"} else child.content
                 for child in tokens[index + 1].children or ()
-                if child.type in {"text", "code_inline", "wikilink"}
+                if child.type in {"text", "code_inline", "wikilink", "softbreak", "hardbreak"}
             )
             headings.append(ParsedHeading(len(headings) + 1, int(token.tag[1:]), plain, line))
         elif token.type == "inline":

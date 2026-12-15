@@ -44,7 +44,8 @@ def _strip_section(state: StateCore, text: str) -> tuple[str, str]:
         if marker[0] == "%%":
             end = text.find("%%", cursor)
             if end < 0:
-                break
+                pieces.extend((text[kept_from:start], "\n" * text.count("\n", start)))
+                return "".join(pieces), ""
             pieces.extend((text[kept_from:start], "\n" * text.count("\n", start, end)))
             kept_from = cursor = end + 2
             while code_index < len(code) and code[code_index][0] < cursor:

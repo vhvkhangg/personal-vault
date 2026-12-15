@@ -42,6 +42,10 @@ def test_frontmatter_keeps_written_scalars_and_structure(
         ("? [1, 2]\n: value", "Frontmatter không phải dạng “khóa: giá trị”."),
         ("anchor: &a [*a]", "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này."),
         ("alias: *unknown", "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này."),
+        (
+            'seed: &a ["word", "word"]\nsecond: &b [*a, *a]\nthird: [*b, *b]',
+            "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này.",
+        ),
     ],
 )
 def test_bad_yaml_keeps_the_rest_of_the_page(yaml: str, problem: str) -> None:
@@ -132,6 +136,24 @@ def test_comments_hide_contents_and_keep_code_and_original_line_numbers() -> Non
 
 def test_heading_key_normalizes_vietnamese_and_punctuation() -> None:
     assert heading_key("  A\u0302N #|^:%[]\\\tĐỜI  ") == "ân đời"
+
+
+@pytest.mark.parametrize("line_break", ["\n", "  \n", "\\\n"])
+def test_multiline_setext_heading_keeps_a_space_at_the_break(line_break: str) -> None:
+    page = parse_page(f"Line one{line_break}Line two\n===\n")
+    assert page.headings == (ParsedHeading(1, 1, "Line one Line two", 1),)
+
+
+def test_dollar_amounts_do_not_hide_a_link() -> None:
+    page = parse_page("Giá $5 và [[Thanh Nham]] $10. Công thức $[[In math]]$\n")
+    assert page.links == (ParsedLink(1, "Thanh Nham", "", False),)
+
+
+@pytest.mark.parametrize("opener", [" ", "\n"])
+def test_unclosed_comment_hides_the_rest_of_the_page(opener: str) -> None:
+    page = parse_page(f"[[Kept]]{opener}%% open\n[[Hidden]]\n\n# Hidden\n")
+    assert page.links == (ParsedLink(1, "Kept", "", False),)
+    assert page.headings == ()
 
 
 def test_fence_inside_a_comment_cannot_hide_later_code_boundaries() -> None:
