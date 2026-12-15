@@ -122,6 +122,10 @@ a text box, which escapes it.
 (dd/mm/yyyy) · Nội dung (the whole body on one line, by the renderer's rule: line breaks
 become spaces). Sorted by title in Vietnamese order, as every export.
 
+## Import
+From CSV, JSON or `.md` files in admin (Phase 7 slice 7): columns and rules in
+[portability.md](portability.md) → Import from markdown files → Ghi chú columns.
+
 ## Privacy notes
 - Reads through `entry_rows` / `get_entry`; the body is the note's own text and follows
   its sensitivity (search document, export row, canary), never another entry's.

@@ -34,6 +34,7 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 | keyring | 25.7.0 | The passphrase in Windows Credential Manager (brief §4.4). MIT; pulls pywin32-ctypes 0.2.3, jaraco.classes 3.4.0, jaraco.functools 4.6.0, jaraco.context 6.1.2, more-itertools 11.2.1 (checked 2026-11-30). Owner approved 2026-12-01 |
 | feedparser | 6.0.14 | Feed (`docs/modules/feed.md`): parses RSS/Atom into entries, handles encodings and date formats, sanitises embedded HTML. BSD-2-Clause, pure Python wheel, Python ≥3.10 with a 3.14 classifier. Released 2026-07-30, checked on PyPI 2026-12-15. Owner approved 2026-12-15 |
 | feedparser-sgmllib | 2.1.0 | Required by feedparser 6.0.14 (`>=2,<3`). PSF-2.0, pure Python wheel, 3.14 classifier. Released 2026-08-02, checked on PyPI 2026-12-15 |
+| PyYAML | 6.0.4 | Import (`docs/modules/portability.md` → Import from markdown files): reads frontmatter as a node tree (`yaml.compose` with `SafeLoader`); Phase 8's Reader needs it too. MIT, Windows wheels for 3.14, Python ≥3.10 with 3.14 and 3.15 classifiers. Released 2026-11-20; 6.0.5 (2026-12-15) was < 2 weeks old and lists no security fix. Checked on PyPI 2026-12-15. Owner approved 2026-12-15. Its stubs (`types-pyyaml`) already come with django-stubs |
 | ruff (dev) | 0.17.4 | Format + lint incl. `S` and `T20`. 0.17.5/0.17.6 were < 2 weeks old |
 | mypy (dev) | 2.4.1 | Strict type checking |
 | django-stubs (dev) | 6.1.2 | Django types for mypy |

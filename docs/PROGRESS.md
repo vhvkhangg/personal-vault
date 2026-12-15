@@ -7,7 +7,8 @@ session-start hook prints it every time.
 ## Now
 - **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
   (notes), 2 (collections), 3 (media), 4 (places), 5 (feed) and 6 (import 1) done.
-  Next: slice 7 `portability` import 2 (structured `.md`), step **spec (Claude)**.
+  Now: slice 7 `portability` import 2 (`.md` files, and Ghi chú), step
+  **implementing (Codex)**: `docs/plans/7-7-md-import.md`.
   Phase 5 slice 10
   (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
@@ -30,10 +31,6 @@ Known limits: a credit or a collection item with a trashed end keeps its old pos
 number when others move (order only, `people` slice 5, `collection` slice 2).
 
 ## Next
-- Slice 7 plan: also take the three import nits left by the slice 6 review: "X ()"
-  under a column with a default role (Tác giả, Đạo diễn, Diễn viên) uses that role, not
-  the unknown-role text; `find_reference`'s `cache` becomes required (drop the `None`
-  path); the import canary also probes POST `action=import` and `action=cancel`.
 - Phase 7 (`docs/roadmap.md`): slice by slice; Phase 5 slice 10 (real run) when
   the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).

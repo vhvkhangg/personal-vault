@@ -1,7 +1,7 @@
 # Portability (`portability`)
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 3 slice 3 builds the
-**export**; Phase 7 slice 6 the CSV/JSON **import**, slice 7 structured `.md`.
+**export**; Phase 7 slice 6 the CSV/JSON **import**, slice 7 the `.md` import and Ghi chú.
 
 ## Purpose
 Give the owner a compact markdown file per module (stories, films, later people and the
@@ -123,7 +123,7 @@ has an error. This slice covers **Truyện** and **Phim** (owner, 2026-12-15). T
 has no file to move today (reading and film sites offer no export; entry is mostly by
 hand), so the likely use is a list copied from a website into an AI chat, turned into
 JSON with the columns below, and imported; a spreadsheet works the same way. Slice 7
-adds structured `.md`.
+adds `.md` files and Ghi chú.
 
 ### How the owner uses it
 1. **A list made by an AI.** Admin home → "Xuất / nhập dữ liệu" → row Truyện → "Nhập
@@ -237,8 +237,7 @@ Every row is checked in full, in file order, before anything is shown. Status:
 
 ### Texts
 Page (`<title>` "Nhập từ file"): heading "Nhập Truyện từ file" / "Nhập Phim từ file";
-help "Mỗi dòng (hoặc mỗi mục JSON) là một truyện. Chỉ cột Tên là bắt buộc. File có lỗi
-thì chưa dòng nào được ghi." ("một phim" for films); field "File CSV hoặc JSON"; buttons
+help and field label as in "Texts (markdown)" below (slice 7 widened them); buttons
 "Xem trước", "Nhập", "Hủy"; link "Tải file mẫu CSV"; headings "Các cột" (columns Cột ·
 Bắt buộc · Cách ghi · Ví dụ, filled from the table above) and "Ví dụ JSON"; the box on
 the admin home becomes "Xuất / nhập dữ liệu" with a "Nhập từ file" link on the Truyện and
@@ -254,7 +253,7 @@ Phim rows.
 | Changed meanwhile | "Dữ liệu đã đổi từ lúc xem trước. Xem lại rồi bấm Nhập." |
 | Waiting file gone | "Hết thời gian chờ (30 phút) hoặc file đã được nhập. Tải file lên lại." |
 | PUBLIC mode (service) | "Mở khóa chế độ riêng tư (PIN) để nhập dữ liệu." |
-| Wrong extension | "Chỉ nhận file .csv hoặc .json." |
+| Wrong extension | See "Texts (markdown)" (`.md` added) |
 | Too large | "File quá lớn: tối đa 2 MB và 1.000 dòng. Chia thành nhiều file." |
 | Not UTF-8 | walk-through 3 |
 | No rows | "File không có dòng nào để nhập." |
@@ -323,11 +322,186 @@ Phim rows.
   by default). Known limit, accepted: files are small in practice (an AI-made list is a
   few KB).
 
+## Import from markdown files (Phase 7 slice 7)
+
+Markdown notes, one file per record, the way Obsidian keeps them: a frontmatter block
+(`Cột: giá trị` lines between `---`) and a body (brief §6 → Import: "frontmatter + các
+mục", unknown frontmatter kept). Same page, preview, checks, ticks and writing as the
+CSV/JSON import above; only the reading differs. This slice also adds **Ghi chú** to the
+importers (owner, 2026-12-15), in every format (CSV, JSON and `.md`).
+
+### How the owner uses it
+1. **A folder of story notes.** The owner keeps reviews as Obsidian notes, for example
+   `Kiếm Mộng Giang Hồ.md`:
+   ```markdown
+   ---
+   Tác giả: Lâm Vân
+   Trạng thái: Đã đọc
+   Điểm: 9
+   tags: [Cổ Trang, "Kết thúc: HE"]
+   aliases: [剑梦江湖]
+   bìa: https://example.com/kmgh.jpg
+   ngày đọc: 2026-03-01
+   ---
+   # Kiếm Mộng Giang Hồ
+
+   ## Nhận xét
+   Mở đầu chậm, từ chương 40 rất cuốn.
+
+   ## Trích dẫn
+   > Kiếm ở trong lòng.
+   ```
+   Admin home → "Xuất / nhập dữ liệu" → Truyện → "Nhập từ file" → in the file picker,
+   open the folder, Ctrl+A (the picker lists only `.csv`, `.json` and `.md` files), Open
+   → "Xem trước". The table has one row per file, named by the file name, in file-name
+   order; the summary reads "12 dòng mới · 1 đã có · 0 có thể trùng · 0 lỗi." "Nhập" →
+   "Đã nhập 12 truyện, bỏ qua 1 dòng." The story has Tên "Kiếm Mộng Giang Hồ" (the `#`
+   heading), Tên khác "剑梦江湖", Tác giả "Lâm Vân", Trạng thái, Điểm, both tags, and the
+   Nhận xét:
+   ```
+   Mở đầu chậm, từ chương 40 rất cuốn.
+
+   ## Trích dẫn
+   > Kiếm ở trong lòng.
+
+   Thông tin khác từ file:
+   bìa: https://example.com/kmgh.jpg
+   ngày đọc: 2026-03-01
+   ```
+2. **A broken file.** `Thanh Vân Kiếm.md` has `Điểm: 9.5` and the frontmatter line
+   `Trạng thái Đã đọc` (no colon) on line 3. Its row shows "Frontmatter: lỗi cú pháp ở
+   dòng 3 của file. Mỗi dòng ghi “Cột: giá trị”."; the other files are checked as usual.
+   "Nhập" stays greyed out ("Sửa 1 lỗi trong file rồi tải lên lại. Chưa có dòng nào được
+   ghi."). Once the colon is added, the next preview shows "Điểm: cần là số nguyên từ 1
+   đến 10 (đang là “9.5”)."
+3. **A folder of notes.** Admin home → "Xuất / nhập dữ liệu" → Ghi chú → "Nhập từ file", pick
+   `Cách pha cà phê phin.md` (no frontmatter, no `#` heading) and `Đọc sách nhanh.md`:
+   ```markdown
+   ---
+   tags: [Kỹ Năng]
+   nguồn: https://example.com/doc-nhanh
+   ---
+   Đọc mục lục trước.
+   ```
+   "Đã nhập 2 ghi chú." The first note is titled "Cách pha cà phê phin" (the file name)
+   with the whole file as Nội dung. The second is titled "Đọc sách nhanh", has the tag
+   Kỹ Năng, and its Nội dung keeps the unknown key as a frontmatter block:
+   ```markdown
+   ---
+   nguồn: https://example.com/doc-nhanh
+   ---
+
+   Đọc mục lục trước.
+   ```
+
+### Files
+- `.md` files (extension, any case). Pick one or several at once (owner, 2026-12-15);
+  several files must all be `.md`, a `.csv` or `.json` file is imported alone. At most
+  1,000 files and 2 MB in all (the CSV/JSON limits).
+- Each file is one row, labelled by its file name (table column "File"); rows are in
+  file-name order (Vietnamese order, as the export). Text is UTF-8 (BOM allowed), NFC,
+  LF line ends.
+- **Frontmatter**: present only when the first line is `---`; it ends at the next line
+  that is `---` or `...`. It is YAML, read without building objects (PyYAML's node
+  tree): a value is text (quoted or not), a number, true/false, empty (`~`, `null` or
+  nothing), or a list of those (`[a, b]` or `- a` lines). Values keep their written text:
+  `9.5` stays "9.5", `2026-03-01` stays "2026-03-01". An empty frontmatter is allowed.
+  A value with an explicit YAML tag other than the standard ones (`!!python/…`, `!x`)
+  is the "Value shape" error under a column; under an unknown key it is kept as written.
+  Nothing in the frontmatter ever runs.
+- **Keys**: the module's column names, matched as CSV headings (ignoring case and extra
+  spaces), plus Obsidian's own keys, which work in every format (CSV, JSON and `.md`):
+  `title` = Tên, `aliases` = Tên khác, `tags` = Tag, and `Tiêu đề` = Tên for Ghi chú. A
+  list works in a several-values column; a `;`-separated text works too (as in CSV); a
+  list in a one-value column is the "Value shape" error.
+- **Unknown keys** (`bìa`, `ngày đọc`, `cssclasses`…) are kept exactly as written (key,
+  value and their lines), in file order (owner, 2026-12-15):
+  - Truyện and Phim: at the end of Nhận xét, after a blank line, under the line
+    "Thông tin khác từ file:" (walk-through 1);
+  - Ghi chú: as a frontmatter block (`---` lines) at the top of Nội dung, then a blank
+    line, then the body (walk-through 3); a note is markdown, so it stays a valid note.
+  The text is checked after this (Nội dung's 200 000-character limit includes it).
+- **Title**: Tên (or its key) from the frontmatter, when not empty; otherwise a `#` heading (one `#` and
+  a space) that is the first non-blank line of the body; otherwise the file name without
+  `.md`. That `#` line is left out of the body when it gave the title or equals the
+  frontmatter's Tên (normalised as names); a different `#` heading stays in the body.
+- **Body**: everything after the frontmatter and that `#` line is the long text (Nhận
+  xét for Truyện and Phim, Nội dung for Ghi chú), blank space at both ends trimmed.
+  Section headings stay as written, except a heading named as the long-text column
+  (`## Nhận xét`, `## Nội dung`, any level) when it is the body's first non-blank line:
+  it only labels the field, so it is left out.
+- The long text may come from the frontmatter key or the body, not both.
+- Unknown tags are row errors, as in CSV (tags are never created by an import).
+- A problem with one file (not UTF-8, frontmatter syntax, shape, repeated key) is an
+  error on that file's row; the other files are still checked.
+
+### Ghi chú columns (every format)
+| Column | Value | Example |
+|:---|:---|:---|
+| Tên (also `Tiêu đề`, `title`) | the note's title | Cách pha cà phê phin |
+| Tên khác (`aliases`) | as for works | Pha phin |
+| Tag (`tags`) | as for works | Ẩm Thực |
+| Yêu thích, NSFW, Riêng tư | as for works | ✓ |
+| Nội dung | markdown, line breaks kept, at most 200 000 characters | ## Dụng cụ |
+
+No Điểm (notes have no rating in admin, `knowledge.md`). Default sensitivity PUBLIC;
+NSFW ✓ makes the note PRIVATE, Riêng tư ✓ sets the PRIVATE override. Dedup kind
+`knowledge.note`; a matching title is "Đã có" and starts unticked, as for works (two
+notes may still share a title when the owner ticks it). The template is
+`notes-template.csv` (module key `notes`, as the export: `/admin/import/notes/`).
+
+### Texts (markdown)
+Page: field "File CSV hoặc JSON, hoặc các file .md"; help (every module) "Mỗi dòng (hoặc
+mỗi mục JSON, mỗi file .md) là một {truyện / phim / ghi chú}. Chỉ cột Tên là bắt buộc.
+Có thể chọn nhiều file .md cùng lúc, tối đa 1.000 file. File có lỗi thì chưa dòng nào
+được ghi." After "Ví dụ JSON", a heading "Ví dụ file .md" shows a file built from the
+module's column examples: frontmatter with the JSON example's columns other than Tên,
+the Tên example as the `#` heading, the long-text example as the body. The admin box
+gets a "Nhập từ file" link on the Ghi chú row. Success: "Đã nhập {n} ghi chú…".
+
+| When | Message |
+|:---|:---|
+| Wrong extension | "Chỉ nhận file .csv, .json hoặc .md." |
+| Several files, not all `.md` | "Chọn một file .csv hoặc .json, hoặc một hay nhiều file .md." |
+| Too large (`.md`) | "Các file quá lớn: tối đa 2 MB và 1.000 file mỗi lần. Chia thành nhiều lần." |
+| File: not UTF-8 | "File không phải UTF-8. Lưu lại file bằng UTF-8 rồi tải lên lại." |
+| Frontmatter not closed | "Frontmatter: thiếu dòng --- đóng phần đầu file." |
+| YAML syntax | "Frontmatter: lỗi cú pháp ở dòng {line} của file. Mỗi dòng ghi “Cột: giá trị”." |
+| Not key–value | "Frontmatter: mỗi dòng ghi “Cột: giá trị”." |
+| Same key twice | "Frontmatter: “{key}” có hai lần." (a column and its Obsidian key count as one) |
+| Value shape | "{Cột}: cần chữ, số hoặc danh sách chữ." (as JSON) |
+| Long text in both places | "{Nhận xét / Nội dung}: ghi ở frontmatter hoặc phần thân file, không ghi cả hai." |
+| Same name as another file | "Tên: trùng với file “{file}”." |
+| Nội dung too long | "Nội dung: dài quá 200 000 ký tự. Hãy tách thành nhiều ghi chú." |
+
+The other row checks and messages are those of the CSV/JSON import. More than 1,000
+files in one upload is refused by Django before the page runs ("Bad Request (400)");
+known limit, accepted: the help states the limit and the file picker makes it rare.
+
+### Privacy notes (markdown)
+As the CSV/JSON import: admin only, so PRIVATE mode only; the services refuse PUBLIC
+mode; the upload is a POST body and URLs carry the module name only. File names are
+usually titles: they appear only on the admin page, never in logs or URLs. The waiting
+upload (every file) sits in the session as in slice 6, with the same limits.
+
+### Design (markdown)
+- PyYAML (owner approved 2026-12-15; Phase 8's Reader needs it too), used only through
+  `yaml.compose(…, Loader=yaml.SafeLoader)`: no object is built, so no YAML tag runs
+  code, and an alias reuses its node instead of copying it.
+- `markdown.py` (pure): files → `RawFile` rows (frontmatter keys to columns, unknown
+  keys kept, title and body rules, per-file problems).
+- Uploads become `Upload(file_kind, files)` (each file a name and its bytes) for every
+  format; the waiting upload in the session holds every file. Logs never carry a file
+  name (it is usually a title).
+- `entry_columns.py`: the columns shared by every entry (names, tags, Yêu thích, NSFW,
+  Riêng tư); `work_columns.py` builds on it. `apps/knowledge/imports.py` registers the
+  Ghi chú importer.
+
 ## Deferred
 - One ZIP with every module; CSV or JSON export; ids in the file (update by id).
 - Exporters for later modules: each registers its own when it is built.
 - Import API and screen (Phase 9 UI); importers for other modules when the owner has a
-  file for them; structured `.md` (slice 7).
+  file for them; one `.md` file holding several records (JSON covers it).
 
 Decisions (owner, 2026-11-26): app label `portability`; one file per module (no ZIP
 yet); the columns above with the review on one line, no ids, no episode list; order by
@@ -336,3 +510,7 @@ tư ✓" column and the `-all` file name in PRIVATE mode; a "Xuất dữ liệu"
 admin home page.
 Import decisions (owner, 2026-12-15): Truyện and Phim only; unknown people become new
 Người sáng tác; unknown tags are errors; Mới and Có thể trùng start ticked, Đã có not.
+Markdown decisions (owner, 2026-12-15): Truyện, Phim and Ghi chú (Ghi chú in every
+format); one file per record, several files picked at once; unknown keys at the end of
+Nhận xét under "Thông tin khác từ file:" for works and as a frontmatter block at the top
+of Nội dung for notes; PyYAML added.
