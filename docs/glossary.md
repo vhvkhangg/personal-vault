@@ -32,7 +32,9 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Giao dịch | Ledger entry | One income (Thu), expense (Chi) or transfer (Chuyển tiền) in a wallet |
 | Danh mục | Category | Finance category |
 | Tỷ giá | Exchange rate | Shown on a cross-currency transfer, derived from its two amounts |
-| Nguồn tin | Feed | An RSS/Atom source |
+| Nguồn tin | Feed source (`feed.Source`) | An RSS/Atom source |
+| Bài mới | Feed item (`feed.Item`) | An article fetched from a source; local to each machine |
+| Bài đã lưu | Saved article (`feed.Article`) | An article the owner kept; an entry that syncs |
 | Địa điểm | Place (`location.Place`) | A place with address and coordinates |
 | Tỉnh/thành | Province (`location.Province`) | A province-level unit of the official list |
 | Phường/xã | Ward (`location.Ward`) | A commune-level unit (phường, xã, đặc khu) of the official list |

@@ -166,6 +166,25 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   trang **Tỉnh/thành** và **Phường/xã** chỉ để xem. Khi có phường bị sáp nhập, địa điểm
   cũ vẫn giữ và hiện "(đã sáp nhập)"; chọn phường mới rồi lưu là xong.
 
+### Nguồn tin
+
+- Vào **Nguồn tin → Nguồn tin → Thêm**. Nhập **Tên** (ví dụ "VnExpress – Mới nhất") và
+  **Địa chỉ RSS**, là địa chỉ của RSS chứ không phải trang chủ (ví dụ
+  `https://vnexpress.net/rss/tin-moi-nhat.rss`). Trên trang web, tìm biểu tượng RSS hoặc
+  link có chữ rss, feed, atom. Lưu xong app tải bài ngay và báo số bài mới.
+- **Bài mới**: bài của mọi nguồn, mới nhất ở trên. Bấm tiêu đề để mở bài trên trang gốc
+  (tab mới). Lọc theo nguồn hoặc ngày đăng; ô tìm kiếm tìm chữ trong tiêu đề và tóm tắt.
+  Muốn xem bài mới thì bấm **Lấy bài mới từ mọi nguồn** (vài giây, trang chậm có thể tới
+  20 giây). Mỗi máy tự tải danh sách này, không đồng bộ.
+- Muốn giữ bài: tick bài rồi chọn **Lưu bài**. Bài sang **Bài đã lưu**: gắn tag, Yêu
+  thích, tìm kiếm và export được, đồng bộ sang máy kia. Bài đọc ở nơi khác cũng thêm tay
+  được ở Bài đã lưu → Thêm.
+- Bài chưa lưu tự biến mất khoảng 30 ngày sau khi trang bỏ nó khỏi RSS. Bài đã lưu thì
+  giữ mãi.
+- Cột **Kết quả** ở Nguồn tin cho biết lần lấy gần nhất. "Trang từ chối…" nghĩa là trang
+  không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó. Nguồn đánh dấu NSFW
+  hay Riêng tư thì bài của nó và bài lưu từ nó cũng riêng tư.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.

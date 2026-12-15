@@ -74,7 +74,11 @@ Vietnamese, one message per rule, the same text in the API.
 - **Bài mới** list (read only: no add, edit or delete): Tiêu đề (link, `target="_blank"
   rel="noopener noreferrer"`; no link → plain text) · Nguồn · Tóm tắt (first 120
   characters) · Ngày đăng (dd/mm/yyyy HH:MM; "—") · Đã lưu (✓). Filters: nguồn (sources
-  this mode sees), ngày đăng. Search: title and summary. Action "Lưu bài". Button above
+  this mode sees), ngày đăng (on `sort_at`, so an undated article counts from when the
+  app first saw it). Search: words of the title or summary, case and accents as typed
+  compared through `normalize_name` ("đà nẵng" finds "Đà Nẵng"); the term goes in a POST
+  body, never the URL, and is kept in the server cache (keyed by mode and user, PRIVATE
+  only) for 10 minutes or until "Lấy bài mới từ mọi nguồn". Action "Lưu bài". Button above
   the list "Lấy bài mới từ mọi nguồn" (a POST). Order: Ngày đăng, newest first (an
   article without a date counts from when the app first saw it). 100 per page. Empty:
   "0 bài mới. Thêm nguồn tin rồi bấm Lấy bài mới từ mọi nguồn."
@@ -123,9 +127,13 @@ Vietnamese, one message per rule, the same text in the API.
   characters. Link: `entry.link` when it passes the link rule, else empty. Ngày đăng:
   `published_parsed`, else `updated_parsed`, as UTC, else none; `sort_at` = Ngày đăng
   or `first_seen_at`. Plain text means the admin and API never carry the site's HTML.
-- **Keeping**: after each fetch of a source, its articles not seen in its feed for 30
-  days are deleted, and beyond its newest 500 (by `sort_at`) too. Saved articles are
-  separate entries and never deleted by this.
+- **Keeping**: a fetch keeps only the newest 500 entries of the feed (by `sort_at`,
+  feed order on ties) before comparing, so a long feed's tail never comes back as new.
+  After each fetch of a source, its articles not in its latest feed and not seen for 30
+  days are deleted, and beyond its newest 500 (by `sort_at`) too; "N bài mới" counts
+  only added articles that survive this. A 304 answer counts as seeing every article of
+  the latest feed (`in_latest_feed`). Saved articles are separate entries and never
+  deleted by this.
 - **Saving** (`save_items`): copies title (as the primary name, Vietnamese), link,
   summary and Ngày đăng into a new `Article`; `site` = the link's host without `www.`.
   An item without a link is skipped and counted. A live article this mode sees with
@@ -141,8 +149,8 @@ Vietnamese, one message per rule, the same text in the API.
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Source` (nguồn tin) | `Entry` | `url` ("địa chỉ RSS", ≤ 2 000) | Name = primary name; synced; never written by a fetch |
-| `FetchState` | — | `source` (one-to-one `Source`, CASCADE, pk), `checked_at`, `outcome` (`FetchOutcome`), `status_code` (null), `new_count`, `etag`, `last_modified` (≤ 200 each) | Local to each machine, not synced |
-| `Item` (bài mới) | — | `id` (UUIDv7), `source` (FK `Source`, CASCADE), `key` (≤ 1 000), `url`, `title`, `summary`, `published_at` (null), `first_seen_at`, `last_seen_at`, `sort_at` | Unique (`source`, `key`); index (`sort_at`); local, not synced |
+| `FetchState` | — | `source` (one-to-one `Source`, CASCADE, pk), `checked_at`, `outcome` (`FetchOutcome`), `status_code` (null), `new_count`, `fetched_url` (the address the validators belong to), `etag`, `last_modified` (≤ 200 each) | Local to each machine, not synced; a changed address drops the old validators |
+| `Item` (bài mới) | — | `id` (UUIDv7), `source` (FK `Source`, CASCADE), `key` (≤ 1 000), `url`, `title`, `summary`, `published_at` (null), `first_seen_at`, `last_seen_at`, `in_latest_feed` (in the source's last 200 answer), `sort_at` | Unique (`source`, `key`); index (`sort_at`); local, not synced |
 | `Article` (bài đã lưu) | `Entry` | `url` ("link", ≤ 2 000), `site` (≤ 255), `summary` ("tóm tắt", ≤ 600), `published_at` ("ngày đăng", null) | Title = primary name; synced |
 
 - `entry_ptr` with `related_name="+"` on both entries (as `Note`).
@@ -215,9 +223,19 @@ Fetching on a timer or when the app opens, read/unread marks, showing the full a
 inside the app, OPML import of a source list, favicons and pictures from feeds (UI,
 Phase 9, when the owner asks); articles as a RAG source (Phase 8).
 
+Known limits (Claude, 2026-12-15, review nits): an address whose host has Vietnamese
+letters (`https://tênmiền.vn/rss`) fails as "Không kết nối được…" (the path and query
+are encoded, the host is not converted to punycode); in a feed of more than 500
+entries an undated article may come back once as new after 500 newer posts; the
+cached Bài mới search survives a lock and unlock within 10 minutes (PRIVATE mode
+only).
+
 Decisions (owner, 2026-12-15): feedparser as a dependency
 ([tech-stack.md](../tech-stack.md)) and the app connecting to the sites of the sources
 the owner adds; fetching by button only; no read/unread mark yet; unsaved articles kept
 30 days after they leave the site's feed. Claude (2026-12-15): new articles stay local
 to each machine and only saved copies sync; stored as plain text, so no HTML reaches
 the admin or the API; fetching with the standard library (no HTTP dependency).
+Settled in the build: `FetchState.fetched_url` and `Item.in_latest_feed` (Models), the
+POST search kept in the cache (admin texts), and the address sent through
+`iri_to_uri`.
