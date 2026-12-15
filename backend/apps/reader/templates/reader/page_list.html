@@ -1,0 +1,22 @@
+{% extends "admin/change_list.html" %}
+{% block messages %}
+{{ block.super }}
+{% if scan_notice %}
+<ul class="messagelist"><li class="{{ scan_notice.level }}">{{ scan_notice.text }}</li></ul>
+{% endif %}
+{% endblock %}
+{% block content_title %}
+{{ block.super }}
+<form method="post" action="{% url 'admin:reader_page_scan' %}">
+  {% csrf_token %}
+  <button class="button" type="submit">Quét lại Ideaverse</button>
+</form>
+<p>Trang là file .md trong vault, đọc từ thư mục trên máy này. Sửa trong Obsidian rồi bấm Quét lại; app không bao giờ ghi vào vault.</p>
+{% endblock %}
+{% block pagination %}
+{% if cl.full_result_count == 0 %}
+<p class="paginator">Chưa quét vault. Bấm “Quét lại Ideaverse”.</p>
+{% else %}
+{{ block.super }}
+{% endif %}
+{% endblock %}

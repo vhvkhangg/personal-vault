@@ -16,6 +16,8 @@ dependencies = [
     "pillow==13.0.0",
     "feedparser==6.0.14",
     "pyyaml==6.0.4",
+    "markdown-it-py==4.3.0",
+    "mdit-py-plugins==0.7.0",
 ]
 
 [dependency-groups]
@@ -121,6 +123,12 @@ name = "portability layers (no models)"
 type = "layers"
 containers = ["apps.portability"]
 layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", "selectors", "(exporters) | (work_columns)", "(entry_columns)", "importers", "(markdown)", "(render) | (parse)"]
+
+[[tool.importlinter.contracts]]
+name = "reader layers"
+type = "layers"
+containers = ["apps.reader"]
+layers = ["(admin)", "services", "(resolve) | (adapters) | (sources)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"

@@ -12,3 +12,4 @@ DATABASES = {"default": sqlite_database(DATA_DIR / "vault.sqlite3")}
 SYNC_KEY_SERVICE = "PersonalVault"  # the real passphrase
 SYNC_DIR = env.prod_sync_dir()  # the real Drive folder, from the owner settings
 SYNC_AUTOMATIC = True  # the real app syncs by itself
+IDEAVERSE_DIR = env.ideaverse_path()

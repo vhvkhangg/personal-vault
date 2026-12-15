@@ -58,6 +58,7 @@ from shared.privacy import PrivacyMode, Sensitivity
 PRIVATE = PrivacyMode.PRIVATE
 ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
 OFFICIAL_UNITS = "official list shipped with the code; a data migration loads it on each machine"
+READER_INDEX = "built on each machine from its own copy of the vault"
 
 # The record table (docs/modules/sync.md → Slice 1): what each model is for sync.
 # - ENTRY: an entry's own table (the entry and its module row travel as `vault.entry`);
@@ -82,6 +83,9 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "location.place": ENTRY,
     "location.province": (NOT_SYNCED, OFFICIAL_UNITS),
     "location.ward": (NOT_SYNCED, OFFICIAL_UNITS),
+    "reader.page": (NOT_SYNCED, READER_INDEX),
+    "reader.pageheading": (NOT_SYNCED, READER_INDEX),
+    "reader.pagelink": (NOT_SYNCED, READER_INDEX),
     "collection.collection": ENTRY, "collection.collectionitem": RECORD,
     "media.media": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
@@ -101,6 +105,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
 }  # fmt: skip
 # Apps whose services write nothing synced, with the reason.
 NOT_SYNCED_APPS = {
+    "reader": READER_INDEX,
     "users": "the login and PIN of this machine only",
 }
 # Public service functions that write nothing to sync, with the reason.

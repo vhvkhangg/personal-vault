@@ -567,8 +567,8 @@ def test_only_users_decides_the_privacy_mode() -> None:
 
 # Cross-cutting apps sit beside the feature apps; feature apps register into them
 # (docs/architecture.md → Dependencies between apps).
-CROSS_CUTTING = {"portability", "sync"}
-CROSS_CUTTING_MAY_IMPORT = {"vault"}
+CROSS_CUTTING = {"portability", "reader", "sync"}
+CROSS_CUTTING_MAY_IMPORT = {"portability": {"vault"}, "sync": {"vault"}}
 
 
 def imported_apps(source: str) -> set[str]:
@@ -601,23 +601,29 @@ def test_cross_cutting_apps_import_no_feature_app() -> None:
         for path in (APPS_DIR / app).glob("**/*.py")
         if "tests" not in path.relative_to(APPS_DIR).parts
         for extra in [
-            imported_apps(path.read_text(encoding="utf-8")) - CROSS_CUTTING_MAY_IMPORT - {app}
+            imported_apps(path.read_text(encoding="utf-8"))
+            - CROSS_CUTTING_MAY_IMPORT.get(app, set())
+            - {app}
         ]
         if extra
     ]
     assert violations == []
 
 
-def test_markdown_import_reader_does_not_import_django() -> None:
-    source = (APPS_DIR / "portability" / "markdown.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    modules = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)] + [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ]
-    assert all(module.split(".")[0] != "django" for module in modules)
+def test_markdown_parsers_do_not_import_django() -> None:
+    shared_markdown = list((APPS_DIR.parent / "shared" / "markdown").glob("*.py"))
+    assert shared_markdown
+    for path in [APPS_DIR / "portability" / "markdown.py", *shared_markdown]:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        modules = [
+            node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+        ] + [
+            alias.name
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Import)
+            for alias in node.names
+        ]
+        assert all(module.split(".")[0] != "django" for module in modules), path
 
 
 def test_vault_imports_no_other_app() -> None:

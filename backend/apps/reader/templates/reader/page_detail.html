@@ -1,0 +1,42 @@
+{% extends "admin/change_form.html" %}
+{% block after_field_sets %}
+<section class="module">
+  <table>
+    <caption>Heading</caption>
+    <thead><tr><th scope="col">Cấp</th><th scope="col">Heading</th><th scope="col">Dòng</th></tr></thead>
+    <tbody>
+      {% for heading in headings %}
+      <tr><td>{{ heading.level }}</td><td>{{ heading.text }}</td><td>{{ heading.line }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="module">
+  <table>
+    <caption>Liên kết ra</caption>
+    <thead><tr><th scope="col">Dòng</th><th scope="col">Liên kết</th><th scope="col">Trạng thái</th><th scope="col">Tới trang</th></tr></thead>
+    <tbody>
+      {% for link in outgoing %}
+      <tr>
+        <td>{{ link.line }}</td><td>{{ link.label }}</td><td>{{ link.get_status_display }}</td>
+        <td>{% if link.target_page %}<a href="{% url 'admin:reader_page_change' link.target_page_id %}">{{ link.target_page.title }}</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="module">
+  <table>
+    <caption>Liên kết tới</caption>
+    <thead><tr><th scope="col">Từ trang</th><th scope="col">Dòng</th><th scope="col">Liên kết</th></tr></thead>
+    <tbody>
+      {% for link in incoming %}
+      <tr>
+        <td><a href="{% url 'admin:reader_page_change' link.page_id %}">{{ link.page.title }}</a></td>
+        <td>{{ link.line }}</td><td>{{ link.label }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

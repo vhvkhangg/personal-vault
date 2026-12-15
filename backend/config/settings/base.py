@@ -47,7 +47,10 @@ INSTALLED_APPS = [
     "apps.collection",
     "apps.media",
     "apps.sync",
+    "apps.reader",
 ]
+
+IDEAVERSE_DIR: Path | None = None
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

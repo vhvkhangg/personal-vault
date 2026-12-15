@@ -1,0 +1,142 @@
+import pytest
+
+from shared.markdown import ParsedHeading, ParsedLink, heading_key, parse_page
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("# No metadata", {}),
+        ("---\n---\n", {}),
+        (
+            "---\nchapter: 003\ndate: 2026-01-02\ncanon: true\nempty:\n"
+            'explicit: null\nshort: ~\nquoted: "null"\n'
+            "tags: [draft, 2]\ncontext: {setting: moons, note: null}\n---\n",
+            {
+                "chapter": "003",
+                "date": "2026-01-02",
+                "canon": "true",
+                "empty": None,
+                "explicit": None,
+                "short": None,
+                "quoted": "null",
+                "tags": ["draft", "2"],
+                "context": {"setting": "moons", "note": None},
+            },
+        ),
+    ],
+)
+def test_frontmatter_keeps_written_scalars_and_structure(
+    text: str, expected: dict[str, object]
+) -> None:
+    page = parse_page(text)
+    assert page.frontmatter == expected
+    assert page.problems == ()
+
+
+@pytest.mark.parametrize(
+    ("yaml", "problem"),
+    [
+        ("good: yes\nbroken: [", "Frontmatter lỗi ở dòng 3."),
+        ("- item", "Frontmatter không phải dạng “khóa: giá trị”."),
+        ("? [1, 2]\n: value", "Frontmatter không phải dạng “khóa: giá trị”."),
+        ("anchor: &a [*a]", "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này."),
+        ("alias: *unknown", "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này."),
+    ],
+)
+def test_bad_yaml_keeps_the_rest_of_the_page(yaml: str, problem: str) -> None:
+    page = parse_page(f"---\n{yaml}\n---\n# Heading\n[[Still read]]\n")
+    assert page.problems == (problem,)
+    assert page.frontmatter == {}
+    assert page.headings[0].text == "Heading"
+    assert page.links[0].target == "Still read"
+
+
+def test_headings_use_inline_plain_text_and_original_file_lines() -> None:
+    page = parse_page(
+        "---\nstatus: draft\n---\n"
+        "## A **bold** `word` [[Link|Alias]]\n\n"
+        "A ~~setext~~ heading\n===\n\n"
+        "```md\n# In code\n```\n\n"
+        "$$\n# In math\n$$\n\n%%\n# In a comment\n%%\n"
+        "### [[#Here]] and [[There]]\n"
+    )
+    assert page.headings == (
+        ParsedHeading(1, 2, "A bold word Alias", 4),
+        ParsedHeading(2, 1, "A setext heading", 6),
+        ParsedHeading(3, 3, "Here and There", 20),
+    )
+
+
+def test_wikilinks_and_markdown_destinations_keep_order_and_line() -> None:
+    page = parse_page(
+        "[[Page]] [[Page|Alias]] [[Page#Section]] [[#Here]] #tag\r\n"
+        "next [[Page#H1#H2]] [[Page#^block]] ![[Draw.canvas]]\n"
+        "[Name](Sub/My%20Page.md#Heading%20Text) ![Image](a%20b.png)\n"
+        "[Web](https://example.invalid) [Mail](mailto:test@example.invalid)\n"
+        "[Encoded](A%23B.md#H%23X)\n"
+        "[Nested](Page.md#H1#H2) [Block](Page.md#^id)\n"
+    )
+    assert page.headings == ()
+    assert page.links == (
+        ParsedLink(1, "Page", "", False),
+        ParsedLink(1, "Page", "", False),
+        ParsedLink(1, "Page", "Section", False),
+        ParsedLink(1, "", "Here", False),
+        ParsedLink(2, "Page", "H2", False),
+        ParsedLink(2, "Page", "", False),
+        ParsedLink(2, "Draw.canvas", "", True),
+        ParsedLink(3, "Sub/My Page.md", "Heading Text", False, markdown=True),
+        ParsedLink(3, "a b.png", "", True, markdown=True),
+        ParsedLink(5, "A#B.md", "H#X", False, markdown=True),
+        ParsedLink(6, "Page.md", "H2", False, markdown=True),
+        ParsedLink(6, "Page.md", "", False, markdown=True),
+    )
+
+
+def test_table_escaped_pipes_and_row_lines() -> None:
+    page = parse_page(
+        "| [[Title\\|Heading label]] | [Q](Q.md) |\n"
+        "| --- | --- |\n"
+        "| ![[Diagram.canvas\\|300]] | [[Title#Topic]] |\n"
+        "| [[Body]] | x |\n"
+    )
+    assert page.links == (
+        ParsedLink(1, "Title", "", False),
+        ParsedLink(1, "Q.md", "", False, markdown=True),
+        ParsedLink(3, "Diagram.canvas", "", True),
+        ParsedLink(3, "Title", "Topic", False),
+        ParsedLink(4, "Body", "", False),
+    )
+
+
+def test_comments_hide_contents_and_keep_code_and_original_line_numbers() -> None:
+    page = parse_page(
+        "## `literal %% words %%`\n"
+        "%% Begins [[Ghost]]\n# Also hidden\nends %%\n"
+        "%% Begin Waypoint %%\n- [[Kept]]\n%% End Waypoint %%\n"
+        "```\n%% [[In code]]\n```\n"
+        "inline `[[In span]]` $[[In math]]$ $$[[In display math]]$$ %%[[Hidden]]%%\n"
+        "%% comment %%[[At line start]]\n"
+        "next [multiline\nlabel](Next.md)\n"
+        "\n    %% [[Indented code]]\n\n[[Last]]\n"
+    )
+    assert page.headings == (ParsedHeading(1, 2, "literal %% words %%", 1),)
+    assert page.links == (
+        ParsedLink(6, "Kept", "", False),
+        ParsedLink(12, "At line start", "", False),
+        ParsedLink(13, "Next.md", "", False, markdown=True),
+        ParsedLink(18, "Last", "", False),
+    )
+
+
+def test_heading_key_normalizes_vietnamese_and_punctuation() -> None:
+    assert heading_key("  A\u0302N #|^:%[]\\\tĐỜI  ") == "ân đời"
+
+
+def test_fence_inside_a_comment_cannot_hide_later_code_boundaries() -> None:
+    page = parse_page(
+        "%%\n```\n%%\n# `keep %% literal %%`\n~~~\n%% [[Code]]\n~~~\n%% hide %% [[Visible]]\n"
+    )
+    assert page.headings == (ParsedHeading(1, 1, "keep %% literal %%", 4),)
+    assert page.links == (ParsedLink(8, "Visible", "", False),)
