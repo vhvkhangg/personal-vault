@@ -32,7 +32,8 @@ also imports from CSV and JSON.
   `utf-8-sig` (error → that row's problem), NFC, CRLF/CR → LF; split frontmatter (first
   line `---`, closing `---` or `...`); `yaml.compose(text, Loader=yaml.SafeLoader)` only
   (never `load`); `yaml.MarkedYAMLError` → syntax problem with line =
-  `problem_mark.line + 2` (fallback `context_mark`, else 2); `RecursionError` and other
+  `mark.line + 2`, where `mark` is `context_mark` when `error.context` starts with "while
+  scanning", else `problem_mark` (fallback `context_mark`, else 2) (Review round 1); `RecursionError` and other
   `yaml.YAMLError` → syntax problem at line 2. Root `None` = empty; not a `MappingNode`
   or a non-scalar key → "Not key–value". Known key (via `columns`): `ScalarNode` with tag
   `…:null` → `None`, with a standard tag (str, int, float, bool, timestamp) →
@@ -129,3 +130,29 @@ also imports from CSV and JSON.
 ## Done when
 `uv run python scripts/check.py` is green; every test above exists and passes; spec and
 plan match. Claude updates `docs/owner-guide.md` when closing.
+
+## Review
+Round 1 (2026-12-15). Gate on 9b59427: green (10/10). Reviewers: `code-reviewer`, `privacy-reviewer`.
+
+**Important**
+1. `backend/apps/portability/markdown.py:72-73` — the syntax-error line is one too
+   high when the bad line is not the frontmatter's last. Verified: `Tác giả: A\nTrạng
+   thái Đã đọc\nĐiểm: 9.5` gives "dòng 4" (spec walk-through 2 says 3). PyYAML reports
+   a missing `:` as context "while scanning a simple key" with `context_mark` on the key
+   line and `problem_mark` on the next line; an unclosed quote ("while scanning a quoted
+   scalar") likewise points `problem_mark` past the end. Fix: use `context_mark` when
+   `error.context` starts with "while scanning", otherwise `problem_mark` (then
+   `context_mark`, then 2). Tests: the walk-through 2 layout with a key after the bad
+   line → "dòng 3"; `a: "x\nb: 3` → "dòng 2"; keep the existing last-line case.
+
+**Nits** (fix while here)
+- `parse.py:213` / `pyproject.toml` `ignore_imports`: `read_upload` imports `markdown`
+  inside a function, a `parse ↔ markdown` cycle hidden from the layers contract. Move
+  `read_upload` into `markdown.py` (it already imports `parse`) and drop the ignore.
+- `knowledge/imports.py:36-40` repeats the 200 000 rule; call `services.clean_body` and
+  map `InvalidNoteBody` to the spec's row message.
+- `import.html` "Các cột": show each column's aliases, e.g. "Tên (hoặc title, Tiêu đề)",
+  so the page says what the spec's Ghi chú table says.
+- Tests: a notes `.md` with `Riêng tư: true` / `NSFW: x` is hidden in PUBLIC mode (and
+  the `.md` replay test's fiction too); the import canary test asserts the canary is not
+  in `caplog` at DEBUG; the md canary probes upload two `.md` files.
