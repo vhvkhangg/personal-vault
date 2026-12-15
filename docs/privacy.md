@@ -39,7 +39,11 @@ One owner-approved exception (2026-11-26): the reference lists (countries, langu
 currencies) are public standards with no sensitivity, and the names and "thường dùng"
 marks the owner edits there show in both modes; the admin form says so
 ([modules/vault.md](modules/vault.md) → Slice 8 → Privacy). Rows the owner adds to them
-(Phase 6) are owner data and get a sensitivity rule then.
+(Phase 6) are owner data and get a sensitivity rule then. The official list of
+provinces and wards (owner, 2026-12-14, [modules/location.md](modules/location.md)) is
+public the same way and cannot be edited at all, so its selectors take no `mode`
+(`OFFICIAL_UNIT_SELECTORS` in the architecture test); a place's own ward, province and
+coordinates still follow the place's sensitivity.
 
 **Derived data** (search rows, RAG chunks, export rows, backlinks, collection counts,
 wikilink expansion, deterministic lookups) takes the **most restrictive** sensitivity of

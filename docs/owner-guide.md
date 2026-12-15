@@ -144,6 +144,28 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   chỉ bỏ nó khỏi app; tệp trên Drive vẫn còn.
 - "Ảnh chưa tải về máy này…" ở máy kia: chờ Google Drive tải xong, ảnh tự hiện.
 
+### Địa điểm
+
+- Vào **Địa điểm → Thêm**. Nhập **Tên** (ví dụ "Phở Gió"), chọn **Loại** (Quán ăn, Quán
+  nước cho cà phê, trà sữa, quán bar…) và **Trạng thái**: Muốn đến hoặc Đã đến.
+- Địa chỉ có ba ô: **Số nhà, đường** gõ tự do (ví dụ `12 Hoa Sữa`); **Phường/xã** gõ vài
+  chữ rồi chọn (ví dụ gõ `bến thành`); **Tỉnh/thành** để trống thì app tự điền theo
+  phường. Chưa biết phường thì chỉ chọn Tỉnh/thành. Danh sách theo đơn vị hành chính từ
+  01/07/2025, không còn quận/huyện. Đổi sang phường ở tỉnh khác thì tỉnh/thành tự đổi
+  theo.
+- Địa điểm ở nước ngoài: chọn **Quốc gia**, ghi cả địa chỉ vào ô Số nhà, đường, để trống
+  Phường/xã và Tỉnh/thành.
+- **Tọa độ**: trên Google Maps, nhấn giữ (hoặc chuột phải) vào điểm rồi chép dòng số,
+  dán vào, ví dụ `10.772300, 106.698000`. Có tọa độ thì có link **Mở trên Google Maps**.
+  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt; với nơi riêng tư (nhà
+  người thân) nên mở ở cửa sổ ẩn danh.
+- **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag, Yêu thích, NSFW và
+  Riêng tư dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
+  trang Ảnh → Thêm cho đúng địa điểm này.
+- Danh sách lọc được theo loại, trạng thái, tỉnh/thành, quốc gia, tag và yêu thích. Các
+  trang **Tỉnh/thành** và **Phường/xã** chỉ để xem. Khi có phường bị sáp nhập, địa điểm
+  cũ vẫn giữ và hiện "(đã sáp nhập)"; chọn phường mới rồi lưu là xong.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.

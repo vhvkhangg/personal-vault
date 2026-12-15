@@ -147,9 +147,12 @@ Vietnamese, one message per rule, the same text in the API.
   new UUIDv7; a code missing from the export stays with `closed: true`. Names are NFC
   with blank runs collapsed (40 names in the export hold line breaks or double spaces)
   and a capital first letter (one ward starts with "xã").
-- Loading: `services.load_admin_units()` makes the tables equal the file (insert
-  missing codes, update name, short name, province and `closed`; never delete). A data
-  migration calls it; **every later update of the file adds a new data migration that
+- Loading: `admin_units.apply_units(province_model, ward_model, units)` makes the
+  tables equal the file (insert missing codes, update name, short name, province and
+  `closed`; never delete; one transaction). `services.load_admin_units()` calls it with
+  the live models, data migration `0002` with `apps.get_model` ones (as vault's
+  reference loader; a later column must stay optional there, or 0002 breaks on a fresh
+  install); **every later update of the file adds a new data migration that
   calls it again**. Sync reads a bundle only when this machine has applied all of the
   sender's migrations ([sync.md](sync.md) → bundle `schema`), so a place never arrives
   pointing at a ward this machine lacks: the other machine is told to update the app
@@ -210,7 +213,9 @@ Vietnamese, one message per rule, the same text in the API.
   `search_wards(queryset, text)`: the rows whose `normalized` contains the normalised
   text, by `position` (the ward admin's search and the type-to-search, which pages by
   20 and adds the open-only limit).
-- `address_text(place)`: the Address rule (list, export, search).
+- `address_text(place)`: the Address rule (list, export, search); it and the
+  coordinate text live in `displays.py`, below selectors, so the search source
+  shares them.
 - Search: module `location`; the search source adds the address and the review. Dedup
   kind `location.place`.
 - Photos: `media.selectors.list_media(entry_id, mode=…)` (location → media, one way).
@@ -260,7 +265,9 @@ search by street, ward and review; dedup kind; export columns; admin walk-throug
 preset, read-only unit pages); kit Điểm; canary; `SYNC_TABLE` and owner-text checks.
 
 ## Deferred
-A map view and "near me" (UI, Phase 9); places as a RAG source (Phase 8); visit dates
+A map view and "near me" (UI, Phase 9; its endpoint adds the hidden fixtures'
+coordinates to the canary's secret texts, since the text scan looks for names and
+ids only); places as a RAG source (Phase 8); visit dates
 and visit history (journal, Phase 10); old district names and old-to-new ward lookup;
 links from places to people; opening hours and prices as fields; importing places
 (import slices).
