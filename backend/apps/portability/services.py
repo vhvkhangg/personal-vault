@@ -10,7 +10,7 @@ from datetime import datetime
 from django.db import transaction
 
 from apps.portability.importers import IMPORTERS, ImportContext, RowError
-from apps.portability.parse import FileKind
+from apps.portability.parse import Upload
 from apps.portability.selectors import Preview, preview_import
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
@@ -67,15 +67,14 @@ def run_import(
     *,
     mode: PrivacyMode,
     now: datetime,
-    file_kind: FileKind,
-    data: bytes,
+    upload: Upload,
     chosen: Collection[int],
     fingerprint: str,
 ) -> ImportResult:
     # SQLite starts an IMMEDIATE transaction, so another writer cannot invalidate a preview
     # between the confirmation and the first insert.
     with transaction.atomic():
-        preview = preview_import(module, mode=mode, file_kind=file_kind, data=data)
+        preview = preview_import(module, mode=mode, upload=upload)
         if fingerprint != preview.fingerprint:
             raise PreviewChanged(preview)
         if preview.error_count:
@@ -99,7 +98,7 @@ def run_import(
     logger.info(
         "import module=%s file_kind=%s written=%d skipped=%d",
         module,
-        file_kind,
+        upload.file_kind,
         result.written,
         result.skipped,
     )

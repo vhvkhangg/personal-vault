@@ -10,14 +10,13 @@ from uuid import UUID
 from apps.fiction.models import CHAPTERS_MAX, STATUS_LABELS, Fiction, FictionFormat
 from apps.fiction.services import create_fiction
 from apps.people.imports import CreditValue, check_credits, write_credits
+from apps.portability.entry_columns import cell_text, read_int, read_label
 from apps.portability.importers import CheckedRow, Column, ImportContext, Importer, RowError
+from apps.portability.markdown import after_text
 from apps.portability.parse import Cell
 from apps.portability.work_columns import (
     WorkValues,
-    cell_text,
     check_work_cells,
-    read_int,
-    read_label,
     work_columns,
     write_work_extras,
 )
@@ -57,7 +56,7 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
     values = FictionValues(
         common, FictionFormat(format_value or FictionFormat.OTHER), chapters, credits
     )
-    return CheckedRow(values, errors, common.names)
+    return CheckedRow(values, errors, common.entry.names)
 
 
 def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportContext) -> UUID:
@@ -67,12 +66,12 @@ def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportCo
     story = create_fiction(
         mode=mode,
         now=now,
-        names=common.new_names(),
+        names=common.entry.new_names(),
         format=values.format,
         chapter_count=values.chapters,
         work=common.work,
-        nsfw=common.nsfw,
-        sensitivity_override=common.sensitivity_override,
+        nsfw=common.entry.nsfw,
+        sensitivity_override=common.entry.sensitivity_override,
     )
     write_work_extras(story.pk, common, mode=mode, now=now)
     write_credits(story.pk, values.credits, mode=mode, now=now, context=context)
@@ -106,6 +105,8 @@ IMPORTER = Importer(
             ),
         ),
     ),
+    long_text="Nhận xét",
+    keep_unknown=after_text,
     check=check,
     write=write,
 )

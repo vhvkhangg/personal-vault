@@ -15,6 +15,7 @@ dependencies = [
     "keyring==25.7.0",
     "pillow==13.0.0",
     "feedparser==6.0.14",
+    "pyyaml==6.0.4",
 ]
 
 [dependency-groups]
@@ -119,7 +120,9 @@ layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (m
 name = "portability layers (no models)"
 type = "layers"
 containers = ["apps.portability"]
-layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", "selectors", "(exporters) | (work_columns)", "importers", "(render) | (parse)"]
+layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", "selectors", "(exporters) | (work_columns)", "(entry_columns)", "importers", "(markdown)", "(render) | (parse)"]
+# The upload entry point dispatches to the Markdown reader after the shared types are defined.
+ignore_imports = ["apps.portability.parse -> apps.portability.markdown"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"

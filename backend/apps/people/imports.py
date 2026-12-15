@@ -10,9 +10,9 @@ from uuid import UUID
 
 from apps.people import selectors, services
 from apps.people.models import CHARACTER_MAX_LENGTH, CREDIT_ROLES, CreditRole, Person
+from apps.portability.entry_columns import name_error, valid_name
 from apps.portability.importers import ImportContext, RowError
 from apps.portability.parse import Cell, match_label, split_credit, split_several
-from apps.portability.work_columns import name_error, valid_name
 from apps.vault.selectors import find_live_entries
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
@@ -85,7 +85,7 @@ def check_credits(
 def _credit_role(
     default: str | None, inside: str | None, labels: Mapping[str, str]
 ) -> tuple[str | None, str]:
-    if inside is None:
+    if not inside:
         return default, ""
     match = re.fullmatch(r"vai\s+(.+)", inside, flags=re.IGNORECASE)
     if default == CreditRole.ACTOR and match:

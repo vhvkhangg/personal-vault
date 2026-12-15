@@ -47,7 +47,7 @@ from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, PersonRole, Platform
 from apps.people.services import AccountIdentity, DecisionData
 from apps.portability import services as portability
-from apps.portability.parse import FileKind
+from apps.portability.parse import FileKind, Upload, UploadFile
 from apps.portability.selectors import preview_import
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, SyncChange
@@ -265,14 +265,30 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             '[{"Tên":"Truyện thử nhập CANARY-PRIVATE","Tác giả":"Người CANARY-PRIVATE",'
             '"Điểm":9,"Yêu thích":true,"Tag":"Cổ Trang","Riêng tư":true}]'
         ).encode()
-        preview = preview_import("fiction", mode=PRIVATE, file_kind=FileKind.JSON, data=data)
+        upload = Upload(FileKind.JSON, (UploadFile("fiction.json", data),))
+        preview = preview_import("fiction", mode=PRIVATE, upload=upload)
         return portability.run_import(
             "fiction",
             mode=PRIVATE,
             now=T0,
-            file_kind=FileKind.JSON,
-            data=data,
+            upload=upload,
             chosen={1},
+            fingerprint=preview.fingerprint,
+        )
+
+    def import_note() -> portability.ImportResult:
+        data = (
+            "Tên,Tag,Yêu thích,Riêng tư,Nội dung\n"
+            "Ghi chú nhập CANARY-PRIVATE,Cổ Trang,true,true,Nội dung thử"
+        ).encode()
+        upload = Upload(FileKind.CSV, (UploadFile("notes.csv", data),))
+        preview = preview_import("notes", mode=PRIVATE, upload=upload)
+        return portability.run_import(
+            "notes",
+            mode=PRIVATE,
+            now=T0,
+            upload=upload,
+            chosen={2},
             fingerprint=preview.fingerprint,
         )
 
@@ -321,6 +337,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("create_article", lambda: put("article", feed.create_article(
             mode=PRIVATE, now=T0, names=name, url="https://outbox-feed.test/manual"))),
         ("run_import", import_story),
+        ("run_import", import_note),
         ("update_article", lambda: feed.update_article(
             ctx["article"].pk, mode=PRIVATE, now=T0, changes={"summary": "Tóm tắt mới"})),
         ("rename_entry", lambda: vault.rename_entry(

@@ -10,13 +10,13 @@ from uuid import UUID
 from apps.film.models import STATUS_LABELS, Film, FilmFormat, FilmStyle
 from apps.film.services import create_film
 from apps.people.imports import CreditValue, check_credits, write_credits
+from apps.portability.entry_columns import cell_text, read_label
 from apps.portability.importers import CheckedRow, Column, ImportContext, Importer, RowError
+from apps.portability.markdown import after_text
 from apps.portability.parse import Cell
 from apps.portability.work_columns import (
     WorkValues,
-    cell_text,
     check_work_cells,
-    read_label,
     work_columns,
     write_work_extras,
 )
@@ -70,7 +70,7 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
         _source(cells, errors, mode=mode),
         credits,
     )
-    return CheckedRow(values, errors, common.names)
+    return CheckedRow(values, errors, common.entry.names)
 
 
 def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportContext) -> UUID:
@@ -80,13 +80,13 @@ def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportCo
     film = create_film(
         mode=mode,
         now=now,
-        names=common.new_names(),
+        names=common.entry.new_names(),
         format=values.format,
         style=values.style,
         adapted_from=values.source,
         work=common.work,
-        nsfw=common.nsfw,
-        sensitivity_override=common.sensitivity_override,
+        nsfw=common.entry.nsfw,
+        sensitivity_override=common.entry.sensitivity_override,
     )
     write_work_extras(film.pk, common, mode=mode, now=now)
     write_credits(film.pk, values.credits, mode=mode, now=now, context=context)
@@ -131,6 +131,8 @@ IMPORTER = Importer(
             Column("Chuyển thể từ", False, False, "Tên một truyện đã có", "Kiếm Mộng Giang Hồ"),
         ),
     ),
+    long_text="Nhận xét",
+    keep_unknown=after_text,
     check=check,
     write=write,
 )

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import datetime
+from inspect import signature
 from typing import Any
 from uuid import UUID
 
@@ -21,7 +22,7 @@ from apps.people.models import Credit, Person, PersonRole
 from apps.portability import selectors as portability_reads
 from apps.portability import services as portability_services
 from apps.portability.importers import ImportContext, Registry
-from apps.portability.parse import FileError, FileKind
+from apps.portability.parse import FileError, FileKind, Upload, UploadFile
 from apps.portability.selectors import ImportNeedsPrivateMode, Preview, RowStatus, preview_import
 from apps.portability.services import (
     ImportHasErrors,
@@ -47,7 +48,9 @@ def json_file(*rows: dict[str, Any]) -> bytes:
 def preview(
     data: bytes, *, module: str = "fiction", file_kind: FileKind = FileKind.JSON
 ) -> Preview:
-    return preview_import(module, mode=PRIVATE, file_kind=file_kind, data=data)
+    return preview_import(
+        module, mode=PRIVATE, upload=Upload(file_kind, (UploadFile("test", data),))
+    )
 
 
 def write(
@@ -61,8 +64,7 @@ def write(
         module,
         mode=PRIVATE,
         now=T0,
-        file_kind=FileKind.JSON,
-        data=data,
+        upload=Upload(FileKind.JSON, (UploadFile("test", data),)),
         chosen=chosen,
         fingerprint=fingerprint or preview(data, module=module).fingerprint,
     )
@@ -95,6 +97,36 @@ def test_unknown_heading_lists_the_template_columns() -> None:
         "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Đạo diễn, Diễn viên, "
         "Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Riêng tư, Nhận xét."
     )
+
+
+@pytest.mark.parametrize(
+    ("data", "kind"),
+    [
+        ("title;tags\nThử;Cổ Trang", FileKind.CSV),
+        ('[{"title":"Thử","tags":["Cổ Trang"]}]', FileKind.JSON),
+    ],
+)
+def test_alias_headings_are_accepted_in_csv_and_json(data: str, kind: FileKind) -> None:
+    (row,) = preview(data.encode(), file_kind=kind).rows
+    assert row.name == "Thử"
+    assert row.status == RowStatus.NEW
+
+
+@pytest.mark.parametrize(
+    ("data", "kind"),
+    [
+        ("Tên,title\nThử,Khác", FileKind.CSV),
+        ('[{"Tên":"Thử","title":"Khác"}]', FileKind.JSON),
+    ],
+)
+def test_alias_cannot_repeat_a_heading(data: str, kind: FileKind) -> None:
+    with pytest.raises(FileError, match=r"Cột “title” có hai lần\."):
+        preview(data.encode(), file_kind=kind)
+
+
+def test_reference_lookup_requires_a_caller_owned_cache() -> None:
+    with pytest.raises(TypeError, match="cache"):
+        signature(reads.find_reference).bind(reads.ReferenceList.COUNTRY, "VN", mode=PRIVATE)
 
 
 @pytest.mark.parametrize("extra_heading", ["", "   "])
@@ -253,14 +285,15 @@ def test_same_name_in_an_earlier_row(
 def test_import_refuses_public_or_unknown_mode(mode: Any) -> None:
     data = json_file({"Tên": "CANARY-PRIVATE"})
     with pytest.raises(ImportNeedsPrivateMode, match="Mở khóa chế độ riêng tư"):
-        preview_import("fiction", mode=mode, file_kind=FileKind.JSON, data=data)
+        preview_import(
+            "fiction", mode=mode, upload=Upload(FileKind.JSON, (UploadFile("test", data),))
+        )
     with pytest.raises(ImportNeedsPrivateMode):
         run_import(
             "fiction",
             mode=mode,
             now=T0,
-            file_kind=FileKind.JSON,
-            data=data,
+            upload=Upload(FileKind.JSON, (UploadFile("test", data),)),
             chosen={1},
             fingerprint="",
         )
@@ -452,7 +485,7 @@ def _fail_second_import_row(
     context: ImportContext,
 ) -> UUID:
     assert isinstance(values, FictionValues)
-    if values.common.names[0] == "B":
+    if values.common.entry.names[0] == "B":
         raise vault.InvalidWorkValue
     return FICTION_IMPORTER.write(values, mode=mode, now=now, context=context)
 

@@ -16,7 +16,16 @@ from django.utils import timezone
 
 from apps.portability.exporters import EXPORTERS, Exporter
 from apps.portability.importers import IMPORTERS, CheckedRow, ImportContext, Importer, RowError
-from apps.portability.parse import Cell, FileError, FileKind, RawRow, heading_key, read_file
+from apps.portability.parse import (
+    Cell,
+    FileError,
+    FileKind,
+    RawRow,
+    Upload,
+    heading_key,
+    read_upload,
+    upload_digest,
+)
 from apps.portability.render import markdown_file
 from apps.vault import selectors as vault
 from apps.vault.selectors import VaultError
@@ -113,7 +122,7 @@ STATUS_LABELS = {
 
 
 def _row_label(file_kind: FileKind) -> str:
-    return "Dòng" if file_kind is FileKind.CSV else "Mục"
+    return {FileKind.CSV: "Dòng", FileKind.JSON: "Mục", FileKind.MARKDOWN: "File"}[file_kind]
 
 
 @dataclass(frozen=True)
@@ -165,22 +174,29 @@ class Preview:
         return replace(self, rows=rows)
 
 
-def _headings(importer: Importer, raw: tuple[str, ...]) -> dict[str, str]:
-    columns = {heading_key(column.heading): column.heading for column in importer.columns}
+def _column_keys(importer: Importer) -> dict[str, str]:
+    return {
+        heading_key(name): column.heading
+        for column in importer.columns
+        for name in (column.heading, *column.aliases)
+    }
+
+
+def _headings(importer: Importer, raw: tuple[str, ...], columns: dict[str, str]) -> dict[str, str]:
     result: dict[str, str] = {}
     seen: set[str] = set()
     for text in raw:
-        key = heading_key(text)
-        if key in seen:
-            raise FileError(f"Cột “{text}” có hai lần.")
-        if key not in columns:
-            allowed = ", ".join(columns.values())
+        column = columns.get(heading_key(text))
+        if column is None:
+            allowed = ", ".join(column.heading for column in importer.columns)
             raise FileError(
                 f"Cột “{text}” không có trong mẫu {importer.title}. Các cột: {allowed}."
             )
-        seen.add(key)
-        result[text] = columns[key]
-    if "Tên" not in result.values():
+        if column in seen:
+            raise FileError(f"Cột “{text}” có hai lần.")
+        seen.add(column)
+        result[text] = column
+    if "Tên" not in seen:
         raise FileError("File cần có cột Tên.")
     return result
 
@@ -192,7 +208,7 @@ def _row_cells(
 ) -> tuple[dict[str, Cell], list[RowError]]:
     several = {column.heading for column in importer.columns if column.several}
     cells: dict[str, Cell] = {}
-    errors: list[RowError] = []
+    errors = [RowError(None, problem) for problem in row.problems]
     invalid = {headings[issue] for issue in row.issues if issue is not None}
     if None in row.issues:
         errors.append(RowError(None, "Dòng có nhiều ô hơn số cột."))
@@ -226,7 +242,7 @@ def _matches(
     return RowStatus.NEW, []
 
 
-def _fingerprint(rows: list[PreviewRow], data: bytes, *, importer: Importer, kind: FileKind) -> str:
+def _fingerprint(rows: list[PreviewRow], *, importer: Importer, upload: Upload) -> str:
     state = [
         (
             row.status,
@@ -235,37 +251,45 @@ def _fingerprint(rows: list[PreviewRow], data: bytes, *, importer: Importer, kin
         )
         for row in rows
     ]
-    serial = json.dumps((importer.module, kind, sha256(data).hexdigest(), state))
+    serial = json.dumps((importer.module, upload_digest(upload), state))
     return sha256(serial.encode()).hexdigest()
 
 
-def preview_import(module: str, *, mode: PrivacyMode, file_kind: FileKind, data: bytes) -> Preview:
+def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview:
     if mode is not PrivacyMode.PRIVATE:
         raise ImportNeedsPrivateMode(ImportNeedsPrivateMode.public_message)
     importer = IMPORTERS.get(module)
-    raw = read_file(
-        data, file_kind=file_kind, headings=[column.heading for column in importer.columns]
+    columns = _column_keys(importer)
+    raw = read_upload(
+        upload, columns=columns, long_text=importer.long_text, keep_unknown=importer.keep_unknown
     )
-    headings = _headings(importer, raw.headings)
+    headings = (
+        {heading: heading for heading in raw.headings}
+        if upload.file_kind is FileKind.MARKDOWN
+        else _headings(importer, raw.headings, columns)
+    )
     context = ImportContext()
     rows: list[PreviewRow] = []
     checked: list[CheckedRow] = []
-    label = _row_label(file_kind)
     for row in raw.rows:
         cells, errors = _row_cells(row, importer, headings)
-        values = importer.check(cells, mode=mode, context=context)
+        values = (
+            CheckedRow(None, [], [])
+            if row.problems and not row.cells
+            else importer.check(cells, mode=mode, context=context)
+        )
         invalid = {error.column for error in errors}
         errors.extend(error for error in values.errors if error.column not in invalid)
         status, matches = _matches(values.names, kind=importer.kind, mode=mode)
         if errors:
             status = RowStatus.ERROR
         for name in values.names:
-            context.names_seen.setdefault(normalize_name(name), f"{label.lower()} {row.number}")
+            context.names_seen.setdefault(normalize_name(name), row.reference)
         primary = cells.get("Tên")
         rows.append(
             PreviewRow(
                 row.number,
-                f"{label} {row.number}",
+                row.label,
                 primary.strip() if isinstance(primary, str) else "",
                 status,
                 status in (RowStatus.NEW, RowStatus.SIMILAR),
@@ -289,8 +313,8 @@ def preview_import(module: str, *, mode: PrivacyMode, file_kind: FileKind, data:
     ]
     return Preview(
         rows,
-        _fingerprint(rows, data, importer=importer, kind=file_kind),
-        file_kind,
+        _fingerprint(rows, importer=importer, upload=upload),
+        upload.file_kind,
         checked,
         context.people,
     )

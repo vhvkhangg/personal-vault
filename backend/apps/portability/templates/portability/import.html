@@ -9,11 +9,11 @@
   </li></ul>
 {% endif %}
 
-<p>Mỗi dòng (hoặc mỗi mục JSON) là một {{ importer.noun }}. Chỉ cột Tên là bắt buộc. File có lỗi thì chưa dòng nào được ghi.</p>
+<p>Mỗi dòng (hoặc mỗi mục JSON, mỗi file .md) là một {{ importer.noun }}. Chỉ cột Tên là bắt buộc. Có thể chọn nhiều file .md cùng lúc, tối đa 1.000 file. File có lỗi thì chưa dòng nào được ghi.</p>
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
-  <label for="id_import_file">File CSV hoặc JSON</label>
-  <input type="file" id="id_import_file" name="file" accept=".csv,.json" required>
+  <label for="id_import_file">File CSV hoặc JSON, hoặc các file .md</label>
+  <input type="file" id="id_import_file" name="file" accept=".csv,.json,.md" multiple required>
   <button type="submit" name="action" value="preview">Xem trước</button>
   <a href="{% url 'portability:template' importer.module %}">Tải file mẫu CSV</a>
 </form>
@@ -79,4 +79,6 @@
 </table>
 <h2>Ví dụ JSON</h2>
 <pre>{{ example }}</pre>
+<h2>Ví dụ file .md</h2>
+<pre>{{ markdown_example }}</pre>
 {% endblock %}

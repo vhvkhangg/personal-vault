@@ -115,14 +115,23 @@ ALLOWED_NAMES = {
         "register",
     },
     "apps.portability.parse": {"Cell", "match_label", "split_credit", "split_several"},
-    "apps.portability.work_columns": {
-        "WorkValues",
+    "apps.portability.entry_columns": {
+        "FLAG_COLUMNS",
+        "NAME_COLUMNS",
+        "TAG_COLUMN",
+        "EntryValues",
         "cell_text",
-        "check_work_cells",
+        "check_entry_cells",
         "name_error",
         "read_int",
         "read_label",
         "valid_name",
+        "write_entry_extras",
+    },
+    "apps.portability.markdown": {"after_text", "as_frontmatter"},
+    "apps.portability.work_columns": {
+        "WorkValues",
+        "check_work_cells",
         "work_columns",
         "write_work_extras",
     },
@@ -597,6 +606,18 @@ def test_cross_cutting_apps_import_no_feature_app() -> None:
         if extra
     ]
     assert violations == []
+
+
+def test_markdown_import_reader_does_not_import_django() -> None:
+    source = (APPS_DIR / "portability" / "markdown.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    modules = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)] + [
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    ]
+    assert all(module.split(".")[0] != "django" for module in modules)
 
 
 def test_vault_imports_no_other_app() -> None:

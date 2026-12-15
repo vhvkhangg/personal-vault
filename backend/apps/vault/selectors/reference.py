@@ -54,11 +54,9 @@ def find_reference(
     text: str,
     *,
     mode: PrivacyMode,
-    cache: ReferenceCache | None = None,
+    cache: ReferenceCache,
 ) -> ReferenceItem | None:
-    """Look up a name or code, optionally sharing the index within one preview."""
-    if cache is None:
-        cache = {}
+    """Look up a name or code with an index shared within one preview."""
     read_mode = PrivacyMode.PRIVATE if mode is PrivacyMode.PRIVATE else PrivacyMode.PUBLIC
     key = (read_mode, kind)
     if key not in cache:

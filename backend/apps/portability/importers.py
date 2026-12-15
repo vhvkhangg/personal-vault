@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from apps.portability.parse import Cell
+from apps.portability.parse import Cell, KeepUnknown
 from apps.vault.selectors import NotFoundError, ReferenceCache
 from shared.privacy import PrivacyMode
 
@@ -20,6 +20,7 @@ class Column:
     several: bool
     how: str
     example: str
+    aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,8 @@ class Importer:
     noun: str
     kind: str
     columns: tuple[Column, ...]
+    long_text: str
+    keep_unknown: KeepUnknown
     check: Check
     write: Write
 

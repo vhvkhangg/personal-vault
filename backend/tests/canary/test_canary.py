@@ -111,13 +111,22 @@ def test_every_export_has_public_and_private_probes() -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
-    ("module", "query"), [("fiction", "synthetic story"), ("film", "synthetic film")]
+    ("module", "query", "extension"),
+    [
+        ("fiction", "synthetic story", "json"),
+        ("film", "synthetic film", "json"),
+        ("fiction", "synthetic story", "md"),
+        ("film", "synthetic film", "md"),
+        ("notes", "Synthetic kitchen note nsfw", "md"),
+        ("notes", "Synthetic kitchen note override", "csv"),
+    ],
 )
 def test_import_preview_and_template_are_private_admin_tools(
     owner: Client,
     fixtures: Fixtures,
     module: str,
     query: str,
+    extension: str,
 ) -> None:
     path = f"/admin/import/{module}/"
     page = Probe(endpoint=("GET", path), path=path, returns_data=False)
@@ -127,14 +136,28 @@ def test_import_preview_and_template_are_private_admin_tools(
         returns_data=False,
     )
     # The file has no canary. Any canary in the PRIVATE response comes from dedup.
+    data = {
+        "csv": f"Tên\n{query}",
+        "json": json.dumps([{"Tên": query}]),
+        "md": f"# {query}\nSynthetic import content.",
+    }[extension]
     preview = Probe(
         endpoint=("POST", path),
         path=path,
         returns_data=True,
         body='{"action":"preview"}',
-        multipart_files=(("file", "probe.json", json.dumps([{"Tên": query}]).encode()),),
+        multipart_files=(("file", f"probe.{extension}", data.encode()),),
     )
-    probes = [page, template, preview]
+    confirm = Probe(
+        endpoint=("POST", path),
+        path=path,
+        returns_data=False,
+        body='{"action":"import","fingerprint":"stale","chosen":["1"]}',
+    )
+    cancel = Probe(
+        endpoint=("POST", path), path=path, returns_data=False, body='{"action":"cancel"}'
+    )
+    probes = [page, template, preview, confirm, cancel]
     assert scan_public(probes, fixtures, owner) == []
     assert positive_control(probes, fixtures, owner) == []
     with_private = snapshot_public(probes, fixtures, owner)
