@@ -233,7 +233,11 @@ def test_locked_confirmation_cannot_replay_the_waiting_private_preview(
     unlock(owner)
     done = confirm(owner, shown, [1])
     assert "Đã nhập 1 truyện." in done.content.decode()
-    assert Fiction.objects.count() == 1
+    story = Fiction.objects.get()
+    detail = f"/api/fiction/{story.pk}"
+    assert owner.get(detail).status_code == 200
+    assert owner.post("/api/privacy/lock").status_code == 204
+    assert owner.get(detail).status_code == 404
 
 
 def test_admin_refuses_posts_without_csrf(owner: Client) -> None:
@@ -264,7 +268,7 @@ def upload_batch(owner: Client, files: list[tuple[str, bytes]], *, url: str = FI
 
 
 def test_story_markdown_walkthrough(owner: Client, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.DEBUG)
     data = (
         "---\nTác giả: Lâm Vân\nTrạng thái: Đã đọc\nĐiểm: 9\n"
         'tags: [Cổ Trang, "Kết thúc: HE"]\naliases: [剑梦江湖]\n'
@@ -298,7 +302,10 @@ def test_story_markdown_walkthrough(owner: Client, caplog: pytest.LogCaptureFixt
 
 
 def test_bad_frontmatter_blocks_confirm_but_checks_other_files(owner: Client) -> None:
-    bad = ("Thanh Vân Kiếm.md", "---\nĐiểm: 9.5\nTrạng thái Đã đọc\n---".encode())
+    bad = (
+        "Thanh Vân Kiếm.md",
+        "---\nTác giả: A\nTrạng thái Đã đọc\nĐiểm: 9.5\n---".encode(),
+    )
     good = ("A.md", b"")
     shown = upload_batch(owner, [bad, good])
     page = shown.content.decode()
@@ -344,6 +351,29 @@ def test_note_markdown_walkthrough_and_admin_navigation(owner: Client) -> None:
     }
     note = Note.objects.get(body__endswith="Đọc mục lục trước.")
     assert reads.list_entry_tags(note.pk, mode=PrivacyMode.PRIVATE) == [tag]
+
+
+def test_notes_import_page_shows_the_available_aliases(owner: Client) -> None:
+    page = owner.get(NOTES).content.decode()
+    assert "Tên (hoặc title, Tiêu đề)" in page
+    assert "Tên khác (hoặc aliases)" in page
+    assert "Tag (hoặc tags)" in page
+
+
+@pytest.mark.parametrize("flag", ["Riêng tư: true", "NSFW: x"])
+def test_imported_markdown_note_is_hidden_after_lock(owner: Client, flag: str) -> None:
+    data = f"---\n{flag}\n---\n# Ghi chú CANARY-PRIVATE".encode()
+    shown = upload(owner, data, "note.md", NOTES)
+    done = confirm(owner, shown, [1], url=NOTES)
+    assert "Đã nhập 1 ghi chú." in done.content.decode()
+    detail = f"/api/notes/{Note.objects.get().pk}"
+    private = owner.get(detail)
+    assert private.status_code == 200
+    assert b"CANARY-PRIVATE" in private.content
+    assert owner.post("/api/privacy/lock").status_code == 204
+    public = owner.get(detail)
+    assert public.status_code == 404
+    assert b"CANARY-PRIVATE" not in public.content
 
 
 def test_markdown_duplicate_uses_the_earlier_filename(owner: Client) -> None:

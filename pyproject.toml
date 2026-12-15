@@ -121,8 +121,6 @@ name = "portability layers (no models)"
 type = "layers"
 containers = ["apps.portability"]
 layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", "selectors", "(exporters) | (work_columns)", "(entry_columns)", "importers", "(markdown)", "(render) | (parse)"]
-# The upload entry point dispatches to the Markdown reader after the shared types are defined.
-ignore_imports = ["apps.portability.parse -> apps.portability.markdown"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"

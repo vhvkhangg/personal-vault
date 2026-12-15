@@ -72,7 +72,8 @@
     <th scope="col">Cách ghi</th><th scope="col">Ví dụ</th></tr></thead>
   <tbody>
   {% for column in importer.columns %}
-    <tr><th scope="row">{{ column.heading }}</th><td>{{ column.required|yesno:"Có,Không" }}</td>
+    <tr><th scope="row">{{ column.heading }}{% if column.aliases %} (hoặc {{ column.aliases|join:", " }}){% endif %}</th>
+      <td>{{ column.required|yesno:"Có,Không" }}</td>
       <td>{{ column.how }}</td><td>{{ column.example }}</td></tr>
   {% endfor %}
   </tbody>

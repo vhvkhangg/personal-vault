@@ -8,7 +8,7 @@ session-start hook prints it every time.
 - **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
   (notes), 2 (collections), 3 (media), 4 (places), 5 (feed) and 6 (import 1) done.
   Now: slice 7 `portability` import 2 (`.md` files, and Ghi chú), step
-  **fixing review round 1 (Codex)**: `docs/plans/7-7-md-import.md`.
+  **review (Claude)**: `docs/plans/7-7-md-import.md`.
   Phase 5 slice 10
   (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,

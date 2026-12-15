@@ -14,16 +14,20 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 from apps.portability.parse import (
     MAX_BYTES,
     MAX_ROWS,
+    MIXED_FILES,
     NO_ROWS,
     TOO_LARGE_MARKDOWN,
     Cell,
     FileError,
+    FileKind,
     KeepUnknown,
     RawFile,
     RawRow,
+    Upload,
     UploadFile,
     clean_text,
     heading_key,
+    read_file,
 )
 from shared.text import normalize_name, vietnamese_sort_key
 
@@ -70,6 +74,9 @@ def _pairs(text: str) -> list[tuple[Node, Node]]:
         root = yaml.compose(text, Loader=yaml.SafeLoader)
     except yaml.MarkedYAMLError as error:
         mark = error.problem_mark or error.context_mark
+        if error.context and error.context.startswith("while scanning"):
+            # For scanner errors the token starts here, even if detection happens later.
+            mark = error.context_mark or mark
         raise FileError(_YAML_SYNTAX.format(line=mark.line + 2 if mark else 2)) from None
     except RecursionError, yaml.YAMLError:
         raise FileError(_YAML_SYNTAX.format(line=2)) from None
@@ -213,3 +220,15 @@ def read_markdown(
     ]
     headings = dict.fromkeys(heading for row in rows for heading in (*row.cells, *row.issues))
     return RawFile(tuple(heading for heading in headings if heading is not None), rows)
+
+
+def read_upload(
+    upload: Upload, *, columns: Mapping[str, str], long_text: str, keep_unknown: KeepUnknown
+) -> RawFile:
+    if upload.file_kind is FileKind.MARKDOWN:
+        return read_markdown(
+            upload.files, columns=columns, long_text=long_text, keep_unknown=keep_unknown
+        )
+    if len(upload.files) != 1:
+        raise FileError(MIXED_FILES if upload.files else NO_ROWS)
+    return read_file(upload.files[0].data, file_kind=upload.file_kind, headings=tuple(columns))

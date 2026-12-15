@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.portability.exporters import EXPORTERS, Exporter
 from apps.portability.importers import IMPORTERS, CheckedRow, ImportContext, Importer, RowError
+from apps.portability.markdown import read_upload
 from apps.portability.parse import (
     Cell,
     FileError,
@@ -23,7 +24,6 @@ from apps.portability.parse import (
     RawRow,
     Upload,
     heading_key,
-    read_upload,
     upload_digest,
 )
 from apps.portability.render import markdown_file

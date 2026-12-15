@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from apps.portability import parse
-from apps.portability.markdown import after_text, as_frontmatter
+from apps.portability.markdown import after_text, as_frontmatter, read_upload
 
 TOO_LARGE = "Các file quá lớn: tối đa 2 MB và 1.000 file mỗi lần. Chia thành nhiều lần."
 
@@ -25,7 +25,7 @@ def read(*files: tuple[str, bytes], notes: bool = False) -> parse.RawFile:
     }
     if notes:
         columns["tiêu đề"] = "Tên"
-    return parse.read_upload(
+    return read_upload(
         parse.Upload(parse.FileKind.MARKDOWN, tuple(parse.UploadFile(*file) for file in files)),
         columns=columns,
         long_text=long_text,
@@ -133,6 +133,14 @@ def test_unknown_fields_keep_written_text_and_order(notes: bool, body: str, expe
         (
             "---\nĐiểm: 9.5\nTrạng thái Đã đọc\n---".encode(),
             "Frontmatter: lỗi cú pháp ở dòng 3 của file. Mỗi dòng ghi “Cột: giá trị”.",
+        ),
+        (
+            "---\nTác giả: A\nTrạng thái Đã đọc\nĐiểm: 9.5\n---".encode(),
+            "Frontmatter: lỗi cú pháp ở dòng 3 của file. Mỗi dòng ghi “Cột: giá trị”.",
+        ),
+        (
+            b'---\na: "x\nb: 3\n---',
+            "Frontmatter: lỗi cú pháp ở dòng 2 của file. Mỗi dòng ghi “Cột: giá trị”.",
         ),
         (b"---\n[a,b]\n---", "Frontmatter: mỗi dòng ghi “Cột: giá trị”."),
         (b"---\n? [a,b]\n: value\n---", "Frontmatter: mỗi dòng ghi “Cột: giá trị”."),

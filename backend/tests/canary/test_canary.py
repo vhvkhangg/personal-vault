@@ -127,7 +127,9 @@ def test_import_preview_and_template_are_private_admin_tools(
     module: str,
     query: str,
     extension: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level(logging.DEBUG)
     path = f"/admin/import/{module}/"
     page = Probe(endpoint=("GET", path), path=path, returns_data=False)
     template = Probe(
@@ -135,18 +137,21 @@ def test_import_preview_and_template_are_private_admin_tools(
         path=f"{path}template.csv",
         returns_data=False,
     )
-    # The file has no canary. Any canary in the PRIVATE response comes from dedup.
+    # The files have no canary. Any canary in the PRIVATE response comes from dedup.
     data = {
         "csv": f"Tên\n{query}",
         "json": json.dumps([{"Tên": query}]),
         "md": f"# {query}\nSynthetic import content.",
     }[extension]
+    files: tuple[tuple[str, str, bytes], ...] = (("file", f"probe.{extension}", data.encode()),)
+    if extension == "md":
+        files += (("file", "other.md", b"# Synthetic import companion\nAnother body."),)
     preview = Probe(
         endpoint=("POST", path),
         path=path,
         returns_data=True,
         body='{"action":"preview"}',
-        multipart_files=(("file", f"probe.{extension}", data.encode()),),
+        multipart_files=files,
     )
     confirm = Probe(
         endpoint=("POST", path),
@@ -163,6 +168,8 @@ def test_import_preview_and_template_are_private_admin_tools(
     with_private = snapshot_public(probes, fixtures, owner)
     delete_private(fixtures)
     assert snapshot_public(probes, fixtures, owner) == with_private
+    assert CANARY not in caplog.text
+    assert normalize_name(CANARY) not in caplog.text
 
 
 @pytest.mark.django_db

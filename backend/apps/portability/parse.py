@@ -206,20 +206,6 @@ def read_file(data: bytes, *, file_kind: FileKind, headings: Sequence[str]) -> R
     return parsed
 
 
-def read_upload(
-    upload: Upload, *, columns: Mapping[str, str], long_text: str, keep_unknown: KeepUnknown
-) -> RawFile:
-    if upload.file_kind is FileKind.MARKDOWN:
-        from apps.portability.markdown import read_markdown
-
-        return read_markdown(
-            upload.files, columns=columns, long_text=long_text, keep_unknown=keep_unknown
-        )
-    if len(upload.files) != 1:
-        raise FileError(MIXED_FILES if upload.files else NO_ROWS)
-    return read_file(upload.files[0].data, file_kind=upload.file_kind, headings=tuple(columns))
-
-
 def split_several(text: Cell, seps: str) -> list[str]:
     parts = re.split(f"[{re.escape(seps)}]", text) if isinstance(text, str) else text or []
     return [value for part in parts if (value := part.strip())]
