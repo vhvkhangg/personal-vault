@@ -1,0 +1,223 @@
+# Feed (`feed`)
+
+Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 7 slice 5
+([roadmap.md](../roadmap.md) → Phase 7). Built on the vault core (names, tags,
+favourite, trash, search, dedup: [vault.md](vault.md)) and the admin kit of notes
+([vault.md](vault.md) → Phase 7).
+
+## Purpose
+The owner follows a few news sites and blogs through their RSS/Atom feeds (Nguồn tin),
+reads the newest articles (Bài mới) in one list, and keeps the ones worth keeping (Bài
+đã lưu): saved articles sync to the other machine, have tags and ★, show up in search
+and export, and can go into a collection. The app shows titles, short summaries and a
+link; the article itself opens on its site in the browser.
+
+## Default sensitivity
+Sources and saved articles: PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override
+as for every entry, PUBLIC or PRIVATE (no pin rule). New articles are not entries: they
+take their source's visibility (a link row's rule: visible only while the source is
+visible and not in the trash). An article saved from a PRIVATE source is saved PRIVATE
+(Rules → Saving).
+
+## How the owner uses it (admin)
+The admin is a PRIVATE-mode tool; walk-through 7 shows PUBLIC mode through the API.
+Sites below are examples; tests use made-up feeds served by a fake fetcher.
+1. **Thêm nguồn tin.** Nguồn tin → Thêm. Tên `VnExpress – Mới nhất`; Địa chỉ RSS
+   `https://vnexpress.net/rss/tin-moi-nhat.rss`; Lưu → the app fetches it at once:
+   under Django's saved message, "VnExpress – Mới nhất: 53 bài mới." The list shows Tên,
+   Địa chỉ RSS, Lấy lần cuối "15/12/2026 09:30", Kết quả "53 bài mới", Số bài 53.
+2. **Đọc bài mới.** Bài mới → the newest articles of every source on top: Tiêu đề (a
+   link that opens the article on its site in a new tab), Nguồn, Tóm tắt (one line),
+   Ngày đăng "15/12/2026 09:12", Đã lưu (✓ or empty). Filters "nguồn" and "ngày
+   đăng" (Hôm nay / 7 ngày qua / Tháng này); the search box finds words of the title
+   or summary.
+3. **Lấy bài mới.** Bài mới → the button "Lấy bài mới từ mọi nguồn" (or, on Nguồn tin,
+   tick some sources and run the action "Lấy bài mới"). After a few seconds:
+   "Đã lấy 8 nguồn: 17 bài mới." An article already in the list is not added twice; a
+   site with nothing new adds nothing.
+4. **Lưu bài.** On Bài mới, tick two articles and run "Lưu bài" → "Đã lưu 2 bài." They
+   get ✓ and appear in Bài đã lưu with Tiêu đề, Trang `vnexpress.net`, Link, Tóm tắt and
+   Ngày đăng copied. Saving one of them again → "Chưa lưu bài nào. 1 bài đã lưu từ
+   trước, bỏ qua." The owner opens a saved article to add tags, ★ or fix the title.
+5. **Lưu bài từ nơi khác.** Bài đã lưu → Thêm: Tiêu đề `Cách SQLite lưu dữ liệu`, Link
+   `https://example.com/sqlite`, Tóm tắt empty; Lưu. A link not starting with http:// or
+   https:// → the Link message in Rules; nothing is saved.
+6. **Nguồn lỗi.** A site that refuses the app → the result line names it:
+   "Đã lấy 8 nguồn: 12 bài mới. 1 nguồn lỗi — Blog X: Trang từ chối cho app đọc RSS
+   (lỗi 403). Hãy tìm địa chỉ RSS khác của trang." Kết quả on Nguồn tin shows the same
+   message until a later fetch works. The other sources are fetched as usual.
+7. **Riêng tư.** A source marked NSFW or Riêng tư is saved only in PRIVATE mode. In
+   PUBLIC mode the source, its new articles and its fetch result are absent from every
+   list, count, search, dedup answer and export, `POST /api/feed/fetch` skips it, and
+   its addresses answer 404. Saving one of its articles in PRIVATE mode makes a PRIVATE
+   saved article.
+8. **Bỏ nguồn.** Deleting a source moves it to the trash: its new articles leave Bài
+   mới and fetching skips it; restoring brings them back. Purging it deletes its new
+   articles too. Saved articles stay (they are copies).
+
+### Admin texts and layout
+Vietnamese, one message per rule, the same text in the API.
+- Section "Nguồn tin" (app); models "nguồn tin", "bài mới", "bài đã lưu" (singular and
+  plural alike).
+- **Nguồn tin** form, in this order: **Tên** (kit title; help "Ví dụ: VnExpress – Mới
+  nhất."), **Địa chỉ RSS** (help "Địa chỉ của RSS/Atom, không phải trang chủ. Ví dụ:
+  https://vnexpress.net/rss/tin-moi-nhat.rss. Trên trang web, tìm biểu tượng RSS hoặc
+  link có chữ rss, feed, atom."), **Tag**, **Yêu thích** (kit), NSFW and the sensitivity
+  override. Edit only, read only below them: Lấy lần cuối, Kết quả, Số bài.
+  List: Tên · Địa chỉ RSS (first 60 characters, "…" when cut) · Lấy lần cuối
+  (dd/mm/yyyy HH:MM, Vietnam time; "Chưa lấy") · Kết quả · Số bài · ★. Filters: tag,
+  yêu thích. Action "Lấy bài mới" (selected sources). Order: most recently updated
+  first, then newest created (as every entry list).
+  Empty: "0 nguồn tin" with Thêm. After saving a new source, or changing its address,
+  the app fetches it and adds that source's result line ("{name}: {result}") under
+  Django's saved message, as a warning when the fetch failed (the source stays saved).
+- **Bài mới** list (read only: no add, edit or delete): Tiêu đề (link, `target="_blank"
+  rel="noopener noreferrer"`; no link → plain text) · Nguồn · Tóm tắt (first 120
+  characters) · Ngày đăng (dd/mm/yyyy HH:MM; "—") · Đã lưu (✓). Filters: nguồn (sources
+  this mode sees), ngày đăng. Search: title and summary. Action "Lưu bài". Button above
+  the list "Lấy bài mới từ mọi nguồn" (a POST). Order: Ngày đăng, newest first (an
+  article without a date counts from when the app first saw it). 100 per page. Empty:
+  "0 bài mới. Thêm nguồn tin rồi bấm Lấy bài mới từ mọi nguồn."
+- **Bài đã lưu** form: **Tiêu đề** (kit title; help "Ví dụ: Cách SQLite lưu dữ
+  liệu."), **Link** (help "Ví dụ: https://example.com/bai-viet."), **Tóm tắt** (text box,
+  5 lines; help "Để trống được."), **Ngày đăng** (optional date and time), **Tag**,
+  **Yêu thích**, NSFW and the override. List: Tiêu đề · Trang · Mở (link "Mở bài",
+  new tab) · Ngày đăng · Tag · ★ · Lưu lúc. Filters: tag, yêu thích. Order: newest
+  saved first. Deleting moves it to the trash.
+
+## Rules
+- **Feed address** (`Source.url`) and **article link** (`Article.url`): trimmed, NFC;
+  `http` or `https` with a host; ≤ 2 000 characters. Otherwise → "Địa chỉ phải bắt đầu
+  bằng http:// hoặc https://, ví dụ: https://vnexpress.net/rss/tin-moi-nhat.rss." (for a
+  source) / "Link phải bắt đầu bằng http:// hoặc https://, ví dụ:
+  https://example.com/bai-viet." (for an article). An article link is required.
+- **One source per address**: a live source with the same address (exact, after
+  trimming) → "Đã có nguồn tin với địa chỉ này." When that source is hidden from the
+  mode → the vault's fixed "Đã có trong mục riêng tư". Two machines may still add the
+  same address before syncing; the owner deletes one.
+- **Fetching** (`adapters.UrlFeedFetcher`, stdlib `urllib`): GET with User-Agent
+  `Mozilla/5.0 (compatible; PersonalVault feed reader)`, `If-None-Match` /
+  `If-Modified-Since` from the last answer, 20 s timeout, body ≤ 5 MB, urllib's
+  redirects (http/https only). Up to 8 sources at once (threads do only the network
+  part; parsing and writes run in the request thread, one transaction per source). A
+  fetch sends nothing of the owner's but the request itself (owner, ask-first approval).
+- **Results** (`FetchOutcome`, kept in `FetchState`, the newest only):
+  `new` "N bài mới" (N ≥ 1) · `nothing_new` "Không có bài mới" (304 or nothing new) ·
+  `refused` (401, 403, 429) "Trang từ chối cho app đọc RSS (lỗi 403). Hãy tìm địa chỉ
+  RSS khác của trang." · `not_found` (404, 410) "Không tìm thấy RSS ở địa chỉ này (lỗi
+  404). Hãy kiểm tra lại địa chỉ." · `http_error` (any other status ≥ 400) "Trang báo
+  lỗi 500. Hãy thử lại sau." · `network` (timeout, DNS, TLS, connection) "Không kết nối
+  được tới trang (mạng lỗi hoặc trang không trả lời sau 20 giây)." · `too_large` "RSS
+  lớn quá 5 MB nên app bỏ qua." · `not_a_feed` (feedparser finds no feed version and
+  no entries) "Địa chỉ này không phải RSS/Atom. " + the address help above. The status
+  code in the text is the real one. A failed fetch keeps the old articles.
+- **Summary line** of a run: "Đã lấy {n} nguồn: {k} bài mới." plus, when some failed,
+  " {m} nguồn lỗi — {name}: {message}; …". No visible live source → "Chưa có nguồn
+  tin nào. Hãy thêm ở Nguồn tin."
+- **New articles** (parsing with feedparser; its HTML sanitising stays on): each feed
+  entry becomes an `Item` keyed by its id (`entry.id`, else its link, else a SHA-256 of
+  title and summary); an existing key only updates `last_seen_at`. Title: tags
+  stripped, entities decoded, blank runs collapsed, NFC, ≤ 300 characters ("…" when
+  cut); empty → the first 80 characters of the summary, else "(Không có tiêu đề)".
+  Summary: `summary`, else the first `content` value, as plain text the same way, ≤ 600
+  characters. Link: `entry.link` when it passes the link rule, else empty. Ngày đăng:
+  `published_parsed`, else `updated_parsed`, as UTC, else none; `sort_at` = Ngày đăng
+  or `first_seen_at`. Plain text means the admin and API never carry the site's HTML.
+- **Keeping**: after each fetch of a source, its articles not seen in its feed for 30
+  days are deleted, and beyond its newest 500 (by `sort_at`) too. Saved articles are
+  separate entries and never deleted by this.
+- **Saving** (`save_items`): copies title (as the primary name, Vietnamese), link,
+  summary and Ngày đăng into a new `Article`; `site` = the link's host without `www.`.
+  An item without a link is skipped and counted. A live article this mode sees with
+  the same link (exact) → skipped and counted; one hidden from the mode is not looked
+  at (a second copy is saved, as a manual article may share a link), so PUBLIC answers
+  say nothing about PRIVATE articles. The message: "Đã lưu {s} bài." (s = 0 → "Chưa lưu
+  bài nào."), then " {a} bài đã lưu từ trước, bỏ qua." and " {n} bài không có link nên
+  không lưu được." when a or n > 0. The source's NSFW is copied; a source PRIVATE by
+  override makes the article's override PRIVATE.
+- **Đã lưu** on an item: a live article this mode sees has its link.
+
+## Models
+| Model | Inherits | Fields | Notes |
+|:---|:---|:---|:---|
+| `Source` (nguồn tin) | `Entry` | `url` ("địa chỉ RSS", ≤ 2 000) | Name = primary name; synced; never written by a fetch |
+| `FetchState` | — | `source` (one-to-one `Source`, CASCADE, pk), `checked_at`, `outcome` (`FetchOutcome`), `status_code` (null), `new_count`, `etag`, `last_modified` (≤ 200 each) | Local to each machine, not synced |
+| `Item` (bài mới) | — | `id` (UUIDv7), `source` (FK `Source`, CASCADE), `key` (≤ 1 000), `url`, `title`, `summary`, `published_at` (null), `first_seen_at`, `last_seen_at`, `sort_at` | Unique (`source`, `key`); index (`sort_at`); local, not synced |
+| `Article` (bài đã lưu) | `Entry` | `url` ("link", ≤ 2 000), `site` (≤ 255), `summary` ("tóm tắt", ≤ 600), `published_at` ("ngày đăng", null) | Title = primary name; synced |
+
+- `entry_ptr` with `related_name="+"` on both entries (as `Note`).
+- Why items are local (Claude, 2026-12-15): each machine fetches the same sites, so
+  syncing items would bring every article twice; fetch results also change on every
+  run and would fill the sync bundles. What the owner keeps is the saved article.
+- `__str__` of every model returns the id (privacy rules).
+
+## Use cases (services)
+- `create_source(*, mode, now, names, url, nsfw, sensitivity_override)`,
+  `update_source(entry_id, *, mode, now, changes)` (only `url`): the address rules;
+  through `vault.create_entry` / `save_with_stamp`, `ensure_still_visible`, `add_names`,
+  as `create_note`; PUBLIC-mode refusals as for notes; no real change → no write.
+- `fetch_sources(source_ids, *, mode, now, fetcher) -> FetchRun`: `source_ids` empty →
+  every visible live source; an id the mode cannot see → not found, before any fetch.
+  Writes only `FetchState` and `Item` (no outbox row). `FetchRun` holds one
+  `SourceResult(source_id, outcome, status_code, new_count)` per source, sorted by
+  source name (`shared.text.vietnamese_sort_key`), and `summary_text()`.
+- `save_items(item_ids, *, mode, now) -> SaveResult(saved, already_saved, no_link)`
+  with `message()`: Rules → Saving; an item the mode cannot see → not found, before any write; one transaction.
+- `create_article(*, mode, now, names, url, summary, published_at, nsfw,
+  sensitivity_override)`, `update_article(entry_id, *, mode, now, changes)` (keys `url`,
+  `summary`, `published_at`): link rule, summary NFC and trimmed ≤ 600 ("Tóm tắt dài quá
+  600 ký tự."), `site` recomputed from the link. A manual article may share a link with
+  another (dedup by link is only for `save_items`).
+
+## Reads (selectors)
+- `list_sources(*, mode, tag_ids, favorite)`: most recently updated first, then newest
+  created; through
+  `entry_rows`, with the fetch state and item count annotated.
+- `get_source(entry_id, *, mode)`, `get_article(entry_id, *, mode)`: hidden, trashed
+  and missing look alike (404).
+- `list_items(*, mode, source_id, since)`: `visible_children(owner="source")`,
+  `sort_at` newest first, then id; with `saved` annotated (Rules → Đã lưu).
+- `list_articles(*, mode, tag_ids, favorite)`: newest saved first.
+- Search: module `feed`; sources by name; articles by title, summary and site (search
+  source). Dedup kinds `feed.source` and `feed.article` (by name, warns only).
+
+## API
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET / POST | `/api/feed/sources` | List (query `tags`, `favorite`; paged) / create `{names, url, nsfw, sensitivity_override}` |
+| GET / PATCH | `/api/feed/sources/{id}` | Detail (entry fields, `url`, `checked_at`, `outcome`, `message`, `item_count`) / change `{url}` |
+| POST | `/api/feed/fetch` | `{source_ids}` (empty = all) → `{summary, results: [{source_id, outcome, message, new_count}]}` |
+| GET | `/api/feed/items` | Paged, query `source`, `since` (date) → `{id, source_id, title, summary, url, published_at, saved}` |
+| POST | `/api/feed/items/save` | `{item_ids}` → `{saved: [article ids], already_saved, no_link, message}` |
+| GET / POST | `/api/feed/articles` | List (query `tags`, `favorite`; paged) / create |
+| GET / PATCH | `/api/feed/articles/{id}` | Detail / change `{url, summary, published_at}` |
+
+## Export
+`feed-sources.md`, "Nguồn tin": Tên · Địa chỉ RSS · Tag · Yêu thích. `articles.md`, "Bài
+đã lưu": Tiêu đề · Trang · Link · Ngày đăng (dd/mm/yyyy) · Tag · Yêu thích · Lưu lúc
+(dd/mm/yyyy) · Tóm tắt (one line). Sorted by name in Vietnamese order. New articles are
+not exported.
+
+## Privacy notes
+- Sources and articles through `entry_rows` / `get_entry`; items and fetch states
+  through `visible_children(owner="source")`. A fetch run in PUBLIC mode reads, writes
+  and reports only visible sources, so its answer is the same with or without PRIVATE
+  sources.
+- Logs carry source and item ids and the outcome code only, never an address, a title
+  or a name (an address can tell what a PRIVATE source is).
+- Admin links to articles use `noreferrer`, so a site never sees the admin address.
+- Canary: a PRIVATE source (NSFW, override) with `CANARY-PRIVATE` in name and address,
+  its items with it in title and summary, a PRIVATE article; probes for every endpoint,
+  writes included (`fetch` with a fake fetcher), export and module search.
+
+## Deferred
+Fetching on a timer or when the app opens, read/unread marks, showing the full article
+inside the app, OPML import of a source list, favicons and pictures from feeds (UI,
+Phase 9, when the owner asks); articles as a RAG source (Phase 8).
+
+Decisions (owner, 2026-12-15): feedparser as a dependency
+([tech-stack.md](../tech-stack.md)) and the app connecting to the sites of the sources
+the owner adds; fetching by button only; no read/unread mark yet; unsaved articles kept
+30 days after they leave the site's feed. Claude (2026-12-15): new articles stay local
+to each machine and only saved copies sync; stored as plain text, so no HTML reaches
+the admin or the API; fetching with the standard library (no HTTP dependency).
