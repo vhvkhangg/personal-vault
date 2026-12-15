@@ -456,7 +456,8 @@ mỗi mục JSON, mỗi file .md) là một {truyện / phim / ghi chú}. Chỉ 
 Có thể chọn nhiều file .md cùng lúc, tối đa 1.000 file. File có lỗi thì chưa dòng nào
 được ghi." After "Ví dụ JSON", a heading "Ví dụ file .md" shows a file built from the
 module's column examples: frontmatter with the JSON example's columns other than Tên,
-the Tên example as the `#` heading, the long-text example as the body. The admin box
+the Tên example as the `#` heading, the long-text example as the body. The "Các cột"
+table shows each column's other keys, e.g. "Tên (hoặc title, Tiêu đề)". The admin box
 gets a "Nhập từ file" link on the Ghi chú row. Success: "Đã nhập {n} ghi chú…".
 
 | When | Message |
@@ -466,7 +467,7 @@ gets a "Nhập từ file" link on the Ghi chú row. Success: "Đã nhập {n} gh
 | Too large (`.md`) | "Các file quá lớn: tối đa 2 MB và 1.000 file mỗi lần. Chia thành nhiều lần." |
 | File: not UTF-8 | "File không phải UTF-8. Lưu lại file bằng UTF-8 rồi tải lên lại." |
 | Frontmatter not closed | "Frontmatter: thiếu dòng --- đóng phần đầu file." |
-| YAML syntax | "Frontmatter: lỗi cú pháp ở dòng {line} của file. Mỗi dòng ghi “Cột: giá trị”." |
+| YAML syntax | "Frontmatter: lỗi cú pháp ở dòng {line} của file. Mỗi dòng ghi “Cột: giá trị”." ({line}: the file line of the bad key or of the unclosed quote) |
 | Not key–value | "Frontmatter: mỗi dòng ghi “Cột: giá trị”." |
 | Same key twice | "Frontmatter: “{key}” có hai lần." (a column and its Obsidian key count as one) |
 | Value shape | "{Cột}: cần chữ, số hoặc danh sách chữ." (as JSON) |
@@ -488,14 +489,15 @@ upload (every file) sits in the session as in slice 6, with the same limits.
 - PyYAML (owner approved 2026-12-15; Phase 8's Reader needs it too), used only through
   `yaml.compose(…, Loader=yaml.SafeLoader)`: no object is built, so no YAML tag runs
   code, and an alias reuses its node instead of copying it.
-- `markdown.py` (pure): files → `RawFile` rows (frontmatter keys to columns, unknown
+- `markdown.py` (pure): reads an upload (`read_upload`, every format) and turns `.md`
+  files into `RawFile` rows (frontmatter keys to columns, unknown
   keys kept, title and body rules, per-file problems).
 - Uploads become `Upload(file_kind, files)` (each file a name and its bytes) for every
   format; the waiting upload in the session holds every file. Logs never carry a file
   name (it is usually a title).
 - `entry_columns.py`: the columns shared by every entry (names, tags, Yêu thích, NSFW,
   Riêng tư); `work_columns.py` builds on it. `apps/knowledge/imports.py` registers the
-  Ghi chú importer.
+  Ghi chú importer; it checks Nội dung with the notes service's own rule.
 
 ## Deferred
 - One ZIP with every module; CSV or JSON export; ids in the file (update by id).

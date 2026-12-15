@@ -185,11 +185,11 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó. Nguồn đánh dấu NSFW
   hay Riêng tư thì bài của nó và bài lưu từ nó cũng riêng tư.
 
-### Nhập Truyện, Phim từ file
+### Nhập Truyện, Phim, Ghi chú từ file
 
 Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục.
-- Trang chủ admin → hộp **Xuất / nhập dữ liệu** → dòng Truyện (hoặc Phim) → **Nhập từ
-  file**. Trang này liệt kê các cột (chỉ **Tên** là bắt buộc) và có một ví dụ JSON.
+- Trang chủ admin → hộp **Xuất / nhập dữ liệu** → dòng Truyện (hoặc Phim, Ghi chú) →
+  **Nhập từ file**. Trang này liệt kê các cột (chỉ **Tên** là bắt buộc) và có một ví dụ JSON.
 - **Nhờ AI làm file**: chép danh sách truyện trên một trang web vào khung chat AI, dán
   kèm bảng cột và ví dụ JSON trên trang, rồi nhờ "làm JSON theo các cột này". Lưu câu
   trả lời thành tệp `truyen.json`.
@@ -207,6 +207,15 @@ Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục
   "Lê Hà (vai Tiểu Vân)".
 - Sau khi bấm Xem trước, file chờ 30 phút. Nhập chỉ thêm mục mới, không bao giờ sửa mục
   đang có. Mỗi file tối đa 2 MB và 1.000 dòng.
+- **Nhập ghi chú Obsidian (file `.md`)**: ở ô chọn file, mở thư mục ghi chú, Ctrl+A rồi
+  Open; mỗi file là một mục, tối đa 1.000 file và 2 MB mỗi lần. Phần đầu file (giữa hai
+  dòng `---`) ghi `Cột: giá trị`, ví dụ `Tác giả: Lâm Vân`, `tags: [Cổ Trang]`. Tên lấy
+  từ cột Tên, nếu không có thì từ dòng `# Tiêu đề` đầu tiên, nếu không nữa thì từ tên
+  file. Phần thân thành Nhận xét (truyện, phim) hoặc Nội dung (ghi chú).
+- Dòng nào app không biết (ví dụ `bìa:`, `ngày đọc:`) vẫn được giữ nguyên: với truyện và
+  phim nằm cuối Nhận xét dưới dòng "Thông tin khác từ file:", với ghi chú nằm ở đầu Nội
+  dung. Nếu phần đầu file viết sai (thiếu dấu `:`), dòng của file đó báo "lỗi cú pháp ở
+  dòng …": mở file trong Obsidian, sửa đúng dòng đó rồi tải lên lại.
 
 ## 3. Dùng hai máy: thói quen nên giữ
 
