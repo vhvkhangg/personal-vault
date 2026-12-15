@@ -155,8 +155,13 @@ adds structured `.md`.
 - UTF-8, with or without BOM; text becomes NFC.
 - **CSV**: the first line holds the headings; the separator is `,`, `;` or tab, the one
   that splits the first line into known headings (`,` when none does). Quoted cells may
-  hold separators and line breaks. Blank lines are skipped. A row is named by its line
-  number in the spreadsheet (headings = line 1): "Dòng 7".
+  hold separators and line breaks. Blank lines are skipped. A row is named by its row
+  number in the spreadsheet (headings = row 1; a quoted line break stays in its row, a
+  blank line counts as a row): "Dòng 7". "File CSV bị lỗi ở dòng {line}" keeps the
+  physical line, since the reader stops there.
+- A blank heading (an emptied column Excel still saves, `Tên,…,Nhận xét,`) is ignored
+  when every cell under it is empty; a filled cell under it is the row error "Dòng có
+  nhiều ô hơn số cột."
 - **JSON**: an array of objects keyed by the headings. A value is a string, a number,
   true/false or null, or a list of strings in a several-values column. Rows are named
   from 1: "Mục 7".
@@ -215,7 +220,9 @@ Every row is checked in full, in file order, before anything is shown. Status:
   **Mới**: neither.
 - Ticked at the start (owner, 2026-12-15): Mới and Có thể trùng; Đã có unticked. The
   owner may change any tick; rows with errors have none.
-- A matched entry shows its primary name linking to its admin page (UUID URL).
+- A matched entry shows its primary name linking to its admin page (UUID URL). A
+  trashed match is plain text with "(trong thùng rác)": admin has no page for trashed
+  entries (restore is in the trash API).
 - Table: Dòng (or Mục) · Tên · Tình trạng · Nhập · Chi tiết (errors or matches), in file
   order, then "Nhập" and "Hủy".
 - Pressing "Nhập" checks the file again; if any row's status, matches or errors changed,
@@ -268,6 +275,11 @@ Phim rows.
 | Row: reference | "{Cột}: không tìm thấy “{v}” trong danh sách." |
 | Row: Tiến độ | "Tiến độ: tối đa 50 ký tự." |
 | Row: role | "{Cột}: vai trò “{r}” không dùng ở đây; dùng: {labels}." |
+| Row: role missing (Người tham gia khác) | "{Cột}: ghi vai trò trong ngoặc, ví dụ “Đỗ An (Biên kịch)”; dùng: {labels}." |
+| Row: character too long | "Diễn viên: tên vai tối đa 100 ký tự." |
+| Row: same person and role twice | "{Cột}: " + the credits' duplicate message (`DUPLICATE_CREDIT_MESSAGE`) |
+| Row: same name twice in the row | "{Cột}: " + the names' duplicate message (`DUPLICATE_NAME_MESSAGE`) |
+| Row: Số chương too big | "Số chương: cần là số nguyên từ 0 đến 2147483647 (đang là “{v}”)." |
 | Row: several people | "{Cột}: có {n} người tên “{v}”. Bỏ tên này khỏi file rồi gắn người sau khi nhập." |
 | Row: unknown tag | "Tag: “{v}” chưa có. Tạo tag trong admin (Tag, chọn nhóm) rồi tải file lên lại." |
 | Row: unknown group | "Tag: không có nhóm “{g}”." |
@@ -284,7 +296,10 @@ Phim rows.
   `check(cells, *, mode, context) -> CheckedRow(values, errors, names)` reads only;
   `write(values, *, mode, now, context) -> UUID` writes through the module's services.
   `context` holds the file's state across rows (names seen, people to create). Fiction
-  and film register in `AppConfig.ready()` (`imports.py`).
+  and film register in `AppConfig.ready()` (`imports.py`). Both share the credit
+  columns through `apps/people/imports.py` (`check_credits`, `write_credits`), the one
+  module besides `services`/`selectors` another app may import from `people`
+  ([architecture.md](../architecture.md) → Dependencies between apps).
 - `work_columns.py`: the columns and checks shared by every work (all but Định dạng,
   Hình thức, Số chương and the people and source columns), through `vault` selectors.
 - `parse.py` (pure): bytes → headings and rows (CSV/JSON rules), yes/no, whole numbers,
@@ -304,7 +319,9 @@ Phim rows.
 - Logs: module, file kind and counts; never a cell or the file name.
 - The waiting file sits in the `django_session` row of the same database (no new place
   for data). It is usable for 30 minutes, removed after writing, on "Hủy" and on a new
-  upload; an abandoned one stays until that session ends (logout or expiry).
+  upload; an abandoned one stays until that session ends (logout or expiry, two weeks
+  by default). Known limit, accepted: files are small in practice (an AI-made list is a
+  few KB).
 
 ## Deferred
 - One ZIP with every module; CSV or JSON export; ids in the file (update by id).

@@ -72,6 +72,9 @@ flowchart BT
 ```
 
 - An app may import another app's `services` and `selectors` only, never its models.
+  One exception: `fiction` and `film` import `people.imports` (the credit columns of
+  the CSV/JSON import, [modules/portability.md](modules/portability.md)); the
+  architecture test's allow-list names it.
 - `vault` and `shared` never import feature apps.
 - Feature apps may depend on each other in one direction only, never in a cycle: today
   `fiction` and `film` → `people` (credits), `film` → `fiction` (adapted from), and

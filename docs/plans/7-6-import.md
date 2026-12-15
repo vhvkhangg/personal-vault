@@ -125,3 +125,47 @@ ticked rows in one go; a file with any error writes nothing.
 ## Done when
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md` and the diagrams when closing.
+
+## Review
+Round 1 (Claude, 2026-12-15) on `a330a6d`. The spec was updated with the decisions
+below (Files, Preview, Texts, Design); copy its texts exactly.
+
+**Important**
+1. `admin_views.py:181-201`, `admin_urls.py:16-20`, `import_trash.html`,
+   `import.html:50`, `test_canary.py:146-177`: the trashed-match page is not in the
+   spec, shows only the name and adds an admin URL serving PRIVATE names. Fix: show a
+   trashed match as plain text "{name} (trong thùng rác)" (spec → Preview); delete the
+   view, URL, template and its canary test.
+2. `parse.py:80,87`, `test_parse.py:30-36`: CSV rows are numbered by physical line; the
+   spec names the spreadsheet row. Scenario: a Nhận xét with a line break on row 2 makes
+   every later "Dòng N" one too high. Fix: number = records read + 1, blank records
+   counted (headings = 1); keep `reader.line_num` only for "File CSV bị lỗi ở dòng
+   {line}"; update the test (rows 2 and 4 in that example).
+3. `parse.py:79`, `selectors.py:172-176`: a trailing empty heading (`Tên,…,Nhận xét,`
+   from an emptied Excel column) refuses the file as `Cột “” không có…`. Fix (spec →
+   Files): ignore blank headings and their empty cells; a filled cell under one is the
+   row error "Dòng có nhiều ô hơn số cột."; tests for both.
+4. `test_parse.py`: the plan's "parse: … NFC" test is missing. Fix: one CSV case with
+   NFD text in a heading and a cell, one JSON case with a `́` escape, both asserting
+   NFC.
+5. `people/imports.py:46-52,105`: two owner texts are unclear. "Người tham gia khác"
+   without "(…)" gives `vai trò “” không dùng ở đây`; a character over 100 characters
+   gives `InvalidCredit`'s text about "thứ tự từ 1 trở lên". Fix: the spec's "Row: role
+   missing" and "Row: character too long" texts; tests for both.
+
+**Nits** (fix if cheap)
+- `admin_views.py:88,133`: catch `ImportNeedsPrivateMode` and show its message.
+- `pyproject.toml:116`: add `(imports)` beside `(exports)` in the app-layers contract.
+- `test_import.py:330-336`: assert the PRIVATE row is hidden (`find_live_entries(...,
+  mode=PUBLIC) == []`) and the new person is `PersonRole.CREATOR`.
+- Walk-through 3 (not UTF-8) through the admin client.
+- `test_import.py:383`: register a test importer whose `write` fails on row N instead of
+  monkeypatching `create_fiction` (`testing.md`).
+- `work_columns.py:46,53` `WORK_COLUMNS[:2]` → `NAME_COLUMNS`; `admin_views.py:129` a
+  plain `int()` with a range check; `selectors.py:151` and `:249` one label helper.
+- `reference.py:51`: `find_reference` reads the whole list per cell; look each list up
+  once per preview (the context or a small dict).
+
+Accepted, no change: `apps/people/imports.py` as a cross-app module (now in the spec's
+Design and `architecture.md`); the waiting file kept until the session ends (spec →
+Privacy notes, known limit).
