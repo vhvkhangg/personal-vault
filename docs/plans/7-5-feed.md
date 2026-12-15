@@ -129,3 +129,54 @@ Nguồn tin, Bài mới and Bài đã lưu in admin, with fetching, saving, tags
 `uv run python scripts/check.py` is green; every test above exists and passes; the spec
 and this plan match. Claude updates `docs/owner-guide.md`, `docs/data-model.md`,
 `docs/glossary.md` and the diagrams when closing.
+
+## Review
+Round 1 (Claude, 2026-12-15), on `092dc36`. Code and privacy reviews: no blocker; no
+privacy leak found.
+
+1. **Important — a feed with more than 500 entries reports old articles as new on every
+   fetch** (`backend/apps/feed/services.py:242-266`). `_upsert_items` inserts every
+   incoming key not stored and counts it; `_prune_items` then deletes all beyond the
+   newest 500, which the next fetch inserts and counts again. Scenario: a 600-entry
+   archive feed says "100 bài mới" on every run; undated entries get `sort_at = now`,
+   jump to the top of Bài mới and push others out. Fix: before diffing, keep only the
+   newest 500 incoming items (by `sort_at`, feed order on ties); `new_count` counts only
+   added rows that survive the prune. Test: the same 600-entry feed fetched twice → the
+   second run is `nothing_new`, 0.
+2. **Important — a feed address with non-ASCII characters always fails as "network"**
+   (`backend/apps/feed/adapters.py:52`, `:71-72`; verified: urllib raises
+   `UnicodeEncodeError` for `http://…/rss/thời-sự.rss` before connecting). The owner sees
+   "Không kết nối được tới trang…" for a reachable site. Fix: pass
+   `django.utils.encoding.iri_to_uri(url)` to `Request` (the stored address stays as
+   typed). Test: a fake opener or `Request` inspection shows the path percent-encoded.
+3. **Important — Bài mới search misses Vietnamese text whose letter case differs**
+   (`backend/apps/feed/admin.py:217`, `:224-227`, `:287-288`). `search_fields` becomes
+   SQLite `LIKE`, which ignores case for ASCII only, and the term is not NFC: "đà nẵng"
+   does not find "Đà Nẵng"; decomposed (NFD) input finds nothing. Fix: a selector
+   `search_items(queryset, text)` as `location.selectors.search_provinces`
+   (`normalize_name` on both sides over title + " " + summary; empty term → unchanged),
+   called from `get_search_results`; drop `search_fields` text matching. Tests: "đà
+   nẵng" finds "Đà Nẵng"; an NFD term finds the NFC title; PUBLIC-mode rows only.
+4. **Important — the plan's NFC test lines are missing** (`tests/test_parsing.py`,
+   `tests/test_entries.py:51-56` uses an already composed address). Add: a parsing test
+   with an NFD title and summary (`"Tiếng Việt"`) expecting NFC;
+   a `create_source` test with an NFD address stored as NFC (and the duplicate check
+   matching its NFC twin).
+
+Nits (fix while there):
+- `services.py:56-57`, `:100-105`: `InvalidPublishedAt` is unreachable and its text is
+  not in the spec; remove it. `:88-89`, `:130-131`, `:165-166`: unreachable type/key
+  branches raise the wrong message; drop them.
+- Kết quả of a never-fetched source: admin "—", API "Chưa lấy"; use "Chưa lấy" in both.
+- `admin.py:207`: filter "ngày đăng" on `sort_at` (as the order), so undated articles
+  appear under Hôm nay / 7 ngày qua.
+- `fetch_all_view`: clear the cached search term, so the new articles are shown.
+- `services.py:302-303`: a clock stepped back makes every source skip and the run say
+  "Chưa có nguồn tin nào…"; drop the `checked_at > now` guard or count such a source.
+- `schemas.py:58`: `ArticleIn(SourceIn)` → a shared base or declared fields.
+- Canary: tag (shared and PRIVATE-only tag) and favourite the hidden source and article
+  in `_feeds`; probe both feed lists with `?favorite=true`, `?tags={ID}`,
+  `?tags={SHARED_TAG_ID}&tags={ID}` and add them to `MODULE_LISTS`; give one hidden
+  article a marked host (`https://canary-private.test/…`) and a module-search probe for
+  it; loop the feed create probes over `{"nsfw": true}` and the override; a `caplog`
+  test that a failing fetch of a `CANARY-PRIVATE` source logs no name or address.
