@@ -119,3 +119,54 @@ Admin → Vault Obsidian: Trang (with "Quét lại Ideaverse") and Liên kết (
 ## Done when
 `uv run python scripts/check.py` is green; every test above exists and passes; spec and
 plan match. Claude updates `docs/owner-guide.md` when closing.
+
+## Review
+Round 1 (Claude, 2026-12-15) of `81e03aa`: gate green; privacy review found no leak.
+The spec now settles every behaviour below
+([reader.md](../modules/reader.md) → Slice 1); copy its texts.
+
+1. **important — `apps/reader/adapters.py:37-86, 96-149`: the adapter guards against
+   races the plan did not ask for, and most of it is untested.** The ctypes
+   `GetFinalPathNameByHandleW` check, `_read_posix` (the app runs only on Windows, so it
+   never runs), `_windows_host_path`, the root `samestat` check and the per-directory
+   `resolve().parts` check defend against a file swapped for a link mid-scan by someone
+   who could edit the vault anyway; the result would only be text in PRIVATE admin.
+   Failure: a later edit breaks the final-path comparison and every page shows "Không
+   đọc được file lúc quét."; no test notices. Fix: keep the walk as it is
+   (`followlinks=False`, skip `.git`, skip link dirs and files, NFC map); `read(path)`
+   looks up the listed `Path`, raises `OSError` if it or any folder between it and the
+   root is a link, then `open("rb").read(MAX_PAGE_BYTES + 1)`. Delete the rest named
+   above. Two paths equal after NFC: keep the first, skip the other (no error); test it
+   with a fake or, if the filesystem refuses, skip the test.
+2. **important — `apps/reader/admin.py:126-131, 236-248, 266-268` and
+   `templates/reader/page_list.html:2-7`: scan feedback uses a cache keyed on a hash of
+   the session cookie instead of `messages`** (plan: `messages.error`; feed and sync use
+   `message_user`). The texts hold counts and the configured folder, no PRIVATE data, so
+   the PIN page showing them is harmless. Failure: no session cookie → the click shows
+   nothing; the next admin button copies one of two patterns. Fix:
+   `self.message_user(request, text, level=messages.SUCCESS / messages.ERROR)` in
+   `scan_view`; delete `_scan_notice_key`, `_SCAN_NOTICE_TIMEOUT`, the
+   `changelist_view` override, the template's `messages` block and
+   `test_pending_scan_error_is_only_shown_in_the_private_session_that_scanned`.
+3. **important — `apps/reader/services.py:238`: a configured folder that is itself a
+   junction or symlink gets "Không thấy thư mục Ideaverse".** Failure: the owner moves
+   the vault to D:\ and leaves a junction in Downloads; the app says the folder does not
+   exist. Fix: check only `root.is_dir()`; `LocalFolder` walks `root.resolve()` (links
+   under it are still skipped). Test with a junction root (the existing junction helper).
+
+Nits (fix in the same round, each with its test):
+- `shared/markdown/parser.py:22`: `dollarmath_plugin(..., allow_space=False,
+  allow_digits=False)`; `giá $5 và [[Lam Phong]] $10` keeps its link (today it is lost).
+- `shared/markdown/comments.py:46-47`: an unclosed `%%` hides the rest of the file
+  (today `a\n%% open\n[[Hidden]]` indexes `Hidden`).
+- `shared/markdown/parser.py:105-110`: `softbreak` in a heading is a space (today a
+  two-line setext heading reads "Line oneLine two").
+- `apps/reader/admin.py:168` and the "Liên kết tới" table: leave out the page's own
+  links (`target_page_id == page_id`).
+- `apps/reader/tests/test_scan.py:62-64`: assert the `Reader scan source=ideaverse`
+  record exists before checking that no name is logged.
+- `tests/test_reader_markdown.py`: a nested-alias (billion laughs) frontmatter returns
+  the anchor problem.
+- `apps/reader/tests/test_admin.py:67-76`: check the column headers (`<th>` texts or
+  `cl.list_display`), not words that also appear in breadcrumbs.
+- A test that `str()` of `Page`, `PageHeading` and `PageLink` is the id.

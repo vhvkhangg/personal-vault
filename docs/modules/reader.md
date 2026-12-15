@@ -42,7 +42,10 @@ As Obsidian shows them (owner, 2026-12-15):
   brief §8) is decided in slice 3; the index keeps every page.
 - Every other file outside `.git/` (`.base`, `.canvas`, images, files in hidden folders)
   is an **other file**: never a page, but a link to it is not broken.
-- Symbolic links and junctions are not followed (a link could leave the folder or loop).
+- Symbolic links and junctions under the source folder are not followed (a link could
+  leave the folder or loop); the configured folder itself may be one.
+- Two files whose paths are equal after NFC (the same name typed with combining or
+  precomposed accents): the first in path order is read, the other is ignored.
 - Limits: more than 20,000 files (outside `.git/`) → the scan stops and changes nothing
   (the path is probably wrong); a page larger than 2 MB is kept in the list with a
   problem and no headings or links.
@@ -52,7 +55,9 @@ Pure functions, no Django: `parse_page(text) -> ParsedPage`. The adapter decodes
 bytes (`utf-8-sig`; an error is the page's problem "Không phải UTF-8"), then the text is
 NFC with LF line endings. markdown-it-py with the CommonMark preset plus tables and
 strikethrough, raw HTML allowed (it is text for the index), and from mdit-py-plugins
-`front_matter` and `dollarmath` (math is never read as links or emphasis).
+`front_matter` and `dollarmath` (math is never read as links or emphasis). Inline math
+follows Obsidian (Pandoc's rule): no space just inside the `$` and no digit right after
+the closing `$`, so `giá $5 và [[Lam Phong]] $10` is text with a link.
 `ParsedPage` holds:
 - **frontmatter**: the YAML block at the top, as JSON values. Every scalar keeps its
   written text (`chapter: 3` → `"3"`, `date: 2026-01-02` → `"2026-01-02"`), `null`/`~`/
@@ -64,10 +69,12 @@ strikethrough, raw HTML allowed (it is text for the index), and from mdit-py-plu
 - **headings**: every heading, ATX and setext, in order: `order` (1, 2, …), `level`
   (1–6), `text` (plain text: formatting removed, a wikilink shown as its alias or
   target, inline code as its text) and `line` (1-based line in the file, frontmatter
-  counted). Headings in code blocks, math and comments are not headings.
+  counted); a line break inside a heading is a space. Headings in code blocks, math and
+  comments are not headings. Links write a heading's plain text (inline code without its
+  backticks; verified on the vault 2026-12-15), so matching uses `text`.
 - **links**, in order: `line`, `target` (as written, path or name, without `#…` or
   `|…`), `heading` (the part after the last `#`, or empty), `embed` (`![[…]]` or a
-  markdown image).
+  markdown image), `markdown` (a markdown link, which resolves relative to its page).
   - Wikilinks `[[target]]`, `[[target|alias]]`, `[[target#heading]]`,
     `[[#heading]]` (this page), `[[target#h1#h2]]` (heading = `h2`), and embeds
     `![[…]]`. Inside a table, `[[target\|alias]]` (Obsidian's escaped pipe) reads the
@@ -80,7 +87,8 @@ strikethrough, raw HTML allowed (it is text for the index), and from mdit-py-plu
 - **comments** `%%…%%` (inline, or spanning lines) are removed before anything else, as
   in Obsidian's reading view: their headings and links do not exist. Waypoint's
   `%% Begin Waypoint %%` and `%% End Waypoint %%` are such comments; the list between
-  them is ordinary text.
+  them is ordinary text. A `%%` that is never closed hides the rest of the file, as in
+  Obsidian (inference).
 - **problems**: the messages above, in order.
 - Inline tags (`#tag` in text) are not read: Ideaverse has none (verified 2026-12-15 on
   `CORE/`); frontmatter `tags` are kept in the frontmatter.
@@ -127,7 +135,9 @@ có", `other_file` "Tệp không phải trang". "Hỏng" (broken) = `missing_pag
   a problem = pages whose `problems` is not empty.
 - A page over 2 MB is not read (size from the file's stat): `sha256` empty, frontmatter
   `{}`, no headings or links, the problem text.
-- Folder missing or not a folder → nothing changes, error message (Texts). Too many files
+- Folder missing or not a folder → nothing changes, error message (Texts). A folder
+  that cannot be listed during the scan (permission, removed) → nothing changes, error
+  message (Texts). Too many files
   → nothing changes, error message. A page that cannot be read (locked, removed during
   the scan) keeps its old rows (a new one gets none) and gets the problem "Không đọc
   được file lúc quét."
@@ -161,7 +171,8 @@ Names below are made-up; tests use a small made-up vault in a temporary folder.
    `CORE/Nhân Vật/Lam Phong.md`, Nguồn Ideaverse, Sửa lần cuối, Cỡ `12,4 KB`,
    Frontmatter (as YAML-like lines `aliases: Tiểu Phong`), Vấn đề, then three tables:
    Heading (Cấp, Heading, Dòng), Liên kết ra (Dòng, Liên kết, Trạng thái, Tới trang),
-   Liên kết tới (Từ trang, Dòng, Liên kết). No add, change or delete anywhere: the vault
+   Liên kết tới (Từ trang, Dòng, Liên kết; the page's own `[[#…]]` links are not
+   counted or listed). No add, change or delete anywhere: the vault
    is changed in Obsidian.
 5. **Đường dẫn sai.** `IDEAVERSE_PATH` points to a folder that does not exist → Quét lại
    → error "Không thấy thư mục Ideaverse: C:\Users\…\Ideaverse. Sửa IDEAVERSE_PATH trong
@@ -172,7 +183,7 @@ Names below are made-up; tests use a small made-up vault in a temporary folder.
 |:-|:-|:-|
 | `Page` | `id` UUIDv7; `source` (≤ 40, the source key); `path` (≤ 1 000, relative, `/`, NFC); `title` (file name without `.md`); `folder` (path of its folder, `""` at the root); `position` (int); `size` (bytes); `modified_at` (file time); `sha256` (64); `frontmatter` (JSON object); `problems` (JSON list of texts); `scanned_at` | Unique (`source`, `path`); index (`source`, `position`); `__str__` = id |
 | `PageHeading` | `page` FK CASCADE; `order`, `level`, `text` (≤ 1 000), `line` | Unique (`page`, `order`) |
-| `PageLink` | `page` FK CASCADE (from); `order`, `line`; `target` (≤ 1 000); `heading` (≤ 1 000, blank); `embed`; `status` (`LinkStatus`); `target_page` FK SET_NULL null; `target_heading` (int order, null) | Unique (`page`, `order`); index (`target_page`), (`status`) |
+| `PageLink` | `page` FK CASCADE (from); `order`, `line`; `target` (≤ 1 000); `heading` (≤ 1 000, blank); `embed`; `markdown`; `status` (`LinkStatus`); `target_page` FK SET_NULL null; `target_heading` (int order, null) | Unique (`page`, `order`); index (`target_page`), (`status`) |
 
 The three are `NOT_SYNCED` in `test_outbox_complete.py` ("built on each machine from its
 own copy of the vault"). Backups copy them with the database; a restore is followed by a
@@ -187,6 +198,7 @@ re-scan when the owner next clicks Quét lại (stale rows are harmless: admin o
 | Scan, nothing changed | "Ideaverse: {n} trang, không có gì thay đổi. {broken} liên kết hỏng, {problem_pages} trang có vấn đề." |
 | Folder missing | "Không thấy thư mục Ideaverse: {path}. Sửa IDEAVERSE_PATH trong file .env rồi khởi động lại app." |
 | Not configured (`IDEAVERSE_DIR` is `None`) | "Chưa đặt thư mục Ideaverse. Thêm IDEAVERSE_PATH vào file .env rồi khởi động lại app." |
+| Folder cannot be listed | "Không đọc được thư mục Ideaverse lúc quét." |
 | Too many files | "Thư mục {path} có hơn 20 000 file, chắc không phải vault Ideaverse. Kiểm tra IDEAVERSE_PATH trong file .env." |
 | Empty list | "Chưa quét vault. Bấm “Quét lại Ideaverse”." |
 | Page problems | "Không phải UTF-8"; "File lớn hơn 2 MB, app không đọc."; "Không đọc được file lúc quét."; frontmatter texts above |
@@ -208,7 +220,8 @@ Cỡ uses Django's `filesizeformat` ("12,4 KB" in Vietnamese).
 
 ### Deferred
 HTML, the tree, wikilink pages, callouts, math, mermaid, TOC, backlinks and hover in
-the Reader (slice 2); scan on opening the Reader; RAG scope and chunks (slice 3);
+the Reader (slice 2); scan on opening the Reader; rebuilding unchanged pages when the
+parser changes (rows are replaced only when a file's SHA-256 changes; slice 2 decides); RAG scope and chunks (slice 3);
 `aliases` and `chapter` lookups (slice 4); more sources or per-folder sensitivity (when
 the owner asks); inline tags.
 
