@@ -39,6 +39,9 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Tỉnh/thành | Province (`location.Province`) | A province-level unit of the official list |
 | Phường/xã | Ward (`location.Ward`) | A commune-level unit (phường, xã, đặc khu) of the official list |
 | Ghi chú | Note (`knowledge`) | A tagged markdown note |
+| Vault Obsidian | Source (`reader`) | A configured Obsidian vault folder the app reads, never writes (Ideaverse) |
+| Trang | Page (`reader.Page`) | A `.md` file of a vault, in the index; not a Ghi chú |
+| Liên kết hỏng | Broken link | A vault link to a missing page or heading |
 | Bộ sưu tập | Collection | Ordered list of mixed entries |
 | Ảnh | Media (`media.Media`) | A picture attached to an entry, sealed in `PV-Media/` |
 | Ảnh chính | Primary image (`is_primary`) | The entry's poster, avatar or cover; one per entry |

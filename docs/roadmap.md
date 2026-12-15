@@ -86,8 +86,8 @@ system, brief §7).
    frontmatter kept.
 
 ## Phase 8 — Reader and RAG
-1. Shared markdown parser (markdown-it-py, nh3) and vault indexer.
-2. `reader`: tree, wikilinks, callouts, tables, mermaid, KaTeX, TOC, backlinks, hover
+1. Shared markdown parser (markdown-it-py) and vault index; broken links in admin.
+2. `reader`: HTML (nh3), tree, wikilinks, callouts, tables, mermaid, KaTeX, TOC, backlinks, hover
    preview, search.
 3. `assistant` indexing: chunks with sensitivity, embeddings in SQLite, BM25 + vector.
 4. Deterministic lookups (first chapter appearance, character info).

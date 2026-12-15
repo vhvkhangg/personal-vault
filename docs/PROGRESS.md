@@ -5,12 +5,10 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
-  (notes), 2 (collections), 3 (media), 4 (places), 5 (feed), 6 (import 1) and 7
-  (import 2) done: Phase 7 is complete.
-  Next: Phase 8 (Reader and RAG) slice 1, shared markdown parser and vault indexer,
-  step **spec (Claude)**. Phase 5 slice 10
-  (real run) waits for the desktop (owner, 2026-12-09).
+- **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slice 1, shared markdown
+  parser and vault index (`reader.md`, plan `docs/plans/8-1-parser-index.md`): step
+  **implementing (Codex)**. Phase 5 slice 10 (real run) waits for the desktop (owner,
+  2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
