@@ -185,7 +185,7 @@ def build_fixtures() -> Fixtures:
     _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _places(fixtures)
     _feeds(fixtures)
-    _tag_notes(fixtures)
+    _tag_entries(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
@@ -203,6 +203,7 @@ def _feeds(fixtures: Fixtures) -> None:
         marker = f" {CANARY}" if hidden else ""
         path = f"/{CANARY}" if hidden else ""
         url = f"https://canary-feed.test/{index}/rss{path}"
+        saved_host = "canary-private.test" if override is Sensitivity.PRIVATE else "feed-items.test"
         name, title = f"Synthetic RSS {index}{marker}", f"Synthetic saved article {index}{marker}"
         source = feed.create_source(
             mode=mode, now=now, names=[NewName(name, NameLanguage.EN)], url=url,
@@ -211,7 +212,7 @@ def _feeds(fixtures: Fixtures) -> None:
         saved = feed.create_article(
             mode=mode, now=now, names=[NewName(title, NameLanguage.EN)],
             # A hidden saved copy competes with the PUBLIC new item of the same link.
-            url=f"https://feed-items.test/{'0/new' if nsfw else f'{index}/saved{path}'}",
+            url=f"https://{saved_host}/{'0/new' if nsfw else f'{index}/saved{path}'}",
             summary=f"Synthetic feed summary {index}{marker}", nsfw=nsfw,
             sensitivity_override=override,
         )  # fmt: skip
@@ -225,6 +226,8 @@ def _feeds(fixtures: Fixtures) -> None:
         for entry in (source, saved):
             ids.extend([entry.pk, *entry.names.values_list("pk", flat=True)])
         if hidden:
+            for entry in (source, saved):
+                set_favorite(entry.pk, mode=mode, now=now, favorite=True)
             fixtures.private_names.extend([name, title])
             hidden_sources.add(source.pk)
     feed.fetch_sources([], mode=mode, now=now, fetcher=fixtures.feed_fetcher)
@@ -356,10 +359,8 @@ def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:
     return to_trash
 
 
-def _tag_notes(fixtures: Fixtures) -> None:
-    """Tags only PRIVATE notes use, with the canary in their names: one in a PRIVATE-only
-    group, one in a seeded group that also lists a visible tag. And a seeded tag PUBLIC and
-    PRIVATE notes share (its PUBLIC count must ignore the PRIVATE ones)."""
+def _tag_entries(fixtures: Fixtures) -> None:
+    """Tag the fixture entries, including Feed, with a shared tag and two PRIVATE tags."""
     group = create_group(mode=PrivacyMode.PRIVATE, name=f"Group {CANARY}")
     secret = create_tag(group.pk, mode=PrivacyMode.PRIVATE, name=f"Secret {CANARY}")
     shared = Tag.objects.get(name="Cổ Trang")
@@ -368,12 +369,12 @@ def _tag_notes(fixtures: Fixtures) -> None:
     fixtures.private_names.append(secret.name)  # searched and dedup-checked like a name
     fixtures.public_ids.append(shared.pk)
     now = SystemClock().now()
-    for note in Entry.objects.filter(pk__in=fixtures.private_ids):  # notes and stories
+    for entry in Entry.objects.filter(pk__in=fixtures.private_ids):
         for tag in (secret, beside, shared):
-            link = tag_entry(note.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=now)
+            link = tag_entry(entry.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=now)
             fixtures.secret_ids.append(link.pk)
-    for note in Entry.objects.filter(pk__in=fixtures.public_ids):
-        tag_entry(note.pk, shared.pk, mode=PrivacyMode.PRIVATE, now=now)
+    for entry in Entry.objects.filter(pk__in=fixtures.public_ids):
+        tag_entry(entry.pk, shared.pk, mode=PrivacyMode.PRIVATE, now=now)
 
 
 def _stories(fixtures: Fixtures) -> list[UUID]:

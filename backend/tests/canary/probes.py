@@ -1348,20 +1348,33 @@ PROBES = [
             ("/api/feed/articles", "feed.article"),
         )
         for probe in (
-            Probe(endpoint=("GET", path), path=path, returns_data=True),
-            Probe(
-                endpoint=("POST", path),
-                path=path,
-                body=json.dumps(
-                    {
-                        "names": [{"text": f"Synthetic added {kind} {CANARY}", "language": "en"}],
-                        "url": f"https://added-feed.test/{CANARY}",
-                        "sensitivity_override": "PRIVATE",
-                    }
-                ),
-                returns_data=True,
-                mutates=True,
-                differential_ignore=("id",),
+            *(
+                Probe(endpoint=("GET", path), path=f"{path}{query}", returns_data=True)
+                for query in (
+                    "",
+                    "?favorite=true",
+                    f"?tags={ID}",
+                    f"?tags={SHARED_TAG_ID}&tags={ID}",
+                )
+            ),
+            *(
+                Probe(
+                    endpoint=("POST", path),
+                    path=path,
+                    body=json.dumps(
+                        {
+                            "names": [
+                                {"text": f"Synthetic added {kind} {CANARY}", "language": "en"}
+                            ],
+                            "url": f"https://added-feed.test/{CANARY}",
+                            **flags,
+                        }
+                    ),
+                    returns_data=True,
+                    mutates=True,
+                    differential_ignore=("id",),
+                )
+                for flags in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
             ),
             Probe(endpoint=("GET", f"{path}/{{entry_id}}"), path=f"{path}/{ID}", returns_data=True),
             Probe(
@@ -1416,7 +1429,7 @@ PROBES = [
             body=json.dumps({"text": text, "module": "feed"}),
             returns_data=True,
         )
-        for text in ("synthetic rss", "synthetic feed summary")
+        for text in ("synthetic rss", "synthetic feed summary", "canary-private.test")
     ),
     Probe(
         endpoint=("GET", "/api/provinces/{province_id}/wards"),
@@ -1499,6 +1512,8 @@ MODULE_LISTS = (
     "/api/wallets",
     "/api/notes",
     "/api/places",
+    "/api/feed/sources",
+    "/api/feed/articles",
     "/api/collections",
 )
 

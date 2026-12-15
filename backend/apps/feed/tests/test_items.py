@@ -140,6 +140,32 @@ def test_source_trash_restore_purge_controls_items_and_state_but_not_saved_copy(
     assert selectors.get_article(copy, mode=PRIVATE).pk == copy
 
 
+def test_item_search_across_title_and_summary_cannot_return_private_rows_in_public() -> None:
+    public = source()
+    hidden = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
+    fetcher = FakeFetcher({
+        public.url: FetchAnswer(200, rss(rss_item("public", title="Đà Nẵng", summary="Đón khách"))),
+        hidden.url: FetchAnswer(200, rss(rss_item(
+            "hidden", title="Đà Nẵng", summary="Đón khách CANARY-PRIVATE",
+        ))),
+    })  # fmt: skip
+    services.fetch_sources([], mode=PRIVATE, now=T0, fetcher=fetcher)
+    article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    items = selectors.list_items(mode=PRIVATE)
+
+    public_result = selectors.search_items(items, "nẵng đón", mode=PUBLIC)
+    private_result = selectors.search_items(items, "nẵng đón", mode=PRIVATE)
+
+    assert set(public_result.values_list("key", flat=True)) == {"public"}
+    assert set(private_result.values_list("key", flat=True)) == {"public", "hidden"}
+    assert not public_result.get().saved
+    assert private_result.get(key="public").saved
+    visible = selectors.search_items(items, "", mode=PUBLIC)
+    row = visible.get()
+    assert row.key == "public"
+    assert not row.saved
+
+
 @settings(max_examples=12, deadline=None)
 @given(
     nsfw=st.booleans(),

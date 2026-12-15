@@ -11,6 +11,7 @@ from django.utils import timezone
 from apps.feed.models import ITEM_COUNT, SAVED, SOURCE_NAME, Article, Item, Source
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
+from shared.text import normalize_name
 
 
 class ItemNotFound(vault.NotFoundError):
@@ -93,6 +94,17 @@ def items_for_fetch(source_id: UUID, *, mode: PrivacyMode) -> QuerySet[Item]:
     return _visible_items(mode=mode).filter(source_id=source_id)
 
 
+def _with_item_fields(items: QuerySet[Item], *, mode: PrivacyMode) -> QuerySet[Item]:
+    source = vault.entry_rows(Source.objects.filter(pk=OuterRef("source_id")), mode=mode)
+    articles = vault.visible(Article.objects.filter(url=OuterRef("url")).exclude(url=""), mode=mode)
+    return items.annotate(
+        **{
+            SAVED: Exists(articles),
+            SOURCE_NAME: Subquery(source.values(vault.PRIMARY_NAME)[:1]),
+        }
+    )
+
+
 def list_items(
     *, mode: PrivacyMode, source_id: UUID | None = None, since: date | None = None
 ) -> QuerySet[Item]:
@@ -101,14 +113,22 @@ def list_items(
         items = items.filter(source_id=source_id)
     if since is not None and since > date.min:
         items = items.filter(sort_at__gte=timezone.make_aware(datetime.combine(since, time.min)))
-    source = vault.entry_rows(Source.objects.filter(pk=OuterRef("source_id")), mode=mode)
-    articles = vault.visible(Article.objects.filter(url=OuterRef("url")).exclude(url=""), mode=mode)
-    return items.annotate(
-        **{
-            SAVED: Exists(articles),
-            SOURCE_NAME: Subquery(source.values(vault.PRIMARY_NAME)[:1]),
-        }
-    ).order_by("-sort_at", "id")
+    return _with_item_fields(items, mode=mode).order_by("-sort_at", "id")
+
+
+def search_items(queryset: QuerySet[Item], text: str, *, mode: PrivacyMode) -> QuerySet[Item]:
+    visible = vault.visible_children(queryset, mode=mode, owner="source")
+    # A public item can have a saved copy visible only in PRIVATE mode.
+    items = _with_item_fields(visible, mode=mode)
+    term = normalize_name(text)
+    if not term:
+        return items
+    ids = [
+        pk
+        for pk, title, summary in items.values_list("pk", "title", "summary").iterator()
+        if term in normalize_name(f"{title} {summary}")
+    ]
+    return items.filter(pk__in=ids)
 
 
 def items_to_save(item_ids: Sequence[UUID], *, mode: PrivacyMode) -> list[Item]:

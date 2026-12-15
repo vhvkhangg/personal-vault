@@ -74,6 +74,17 @@ def test_adapter_sends_only_expected_get_headers_and_limits_read(
     assert response.closed
 
 
+def test_adapter_encodes_vietnamese_path_and_preserves_percent_escapes(
+    install_open: Callable[..., list[tuple[Request, float]]],
+) -> None:
+    calls = install_open(Response(b"feed", status=200, headers=Message()))
+    UrlFeedFetcher().fetch(
+        "https://example.test/rss/thời-sự.rss?tag=mới&raw=a%2Fb", etag="", last_modified=""
+    )
+    ((request, _),) = calls
+    assert request.selector == ("/rss/th%E1%BB%9Di-s%E1%BB%B1.rss?tag=m%E1%BB%9Bi&raw=a%2Fb")
+
+
 @pytest.mark.parametrize("status", [304, 403, 500])
 def test_http_status_is_an_answer_without_reading_the_error_body(
     status: int, install_open: Callable[..., list[tuple[Request, float]]]

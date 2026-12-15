@@ -7,6 +7,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from django.utils.encoding import iri_to_uri
+
 from apps.feed.models import FetchOutcome
 
 MAX_FEED_BYTES = 5 * 1024 * 1024
@@ -49,7 +51,9 @@ class UrlFeedFetcher:
         try:
             if urlsplit(url).scheme not in {"http", "https"}:
                 raise FetchFailed(FetchOutcome.NETWORK)
-            request = Request(url, headers=headers, method="GET")  # noqa: S310 - scheme checked
+            request = Request(  # noqa: S310 - scheme checked
+                iri_to_uri(url), headers=headers, method="GET"
+            )
             # Validators belong to this URL. urllib drops unredirected headers at each hop.
             if etag:
                 request.add_unredirected_header("If-None-Match", etag)

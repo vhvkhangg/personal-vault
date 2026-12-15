@@ -99,7 +99,7 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
     def result(self, obj: Source) -> str:
         state = getattr(obj, "fetchstate", None)
         if state is None:
-            return "—"
+            return NEVER_FETCHED
         return services.fetch_message(
             state.outcome, status_code=state.status_code, new_count=state.new_count
         )
@@ -204,7 +204,7 @@ class PublishedFilter(admin.SimpleListFilter):
                 until = (start + timedelta(days=32)).replace(day=1)
             case _:
                 return queryset
-        return queryset.filter(published_at__date__gte=start, published_at__date__lt=until)
+        return queryset.filter(sort_at__date__gte=start, sort_at__date__lt=until)
 
 
 @admin.register(Item)
@@ -214,7 +214,6 @@ class ItemAdmin(ItemAdminBase):
     list_display = ("article_title", "source_name", "snippet", "published", "saved_mark")
     list_display_links = None
     list_filter = (SourceFilter, PublishedFilter)
-    search_fields = ("title", "summary")
     list_per_page = 100
     actions = ("save_selected",)
 
@@ -224,7 +223,8 @@ class ItemAdmin(ItemAdminBase):
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet[Item], search_term: str
     ) -> tuple[QuerySet[Item], bool]:
-        return super().get_search_results(request, queryset, _item_search(request))
+        items = selectors.search_items(queryset, _item_search(request), mode=request_mode(request))
+        return items, False
 
     def has_add_permission(self, request: HttpRequest) -> bool:
         return False
@@ -305,6 +305,7 @@ class ItemAdmin(ItemAdminBase):
         if not self._can_fetch(request):
             raise PermissionDenied
         _fetch(self, request, [])
+        cache.delete(_item_search_key(request))
         return HttpResponseRedirect(reverse("admin:feed_item_changelist"))
 
 
@@ -375,7 +376,8 @@ class ArticleAdmin(EntryAdminMixin, ArticleAdminBase):
         if change:
             saved = services.update_article(
                 obj.pk, mode=mode, now=now,
-                changes={field: data[field] for field in ("url", "summary", "published_at")},
+                changes={"url": data["url"], "summary": data["summary"],
+                         "published_at": data["published_at"]},
             )  # fmt: skip
             self.save_entry_extras(request, saved, form)
             self.save_sensitivity(request, saved, form)

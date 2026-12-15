@@ -1,11 +1,12 @@
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Any
+from unicodedata import normalize
 
 import pytest
 
 from apps.feed.parsing import parse_feed
-from apps.feed.tests.factories import rss
+from apps.feed.tests.factories import rss, rss_item
 from shared.text import html_to_text
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)
@@ -61,6 +62,16 @@ def test_atom_prefers_published_and_uses_plain_content_as_summary() -> None:
     assert first.published_at == datetime(2026, 12, 1, 5, tzinfo=UTC)
     assert second.published_at == datetime(2026, 12, 2, 10, tzinfo=UTC)
     assert second.title == second.summary == "Second"
+
+
+def test_rss_normalizes_a_decomposed_vietnamese_title_and_summary_to_nfc() -> None:
+    composed = "Tiếng Việt"
+    decomposed = normalize("NFD", composed)
+    assert decomposed != composed
+    parsed = parse_feed(rss(rss_item("one", title=decomposed, summary=decomposed)), now=NOW)
+    assert parsed is not None
+    (item,) = parsed.items
+    assert (item.title, item.summary) == (composed, composed)
 
 
 def test_fallback_key_title_link_and_date() -> None:

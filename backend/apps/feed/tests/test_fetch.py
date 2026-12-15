@@ -68,6 +68,89 @@ def test_second_fetch_keeps_old_fields_updates_seen_time_and_adds_only_new_keys(
     assert Item.objects.filter(source=feed).count() == 3
 
 
+def test_oversized_undated_feed_keeps_the_same_500_items_across_fetches() -> None:
+    feed = source()
+    body = rss(*(rss_item(f"item-{index}") for index in range(600)))
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, body)})
+    first = services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher).results[0]
+    original_ids = set(Item.objects.filter(source=feed).values_list("pk", flat=True))
+
+    later = T0 + timedelta(minutes=1)
+    second = services.fetch_sources([feed.pk], mode=PUBLIC, now=later, fetcher=fetcher).results[0]
+
+    assert (first.new_count, second.outcome, second.new_count) == (
+        500, FetchOutcome.NOTHING_NEW, 0,
+    )  # fmt: skip
+    items = Item.objects.filter(source=feed)
+    assert set(items.values_list("pk", flat=True)) == original_ids
+    assert set(items.values_list("key", flat=True)) == {f"item-{index}" for index in range(500)}
+
+
+def test_reordered_archive_does_not_keep_readding_its_retained_tail() -> None:
+    feed = source()
+    posts = [rss_item(f"item-{index}") for index in range(600)]
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(*reversed(posts)))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    fetcher.answers[feed.url] = FetchAnswer(200, rss(*posts))
+
+    next_time = T0 + timedelta(minutes=1)
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=next_time, fetcher=fetcher)
+    repeated = services.fetch_sources(
+        [feed.pk], mode=PUBLIC, now=next_time + timedelta(minutes=1), fetcher=fetcher
+    ).results[0]
+
+    assert (repeated.outcome, repeated.new_count) == (FetchOutcome.NOTHING_NEW, 0)
+    items = Item.objects.filter(source=feed)
+    assert set(items.values_list("key", flat=True)) == {f"item-{index}" for index in range(500)}
+
+
+def test_fetch_does_not_count_an_incoming_article_pruned_against_cached_articles() -> None:
+    feed = source()
+    current = rss(*(rss_item(str(index)) for index in range(500)))
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, current)})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    old = (
+        '<item><guid isPermaLink="false">old</guid><title>Bài quá cũ</title>'
+        "<pubDate>Tue, 01 Dec 2020 08:00:00 GMT</pubDate></item>"
+    )
+    fetcher.answers[feed.url] = FetchAnswer(200, rss(old))
+
+    run = services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+
+    assert (run.results[0].outcome, run.results[0].new_count) == (FetchOutcome.NOTHING_NEW, 0)
+    assert Item.objects.filter(source=feed).count() == 500
+    assert not Item.objects.filter(source=feed, key="old").exists()
+
+
+def test_fetch_still_records_new_articles_after_the_clock_moves_back() -> None:
+    feed = source()
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one")))})
+    later = T0 + timedelta(minutes=5)
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=later, fetcher=fetcher)
+    fetcher.answers[feed.url] = FetchAnswer(200, rss(rss_item("one"), rss_item("two")))
+
+    run = services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+
+    assert run.summary_text() == "Đã lấy 1 nguồn: 1 bài mới."
+    assert FetchState.objects.get(pk=feed.pk).checked_at == T0
+    assert set(Item.objects.filter(source=feed).values_list("key", flat=True)) == {"one", "two"}
+
+
+def test_fetch_logs_a_private_failure_without_its_source_name_or_address(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    feed = source(
+        name="Nguồn CANARY-PRIVATE", url=f"{FEED_URL}/CANARY-PRIVATE", nsfw=True,
+    )  # fmt: skip
+    fetcher = FakeFetcher({feed.url: FetchAnswer(403)})
+    with caplog.at_level(logging.INFO, logger=services.__name__):
+        services.fetch_sources([feed.pk], mode=PRIVATE, now=T0, fetcher=fetcher)
+
+    assert f"source_id={feed.pk} outcome=refused" in caplog.text
+    assert "CANARY-PRIVATE" not in caplog.text
+    assert feed.url not in caplog.text
+
+
 def test_304_is_nothing_new_and_preserves_validators_from_a_200() -> None:
     feed = source()
     responses = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one")), '"v1"', "old")})
@@ -178,7 +261,10 @@ def test_prune_uses_30_days_unseen_and_keeps_at_most_500_by_sort_date() -> None:
         "<pubDate>Tue, 01 Dec 2020 08:00:00 GMT</pubDate></item>"
     )
     responses.answers[feed.url] = FetchAnswer(200, rss(rss_item("recurs"), *recent, dated))
-    services.fetch_sources([feed.pk], mode=PUBLIC, now=later + timedelta(days=1), fetcher=responses)
+    run = services.fetch_sources(
+        [feed.pk], mode=PUBLIC, now=later + timedelta(days=1), fetcher=responses
+    )
+    assert run.results[0].new_count == len(recent)
     assert Item.objects.filter(source=feed).count() == 500
     assert not Item.objects.filter(source=feed, key="very-old-date").exists()
 

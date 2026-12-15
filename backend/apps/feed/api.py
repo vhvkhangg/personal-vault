@@ -1,6 +1,7 @@
 """Sources, their fetched items, and saved articles."""
 
 from datetime import date
+from typing import cast
 from uuid import UUID
 
 from django.db.models import QuerySet
@@ -132,5 +133,5 @@ def get_article(request: HttpRequest, entry_id: UUID) -> Article:
 def update_article(request: HttpRequest, entry_id: UUID, payload: ArticlePatch) -> Article:
     return services.update_article(
         entry_id, mode=request_mode(request), now=vault.clock.now(),
-        changes=payload.model_dump(exclude_unset=True),
+        changes=cast(services.ArticleChanges, payload.model_dump(exclude_unset=True)),
     )  # fmt: skip

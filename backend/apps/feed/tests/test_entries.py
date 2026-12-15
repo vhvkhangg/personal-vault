@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from datetime import timedelta
+from unicodedata import normalize
 from uuid import uuid4
 
 import pytest
@@ -70,6 +72,18 @@ def test_source_writes_trim_and_normalize_url_and_skip_unchanged_updates() -> No
 
 
 @pytest.mark.django_db
+def test_source_stores_nfc_and_refuses_its_composed_duplicate() -> None:
+    composed = "https://example.test/rss/tiếng-việt"
+    decomposed = normalize("NFD", composed)
+    assert decomposed != composed
+    received = source(url=decomposed)
+    received.refresh_from_db()
+    assert received.url == composed
+    with pytest.raises(services.SourceExists):
+        source(url=composed)
+
+
+@pytest.mark.django_db
 def test_live_sources_use_exact_addresses_and_hide_private_match_details() -> None:
     public = source()
     hidden = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
@@ -115,19 +129,21 @@ def test_public_cannot_create_private_entries_or_pin_public(
 def test_hidden_trashed_and_missing_records_cannot_be_updated() -> None:
     hidden = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
     saved = article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
-    for entry_id, get, update in [
-        (hidden.pk, selectors.get_source, services.update_source),
-        (saved.pk, selectors.get_article, services.update_article),
-    ]:
+    reads = [(hidden.pk, selectors.get_source), (saved.pk, selectors.get_article)]
+    patches: list[Callable[[PrivacyMode], Entry]] = [
+        lambda mode: services.update_source(hidden.pk, mode=mode, now=T0, changes={"url": ""}),
+        lambda mode: services.update_article(saved.pk, mode=mode, now=T0, changes={"url": ""}),
+    ]
+    for (entry_id, get), update in zip(reads, patches, strict=True):
         with pytest.raises(EntryNotFound):
             get(entry_id, mode=PUBLIC)
         with pytest.raises(EntryNotFound):
-            update(entry_id, mode=PUBLIC, now=T0, changes={"url": ""})
+            update(PUBLIC)
         with pytest.raises(EntryNotFound):
             get(uuid4(), mode=PRIVATE)
         vault.trash_entry(entry_id, mode=PRIVATE, now=T0)
         with pytest.raises(EntryNotFound):
-            update(entry_id, mode=PRIVATE, now=T0, changes={})
+            update(PRIVATE)
 
 
 @pytest.mark.django_db

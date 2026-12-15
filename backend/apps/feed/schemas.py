@@ -15,11 +15,15 @@ class EntryFilters(Schema):
     favorite: bool | None = None
 
 
-class SourceIn(Schema):
+class _EntryIn(Schema):
     names: list[NameIn] = Field(max_length=20)
     url: str
     nsfw: bool = False
     sensitivity_override: Sensitivity | None = None
+
+
+class SourceIn(_EntryIn):
+    pass
 
 
 class SourcePatch(Schema):
@@ -55,7 +59,7 @@ class SourceOut(EntryOut):
         )
 
 
-class ArticleIn(SourceIn):
+class ArticleIn(_EntryIn):
     summary: str = ""
     published_at: datetime | None = None
 

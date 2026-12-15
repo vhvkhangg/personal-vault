@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TypedDict
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -36,6 +37,7 @@ from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import clean_multiline, vietnamese_sort_key
 
 logger = logging.getLogger(__name__)
+_ITEM_LIMIT = 500
 
 
 class InvalidFeedUrl(VaultError, ValueError):
@@ -51,10 +53,6 @@ class InvalidArticleUrl(VaultError, ValueError):
 
 class SummaryTooLong(VaultError, ValueError):
     public_message = "Tóm tắt dài quá 600 ký tự."
-
-
-class InvalidPublishedAt(VaultError, ValueError):
-    public_message = "Ngày đăng cần có ngày và giờ hợp lệ."
 
 
 class SourceExists(VaultError, ValueError):
@@ -84,9 +82,7 @@ def check_article_url(text: object) -> str:
     return url
 
 
-def clean_summary(text: object) -> str:
-    if not isinstance(text, str):
-        raise SummaryTooLong
+def clean_summary(text: str) -> str:
     cleaned = clean_multiline(text)
     if len(cleaned) > SUMMARY_MAX:
         raise SummaryTooLong
@@ -97,12 +93,8 @@ def _site(url: str) -> str:
     return (urlsplit(url).hostname or "").removeprefix("www.")[:SITE_MAX]
 
 
-def _published_at(value: object) -> datetime | None:
-    if value is None:
-        return None
-    if not isinstance(value, datetime):
-        raise InvalidPublishedAt
-    return timezone.make_aware(value) if timezone.is_naive(value) else value
+def _published_at(value: datetime | None) -> datetime | None:
+    return timezone.make_aware(value) if value is not None and timezone.is_naive(value) else value
 
 
 @transaction.atomic
@@ -124,11 +116,9 @@ def create_source(
 
 @transaction.atomic
 def update_source(
-    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, str]
 ) -> Source:
     source = selectors.get_source(entry_id, mode=mode)
-    if set(changes) - {"url"}:
-        raise InvalidFeedUrl
     if "url" not in changes or clean_url(changes["url"]) == source.url:
         return source
     source.url = check_source_url(changes["url"], mode=mode, excluding=entry_id)
@@ -157,13 +147,17 @@ def create_article(
     return selectors.get_article(article.pk, mode=mode)
 
 
+class ArticleChanges(TypedDict, total=False):
+    url: str
+    summary: str
+    published_at: datetime | None
+
+
 @transaction.atomic
 def update_article(
-    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: ArticleChanges
 ) -> Article:
     article = selectors.get_article(entry_id, mode=mode)
-    if set(changes) - {"url", "summary", "published_at"}:
-        raise InvalidArticleUrl
     fields: dict[str, object] = {}
     if "url" in changes:
         url = check_article_url(changes["url"])
@@ -241,28 +235,33 @@ class FetchRun:
 
 def _upsert_items(
     items: QuerySet[Item], source: Source, parsed: ParsedFeed, *, now: datetime
-) -> int:
+) -> list[UUID]:
     incoming: dict[str, ParsedItem] = {}
     for item in parsed.items:
         incoming.setdefault(item.key, item)
-    seen = items.filter(key__in=incoming)
-    existing = set(seen.values_list("key", flat=True))
-    items.filter(in_latest_feed=True).exclude(key__in=incoming).update(in_latest_feed=False)
-    seen.update(last_seen_at=now, in_latest_feed=True)
+    # Rank the feed before diffing so its discarded tail cannot return as new on retries.
+    newest = sorted(incoming.values(), key=lambda item: item.sort_at, reverse=True)[:_ITEM_LIMIT]
+    retained_keys = {item.key for item in newest}
+    existing = set(items.values_list("key", flat=True))
+    # Older app versions or a changed feed order can leave the discarded tail in the cache.
+    items.filter(key__in=existing.intersection(incoming) - retained_keys).delete()
+    seen_keys = existing.intersection(retained_keys)
+    items.filter(in_latest_feed=True).exclude(key__in=seen_keys).update(in_latest_feed=False)
+    items.filter(key__in=seen_keys).update(last_seen_at=now, in_latest_feed=True)
     added = Item.objects.bulk_create([
         Item(
-            source=source, key=key, url=item.url, title=item.title, summary=item.summary,
+            source=source, key=item.key, url=item.url, title=item.title, summary=item.summary,
             published_at=item.published_at, first_seen_at=now, last_seen_at=now,
             in_latest_feed=True, sort_at=item.sort_at,
         )
-        for key, item in incoming.items() if key not in existing
+        for item in newest if item.key not in existing
     ])  # fmt: skip
-    return len(added)
+    return [item.pk for item in added]
 
 
 def _prune_items(items: QuerySet[Item], *, now: datetime) -> None:
     items.filter(in_latest_feed=False, last_seen_at__lte=now - timedelta(days=30)).delete()
-    latest = items.order_by("-sort_at", "id").values("pk")[:500]
+    latest = items.order_by("-sort_at", "id").values("pk")[:_ITEM_LIMIT]
     items.exclude(pk__in=latest).delete()
 
 
@@ -299,19 +298,18 @@ def _record_fetch(
     if current.url != source.url:
         return None
     moved = state is not None and state.fetched_url != current.url
-    if state is not None and not moved and state.checked_at > now:
-        return None
     items = selectors.items_for_fetch(current.pk, mode=mode)
     if moved:
         items.filter(in_latest_feed=True).update(in_latest_feed=False)
     code = None if isinstance(reply, FetchFailed) else reply.status
-    count = 0
+    added: list[UUID] = []
     if parsed is not None or code == 304:
         if parsed is not None:
-            count = _upsert_items(items, current, parsed, now=now)
+            added = _upsert_items(items, current, parsed, now=now)
         else:
             items.filter(in_latest_feed=True).update(last_seen_at=now)
         _prune_items(items, now=now)
+    count = items.filter(pk__in=added).count()
     outcome = reply.outcome if isinstance(reply, FetchFailed) else _outcome(reply, parsed, count)
     defaults: dict[str, object] = {
         "checked_at": now,

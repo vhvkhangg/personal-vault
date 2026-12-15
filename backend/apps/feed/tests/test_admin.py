@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from unicodedata import normalize
 
 import pytest
 from django.contrib import messages
@@ -46,6 +47,12 @@ def test_empty_admin_lists_and_read_only_item_controls(owner: Client) -> None:
     assert f"{SOURCES}add/" in sources
     assert owner.get(f"{ITEMS}add/").status_code == 403
     assert owner.get(FETCH_ALL).status_code == 405
+
+
+def test_source_result_says_never_fetched_before_the_first_request(owner: Client) -> None:
+    source()
+    html = owner.get(SOURCES).content.decode()
+    assert '<td class="field-result">Chưa lấy</td>' in html
 
 
 @pytest.mark.django_db(transaction=True)
@@ -152,7 +159,8 @@ def test_item_list_filters_searches_links_and_supports_save_action(owner: Client
     filtered = owner.get(search_path)
     assert list(filtered.context["cl"].result_list) == [item]
     assert owner.post(ITEMS, {"_feed_search": "1", "search": ""}).status_code == 302
-    assert list(owner.get(ITEMS, {"ngay-dang": "today"}).context["cl"].result_list) == [item]
+    today = owner.get(ITEMS, {"ngay-dang": "today"}).context["cl"].result_list
+    assert {row.key for row in today} == {"one", "no-link", "other"}
     for expected in ("Đã lưu 1 bài.", "Chưa lưu bài nào. 1 bài đã lưu từ trước, bỏ qua."):
         response = owner.post(
             ITEMS, {"action": "save_selected", "_selected_action": str(item.pk)}, follow=True
@@ -160,6 +168,21 @@ def test_item_list_filters_searches_links_and_supports_save_action(owner: Client
         assert expected in response.content.decode()
     assert "✓" in owner.get(ITEMS).content.decode()
     assert "Mở bài" in owner.get(ARTICLES).content.decode()
+
+
+@pytest.mark.parametrize("term", ["đà nẵng", normalize("NFD", "Đà Nẵng")])
+def test_item_admin_search_matches_vietnamese_case_and_decomposed_input(
+    owner: Client, term: str
+) -> None:
+    feed = source()
+    body = rss(rss_item("matching", title="Đà Nẵng"), rss_item("other", title="Tin khác"))
+    services.fetch_sources(
+        [feed.pk], mode=PRIVATE, now=T0, fetcher=FakeFetcher({feed.url: FetchAnswer(200, body)})
+    )
+
+    searched = owner.post(ITEMS, {"_feed_search": "1", "search": term}, follow=True)
+
+    assert [row.key for row in searched.context["cl"].result_list] == ["matching"]
 
 
 def test_post_fetch_all_and_source_selection_use_the_services(
@@ -180,8 +203,17 @@ def test_post_fetch_all_and_source_selection_use_the_services(
     )
     assert "Đã lấy 1 nguồn: 1 bài mới." in selected.content.decode()
     assert fake.calls == [(feed.url, "", "")]
+    filtered = owner.post(
+        ITEMS, {"_feed_search": "1", "search": "Không có cụm từ này"}, follow=True
+    )
+    assert not filtered.context["cl"].result_list
+    fake.answers[feed.url] = FetchAnswer(
+        200, rss(rss_item("one"), rss_item("new", title="Bài vừa đến"))
+    )
     fetched = owner.post(FETCH_ALL, follow=True)
-    assert "Đã lấy 2 nguồn: 0 bài mới. 1 nguồn lỗi — Dòng tin:" in fetched.content.decode()
+    html = fetched.content.decode()
+    assert "Đã lấy 2 nguồn: 1 bài mới. 1 nguồn lỗi — Dòng tin:" in html
+    assert "Bài vừa đến" in html
     assert {url for url, _, _ in fake.calls} == {feed.url, other.url}
     locked = owner.post("/api/privacy/lock")
     assert locked.status_code == 204
