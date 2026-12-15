@@ -116,10 +116,10 @@ containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.peo
 layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources)", "(internal)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
 
 [[tool.importlinter.contracts]]
-name = "portability layers: api -> selectors -> exporters -> render (no models)"
+name = "portability layers (no models)"
 type = "layers"
 containers = ["apps.portability"]
-layers = ["(api) | (templatetags)", "selectors", "exporters", "render"]
+layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", "selectors", "(exporters) | (work_columns)", "importers", "(render) | (parse)"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"

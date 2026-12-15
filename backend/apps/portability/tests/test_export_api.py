@@ -57,7 +57,7 @@ def test_the_admin_home_page_links_every_export() -> None:
     client = make_owner_client()
     unlock(client)
     page = client.get("/admin/").content.decode()
-    assert "Xuất dữ liệu" in page
+    assert "Xuất / nhập dữ liệu" in page
     for module in ("fiction", "film"):
         assert f'href="/api/export/{module}"' in page
         assert f'href="/api/export/{module}?include_private=true"' in page

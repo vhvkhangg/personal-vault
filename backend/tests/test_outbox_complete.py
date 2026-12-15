@@ -46,6 +46,9 @@ from apps.media.tests.factories import configure_drive, private_picture, upload
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, PersonRole, Platform
 from apps.people.services import AccountIdentity, DecisionData
+from apps.portability import services as portability
+from apps.portability.parse import FileKind
+from apps.portability.selectors import preview_import
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
@@ -257,6 +260,22 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
 
     feed_address = "https://outbox-feed.test/rss"
 
+    def import_story() -> portability.ImportResult:
+        data = (
+            '[{"Tên":"Truyện thử nhập CANARY-PRIVATE","Tác giả":"Người CANARY-PRIVATE",'
+            '"Điểm":9,"Yêu thích":true,"Tag":"Cổ Trang","Riêng tư":true}]'
+        ).encode()
+        preview = preview_import("fiction", mode=PRIVATE, file_kind=FileKind.JSON, data=data)
+        return portability.run_import(
+            "fiction",
+            mode=PRIVATE,
+            now=T0,
+            file_kind=FileKind.JSON,
+            data=data,
+            chosen={1},
+            fingerprint=preview.fingerprint,
+        )
+
     def save_from_feed() -> feed.SaveResult:
         source_id = ctx["feed"].pk
         fetcher = FakeFetcher(
@@ -301,6 +320,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("save_items", save_from_feed),
         ("create_article", lambda: put("article", feed.create_article(
             mode=PRIVATE, now=T0, names=name, url="https://outbox-feed.test/manual"))),
+        ("run_import", import_story),
         ("update_article", lambda: feed.update_article(
             ctx["article"].pk, mode=PRIVATE, now=T0, changes={"summary": "Tóm tắt mới"})),
         ("rename_entry", lambda: vault.rename_entry(

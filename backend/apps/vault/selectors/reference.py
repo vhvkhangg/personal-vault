@@ -42,5 +42,22 @@ def get_reference(kind: ReferenceList, item_id: UUID, *, mode: PrivacyMode) -> R
     return item
 
 
+def find_reference(kind: ReferenceList, text: str, *, mode: PrivacyMode) -> ReferenceItem | None:
+    """Look up a name or code in the same reference list the owner can read."""
+    key = " ".join(text.casefold().split())
+    return next(
+        (
+            row
+            for row in list_reference(kind, mode=mode)
+            if key
+            in {
+                " ".join(value.casefold().split())
+                for value in (row.name_vi, row.name_en, getattr(row, "code", ""))
+            }
+        ),
+        None,
+    )
+
+
 class ReferenceNotFound(NotFoundError):
     """No row with this id in that list."""

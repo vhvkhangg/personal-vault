@@ -1,0 +1,391 @@
+"""CSV and JSON previews and transactional writes through production services."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+
+from apps.fiction.models import Fiction, FictionFormat
+from apps.fiction.services import create_fiction
+from apps.fiction.tests.factories import T0, make_fiction
+from apps.film.models import Film, FilmFormat, FilmStyle
+from apps.people import services as people
+from apps.people.models import Credit, Person, PersonRole
+from apps.portability.parse import FileError, FileKind
+from apps.portability.selectors import ImportNeedsPrivateMode, Preview, RowStatus, preview_import
+from apps.portability.services import (
+    ImportHasErrors,
+    ImportResult,
+    NothingChosen,
+    PreviewChanged,
+    RowWriteFailed,
+    run_import,
+)
+from apps.vault import selectors as reads
+from apps.vault import services as vault
+from apps.vault.models import EntryName, NameLanguage, SyncChange, Tag
+from shared.privacy import PrivacyMode, Sensitivity
+
+pytestmark = pytest.mark.django_db
+PRIVATE = PrivacyMode.PRIVATE
+
+
+def json_file(*rows: dict[str, Any]) -> bytes:
+    return json.dumps(rows, ensure_ascii=False).encode()
+
+
+def preview(
+    data: bytes, *, module: str = "fiction", file_kind: FileKind = FileKind.JSON
+) -> Preview:
+    return preview_import(module, mode=PRIVATE, file_kind=file_kind, data=data)
+
+
+def write(
+    data: bytes,
+    *,
+    chosen: set[int],
+    module: str = "fiction",
+    fingerprint: str = "",
+) -> ImportResult:
+    return run_import(
+        module,
+        mode=PRIVATE,
+        now=T0,
+        file_kind=FileKind.JSON,
+        data=data,
+        chosen=chosen,
+        fingerprint=fingerprint or preview(data, module=module).fingerprint,
+    )
+
+
+def messages(data: bytes, *, module: str = "fiction") -> list[str]:
+    return [error.message for row in preview(data, module=module).rows for error in row.errors]
+
+
+@pytest.mark.parametrize(
+    ("data", "file_kind", "expected"),
+    [
+        ("Tên,TÊN\nA,B", FileKind.CSV, "Cột “TÊN” có hai lần."),
+        ('[{"Tên":"A","Tên":"B"}]', FileKind.JSON, "Cột “Tên” có hai lần."),
+        ("Năm\n2015", FileKind.CSV, "File cần có cột Tên."),
+        ('[{"Năm":2015}]', FileKind.JSON, "File cần có cột Tên."),
+    ],
+)
+def test_bad_headings_refuse_the_file(data: str, file_kind: FileKind, expected: str) -> None:
+    with pytest.raises(FileError) as caught:
+        preview(data.encode(), file_kind=file_kind)
+    assert caught.value.message == expected
+
+
+def test_unknown_heading_lists_the_template_columns() -> None:
+    with pytest.raises(FileError) as caught:
+        preview(json_file({"Tên": "Thử", "Tập": 3}), module="film")
+    assert caught.value.message == (
+        "Cột “Tập” không có trong mẫu Phim. Các cột: Tên, Tên khác, Định dạng, Hình thức, "
+        "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Đạo diễn, Diễn viên, "
+        "Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Riêng tư, Nhận xét."
+    )
+
+
+def test_rows_report_all_errors_including_bad_types_and_whole_numbers() -> None:
+    data = json_file(
+        {
+            "Tên": "",
+            "Tên khác": ["?", "x" * 501],
+            "Năm": "20l5",
+            "Điểm": 11,
+            "Số chương": "-1",
+            "Tiến độ": "A" * 51,
+            "Định dạng": "Manga",
+            "Trạng thái": "Đã xem",
+            "Yêu thích": "yes",
+            "Nhận xét": ["A"],
+            "Quốc gia": "??",
+        }
+    )
+    assert set(messages(data)) == {
+        "Tên: không được để trống.",
+        "Tên khác: tên cần có chữ hoặc số, tối đa 500 ký tự.",
+        "Năm: cần là số nguyên từ 1000 đến 2100 (đang là “20l5”).",
+        "Điểm: cần là số nguyên từ 1 đến 10 (đang là “11”).",
+        "Số chương: cần là số nguyên từ 0 trở lên (đang là “-1”).",
+        "Tiến độ: tối đa 50 ký tự.",
+        "Định dạng: “Manga” không có trong danh sách: Truyện chữ, Truyện tranh, Khác.",
+        "Trạng thái: “Đã xem” không có trong danh sách: "
+        "Muốn đọc, Đang đọc, Đã đọc, Tạm dừng, Bỏ dở.",
+        "Yêu thích: ghi ✓ nếu có, để trống nếu không (đang là “yes”).",
+        "Nhận xét: cần chữ, số hoặc danh sách chữ.",
+        "Quốc gia: không tìm thấy “??” trong danh sách.",
+    }
+    assert preview("Tên\nA,B".encode(), file_kind=FileKind.CSV).rows[0].errors[0].message == (
+        "Dòng có nhiều ô hơn số cột."
+    )
+
+
+def test_tags_resolve_groups_and_refuse_unavailable_or_incompatible_tags() -> None:
+    profile = vault.create_group(mode=PRIVATE, name="CANARY-PRIVATE Hồ sơ")
+    first = Tag.objects.get(group__normalized="kết thúc", normalized="he")
+    vault.create_tag(profile.pk, mode=PRIVATE, name="HE")
+    data = json_file(
+        {"Tên": "A", "Tag": "he; Võ Hiệp, Gì đó: BE"},
+        {"Tên": "B", "Tag": ["Kết thúc: HE", "BE"]},
+    )
+    assert set(messages(data)) == {
+        "Tag: “he” có ở nhiều nhóm (Kết thúc, CANARY-PRIVATE Hồ sơ); ghi “Nhóm: he”.",
+        "Tag: “Võ Hiệp” chưa có. Tạo tag trong admin (Tag, chọn nhóm) rồi tải file lên lại.",
+        "Tag: không có nhóm “Gì đó”.",
+        "Tag: nhóm “Kết thúc” chỉ chọn một tag.",
+    }
+    valid = json_file({"Tên": "C", "Tag": "kết THÚC: he, Kết thúc: HE"})
+    write(valid, chosen={1})
+    assert list(reads.list_entry_tags(Fiction.objects.get().pk, mode=PRIVATE)) == [first]
+    assert reads.find_tags("he", mode=PrivacyMode.PUBLIC) == [first]
+    unknown_mode: Any = object()
+    assert reads.find_tags("he", mode=unknown_mode) == [first]
+
+
+@pytest.mark.parametrize(("given", "code"), [("trung QUỐC", "CN"), ("cHiNa", "CN"), ("cn", "CN")])
+def test_references_use_vietnamese_english_or_code(given: str, code: str) -> None:
+    data = json_file({"Tên": "Thử", "Quốc gia": given})
+    write(data, chosen={1})
+    country = Fiction.objects.get().country
+    assert country is not None
+    assert country.code == code
+
+
+def test_preview_classifies_rows_and_lists_primary_names_with_trash_state() -> None:
+    existing = make_fiction("Tên chính CANARY-PRIVATE", nsfw=True)
+    vault.add_name(
+        existing.pk,
+        mode=PRIVATE,
+        text="Bí danh",
+        language=NameLanguage.OTHER,
+        primary=False,
+        now=T0,
+    )
+    vault.trash_entry(existing.pk, mode=PRIVATE, now=T0)
+    make_fiction("Rồng Đỏ")
+    data = json_file(
+        {"Tên": "Mặt trăng"},
+        {"Tên": "Bí danh"},
+        {"Tên": "Rồng Xanh"},
+        {"Tên": "?"},
+    )
+    shown = preview(data)
+    assert [(row.status, row.ticked) for row in shown.rows] == [
+        (RowStatus.NEW, True),
+        (RowStatus.EXISTS, False),
+        (RowStatus.SIMILAR, True),
+        (RowStatus.ERROR, False),
+    ]
+    assert shown.summary == "1 dòng mới · 1 đã có · 1 có thể trùng · 1 lỗi."
+    assert shown.rows[1].matches[0].name == "Tên chính CANARY-PRIVATE"
+    assert shown.rows[1].matches[0].in_trash
+    assert shown.rows[1].matches[0].entry_id == existing.pk
+    assert shown.fingerprint == preview(data).fingerprint
+    make_fiction("Mặt trăng")
+    assert shown.fingerprint != preview(data).fingerprint
+
+
+@pytest.mark.parametrize(
+    ("text", "kind", "expected"),
+    [
+        ("Tên,Tên khác\nMột,Hai\nHAI,Ba", FileKind.CSV, "Tên: trùng với dòng 2."),
+        (
+            '[{"Tên":"Một"},{"Tên":"Hai","Tên khác":["Một"]}]',
+            FileKind.JSON,
+            "Tên: trùng với mục 1.",
+        ),
+    ],
+)
+def test_same_name_in_an_earlier_row(
+    text: str,
+    kind: FileKind,
+    expected: str,
+) -> None:
+    assert preview(text.encode(), file_kind=kind).rows[1].errors[0].message == expected
+
+
+@pytest.mark.parametrize("mode", [PrivacyMode.PUBLIC, "PRIVATE", None])
+def test_import_refuses_public_or_unknown_mode(mode: Any) -> None:
+    data = json_file({"Tên": "CANARY-PRIVATE"})
+    with pytest.raises(ImportNeedsPrivateMode, match="Mở khóa chế độ riêng tư"):
+        preview_import("fiction", mode=mode, file_kind=FileKind.JSON, data=data)
+    with pytest.raises(ImportNeedsPrivateMode):
+        run_import(
+            "fiction",
+            mode=mode,
+            now=T0,
+            file_kind=FileKind.JSON,
+            data=data,
+            chosen={1},
+            fingerprint="",
+        )
+
+
+def test_people_can_match_once_be_ambiguous_or_have_the_wrong_role() -> None:
+    for text in ("Một người", "Một người", "Người duy nhất"):
+        people.create_person(
+            mode=PRIVATE,
+            now=T0,
+            names=[vault.NewName(text, NameLanguage.OTHER)],
+            role=PersonRole.CREATOR,
+        )
+    invalid = json_file({"Tên": "Sách", "Tác giả": "Một người; Ai (Đạo diễn)"})
+    assert messages(invalid) == [
+        "Tác giả: có 2 người tên “Một người”. Bỏ tên này khỏi file rồi gắn người sau khi nhập.",
+        "Tác giả: vai trò “Đạo diễn” không dùng ở đây; dùng: Tác giả, Họa sĩ, Khác.",
+    ]
+    write(json_file({"Tên": "Sách", "Tác giả": "người DUY NHẤT"}), chosen={1})
+    assert Person.objects.count() == 3
+    assert Credit.objects.get().role == "author"
+
+
+def test_film_links_live_stories_and_writes_ordered_credits() -> None:
+    story = make_fiction("Truyện nguồn")
+    gone = make_fiction("Truyện cũ")
+    vault.trash_entry(gone.pk, mode=PRIVATE, now=T0)
+    make_fiction("Truyện trùng")
+    make_fiction("Truyện trùng")
+    assert messages(
+        json_file(
+            {"Tên": "A", "Chuyển thể từ": "Truyện cũ"},
+            {"Tên": "B", "Chuyển thể từ": "Truyện trùng"},
+        ),
+        module="film",
+    ) == [
+        "Chuyển thể từ: không có truyện tên “Truyện cũ”.",
+        "Chuyển thể từ: có 2 truyện tên “Truyện trùng”. Để trống rồi gắn sau khi nhập.",
+    ]
+    data = json_file(
+        {
+            "Tên": "Phim thử",
+            "Đạo diễn": "Người A",
+            "Diễn viên": ["Người B (vai C)", "Người D"],
+            "Người tham gia khác": "Người E (Biên kịch)",
+            "Chuyển thể từ": " TRUYỆN nguồn ",
+            "Trạng thái": "Đã xem",
+        }
+    )
+    write(data, chosen={1}, module="film")
+    film = Film.objects.get()
+    assert (film.format, film.style, film.adapted_from_id, film.status) == (
+        FilmFormat.OTHER,
+        FilmStyle.OTHER,
+        story.pk,
+        "done",
+    )
+    assert list(Credit.objects.order_by("position").values_list("role", "character")) == [
+        ("director", ""),
+        ("actor", "C"),
+        ("actor", ""),
+        ("screenwriter", ""),
+    ]
+
+
+def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person() -> None:
+    tag = Tag.objects.get(normalized="cổ trang")
+    data = json_file(
+        {"Tên": "Bỏ qua", "Tác giả": "Cây CANARY-PRIVATE", "Riêng tư": True},
+        {
+            "  TÊN  ": "Một CANARY-PRIVATE",
+            "Tên khác": "  Một khác; Một nữa ",
+            "NSFW": True,
+            "Tác giả": "Cây CANARY-PRIVATE",
+            "Tag": tag.name,
+            "Điểm": 9,
+            "Yêu thích": "✓",
+            "Năm": 2015,
+            "Ngôn ngữ gốc": "en",
+            "Số chương": 1200,
+            "Trạng thái": "đã ĐỌC",
+            "Phát hành": "Hoàn thành",
+            "Tiến độ": "Extra 2",
+            "Nhận xét": "A\nB",
+        },
+        {"Tên": "Một phim", "Tác giả": "cây CANARY-PRIVATE"},
+        {"Tên": "Ba CANARY-PRIVATE", "Riêng tư": "x"},
+    )
+    before = SyncChange.objects.count()
+    result = write(data, chosen={4, 2, 3})
+    assert result.message == "Đã nhập 3 truyện, bỏ qua 1 dòng."
+    assert (result.written, result.skipped) == (3, 1)
+    first, second, third = Fiction.objects.order_by("id")
+    assert [n.text for n in reads.list_names(first.pk, mode=PRIVATE)] == [
+        "Một CANARY-PRIVATE",
+        "Một khác",
+        "Một nữa",
+    ]
+    assert not EntryName.objects.filter(entry=first).exclude(language=NameLanguage.OTHER).exists()
+    assert (first.format, first.status, first.release_status, first.progress) == (
+        FictionFormat.OTHER,
+        "done",
+        "completed",
+        "Extra 2",
+    )
+    assert first.original_language is not None
+    assert (first.year, first.chapter_count, first.original_language.code) == (2015, 1200, "en")
+    assert (first.rating, first.favorite, first.review, first.nsfw) == (9, True, "A\nB", True)
+    assert reads.list_entry_tags(first.pk, mode=PRIVATE) == [tag]
+    assert third.sensitivity_override == Sensitivity.PRIVATE
+    person = Person.objects.get()
+    assert person.sensitivity_override == Sensitivity.PRIVATE
+    assert Credit.objects.filter(person=person, work__in=[first, second]).count() == 2
+    assert (
+        reads.find_live_entries(
+            "cây CANARY-PRIVATE",
+            kind="people.person",
+            mode=PrivacyMode.PUBLIC,
+        )
+        == []
+    )
+    assert SyncChange.objects.count() > before + 3
+
+
+def test_even_an_unticked_error_blocks_all_writes() -> None:
+    data = json_file({"Tên": "A"}, {"Tên": "B", "Điểm": 11})
+    with pytest.raises(ImportHasErrors):
+        write(data, chosen={1})
+    assert Fiction.objects.count() == 0
+
+
+def test_changed_preview_does_not_write_until_acknowledged() -> None:
+    data = json_file({"Tên": "A"}, {"Tên": "B"})
+    initial = preview(data)
+    manual = make_fiction("A")
+    with pytest.raises(PreviewChanged) as caught:
+        write(data, chosen={1, 2}, fingerprint=initial.fingerprint)
+    assert not caught.value.preview.rows[0].ticked
+    assert list(Fiction.objects.all()) == [manual]
+    result = write(data, chosen={2}, fingerprint=caught.value.preview.fingerprint)
+    assert result.message == "Đã nhập 1 truyện, bỏ qua 1 dòng."
+
+
+def test_nothing_chosen_including_ids_from_outside_the_file() -> None:
+    data = json_file({"Tên": "A"})
+    with pytest.raises(NothingChosen, match=r"Chưa chọn dòng nào để nhập\."):
+        write(data, chosen={99})
+    assert not Fiction.objects.exists()
+
+
+def test_a_late_service_error_rolls_back_works_people_and_outbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.fiction import imports
+
+    def fail_second(**kwargs: Any) -> Fiction:
+        if kwargs["names"][0].text == "B":
+            raise vault.InvalidWorkValue
+        return create_fiction(**kwargs)
+
+    monkeypatch.setattr(imports, "create_fiction", fail_second)
+    data = json_file({"Tên": "A", "Tác giả": "Người A"}, {"Tên": "B"})
+    before = SyncChange.objects.count()
+    with pytest.raises(RowWriteFailed) as caught:
+        write(data, chosen={1, 2})
+    assert caught.value.preview.rows[1].errors[-1].message == vault.InvalidWorkValue.public_message
+    assert not Fiction.objects.exists()
+    assert not Person.objects.exists()
+    assert SyncChange.objects.count() == before

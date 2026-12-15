@@ -1,0 +1,82 @@
+{% extends "admin/base_site.html" %}
+{% block title %}Nhập từ file{% endblock %}
+{% block content_title %}<h1>Nhập {{ importer.title }} từ file</h1>{% endblock %}
+{% block content %}
+{% if message %}
+  <ul class="messagelist"><li{% if success %} class="success"{% endif %}>
+    {{ message }}
+    {% if success %}<a href="{{ list_url }}">Mở danh sách {{ importer.title }}</a>{% endif %}
+  </li></ul>
+{% endif %}
+
+<p>Mỗi dòng (hoặc mỗi mục JSON) là một {{ importer.noun }}. Chỉ cột Tên là bắt buộc. File có lỗi thì chưa dòng nào được ghi.</p>
+<form method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  <label for="id_import_file">File CSV hoặc JSON</label>
+  <input type="file" id="id_import_file" name="file" accept=".csv,.json" required>
+  <button type="submit" name="action" value="preview">Xem trước</button>
+  <a href="{% url 'portability:template' importer.module %}">Tải file mẫu CSV</a>
+</form>
+
+{% if preview %}
+  <p>{{ preview.summary }}</p>
+  {% if preview.error_count %}
+    <p class="errornote">Sửa {{ preview.error_count }} lỗi trong file rồi tải lên lại. Chưa có dòng nào được ghi.</p>
+  {% endif %}
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="fingerprint" value="{{ preview.fingerprint }}">
+    <div class="results">
+      <table>
+        <thead>
+          <tr><th scope="col">{{ preview.first_column }}</th><th scope="col">Tên</th>
+            <th scope="col">Tình trạng</th><th scope="col">Nhập</th><th scope="col">Chi tiết</th></tr>
+        </thead>
+        <tbody>
+        {% for row in preview.rows %}
+          <tr>
+            <th scope="row">{{ row.label }}</th>
+            <td>{{ row.name }}</td>
+            <td>{{ row.status_label }}</td>
+            <td>{% if not row.errors %}
+              <input type="checkbox" name="chosen" value="{{ row.number }}" aria-label="Nhập {{ row.label }}" {% if row.ticked %}checked{% endif %}>
+            {% endif %}</td>
+            <td>
+              {% if row.errors %}
+                <ul>{% for error in row.errors %}<li>{{ error.message }}</li>{% endfor %}</ul>
+              {% elif row.matches %}
+                <ul>{% for match in row.matches %}
+                  <li>{% if match.in_trash %}
+                    <a href="{% url 'portability:trash_match' importer.module match.entry_id %}" target="_blank" rel="noopener">{{ match.name }}</a> (trong thùng rác)
+                  {% else %}
+                    <a href="{% url change_url match.entry_id %}" target="_blank" rel="noopener">{{ match.name }}</a>
+                  {% endif %}</li>
+                {% endfor %}</ul>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="submit-row">
+      <button type="submit" name="action" value="import"{% if preview.error_count %} disabled{% endif %}>Nhập</button>
+      <button type="submit" name="action" value="cancel">Hủy</button>
+    </div>
+  </form>
+{% endif %}
+
+<h2>Các cột</h2>
+<table>
+  <thead><tr><th scope="col">Cột</th><th scope="col">Bắt buộc</th>
+    <th scope="col">Cách ghi</th><th scope="col">Ví dụ</th></tr></thead>
+  <tbody>
+  {% for column in importer.columns %}
+    <tr><th scope="row">{{ column.heading }}</th><td>{{ column.required|yesno:"Có,Không" }}</td>
+      <td>{{ column.how }}</td><td>{{ column.example }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<h2>Ví dụ JSON</h2>
+<pre>{{ example }}</pre>
+{% endblock %}

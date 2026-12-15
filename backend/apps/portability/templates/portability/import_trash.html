@@ -1,0 +1,5 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>{{ entry.pv_primary_name }} (trong thùng rác)</p>
+<p><a href="{% url 'portability:import' importer.module %}">Nhập {{ importer.title }} từ file</a></p>
+{% endblock %}

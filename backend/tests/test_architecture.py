@@ -36,6 +36,7 @@ ALLOWED_NAMES = {
         "RATING_MAX",
         "RATING_MESSAGE",
         "WORK_FIELD_ORDER",
+        "WORK_PROGRESS_MAX_LENGTH",
     },
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {
@@ -103,6 +104,29 @@ ALLOWED_NAMES = {
     },
     # A module registers its markdown exporter (docs/modules/portability.md).
     "apps.portability.exporters": {"Exporter", "ExportRow", "register"},
+    # A module registers its import strategy; shared columns and parsing are pure or
+    # resolve through vault, and people supplies the work importers' credit strategy.
+    "apps.portability.importers": {
+        "CheckedRow",
+        "Column",
+        "ImportContext",
+        "Importer",
+        "RowError",
+        "register",
+    },
+    "apps.portability.parse": {"Cell", "match_label", "split_credit", "split_several"},
+    "apps.portability.work_columns": {
+        "WorkValues",
+        "cell_text",
+        "check_work_cells",
+        "name_error",
+        "read_int",
+        "read_label",
+        "valid_name",
+        "work_columns",
+        "write_work_extras",
+    },
+    "apps.people.imports": {"CreditValue", "check_credits", "write_credits"},
 }
 
 
@@ -427,13 +451,44 @@ def _mode_strings() -> set[str]:
 MODE_STRINGS = _mode_strings()  # `getattr(request, "session")` and the like
 
 
-def mode_deciders(source: str) -> list[str]:
+def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
     """What in `source` could decide the privacy mode: the session, the mode function, the
     session keys or the request attribute that carries the mode."""
+    tree = ast.parse(source)
+    allowed_sessions: set[ast.AST] = set()
+    # The import view stores only its waiting file in the session. Limit the
+    # exception to exact get, pop and bracket accesses to that one key.
+    key_definition = any(
+        isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "SESSION_KEY" for target in node.targets
+        )
+        and isinstance(node.value, ast.Constant)
+        and node.value.value == "portability_import"
+        for node in tree.body
+    )
+    if wait_file_session and key_definition:
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"get", "pop"}
+                and node.args
+                and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == "SESSION_KEY"
+            ):
+                allowed_sessions.add(node.func.value)
+            elif (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.slice, ast.Name)
+                and (node.slice.id == "SESSION_KEY")
+            ):
+                allowed_sessions.add(node.value)
     found = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and node.attr in {"session", "privacy_mode"}:
-            found.append(node.attr)
+            if node.attr != "session" or node not in allowed_sessions:
+                found.append(node.attr)
         elif isinstance(node, ast.Name) and node.id in {
             "privacy_mode",
             "UNLOCKED_AT_KEY",
@@ -463,6 +518,17 @@ def test_checker_finds_mode_deciders() -> None:
     }
 
 
+def test_checker_only_allows_the_import_file_session_key() -> None:
+    source = (
+        'SESSION_KEY = "portability_import"\n'
+        "request.session[SESSION_KEY] = {}\n"
+        "request.session.pop(SESSION_KEY, None)\n"
+        "request.session.get(SESSION_KEY)\n"
+        "request.session.get(some_other_key)\n"
+    )
+    assert mode_deciders(source, wait_file_session=True) == ["session"]
+
+
 def test_only_users_decides_the_privacy_mode() -> None:
     # The canary scan runs its full matrix in one session state and samples the others:
     # sound only while the mode is decided from the session in `users` alone, and handed
@@ -479,7 +545,12 @@ def test_only_users_decides_the_privacy_mode() -> None:
         for path in files
         for rel in [path.relative_to(backend).as_posix()]
         if "tests" not in Path(rel).parts and not any(rel.startswith(a) for a in allowed)
-        for found in [mode_deciders(path.read_text(encoding="utf-8"))]
+        for found in [
+            mode_deciders(
+                path.read_text(encoding="utf-8"),
+                wait_file_session=rel == "apps/portability/admin_views.py",
+            )
+        ]
         if found
     ]
     assert deciders == []

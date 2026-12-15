@@ -40,6 +40,7 @@ from tests.canary.scan import (
     positive_control,
     scan_public,
     send,
+    set_state,
     snapshot_public,
 )
 from tests.helpers import make_owner_client, unlock
@@ -107,6 +108,73 @@ def test_every_export_has_public_and_private_probes() -> None:
     assert {probe.path for probe in downloads if probe.returns_data} == {
         f"/api/export/{module}?include_private=true" for module in modules
     }
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("module", "query"), [("fiction", "synthetic story"), ("film", "synthetic film")]
+)
+def test_import_preview_and_template_are_private_admin_tools(
+    owner: Client,
+    fixtures: Fixtures,
+    module: str,
+    query: str,
+) -> None:
+    path = f"/admin/import/{module}/"
+    page = Probe(endpoint=("GET", path), path=path, returns_data=False)
+    template = Probe(
+        endpoint=("GET", f"{path}template.csv"),
+        path=f"{path}template.csv",
+        returns_data=False,
+    )
+    # The file has no canary. Any canary in the PRIVATE response comes from dedup.
+    preview = Probe(
+        endpoint=("POST", path),
+        path=path,
+        returns_data=True,
+        body='{"action":"preview"}',
+        multipart_files=(("file", "probe.json", json.dumps([{"Tên": query}]).encode()),),
+    )
+    probes = [page, template, preview]
+    assert scan_public(probes, fixtures, owner) == []
+    assert positive_control(probes, fixtures, owner) == []
+    with_private = snapshot_public(probes, fixtures, owner)
+    delete_private(fixtures)
+    assert snapshot_public(probes, fixtures, owner) == with_private
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("module", ["fiction", "film"])
+def test_import_trash_match_contains_no_private_data_in_public_mode(
+    owner: Client,
+    fixtures: Fixtures,
+    module: str,
+) -> None:
+    entry = Entry.objects.get(
+        kind=f"{module}.{module}",
+        deleted_at__isnull=False,
+        pk__in=fixtures.private_ids,
+    )
+    path = f"/admin/import/{module}/trash/{entry.pk}/"
+    for state in ("public", "expired", "garbage", "restart", "anonymous"):
+        response = set_state(state, owner).get(path)
+        assert response.status_code == 302
+        # The PIN or login redirect may repeat the UUID already in the request.
+        assert CANARY not in response["Location"]
+        assert CANARY.encode() not in response.content
+    unlock(owner)
+    visible = owner.get(path)
+    assert visible.status_code == 200
+    assert CANARY.encode() in visible.content
+    assert "no-store" in visible["Cache-Control"]
+    before = set_state("public", owner).get(path)
+    delete_private(fixtures)
+    after = set_state("public", owner).get(path)
+    assert (after.status_code, after["Location"], after.content) == (
+        before.status_code,
+        before["Location"],
+        before.content,
+    )
 
 
 @pytest.mark.django_db

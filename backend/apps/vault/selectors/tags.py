@@ -11,7 +11,7 @@ from django.db.models import Count, Q, QuerySet
 from apps.vault.models import Entry, EntryTag, Tag, TagGroup
 from apps.vault.selectors.visibility import NotFoundError, get_entry, visible
 from shared.privacy import PrivacyMode
-from shared.text import vietnamese_sort_key
+from shared.text import normalize_name, vietnamese_sort_key
 
 
 @dataclass(frozen=True)
@@ -93,6 +93,12 @@ def tags_by_entry(entries: QuerySet[Entry], *, mode: PrivacyMode) -> dict[UUID, 
 
 class TagNotFound(NotFoundError):
     """No tag with this id is visible in this mode (hidden and missing look alike)."""
+
+
+def find_tags(text: str, *, mode: PrivacyMode) -> list[Tag]:
+    """Exact tag across the groups this mode may see, in display order."""
+    tags = _visible_tags(mode=mode).filter(normalized=normalize_name(text)).select_related("group")
+    return sorted(tags, key=lambda tag: (tag.group.position, vietnamese_sort_key(tag.group.name)))
 
 
 def get_tag(tag_id: UUID, *, mode: PrivacyMode) -> Tag:

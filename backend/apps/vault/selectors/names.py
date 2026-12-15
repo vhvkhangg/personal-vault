@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from apps.vault.selectors.visibility import (
     EntryNotFound,
     _allowed_children,
     get_entry,
+    visible,
     visible_children,
 )
 from shared.privacy import PrivacyMode
@@ -123,6 +125,19 @@ def find_duplicates(
 def list_names(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[EntryName]:
     entry = get_entry(entry_id, mode=mode)
     return EntryName.objects.filter(entry=entry).order_by("-is_primary", "id")
+
+
+def find_live_entries(text: str, *, kind: str, mode: PrivacyMode) -> list[Entry]:
+    """One result per live entry even if several of its names normalise alike."""
+    names = EntryName.objects.filter(normalized=normalize_name(text))
+    entries = Entry.objects.filter(kind=kind, pk__in=names.values("entry_id"))
+    return list(visible(entries, mode=mode).order_by("pk"))
+
+
+def dedup_primary_names(ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID, str]:
+    """Primary names for visible dedup matches, which may include the trash."""
+    names = EntryName.objects.filter(entry_id__in=ids, is_primary=True)
+    return dict(_dedup_scope(names, mode=mode).values_list("entry_id", "text"))
 
 
 def other_names_by_entry(entries: QuerySet[Entry], *, mode: PrivacyMode) -> dict[UUID, list[str]]:

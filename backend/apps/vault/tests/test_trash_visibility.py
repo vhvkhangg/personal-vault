@@ -10,7 +10,9 @@ from apps.vault import services
 from apps.vault.models import Entry, NameLanguage, Tag
 from apps.vault.selectors import (
     EntryNotFound,
+    dedup_primary_names,
     find_duplicates,
+    find_live_entries,
     in_trash,
     list_tag_groups,
     list_trash,
@@ -104,6 +106,36 @@ def test_live_dedup_matches_are_not_marked() -> None:
     )
     result = find_duplicates("còn sống", mode=PUBLIC, kind=None)
     assert [(m.entry_id, m.in_trash) for m in result.exact] == [(entry.pk, False)]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", [PUBLIC, PRIVATE, "PRIVATE"])
+def test_import_lookups_split_live_and_trashed_matches_by_visibility(mode: PrivacyMode) -> None:
+    names = {}
+    for private in (False, True):
+        for gone in (False, True):
+            name = "Mục CANARY-PRIVATE" if private else "Mục chung"
+            entry = make_entry(kind=PUBLIC_KIND, nsfw=private)
+            services.add_name(
+                entry.pk,
+                mode=PRIVATE,
+                text=name,
+                language=NameLanguage.VI,
+                primary=True,
+                now=T0,
+            )
+            if gone:
+                services.trash_entry(entry.pk, mode=PRIVATE, now=T0)
+            names[(private, gone)] = (entry.pk, name)
+
+    allowed = {
+        pk: name for (private, _), (pk, name) in names.items() if mode is PRIVATE or not private
+    }
+    assert dedup_primary_names({pk for pk, _ in names.values()}, mode=mode) == allowed
+    for private in (False, True):
+        pk, name = names[(private, False)]
+        matches = find_live_entries(name, kind=PUBLIC_KIND, mode=mode)
+        assert [entry.pk for entry in matches] == ([pk] if pk in allowed else [])
 
 
 # --- property: the two scopes split exactly what the mode may see ---------------------

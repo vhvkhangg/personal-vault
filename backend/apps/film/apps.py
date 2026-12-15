@@ -8,12 +8,15 @@ class FilmConfig(AppConfig):
 
     def ready(self) -> None:
         from apps.film.exports import EXPORTER
+        from apps.film.imports import IMPORTER
         from apps.film.models import Film
         from apps.film.search_sources import film_text
         from apps.portability.exporters import register as register_export
+        from apps.portability.importers import register as register_import
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
         register_kind(Film.entry_kind(), public_by_default=True)  # brief §6.1: PUBLIC
         register_source(Film.entry_kind(), film_text)
         register_export(EXPORTER)
+        register_import(IMPORTER)

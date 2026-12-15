@@ -20,6 +20,8 @@ APP_PORT = 8765  # keep scripts/start.cmd in sync
 # before the upload handler can silently drop their files.
 FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
 FILE_UPLOAD_MAX_MEMORY_SIZE = 200 * 1024 * 1024
+# A full import confirmation posts up to 1,000 checkboxes, CSRF, action and fingerprint.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1003
 
 INSTALLED_APPS = [
     # Before django.contrib.admin so their admin templates are used: users
