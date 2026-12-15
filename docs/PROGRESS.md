@@ -6,9 +6,9 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
-  (notes), 2 (collections), 3 (media), 4 (places) and 5 (feed) done. Next: slice 6
-  `portability` import 1 (Truyện and Phim from CSV/JSON), step **review (Claude)**:
-  `docs/plans/7-6-import.md` → Review. Phase 5 slice 10
+  (notes), 2 (collections), 3 (media), 4 (places), 5 (feed) and 6 (import 1) done.
+  Next: slice 7 `portability` import 2 (structured `.md`), step **spec (Claude)**.
+  Phase 5 slice 10
   (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
@@ -24,12 +24,16 @@ session-start hook prints it every time.
 | 4 People and accounts | person + relationship, accounts + platforms, follow log, quick check, credits (`people.md`) | 2026-11-30 |
 | 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore, slice 6 review items, a lost bundle of the other machine, restoring past an own lost bundle (`sync.md`); phase review 2 rounds; slice 10 (real run) left | slices 1–5 by 2026-12-02; slices 6–9 and review 2026-12-09 |
 | 6 Finance | wallets and categories (`finance.md`); review 3 rounds; Vietnamese for the older modules (`finance.md` → Slice 1b); review 2 rounds; ledger entries and balances (Slice 2); review 2 rounds; monthly report (Slice 3); review 1 round | 2026-12-13 |
-| 7 Remaining modules (in progress) | notes (`knowledge.md`; title, tags and Yêu thích in admin through the shared kit, `vault.md` → Phase 7); review 2 rounds; collections (`collection.md`; ordered items with notes, edited in one admin table); review 2 rounds; media (`media.md`; encrypted images in `PV-Media`, main image, per-image Riêng tư); review 2 rounds; places (`location.md`; address picked from the official ward and province list, coordinates and map link, photos); review 2 rounds; feed (`feed.md`; RSS sources, new articles local to each machine, saved articles as entries); review 2 rounds | slice 1 2026-12-13; slices 2–3 2026-12-14; slices 4–5 2026-12-15 |
+| 7 Remaining modules (in progress) | notes (`knowledge.md`; title, tags and Yêu thích in admin through the shared kit, `vault.md` → Phase 7); review 2 rounds; collections (`collection.md`; ordered items with notes, edited in one admin table); review 2 rounds; media (`media.md`; encrypted images in `PV-Media`, main image, per-image Riêng tư); review 2 rounds; places (`location.md`; address picked from the official ward and province list, coordinates and map link, photos); review 2 rounds; feed (`feed.md`; RSS sources, new articles local to each machine, saved articles as entries); review 2 rounds; import 1 (`portability.md` → Import; Truyện and Phim from CSV/JSON in admin, preview then write); review 2 rounds | slice 1 2026-12-13; slices 2–3 2026-12-14; slices 4–6 2026-12-15 |
 
 Known limits: a credit or a collection item with a trashed end keeps its old position
 number when others move (order only, `people` slice 5, `collection` slice 2).
 
 ## Next
+- Slice 7 plan: also take the three import nits left by the slice 6 review: "X ()"
+  under a column with a default role (Tác giả, Đạo diễn, Diễn viên) uses that role, not
+  the unknown-role text; `find_reference`'s `cache` becomes required (drop the `None`
+  path); the import canary also probes POST `action=import` and `action=cancel`.
 - Phase 7 (`docs/roadmap.md`): slice by slice; Phase 5 slice 10 (real run) when
   the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).

@@ -185,6 +185,29 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó. Nguồn đánh dấu NSFW
   hay Riêng tư thì bài của nó và bài lưu từ nó cũng riêng tư.
 
+### Nhập Truyện, Phim từ file
+
+Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục.
+- Trang chủ admin → hộp **Xuất / nhập dữ liệu** → dòng Truyện (hoặc Phim) → **Nhập từ
+  file**. Trang này liệt kê các cột (chỉ **Tên** là bắt buộc) và có một ví dụ JSON.
+- **Nhờ AI làm file**: chép danh sách truyện trên một trang web vào khung chat AI, dán
+  kèm bảng cột và ví dụ JSON trên trang, rồi nhờ "làm JSON theo các cột này". Lưu câu
+  trả lời thành tệp `truyen.json`.
+- **Dùng bảng tính**: bấm **Tải file mẫu CSV**, điền trong Google Sheets hoặc Excel. Với
+  Excel, khi lưu chọn **CSV UTF-8 (Comma delimited)**; kiểu "CSV" thường sẽ bị từ chối.
+  Excel tiếng Việt có thể mở file mẫu thành một cột duy nhất: lúc đó vào **Data → From
+  Text/CSV** để mở, hoặc dùng Google Sheets.
+- Chọn file → **Xem trước**. Mỗi dòng có một tình trạng: **Mới**, **Đã có** (tên trùng
+  một mục sẵn có, kèm link tới mục đó), **Có thể trùng** (tên gần giống) hoặc **Lỗi**
+  (ghi rõ lỗi gì). Dòng Mới và Có thể trùng được tick sẵn, dòng Đã có thì không; tick
+  lại tùy ý rồi bấm **Nhập**.
+- Chỉ cần một dòng lỗi là chưa dòng nào được ghi: sửa file rồi tải lên lại. Tag phải có
+  sẵn (tạo ở **Dữ liệu chung → Tag**). Tác giả, đạo diễn hay diễn viên chưa có thì app
+  tự tạo **Người sáng tác** mới. Ghi vai trò trong ngoặc, ví dụ "Mộc Lan (Họa sĩ)" hoặc
+  "Lê Hà (vai Tiểu Vân)".
+- Sau khi bấm Xem trước, file chờ 30 phút. Nhập chỉ thêm mục mới, không bao giờ sửa mục
+  đang có. Mỗi file tối đa 2 MB và 1.000 dòng.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
