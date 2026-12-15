@@ -7,7 +7,7 @@ session-start hook prints it every time.
 ## Now
 - **Phase 7 (remaining modules and import)**: slices in `docs/roadmap.md`; slices 1
   (notes), 2 (collections), 3 (media) and 4 (places) done. Slice 5 `feed`: spec
-  approved (`modules/feed.md`), step **implementing (Codex)**,
+  approved (`modules/feed.md`), step **review (Claude)**,
   `docs/plans/7-5-feed.md`. Phase 5 slice 10
   (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,

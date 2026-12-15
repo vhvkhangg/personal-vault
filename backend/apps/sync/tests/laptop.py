@@ -15,6 +15,8 @@ from uuid import UUID, uuid4
 
 from apps.collection.services import add_item
 from apps.collection.tests.factories import make_collection
+from apps.feed.tests.factories import article as make_article
+from apps.feed.tests.factories import source as make_source
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
@@ -89,6 +91,10 @@ def populate() -> UUID:
         platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
         person_id=a.pk,
     )  # fmt: skip
+    make_source(
+        url="https://bundle-feed.test/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True
+    )
+    make_article(summary="Bản đọc đã lưu trong bundle")
     people.add_decision(account.pk, mode=PRIVATE, now=T0, status=FollowStatus.FOLLOWED)
     vault.set_reference_common(
         ReferenceList.COUNTRY, Country.objects.get(code="VN").pk, mode=PRIVATE,

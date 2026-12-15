@@ -1,0 +1,417 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from django.db import transaction
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from apps.feed import selectors
+from apps.feed.adapters import FeedFetcher, FetchAnswer, FetchFailed
+from apps.feed.models import (
+    ARTICLE_URL_EXAMPLE,
+    FEED_URL_HELP,
+    SITE_MAX,
+    SUMMARY_MAX,
+    VALIDATOR_MAX,
+    Article,
+    FetchOutcome,
+    FetchState,
+    Item,
+    Source,
+)
+from apps.feed.parsing import UNTITLED, ParsedFeed, ParsedItem, parse_feed
+from apps.feed.parsing import clean_url as clean_url
+from apps.feed.selectors import ItemNotFound as ItemNotFound
+from apps.vault import services as vault
+from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
+from apps.vault.selectors import PRIMARY_NAME, PRIVATE_EXACT_MESSAGE, EntryNotFound, VaultError
+from shared.privacy import PrivacyMode, Sensitivity
+from shared.text import clean_multiline, vietnamese_sort_key
+
+logger = logging.getLogger(__name__)
+
+
+class InvalidFeedUrl(VaultError, ValueError):
+    public_message = (
+        "Địa chỉ phải bắt đầu bằng http:// hoặc https://, ví dụ: "
+        "https://vnexpress.net/rss/tin-moi-nhat.rss."
+    )
+
+
+class InvalidArticleUrl(VaultError, ValueError):
+    public_message = f"Link phải bắt đầu bằng http:// hoặc https://, ví dụ: {ARTICLE_URL_EXAMPLE}"
+
+
+class SummaryTooLong(VaultError, ValueError):
+    public_message = "Tóm tắt dài quá 600 ký tự."
+
+
+class InvalidPublishedAt(VaultError, ValueError):
+    public_message = "Ngày đăng cần có ngày và giờ hợp lệ."
+
+
+class SourceExists(VaultError, ValueError):
+    public_message = "Đã có nguồn tin với địa chỉ này."
+
+
+class PrivateSourceExists(SourceExists):
+    public_message = PRIVATE_EXACT_MESSAGE
+
+
+def check_source_url(text: object, *, mode: PrivacyMode, excluding: UUID | None = None) -> str:
+    url = clean_url(text)
+    if not url:
+        raise InvalidFeedUrl
+    match = selectors.source_address_match(url, mode=mode, excluding=excluding)
+    if match == "hidden":
+        raise PrivateSourceExists
+    if match is not None:
+        raise SourceExists
+    return url
+
+
+def check_article_url(text: object) -> str:
+    url = clean_url(text)
+    if not url:
+        raise InvalidArticleUrl
+    return url
+
+
+def clean_summary(text: object) -> str:
+    if not isinstance(text, str):
+        raise SummaryTooLong
+    cleaned = clean_multiline(text)
+    if len(cleaned) > SUMMARY_MAX:
+        raise SummaryTooLong
+    return cleaned
+
+
+def _site(url: str) -> str:
+    return (urlsplit(url).hostname or "").removeprefix("www.")[:SITE_MAX]
+
+
+def _published_at(value: object) -> datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, datetime):
+        raise InvalidPublishedAt
+    return timezone.make_aware(value) if timezone.is_naive(value) else value
+
+
+@transaction.atomic
+def create_source(
+    *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], url: str,
+    nsfw: bool = False, sensitivity_override: Sensitivity | None = None,
+) -> Source:  # fmt: skip
+    if not names:
+        raise vault.InvalidName
+    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
+    source = vault.create_entry(
+        Source, now=now, url=check_source_url(url, mode=mode),
+        nsfw=nsfw, sensitivity_override=sensitivity_override,
+    )  # fmt: skip
+    vault.ensure_still_visible(source.pk, mode=mode)
+    vault.add_names(source.pk, names, mode=mode, now=now)
+    return selectors.get_source(source.pk, mode=mode)
+
+
+@transaction.atomic
+def update_source(
+    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+) -> Source:
+    source = selectors.get_source(entry_id, mode=mode)
+    if set(changes) - {"url"}:
+        raise InvalidFeedUrl
+    if "url" not in changes or clean_url(changes["url"]) == source.url:
+        return source
+    source.url = check_source_url(changes["url"], mode=mode, excluding=entry_id)
+    vault.save_with_stamp(source, now=now, fields=["url"])
+    vault.ensure_still_visible(entry_id, mode=mode)
+    return selectors.get_source(entry_id, mode=mode)
+
+
+@transaction.atomic
+def create_article(
+    *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], url: str,
+    summary: str = "", published_at: datetime | None = None, nsfw: bool = False,
+    sensitivity_override: Sensitivity | None = None,
+) -> Article:  # fmt: skip
+    if not names:
+        raise vault.InvalidName
+    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
+    url = check_article_url(url)
+    article = vault.create_entry(
+        Article, now=now, url=url, site=_site(url), summary=clean_summary(summary),
+        published_at=_published_at(published_at), nsfw=nsfw,
+        sensitivity_override=sensitivity_override,
+    )  # fmt: skip
+    vault.ensure_still_visible(article.pk, mode=mode)
+    vault.add_names(article.pk, names, mode=mode, now=now)
+    return selectors.get_article(article.pk, mode=mode)
+
+
+@transaction.atomic
+def update_article(
+    entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+) -> Article:
+    article = selectors.get_article(entry_id, mode=mode)
+    if set(changes) - {"url", "summary", "published_at"}:
+        raise InvalidArticleUrl
+    fields: dict[str, object] = {}
+    if "url" in changes:
+        url = check_article_url(changes["url"])
+        fields.update(url=url, site=_site(url))
+    if "summary" in changes:
+        fields["summary"] = clean_summary(changes["summary"])
+    if "published_at" in changes:
+        fields["published_at"] = _published_at(changes["published_at"])
+    changed = [field for field, value in fields.items() if getattr(article, field) != value]
+    if changed:
+        for field in changed:
+            setattr(article, field, fields[field])
+        vault.save_with_stamp(article, now=now, fields=changed)
+        vault.ensure_still_visible(entry_id, mode=mode)
+    return article
+
+
+def fetch_message(outcome: str, *, status_code: int | None, new_count: int) -> str:
+    match outcome:
+        case FetchOutcome.NEW:
+            return f"{new_count} bài mới"
+        case FetchOutcome.NOTHING_NEW:
+            return "Không có bài mới"
+        case FetchOutcome.REFUSED:
+            return (
+                f"Trang từ chối cho app đọc RSS (lỗi {status_code}). "
+                "Hãy tìm địa chỉ RSS khác của trang."
+            )
+        case FetchOutcome.NOT_FOUND:
+            return (
+                f"Không tìm thấy RSS ở địa chỉ này (lỗi {status_code}). Hãy kiểm tra lại địa chỉ."
+            )
+        case FetchOutcome.HTTP_ERROR:
+            return f"Trang báo lỗi {status_code}. Hãy thử lại sau."
+        case FetchOutcome.NETWORK:
+            return "Không kết nối được tới trang (mạng lỗi hoặc trang không trả lời sau 20 giây)."
+        case FetchOutcome.TOO_LARGE:
+            return "RSS lớn quá 5 MB nên app bỏ qua."
+        case _:
+            return f"Địa chỉ này không phải RSS/Atom. {FEED_URL_HELP}"
+
+
+@dataclass(frozen=True)
+class SourceResult:
+    source_id: UUID
+    outcome: FetchOutcome
+    status_code: int | None
+    new_count: int
+    source_name: str
+
+    @property
+    def failed(self) -> bool:
+        return self.outcome not in (FetchOutcome.NEW, FetchOutcome.NOTHING_NEW)
+
+    def message(self) -> str:
+        return fetch_message(self.outcome, status_code=self.status_code, new_count=self.new_count)
+
+
+@dataclass(frozen=True)
+class FetchRun:
+    results: tuple[SourceResult, ...]
+
+    def summary_text(self) -> str:
+        if not self.results:
+            return "Chưa có nguồn tin nào. Hãy thêm ở Nguồn tin."
+        count = sum(result.new_count for result in self.results)
+        text = f"Đã lấy {len(self.results)} nguồn: {count} bài mới."
+        failed = [
+            f"{result.source_name}: {result.message()}" for result in self.results if result.failed
+        ]
+        if failed:
+            text += f" {len(failed)} nguồn lỗi — " + "; ".join(failed)
+        return text
+
+
+def _upsert_items(
+    items: QuerySet[Item], source: Source, parsed: ParsedFeed, *, now: datetime
+) -> int:
+    incoming: dict[str, ParsedItem] = {}
+    for item in parsed.items:
+        incoming.setdefault(item.key, item)
+    seen = items.filter(key__in=incoming)
+    existing = set(seen.values_list("key", flat=True))
+    items.filter(in_latest_feed=True).exclude(key__in=incoming).update(in_latest_feed=False)
+    seen.update(last_seen_at=now, in_latest_feed=True)
+    added = Item.objects.bulk_create([
+        Item(
+            source=source, key=key, url=item.url, title=item.title, summary=item.summary,
+            published_at=item.published_at, first_seen_at=now, last_seen_at=now,
+            in_latest_feed=True, sort_at=item.sort_at,
+        )
+        for key, item in incoming.items() if key not in existing
+    ])  # fmt: skip
+    return len(added)
+
+
+def _prune_items(items: QuerySet[Item], *, now: datetime) -> None:
+    items.filter(in_latest_feed=False, last_seen_at__lte=now - timedelta(days=30)).delete()
+    latest = items.order_by("-sort_at", "id").values("pk")[:500]
+    items.exclude(pk__in=latest).delete()
+
+
+def _outcome(answer: FetchAnswer, parsed: ParsedFeed | None, count: int) -> FetchOutcome:
+    if answer.status == 304:
+        return FetchOutcome.NOTHING_NEW
+    if answer.status in (401, 403, 429):
+        return FetchOutcome.REFUSED
+    if answer.status in (404, 410):
+        return FetchOutcome.NOT_FOUND
+    if answer.status >= 300:
+        return FetchOutcome.HTTP_ERROR
+    if parsed is None:
+        return FetchOutcome.NOT_A_FEED
+    return FetchOutcome.NEW if count else FetchOutcome.NOTHING_NEW
+
+
+def _validator(header: str) -> str:
+    if len(header) > VALIDATOR_MAX or "\r" in header or "\n" in header:
+        return ""
+    return header
+
+
+@transaction.atomic
+def _record_fetch(
+    source: Source, reply: FetchAnswer | FetchFailed, parsed: ParsedFeed | None,
+    *, mode: PrivacyMode, now: datetime,
+) -> SourceResult | None:  # fmt: skip
+    try:
+        current = selectors.get_source(source.pk, mode=mode)
+    except EntryNotFound:
+        return None
+    state = getattr(current, "fetchstate", None)
+    if current.url != source.url:
+        return None
+    moved = state is not None and state.fetched_url != current.url
+    if state is not None and not moved and state.checked_at > now:
+        return None
+    items = selectors.items_for_fetch(current.pk, mode=mode)
+    if moved:
+        items.filter(in_latest_feed=True).update(in_latest_feed=False)
+    code = None if isinstance(reply, FetchFailed) else reply.status
+    count = 0
+    if parsed is not None or code == 304:
+        if parsed is not None:
+            count = _upsert_items(items, current, parsed, now=now)
+        else:
+            items.filter(in_latest_feed=True).update(last_seen_at=now)
+        _prune_items(items, now=now)
+    outcome = reply.outcome if isinstance(reply, FetchFailed) else _outcome(reply, parsed, count)
+    defaults: dict[str, object] = {
+        "checked_at": now,
+        "outcome": outcome,
+        "status_code": code,
+        "new_count": count,
+        "fetched_url": current.url,
+    }
+    if isinstance(reply, FetchAnswer) and reply.status == 200 and parsed is not None:
+        defaults.update(etag=_validator(reply.etag), last_modified=_validator(reply.last_modified))
+    elif moved:
+        defaults.update(etag="", last_modified="")
+    FetchState.objects.update_or_create(source=current, defaults=defaults)
+    logger.info("feed fetch source_id=%s outcome=%s", current.pk, outcome.value)
+    return SourceResult(
+        current.pk, outcome, code, count, getattr(current, PRIMARY_NAME, None) or ""
+    )
+
+
+def _validators(source: Source) -> dict[str, str]:
+    state = getattr(source, "fetchstate", None)
+    if state is None or state.fetched_url != source.url:
+        return {"etag": "", "last_modified": ""}
+    return {"etag": state.etag, "last_modified": state.last_modified}
+
+
+def fetch_sources(
+    source_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime, fetcher: FeedFetcher
+) -> FetchRun:
+    sources = selectors.sources_to_fetch(source_ids, mode=mode)
+    if not sources:
+        return FetchRun(())
+    results = []
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [
+            executor.submit(fetcher.fetch, source.url, **_validators(source)) for source in sources
+        ]
+        for source, future in zip(sources, futures, strict=True):
+            reply: FetchAnswer | FetchFailed
+            try:
+                reply = future.result()
+            except FetchFailed as error:
+                reply = error
+            parsed = (
+                parse_feed(reply.body, now=now)
+                if isinstance(reply, FetchAnswer) and 200 <= reply.status < 300
+                else None
+            )
+            result = _record_fetch(source, reply, parsed, mode=mode, now=now)
+            if result is not None:
+                results.append(result)
+    # A sync hide may land while another source in the same run is still replying.
+    visible_ids = selectors.visible_source_ids([result.source_id for result in results], mode=mode)
+    visible = [result for result in results if result.source_id in visible_ids]
+    visible.sort(key=lambda result: (vietnamese_sort_key(result.source_name), result.source_id))
+    return FetchRun(tuple(visible))
+
+
+@dataclass(frozen=True)
+class SaveResult:
+    saved: tuple[UUID, ...]
+    already_saved: int
+    no_link: int
+
+    def message(self) -> str:
+        text = f"Đã lưu {len(self.saved)} bài." if self.saved else "Chưa lưu bài nào."
+        if self.already_saved:
+            text += f" {self.already_saved} bài đã lưu từ trước, bỏ qua."
+        if self.no_link:
+            text += f" {self.no_link} bài không có link nên không lưu được."
+        return text
+
+
+def _saved_title(item: Item) -> str:
+    for text in (item.title, item.summary[:80]):
+        if vault.normalized_if_valid(text, max_length=NAME_MAX_LENGTH) is not None:
+            return text
+    return UNTITLED
+
+
+@transaction.atomic
+def save_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime) -> SaveResult:
+    saved: list[UUID] = []
+    links: set[str] = set()
+    already_saved = no_link = 0
+    for item in selectors.items_to_save(item_ids, mode=mode):
+        if not item.url:
+            no_link += 1
+        elif item.saved or item.url in links:
+            already_saved += 1
+        else:
+            source = item.source
+            override = (
+                Sensitivity.PRIVATE if source.sensitivity_override == Sensitivity.PRIVATE else None
+            )
+            copied = create_article(
+                mode=mode, now=now, names=[vault.NewName(_saved_title(item), NameLanguage.VI)],
+                url=item.url, summary=item.summary, published_at=item.published_at,
+                nsfw=source.nsfw, sensitivity_override=override,
+            )  # fmt: skip
+            saved.append(copied.pk)
+            links.add(item.url)
+    return SaveResult(tuple(saved), already_saved, no_link)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
+from html.parser import HTMLParser
 
 # Han, Hiragana, Katakana, Hangul (syllables and jamo), CJK punctuation and full-width
 # forms: scripts written without spaces between words.
@@ -26,6 +27,44 @@ _CJK_RANGES = (
 def clean_multiline(text: str) -> str:
     """Store paragraph text in NFC with LF line endings and no outer whitespace."""
     return unicodedata.normalize("NFC", text).replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+_BLOCK_TAGS = frozenset(
+    {"address", "article", "aside", "blockquote", "br", "div", "dl", "dt", "dd", "footer",
+     "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "ol", "p", "pre",
+     "section", "table", "td", "th", "tr", "ul"}
+)  # fmt: skip
+_DROPPED_TAGS = frozenset({"script", "style"})
+
+
+class _PlainText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.hidden: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _DROPPED_TAGS:
+            self.hidden = tag
+        elif tag in _BLOCK_TAGS and self.hidden is None:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self.hidden:
+            self.hidden = None
+        elif tag in _BLOCK_TAGS and self.hidden is None:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self.hidden is None:
+            self.parts.append(data)
+
+
+def html_to_text(text: str) -> str:
+    parser = _PlainText()
+    parser.feed(text)
+    parser.close()
+    return " ".join(unicodedata.normalize("NFC", "".join(parser.parts)).split())
 
 
 def normalize_name(text: str) -> str:

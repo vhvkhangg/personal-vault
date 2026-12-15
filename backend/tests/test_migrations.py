@@ -33,6 +33,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "collection_collectionitem" not in tables
     assert "media_media" not in tables
     assert "location_place" not in tables
+    assert {"feed_source", "feed_article", "feed_item", "feed_fetchstate"}.isdisjoint(tables)
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
     assert {
@@ -50,6 +51,10 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "location_place",
         "location_province",
         "location_ward",
+        "feed_source",
+        "feed_article",
+        "feed_item",
+        "feed_fetchstate",
     } <= set(tables)
 
 

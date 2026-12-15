@@ -1,0 +1,172 @@
+from uuid import uuid4
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from apps.feed import selectors, services
+from apps.feed.adapters import FetchAnswer
+from apps.feed.models import FetchState, Item
+from apps.feed.tests.factories import (
+    ARTICLE_URL,
+    FEED_URL,
+    T0,
+    FakeFetcher,
+    article,
+    rss,
+    rss_item,
+    source,
+)
+from apps.vault import services as vault
+from apps.vault.models import SyncChange
+from apps.vault.selectors import PRIMARY_NAME, annotated_sensitivity
+from shared.privacy import PrivacyMode, Sensitivity
+
+PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
+pytestmark = pytest.mark.django_db
+
+
+def test_save_copies_article_fields_and_reports_repeats_and_missing_links() -> None:
+    feed = source()
+    body = rss(
+        "<item><title>Bài để lưu</title><description>Một tóm tắt</description>"
+        f"<link>{ARTICLE_URL}</link><pubDate>Tue, 15 Dec 2026 09:12:00 +0700</pubDate></item>",
+        rss_item("no-link", url=""),
+    )
+    services.fetch_sources(
+        [feed.pk], mode=PUBLIC, now=T0, fetcher=FakeFetcher({feed.url: FetchAnswer(200, body)})
+    )
+    linked = Item.objects.get(source=feed, url=ARTICLE_URL)
+    no_link = Item.objects.get(source=feed, url="")
+    first = services.save_items([linked.pk, no_link.pk], mode=PUBLIC, now=T0)
+    assert first.message() == "Đã lưu 1 bài. 1 bài không có link nên không lưu được."
+    (saved_id,) = first.saved
+    saved = selectors.get_article(saved_id, mode=PUBLIC)
+    assert getattr(saved, PRIMARY_NAME) == linked.title
+    assert (saved.url, saved.site, saved.summary, saved.published_at) == (
+        linked.url,
+        "example.test",
+        linked.summary,
+        linked.published_at,
+    )
+    assert annotated_sensitivity(saved) is Sensitivity.PUBLIC
+    assert selectors.list_items(mode=PUBLIC).get(pk=linked.pk).saved
+    second = services.save_items([linked.pk], mode=PUBLIC, now=T0)
+    assert second.message() == "Chưa lưu bài nào. 1 bài đã lưu từ trước, bỏ qua."
+    assert services.save_items([], mode=PUBLIC, now=T0).message() == "Chưa lưu bài nào."
+
+
+def test_same_link_in_one_batch_is_saved_once() -> None:
+    feed = source()
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one"), rss_item("two")))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    result = services.save_items(
+        list(Item.objects.values_list("pk", flat=True)), mode=PUBLIC, now=T0
+    )
+    assert len(result.saved) == result.already_saved == 1
+    assert result.message() == "Đã lưu 1 bài. 1 bài đã lưu từ trước, bỏ qua."
+
+
+def test_saving_a_title_without_letters_or_digits_uses_the_available_summary() -> None:
+    feed = source()
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one", title="!!!")))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    item = Item.objects.get(source=feed)
+    assert item.title == "!!!"
+    (saved_id,) = services.save_items([item.pk], mode=PUBLIC, now=T0).saved
+    assert getattr(selectors.get_article(saved_id, mode=PUBLIC), PRIMARY_NAME) == "Tóm tắt thử"
+
+
+def test_visibility_of_saved_flag_and_save_dedup_ignore_hidden_and_trashed_articles() -> None:
+    feed = source()
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one")))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    item_id = Item.objects.get(source=feed).pk
+    hidden = article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    assert selectors.list_items(mode=PRIVATE).get(pk=item_id).saved
+    assert not selectors.list_items(mode=PUBLIC).get(pk=item_id).saved
+    (copy,) = services.save_items([item_id], mode=PUBLIC, now=T0).saved
+    assert copy != hidden.pk
+    assert selectors.list_items(mode=PUBLIC).get(pk=item_id).saved
+    vault.trash_entry(copy, mode=PUBLIC, now=T0)
+    assert not selectors.list_items(mode=PUBLIC).get(pk=item_id).saved
+    assert services.save_items([item_id], mode=PUBLIC, now=T0).saved
+
+
+@pytest.mark.parametrize(("nsfw", "override"), [(True, None), (False, Sensitivity.PRIVATE)])
+def test_save_carries_source_sensitivity_and_public_batch_is_atomic(
+    nsfw: bool, override: Sensitivity | None
+) -> None:
+    public = source()
+    hidden = source(
+        url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=nsfw,
+        override=override,
+    )  # fmt: skip
+    fetcher = FakeFetcher({
+        public.url: FetchAnswer(200, rss(rss_item("public"))),
+        hidden.url: FetchAnswer(200, rss(rss_item(
+            "private", title="Bài CANARY-PRIVATE", url=f"{ARTICLE_URL}/CANARY-PRIVATE",
+        ))),
+    })  # fmt: skip
+    services.fetch_sources([], mode=PRIVATE, now=T0, fetcher=fetcher)
+    public_item, private_item = (Item.objects.get(source=feed).pk for feed in (public, hidden))
+    before = SyncChange.objects.count()
+    for invalid in (private_item, uuid4()):
+        with pytest.raises(services.ItemNotFound):
+            services.save_items([public_item, invalid], mode=PUBLIC, now=T0)
+    assert not selectors.list_articles(mode=PRIVATE).exists()
+    assert SyncChange.objects.count() == before
+    (saved_id,) = services.save_items([private_item], mode=PRIVATE, now=T0).saved
+    saved = selectors.get_article(saved_id, mode=PRIVATE)
+    assert (saved.nsfw, saved.sensitivity_override) == (nsfw, override)
+    assert not selectors.list_articles(mode=PUBLIC).exists()
+
+
+def test_source_trash_restore_purge_controls_items_and_state_but_not_saved_copy() -> None:
+    feed = source()
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one")))})
+    services.fetch_sources([feed.pk], mode=PRIVATE, now=T0, fetcher=fetcher)
+    item_id = Item.objects.get(source=feed).pk
+    (copy,) = services.save_items([item_id], mode=PRIVATE, now=T0).saved
+    vault.trash_entry(feed.pk, mode=PRIVATE, now=T0)
+    assert not selectors.list_items(mode=PRIVATE).exists()
+    assert not services.fetch_sources([], mode=PRIVATE, now=T0, fetcher=FakeFetcher()).results
+    vault.restore_entry(feed.pk, mode=PRIVATE, now=T0)
+    assert selectors.list_items(mode=PRIVATE).get().pk == item_id
+    vault.trash_entry(feed.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(feed.pk, mode=PRIVATE)
+    assert not Item.objects.filter(pk=item_id).exists()
+    assert not FetchState.objects.filter(pk=feed.pk).exists()
+    assert selectors.get_article(copy, mode=PRIVATE).pk == copy
+
+
+@settings(max_examples=12, deadline=None)
+@given(
+    nsfw=st.booleans(),
+    override=st.sampled_from([None, Sensitivity.PRIVATE, Sensitivity.PUBLIC]),
+    trashed=st.booleans(),
+)
+def test_items_are_visible_in_public_exactly_for_live_public_sources(
+    nsfw: bool, override: Sensitivity | None, trashed: bool
+) -> None:
+    from django.db import transaction
+
+    with transaction.atomic():
+        hidden = nsfw or override == Sensitivity.PRIVATE
+        marker = "CANARY-PRIVATE" if hidden else "public"
+        feed = source(
+            url=f"{FEED_URL}/{marker}", name=f"Nguồn {marker}", nsfw=nsfw, override=override,
+        )  # fmt: skip
+        body = rss(rss_item(
+            "one", title=f"Bài {marker}", summary=f"Tóm tắt {marker}",
+            url=f"{ARTICLE_URL}/{marker}",
+        ))  # fmt: skip
+        fake = FakeFetcher({feed.url: FetchAnswer(200, body)})
+        services.fetch_sources([feed.pk], mode=PRIVATE, now=T0, fetcher=fake)
+        if trashed:
+            vault.trash_entry(feed.pk, mode=PRIVATE, now=T0)
+        expected = [] if hidden or trashed else [feed.pk]
+        assert (
+            list(selectors.list_items(mode=PUBLIC).values_list("source_id", flat=True)) == expected
+        )
+        transaction.set_rollback(True)

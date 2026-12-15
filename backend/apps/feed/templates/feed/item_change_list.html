@@ -1,0 +1,29 @@
+{% extends "admin/change_list.html" %}
+{% block content_title %}
+{{ block.super }}
+{% if can_fetch %}
+<form method="post" action="{% url 'admin:feed_item_fetch_all' %}">
+  {% csrf_token %}
+  <button class="button" type="submit">Lấy bài mới từ mọi nguồn</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block search %}
+<div id="toolbar">
+  <form id="changelist-search" method="post" role="search">
+    {% csrf_token %}
+    <div>
+      <label for="searchbar" class="visually-hidden">Tìm bài mới</label>
+      <input type="search" id="searchbar" name="search" value="{{ feed_search }}" autocomplete="off">
+      <button type="submit" name="_feed_search" value="1">Tìm kiếm</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+{% block pagination %}
+{% if cl.full_result_count == 0 %}
+<p class="paginator">0 bài mới. Thêm nguồn tin rồi bấm Lấy bài mới từ mọi nguồn.</p>
+{% else %}
+{{ block.super }}
+{% endif %}
+{% endblock %}

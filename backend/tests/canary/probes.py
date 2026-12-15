@@ -19,6 +19,7 @@ from django.db.models import Model
 from django.utils import timezone
 
 from apps.collection.models import Collection, CollectionItem
+from apps.feed.models import Article, Item, Source
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
 from apps.finance.models import Category, LedgerEntry, Wallet
@@ -1340,6 +1341,83 @@ PROBES = [
         returns_data=True,
         differential_ignore=CHECK_BY_DESIGN,
     ),
+    *(
+        probe
+        for path, kind in (
+            ("/api/feed/sources", "feed.source"),
+            ("/api/feed/articles", "feed.article"),
+        )
+        for probe in (
+            Probe(endpoint=("GET", path), path=path, returns_data=True),
+            Probe(
+                endpoint=("POST", path),
+                path=path,
+                body=json.dumps(
+                    {
+                        "names": [{"text": f"Synthetic added {kind} {CANARY}", "language": "en"}],
+                        "url": f"https://added-feed.test/{CANARY}",
+                        "sensitivity_override": "PRIVATE",
+                    }
+                ),
+                returns_data=True,
+                mutates=True,
+                differential_ignore=("id",),
+            ),
+            Probe(endpoint=("GET", f"{path}/{{entry_id}}"), path=f"{path}/{ID}", returns_data=True),
+            Probe(
+                endpoint=("PATCH", f"{path}/{{entry_id}}"),
+                path=f"{path}/{ID}",
+                body='{"url": "https://edited-feed.test/new"}',
+                returns_data=True,
+                mutates=True,
+            ),
+            Probe(
+                endpoint=("POST", "/api/dedup"),
+                path="/api/dedup",
+                body=json.dumps({"text": NAME, "kind": kind}),
+                returns_data=True,
+                differential_ignore=CHECK_BY_DESIGN,
+            ),
+        )
+    ),
+    Probe(endpoint=("GET", "/api/feed/items"), path="/api/feed/items", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/feed/items"),
+        path=f"/api/feed/items?source={ID}",
+        returns_data=True,
+        targets=(Source,),
+    ),
+    Probe(
+        endpoint=("POST", "/api/feed/items/save"),
+        path="/api/feed/items/save",
+        body=json.dumps({"item_ids": [ID]}),
+        mutates=True,
+        targets=(Item,),
+        # The UUID is new on each rolled-back save; the message still has the saved count.
+        differential=True,
+        differential_ignore=("saved",),
+        returns_data=False,
+    ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/feed/fetch"),
+            path="/api/feed/fetch",
+            body=json.dumps({"source_ids": ids}),
+            mutates=True,
+            returns_data=True,
+            targets=(Source,),
+        )
+        for ids in ([], [ID])
+    ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/search/module"),
+            path="/api/search/module",
+            body=json.dumps({"text": text, "module": "feed"}),
+            returns_data=True,
+        )
+        for text in ("synthetic rss", "synthetic feed summary")
+    ),
     Probe(
         endpoint=("GET", "/api/provinces/{province_id}/wards"),
         path=f"/api/provinces/{LAM_DONG_ID}/wards",
@@ -1403,6 +1481,8 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/categories/{category_id}": (Category,),
     "/api/notes/{entry_id}": (Note,),
     "/api/places/{entry_id}": (Place,),
+    "/api/feed/sources/{entry_id}": (Source,),
+    "/api/feed/articles/{entry_id}": (Article,),
     "/api/collections/{entry_id}": (Collection,),
     "/api/collections/{entry_id}/items": (Collection,),
     "/api/collection-items/{item_id}": (CollectionItem,),

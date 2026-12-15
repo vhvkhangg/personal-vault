@@ -13,6 +13,7 @@ from ninja.security import django_auth
 
 from apps.collection.api import items_router as collection_items_router
 from apps.collection.api import router as collections_router
+from apps.feed.api import feed_router
 from apps.fiction.api import router as fiction_router
 from apps.film.api import episodes_router
 from apps.film.api import router as film_router
@@ -89,6 +90,7 @@ api.add_router("/collection-items", collection_items_router)
 api.add_router("/media", media_router)
 api.add_router("/places", places_router)
 api.add_router("/provinces", provinces_router)
+api.add_router("/feed", feed_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific

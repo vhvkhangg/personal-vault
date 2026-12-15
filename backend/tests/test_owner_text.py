@@ -152,6 +152,7 @@ def test_management_commands_explain_their_own_options_in_vietnamese(app: str, n
         ("collection", "Bộ sưu tập"),
         ("media", "Ảnh"),
         ("location", "Địa điểm"),
+        ("feed", "Nguồn tin"),
     ],
 )
 def test_app_label_matches_the_spec(app: str, label: str) -> None:
@@ -192,6 +193,9 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("users.User", "tài khoản đăng nhập"),
         ("finance.Wallet", "ví"),
         ("finance.Category", "danh mục"),
+        ("feed.Source", "nguồn tin"),
+        ("feed.Item", "bài mới"),
+        ("feed.Article", "bài đã lưu"),
     ],
 )
 def test_model_labels_match_the_spec(model: str, label: str) -> None:
@@ -200,6 +204,9 @@ def test_model_labels_match_the_spec(model: str, label: str) -> None:
 
 
 FIELD_TEXT = """\
+feed.Article|url|link|Ví dụ: https://example.com/bai-viet.
+feed.Article|summary|tóm tắt|
+feed.Article|published_at|ngày đăng|
 vault.Entry|sensitivity_override|mức nhạy cảm|Trống: theo mặc định của phần này. NSFW luôn riêng tư.
 vault.Entry|nsfw|NSFW|Bật: mục này luôn riêng tư.
 vault.Entry|rating|điểm|Từ 1 đến 10; để trống nếu chưa chấm.

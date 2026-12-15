@@ -15,6 +15,10 @@ import pytest
 from django.apps import apps as django_apps
 from django.db import connection
 
+from apps.feed import selectors as feed_reads
+from apps.feed import services as feed
+from apps.feed.adapters import FetchAnswer
+from apps.feed.tests.factories import FakeFetcher, rss, rss_item, source
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.finance import selectors as finance_reads
 from apps.finance import services as finance
@@ -223,6 +227,39 @@ def _applied() -> list[int]:
 
 
 # --- the rule table ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_fetch_after_a_synced_source_move_keeps_validators_with_the_old_address(
+    desktop: Path,
+) -> None:
+    original = source(
+        url="https://before.test/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True
+    )
+    prior = FakeFetcher(
+        {
+            original.url: FetchAnswer(200, rss(rss_item("old")), '"CANARY-PRIVATE"', "old date"),
+        }
+    )
+    feed.fetch_sources([original.pk], mode=PRIVATE, now=NOW, fetcher=prior)
+    saved = record_now(ENTRY_ENTITY, original.pk)
+    assert saved is not None
+    assert {"feed.item", "feed.fetchstate"}.isdisjoint(saved["children"])
+    address = "https://after.test/CANARY-PRIVATE"
+    saved["module"]["row"]["url"] = address
+    rev = new_id()
+    deliver(
+        desktop,
+        [item(ENTRY_ENTITY, original.pk, base=original.rev, rev=rev, record=with_rev(saved, rev))],
+    )
+    assert services.apply_received(now=NOW) == 1
+    assert feed_reads.get_source(original.pk, mode=PRIVATE).url == address
+    next_fetch = FakeFetcher({address: FetchAnswer(503)})
+    for offset in (1, 2):
+        feed.fetch_sources(
+            [original.pk], mode=PRIVATE, now=NOW + timedelta(seconds=offset), fetcher=next_fetch
+        )
+    assert next_fetch.calls == [(address, "", ""), (address, "", "")]
 
 
 @pytest.mark.django_db

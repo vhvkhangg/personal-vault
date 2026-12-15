@@ -27,6 +27,10 @@ from django.apps import apps as django_apps
 from django.db import models
 
 from apps.collection import services as collection
+from apps.feed import selectors as feed_reads
+from apps.feed import services as feed
+from apps.feed.adapters import FetchAnswer
+from apps.feed.tests.factories import FakeFetcher, rss, rss_item
 from apps.fiction import services as fiction
 from apps.fiction.models import FictionFormat
 from apps.fiction.tests.factories import T0
@@ -63,6 +67,15 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "knowledge.note": ENTRY,
+    "feed.source": ENTRY,
+    "feed.article": ENTRY,
+    "feed.item": (
+        NOT_SYNCED,
+        "fetched on each machine from the site; the saved copy is an Article",
+    ),
+    "feed.fetchstate": (
+        NOT_SYNCED, "fetched on each machine from the site; the saved copy is an Article",
+    ),
     "location.place": ENTRY,
     "location.province": (NOT_SYNCED, OFFICIAL_UNITS),
     "location.ward": (NOT_SYNCED, OFFICIAL_UNITS),
@@ -92,6 +105,9 @@ NOT_WRITES = {
     "load_admin_units": "the official reference list, never sent to the peer",
     "clean_place_fields": "a check", "parse_coordinates": "a value parser",
     "clean_body": "a check", "check_tag_choice": "a check",
+    "clean_url": "a check", "check_source_url": "a check", "check_article_url": "a check",
+    "clean_summary": "a check", "fetch_message": "formats a result",
+    "fetch_sources": "writes local fetch results only",
     "clean_description": "a check", "check_item_entry": "a check",
     "clean_item_note": "a check", "check_rank": "a check", "order_by_typed_numbers": "a check",
     "clean_group_name": "a check", "clean_reference_name": "a check",
@@ -239,6 +255,23 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
     def credits_of(work: str) -> list[Credit]:
         return list(Credit.objects.filter(work_id=ctx[work].pk).order_by("position"))
 
+    feed_address = "https://outbox-feed.test/rss"
+
+    def save_from_feed() -> feed.SaveResult:
+        source_id = ctx["feed"].pk
+        fetcher = FakeFetcher(
+            {
+                feed_address: FetchAnswer(
+                    200, rss(rss_item("outbox", url="https://outbox-feed.test/one"))
+                )
+            }
+        )
+        feed.fetch_sources([source_id], mode=PRIVATE, now=T0, fetcher=fetcher)
+        ids = list(
+            feed_reads.list_items(mode=PRIVATE, source_id=source_id).values_list("pk", flat=True)
+        )
+        return feed.save_items(ids, mode=PRIVATE, now=T0)
+
     return [
         ('create_wallet', lambda: put('wallet', finance.create_wallet(
             mode=PRIVATE, now=T0, names=[NewName('Ví CANARY-PRIVATE', NameLanguage.VI)],
@@ -261,6 +294,15 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             mode=PRIVATE, now=T0, names=name, body="Thử ghi chú"))),
         ("update_note", lambda: knowledge.update_note(
             ctx["note"].pk, mode=PRIVATE, now=T0, changes={"body": "Thử nội dung mới"})),
+        ("create_source", lambda: put("feed", feed.create_source(
+            mode=PRIVATE, now=T0, names=name, url=f"{feed_address}/original"))),
+        ("update_source", lambda: feed.update_source(
+            ctx["feed"].pk, mode=PRIVATE, now=T0, changes={"url": feed_address})),
+        ("save_items", save_from_feed),
+        ("create_article", lambda: put("article", feed.create_article(
+            mode=PRIVATE, now=T0, names=name, url="https://outbox-feed.test/manual"))),
+        ("update_article", lambda: feed.update_article(
+            ctx["article"].pk, mode=PRIVATE, now=T0, changes={"summary": "Tóm tắt mới"})),
         ("rename_entry", lambda: vault.rename_entry(
             ctx["note"].pk, mode=PRIVATE, now=T0, text="Tiêu đề mới")),
         ("create_fiction", lambda: put("story", fiction.create_fiction(

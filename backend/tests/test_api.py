@@ -49,6 +49,29 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(paths["/api/collections"]) == {"get", "post"}
     assert set(paths["/api/places"]) == {"get", "post"}
     assert set(paths["/api/places/{entry_id}"]) == {"get", "patch"}
+    for endpoint, methods in {
+        "/api/feed/sources": {"get", "post"},
+        "/api/feed/sources/{entry_id}": {"get", "patch"},
+        "/api/feed/fetch": {"post"},
+        "/api/feed/items": {"get"},
+        "/api/feed/items/save": {"post"},
+        "/api/feed/articles": {"get", "post"},
+        "/api/feed/articles/{entry_id}": {"get", "patch"},
+    }.items():
+        assert set(paths[endpoint]) == methods
+    assert {item["name"] for item in paths["/api/feed/items"]["get"]["parameters"]} == {
+        "source",
+        "since",
+        "limit",
+        "offset",
+    }
+    for endpoint in ("/api/feed/sources", "/api/feed/articles"):
+        assert {item["name"] for item in paths[endpoint]["get"]["parameters"]} == {
+            "tags",
+            "favorite",
+            "limit",
+            "offset",
+        }
     assert set(paths["/api/provinces"]) == {"get"}
     assert set(paths["/api/provinces/{province_id}/wards"]) == {"get"}
     assert {item["name"] for item in paths["/api/places"]["get"]["parameters"]} == {

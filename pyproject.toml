@@ -14,6 +14,7 @@ dependencies = [
     "pyrage==1.4.0",
     "keyring==25.7.0",
     "pillow==13.0.0",
+    "feedparser==6.0.14",
 ]
 
 [dependency-groups]
@@ -110,9 +111,9 @@ root_packages = ["config", "apps", "shared"]
 [[tool.importlinter.contracts]]
 name = "App layers: api/admin -> schemas -> services -> selectors -> adapters -> models"
 type = "layers"
-containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection", "apps.media", "apps.location"]
+containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection", "apps.media", "apps.location", "apps.feed"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources)", "(internal)", "(displays)", "(adapters)", "(reference_loader) | (admin_units)", "models"]
+layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources)", "(internal)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers: api -> selectors -> exporters -> render (no models)"

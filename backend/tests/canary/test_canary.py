@@ -15,6 +15,7 @@ import pytest
 from django.http import HttpResponse
 from django.test import Client
 
+from apps.feed import adapters as feed_adapters
 from apps.media.models import Media
 from apps.media.tests.factories import configure_drive
 from apps.portability.exporters import EXPORTERS
@@ -75,7 +76,9 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
 @pytest.fixture
 def fixtures(settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixtures:
     configure_drive(settings, tmp_path, monkeypatch)
-    return build_fixtures()
+    built = build_fixtures()
+    monkeypatch.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
+    return built
 
 
 def test_every_endpoint_is_probed_or_allowlisted() -> None:

@@ -10,6 +10,10 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from apps.collection.services import add_item, create_collection
+from apps.feed import selectors as feed_reads
+from apps.feed import services as feed
+from apps.feed.adapters import FetchAnswer
+from apps.feed.tests.factories import FakeFetcher, rss, rss_item
 from apps.fiction.models import FictionFormat
 from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
@@ -81,6 +85,7 @@ class Fixtures:
     public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
     public_collection: UUID | None = None  # one fixed PUBLIC parent for item writes
     private_wallet: UUID | None = None  # source for ledger writes with a second id
+    feed_fetcher: FakeFetcher = field(default_factory=FakeFetcher)
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
     probe_ids: dict[tuple[str, ...], list[UUID]] = field(default_factory=dict)
@@ -179,12 +184,54 @@ def build_fixtures() -> Fixtures:
     _collections(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _places(fixtures)
+    _feeds(fixtures)
     _tag_notes(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
+
+
+def _feeds(fixtures: Fixtures) -> None:
+    mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    hidden_sources = set()
+    for index, (nsfw, override) in enumerate(
+        [(False, None), (True, None), (False, Sensitivity.PRIVATE)]
+    ):
+        hidden = nsfw or override is not None
+        marker = f" {CANARY}" if hidden else ""
+        path = f"/{CANARY}" if hidden else ""
+        url = f"https://canary-feed.test/{index}/rss{path}"
+        name, title = f"Synthetic RSS {index}{marker}", f"Synthetic saved article {index}{marker}"
+        source = feed.create_source(
+            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)], url=url,
+            nsfw=nsfw, sensitivity_override=override,
+        )  # fmt: skip
+        saved = feed.create_article(
+            mode=mode, now=now, names=[NewName(title, NameLanguage.EN)],
+            # A hidden saved copy competes with the PUBLIC new item of the same link.
+            url=f"https://feed-items.test/{'0/new' if nsfw else f'{index}/saved{path}'}",
+            summary=f"Synthetic feed summary {index}{marker}", nsfw=nsfw,
+            sensitivity_override=override,
+        )  # fmt: skip
+        item = rss_item(
+            "item", title=f"Synthetic feed item {index}{marker}",
+            summary=f"Synthetic item summary {index}{marker}",
+            url=f"https://feed-items.test/{index}/new{path}",
+        )  # fmt: skip
+        fixtures.feed_fetcher.answers[url] = FetchAnswer(200, rss(item))
+        ids = fixtures.private_ids if hidden else fixtures.public_ids
+        for entry in (source, saved):
+            ids.extend([entry.pk, *entry.names.values_list("pk", flat=True)])
+        if hidden:
+            fixtures.private_names.extend([name, title])
+            hidden_sources.add(source.pk)
+    feed.fetch_sources([], mode=mode, now=now, fetcher=fixtures.feed_fetcher)
+    fixtures.feed_fetcher.answers[f"https://canary-feed.test/2/rss/{CANARY}"] = FetchAnswer(403)
+    for item_id, source_id in feed_reads.list_items(mode=mode).values_list("pk", "source_id"):
+        ids = fixtures.private_ids if source_id in hidden_sources else fixtures.public_ids
+        ids.append(item_id)
 
 
 def _places(fixtures: Fixtures) -> None:
