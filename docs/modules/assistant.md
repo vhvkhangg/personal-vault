@@ -489,3 +489,168 @@ cast) in an entry's text (owner, 2026-12-16: not now); metadata filters (tags, r
 
 Decisions (owner, 2026-12-16): a "Tìm trong" choice with Tất cả by default; linked
 names (authors, cast) stay out of an entry's text.
+
+## Slice 5 — deterministic lookups
+
+### What the owner gets
+- On every Reader page a link "Tra cứu trang này" opens a lookup for that page (a
+  character, a place, a skill: any page). It shows, without Ollama and without an LLM:
+  - **Xuất hiện lần đầu trong Cốt Truyện**: the chapter with the smallest number that
+    links to the page or mentions its name or one of its `aliases`, opened at that
+    section, with the reason ("Có liên kết tới trang này" or "Nhắc tên “Tiểu Phong”") and
+    a short excerpt;
+  - **Có trong {n} chương**: every such chapter, in chapter order;
+  - **Trang liên quan (một bước)**: the pages it links to and the pages that link to it.
+- The same answer through the API; slice 6 builds its answers on these two lookups
+  (brief §8, sample questions 2 and 3: the LLM only rewrites them, with citations).
+- Today the vault has no chapter yet (verified 2026-12-16: `CORE/Cốt Truyện` holds one
+  index page and no page has `chapter:`), so the first appearance shows the "no chapter
+  yet" text until the owner writes chapters (owner, 2026-12-16: build it now).
+
+### Chapters
+- A **chapter** is a visible page of the `ideaverse` source whose folder is
+  `CORE/Cốt Truyện` or under it (compared after NFC + casefold, segment by segment) and
+  whose frontmatter `chapter` is a number: its written text, trimmed, matches
+  `[0-9]+(\.[0-9]+)?` (`3`, `03`, `15.5`). Chapters are ordered by that number as a
+  `Decimal`, then by the page's `position`. Brief §7 → Quy ước chương; a draft chapter
+  in `SANDBOX/` is not a chapter (owner, 2026-12-16).
+- A page there with a `chapter` key whose value is not such a number (`Extra 2`, empty,
+  a list) is **skipped** and listed, so the owner can fix it; a page there without the
+  key (the index page `CỐT TRUYỆN`) is silently not a chapter.
+- The page being looked up is never one of its own chapters.
+
+### Names
+- The page's **names**: its title, then each `aliases` value of its frontmatter (a list:
+  its string items; one string: itself; anything else ignored), in that order, as
+  written (NFC, whitespace collapsed, trimmed). A name whose `normalize_name` (NFC,
+  casefold, punctuation as spaces, whitespace collapsed: `shared.text`) is empty or one
+  character long, or equals an earlier name's, is dropped. Matching uses the normalized
+  form; the page shows the written one: "Tên dùng để tìm: Lam Phong, Tiểu Phong."
+  (line absent when no name is left; links still count).
+- A chapter **mentions** a name when, in one of its sections, `" " + name + " "` occurs
+  in `" " + normalize_name(section text) + " "`: whole words, case and punctuation
+  ignored, diacritics kept. So `Lam Phong` matches "lam phong," and "LAM PHONG", not
+  "Lâm Phong" or "Lam Phongvân" (owner, 2026-12-16). A short alias can match by
+  chance (`Lam`); the shown reason lets the owner check.
+- A section's text is the bodies of the chapter's chunks with that `heading`, in `order`,
+  joined by one space (a long section cut in several chunks is matched whole). The text
+  comes from the chunk index (`visible_chunks(mode=…)`), so the frontmatter lines of the
+  first section count too; a page over 2 MB (title-only chunk) mentions nothing.
+
+### First appearance
+For each chapter, its **evidence** is the earliest of:
+- a **link**: a link of the chapter whose resolved target is the page (any status that
+  resolves it: `ok`, `ambiguous`, `missing_heading`; embeds too), in the section that
+  holds the link's line (the last heading whose `line` ≤ the link's `line`; `None`
+  before the first heading);
+- a **mention**: the first section (in heading order) that mentions any name, and the
+  first name in names order found there.
+"Earliest" compares sections by heading order (`None` first); a link wins a tie. A
+chapter with neither is not an appearance. The first appearance is the first
+appearance in chapter order.
+
+An `Appearance`: chapter page id, title, `chapter` (as written, trimmed), `heading`,
+`path` (that section's chunk path joined by ` › `, empty when `None` or no chunk),
+`reason` (`link` or `name`), `name` (the matched name as written, for `name`; else `None`), and an
+excerpt of the section text (the slice 3 excerpt rule with the names as words; no name
+found → its first 200 characters).
+
+### Related pages (one step)
+`related_pages(page, *, mode)` (reader selector): every other visible page that the page
+links to (resolved links) or that links to it, once each, with `direction`: `out`,
+`in` or `both`; ordered by `position`, then id. A link counts only when both its pages
+are visible (the backlinks rule). Chapters are included like any page (owner,
+2026-12-16).
+
+### Visibility (fail-closed)
+- The page is resolved through `reader.selectors.get_page(page_id, mode=…)`: hidden or
+  gone → 404 (API) or the Reader's "Không có trang này nữa…" (admin).
+- Chapters, links and related pages are read through visible pages only; section texts
+  through `visible_chunks(mode=…)`. A chapter of a source hidden in the mode is never
+  counted, shown or listed as skipped. Only Ideaverse exists today (PUBLIC), so both
+  modes give the same answer; the rule matters when a PRIVATE source is added.
+- One read transaction, so pages, links and chunks agree (as search).
+- No query text: the page id is a UUID in the URL path. Logs carry the page id and
+  counts only.
+
+### Lookup page (admin)
+- `admin/assistant/chunk/lookup/<uuid:page_id>/` (GET; PRIVATE-mode tool like the search
+  page: PUBLIC mode → PIN screen), in the Reader layout (tree on the left, the answer in
+  the middle), `<title>` "Đọc vault". The Reader page's right column gets the link "Tra
+  cứu trang này" above Mục lục.
+- Middle: the location and "Tra cứu: {title}" (the title links back to the page), "Tên
+  dùng để tìm: …", then three sections:
+  1. "Xuất hiện lần đầu trong Cốt Truyện": "Chương {chapter} · {title}" linking to the
+     chapter's read view at `#h-{heading}` (no anchor when `None`), the path when not
+     empty, the reason, the excerpt. No chapter in the vault → the no-chapter text; no
+     appearance → the not-found text.
+  2. "Có trong {n} chương": "Chương {chapter} · {title}" per appearance, each linking
+     like the first; absent when none.
+  3. "Trang liên quan (một bước): {n} trang": per page, its title (link to its read
+     view), its location, and the direction text; none → "Không có trang liên quan."
+  Then the skipped pages when any: "{n} trang trong CORE/Cốt Truyện có chapter không phải
+  số nên không được tính:" and their titles as links.
+- Every field is escaped.
+
+### API
+| Method | Path | Answer |
+|:-|:-|:-|
+| GET | `/api/assistant/pages/{page_id}/lookup` | `{names, first, appearances, has_chapters, skipped: [{id, title}], related: [{page_id, title, location, direction}]}`; `first` and each appearance `{page_id, title, chapter, heading, anchor, path, reason, name, excerpt}`; hidden or unknown page → 404 `{detail}` (the Reader's) |
+
+Mode-aware (works in PUBLIC mode on visible pages only). Schemas `LookupOut`,
+`AppearanceOut`, `RelatedPageOut`, `PageRefOut` (OpenAPI names unique).
+
+### How the owner uses it
+Names are made-up; tests use a small made-up vault in a temporary folder.
+1. **Xuất hiện lần đầu.** `CORE/Cốt Truyện/Chương 1.md` (`chapter: 1`) does not name Lam
+   Phong; `Chương 2.md` (`chapter: 2`) says "…cậu bé tên Tiểu Phong bước vào…" under
+   "Gặp gỡ"; `Chương 3.md` links `[[Lam Phong]]`. `Lam Phong.md` has
+   `aliases: [Tiểu Phong]`. Reader → `Lam Phong` → **Tra cứu trang này** → "Tên dùng để
+   tìm: Lam Phong, Tiểu Phong." "Xuất hiện lần đầu trong Cốt Truyện: Chương 2 · Chương
+   2", "Gặp gỡ", "Nhắc tên “Tiểu Phong”", "…cậu bé tên Tiểu Phong bước vào…". Click →
+   Chương 2 opens at Gặp gỡ. "Có trong 2 chương: Chương 2 · Chương 2, Chương 3 · Chương 3".
+2. **Chương lẻ.** `Chương 2.5.md` with `chapter: 2.5` sorts between 2 and 3; one with
+   `chapter: Ngoại truyện` is listed under the skipped pages.
+3. **Trang liên quan.** `Lam Phong` links to `Linh Văn` and `Bạch Lão`; `Bạch Lão` links
+   back; `Chương 3` links to it → "Trang liên quan (một bước): 3 trang": `Bạch Lão`
+   "hai chiều", `Chương 3` "liên kết về trang này", `Linh Văn` "trang này liên kết tới".
+4. **Chưa có chương.** Today's vault → "Chưa có chương nào. Tạo trang trong CORE/Cốt
+   Truyện có thuộc tính chapter là số (ví dụ chapter: 3), rồi bấm “Quét lại Ideaverse”."
+5. **API.** `GET /api/assistant/pages/{id}/lookup` in PUBLIC mode → the same answer.
+
+### Texts
+| Where | Text |
+|:-|:-|
+| Reader page link | "Tra cứu trang này" |
+| Heading | "Tra cứu: {title}" |
+| Names | "Tên dùng để tìm: {names joined by ", "}." |
+| First | "Xuất hiện lần đầu trong Cốt Truyện"; item "Chương {chapter} · {title}" |
+| Reasons | `link` "Có liên kết tới trang này"; `name` "Nhắc tên “{name}”" |
+| No chapter | "Chưa có chương nào. Tạo trang trong CORE/Cốt Truyện có thuộc tính chapter là số (ví dụ chapter: 3), rồi bấm “Quét lại Ideaverse”." |
+| Not found | "Chưa thấy trang này trong chương nào. Một chương được tính khi có liên kết tới trang này, hoặc nhắc tên trang hay một tên trong aliases của nó." |
+| All | "Có trong {n} chương" |
+| Related | "Trang liên quan (một bước): {n} trang"; `out` "trang này liên kết tới"; `in` "liên kết về trang này"; `both` "hai chiều"; none "Không có trang liên quan." |
+| Skipped | "{n} trang trong CORE/Cốt Truyện có chapter không phải số nên không được tính:" |
+
+### Design
+- `reader.sources.location_of(source_key, folder)` (`Ideaverse / CORE / Nhân Vật`), now
+  used by the Reader page, search results and the lookup (one rule, three callers).
+- `reader.selectors`: `related_pages(page, *, mode) -> list[RelatedPage]` and
+  `link_sections(page, *, mode) -> dict[UUID, int | None]` (for each visible page that
+  links to `page`, the section of its first such link).
+- `assistant/lookups.py` (new, selector layer above `selectors`: import-linter
+  `"(lookups)"` between `"(indexing) : (vectors)"` and `"selectors"`):
+  `lookup_page(page_id, *, mode) -> PageLookup`; pure helpers `chapter_number`,
+  `page_names`, `mentioned_name`.
+- `selectors._excerpt` becomes `excerpt` (used by both).
+- `admin.ChunkAdmin.lookup_view`, `templates/assistant/lookup.html` (extends
+  `reader/read.html`, block `reader_main`); `reader/read.html` gets the link.
+- `api.py`, `schemas.py`: the endpoint.
+
+### Deferred
+Answers in words and citations (slice 6); lookups for stories, films and places; a
+chapter's characters list (the reverse lookup); chapters outside `CORE/Cốt Truyện`.
+
+Decisions (owner, 2026-12-16): build the lookups now, before the first chapter exists;
+chapters only in `CORE/Cốt Truyện`; names match as whole words, case and punctuation
+ignored, diacritics kept; related pages include chapters.
