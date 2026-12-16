@@ -24,7 +24,7 @@ from shared.text import normalize_name
 CHAPTER_SOURCE = "ideaverse"
 CHAPTER_FOLDER = "CORE/Cốt Truyện"
 
-_CHAPTER_PARTS = tuple(CHAPTER_FOLDER.casefold().split("/"))
+_CHAPTER_PARTS = tuple(normalize("NFC", CHAPTER_FOLDER).casefold().split("/"))
 _CHAPTER_NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
 _LOG = logging.getLogger(__name__)
 
@@ -137,29 +137,32 @@ def mentioned_name(text: str, names: Sequence[str]) -> str | None:
     return next((name for name in names if f" {normalize_name(name)} " in haystack), None)
 
 
-def _chapters(page_id: UUID, *, mode: PrivacyMode) -> tuple[list[_Chapter], list[PageRef]]:
+def _chapters(page_id: UUID, *, mode: PrivacyMode) -> tuple[list[_Chapter], list[PageRef], bool]:
     pages = (
         reader.visible_pages(mode=mode)
         .filter(source=CHAPTER_SOURCE)
-        .exclude(pk=page_id)
         .order_by("position", "pk")
         .values_list("pk", "title", "folder", "frontmatter")
     )
     chapters: list[_Chapter] = []
     skipped: list[PageRef] = []
+    current_is_chapter = False
     for candidate_id, title, folder, frontmatter in pages.iterator():
         parts = tuple(normalize("NFC", folder).casefold().split("/"))
         if parts[: len(_CHAPTER_PARTS)] != _CHAPTER_PARTS or "chapter" not in frontmatter:
             continue
-        page = PageRef(candidate_id, title)
         written = frontmatter["chapter"]
         number = chapter_number(written)
+        if candidate_id == page_id:
+            current_is_chapter = number is not None
+            continue
+        page = PageRef(candidate_id, title)
         if number is None:
             skipped.append(page)
         else:
-            chapters.append(_Chapter(page, str(written).strip(), number))
+            chapters.append(_Chapter(page, written.strip(), number))
     chapters.sort(key=lambda chapter: chapter.number)
-    return chapters, skipped
+    return chapters, skipped, current_is_chapter or bool(chapters)
 
 
 def _heading_order(heading: int | None) -> int:
@@ -179,7 +182,7 @@ def _chapter_evidence(
         for page_id in chapter_ids
         if page_id in links
     }
-    words = [word for name in names for word in normalize_name(name).split()]
+    link_words = [word for name in names for word in normalize_name(name).split()]
     rows = (
         visible_chunks(mode=mode)
         .filter(source=CHAPTER_SOURCE, page_id__in=chapter_ids)
@@ -200,7 +203,7 @@ def _chapter_evidence(
                 Reason.LINK if is_link else Reason.NAME,
                 name,
                 parts[0][2] if heading is not None else "",
-                excerpt(body, words),
+                excerpt(body, link_words if name is None else [normalize_name(name)]),
             )
     return evidence
 
@@ -209,7 +212,7 @@ def lookup_page(page_id: UUID, *, mode: PrivacyMode) -> PageLookup:
     with transaction.atomic():
         page, _ = reader.get_page(page_id, mode=mode)
         names = page_names(page.title, page.frontmatter)
-        chapters, skipped = _chapters(page_id, mode=mode)
+        chapters, skipped, has_chapters = _chapters(page_id, mode=mode)
         evidence = _chapter_evidence(
             [chapter.page.id for chapter in chapters],
             reader.link_sections(page, mode=mode),
@@ -237,7 +240,7 @@ def lookup_page(page_id: UUID, *, mode: PrivacyMode) -> PageLookup:
             location_of(page.source, page.folder),
             names,
             appearances,
-            bool(chapters),
+            has_chapters,
             skipped,
             related,
         )

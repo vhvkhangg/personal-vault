@@ -344,6 +344,9 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
 SELECTOR_MODE_EXEMPT = {"users"}
 # These helpers do not read any rows.
 PURE_SELECTOR_HELPERS = {
+    ("assistant/lookups.py", "chapter_number"),
+    ("assistant/lookups.py", "mentioned_name"),
+    ("assistant/lookups.py", "page_names"),
     ("assistant/selectors.py", "empty_message"),
     ("assistant/selectors.py", "excerpt"),
     ("assistant/selectors.py", "note_for"),
@@ -390,8 +393,12 @@ def test_mode_checker_flags_missing_or_defaulted_mode() -> None:
 
 
 def selector_files() -> list[Path]:
-    """Every selectors module: `<app>/selectors.py` or each file of `<app>/selectors/`."""
-    return [*APPS_DIR.glob("*/selectors.py"), *APPS_DIR.glob("*/selectors/*.py")]
+    """Read modules covered by the selector privacy-mode rule."""
+    return [
+        *APPS_DIR.glob("*/selectors.py"),
+        *APPS_DIR.glob("*/selectors/*.py"),
+        APPS_DIR / "assistant" / "lookups.py",
+    ]
 
 
 def test_selectors_take_the_privacy_mode() -> None:

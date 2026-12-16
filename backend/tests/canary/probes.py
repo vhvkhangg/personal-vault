@@ -155,6 +155,7 @@ PROBES = [
     ),
     ASSISTANT_MEANING,
     *ASSISTANT_ENTRY_WORDS,
+    # Ideaverse is PUBLIC in the canary. Lookup tests exercise chapters from a PRIVATE source.
     Probe(
         endpoint=("GET", "/api/assistant/pages/{page_id}/lookup"),
         path=f"/api/assistant/pages/{ID}/lookup",

@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 from pytest_django.fixtures import Settings
 
+from apps.assistant.lookups import Reason, chapter_number, lookup_page, mentioned_name, page_names
 from apps.assistant.models import Chunk
 from apps.reader import sources
 from apps.reader.models import LinkStatus, Page, PageLink
@@ -63,8 +64,6 @@ def _admin(page_id: UUID) -> str:
     ],
 )
 def test_chapter_number_accepts_only_decimal_text(raw: object, number: str | None) -> None:
-    from apps.assistant.lookups import chapter_number
-
     assert chapter_number(raw) == (Decimal(number) if number is not None else None)
 
 
@@ -83,8 +82,6 @@ def test_chapter_number_accepts_only_decimal_text(raw: object, number: str | Non
 def test_page_names_keep_first_written_forms(
     title: str, aliases: object, expected: tuple[str, ...]
 ) -> None:
-    from apps.assistant.lookups import page_names
-
     assert page_names(title, {"aliases": aliases}) == expected
 
 
@@ -101,8 +98,6 @@ def test_page_names_keep_first_written_forms(
 def test_mentioned_name_has_word_boundaries_and_uses_names_order(
     text: str, expected: str | None
 ) -> None:
-    from apps.assistant.lookups import mentioned_name
-
     assert mentioned_name(text, ("Lam Phong", "Tiểu Phong")) == expected
 
 
@@ -110,8 +105,6 @@ def test_mentioned_name_has_word_boundaries_and_uses_names_order(
 def test_chapters_are_visible_ideaverse_descendants_with_numeric_chapter_sorted_by_number(
     tmp_path: Path,
 ) -> None:
-    from apps.assistant.lookups import lookup_page
-
     nested = normalize("NFD", "core/CỐT TRUYỆN/Subfolder")
     pages = _scan(
         tmp_path / "public",
@@ -150,8 +143,6 @@ def test_chapters_are_visible_ideaverse_descendants_with_numeric_chapter_sorted_
 
 @pytest.mark.django_db
 def test_lookup_chooses_earliest_section_and_link_wins_tie(tmp_path: Path) -> None:
-    from apps.assistant.lookups import Reason, lookup_page
-
     prefix = _chapter("1\ncast: Tiểu Phong", "# Here\n[[Lam Phong|A figure]]")
     split = _chapter("2", "# Parent\n## Meeting\n" + "x" * 1496 + " Lam\nPhong walked in.")
     pages = _scan(
@@ -175,8 +166,9 @@ def test_lookup_chooses_earliest_section_and_link_wins_tie(tmp_path: Path) -> No
     chunks = Chunk.objects.filter(page_id=pages["Split"].pk, heading=2).order_by("order")
     assert [chunk.body[-3:] for chunk in chunks[:1]] == ["Lam"]
     assert chunks[1].body.startswith("Phong")
-    # Simulate a link that still resolves but whose destination choice is ambiguous.
-    PageLink.objects.filter(page=pages["Embed"]).update(status=LinkStatus.AMBIGUOUS)
+    embed_link = PageLink.objects.get(page=pages["Embed"])
+    assert embed_link.status == LinkStatus.OK
+    assert embed_link.embed
 
     result = lookup_page(pages["Lam Phong"].pk, mode=PUBLIC)
 
@@ -208,9 +200,48 @@ def test_lookup_chooses_earliest_section_and_link_wins_tie(tmp_path: Path) -> No
 
 
 @pytest.mark.django_db
-def test_link_evidence_survives_when_its_heading_has_no_chunk(tmp_path: Path) -> None:
-    from apps.assistant.lookups import Reason, lookup_page
+def test_mention_excerpt_uses_the_cited_name_after_a_shared_word(tmp_path: Path) -> None:
+    opening = "Phong cảnh núi rừng trải dài đến tận chân trời. " * 7
+    pages = _scan(
+        tmp_path,
+        {
+            "Lam Phong.md": "---\naliases: [Tiểu Phong]\n---",
+            f"{FOLDER}/One.md": _chapter("1", f"# Here\n{opening}Cậu bé tên Tiểu Phong bước vào."),
+        },
+    )
 
+    [appearance] = lookup_page(pages["Lam Phong"].pk, mode=PUBLIC).appearances
+
+    assert appearance.reason == Reason.NAME
+    assert appearance.name == "Tiểu Phong"
+    assert "Tiểu Phong" in appearance.excerpt
+
+
+@pytest.mark.django_db
+def test_ambiguous_non_embed_counts_and_excerpt_falls_back_without_a_name(tmp_path: Path) -> None:
+    opening = "A winding trail crosses the valley. " * 8
+    pages = _scan(
+        tmp_path,
+        {
+            "North/Star.md": "",
+            "South/Star.md": "",
+            f"{FOLDER}/One.md": _chapter("1", f"# Here\n{opening}[[Star|A figure]]"),
+        },
+    )
+    link = PageLink.objects.get(page=pages["One"])
+    assert link.status == LinkStatus.AMBIGUOUS
+    assert not link.embed
+    assert link.target_page_id is not None
+
+    [appearance] = lookup_page(link.target_page_id, mode=PUBLIC).appearances
+
+    assert appearance.reason == Reason.LINK
+    assert appearance.name is None
+    assert appearance.excerpt == opening[:200] + "…"
+
+
+@pytest.mark.django_db
+def test_link_evidence_survives_when_its_heading_has_no_chunk(tmp_path: Path) -> None:
     pages = _scan(tmp_path, {"Star.md": "", f"{FOLDER}/One.md": _chapter("1", "# Here\n[[Star]]")})
     Chunk.objects.filter(page_id=pages["One"].pk, heading=1).delete()
 
@@ -226,8 +257,6 @@ def test_link_evidence_survives_when_its_heading_has_no_chunk(tmp_path: Path) ->
 
 @pytest.mark.django_db
 def test_private_chunk_does_not_create_public_mention_or_excerpt(tmp_path: Path) -> None:
-    from apps.assistant.lookups import lookup_page
-
     pages = _scan(
         tmp_path,
         {"Star.md": "", f"{FOLDER}/One.md": _chapter("1", "# Here\nCANARY-PRIVATE mentions Star")},
@@ -246,8 +275,6 @@ def test_private_chunk_does_not_create_public_mention_or_excerpt(tmp_path: Path)
 def test_hidden_chapters_do_not_affect_public_counts_or_skipped_pages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from apps.assistant.lookups import lookup_page
-
     monkeypatch.setattr(
         sources,
         "configured",
@@ -334,8 +361,6 @@ def test_lookup_api_returns_appearances_related_and_skipped(walk_through: dict[s
 
 @pytest.mark.django_db
 def test_lookup_api_hides_private_page_and_reuses_reader_error(tmp_path: Path) -> None:
-    from apps.assistant.lookups import lookup_page
-
     client = make_owner_client()
     [page] = _scan(tmp_path, {"CANARY-PRIVATE.md": ""}, source="unknown-source").values()
     with pytest.raises(PageNotFound):
@@ -391,16 +416,23 @@ def test_reader_and_lookup_admin_walk_through(walk_through: dict[str, Page]) -> 
     assert "Nhắc tên “Tiểu Phong”" in html
     assert "Cậu bé tên Tiểu Phong bước vào." in html
     assert "Có trong 3 chương" in html
+    chapter_positions = []
     for chapter, anchor in (("2", "#h-1"), ("2.5", ""), ("3", "")):
-        chapter_page = pages[f"Chương {chapter}"]
-        assert (
-            f'href="{READ}{chapter_page.pk}{anchor}">Chương {chapter} · {chapter_page.title}</a>'
-            in html
+        title = f"Chương {chapter}"
+        url = f"{READ}{pages[title].pk}{anchor}"
+        chapter_positions.append(
+            html.index(f'<li><a href="{url}">Chương {chapter} · {title}</a></li>')
         )
+    first, decimal, last = chapter_positions
+    assert first < decimal < last
     assert "Trang liên quan (một bước): 3 trang" in html
-    assert "trang này liên kết tới" in html
-    assert "liên kết về trang này" in html
-    assert "hai chiều" in html
+    for title, location, direction in (
+        ("Bạch Lão", "Ideaverse", "hai chiều"),
+        ("Chương 3", "Ideaverse / CORE / Cốt Truyện", "liên kết về trang này"),
+        ("Linh Văn", "Ideaverse / Resources", "trang này liên kết tới"),
+    ):
+        link = f'href="{READ}{pages[title].pk}">{title}</a> · {location} · {direction}</li>'
+        assert link in html
     assert "1 trang trong CORE/Cốt Truyện có chapter không phải số nên không được tính:" in html
     assert f'href="{READ}{pages["Ngoại truyện"].pk}">Ngoại truyện</a>' in html
 
@@ -411,6 +443,34 @@ def test_reader_and_lookup_admin_walk_through(walk_through: dict[str, Page]) -> 
     ) in absent
     linked = client.get(_admin(pages["Bạch Lão"].pk)).content.decode()
     assert "Có liên kết tới trang này" in linked
+
+
+@pytest.mark.django_db
+def test_lookup_of_only_chapter_counts_it_without_reporting_self_appearance(tmp_path: Path) -> None:
+    pages = _scan(tmp_path, {f"{FOLDER}/One.md": _chapter("1", "One opens the story.")})
+    page_id = pages["One"].pk
+    client = make_owner_client()
+
+    api = client.get(_api(page_id))
+    unlock(client)
+    admin = client.get(_admin(page_id))
+
+    assert api.status_code == 200
+    assert api.json()["has_chapters"] is True
+    assert api.json()["appearances"] == []
+    assert api.json()["skipped"] == []
+    assert admin.status_code == 200
+    assert "Chưa thấy trang này trong chương nào." in admin.content.decode()
+
+
+@pytest.mark.django_db
+def test_lookup_of_invalid_chapter_does_not_list_it_as_skipped(tmp_path: Path) -> None:
+    pages = _scan(tmp_path, {f"{FOLDER}/Extra.md": _chapter("Extra", "An extra story.")})
+
+    result = lookup_page(pages["Extra"].pk, mode=PUBLIC)
+
+    assert not result.has_chapters
+    assert result.skipped == []
 
 
 @pytest.mark.django_db
