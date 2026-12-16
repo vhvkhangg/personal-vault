@@ -143,3 +143,60 @@ the vectors are done; **Tính vector** on the search page. Claude updates
 `uv run python scripts/check.py` is green; every test above exists and passes; the
 canary scan covers the new endpoint; spec and code names match; one commit
 `feat(assistant): chunk index and Reader search` (no push).
+
+## Review
+Round 1 (Claude, 2026-12-16) on `ebb8557`. Spec amended in the same commit as this
+section (frontmatter, embedded text, one new problem text, Design, Deferred).
+
+1. **important** — `backend/tests/canary/factory.py:200-239`,
+   `backend/tests/canary/probes.py:126-137`. The canary scan never runs meaning search:
+   test settings leave `OLLAMA_URL` `None`, so both assistant probes stop at
+   `not_configured` and no canary chunk has a vector. Scenario: `_candidates` is later
+   changed to read vectors from `Chunk.objects` instead of the visible chunks; PUBLIC
+   `words_only` and order then depend on PRIVATE vectors and the canary still passes.
+   Fix: in `_reader_pages`, store unit vectors (`adapters.pack`) on the PUBLIC chunk and
+   on the `canary-private` chunks, the PRIVATE ones closest to the query vector; run the
+   assistant probes with `OLLAMA_URL` set to a 127.0.0.1 `http.server` stub that returns
+   one fixed vector (reuse the stub from `test_vectors.py`). The positive control
+   (PRIVATE) must find the canary through meaning, and the differential check must hold
+   with `words_only` included. Also add one stale chunk (flag PUBLIC on a
+   `canary-private` page, set with `Chunk.objects.filter(...).update(...)` after
+   `index_source`, removed by `delete_private`) so the temporary-table path runs in the
+   canary.
+2. **important** — `backend/shared/markdown/frontmatter.py:16-31`, caller
+   `backend/shared/markdown/sections.py:100`. `frontmatter_text(..., empty_null=False)`
+   is a boolean flag parameter that switches behaviour (`coding-principles.md` → Clean
+   Code). Scenario: the next caller (slice 4 or 6) forgets the flag and index text drifts
+   from display text for `key: null`. Fix (spec → Sections): two public functions over
+   one private helper, `frontmatter_text` (admin, shows `null`) and `frontmatter_plain`
+   (sections, null empty); keep the existing admin test and add one for
+   `frontmatter_plain` with a top-level and a nested null.
+3. **important** — `backend/apps/assistant/vectors.py:57-59` vs
+   `backend/apps/assistant/indexing.py:54-55`. The embedded-text rule exists twice: the
+   hash uses the label tuple, `embed_pending` rebuilds it from the stored joined path.
+   Scenario: a page whose first heading is an empty `#` has path `("",)`; it is hashed
+   as `"Map › \n\nbody"` but sent to Ollama as `"Map\n\nbody"`. Fix (spec → Chunks): one
+   function in `chunking.py` that takes the stored `title`, `path` (joined string) and
+   `body`; indexing joins the path first and hashes its output, `embed_pending` calls
+   it with the chunk's fields. Test: the empty-heading page's `sha256` equals the
+   SHA-256 of the text the fake embedder received.
+4. **important** — plan test line "sections: … NFC" has no test (no decomposed input in
+   `backend/tests/test_markdown_sections.py` or `apps/assistant/tests/`). Add a section
+   test with `unicodedata.normalize("NFD", "Linh văn")` in a heading and body (path and
+   text come out NFC), and an indexing check that the FTS row holds the NFC form, so a
+   NFC query finds it.
+
+Nits (fix in this round; each is small):
+- `backend/apps/assistant/vectors.py:113-115`: an error not from Ollama (e.g. database
+  busy) is shown as "Ollama báo lỗi … (mã 0)". Use the new spec text "Tính vector bị
+  dừng vì lỗi trong app. Thử lại bằng nút “Tính vector”." for that branch; test with a
+  fake embedder that raises a non-Ollama error.
+- `backend/apps/assistant/admin.py:28`: `list_display` is dead (`get_urls` drops the
+  changelist); remove it.
+- `backend/apps/assistant/tests/test_admin.py`: walk-through 4 fakes `vector_status`;
+  instead set `OLLAMA_URL` to the refused port, POST `vectors/`, join the `pv-vectors`
+  thread, then GET the search page and check the real problem text (`testing.md`: no
+  patching of our own internals). In walk-through 1, also assert the finished status
+  "Vector: N / N đoạn." without "đang tính…".
+- Assert `anchor: null` in the API and a result link without `#` for a `heading None`
+  hit; add one sections input with three blank lines and trailing spaces.

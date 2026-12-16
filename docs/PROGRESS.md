@@ -7,7 +7,7 @@ session-start hook prints it every time.
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slices 1–2 done; slice 3
   (`assistant` chunk index and Reader search, `docs/modules/assistant.md`): step
-  **review (Claude)**, plan `docs/plans/8-3-chunk-index.md`. Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
+  **fixing review round 1 (Codex)**, plan `docs/plans/8-3-chunk-index.md`. Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).

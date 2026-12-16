@@ -63,9 +63,11 @@ same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n
     (`shared.text.html_to_text`);
   - `%%` comments: absent (as in the parser); horizontal rules: nothing.
 - The frontmatter, when not empty, opens the first section as `key: value` lines
-  (lists joined by `, `, null as empty), the same text as the Reader's Thuộc tính:
-  `frontmatter_text` moves from `reader/admin.py` to `shared/markdown/frontmatter.py`
-  and both use it.
+  (lists joined by `, `), as the Reader's Thuộc tính, except that a null value is
+  empty here (the word `null` is noise in search) while Thuộc tính shows `null`.
+  `shared/markdown/frontmatter.py` holds both as two functions over one private
+  helper: `frontmatter_text` (moved from `reader/admin.py`, admin) and
+  `frontmatter_plain` (sections); no flag parameter.
 
 ### Chunks (`apps/assistant/chunking.py`, pure)
 `chunk_page(title, sections) -> list[ChunkText]` with
@@ -76,8 +78,11 @@ same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n
 - a page with no chunk (empty, only headings) gets one chunk with heading `None` and an
   empty body, so its title is still found;
 - `order` 1, 2, … in the page.
-- The text sent to Ollama is `"{title} › {path joined by ' › '}\n\n{body}"` (without
-  ` › …` when `path` is empty); `sha256` is that text's SHA-256.
+- The text sent to Ollama is `"{title} › {path}\n\n{body}"`, where `path` is the
+  stored path (labels joined by ` › `), without ` › …` when that stored path is empty;
+  `sha256` is that text's SHA-256. One function builds it from the stored fields
+  (`title`, `path`, `body`), used by both indexing (for `sha256`) and `embed_pending`
+  (for Ollama), so the hash always matches the text embedded.
 - Size (estimate): Ideaverse today (259 pages, ~390 KB, ~680 headings) gives about
   1 000 chunks.
 
@@ -226,7 +231,7 @@ embedder.
 | No index yet | "Chưa có chỉ mục. Bấm “Quét lại Ideaverse”." |
 | Status | "Chỉ mục: {chunks} đoạn từ {pages} trang."; "Vector: {with} / {chunks} đoạn." (", đang tính…" while running) |
 | Last run failed | "Lần tính vector gần nhất lỗi: {problem}" |
-| Problems | unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi bấm “Tính vector”."; model missing "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi bấm “Tính vector”."; failed "Ollama báo lỗi khi tính vector (mã {status}). Thử lại bằng nút “Tính vector”."; not configured "Chưa đặt Ollama cho app này." |
+| Problems | unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi bấm “Tính vector”."; model missing "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi bấm “Tính vector”."; failed "Ollama báo lỗi khi tính vector (mã {status}). Thử lại bằng nút “Tính vector”."; not configured "Chưa đặt Ollama cho app này."; any other error (not from Ollama, e.g. the database busy) "Tính vector bị dừng vì lỗi trong app. Thử lại bằng nút “Tính vector”." |
 | Button, message | "Tính vector"; "Đang tính vector ở nền. Tải lại trang để xem tiến độ." |
 | Words only (`note`) | `no_vectors` "Chỉ tìm theo từ: chưa có vector. Bấm “Tính vector”."; `unavailable` "Chỉ tìm theo từ: không kết nối được Ollama. Mở Ollama rồi tìm lại."; `model_missing` "Chỉ tìm theo từ: Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}"; `failed` "Chỉ tìm theo từ: Ollama báo lỗi. Thử lại sau."; `not_configured` "Chỉ tìm theo từ: chưa đặt Ollama cho app này." |
 
@@ -247,6 +252,10 @@ Numbers use a space as the thousands separator (`1 024`), as the scan message.
 - `assistant` is a cross-cutting app that may import `reader` (`selectors`, `sources`,
   `scan_hooks`) and nothing else (`test_architecture.py`); import-linter gets an
   `assistant layers` contract.
+- A search reads words, chunks and vectors in one transaction so they agree; with the
+  project's `IMMEDIATE` transactions it briefly holds the write lock, so it waits for a
+  running scan's short write (timeout 20 s). Accepted: scans write for seconds, not
+  minutes (estimate).
 - No new Python dependency: HTTP through `urllib`, dot products through `math.sumprod`.
   numpy (brief §8) waits until a measured search is too slow (> 0.5 s).
 - Owner tool: Ollama v0.40.20 or newer (GitHub releases, checked 2026-12-16: v0.40.21
@@ -257,7 +266,9 @@ Stories, films, places in the index (slice 4); deterministic lookups (slice 5); 
 citations, RAG scope (`CORE/`, "chưa canon" for `IDEAS/` and `SANDBOX/`, slice 6);
 model choice (slice 7); CJK substring matching in chunks; highlighted words in
 excerpts and a Reader search screen outside admin (Phase 9); a status API (with the
-answer job's progress, slice 6).
+answer job's progress, slice 6); dropping chunks of a source removed from the
+configuration (only Ideaverse exists; until then its rows only slow PUBLIC search
+through the temporary table, never leak).
 
 Decisions (owner, 2026-12-16): Ollama and `bge-m3` on the laptop (Claude installed them
 at the owner's request: Ollama 0.40.20 through winget); stories, films and places in a
