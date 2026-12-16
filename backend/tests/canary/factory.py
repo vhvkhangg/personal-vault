@@ -44,6 +44,7 @@ from apps.people.services import (
     create_person,
     create_platform,
 )
+from apps.reader.models import LinkStatus, Page, PageHeading, PageLink
 from apps.vault.models import Country, Currency, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
@@ -185,12 +186,73 @@ def build_fixtures() -> Fixtures:
     _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
     _places(fixtures)
     _feeds(fixtures)
+    _reader_pages(fixtures)
     _tag_entries(fixtures)
     for entry_id in entries_to_trash:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     return fixtures
+
+
+def _reader_pages(fixtures: Fixtures) -> None:
+    now = SystemClock().now()
+    public = Page.objects.create(
+        source="ideaverse",
+        path="Reader sample.md",
+        title="Reader sample",
+        position=1,
+        size=10,
+        modified_at=now,
+        scanned_at=now,
+        html="<p>Visible sample</p>",
+    )
+    fixtures.public_ids.append(public.pk)
+    hidden = Page.objects.bulk_create(
+        [
+            Page(
+                source="canary-private",
+                path=f"{CANARY}/{number}.md",
+                title=f"Synthetic {CANARY} {number}",
+                folder=CANARY,
+                frontmatter={"marker": CANARY},
+                html=f"<p>{CANARY}</p>",
+                position=number,
+                size=20,
+                modified_at=now,
+                scanned_at=now,
+            )
+            for number in (1, 2)
+        ]
+    )
+    fixtures.private_ids.extend(page.pk for page in hidden)
+    PageHeading.objects.bulk_create(
+        PageHeading(page=page, order=1, level=1, line=1, text=CANARY) for page in hidden
+    )
+    PageLink.objects.bulk_create(
+        [
+            PageLink(
+                page=hidden[0],
+                target_page=hidden[1],
+                order=1,
+                line=2,
+                target=CANARY,
+                status=LinkStatus.OK,
+                embed=False,
+                markdown=False,
+            ),
+            PageLink(
+                page=hidden[1],
+                target_page=public,
+                order=1,
+                line=2,
+                target=public.title,
+                status=LinkStatus.OK,
+                embed=False,
+                markdown=False,
+            ),
+        ]
+    )
 
 
 def _feeds(fixtures: Fixtures) -> None:
@@ -767,6 +829,7 @@ def delete_private(fixtures: Fixtures) -> None:
     """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
     app, by cascade), then the PRIVATE-only tags and group."""
     Media.objects.filter(pk__in=fixtures.private_ids).delete()
+    Page.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()

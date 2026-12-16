@@ -18,6 +18,7 @@ dependencies = [
     "pyyaml==6.0.4",
     "markdown-it-py==4.3.0",
     "mdit-py-plugins==0.7.0",
+    "nh3==0.3.8",
 ]
 
 [dependency-groups]
@@ -128,7 +129,7 @@ layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", 
 name = "reader layers"
 type = "layers"
 containers = ["apps.reader"]
-layers = ["(admin)", "services", "(resolve) | (adapters) | (sources)", "models"]
+layers = ["(admin) | (api)", "(schemas)", "services", "(selectors)", "(resolve) | (adapters) | (sources)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"

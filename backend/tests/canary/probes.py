@@ -37,6 +37,7 @@ from apps.people.models import (
     Relationship,
 )
 from apps.portability.exporters import EXPORTERS
+from apps.reader.models import Page
 from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import (
     CANARY,
@@ -122,6 +123,13 @@ PRIVATE_IMAGE_DUPLICATE = Probe(
 )
 
 PROBES = [
+    Probe(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", returns_data=True),
+    Probe(
+        endpoint=("GET", "/api/reader/pages/{page_id}"),
+        path=f"/api/reader/pages/{ID}",
+        returns_data=True,
+        targets=(Page,),
+    ),
     Probe(
         endpoint=("GET", "/api/media"),
         path=f"/api/media?entry={ID}",

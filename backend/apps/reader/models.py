@@ -27,6 +27,8 @@ class Page(models.Model):
     modified_at = models.DateTimeField("Sửa lần cuối")
     sha256 = models.CharField("Mã SHA-256", max_length=64, blank=True)
     frontmatter = models.JSONField("Frontmatter", default=dict, blank=True)
+    # NULL marks pages indexed before their first render.
+    html = models.TextField("HTML", null=True, blank=True)  # noqa: DJ001
     problems = models.JSONField("Vấn đề", default=list, blank=True)
     scanned_at = models.DateTimeField("Quét lần cuối")
 

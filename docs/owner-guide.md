@@ -225,6 +225,10 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   dụ: "Ideaverse: 248 trang (248 mới, 0 đổi, 0 bỏ đi). 12 liên kết hỏng, 2 trang có vấn
   đề." Mỗi lần sửa vault trong Obsidian xong thì bấm quét lại; mỗi máy tự quét, không
   đồng bộ.
+- Bấm **Đọc Ideaverse** ở danh sách Trang để mở cây thư mục. Chọn trang, bấm một mục
+  trong **Mục lục** để nhảy đến heading, hoặc xem **Liên kết tới trang này**. Đưa chuột
+  lên liên kết trong bài để xem trước. Bấm **Quét lại Ideaverse** ngay trên màn hình
+  đọc để cập nhật và quay lại trang đang mở.
 - Danh sách hiện mọi file `.md` (trừ thư mục bắt đầu bằng dấu chấm như `.obsidian`), theo
   thứ tự thư mục như trong Obsidian, tối đa 500 trang một lần. Không có ô tìm kiếm: dùng
   Ctrl+F. Bộ lọc **Vấn đề → Có** hiện các trang lỗi (frontmatter viết sai, file không

@@ -1,8 +1,10 @@
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 from apps.reader.adapters import FileInfo, LocalFolder
 from apps.reader.models import LinkStatus, Page, PageHeading, PageLink
@@ -42,6 +44,10 @@ def test_scan_repairs_and_breaks_links_from_unchanged_pages(
         LinkStatus.OTHER_FILE,
     ]
     assert PageLink.objects.get(order=1).target_heading == 1
+    rendered = Page.objects.get(path="Bản đồ.MD").html
+    assert rendered is not None
+    assert 'class="missing-link"' in rendered
+    assert "Tệp Sketch.canvas: mở trong Obsidian để xem." in rendered
     ids = dict(Page.objects.values_list("path", "id"))
     assert all(value.version == 7 for value in ids.values())
 
@@ -56,8 +62,17 @@ def test_scan_repairs_and_breaks_links_from_unchanged_pages(
     assert dict(Page.objects.filter(path__in=ids).values_list("path", "id")) == ids
     assert PageLink.objects.get(order=1).status == LinkStatus.MISSING_HEADING
     assert PageLink.objects.get(order=2).target_page == Page.objects.get(path="Thành Mây.md")
-    assert scan_source(source, now=NOW).message(source.label) == (
+    rendered = Page.objects.get(path="Bản đồ.MD").html
+    assert rendered is not None
+    assert f'href="{Page.objects.get(path="Thành Mây.md").pk}"' in rendered
+    assert 'class="internal-link missing-heading"' in rendered
+    with CaptureQueriesContext(connection) as queries:
+        third = scan_source(source, now=NOW + timedelta(seconds=1))
+    assert third.message(source.label) == (
         "Ideaverse: 3 trang, không có gì thay đổi. 1 liên kết hỏng, 0 trang có vấn đề."
+    )
+    assert not any(
+        'UPDATE "reader_page" SET "html"' in query["sql"] for query in queries.captured_queries
     )
     assert any(
         record.getMessage().startswith("Reader scan source=ideaverse ") for record in caplog.records
@@ -134,9 +149,11 @@ def test_scan_records_unreadable_content_and_handles_utf8_bom_and_crlf(
 
     assert result.problem_pages == 2
     assert Page.objects.get(path="Bad.md").problems == ["Không phải UTF-8"]
+    assert Page.objects.get(path="Bad.md").html == ""
     oversized = Page.objects.get(path="Large.md")
     assert oversized.problems == ["File lớn hơn 2 MB, app không đọc."]
     assert oversized.sha256 == ""
+    assert oversized.html == ""
     assert oversized.frontmatter == {}
     assert Page.objects.get(path="Good.md").frontmatter == {"state": "draft"}
     heading = PageHeading.objects.get()
@@ -196,6 +213,9 @@ def test_read_error_keeps_previous_rows_and_resolves_their_original_link_kind(
     scan_source(source, now=NOW)
     original = PageLink.objects.get()
     assert original.target_page == Page.objects.get(path="Destination.md")
+    original_html = Page.objects.get(path="Sub/Keep.md").html
+    assert original_html is not None
+    assert f'href="{original.target_page_id}"' in original_html
     (sub / "Destination.md").touch()
     (tmp_path / "New.md").touch()
 
@@ -214,6 +234,8 @@ def test_read_error_keeps_previous_rows_and_resolves_their_original_link_kind(
     assert link.pk == original.pk
     assert link.target_page == Page.objects.get(path="Sub/Destination.md")
     assert Page.objects.get(path="Sub/Keep.md").problems == ["Không đọc được file lúc quét."]
+    assert Page.objects.get(path="Sub/Keep.md").html == original_html
+    assert Page.objects.get(path="New.md").html is None
     assert Page.objects.get(path="New.md").sha256 == ""
     assert scan_source(source, now=NOW).problem_pages == 0
 

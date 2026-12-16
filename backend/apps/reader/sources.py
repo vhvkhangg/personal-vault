@@ -16,3 +16,17 @@ class Source:
 
 def ideaverse() -> Source:
     return Source("ideaverse", "Ideaverse", settings.IDEAVERSE_DIR, Sensitivity.PUBLIC)
+
+
+def configured() -> tuple[Source, ...]:
+    return (ideaverse(),)
+
+
+def sensitivity_of(key: str) -> Sensitivity:
+    return next(
+        (source.sensitivity for source in configured() if source.key == key), Sensitivity.PRIVATE
+    )
+
+
+def label_of(key: str) -> str:
+    return next((source.label for source in configured() if source.key == key), key)

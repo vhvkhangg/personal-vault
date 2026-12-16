@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from json import dumps
 from typing import TYPE_CHECKING, Any, TypedDict
+from uuid import UUID
 
 from django.contrib import admin, messages
 from django.contrib.admin.views.main import ChangeList
@@ -13,12 +14,13 @@ from django.db.models import Count, F, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.defaultfilters import filesizeformat
+from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 from django.views.decorators.http import require_POST
 
-from apps.reader import services, sources
+from apps.reader import selectors, services, sources
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from shared.clock import SystemClock
 from shared.privacy import PrivacyMode, request_mode
@@ -135,6 +137,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
         "incoming_count",
         "first_problem",
         "modified",
+        "read_link",
     )
     ordering = ("position",)
     list_per_page = 500
@@ -183,8 +186,13 @@ class PageAdmin(_ReadOnly, PageAdminBase):
 
     @admin.display(description="Nguồn")
     def source_label(self, page: Page) -> str:
-        source = sources.ideaverse()
-        return source.label if page.source == source.key else page.source
+        return sources.label_of(page.source)
+
+    @admin.display(description="Đọc")
+    def read_link(self, page: Page) -> str:
+        return format_html(
+            '<a href="{}">Đọc</a>', reverse("admin:reader_page_read", args=[page.pk])
+        )
 
     @admin.display(description="Cỡ")
     def size_label(self, page: Page) -> str:
@@ -227,13 +235,47 @@ class PageAdmin(_ReadOnly, PageAdminBase):
 
     def get_urls(self) -> list[URLPattern]:
         scan = self.admin_site.admin_view(require_POST(self.scan_view))
-        return [path("scan/", scan, name="reader_page_scan"), *super().get_urls()]
+        read = self.admin_site.admin_view(self.read_view)
+        return [
+            path("scan/", scan, name="reader_page_scan"),
+            path("read/", read, name="reader_page_read_start"),
+            path("read/<uuid:page_id>", read, name="reader_page_read"),
+            *super().get_urls(),
+        ]
+
+    def _private_mode(self, request: HttpRequest) -> PrivacyMode:
+        mode = request_mode(request)
+        if mode is not PrivacyMode.PRIVATE or not self.has_view_permission(request):
+            raise PermissionDenied
+        return mode
+
+    def read_view(self, request: HttpRequest, page_id: UUID | None = None) -> HttpResponse:
+        mode = self._private_mode(request)
+        context = self.admin_site.each_context(request)
+        context.update(tree=selectors.page_tree(mode=mode))
+        status = 200
+        if page_id is not None:
+            try:
+                page = selectors.get_page(page_id, mode=mode)
+            except selectors.PageNotFound:
+                status = 404
+                context["page_gone"] = True
+            else:
+                folders = page.folder.split("/") if page.folder else []
+                context.update(
+                    page=page,
+                    folders=folders,
+                    location=" / ".join([self.source_label(page), *folders]),
+                    modified=self.modified(page),
+                    frontmatter=self.frontmatter_text(page),
+                    read_problem=services.read_problem(page),
+                    headings=page.headings.all(),
+                    backlinks=selectors.backlinks(page, mode=mode),
+                )
+        return TemplateResponse(request, "reader/read.html", context, status=status)
 
     def scan_view(self, request: HttpRequest) -> HttpResponse:
-        if request_mode(request) is not PrivacyMode.PRIVATE or not self.has_view_permission(
-            request
-        ):
-            raise PermissionDenied
+        self._private_mode(request)
         source = sources.ideaverse()
         try:
             result = services.scan_source(source, now=_clock.now())
@@ -241,7 +283,14 @@ class PageAdmin(_ReadOnly, PageAdminBase):
             self.message_user(request, error.message, level=messages.ERROR)
         else:
             self.message_user(request, result.message(source.label), level=messages.SUCCESS)
-        return HttpResponseRedirect(reverse("admin:reader_page_changelist"))
+        page = request.POST.get("page")
+        if page is None:
+            return HttpResponseRedirect(reverse("admin:reader_page_changelist"))
+        try:
+            page_id = UUID(page)
+        except ValueError:
+            return HttpResponseRedirect(reverse("admin:reader_page_read_start"))
+        return HttpResponseRedirect(reverse("admin:reader_page_read", args=[page_id]))
 
 
 @admin.register(PageLink)

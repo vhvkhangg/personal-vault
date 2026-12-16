@@ -34,6 +34,8 @@ from apps.people.api import (
 )
 from apps.people.api import router as people_router
 from apps.portability.api import router as export_router
+from apps.reader.api import reader_router
+from apps.reader.selectors import PageNotFound
 from apps.sync.services import SyncError
 from apps.users.api import privacy_router
 from apps.users.api import router as auth_router
@@ -91,6 +93,7 @@ api.add_router("/media", media_router)
 api.add_router("/places", places_router)
 api.add_router("/provinces", provinces_router)
 api.add_router("/feed", feed_router)
+api.add_router("/reader", reader_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific
@@ -98,8 +101,9 @@ api.add_router("/feed", feed_router)
 NOT_FOUND = {"detail": NotFoundError.public_message}
 
 
+@api.exception_handler(PageNotFound)
 @api.exception_handler(NotFoundError)
-def not_found(request: HttpRequest, exc: NotFoundError) -> HttpResponse:
+def not_found(request: HttpRequest, exc: NotFoundError | PageNotFound) -> HttpResponse:
     # Hidden and missing records get the same answer (docs/privacy.md).
     return api.create_response(request, NOT_FOUND, status=404)
 

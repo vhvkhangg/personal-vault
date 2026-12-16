@@ -1,0 +1,20 @@
+<ul>
+  {% for folder in branch.folders %}
+    <li>
+      {% if folder.name == active.0 %}
+        <details open>
+          <summary>{{ folder.name }}</summary>
+          {% include "reader/tree.html" with branch=folder active=active|slice:"1:" current=current only %}
+        </details>
+      {% else %}
+        <details>
+          <summary>{{ folder.name }}</summary>
+          {% include "reader/tree.html" with branch=folder only %}
+        </details>
+      {% endif %}
+    </li>
+  {% endfor %}
+  {% for node in branch.pages %}
+    <li><a href="{% url 'admin:reader_page_read' node.id %}"{% if node.id == current %} aria-current="page"{% endif %}>{{ node.title }}</a></li>
+  {% endfor %}
+</ul>

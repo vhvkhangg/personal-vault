@@ -25,7 +25,11 @@ def _wikilink(state: StateInline, silent: bool) -> bool:
         token = state.push("wikilink", "", 0)
         token.content = alias.strip() or target.strip() or heading
         token.meta.update(
-            target=target.strip(), heading=heading, embed=bool(embed), offset=state.pos
+            target=target.strip(),
+            heading=heading,
+            alias=alias.strip(),
+            embed=bool(embed),
+            offset=state.pos,
         )
     state.pos = match.end()
     return True

@@ -1,0 +1,82 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block title %}Đọc vault{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'reader/reader.css' %}">{% endblock %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'reader/preview.js' %}" defer></script>{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">Trang chủ</a> ›
+  <a href="{% url 'admin:app_list' 'reader' %}">Vault Obsidian</a> ›
+  <a href="{% url 'admin:reader_page_changelist' %}">Trang</a> › Đọc
+</div>
+{% endblock %}
+{% block content %}
+<div class="reader-actions">
+  <form method="post" action="{% url 'admin:reader_page_scan' %}">
+    {% csrf_token %}
+    <input type="hidden" name="page" value="{% if page %}{{ page.pk }}{% else %}start{% endif %}">
+    <button class="button" type="submit">Quét lại Ideaverse</button>
+  </form>
+  <a href="{% url 'admin:reader_page_changelist' %}">Danh sách trang</a>
+</div>
+<div class="reader-layout">
+  <nav class="reader-tree" aria-label="Cây thư mục">
+    {% for source in tree %}
+      <h2>{{ source.label }}</h2>
+      {% if source.key == page.source %}
+        {% include "reader/tree.html" with branch=source active=folders current=page.pk only %}
+      {% else %}
+        {% include "reader/tree.html" with branch=source only %}
+      {% endif %}
+    {% empty %}
+      <p>Chưa quét vault. Bấm “Quét lại Ideaverse”.</p>
+    {% endfor %}
+  </nav>
+  {% if page %}
+    <article class="reader-page">
+      <p class="reader-location">{{ location }}</p>
+      <h1>{{ page.title }}</h1>
+      <p>Sửa lần cuối {{ modified }}</p>
+      {% if frontmatter %}
+        <section><h2>Thuộc tính</h2><pre class="reader-properties">{{ frontmatter }}</pre></section>
+      {% endif %}
+      {% if page.problems %}<p class="reader-note">Vấn đề: {{ page.problems|join:"; " }}</p>{% endif %}
+      <div class="reader-html" data-page-id="{{ page.pk }}" data-status-url="{% url 'api:privacy_status' %}">
+        {% if page.html == None %}
+          <p>Trang này chưa được hiển thị. Bấm “Quét lại Ideaverse”.</p>
+        {% elif page.html %}
+          {{ page.html|safe }}
+        {% elif read_problem %}
+          <p>Không hiển thị được trang này: {{ read_problem }}</p>
+        {% else %}
+          <p>Trang trống.</p>
+        {% endif %}
+      </div>
+    </article>
+    <aside class="reader-side">
+      {% if headings %}
+        <nav aria-label="Mục lục">
+          <h2>Mục lục</h2>
+          <ul>{% for heading in headings %}<li class="reader-level-{{ heading.level }}"><a href="#h-{{ heading.order }}">{{ heading.text }}</a></li>{% endfor %}</ul>
+        </nav>
+      {% endif %}
+      <nav aria-label="Liên kết tới trang này">
+        <h2>Liên kết tới trang này</h2>
+        {% if backlinks %}
+          <ul>
+            {% for link in backlinks %}
+              <li><a href="{% url 'admin:reader_page_read' link.page_id %}">{{ link.title }}</a>{% if link.count > 1 %} ({{ link.count }} lần){% endif %}</li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p>Chưa có trang nào liên kết tới trang này.</p>
+        {% endif %}
+      </nav>
+    </aside>
+  {% elif page_gone %}
+    <p>Không có trang này nữa (có thể đã đổi tên hoặc xoá trong Obsidian). Chọn trang ở cây bên trái.</p>
+  {% else %}
+    <p>Chọn một trang ở cây bên trái để đọc.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -17,7 +17,16 @@ from apps.reader.adapters import MAX_PAGE_BYTES, FileInfo, LocalFolder, VaultFol
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from apps.reader.resolve import LinkRef, PageRef, resolve_links
 from apps.reader.sources import Source
-from shared.markdown import ParsedHeading, ParsedLink, ParsedPage, heading_key, parse_page
+from shared.markdown import (
+    LinkState,
+    ParsedHeading,
+    ParsedLink,
+    ParsedPage,
+    RenderLink,
+    heading_key,
+    parse_page,
+    render_page,
+)
 from shared.text import vietnamese_sort_key
 
 _LOG = logging.getLogger(__name__)
@@ -26,6 +35,13 @@ _MAX_FILES = 20_000
 _TOO_LARGE = "File lớn hơn 2 MB, app không đọc."
 _NOT_UTF8 = "Không phải UTF-8"
 _READ_ERROR = "Không đọc được file lúc quét."
+
+
+def read_problem(page: Page) -> str:
+    return next(
+        (problem for problem in page.problems if problem in (_TOO_LARGE, _NOT_UTF8, _READ_ERROR)),
+        "",
+    )
 
 
 class ReaderError(Exception):
@@ -70,6 +86,7 @@ class _ScannedPage:
     file: FileInfo
     digest: str
     parsed: ParsedPage | None
+    text: str | None = None
 
 
 def _read_page(folder: VaultFolder, file: FileInfo) -> _ScannedPage:
@@ -85,10 +102,8 @@ def _read_page(folder: VaultFolder, file: FileInfo) -> _ScannedPage:
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError:
-        parsed = ParsedPage({}, (), (), (_NOT_UTF8,))
-    else:
-        parsed = parse_page(text)
-    return _ScannedPage(file, digest, parsed)
+        return _ScannedPage(file, digest, ParsedPage({}, (), (), (_NOT_UTF8,)))
+    return _ScannedPage(file, digest, parse_page(text), text)
 
 
 def _collect(source: Source, folder: VaultFolder) -> tuple[list[_ScannedPage], list[str]]:
@@ -145,13 +160,13 @@ def _replace_rows(changes: list[tuple[Page, ParsedPage]]) -> None:
     )
 
 
-def _reresolve(source: str, pages: list[Page], others: list[str]) -> int:
+def _reresolve(source: str, pages: list[Page], others: list[str]) -> tuple[int, list[PageLink]]:
     by_path = {page.path: page.pk for page in pages}
     by_id = {page.pk: page.path for page in pages}
     headings: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for heading in PageHeading.objects.filter(page__source=source).order_by("order").iterator():
         headings[by_id[heading.page_id]].append((heading.order, heading_key(heading.text)))
-    links = list(PageLink.objects.filter(page__source=source))
+    links = list(PageLink.objects.filter(page__source=source).order_by("order"))
     resolutions = resolve_links(
         [PageRef(path, tuple(headings[path])) for path in by_path],
         others,
@@ -169,7 +184,43 @@ def _reresolve(source: str, pages: list[Page], others: list[str]) -> int:
     PageLink.objects.bulk_update(
         changed, ("status", "target_page", "target_heading"), batch_size=500
     )
-    return broken
+    return broken, links
+
+
+_RENDER_STATES: dict[str, LinkState] = {
+    LinkStatus.OK: LinkState.RESOLVED,
+    LinkStatus.AMBIGUOUS: LinkState.RESOLVED,
+    LinkStatus.MISSING_HEADING: LinkState.MISSING_HEADING,
+    LinkStatus.MISSING_PAGE: LinkState.MISSING_PAGE,
+    LinkStatus.OTHER_FILE: LinkState.OTHER_FILE,
+}
+
+
+def _store_html(scanned: list[_ScannedPage], pages: list[Page], links: list[PageLink]) -> None:
+    by_path = {page.path: page for page in pages}
+    by_id: dict[UUID, list[RenderLink]] = defaultdict(list)
+    for link in links:
+        by_id[link.page_id].append(
+            RenderLink(
+                _RENDER_STATES[link.status],
+                str(link.target_page_id) if link.target_page_id is not None else None,
+                link.target_heading,
+            )
+        )
+    updated: list[Page] = []
+    for record in scanned:
+        if record.parsed is None:
+            continue
+        page = by_path[record.file.path]
+        html = (
+            ""
+            if record.text is None
+            else render_page(record.text, page_id=str(page.pk), links=by_id[page.pk])
+        )
+        if html != page.html:
+            page.html = html
+            updated.append(page)
+    Page.objects.bulk_update(updated, ("html",), batch_size=500)
 
 
 def _new_page(source: str, file: FileInfo) -> Page:
@@ -236,7 +287,8 @@ def _save_scan(
     )
     _replace_rows(replacements)
     pages = added + updated
-    broken = _reresolve(source, pages, others)
+    broken, links = _reresolve(source, pages, others)
+    _store_html(scanned, pages, links)
     return ScanResult(
         len(pages),
         len(added),
