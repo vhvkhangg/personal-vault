@@ -10,7 +10,7 @@ class LoginIn(Schema):
     password: str
 
 
-class AccountOut(Schema):
+class SessionAccountOut(Schema):
     id: UUID
     username: str
 

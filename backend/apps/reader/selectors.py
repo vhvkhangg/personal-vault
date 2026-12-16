@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
-from django.db.models import Count, Prefetch, QuerySet
+from django.db.models import Count, QuerySet
 
 from apps.reader import sources
 from apps.reader.models import Page, PageHeading, PageLink
@@ -74,20 +74,19 @@ def visible_pages(*, mode: PrivacyMode) -> QuerySet[Page]:
     if mode is PrivacyMode.PRIVATE:
         return pages
     public = [
-        source.key for source in sources.configured() if source.sensitivity is Sensitivity.PUBLIC
+        source.key
+        for source in sources.configured()
+        if sources.sensitivity_of(source.key) is Sensitivity.PUBLIC
     ]
     return pages.filter(source__in=public)
 
 
-def get_page(page_id: UUID, *, mode: PrivacyMode) -> Page:
+def get_page(page_id: UUID, *, mode: PrivacyMode) -> tuple[Page, tuple[PageHeading, ...]]:
     try:
-        return (
-            visible_pages(mode=mode)
-            .prefetch_related(Prefetch("headings", queryset=PageHeading.objects.order_by("order")))
-            .get(pk=page_id)
-        )
+        page = visible_pages(mode=mode).get(pk=page_id)
     except Page.DoesNotExist:
         raise PageNotFound from None
+    return page, tuple(page.headings.order_by("order"))
 
 
 def page_tree(*, mode: PrivacyMode) -> list[SourceTree]:

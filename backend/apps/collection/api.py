@@ -12,10 +12,10 @@ from apps.collection.models import Collection
 from apps.collection.schemas import (
     CollectionFilters,
     CollectionIn,
+    CollectionItemOut,
     CollectionOut,
     CollectionPatch,
     ItemIn,
-    ItemOut,
     ItemPatch,
 )
 from apps.vault import services as vault
@@ -72,7 +72,7 @@ def update_collection(request: HttpRequest, entry_id: UUID, payload: CollectionP
 
 @router.get(
     "/{entry_id}/items",
-    response={200: list[ItemOut], 404: ErrorOut},
+    response={200: list[CollectionItemOut], 404: ErrorOut},
     summary="Visible items in order",
 )
 def list_items(request: HttpRequest, entry_id: UUID) -> list[selectors.ItemView]:
@@ -81,7 +81,7 @@ def list_items(request: HttpRequest, entry_id: UUID) -> list[selectors.ItemView]
 
 @router.post(
     "/{entry_id}/items",
-    response={201: ItemOut, 400: ErrorOut, 404: ErrorOut},
+    response={201: CollectionItemOut, 400: ErrorOut, 404: ErrorOut},
     summary="Add an item to a collection",
 )
 def add_item(request: HttpRequest, entry_id: UUID, payload: ItemIn) -> Status[selectors.ItemView]:
@@ -98,7 +98,7 @@ def add_item(request: HttpRequest, entry_id: UUID, payload: ItemIn) -> Status[se
 
 @items_router.patch(
     "/{item_id}",
-    response={200: ItemOut, 400: ErrorOut, 404: ErrorOut},
+    response={200: CollectionItemOut, 400: ErrorOut, 404: ErrorOut},
     summary="Edit an item's note or order",
 )
 def update_item(request: HttpRequest, item_id: UUID, payload: ItemPatch) -> selectors.ItemView:

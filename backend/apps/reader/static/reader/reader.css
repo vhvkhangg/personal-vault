@@ -19,6 +19,7 @@
 .reader-html .embed-link { font-style: italic; }
 .reader-html .math, .reader-html .mermaid { font-family: monospace; background: var(--darkened-bg); }
 .reader-html .math-inline { padding: .1rem .25rem; }
+.reader-html .math-block { display: block; }
 .reader-html .math-block, .reader-html .mermaid { padding: .75rem; white-space: pre-wrap; }
 .reader-level-2 { margin-inline-start: .75rem; }
 .reader-level-3 { margin-inline-start: 1.5rem; }

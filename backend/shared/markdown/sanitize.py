@@ -47,6 +47,7 @@ _ATTRIBUTES = {
     "a": {"href", "title", "target", "class"},
     "div": {"class", "style", "title", "data-callout"},
     "details": {"class", "data-callout", "open"},
+    "ol": {"start"},
 }
 _CLASSES = {
     "internal-link",
@@ -111,6 +112,8 @@ def _filter_attribute(tag: str, attr: str, value: str) -> str | None:
     if attr == "data-callout" and not CALLOUT_TYPE.fullmatch(value):
         return None
     if attr == "target" and value != "_blank":
+        return None
+    if attr == "start" and not re.fullmatch(r"[0-9]+", value):
         return None
     return value
 

@@ -68,6 +68,7 @@ def test_reader_requires_pin_and_start_shows_empty_hint(owner: Client) -> None:
     assert "Chưa quét vault. Bấm “Quét lại Ideaverse”." in html
     assert "Danh sách trang" in html
     assert "Mục lục" not in html
+    assert 'id="nav-sidebar"' not in html
 
     owner.post("/privacy/lock/")
     for url in (READ, f"{READ}{new_id()}"):
@@ -106,6 +107,7 @@ def test_reader_walkthrough_tree_links_headings_and_backlinks(
     html = response.content.decode()
     assert response.status_code == 200
     assert "<title>Đọc vault</title>" in html
+    assert 'id="nav-sidebar"' not in html
     assert "Ideaverse / CORE / Nhân Vật" in html
     assert re.search(r"Sửa lần cuối \d\d/\d\d/\d{4} \d\d:\d\d", html)
     assert "Thuộc tính" in html

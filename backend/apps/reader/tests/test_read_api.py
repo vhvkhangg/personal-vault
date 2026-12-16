@@ -80,6 +80,35 @@ def test_hidden_and_missing_page_raise_the_same_error(pages: tuple[Page, Page]) 
             selectors.get_page(page_id, mode=PrivacyMode.PUBLIC)
 
 
+def test_configured_private_source_is_visible_only_in_private_mode(
+    pages: tuple[Page, Page], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.reader import selectors
+
+    public, private = pages
+    configured = (
+        *sources.configured(),
+        sources.Source(private.source, "Fixture", None, Sensitivity.PRIVATE),
+    )
+    monkeypatch.setattr(sources, "configured", lambda: configured)
+
+    assert set(
+        selectors.visible_pages(mode=PrivacyMode.PUBLIC).values_list("source", flat=True)
+    ) == {public.source}
+    assert selectors.visible_pages(mode=PrivacyMode.PRIVATE).filter(pk=private.pk).exists()
+
+
+def test_page_selector_returns_a_tuple_of_ordered_headings(pages: tuple[Page, Page]) -> None:
+    from apps.reader import selectors
+
+    main, _ = pages
+    page, headings = selectors.get_page(main.pk, mode=PrivacyMode.PUBLIC)
+
+    assert page == main
+    assert isinstance(headings, tuple)
+    assert [(heading.order, heading.text) for heading in headings] == [(1, "One"), (2, "Two")]
+
+
 def test_api_tree_orders_folders_pages_and_sources(pages: tuple[Page, Page]) -> None:
     client = make_owner_client()
     response = client.get("/api/reader/tree")

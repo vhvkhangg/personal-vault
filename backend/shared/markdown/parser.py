@@ -17,7 +17,7 @@ from shared.markdown.frontmatter import YamlValue, read_frontmatter
 from shared.markdown.wikilinks import wikilinks_plugin
 
 
-def _configure_markdown(md: MarkdownIt) -> MarkdownIt:
+def configure_markdown(md: MarkdownIt) -> MarkdownIt:
     md.enable(["table", "strikethrough"])
     md.use(front_matter_plugin)
     md.use(dollarmath_plugin, double_inline=True, allow_space=False, allow_digits=False)
@@ -26,7 +26,7 @@ def _configure_markdown(md: MarkdownIt) -> MarkdownIt:
     return md
 
 
-_MARKDOWN = _configure_markdown(MarkdownIt("commonmark", {"html": True}))
+MARKDOWN = configure_markdown(MarkdownIt("commonmark", {"html": True}))
 _HEADING_PUNCTUATION = str.maketrans(dict.fromkeys("#|^:%[]\\", " "))
 
 
@@ -73,7 +73,7 @@ def _markdown_link(address: str, line: int, *, embed: bool) -> ParsedLink | None
     return ParsedLink(line, unquote(target), heading, embed, markdown=True)
 
 
-def _link_tokens(tokens: list[Token]) -> Iterator[tuple[Token, ParsedLink]]:
+def link_tokens(tokens: list[Token]) -> Iterator[tuple[Token, ParsedLink]]:
     for inline in tokens:
         if inline.type != "inline" or inline.map is None:
             continue
@@ -98,7 +98,7 @@ def _link_tokens(tokens: list[Token]) -> Iterator[tuple[Token, ParsedLink]]:
 
 
 def parse_page(text: str) -> ParsedPage:
-    tokens = _MARKDOWN.parse(normalize("NFC", text.removeprefix("\ufeff")))
+    tokens = MARKDOWN.parse(normalize("NFC", text.removeprefix("\ufeff")))
     frontmatter: dict[str, YamlValue] = {}
     problems: tuple[str, ...] = ()
     headings: list[ParsedHeading] = []
@@ -116,5 +116,5 @@ def parse_page(text: str) -> ParsedPage:
             )
             headings.append(ParsedHeading(len(headings) + 1, int(token.tag[1:]), plain, line))
     return ParsedPage(
-        frontmatter, tuple(headings), tuple(link for _, link in _link_tokens(tokens)), problems
+        frontmatter, tuple(headings), tuple(link for _, link in link_tokens(tokens)), problems
     )

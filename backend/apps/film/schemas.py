@@ -40,7 +40,7 @@ class FilmPatch(Schema):
     review: str | None = None
 
 
-class SourceOut(Schema):
+class AdaptedFromOut(Schema):
     id: UUID
     name: str
 
@@ -48,7 +48,7 @@ class SourceOut(Schema):
 class FilmOut(EntryOut):
     format: str
     style: str
-    adapted_from: SourceOut | None  # only when the story is visible (both-ends rule)
+    adapted_from: AdaptedFromOut | None  # only when the story is visible (both-ends rule)
     # Computed from the episode list by the selectors (docs/modules/film.md → Models).
     episode_count: int
     season_count: int

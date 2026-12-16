@@ -252,11 +252,11 @@ class PageAdmin(_ReadOnly, PageAdminBase):
     def read_view(self, request: HttpRequest, page_id: UUID | None = None) -> HttpResponse:
         mode = self._private_mode(request)
         context = self.admin_site.each_context(request)
-        context.update(tree=selectors.page_tree(mode=mode))
+        context.update(tree=selectors.page_tree(mode=mode), is_nav_sidebar_enabled=False)
         status = 200
         if page_id is not None:
             try:
-                page = selectors.get_page(page_id, mode=mode)
+                page, headings = selectors.get_page(page_id, mode=mode)
             except selectors.PageNotFound:
                 status = 404
                 context["page_gone"] = True
@@ -269,7 +269,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
                     modified=self.modified(page),
                     frontmatter=self.frontmatter_text(page),
                     read_problem=services.read_problem(page),
-                    headings=page.headings.all(),
+                    headings=headings,
                     backlinks=selectors.backlinks(page, mode=mode),
                 )
         return TemplateResponse(request, "reader/read.html", context, status=status)

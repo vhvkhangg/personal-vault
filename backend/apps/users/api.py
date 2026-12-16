@@ -10,7 +10,7 @@ from ninja.errors import HttpError
 from ninja.utils import check_csrf
 
 from apps.users import services
-from apps.users.schemas import AccountOut, ErrorOut, LoginIn, PrivacyStatusOut, UnlockIn
+from apps.users.schemas import ErrorOut, LoginIn, PrivacyStatusOut, SessionAccountOut, UnlockIn
 from apps.users.selectors import get_account
 from shared.privacy import request_mode
 
@@ -29,9 +29,12 @@ def csrf(request: HttpRequest) -> HttpResponse:
 
 
 @router.post(
-    "/login", auth=None, response={200: AccountOut, 401: ErrorOut, 403: ErrorOut}, summary="Log in"
+    "/login",
+    auth=None,
+    response={200: SessionAccountOut, 401: ErrorOut, 403: ErrorOut},
+    summary="Log in",
 )
-def login_view(request: HttpRequest, payload: LoginIn) -> Status[AccountOut | ErrorOut]:
+def login_view(request: HttpRequest, payload: LoginIn) -> Status[SessionAccountOut | ErrorOut]:
     # Anonymous operations skip ninja's CSRF check; login still needs one.
     if check_csrf(request) is not None:
         return Status(403, ErrorOut(detail=CSRF_FAILED))
@@ -39,7 +42,7 @@ def login_view(request: HttpRequest, payload: LoginIn) -> Status[AccountOut | Er
     if user is None:
         return Status(401, ErrorOut(detail=LOGIN_FAILED))
     login(request, user)
-    return Status(200, AccountOut(id=user.pk, username=user.get_username()))
+    return Status(200, SessionAccountOut(id=user.pk, username=user.get_username()))
 
 
 @router.post("/logout", response={204: None}, summary="Log out")
@@ -48,13 +51,13 @@ def logout_view(request: HttpRequest) -> Status[None]:
     return Status(204, None)
 
 
-@router.get("/me", response=AccountOut, summary="The logged-in account")
-def me(request: HttpRequest) -> AccountOut:
+@router.get("/me", response=SessionAccountOut, summary="The logged-in account")
+def me(request: HttpRequest) -> SessionAccountOut:
     # django_auth has already required a login, and there is only one account.
     account = get_account()
     if account is None:
         raise HttpError(401, NOT_LOGGED_IN)
-    return AccountOut(id=account.pk, username=account.get_username())
+    return SessionAccountOut(id=account.pk, username=account.get_username())
 
 
 # --- privacy mode (docs/modules/users.md → Slice 2) ----------------------------------

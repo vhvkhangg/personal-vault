@@ -6,8 +6,7 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slice 2 (Reader pages,
-  `reader.md` → Slice 2; plan `docs/plans/8-2-reader.md`): step **fix review round 1
-  (Codex)**.
+  `reader.md` → Slice 2; plan `docs/plans/8-2-reader.md`): step **review (Claude)**.
   Search moved to slice 3. Phase 5 slice 10 (real run) waits for the desktop
   (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,

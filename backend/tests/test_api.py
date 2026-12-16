@@ -1,8 +1,10 @@
 import json
+from collections import defaultdict
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client, RequestFactory
+from ninja import Schema
 from ninja.security import django_auth
 
 from apps.vault import services
@@ -26,6 +28,42 @@ def test_every_operation_requires_login_unless_allowlisted() -> None:
     # Protected operations must use the session scheme, not a custom auth that lets anyone in.
     schemes = {str(op["security"]) for op in operations if op["operationId"] not in open_operations}
     assert schemes == {str([{"SessionAuth": []}])}
+
+
+def test_openapi_component_names_identify_one_json_schema() -> None:
+    components = api.get_openapi_schema()["components"]["schemas"]
+    by_name: dict[str, list[type[Schema]]] = defaultdict(list)
+    seen: set[type[Schema]] = set()
+    pending = Schema.__subclasses__()
+    while pending:
+        schema = pending.pop()
+        if schema in seen:
+            continue
+        seen.add(schema)
+        pending.extend(schema.__subclasses__())
+        if schema.__module__.startswith("apps.") and schema.__name__ in components:
+            by_name[schema.__name__].append(schema)
+
+    # Ninja uses the class name as the key. Equal definitions (e.g. ErrorOut) can share it.
+    collisions = {
+        name: sorted(schema.__module__ for schema in schemas)
+        for name, schemas in by_name.items()
+        if len(schemas) > 1
+        and len({json.dumps(schema.model_json_schema(), sort_keys=True) for schema in schemas}) > 1
+    }
+    assert collisions == {}
+
+
+def test_openapi_keeps_reader_film_and_feed_source_shapes_separate() -> None:
+    schemas = api.get_openapi_schema()["components"]["schemas"]
+    assert schemas["TreeOut"]["properties"]["sources"]["items"] == {
+        "$ref": "#/components/schemas/ReaderSourceOut"
+    }
+    assert schemas["FilmOut"]["properties"]["adapted_from"]["anyOf"][0] == {
+        "$ref": "#/components/schemas/AdaptedFromOut"
+    }
+    assert set(schemas["AdaptedFromOut"]["properties"]) == {"id", "name"}
+    assert "url" in schemas["SourceOut"]["properties"]
 
 
 @pytest.mark.django_db

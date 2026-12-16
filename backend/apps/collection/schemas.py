@@ -51,7 +51,7 @@ class EntryRefOut(Schema):
     kind_label: str
 
 
-class ItemOut(Schema):
+class CollectionItemOut(Schema):
     id: UUID
     rank: int
     note: str

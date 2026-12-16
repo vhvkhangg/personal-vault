@@ -12,26 +12,26 @@ class ErrorOut(Schema):
     detail: str
 
 
-class PageRef(Schema):
+class ReaderPageRefOut(Schema):
     id: UUID
     title: str
 
 
-class Folder(Schema):
+class ReaderFolderOut(Schema):
     name: str
-    folders: list[Folder]
-    pages: list[PageRef]
+    folders: list[ReaderFolderOut]
+    pages: list[ReaderPageRefOut]
 
 
-class SourceOut(Schema):
+class ReaderSourceOut(Schema):
     key: str
     label: str
-    folders: list[Folder]
-    pages: list[PageRef]
+    folders: list[ReaderFolderOut]
+    pages: list[ReaderPageRefOut]
 
 
 class TreeOut(Schema):
-    sources: list[SourceOut]
+    sources: list[ReaderSourceOut]
 
 
 class HeadingOut(Schema):
@@ -48,7 +48,7 @@ class BacklinkOut(Schema):
     count: int
 
 
-class PageOut(PageRef):
+class PageOut(ReaderPageRefOut):
     source: str
     source_label: str
     folder: str

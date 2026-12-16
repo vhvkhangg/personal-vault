@@ -58,6 +58,9 @@ def transform(tokens: list[Token]) -> list[Token]:
             quotes.append(None)
             result.append(token)
             continue
+        if inline.children and inline.children[0].type == "text":
+            # Count unescaped characters when the whole marker is in one text token.
+            marker = _MARKER.match(inline.children[0].content) or marker
         kind, fold = marker.groups()
         kind = kind.lower()
         if not CALLOUT_TYPE.fullmatch(kind):

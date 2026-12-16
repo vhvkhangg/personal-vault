@@ -15,7 +15,7 @@ from markdown_it.token import Token
 from markdown_it.utils import EnvType, OptionsDict
 
 from shared.markdown.callouts import transform
-from shared.markdown.parser import _MARKDOWN, ParsedLink, _configure_markdown, _link_tokens
+from shared.markdown.parser import MARKDOWN, ParsedLink, configure_markdown, link_tokens
 from shared.markdown.sanitize import FENCE_LANGUAGE, WEB_SCHEMES, sanitize_html
 
 
@@ -40,7 +40,7 @@ class _DisplayMarkdown(MarkdownIt):
         return True
 
 
-_DISPLAY = _configure_markdown(_DisplayMarkdown("commonmark", {"html": True}))
+_DISPLAY = configure_markdown(_DisplayMarkdown("commonmark", {"html": True}))
 _BLOCKED_SCHEME = re.compile(r"\b(?:javascript|vbscript|file|data):", re.IGNORECASE)
 
 
@@ -109,6 +109,8 @@ def _literal(
     content = escape(token.content)
     if token.type == "math_inline":
         return f'<span class="math math-inline">{content}</span>'
+    if token.type == "math_inline_double":
+        return f'<span class="math math-block">{content.strip()}</span>'
     if token.type.startswith("math_"):
         return f'<div class="math math-block">{content.strip()}</div>\n'
     info = token.info.strip().lower().split(maxsplit=1)
@@ -140,11 +142,11 @@ def _render_links(children: list[Token], page_id: str) -> None:
 
 
 def _render_tokens(text: str) -> tuple[list[Token], list[tuple[Token, ParsedLink]]]:
-    tokens = _MARKDOWN.parse(text)
-    indexed = list(_link_tokens(tokens))
+    tokens = MARKDOWN.parse(text)
+    indexed = list(link_tokens(tokens))
     if _BLOCKED_SCHEME.search(text):
         display = _DISPLAY.parse(text)
-        display_links = list(_link_tokens(display))
+        display_links = list(link_tokens(display))
         # A rejected destination can contain text that the index recognised as a vault link.
         same_links = [link for _, link in display_links] == [link for _, link in indexed]
         same_headings = [t.map for t in display if t.type == "heading_open"] == [
@@ -169,11 +171,11 @@ def render_page(text: str, *, page_id: str, links: Sequence[RenderLink]) -> str:
         elif token.type == "inline" and token.children:
             _render_links(token.children, page_id)
     display = transform([token for token in tokens if token.type != "front_matter"])
-    html = _MARKDOWN.renderer.render(display, _MARKDOWN.options, {"page_id": page_id})
+    html = MARKDOWN.renderer.render(display, MARKDOWN.options, {"page_id": page_id})
     return sanitize_html(html).strip()
 
 
-_MARKDOWN.add_render_rule("wikilink", _wiki)
-_MARKDOWN.add_render_rule("image", _image)
+MARKDOWN.add_render_rule("wikilink", _wiki)
+MARKDOWN.add_render_rule("image", _image)
 for _rule in ("math_inline", "math_inline_double", "math_block", "math_block_label", "fence"):
-    _MARKDOWN.add_render_rule(_rule, _literal)
+    MARKDOWN.add_render_rule(_rule, _literal)

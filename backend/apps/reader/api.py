@@ -25,7 +25,7 @@ def reader_tree(request: HttpRequest) -> _TreeResponse:
 @reader_router.get("/pages/{page_id}", response={200: PageOut, 404: ErrorOut})
 def reader_page(request: HttpRequest, page_id: UUID) -> PageOut:
     mode = request_mode(request)
-    page = selectors.get_page(page_id, mode=mode)
+    page, headings = selectors.get_page(page_id, mode=mode)
     return PageOut(
         id=page.pk,
         source=page.source,
@@ -38,7 +38,7 @@ def reader_page(request: HttpRequest, page_id: UUID) -> PageOut:
         html=page.html,
         headings=[
             HeadingOut(order=h.order, level=h.level, text=h.text, anchor=f"h-{h.order}")
-            for h in page.headings.all()
+            for h in headings
         ],
         backlinks=[
             BacklinkOut.model_validate(row, from_attributes=True)

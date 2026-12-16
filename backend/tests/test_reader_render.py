@@ -127,6 +127,24 @@ def test_render_fences_and_table_alignment() -> None:
     assert '<th style="text-align:center">A</th>' in result
 
 
+def test_double_dollar_math_inside_text_stays_in_one_paragraph() -> None:
+    result = markdown.render_page("Before $$x<y&z$$ after.", page_id=PAGE, links=[])
+
+    assert result == '<p>Before <span class="math math-block">x&lt;y&amp;z</span> after.</p>'
+
+
+def test_render_ordered_lists_keep_their_starting_number() -> None:
+    result = markdown.render_page("1. a\n\nParagraph\n\n3. c", page_id=PAGE, links=[])
+
+    assert re.search(r'<ol start="3">\s*<li>c</li>\s*</ol>', result)
+
+
+def test_sanitize_keeps_only_ascii_digits_in_the_ordered_list_start() -> None:
+    result = markdown.sanitize_html('<ol start="-1"><li>x</li></ol><ol start="3"><li>y</li></ol>')
+
+    assert result == '<ol><li>x</li></ol><ol start="3"><li>y</li></ol>'
+
+
 @pytest.mark.parametrize(("source", "count"), [("[[Page]]", 0), ("text", 1)])
 def test_render_rejects_a_different_link_count(source: str, count: int) -> None:
     with pytest.raises(ValueError, match=r"Expected .* indexed links"):
@@ -193,6 +211,11 @@ def test_render_link_order_matches_parser(blocks: list[str]) -> None:
             '<div class="callout-title">Note</div>',
         ),
         (
+            r"[!a\_b] Title",
+            '<div class="callout" data-callout="note">',
+            '<div class="callout-title">Title</div>',
+        ),
+        (
             f"[!{'x' * 41}]",
             '<div class="callout" data-callout="note">',
             '<div class="callout-title">Note</div>',
@@ -223,6 +246,12 @@ def test_render_empty_blockquote_without_a_callout_marker() -> None:
     result = markdown.render_page(">", page_id=PAGE, links=[])
 
     assert re.fullmatch(r"<blockquote>\s*</blockquote>", result)
+
+
+def test_render_preserves_a_quote_with_an_escaped_opening_bracket() -> None:
+    result = markdown.render_page(r"> \[!tip] Title", page_id=PAGE, links=[])
+
+    assert "<blockquote>\n<p>[!tip] Title</p>\n</blockquote>" in result
 
 
 def test_render_returns_empty_html_for_a_page_of_only_comments() -> None:
