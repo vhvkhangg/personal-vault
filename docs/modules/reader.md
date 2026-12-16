@@ -283,7 +283,7 @@ is `PageLink` order *n*. `links` holds one `RenderLink(state, page_id, heading)`
 | link `http:`, `https:`, `mailto:` | `<a class="external-link" href="…" target="_blank" rel="noopener noreferrer">` |
 | link with another scheme (`obsidian:`, `file:`, `javascript:`) | its text, no link |
 | callout | below |
-| `$…$`, `$$…$$` | `<span class="math math-inline">` / `<div class="math math-block">`, the TeX as escaped text |
+| `$…$`, `$$…$$` | `<span class="math math-inline">` / `<div class="math math-block">`, the TeX as escaped text; `$$…$$` inside a line of text is `<span class="math math-block">` shown as a block by CSS (a `div` would split the paragraph; Claude, 2026-12-16) |
 | ```` ```mermaid ```` | `<pre class="mermaid">`, the source as escaped text |
 | other fences | `<pre><code class="language-{info}">` (info lowercased, only `a-z0-9_+-`, else no class) |
 | table | markdown-it's, alignment as `style="text-align:…"` |
@@ -316,7 +316,9 @@ counted 2026-12-16):
 - Tags: `a b blockquote br code del details div em h1–h6 hr i kbd li mark ol p pre s
   span strong sub summary sup table tbody td th thead tr u ul`. Everything else (`img`,
   `iframe`, `script`, `style`, forms) is removed; its text stays where nh3 keeps it.
-- Attributes: `href title target class` on `a`; `id` on headings, only `h-<digits>`;
+- Attributes: `href title target class` on `a`; `start` on `ol`, digits only (a list
+  that resumes at `3.` keeps its numbers; Claude, 2026-12-16); `id` on headings, only
+  `h-<digits>`;
   `class style title` on `div span b i p pre code td th summary`; `data-callout` on
   `div details`, only `a-z0-9-`; `open` on `details`; `target` only `_blank`.
 - `class` keeps only the names in the table above (`language-*` on `code`).
@@ -338,6 +340,8 @@ counted 2026-12-16):
 ### Read views (admin, `apps/reader/admin.py`)
 - `admin/reader/page/read/` (start) and `admin/reader/page/read/<id>` (a page). The page
   id is the last part of the URL, so the relative hrefs above work here and in Phase 9.
+- Admin's own left menu is hidden on these views, so the page gets the room (Claude,
+  2026-12-16).
 - Layout: tree (left, ~260 px), the page (middle, max ~760 px), Mục lục and Liên kết tới
   trang này (right, ~260 px); under ~1 000 px wide they stack: tree, page, side.
 - Tree: per source, folders as `<details>` (closed, except the folders of the open

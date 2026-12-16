@@ -134,3 +134,42 @@ backlinks, hover preview; **Quét lại Ideaverse** from the Reader.
 `uv run python scripts/check.py` is green; every test above exists and passes; the
 canary scan covers both endpoints; spec and code names match; one commit
 `feat(reader): read vault pages in admin` (no push).
+
+## Review
+Round 1 (Claude, 2026-12-16). Browser check done on a made-up vault: tree, callouts,
+TOC, backlinks, hover preview (open, close, Esc, cache), rescan back to the page and the
+404 page all work. Spec updates from this review are already in `reader.md` → Slice 2.
+
+1. **Important — `backend/apps/reader/schemas.py:15,20,26`: schema names collide in
+   `/api/openapi.json`.** django-ninja merges components by class name without a check,
+   so reader's `SourceOut` (mounted last) replaces film's and feed's: the document now
+   gives `FilmOut.adapted_from` and every feed source endpoint the tree shape
+   (verified: `api.get_openapi_schema()["components"]["schemas"]["SourceOut"]` has
+   `folders, key, label, pages`). Phase 9 generates its types from this document.
+   Fix: rename reader's to `ReaderSourceOut`, `ReaderFolderOut`, `ReaderPageRefOut`;
+   rename film's older `SourceOut` to `AdaptedFromOut` (same fields); add a test in
+   `backend/tests/test_api.py` that every `ninja.Schema` subclass under `apps/` used by
+   the API has a unique `__name__` (identical `ErrorOut` shapes may share the name:
+   allow only names whose JSON schemas are equal).
+2. **Nit — `shared/markdown/render.py:110-113`:** `$$…$$` inside a line renders a `div`
+   in a `p`; render `math_inline_double` as `<span class="math math-block">` and give
+   `.math-block` `display: block` in `reader.css` (spec table updated). Test: text
+   before and after stays in one paragraph.
+3. **Nit — `shared/markdown/callouts.py:26-33`:** the title is cut by the marker length
+   measured on `inline.content`, but text tokens are already unescaped:
+   `> [!a\_b] Title` shows "itle". Match the marker on the first `text` child instead.
+   Test with that input.
+4. **Nit — `shared/markdown/sanitize.py:41-50`:** allow `start` on `ol`, digits only
+   (spec updated). Test: `1. a` / paragraph / `3. c` keeps `start="3"`.
+5. **Nit — `apps/reader/admin.py` (read views):** hide Django admin's left menu on the
+   read views (`is_nav_sidebar_enabled: False` in their context; spec updated). Test:
+   the read page has no `nav-sidebar`.
+6. **Nit — `apps/reader/selectors.py:76-79` and `sources.py:25-28`:** the rule
+   "configured PUBLIC source, else PRIVATE" is written twice. Build `visible_pages`'s key
+   list from `sensitivity_of`. Test: a source configured as PRIVATE (monkeypatched
+   `configured()`) is hidden in PUBLIC mode and shown in PRIVATE mode.
+7. **Nit — `apps/reader/api.py:41`:** `page.headings.all()` is ORM access in `api.py`.
+   Let `get_page` (or a small selector result) hand the headings over as a tuple.
+8. **Nit — `shared/markdown/render.py:18`:** it imports `_MARKDOWN`,
+   `_configure_markdown`, `_link_tokens` from `parser.py`; make the shared ones public
+   names (no leading underscore).
