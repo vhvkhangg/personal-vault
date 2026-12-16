@@ -1,6 +1,9 @@
 .reader-actions { display: flex; align-items: center; gap: 1.25rem; margin-bottom: 1.5rem; }
 .reader-layout { display: grid; grid-template-columns: minmax(0, 260px) minmax(0, 760px) minmax(0, 260px); gap: 1.5rem; }
 .reader-tree, .reader-side { min-width: 0; overflow-wrap: anywhere; }
+.reader-search { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-bottom: 1rem; }
+.reader-search label { flex-basis: 100%; }
+.reader-search input { min-width: 0; flex: 1; }
 .reader-tree ul, .reader-side ul { padding: 0; margin: .25rem 0 1rem; }
 .reader-tree li, .reader-side li { list-style: none; padding: .15rem 0; }
 .reader-tree details > ul { margin: .15rem 0 .25rem 1rem; }

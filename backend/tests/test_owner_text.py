@@ -153,6 +153,7 @@ def test_management_commands_explain_their_own_options_in_vietnamese(app: str, n
         ("media", "Ảnh"),
         ("location", "Địa điểm"),
         ("feed", "Nguồn tin"),
+        ("assistant", "Trợ lý"),
     ],
 )
 def test_app_label_matches_the_spec(app: str, label: str) -> None:
@@ -166,6 +167,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("collection.Collection", "bộ sưu tập"),
         ("collection.CollectionItem", "mục trong bộ sưu tập"),
         ("media.Media", "ảnh"),
+        ("assistant.Chunk", "đoạn"),
         ("vault.EntryName", "tên của mục"),
         ("vault.TagGroup", "nhóm tag"),
         ("vault.Tag", "tag"),

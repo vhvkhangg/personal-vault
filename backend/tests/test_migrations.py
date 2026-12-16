@@ -18,7 +18,7 @@ from shared.text import normalize_name
 
 @pytest.mark.django_db(transaction=True)
 def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
-    for app in ("vault", "users", "reader"):
+    for app in ("vault", "users", "reader", "assistant"):
         call_command("migrate", app, "zero", verbosity=0)
     tables = connection.introspection.table_names()
     assert "vault_entry" not in tables
@@ -35,6 +35,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "location_place" not in tables
     assert {"feed_source", "feed_article", "feed_item", "feed_fetchstate"}.isdisjoint(tables)
     assert {"reader_page", "reader_pageheading", "reader_pagelink"}.isdisjoint(tables)
+    assert {"assistant_chunk", "assistant_words_all", "assistant_words_public"}.isdisjoint(tables)
     call_command("migrate", verbosity=0)
     tables = connection.introspection.table_names()
     assert {
@@ -59,6 +60,9 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "reader_page",
         "reader_pageheading",
         "reader_pagelink",
+        "assistant_chunk",
+        "assistant_words_all",
+        "assistant_words_public",
     } <= set(tables)
 
 

@@ -69,6 +69,10 @@ def _vault_link(link: RenderLink, page_id: str, *, embed: bool) -> tuple[str, st
     return f'<a href="{escape(href)}" class="{css}"{title}>', "</a>"
 
 
+def link_text(target: str, heading: str, alias: str) -> str:
+    return alias or " > ".join(part for part in (target, heading) if part)
+
+
 def _wiki(
     renderer: RendererHTML, tokens: Sequence[Token], idx: int, options: OptionsDict, env: EnvType
 ) -> str:
@@ -76,9 +80,7 @@ def _wiki(
     parsed, link = token.meta["render_link"]
     if parsed.embed and link.state == LinkState.OTHER_FILE:
         return _file_embed(parsed.target)
-    text = token.meta["alias"] or " > ".join(
-        part for part in (parsed.target, parsed.heading) if part
-    )
+    text = link_text(parsed.target, parsed.heading, token.meta["alias"])
     opening, closing = _vault_link(link, env["page_id"], embed=parsed.embed)
     return f"{opening}{escape(text)}{closing}"
 

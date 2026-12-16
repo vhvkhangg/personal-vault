@@ -11,6 +11,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.security import django_auth
 
+from apps.assistant.api import assistant_router
 from apps.collection.api import items_router as collection_items_router
 from apps.collection.api import router as collections_router
 from apps.feed.api import feed_router
@@ -94,6 +95,7 @@ api.add_router("/places", places_router)
 api.add_router("/provinces", provinces_router)
 api.add_router("/feed", feed_router)
 api.add_router("/reader", reader_router)
+api.add_router("/assistant", assistant_router)
 
 
 # Domain errors → HTTP, in one place (.claude/rules/backend.md). The most specific

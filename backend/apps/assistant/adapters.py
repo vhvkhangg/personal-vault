@@ -1,0 +1,218 @@
+"""Local Ollama and SQLite FTS5 adapters."""
+
+from array import array
+from collections.abc import Iterable, Sequence
+from http.client import HTTPException
+from ipaddress import ip_address
+from json import dumps, loads
+from math import hypot, isfinite
+from sys import byteorder
+from typing import Any, Protocol, override
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from django.conf import settings
+from django.core.exceptions import EmptyResultSet
+from django.db import connection
+from django.db.models import QuerySet
+
+from apps.assistant.models import Chunk
+from shared.text import normalize_name
+
+
+class OllamaError(Exception):
+    pass
+
+
+class OllamaNotConfigured(OllamaError):
+    pass
+
+
+class OllamaUnavailable(OllamaError):
+    pass
+
+
+class EmbedModelMissing(OllamaError):
+    pass
+
+
+class OllamaFailed(OllamaError):
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+class Embedder(Protocol):
+    def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]: ...
+
+
+class UnconfiguredEmbedder:
+    def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+        raise OllamaNotConfigured
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    @override
+    def redirect_request(
+        self, req: Request, fp: object, code: int, msg: str, headers: object, newurl: str
+    ) -> None:
+        return None
+
+
+class OllamaEmbedder:
+    def __init__(self, url: str, model: str) -> None:
+        self.url = url.rstrip("/")
+        self.model = model
+        # Keep vault text on the configured local connection, including on HTTP errors.
+        self._opener = build_opener(ProxyHandler({}), _NoRedirect())
+
+    def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+        try:
+            address = urlsplit(self.url)
+            loopback = address.scheme == "http" and ip_address(address.hostname or "").is_loopback
+        except ValueError:
+            loopback = False
+        if not loopback:
+            raise OllamaUnavailable
+        request = Request(  # noqa: S310 - only HTTP to a loopback IP, without proxies or redirects
+            self.url + "/api/embed",
+            data=dumps({"model": self.model, "input": texts, "truncate": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with self._opener.open(request, timeout=timeout) as response:
+                if response.status != 200:
+                    raise OllamaFailed(response.status)
+                raw = response.read()
+        except HTTPError as error:
+            error.close()
+            if error.code == 404:
+                raise EmbedModelMissing from None
+            raise OllamaFailed(error.code) from None
+        except URLError, OSError:
+            raise OllamaUnavailable from None
+        except HTTPException:
+            raise OllamaFailed(0) from None
+        try:
+            return _read_embeddings(raw, count=len(texts))
+        except ValueError, OverflowError, RecursionError:
+            raise OllamaFailed(0) from None
+
+
+def _read_embeddings(raw: bytes, *, count: int) -> list[list[float]]:
+    reply = loads(raw)
+    vectors = reply.get("embeddings") if isinstance(reply, dict) else None
+    if not isinstance(vectors, list) or len(vectors) != count:
+        raise ValueError
+    result: list[list[float]] = []
+    width = 0
+    for vector in vectors:
+        if not isinstance(vector, list) or not vector or (width and width != len(vector)):
+            raise ValueError
+        if any(type(value) not in (int, float) for value in vector):
+            raise ValueError
+        values = [float(value) for value in vector]
+        if not isfinite(length := hypot(*values)) or length == 0:
+            raise ValueError
+        result.append(values)
+        width = len(values)
+    return result
+
+
+def default_embedder() -> Embedder:
+    if settings.OLLAMA_URL is None:
+        return UnconfiguredEmbedder()
+    return OllamaEmbedder(settings.OLLAMA_URL, settings.EMBED_MODEL)
+
+
+def pack(vector: Sequence[float]) -> bytes:
+    values = array("f", vector)
+    if byteorder != "little":
+        values.byteswap()
+    return values.tobytes()
+
+
+def unpack(raw: bytes | memoryview[int]) -> array[float]:
+    values = array("f")
+    values.frombytes(bytes(raw))
+    if byteorder != "little":
+        values.byteswap()
+    return values
+
+
+def delete_rows(numbers: Iterable[int]) -> None:
+    params = [(number,) for number in numbers]
+    if not params:
+        return
+    with connection.cursor() as cursor:
+        cursor.executemany("DELETE FROM assistant_words_all WHERE rowid = %s", params)
+        cursor.executemany("DELETE FROM assistant_words_public WHERE rowid = %s", params)
+
+
+def write_rows(chunk: Chunk, *, public: bool) -> None:
+    delete_rows((chunk.number,))
+    params: list[int | str] = [
+        chunk.number,
+        *(normalize_name(value) for value in (chunk.title, chunk.path, chunk.body)),
+    ]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO assistant_words_all (rowid, title, path, body) VALUES (%s, %s, %s, %s)",
+            params,
+        )
+        if public:
+            cursor.execute(
+                "INSERT INTO assistant_words_public (rowid, title, path, body) "
+                "VALUES (%s, %s, %s, %s)",
+                params,
+            )
+
+
+_ALL = "assistant_words_all"
+_PUBLIC = "assistant_words_public"
+_VISIBLE = "assistant_words_visible"
+_MATCH = (
+    "SELECT rowid FROM {table} WHERE {table} MATCH %s AND rowid IN ({visible}) "
+    "ORDER BY bm25({table}, 5.0, 2.0, 1.0), rowid LIMIT 50"
+)
+_STALE_PUBLIC = "SELECT 1 FROM assistant_words_public WHERE rowid NOT IN ({visible}) LIMIT 1"
+_COPY_VISIBLE = (
+    "INSERT INTO temp.assistant_words_visible (rowid, title, path, body) "
+    "SELECT rowid, title, path, body FROM assistant_words_public WHERE rowid IN ({visible})"
+)
+
+
+def _ranked(query: str, *, table: str, visible: str, params: tuple[Any, ...]) -> list[int]:
+    expression = " OR ".join('"' + token.replace('"', '""') + '"' for token in query.split())
+    sql = _MATCH.format(table=table, visible=visible)
+    with connection.cursor() as cursor:
+        cursor.execute(sql, (expression, *params))
+        return [int(number) for (number,) in cursor.fetchall()]
+
+
+def words_match(query: str, *, public: bool, visible: QuerySet[Chunk]) -> list[int]:
+    """Rank within the visible corpus. Call from the search's read snapshot."""
+    try:
+        visible_sql, params = visible.order_by().values("number").query.sql_with_params()
+    except EmptyResultSet:
+        return []
+    if not public:
+        return _ranked(query, table=_ALL, visible=visible_sql, params=params)
+
+    with connection.cursor() as cursor:
+        # A source can become hidden before the next scan. Filtering matches alone
+        # would still let its stale rows influence BM25's corpus-wide statistics.
+        cursor.execute(_STALE_PUBLIC.format(visible=visible_sql), params)
+        if cursor.fetchone() is None:
+            return _ranked(query, table=_PUBLIC, visible=visible_sql, params=params)
+        cursor.execute(
+            "CREATE VIRTUAL TABLE temp.assistant_words_visible USING fts5("
+            "title, path, body, tokenize='unicode61 remove_diacritics 0')"
+        )
+        try:
+            cursor.execute(_COPY_VISIBLE.format(visible=visible_sql), params)
+            return _ranked(query, table=_VISIBLE, visible=visible_sql, params=params)
+        finally:
+            cursor.execute("DROP TABLE temp.assistant_words_visible")

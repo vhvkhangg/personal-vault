@@ -1,0 +1,30 @@
+{% extends "reader/read.html" %}
+{% block reader_main %}
+  <section class="reader-page">
+    {% if query_problem %}<p>{{ query_problem }}</p>{% endif %}
+    {% if search %}
+      {% if note %}<p class="reader-note">{{ note }}</p>{% endif %}
+      <h1>Kết quả cho “{{ q }}” ({{ search.results|length }} trang)</h1>
+      {% for result in search.results %}
+        <article>
+          <h2><a href="{% url 'admin:reader_page_read' result.page_id %}{% if result.anchor %}#{{ result.anchor }}{% endif %}">{{ result.title }}</a></h2>
+          <p class="reader-location">{{ result.location }}</p>
+          {% if result.path %}<p>{{ result.path }}</p>{% endif %}
+          {% if result.excerpt %}<p>{{ result.excerpt }}</p>{% endif %}
+        </article>
+      {% empty %}
+        <p>Không tìm thấy trang nào. Thử từ khác.</p>
+      {% endfor %}
+    {% endif %}
+    {% if not has_index %}<p>Chưa có chỉ mục. Bấm “Quét lại Ideaverse”.</p>{% endif %}
+  </section>
+  <aside class="reader-side">
+    <p>Chỉ mục: {{ chunks }} đoạn từ {{ pages }} trang.</p>
+    <p>Vector: {{ with_vector }} / {{ chunks }} đoạn{% if vector_status.running %}, đang tính…{% else %}.{% endif %}</p>
+    {% if vector_status.problem %}<p>Lần tính vector gần nhất lỗi: {{ vector_status.problem }}</p>{% endif %}
+    <form method="post" action="{% url 'admin:assistant_chunk_vectors' %}">
+      {% csrf_token %}
+      <button class="button" type="submit">Tính vector</button>
+    </form>
+  </aside>
+{% endblock %}

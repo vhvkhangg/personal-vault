@@ -17,3 +17,4 @@ DATABASES = {"default": sqlite_database(DATA_DIR / "vault.sqlite3")}
 SYNC_KEY_SERVICE = "PersonalVault-dev"  # never the real passphrase
 SYNC_DIR = env.dev_sync_dir()  # never the real Drive folder
 IDEAVERSE_DIR = env.ideaverse_path()
+OLLAMA_URL = "http://127.0.0.1:11434"

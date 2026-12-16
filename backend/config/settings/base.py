@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.media",
     "apps.sync",
     "apps.reader",
+    "apps.assistant",
 ]
 
 IDEAVERSE_DIR: Path | None = None
@@ -99,6 +100,8 @@ def sqlite_database(path: Path) -> dict[str, Any]:
 
 
 AUTH_USER_MODEL = "users.User"
+OLLAMA_URL: str | None = None
+EMBED_MODEL = "bge-m3"
 LOGIN_URL = "admin:login"
 # Every login (admin and API) goes through the login limit (docs/modules/users.md).
 AUTHENTICATION_BACKENDS = ["apps.users.auth.ThrottledModelBackend"]

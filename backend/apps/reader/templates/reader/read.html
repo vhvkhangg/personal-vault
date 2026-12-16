@@ -21,6 +21,12 @@
 </div>
 <div class="reader-layout">
   <nav class="reader-tree" aria-label="Cây thư mục">
+    <form method="post" action="{% url 'admin:assistant_chunk_search' %}" class="reader-search">
+      {% csrf_token %}
+      <label for="reader-search">Tìm trong vault</label>
+      <input type="search" name="q" id="reader-search" value="{{ q }}" autocomplete="off" maxlength="200">
+      <button class="button" type="submit">Tìm</button>
+    </form>
     {% for source in tree %}
       <h2>{{ source.label }}</h2>
       {% if source.key == page.source %}
@@ -32,6 +38,7 @@
       <p>Chưa quét vault. Bấm “Quét lại Ideaverse”.</p>
     {% endfor %}
   </nav>
+  {% block reader_main %}
   {% if page %}
     <article class="reader-page">
       <p class="reader-location">{{ location }}</p>
@@ -78,5 +85,6 @@
   {% else %}
     <p>Chọn một trang ở cây bên trái để đọc.</p>
   {% endif %}
+  {% endblock %}
 </div>
 {% endblock %}

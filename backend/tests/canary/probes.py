@@ -123,6 +123,18 @@ PRIVATE_IMAGE_DUPLICATE = Probe(
 )
 
 PROBES = [
+    Probe(
+        endpoint=("POST", "/api/assistant/search"),
+        path="/api/assistant/search",
+        body=json.dumps({"text": CANARY}),
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/assistant/search"),
+        path="/api/assistant/search",
+        body=json.dumps({"text": NAME}),
+        returns_data=True,
+    ),
     Probe(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", returns_data=True),
     Probe(
         endpoint=("GET", "/api/reader/pages/{page_id}"),

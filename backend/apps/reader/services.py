@@ -16,6 +16,7 @@ from django.db import transaction
 from apps.reader.adapters import MAX_PAGE_BYTES, FileInfo, LocalFolder, VaultFolder
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from apps.reader.resolve import LinkRef, PageRef, resolve_links
+from apps.reader.scan_hooks import ScannedText, hooks
 from apps.reader.sources import Source
 from shared.markdown import (
     LinkState,
@@ -289,6 +290,19 @@ def _save_scan(
     pages = added + updated
     broken, links = _reresolve(source, pages, others)
     _store_html(scanned, pages, links)
+    callbacks = hooks()
+    if callbacks:
+        by_path = {page.path: page for page in pages}
+        texts = [
+            ScannedText(
+                by_path[record.file.path].pk,
+                by_path[record.file.path].title,
+                (record.text or "") if record.parsed is not None else None,
+            )
+            for record in scanned
+        ]
+        for hook in callbacks:
+            hook(source, texts)
     return ScanResult(
         len(pages),
         len(added),

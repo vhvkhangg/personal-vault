@@ -86,6 +86,9 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "reader.page": (NOT_SYNCED, READER_INDEX),
     "reader.pageheading": (NOT_SYNCED, READER_INDEX),
     "reader.pagelink": (NOT_SYNCED, READER_INDEX),
+    "assistant.chunk": (
+        NOT_SYNCED, "built on each machine from its own copy of the vault and its own Ollama",
+    ),
     "collection.collection": ENTRY, "collection.collectionitem": RECORD,
     "media.media": RECORD,
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,

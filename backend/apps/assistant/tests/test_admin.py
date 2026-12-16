@@ -1,0 +1,164 @@
+from pathlib import Path
+from socket import socket
+
+import pytest
+from django.test import Client
+from pytest_django.fixtures import Settings
+
+from apps.assistant import vectors
+from apps.assistant.models import Chunk
+from apps.reader.models import Page
+from tests.helpers import make_owner_client, unlock
+
+ADMIN = "/admin/assistant/chunk/"
+SEARCH, VECTORS = f"{ADMIN}search/", f"{ADMIN}vectors/"
+READ = "/admin/reader/page/read/"
+SCAN = "/admin/reader/page/scan/"
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def owner(settings: Settings, tmp_path: Path) -> Client:
+    settings.IDEAVERSE_DIR = tmp_path
+    client = make_owner_client()
+    unlock(client)
+    return client
+
+
+def test_search_forms_empty_search_and_pin_gate(owner: Client, tmp_path: Path) -> None:
+    html = owner.get(SEARCH).content.decode()
+    assert "<title>Đọc vault</title>" in html
+    assert "Chưa có chỉ mục. Bấm “Quét lại Ideaverse”." in html
+    assert "Chỉ mục: 0 đoạn từ 0 trang." in html
+
+    (tmp_path / "Map.md").touch()
+    owner.post(SCAN)
+    page = Page.objects.get()
+    for url in (READ, f"{READ}{page.pk}"):
+        form = owner.get(url).content.decode()
+        assert f'<form method="post" action="{SEARCH}"' in form
+        assert "Tìm trong vault" in form
+        assert 'autocomplete="off"' in form
+        assert 'maxlength="200"' in form
+
+    owner.post("/privacy/lock/")
+    for response in (owner.get(SEARCH), owner.post(SEARCH, {"q": "secret"}), owner.post(VECTORS)):
+        assert response.status_code == 302
+        assert response.headers["Location"].startswith("/privacy/unlock/")
+        assert "secret" not in response.headers["Location"]
+
+
+def test_admin_word_search_title_anchor_location_and_escaping(
+    owner: Client, tmp_path: Path
+) -> None:
+    folder = tmp_path / "CORE" / "Maps"
+    folder.mkdir(parents=True)
+    (folder / "Linh Văn.md").touch()
+    (folder / "Stone & Wind.md").write_text(
+        "# Năng lực\n## Linh văn\nLinh văn and `<caption>` are visible.", encoding="utf-8"
+    )
+    owner.post(SCAN)
+    page = Page.objects.get(title="Stone & Wind")
+
+    html = owner.post(SEARCH, {"q": "Linh văn"}).content.decode()
+    assert "Kết quả cho “Linh văn” (2 trang)" in html
+    assert html.rindex(">Linh Văn</a>") < html.rindex(">Stone &amp; Wind</a>")
+    assert f'href="{READ}{page.pk}#h-2"' in html
+    assert "Ideaverse / CORE / Maps" in html
+    assert "Năng lực \u203a Linh văn" in html
+    assert "&lt;caption&gt;" in html
+
+
+def test_admin_semantic_match_and_edit_rescan(
+    owner: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.assistant import admin
+
+    root = tmp_path / "Lantern.md"
+    root.write_text("# First\nnew apprentice\n# Sư phụ\nmaster of the forge", encoding="utf-8")
+    owner.post(SCAN)
+
+    class Meaning:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            return [
+                [1.0, 0.0] if "forge" in text or "người dạy" in text else [0.0, 1.0]
+                for text in texts
+            ]
+
+    monkeypatch.setattr(admin, "default_embedder", Meaning)
+    assert vectors.embed_pending(embedder=Meaning()) == 2
+
+    html = owner.post(SEARCH, {"q": "người dạy"}).content.decode()
+    assert "#h-2" in html
+    assert "master of the forge" in html
+
+    root.write_text("# First\nnew apprentice\n# Sư phụ\nblacksmith", encoding="utf-8")
+    owner.post(SCAN)
+    html = owner.post(SEARCH, {"q": "blacksmith"}).content.decode()
+    assert "blacksmith" in html
+    assert "Vector: 1 / 2 đoạn." in html
+    assert Chunk.objects.get(heading=2).vector is None
+
+
+@pytest.mark.parametrize(
+    ("query", "message"),
+    [
+        ("", "Gõ từ cần tìm."),
+        ("?!?!", "Gõ từ cần tìm."),
+        ("a" * 201, "Gõ ngắn hơn (tối đa 200 ký tự)."),
+        ("Hắc Long", "Không tìm thấy trang nào. Thử từ khác."),
+    ],
+)
+def test_search_admin_feedback(owner: Client, query: str, message: str) -> None:
+    assert message in owner.post(SEARCH, {"q": query}).content.decode()
+
+
+def test_vector_status_and_buttons(
+    owner: Client, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.assistant import admin
+
+    (tmp_path / "Many.md").write_text("# Draft\nbody\n" * 1024, encoding="utf-8")
+    owner.post(SCAN)
+    monkeypatch.setattr(admin, "vector_status", lambda: vectors.VectorStatus(True, None))
+    html = owner.get(SEARCH).content.decode()
+    assert "Chỉ mục: 1 024 đoạn từ 1 trang." in html
+    assert "Vector: 0 / 1 024 đoạn, đang tính…" in html
+    assert owner.get(VECTORS).status_code == 405
+    assert "Chưa đặt Ollama cho app này." in owner.post(VECTORS, follow=True).content.decode()
+
+    settings.OLLAMA_URL = "http://127.0.0.1:11434"
+    monkeypatch.setattr(admin, "start_vectors", lambda: None)
+    assert (
+        "Đang tính vector ở nền. Tải lại trang để xem tiến độ."
+        in owner.post(VECTORS, follow=True).content.decode()
+    )
+
+
+def test_admin_ollama_off_retains_word_hits_and_displays_problem(
+    owner: Client, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.assistant import admin
+
+    (tmp_path / "Lantern.md").write_text("glow", encoding="utf-8")
+    owner.post(SCAN)
+    vectors.embed_pending(embedder=MeaningFixture())
+
+    with socket() as unavailable:
+        unavailable.bind(("127.0.0.1", 0))
+        settings.OLLAMA_URL = f"http://127.0.0.1:{unavailable.getsockname()[1]}"
+        problem = (
+            f"Không kết nối được Ollama ở {settings.OLLAMA_URL}. Mở Ollama rồi bấm “Tính vector”."
+        )
+        monkeypatch.setattr(admin, "vector_status", lambda: vectors.VectorStatus(False, problem))
+
+        html = owner.post(SEARCH, {"q": "glow"}).content.decode()
+
+    assert "Chỉ tìm theo từ: không kết nối được Ollama. Mở Ollama rồi tìm lại." in html
+    assert "Lần tính vector gần nhất lỗi: " + problem in html
+    assert ">Lantern</a>" in html
+
+
+class MeaningFixture:
+    def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+        return [[1.0]] * len(texts)

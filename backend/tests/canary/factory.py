@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from apps.assistant.indexing import index_source
 from apps.collection.services import add_item, create_collection
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
@@ -45,6 +46,7 @@ from apps.people.services import (
     create_platform,
 )
 from apps.reader.models import LinkStatus, Page, PageHeading, PageLink
+from apps.reader.scan_hooks import ScannedText
 from apps.vault.models import Country, Currency, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
@@ -226,6 +228,15 @@ def _reader_pages(fixtures: Fixtures) -> None:
         ]
     )
     fixtures.private_ids.extend(page.pk for page in hidden)
+    fixtures.private_names.extend(page.title for page in hidden)
+    index_source("ideaverse", [ScannedText(public.pk, public.title, "Visible sample")])
+    index_source(
+        "canary-private",
+        [
+            ScannedText(page.pk, page.title, f"---\nmarker: {CANARY}\n---\n# {CANARY}\n{CANARY}")
+            for page in hidden
+        ],
+    )
     PageHeading.objects.bulk_create(
         PageHeading(page=page, order=1, level=1, line=1, text=CANARY) for page in hidden
     )
@@ -829,6 +840,7 @@ def delete_private(fixtures: Fixtures) -> None:
     """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
     app, by cascade), then the PRIVATE-only tags and group."""
     Media.objects.filter(pk__in=fixtures.private_ids).delete()
+    index_source("canary-private", [])
     Page.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()

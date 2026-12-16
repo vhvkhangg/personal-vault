@@ -248,6 +248,7 @@ def test_every_write_probe_is_marked_as_one() -> None:
         ("POST", "/api/dedup"),
         ("POST", "/api/search"),
         ("POST", "/api/search/module"),
+        ("POST", "/api/assistant/search"),
         ("POST", "/api/accounts/check"),  # the quick check reads too
     }
     unmarked = [

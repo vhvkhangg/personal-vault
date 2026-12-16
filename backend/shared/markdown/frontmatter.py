@@ -1,5 +1,7 @@
 """Read YAML nodes as JSON values without constructing YAML objects."""
 
+from json import dumps
+
 import yaml
 from yaml.events import AliasEvent, CollectionStartEvent, ScalarEvent
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -9,6 +11,24 @@ type YamlValue = str | list[YamlValue] | dict[str, YamlValue] | None
 _NOT_MAPPING = "Frontmatter không phải dạng “khóa: giá trị”."
 _ANCHOR = "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này."
 _SYNTAX = "Frontmatter lỗi ở dòng {line}."
+
+
+def _value_text(value: YamlValue, *, empty_null: bool) -> str:
+    if value is None and empty_null:
+        return ""
+    return value if isinstance(value, str) else dumps(value, ensure_ascii=False)
+
+
+def frontmatter_text(frontmatter: dict[str, YamlValue], *, empty_null: bool = False) -> str:
+    return "\n".join(
+        f"{key}: "
+        + (
+            ", ".join(_value_text(item, empty_null=empty_null) for item in value)
+            if isinstance(value, list)
+            else _value_text(value, empty_null=empty_null)
+        )
+        for key, value in frontmatter.items()
+    )
 
 
 def _mapping(node: MappingNode) -> dict[str, YamlValue]:

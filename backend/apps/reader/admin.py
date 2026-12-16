@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from json import dumps
 from typing import TYPE_CHECKING, Any, TypedDict
 from uuid import UUID
 
@@ -23,6 +22,7 @@ from django.views.decorators.http import require_POST
 from apps.reader import selectors, services, sources
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from shared.clock import SystemClock
+from shared.markdown.frontmatter import frontmatter_text
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -117,10 +117,6 @@ def _page_link(page: Page | None) -> str:
     )
 
 
-def _value_text(value: Any) -> str:
-    return value if isinstance(value, str) else dumps(value, ensure_ascii=False)
-
-
 def _backlinks(links: QuerySet[PageLink]) -> QuerySet[PageLink]:
     return links.exclude(page_id=F("target_page_id"))
 
@@ -200,15 +196,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
 
     @admin.display(description="Frontmatter", empty_value="")
     def frontmatter_text(self, page: Page) -> str:
-        return "\n".join(
-            f"{key}: "
-            + (
-                ", ".join(map(_value_text, value))
-                if isinstance(value, list)
-                else _value_text(value)
-            )
-            for key, value in page.frontmatter.items()
-        )
+        return frontmatter_text(page.frontmatter)
 
     @admin.display(description="Vấn đề", empty_value="")
     def problem_text(self, page: Page) -> str:

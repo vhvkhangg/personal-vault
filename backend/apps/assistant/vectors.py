@@ -1,0 +1,139 @@
+"""Fill the local index with embeddings in small batches."""
+
+import logging
+from dataclasses import dataclass
+from math import hypot, isfinite
+from threading import Lock, Thread
+from time import perf_counter
+
+from django.conf import settings
+from django.db import close_old_connections, connection, transaction
+from django.db.models import Q
+
+from apps.assistant.adapters import (
+    Embedder,
+    EmbedModelMissing,
+    OllamaError,
+    OllamaFailed,
+    OllamaNotConfigured,
+    OllamaUnavailable,
+    default_embedder,
+    pack,
+)
+from apps.assistant.chunking import embed_text
+from apps.assistant.models import Chunk
+
+_LOG = logging.getLogger(__name__)
+_RUN = Lock()
+_STATE = Lock()
+_problem: str | None = None
+_rescan = False
+NOT_CONFIGURED = "Chưa đặt Ollama cho app này."
+
+
+@dataclass(frozen=True)
+class VectorStatus:
+    running: bool
+    problem: str | None
+
+
+def vector_status() -> VectorStatus:
+    with _STATE:
+        return VectorStatus(_RUN.locked(), _problem)
+
+
+def _unit(vector: list[float]) -> list[float]:
+    length = hypot(*vector)
+    if not isfinite(length) or length == 0:
+        raise OllamaFailed(0)
+    return [value / length for value in vector]
+
+
+def embed_pending(*, embedder: Embedder) -> int:
+    model: str = settings.EMBED_MODEL
+    pending = Chunk.objects.filter(Q(vector__isnull=True) | ~Q(vector_model=model))
+    stored = 0
+    while batch := list(pending.order_by("number")[:16]):
+        texts = [
+            embed_text(chunk.title, (chunk.path,) if chunk.path else (), chunk.body)
+            for chunk in batch
+        ]
+        vectors = embedder.embed(texts, timeout=120)
+        if len(vectors) != len(batch) or len({len(vector) for vector in vectors}) != 1:
+            raise OllamaFailed(0)
+        packed = [pack(_unit(vector)) for vector in vectors]
+        with transaction.atomic():
+            for chunk, vector in zip(batch, packed, strict=True):
+                stored += Chunk.objects.filter(pk=chunk.pk, sha256=chunk.sha256).update(
+                    vector=vector, vector_model=model
+                )
+    return stored
+
+
+def _failure(status: int) -> str:
+    return f"Ollama báo lỗi khi tính vector (mã {status}). Thử lại bằng nút “Tính vector”."
+
+
+def _problem_text(error: OllamaError) -> str:
+    match error:
+        case OllamaNotConfigured():
+            return NOT_CONFIGURED
+        case OllamaUnavailable():
+            return (
+                f"Không kết nối được Ollama ở {settings.OLLAMA_URL}. "
+                "Mở Ollama rồi bấm “Tính vector”."
+            )
+        case EmbedModelMissing():
+            return (
+                f"Ollama chưa có model {settings.EMBED_MODEL}. Mở PowerShell, chạy: "
+                f"ollama pull {settings.EMBED_MODEL}, rồi bấm “Tính vector”."
+            )
+        case OllamaFailed(status=status):
+            return _failure(status)
+        case _:
+            return _failure(0)
+
+
+def _worker() -> None:
+    global _problem, _rescan
+    count = 0
+    started = perf_counter()
+    try:
+        close_old_connections()
+        embedder = default_embedder()
+        while True:
+            count += embed_pending(embedder=embedder)
+            with _STATE:
+                # A scan may commit just after the last empty batch was read.
+                if not _rescan:
+                    _problem = None
+                    _RUN.release()
+                    break
+                _rescan = False
+    except Exception as error:
+        with _STATE:
+            _problem = _problem_text(error) if isinstance(error, OllamaError) else _failure(0)
+            _rescan = False
+            _RUN.release()
+        _LOG.warning("Vector run failed type=%s", type(error).__name__)
+    finally:
+        close_old_connections()
+        connection.close()
+        _LOG.info("Vector run stored=%d ms=%d", count, round((perf_counter() - started) * 1000))
+
+
+def start_vectors() -> Thread | None:
+    global _rescan
+    if settings.OLLAMA_URL is None:
+        return None
+    with _STATE:
+        if not _RUN.acquire(blocking=False):
+            _rescan = True
+            return None
+        worker = Thread(target=_worker, name="pv-vectors", daemon=True)
+        try:
+            worker.start()
+        except RuntimeError:
+            _RUN.release()
+            raise
+        return worker

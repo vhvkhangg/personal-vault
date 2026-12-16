@@ -129,7 +129,13 @@ layers = ["(admin_urls)", "(api) | (templatetags) | (admin_views)", "services", 
 name = "reader layers"
 type = "layers"
 containers = ["apps.reader"]
-layers = ["(admin) | (api)", "(schemas)", "services", "(selectors)", "(resolve) | (adapters) | (sources)", "models"]
+layers = ["(admin) | (api)", "(schemas)", "services", "(selectors)", "(resolve) | (adapters) | (sources) | (scan_hooks)", "models"]
+
+[[tool.importlinter.contracts]]
+name = "assistant layers"
+type = "layers"
+containers = ["apps.assistant"]
+layers = ["(admin) | (api)", "(schemas)", "(indexing) : (vectors)", "selectors", "(chunking)", "adapters", "models"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"

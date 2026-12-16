@@ -62,6 +62,7 @@ def entry_ids_with_tag(tag_id: UUID) -> list[UUID]:
 # Models that never travel, with the reason in the record table (tests/test_outbox_complete).
 NOT_SYNCED = frozenset(
     {
+        "assistant.chunk",
         "feed.fetchstate",
         "feed.item",
         "location.province",
