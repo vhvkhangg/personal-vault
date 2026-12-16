@@ -222,7 +222,8 @@ Cỡ uses Django's `filesizeformat` ("12,4 KB" in Vietnamese).
 
 ### Deferred
 HTML, the tree, wikilink pages, callouts, math, mermaid, TOC, backlinks and hover in
-the Reader (slice 2); scan on opening the Reader; RAG scope and chunks (slice 3);
+the Reader (slice 2); Reader search and RAG scope and chunks (slice 3); scan on opening
+the Reader;
 `aliases` and `chapter` lookups (slice 4); more sources or per-folder sensitivity (when
 the owner asks); inline tags.
 
@@ -230,3 +231,209 @@ Decisions (owner, 2026-12-15): add markdown-it-py, mdit-py-plugins (slice 1) and
 (slice 2); pages are every `.md` file outside hidden folders, as in Obsidian; one source,
 Ideaverse, all PUBLIC (another vault or a private folder is a later slice); `%%`
 comments are hidden and their links do not count.
+
+## Slice 2 — Reader pages
+
+### What the owner gets
+A reading view of the vault: a folder tree, each page as Obsidian's reading view shows
+it (wikilinks, callouts, tables, raw HTML, math and mermaid as code), its table of
+contents, the pages that link to it, and a preview of a linked page on hover. Read-only:
+the vault is changed in Obsidian. Until the app window (Phase 9) it lives in admin, so
+it needs the PIN like the rest of admin (owner, 2026-12-16). The same data is served by
+the API for Phase 9.
+Search moves to slice 3: it uses the chunk index that slice builds, so a result opens
+the page at its heading and there is one text index, not two (Claude, 2026-12-16).
+
+### Privacy (`selectors.py`, the first PUBLIC-mode reader)
+- A page's sensitivity is its source's (`sources.sensitivity_of(key)`); a key that is
+  not a configured source → PRIVATE. Ideaverse is PUBLIC (slice 1).
+- `visible_pages(*, mode)`: PRIVATE → every page; PUBLIC → pages of PUBLIC sources.
+  Every read in this slice starts from it: tree, detail, headings (rows of a visible
+  page), backlinks. Pages are not entries and `reader` imports no other app
+  (`test_architecture.py` → cross-cutting apps), so this is reader's own filter on the
+  same rule (unknown sensitivity → PRIVATE).
+- Links never cross sources (resolution is per source), so a page's stored HTML links
+  only to pages of the same sensitivity. Backlinks still come only from visible pages
+  (derived-data rule), counted after filtering.
+- A hidden or unknown page id → 404 with the API's fixed not-found body.
+- URLs carry the page id only; the read views' `<title>` is "Đọc vault", never a page
+  title ([privacy.md](../privacy.md) → Browser-side rules).
+- Canary: PRIVATE pages (an unconfigured source key, `CANARY-PRIVATE` in title, folder,
+  HTML, frontmatter and headings), a link between two of them, and a PRIVATE page's
+  link row to the PUBLIC page made directly in the factory (as a later cross-source
+  link would be): PUBLIC answers never show or count any of them.
+
+### Rendering (`shared/markdown/render.py`, pure)
+`render_page(text, *, page_id, links) -> str` parses with the same markdown-it setup as
+`parse_page` and numbers links the same way (one shared walk), so link *n* of the HTML
+is `PageLink` order *n*. `links` holds one `RenderLink(state, page_id, heading)` per link
+(`LinkState`: `resolved` for `ok` and `ambiguous`, `missing_heading`, `missing_page`,
+`other_file`); a count that differs from the page's links raises `ValueError`.
+
+| Markdown | HTML |
+|:-|:-|
+| heading *n* (order in the page) | `<hN id="h-n">` |
+| wikilink or vault markdown link, resolved | `<a class="internal-link" href="{id}#h-{k}">`; `href="{id}"` with no heading; `href="#h-{k}"` when it targets this page |
+| … heading missing | `<a class="internal-link missing-heading" href="{id}" title="Trang có, heading không có">` |
+| … page missing | `<span class="missing-link" title="Không có trang này">` (no link) |
+| … an other file | `<span class="file-link" title="Tệp không phải trang; mở trong Obsidian để xem.">` |
+| `![[page]]` | the same link with class `embed-link` (no transclusion: Ideaverse has none) |
+| `![[file]]` of an other file, vault markdown image | `<span class="file-embed">Tệp {target}: mở trong Obsidian để xem.</span>` |
+| image whose address has a scheme (`https:`, `data:`) | `<span class="remote-image" title="Ảnh ngoài vault, app không tải.">{alt}</span>` |
+| link `http:`, `https:`, `mailto:` | `<a class="external-link" href="…" target="_blank" rel="noopener noreferrer">` |
+| link with another scheme (`obsidian:`, `file:`, `javascript:`) | its text, no link |
+| callout | below |
+| `$…$`, `$$…$$` | `<span class="math math-inline">` / `<div class="math math-block">`, the TeX as escaped text |
+| ```` ```mermaid ```` | `<pre class="mermaid">`, the source as escaped text |
+| other fences | `<pre><code class="language-{info}">` (info lowercased, only `a-z0-9_+-`, else no class) |
+| table | markdown-it's, alignment as `style="text-align:…"` |
+| raw HTML | through the allow-list below |
+| frontmatter, `%%` comments | not in the HTML |
+
+Link text: the alias; else `target > heading` (`Lam Phong > Thân thế`); else the target
+or, for `[[#heading]]`, the heading (inference: Obsidian's reading view). A markdown
+link keeps its own text. Math and mermaid show as code until Phase 9 draws them
+(KaTeX, mermaid; owner, 2026-12-16).
+
+**Callouts** (as Obsidian): a blockquote whose first line starts with `[!type]`, then
+optional `+` or `-`, then an optional title; the type is case-insensitive. Nested
+callouts work at any depth; a blockquote without the marker stays `<blockquote>`.
+- No fold: `<div class="callout" data-callout="{type}"><div class="callout-title">…</div><div class="callout-content">…</div></div>`.
+- `-`: `<details class="callout" data-callout="{type}"><summary class="callout-title">…</summary><div class="callout-content">…</div></details>`, closed; `+`: the same with `open`.
+- `{type}` lowercased; anything but `a-z0-9-` or longer than 40 → `note`.
+- Title: the text after the marker (inline markdown, links count as links); none →
+  the type with its first letter capitalised, as Obsidian (`[!warning]` → "Warning",
+  `[!faq]` → "Faq", inference; owner, 2026-12-16).
+- Colours by Obsidian's groups: `note` and `info` blue; `abstract` `summary` `tldr`
+  cyan; `tip` `hint` `important` teal; `success` `check` `done` green; `question` `help`
+  `faq` and `warning` `caution` `attention` orange; `failure` `fail` `missing` `danger`
+  `error` `bug` red; `example` purple; `quote` `cite` grey; any other type (`calculator`)
+  as `note`.
+
+**Allow-list** (`shared/markdown/sanitize.py`, nh3, applied once to the whole rendered
+page; Ideaverse's raw HTML is `div`, `span`, `b`, `br`, `th`, `s` with inline `style`,
+counted 2026-12-16):
+- Tags: `a b blockquote br code del details div em h1–h6 hr i kbd li mark ol p pre s
+  span strong sub summary sup table tbody td th thead tr u ul`. Everything else (`img`,
+  `iframe`, `script`, `style`, forms) is removed; its text stays where nh3 keeps it.
+- Attributes: `href title target class` on `a`; `id` on headings, only `h-<digits>`;
+  `class style title` on `div span b i p pre code td th summary`; `data-callout` on
+  `div details`, only `a-z0-9-`; `open` on `details`; `target` only `_blank`.
+- `class` keeps only the names in the table above (`language-*` on `code`).
+- `style` keeps only `color background-color font-weight font-style text-decoration
+  text-align letter-spacing text-shadow padding margin border border-radius display
+  flex flex-direction flex-wrap gap justify-content align-items` (no `position`, no
+  `background`, so no `url(…)` and no overlay).
+- URL schemes `http https mailto`, and relative addresses (internal links).
+- HTML comments removed; `rel="noopener noreferrer"` on every link.
+
+### Storing (scan)
+- `Page.html` (text, null): the sanitised HTML. `null` = not rendered since this slice
+  was installed; `""` = an empty page, or a page not read (over 2 MB, not UTF-8).
+- Every scan renders every page it read, after links are resolved (a new page changes
+  how other pages' links render), and writes `html` only where it differs. A page that
+  cannot be read keeps its old HTML. HTML changes do not count as "đổi" in the message.
+- Cost (estimate): 250 pages render in well under a second.
+
+### Read views (admin, `apps/reader/admin.py`)
+- `admin/reader/page/read/` (start) and `admin/reader/page/read/<id>` (a page). The page
+  id is the last part of the URL, so the relative hrefs above work here and in Phase 9.
+- Layout: tree (left, ~260 px), the page (middle, max ~760 px), Mục lục and Liên kết tới
+  trang này (right, ~260 px); under ~1 000 px wide they stack: tree, page, side.
+- Tree: per source, folders as `<details>` (closed, except the folders of the open
+  page), in each folder its subfolders first (Vietnamese order of the name), then its
+  pages (by `position`); the open page bold (`aria-current="page"`).
+- Page: Nguồn / folder path as text (`Ideaverse / CORE / Nhân Vật`), the title (file
+  name), "Sửa lần cuối {dd/mm/yyyy HH:MM}", Thuộc tính (the frontmatter, `key: value`,
+  lists joined by ", ") when there is any, problems in a note when there are any, then
+  the HTML. Only `html` is output unescaped, because it is `render_page`'s sanitised
+  result; every other field is escaped.
+- Mục lục: every heading, indented by level, linking `#h-n`; hidden when the page has
+  none. Liên kết tới trang này: one line per visible page linking here (its own
+  `[[#…]]` links not counted), title linking to its read view, "({n} lần)" when n > 1,
+  in `position` order; none → the empty text.
+- Buttons: "Quét lại Ideaverse" (POSTs to the slice 1 scan with `page` = this id, then
+  comes back to this page; from the start, or with a `page` that is not a UUID, back to
+  the start), "Danh sách trang" (the list).
+  Slice 1's list gets "Đọc Ideaverse" (object tool) and a column "Đọc" per row; the
+  detail gets "Đọc trang này".
+
+### Hover preview (`reader/static/reader/preview.js`)
+- On an `internal-link` in the page's HTML, after the pointer rests 400 ms or the link
+  gets keyboard focus: `GET /api/reader/pages/{id}` (cached while the page is open),
+  then a box under the link: the title in bold and the page's HTML, at most 420 × 320
+  px, scrolling, scrolled to `h-k` when the link has one. Ids inside the box become
+  `p-h-k`, so the page's own anchors stay unique.
+- It closes 300 ms after the pointer leaves both the link and the box, on Esc and on
+  blur. Links in the box work by click; they open no second box. A non-200 answer shows
+  no box; a page whose `html` is `null` or `""` shows only its title. Missing links and file links have only their `title` tooltip.
+
+### API (`reader_router`, mounted at `/api/reader`)
+| Method | Path | Answer |
+|:-|:-|:-|
+| GET | `/api/reader/tree` | `{sources: [{key, label, folders: [Folder], pages: [PageRef]}]}`; `Folder` = `{name, folders, pages}`, `PageRef` = `{id, title}`; order as the tree above; sources with no visible page left out |
+| GET | `/api/reader/pages/{page_id}` | `{id, source, source_label, title, folder, modified_at, frontmatter, problems, html, headings: [{order, level, text, anchor}], backlinks: [{page_id, title, folder, count}]}`; `anchor` = `h-{order}` |
+
+The tree answers whole: a tree cannot be cut into pages, and the scan caps a source at
+20 000 files. Backlinks answer whole (a record's own short list). An unconfigured
+source's label is its key.
+
+### How the owner uses it (admin)
+Names are made-up; tests use a small made-up vault in a temporary folder.
+1. **Mở Reader.** Vault Obsidian → Trang → **Đọc Ideaverse**: the tree on the left
+   (`CORE`, `DOCS`, `IDEAS`… closed), in the middle "Chọn một trang ở cây bên trái để
+   đọc."
+2. **Đọc một trang.** CORE → Nhân Vật → `Lam Phong`: "Ideaverse / CORE / Nhân Vật",
+   "Lam Phong", "Sửa lần cuối 15/12/2026 09:30", Thuộc tính `aliases: Tiểu Phong`; a
+   cyan box titled "Tóm tắt" (`> [!abstract] Tóm tắt`), a closed box "Chi tiết"
+   (`> [!note]- Chi tiết`) that opens on click, a table, `$$E = mc^2$$` as code. Right:
+   Mục lục (Thân thế; Năng lực, with Linh văn under it), Liên kết tới trang này
+   (`Hệ Thống Linh Văn (2 lần)`, `Thành Bạch Vân`).
+3. **Theo liên kết.** `[[Thành Bạch Vân#Lịch sử]]` reads "Thành Bạch Vân > Lịch sử";
+   resting on it shows the box at "Lịch sử"; a click opens that page at the heading.
+   `[[Hắc Long]]` (no such page) is faded text with the tooltip "Không có trang này".
+   `![[Bảng Nhân Vật.base]]` reads "Tệp Bảng Nhân Vật.base: mở trong Obsidian để xem."
+4. **Sửa rồi xem lại.** After an edit in Obsidian, **Quét lại Ideaverse** in the Reader
+   → back on the same page, the scan message from slice 1 on top, the new text shown.
+5. **Trang đã đổi tên.** An old address of a renamed page → 404: "Không có trang này
+   nữa (có thể đã đổi tên hoặc xoá trong Obsidian). Chọn trang ở cây bên trái.", with
+   the tree.
+6. **Trang không hiển thị được.** A page over 2 MB → "Không hiển thị được trang này:
+   File lớn hơn 2 MB, app không đọc." Right after an app update, before a scan → "Trang
+   này chưa được hiển thị. Bấm “Quét lại Ideaverse”."
+
+### Texts
+| Where | Text |
+|:-|:-|
+| Read views `<title>` | "Đọc vault" |
+| Buttons, links | "Đọc Ideaverse"; "Đọc" (list column); "Đọc trang này"; "Quét lại Ideaverse"; "Danh sách trang" |
+| Start | "Chọn một trang ở cây bên trái để đọc." |
+| No pages | "Chưa quét vault. Bấm “Quét lại Ideaverse”." (slice 1) |
+| Breadcrumbs | "Trang chủ › Vault Obsidian › Trang › Đọc" |
+| Page labels | "Sửa lần cuối {time}"; "Thuộc tính"; "Vấn đề: {problems, joined by “; ”}"; "Mục lục"; "Liên kết tới trang này"; "({n} lần)" |
+| No backlinks | "Chưa có trang nào liên kết tới trang này." |
+| Empty page | "Trang trống." |
+| Not read | "Không hiển thị được trang này: {problem}" |
+| Not rendered yet | "Trang này chưa được hiển thị. Bấm “Quét lại Ideaverse”." |
+| Page gone | "Không có trang này nữa (có thể đã đổi tên hoặc xoá trong Obsidian). Chọn trang ở cây bên trái." |
+| Tooltips, file embed, remote image | as in the rendering table |
+
+### Design
+- `shared/markdown/`: `render.py` (`render_page`, `RenderLink`, `LinkState`),
+  `callouts.py` (a token transform used only when rendering, so `parse_page` is
+  unchanged), `sanitize.py` (`sanitize_html`, the allow-list); the link walk shared
+  with `parser.py`.
+- `apps/reader/`: `sources.py` (`configured()`, `sensitivity_of`, `label_of`),
+  `selectors.py` (new), `schemas.py` and `api.py` (new), `services.py` (render step),
+  `admin.py` (read views), `templates/reader/read.html`, `static/reader/reader.css`,
+  `static/reader/preview.js`; migration `0002` adds `Page.html`.
+- Ask-first: nh3 0.3.8 (approved 2026-12-15).
+
+### Deferred
+Search (slice 3); drawing math and mermaid (Phase 9);
+transclusion of `![[page]]`; showing vault images and other files; previews inside a
+preview; a PUBLIC-mode Reader screen (Phase 9); re-checking stored HTML when one source
+gets folders of different sensitivity.
+
+Decisions (owner, 2026-12-16): read in admin with the PIN until Phase 9; math and mermaid
+as code until Phase 9; a callout without a title shows its type in English, as Obsidian.

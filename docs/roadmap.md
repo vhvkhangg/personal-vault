@@ -87,9 +87,10 @@ system, brief §7).
 
 ## Phase 8 — Reader and RAG
 1. Shared markdown parser (markdown-it-py) and vault index; broken links in admin.
-2. `reader`: HTML (nh3), tree, wikilinks, callouts, tables, mermaid, KaTeX, TOC, backlinks, hover
-   preview, search.
-3. `assistant` indexing: chunks with sensitivity, embeddings in SQLite, BM25 + vector.
+2. `reader`: HTML (nh3), tree, wikilinks, callouts, tables, math and mermaid markup, TOC,
+   backlinks, hover preview (search moved to slice 3).
+3. `assistant` indexing: chunks with sensitivity, embeddings in SQLite, BM25 + vector; Reader
+   search on the same chunk index.
 4. Deterministic lookups (first chapter appearance, character info).
 5. Answer job with progress, citations that open the Reader at the heading.
 6. Evaluation set (20–30 Vietnamese questions) and model choice.
