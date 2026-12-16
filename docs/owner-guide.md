@@ -277,6 +277,23 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   gần nhất lỗi: …", sửa theo lời nhắc rồi bấm **Tính vector**.
 - Chỉ mục là của riêng từng máy, không đồng bộ: mỗi máy tự quét và tự tính vector.
 
+#### Tra cứu trang
+- Ở màn hình đọc, mở một trang (ví dụ một nhân vật) rồi bấm **Tra cứu trang này** ở cột
+  phải. Không cần Ollama.
+- **Xuất hiện lần đầu trong Cốt Truyện**: chương có số nhỏ nhất có liên kết tới trang này,
+  hoặc nhắc tên trang hay một tên trong `aliases` của nó; bấm vào là mở đúng heading.
+  Dòng lý do ("Có liên kết tới trang này" hoặc "Nhắc tên “…”") giúp kiểm tra; alias quá
+  ngắn như `Lam` có thể khớp nhầm, khi đó nên đổi alias trong Obsidian.
+- Một chương là một trang trong `CORE/Cốt Truyện` (cả thư mục con) có thuộc tính
+  `chapter` là số, ví dụ `chapter: 3` hoặc `chapter: 2.5`. Trang trong đó có `chapter`
+  không phải số (`chapter: Ngoại truyện`) được liệt kê ở cuối để sửa. Bản nháp ở
+  `SANDBOX` không tính.
+- Tên được so nguyên cụm, không phân biệt hoa thường và dấu câu, nhưng phân biệt dấu
+  tiếng Việt: `Lam Phong` khớp "lam phong," nhưng không khớp "Lâm Phong".
+- **Có trong … chương** liệt kê mọi chương có trang này. **Trang liên quan (một bước)**
+  là các trang nó liên kết tới và các trang liên kết về nó.
+- Sau khi viết hoặc sửa chương trong Obsidian, bấm **Quét lại Ideaverse** rồi tra cứu lại.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.

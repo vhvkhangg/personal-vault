@@ -652,9 +652,16 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
   `reader/read.html`, block `reader_main`); `reader/read.html` gets the link.
 - `api.py`, `schemas.py`: the endpoint.
 
+Known limit: a mention is matched on normalized text, but the excerpt looks for the
+normalized name in the raw text; a name written with punctuation or extra spaces in the
+chapter (`Tiểu-Phong`, `LAM—PHONG`) or an alias with punctuation (`Bạch Lão (sư phụ)`)
+is still counted, while its excerpt falls back to the first 200 characters (review,
+2026-12-16).
+
 ### Deferred
 Answers in words and citations (slice 6); lookups for stories, films and places; a
-chapter's characters list (the reverse lookup); chapters outside `CORE/Cốt Truyện`.
+chapter's characters list (the reverse lookup); chapters outside `CORE/Cốt Truyện`; an
+excerpt that finds a name written with punctuation (Known limit above).
 
 Decisions (owner, 2026-12-16): build the lookups now, before the first chapter exists;
 chapters only in `CORE/Cốt Truyện`; names match as whole words, case and punctuation
