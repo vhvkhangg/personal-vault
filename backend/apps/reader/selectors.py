@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
 from uuid import UUID
 
-from django.db.models import Count, QuerySet
+from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
 
 from apps.reader import sources
 from apps.reader.models import Page, PageHeading, PageLink
@@ -44,6 +45,20 @@ class Backlink:
     title: str
     folder: str
     count: int
+
+
+class LinkDirection(StrEnum):
+    OUT = "out"
+    IN = "in"
+    BOTH = "both"
+
+
+@dataclass(frozen=True)
+class RelatedPage:
+    page_id: UUID
+    title: str
+    location: str
+    direction: LinkDirection
 
 
 @dataclass
@@ -120,3 +135,54 @@ def backlinks(page: Page, *, mode: PrivacyMode) -> list[Backlink]:
         Backlink(row["page_id"], row["page__title"], row["page__folder"], row["count"])
         for row in groups
     ]
+
+
+def _visible_links(*, mode: PrivacyMode) -> QuerySet[PageLink]:
+    visible = visible_pages(mode=mode)
+    return PageLink.objects.filter(page_id__in=visible, target_page_id__in=visible).exclude(
+        page_id=F("target_page_id")
+    )
+
+
+def related_pages(page: Page, *, mode: PrivacyMode) -> list[RelatedPage]:
+    links = _visible_links(mode=mode).filter(Q(page_id=page.pk) | Q(target_page_id=page.pk))
+    outgoing: set[UUID] = set()
+    incoming: set[UUID] = set()
+    for origin, target in links.values_list("page_id", "target_page_id"):
+        if origin == page.pk:
+            outgoing.add(target)
+        else:
+            incoming.add(origin)
+
+    directions = dict.fromkeys(outgoing - incoming, LinkDirection.OUT)
+    directions.update(dict.fromkeys(incoming - outgoing, LinkDirection.IN))
+    directions.update(dict.fromkeys(outgoing & incoming, LinkDirection.BOTH))
+    others = (
+        visible_pages(mode=mode)
+        .filter(pk__in=directions)
+        .order_by("position", "pk")
+        .values_list("pk", "title", "source", "folder")
+    )
+    return [
+        RelatedPage(pk, title, sources.location_of(source, folder), directions[pk])
+        for pk, title, source, folder in others
+    ]
+
+
+def link_sections(page: Page, *, mode: PrivacyMode) -> dict[UUID, int | None]:
+    heading = (
+        PageHeading.objects.filter(page_id=OuterRef("page_id"), line__lte=OuterRef("line"))
+        .order_by("-line", "-order")
+        .values("order")[:1]
+    )
+    links = (
+        _visible_links(mode=mode)
+        .filter(target_page_id=page.pk)
+        .annotate(section=Subquery(heading))
+        .order_by("page_id", "line")
+        .values_list("page_id", "section")
+    )
+    sections: dict[UUID, int | None] = {}
+    for origin, section in links:
+        sections.setdefault(origin, section)
+    return sections

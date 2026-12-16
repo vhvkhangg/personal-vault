@@ -450,3 +450,14 @@ def test_assistant_admin_shows_search_scope_and_rebuild_help() -> None:
         "Dùng khi truyện, phim hoặc địa điểm chưa tìm thấy được, "
         "ví dụ sau khi khôi phục bản sao lưu cũ." in html
     )
+
+
+def test_assistant_lookup_has_the_specified_reason_and_direction_texts() -> None:
+    from apps.assistant.lookups import DIRECTION_TEXTS, REASON_TEXTS
+
+    assert REASON_TEXTS == {"link": "Có liên kết tới trang này", "name": "Nhắc tên “{name}”"}
+    assert DIRECTION_TEXTS == {
+        "out": "trang này liên kết tới",
+        "in": "liên kết về trang này",
+        "both": "hai chiều",
+    }

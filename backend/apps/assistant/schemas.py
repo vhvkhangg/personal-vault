@@ -3,7 +3,9 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field
 
+from apps.assistant.lookups import Reason
 from apps.assistant.selectors import SearchScope, WordsOnly
+from apps.reader.selectors import LinkDirection
 
 
 class AssistantSearchIn(Schema):
@@ -26,3 +28,36 @@ class AssistantSearchOut(Schema):
     results: list[AssistantHitOut]
     words_only: WordsOnly | None
     note: str | None
+
+
+class PageRefOut(Schema):
+    id: UUID
+    title: str
+
+
+class AppearanceOut(Schema):
+    page_id: UUID
+    title: str
+    chapter: str
+    heading: int | None
+    anchor: str | None
+    path: str
+    reason: Reason
+    name: str | None
+    excerpt: str
+
+
+class RelatedPageOut(Schema):
+    page_id: UUID
+    title: str
+    location: str
+    direction: LinkDirection
+
+
+class LookupOut(Schema):
+    names: list[str]
+    first: AppearanceOut | None
+    appearances: list[AppearanceOut]
+    has_chapters: bool
+    skipped: list[PageRefOut]
+    related: list[RelatedPageOut]

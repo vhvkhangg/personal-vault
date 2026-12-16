@@ -24,7 +24,7 @@ from apps.assistant.adapters import (
 from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.models import Chunk
 from apps.reader.selectors import visible_pages
-from apps.reader.sources import label_of
+from apps.reader.sources import location_of
 from apps.vault.selectors import kind_label, visible_entry_ids
 from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import normalize_name
@@ -264,7 +264,7 @@ def search_chunks(
         return _rank_chunks(query, mode=mode, scope=scope, vector=vector)
 
 
-def _excerpt(body: str, words: list[str]) -> str:
+def excerpt(body: str, words: list[str]) -> str:
     text = body.replace("\n", " ")
     folded = text.casefold()
     start = 0
@@ -303,11 +303,11 @@ def _results(hits: list[Chunk], query: str, *, mode: PrivacyMode) -> list[Search
             if page is None:
                 continue
             kind, title = "page", page.title
-            location = " / ".join((label_of(page.source), *filter(None, page.folder.split("/"))))
+            location = location_of(page.source, page.folder)
         key = (kind, hit.page_id)
         if key not in best:
             best[key] = SearchHit(
-                kind, hit.page_id, title, location, hit.heading, hit.path, _excerpt(hit.body, words)
+                kind, hit.page_id, title, location, hit.heading, hit.path, excerpt(hit.body, words)
             )
     return sorted(best.values(), key=lambda hit: normalize_name(hit.title) != query)[:20]
 

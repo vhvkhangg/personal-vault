@@ -253,7 +253,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
                 context.update(
                     page=page,
                     folders=folders,
-                    location=" / ".join([self.source_label(page), *folders]),
+                    location=sources.location_of(page.source, page.folder),
                     modified=self.modified(page),
                     frontmatter=self.frontmatter_text(page),
                     read_problem=services.read_problem(page),

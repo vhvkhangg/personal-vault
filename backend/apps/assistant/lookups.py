@@ -1,0 +1,251 @@
+"""Resolve chapter appearances and neighboring Reader pages from the local index."""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+from itertools import groupby
+from operator import itemgetter
+from unicodedata import normalize
+from uuid import UUID
+
+from django.db import transaction
+
+from apps.assistant.selectors import excerpt, visible_chunks
+from apps.reader import selectors as reader
+from apps.reader.sources import location_of
+from shared.privacy import PrivacyMode
+from shared.text import normalize_name
+
+CHAPTER_SOURCE = "ideaverse"
+CHAPTER_FOLDER = "CORE/Cốt Truyện"
+
+_CHAPTER_PARTS = tuple(CHAPTER_FOLDER.casefold().split("/"))
+_CHAPTER_NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
+_LOG = logging.getLogger(__name__)
+
+
+class Reason(StrEnum):
+    LINK = "link"
+    NAME = "name"
+
+
+REASON_TEXTS = {
+    Reason.LINK: "Có liên kết tới trang này",
+    Reason.NAME: "Nhắc tên “{name}”",
+}
+DIRECTION_TEXTS = {
+    reader.LinkDirection.OUT: "trang này liên kết tới",
+    reader.LinkDirection.IN: "liên kết về trang này",
+    reader.LinkDirection.BOTH: "hai chiều",
+}
+
+
+@dataclass(frozen=True)
+class Appearance:
+    page_id: UUID
+    title: str
+    chapter: str
+    heading: int | None
+    path: str
+    reason: Reason
+    name: str | None
+    excerpt: str
+
+    @property
+    def anchor(self) -> str | None:
+        return f"h-{self.heading}" if self.heading is not None else None
+
+
+@dataclass(frozen=True)
+class PageRef:
+    id: UUID
+    title: str
+
+
+@dataclass(frozen=True)
+class _LookupPage:
+    pk: UUID
+    title: str
+    source: str
+    folder: str
+
+
+@dataclass(frozen=True)
+class PageLookup:
+    page: _LookupPage
+    location: str
+    names: tuple[str, ...]
+    appearances: list[Appearance]
+    has_chapters: bool
+    skipped: list[PageRef]
+    related: list[reader.RelatedPage]
+
+    @property
+    def first(self) -> Appearance | None:
+        return self.appearances[0] if self.appearances else None
+
+
+@dataclass(frozen=True)
+class _Chapter:
+    page: PageRef
+    written: str
+    number: Decimal
+
+
+@dataclass(frozen=True)
+class _Evidence:
+    heading: int | None
+    reason: Reason
+    name: str | None = None
+    path: str = ""
+    excerpt: str = ""
+
+
+def chapter_number(value: object) -> Decimal | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    return Decimal(text) if _CHAPTER_NUMBER.fullmatch(text) else None
+
+
+def page_names(title: str, frontmatter: dict[str, object]) -> tuple[str, ...]:
+    aliases = frontmatter.get("aliases")
+    candidates = [title]
+    if isinstance(aliases, str):
+        candidates.append(aliases)
+    elif isinstance(aliases, list):
+        candidates.extend(alias for alias in aliases if isinstance(alias, str))
+
+    names: dict[str, str] = {}
+    for name in candidates:
+        written = " ".join(normalize("NFC", name).split())
+        key = normalize_name(written)
+        if len(key) > 1:
+            names.setdefault(key, written)
+    return tuple(names.values())
+
+
+def mentioned_name(text: str, names: Sequence[str]) -> str | None:
+    if not names:
+        return None
+    haystack = f" {normalize_name(text)} "
+    return next((name for name in names if f" {normalize_name(name)} " in haystack), None)
+
+
+def _chapters(page_id: UUID, *, mode: PrivacyMode) -> tuple[list[_Chapter], list[PageRef]]:
+    pages = (
+        reader.visible_pages(mode=mode)
+        .filter(source=CHAPTER_SOURCE)
+        .exclude(pk=page_id)
+        .order_by("position", "pk")
+        .values_list("pk", "title", "folder", "frontmatter")
+    )
+    chapters: list[_Chapter] = []
+    skipped: list[PageRef] = []
+    for candidate_id, title, folder, frontmatter in pages.iterator():
+        parts = tuple(normalize("NFC", folder).casefold().split("/"))
+        if parts[: len(_CHAPTER_PARTS)] != _CHAPTER_PARTS or "chapter" not in frontmatter:
+            continue
+        page = PageRef(candidate_id, title)
+        written = frontmatter["chapter"]
+        number = chapter_number(written)
+        if number is None:
+            skipped.append(page)
+        else:
+            chapters.append(_Chapter(page, str(written).strip(), number))
+    chapters.sort(key=lambda chapter: chapter.number)
+    return chapters, skipped
+
+
+def _heading_order(heading: int | None) -> int:
+    return -1 if heading is None else heading
+
+
+def _chapter_evidence(
+    chapter_ids: Collection[UUID],
+    links: dict[UUID, int | None],
+    *,
+    names: Sequence[str],
+    mode: PrivacyMode,
+) -> dict[UUID, _Evidence]:
+    # Keep link evidence even when the section has no chunk. Only earlier mentions can replace it.
+    evidence = {
+        page_id: _Evidence(links[page_id], Reason.LINK)
+        for page_id in chapter_ids
+        if page_id in links
+    }
+    words = [word for name in names for word in normalize_name(name).split()]
+    rows = (
+        visible_chunks(mode=mode)
+        .filter(source=CHAPTER_SOURCE, page_id__in=chapter_ids)
+        .order_by("page_id", "order")
+        .values_list("page_id", "heading", "path", "body")
+    )
+    for (page_id, heading), chunks in groupby(rows.iterator(), key=itemgetter(0, 1)):
+        current = evidence.get(page_id)
+        if current is not None and _heading_order(heading) > _heading_order(current.heading):
+            continue
+        parts = list(chunks)
+        body = " ".join(row[3] for row in parts)
+        is_link = page_id in links and heading == links[page_id]
+        name = None if is_link else mentioned_name(body, names)
+        if is_link or name is not None:
+            evidence[page_id] = _Evidence(
+                heading,
+                Reason.LINK if is_link else Reason.NAME,
+                name,
+                parts[0][2] if heading is not None else "",
+                excerpt(body, words),
+            )
+    return evidence
+
+
+def lookup_page(page_id: UUID, *, mode: PrivacyMode) -> PageLookup:
+    with transaction.atomic():
+        page, _ = reader.get_page(page_id, mode=mode)
+        names = page_names(page.title, page.frontmatter)
+        chapters, skipped = _chapters(page_id, mode=mode)
+        evidence = _chapter_evidence(
+            [chapter.page.id for chapter in chapters],
+            reader.link_sections(page, mode=mode),
+            names=names,
+            mode=mode,
+        )
+        appearances = []
+        for chapter in chapters:
+            if (item := evidence.get(chapter.page.id)) is not None:
+                appearances.append(
+                    Appearance(
+                        chapter.page.id,
+                        chapter.page.title,
+                        chapter.written,
+                        item.heading,
+                        item.path,
+                        item.reason,
+                        item.name,
+                        item.excerpt,
+                    )
+                )
+        related = reader.related_pages(page, mode=mode)
+        result = PageLookup(
+            _LookupPage(page.pk, page.title, page.source, page.folder),
+            location_of(page.source, page.folder),
+            names,
+            appearances,
+            bool(chapters),
+            skipped,
+            related,
+        )
+    _LOG.info(
+        "Reader lookup page=%s appearances=%d skipped=%d related=%d",
+        page_id,
+        len(appearances),
+        len(skipped),
+        len(related),
+    )
+    return result

@@ -69,7 +69,8 @@ ALLOWED_NAMES = {
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
-    "apps.reader.sources": {"label_of", "sensitivity_of"},  # the indexed page's source metadata
+    "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
+    "apps.reader.sources": {"label_of", "location_of", "sensitivity_of"},  # page source metadata
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
     "apps.vault.internal": {
         "ENTRY_ENTITY",
@@ -341,9 +342,10 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
 
 # `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
 SELECTOR_MODE_EXEMPT = {"users"}
-# These helpers look up static type labels without loading any rows.
+# These helpers do not read any rows.
 PURE_SELECTOR_HELPERS = {
     ("assistant/selectors.py", "empty_message"),
+    ("assistant/selectors.py", "excerpt"),
     ("assistant/selectors.py", "note_for"),
     ("assistant/selectors.py", "query_message"),
     ("assistant/selectors.py", "scope_options"),

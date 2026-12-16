@@ -155,6 +155,12 @@ PROBES = [
     ),
     ASSISTANT_MEANING,
     *ASSISTANT_ENTRY_WORDS,
+    Probe(
+        endpoint=("GET", "/api/assistant/pages/{page_id}/lookup"),
+        path=f"/api/assistant/pages/{ID}/lookup",
+        returns_data=True,
+        targets=(Page,),
+    ),
     Probe(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", returns_data=True),
     Probe(
         endpoint=("GET", "/api/reader/pages/{page_id}"),

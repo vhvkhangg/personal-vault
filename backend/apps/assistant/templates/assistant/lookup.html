@@ -1,0 +1,53 @@
+{% extends "reader/read.html" %}
+{% block reader_main %}
+  <article class="reader-page">
+    <p class="reader-location">{{ lookup.location }}</p>
+    <h1>Tra cứu: <a href="{% url 'admin:reader_page_read' page.pk %}">{{ page.title }}</a></h1>
+    {% if lookup.names %}<p>Tên dùng để tìm: {{ lookup.names|join:", " }}.</p>{% endif %}
+    <section>
+      <h2>Xuất hiện lần đầu trong Cốt Truyện</h2>
+      {% if first %}
+        <p><a href="{% url 'admin:reader_page_read' first.page_id %}{% if first.anchor %}#{{ first.anchor }}{% endif %}">Chương {{ first.chapter }} · {{ first.title }}</a></p>
+        {% if first.path %}<p class="reader-location">{{ first.path }}</p>{% endif %}
+        <p>{{ first_reason }}</p>
+        {% if first.excerpt %}<p>{{ first.excerpt }}</p>{% endif %}
+      {% elif lookup.has_chapters %}
+        <p>Chưa thấy trang này trong chương nào. Một chương được tính khi có liên kết tới trang này, hoặc nhắc tên trang hay một tên trong aliases của nó.</p>
+      {% else %}
+        <p>Chưa có chương nào. Tạo trang trong CORE/Cốt Truyện có thuộc tính chapter là số (ví dụ chapter: 3), rồi bấm “Quét lại Ideaverse”.</p>
+      {% endif %}
+    </section>
+    {% if lookup.appearances %}
+      <section>
+        <h2>Có trong {{ lookup.appearances|length }} chương</h2>
+        <ul>
+          {% for appearance in lookup.appearances %}
+            <li><a href="{% url 'admin:reader_page_read' appearance.page_id %}{% if appearance.anchor %}#{{ appearance.anchor }}{% endif %}">Chương {{ appearance.chapter }} · {{ appearance.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+    <section>
+      <h2>Trang liên quan (một bước): {{ related|length }} trang</h2>
+      {% if related %}
+        <ul>
+          {% for row, direction in related %}
+            <li><a href="{% url 'admin:reader_page_read' row.page_id %}">{{ row.title }}</a> · {{ row.location }} · {{ direction }}</li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>Không có trang liên quan.</p>
+      {% endif %}
+    </section>
+    {% if lookup.skipped %}
+      <section>
+        <h2>{{ lookup.skipped|length }} trang trong CORE/Cốt Truyện có chapter không phải số nên không được tính:</h2>
+        <ul>
+          {% for skipped in lookup.skipped %}
+            <li><a href="{% url 'admin:reader_page_read' skipped.id %}">{{ skipped.title }}</a></li>
+          {% endfor %}
+        </ul>
+      </section>
+    {% endif %}
+  </article>
+{% endblock %}

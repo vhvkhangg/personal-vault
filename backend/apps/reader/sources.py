@@ -30,3 +30,7 @@ def sensitivity_of(key: str) -> Sensitivity:
 
 def label_of(key: str) -> str:
     return next((source.label for source in configured() if source.key == key), key)
+
+
+def location_of(source_key: str, folder: str) -> str:
+    return " / ".join((label_of(source_key), *filter(None, folder.split("/"))))
