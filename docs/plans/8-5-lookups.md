@@ -114,3 +114,36 @@ close.
 ## Done when
 `uv run python scripts/check.py` is green; every test above exists and passes; spec and
 code names match; one commit `feat(assistant): deterministic lookups` (no push).
+
+## Review
+Round 1 (2026-12-16). Spec updated for both findings (Slice 5 → Chapters, First
+appearance); copy the new rules.
+
+1. **important**: `backend/apps/assistant/lookups.py:182`, `:203`. The excerpt uses the
+   words of every name, so it starts at the earliest of any of them. Names `Lam Phong`,
+   `Tiểu Phong`; section "Phong cảnh núi rừng… (300 characters) …cậu bé tên Tiểu Phong
+   bước vào": the reason says "Nhắc tên “Tiểu Phong”" but the excerpt shows "Phong
+   cảnh…" and ends before the name. Fix: for `Reason.NAME`,
+   `excerpt(body, [normalize_name(name)])`; `link` keeps the names' words. Test: that
+   scenario shows "Tiểu Phong" in the excerpt; a link-only section with no name gives its
+   first 200 characters (fallback, not asserted today).
+2. **important**: `backend/apps/assistant/lookups.py:144`, `:240`. `has_chapters` is
+   computed after the looked-up page is excluded: Tra cứu on the vault's only chapter
+   says "Chưa có chương nào. Tạo trang…", which is false. Fix: `has_chapters` is true
+   when any visible numeric chapter exists, the page included; the page stays out of
+   `appearances` and `skipped`. Test: the only chapter's lookup → `has_chapters` true,
+   admin shows the not-found text.
+
+Nits (once, fix if cheap):
+- `lookups.py:27`: `normalize("NFC", CHAPTER_FOLDER).casefold()`, so both sides of the
+  folder compare are NFC.
+- `backend/tests/test_architecture.py:392`: `selector_files()` misses
+  `assistant/lookups.py`; add it, and `chapter_number`, `page_names`, `mentioned_name`
+  to `PURE_SELECTOR_HELPERS`.
+- `lookups.py:160`: `str(written)` is redundant (`written` is a `str` there).
+- `tests/test_lookups.py`: move the in-function `from apps.assistant.lookups import …`
+  to module level.
+- Tests: an `ok` embed and an `ambiguous` non-embed checked separately; admin
+  walk-through 2 order (2 < 2.5 < 3) and walk-through 3 direction per page in the HTML.
+- `backend/tests/canary/probes.py:158`: one comment that the chapter paths are guarded
+  by the unit tests (`ideaverse` is PUBLIC, so the canary cannot reach them).

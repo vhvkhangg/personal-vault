@@ -517,7 +517,9 @@ names (authors, cast) stay out of an entry's text.
 - A page there with a `chapter` key whose value is not such a number (`Extra 2`, empty,
   a list) is **skipped** and listed, so the owner can fix it; a page there without the
   key (the index page `CỐT TRUYỆN`) is silently not a chapter.
-- The page being looked up is never one of its own chapters.
+- The page being looked up is never one of its own chapters, but it counts for "is there
+  any chapter": looking up the only chapter shows the not-found text, never the
+  no-chapter text (settled in review, 2026-12-16).
 
 ### Names
 - The page's **names**: its title, then each `aliases` value of its frontmatter (a list:
@@ -552,8 +554,11 @@ appearance in chapter order.
 An `Appearance`: chapter page id, title, `chapter` (as written, trimmed), `heading`,
 `path` (that section's chunk path joined by ` › `, empty when `None` or no chunk),
 `reason` (`link` or `name`), `name` (the matched name as written, for `name`; else `None`), and an
-excerpt of the section text (the slice 3 excerpt rule with the names as words; no name
-found → its first 200 characters).
+excerpt of the section text (the slice 3 excerpt rule): for `name`, around the matched
+name as one phrase (its normalized form), so the excerpt shows the name the reason cites
+even when a word of another name (`Phong` in "Phong cảnh…") comes earlier; for `link`,
+with the names' words; nothing found → its first 200 characters (settled in review,
+2026-12-16).
 
 ### Related pages (one step)
 `related_pages(page, *, mode)` (reader selector): every other visible page that the page

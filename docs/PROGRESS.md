@@ -6,7 +6,7 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slices 1–4 done; slice 5
-  (deterministic lookups, `docs/plans/8-5-lookups.md`): step **review (Claude)**.
+  (deterministic lookups, `docs/plans/8-5-lookups.md`): step **fix review round 1 (Codex)**.
   Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
