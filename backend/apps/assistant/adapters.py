@@ -192,27 +192,30 @@ def _ranked(query: str, *, table: str, visible: str, params: tuple[Any, ...]) ->
         return [int(number) for (number,) in cursor.fetchall()]
 
 
-def words_match(query: str, *, public: bool, visible: QuerySet[Chunk]) -> list[int]:
+def words_match(
+    query: str, *, public: bool, visible: QuerySet[Chunk], ranked: QuerySet[Chunk]
+) -> list[int]:
     """Rank within the visible corpus. Call from the search's read snapshot."""
     try:
-        visible_sql, params = visible.order_by().values("number").query.sql_with_params()
+        ranked_sql, rank_params = ranked.order_by().values("number").query.sql_with_params()
     except EmptyResultSet:
         return []
     if not public:
-        return _ranked(query, table=_ALL, visible=visible_sql, params=params)
+        return _ranked(query, table=_ALL, visible=ranked_sql, params=rank_params)
 
+    visible_sql, params = visible.order_by().values("number").query.sql_with_params()
     with connection.cursor() as cursor:
         # A source can become hidden before the next scan. Filtering matches alone
         # would still let its stale rows influence BM25's corpus-wide statistics.
         cursor.execute(_STALE_PUBLIC.format(visible=visible_sql), params)
         if cursor.fetchone() is None:
-            return _ranked(query, table=_PUBLIC, visible=visible_sql, params=params)
+            return _ranked(query, table=_PUBLIC, visible=ranked_sql, params=rank_params)
         cursor.execute(
             "CREATE VIRTUAL TABLE temp.assistant_words_visible USING fts5("
             "title, path, body, tokenize='unicode61 remove_diacritics 0')"
         )
         try:
             cursor.execute(_COPY_VISIBLE.format(visible=visible_sql), params)
-            return _ranked(query, table=_VISIBLE, visible=visible_sql, params=params)
+            return _ranked(query, table=_VISIBLE, visible=ranked_sql, params=rank_params)
         finally:
             cursor.execute("DROP TABLE temp.assistant_words_visible")

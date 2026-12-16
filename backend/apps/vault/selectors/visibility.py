@@ -58,6 +58,10 @@ def visible[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M
     return _allowed(queryset, mode=mode).filter(deleted_at__isnull=True)
 
 
+def visible_entry_ids(*, mode: PrivacyMode) -> QuerySet[Entry, UUID]:
+    return visible(Entry.objects.all(), mode=mode).order_by().values_list("pk", flat=True)
+
+
 def in_trash[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
     """Entries in the trash this mode may see: the same sensitivity rule as `visible`."""
     return _allowed(queryset, mode=mode).filter(deleted_at__isnull=False)

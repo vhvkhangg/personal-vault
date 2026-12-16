@@ -345,10 +345,10 @@ def _places(fixtures: Fixtures) -> None:
     ):
         hidden = nsfw or override is not None
         marker = f" {CANARY}" if hidden else ""
-        name = f"Synthetic place {code or 'abroad'}{marker}"
+        name = f"Synthetic place {code or 'abroad'}{marker}" + (" reticentname" if hidden else "")
         fields = {
             "street": f"Synthetic street{marker}",
-            "review": f"Synthetic review{marker}",
+            "review": f"Synthetic review{marker}" + (" reticentreview" if hidden else ""),
             "coordinates": coordinates,
             "place_type": "food",
             "status": "visited",
@@ -490,14 +490,14 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
-        title = f"synthetic story {number}{marker}"
+        title = f"synthetic story {number}{marker}" + (" reticentname" if private else "")
         story = create_fiction(
             mode=PrivacyMode.PRIVATE,
             now=now,
             names=[NewName(title, NameLanguage.VI)],
             format=FictionFormat.COMIC if comic else FictionFormat.TEXT,
             work=WorkData(
-                review=f"synthetic review{marker}",
+                review=f"synthetic review{marker}" + (" reticentreview" if private else ""),
                 status=ProgressStatus.IN_PROGRESS if comic else None,
                 country_id=vietnam.pk if comic else None,
             ),
@@ -535,7 +535,7 @@ def _films(fixtures: Fixtures) -> list[UUID]:
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
-        title = f"synthetic film {number}{marker}"
+        title = f"synthetic film {number}{marker}" + (" reticentname" if private else "")
         film = create_film(
             mode=private_mode,
             now=now,
@@ -543,7 +543,7 @@ def _films(fixtures: Fixtures) -> list[UUID]:
             format=FilmFormat.SERIES if anime else FilmFormat.MOVIE,
             style=FilmStyle.ANIMATION if anime else FilmStyle.LIVE_ACTION,
             work=WorkData(
-                review=f"synthetic film review{marker}",
+                review=f"synthetic film review{marker}" + (" reticentreview" if private else ""),
                 status=ProgressStatus.IN_PROGRESS if anime else None,
                 country_id=japan.pk if anime else None,
             ),

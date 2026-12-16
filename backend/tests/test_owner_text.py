@@ -431,3 +431,22 @@ def test_account_form_and_constraint_explain_identity_the_same_way() -> None:
     assert set(page.context["adminform"].form.non_field_errors()) == {
         constraint.violation_error_message
     }
+
+
+@pytest.mark.django_db
+def test_assistant_admin_shows_search_scope_and_rebuild_help() -> None:
+    client = make_owner_client()
+    unlock(client)
+    for url in ("/admin/reader/page/read/", "/admin/assistant/chunk/search/"):
+        html = client.get(url).content.decode()
+        assert ">Tìm trong</label>" in html
+        labels = [
+            html.index(f">{label}</option>")
+            for label in ("Tất cả", "Trang vault", "Truyện", "Phim", "Địa điểm")
+        ]
+        assert labels == sorted(labels)
+    assert ">Cập nhật chỉ mục</button>" in html
+    assert (
+        "Dùng khi truyện, phim hoặc địa điểm chưa tìm thấy được, "
+        "ví dụ sau khi khôi phục bản sao lưu cũ." in html
+    )

@@ -1,5 +1,5 @@
 {% extends "admin/base_site.html" %}
-{% load static %}
+{% load static vault_search %}
 {% block title %}Đọc vault{% endblock %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static 'reader/reader.css' %}">{% endblock %}
 {% block extrahead %}{{ block.super }}<script src="{% static 'reader/preview.js' %}" defer></script>{% endblock %}
@@ -25,6 +25,13 @@
       {% csrf_token %}
       <label for="reader-search">Tìm trong vault</label>
       <input type="search" name="q" id="reader-search" value="{{ q }}" autocomplete="off" maxlength="200">
+      {% vault_search_scopes as scopes %}
+      <label for="reader-search-scope">Tìm trong</label>
+      <select id="reader-search-scope" name="scope">
+        {% for value, label in scopes %}
+          <option value="{{ value }}"{% if value == scope %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
       <button class="button" type="submit">Tìm</button>
     </form>
     {% for source in tree %}

@@ -34,8 +34,8 @@ from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_privat
 from tests.canary.probes import (
     ALLOWLIST,
     ALLOWLIST_PREFIXES,
+    ASSISTANT_ENTRY_WORDS,
     ASSISTANT_MEANING,
-    ASSISTANT_SEARCH,
     PRIVATE_IMAGE_DUPLICATE,
     PROBES,
     Probe,
@@ -64,6 +64,9 @@ PURGES = {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
 
 def probe_name(probe: Probe) -> str:
     """The test id: method and path as requested (several probes share an endpoint)."""
+    if probe in ASSISTANT_ENTRY_WORDS and probe.body:
+        body = json.loads(probe.body)
+        return f"{probe.endpoint[0]} {probe.path} {body['scope']} {body['text']}"
     return f"{probe.endpoint[0]} {probe.path}"
 
 
@@ -89,12 +92,26 @@ def fixtures(
     monkeypatch.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
     callspec = getattr(request.node, "callspec", None)
     probe = callspec.params.get("probe") if callspec is not None else None
-    if probe is not None and probe.endpoint == ASSISTANT_SEARCH:
+    if probe is ASSISTANT_MEANING:
         with ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, _):
             settings.OLLAMA_URL = url
             yield built
     else:
         yield built
+
+
+@pytest.mark.django_db
+@each(ASSISTANT_ENTRY_WORDS)
+def test_entry_word_probe_finds_private_chunks_without_ollama(
+    probe: Probe,
+    owner: Client,
+    fixtures: Fixtures,
+) -> None:
+    [request] = all_requests(probe, fixtures)
+    data = send(owner, probe, request).json()
+    assert data["results"] == []
+    assert data["words_only"] == "not_configured"
+    assert positive_control([probe], fixtures, owner) == []
 
 
 def test_every_endpoint_is_probed_or_allowlisted() -> None:

@@ -1,4 +1,4 @@
-"""Search visible chunks and project their best matches into Reader pages."""
+"""Search visible chunks and return their best matching pages and entries."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -21,9 +21,11 @@ from apps.assistant.adapters import (
     unpack,
     words_match,
 )
+from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.models import Chunk
 from apps.reader.selectors import visible_pages
 from apps.reader.sources import label_of
+from apps.vault.selectors import kind_label, visible_entry_ids
 from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import normalize_name
 
@@ -36,6 +38,31 @@ class WordsOnly(StrEnum):
     FAILED = "failed"
 
 
+class SearchScope(StrEnum):
+    ALL = "all"
+    PAGES = "pages"
+    FICTION = "fiction.fiction"
+    FILM = "film.film"
+    PLACE = "location.place"
+
+
+def scope_options() -> tuple[tuple[str, str], ...]:
+    return (
+        (SearchScope.ALL, "Tất cả"),
+        (SearchScope.PAGES, "Trang vault"),
+        *((kind, kind_label(kind)) for kind in indexed_kinds()),
+    )
+
+
+def empty_message(scope: SearchScope) -> str:
+    if scope is SearchScope.ALL:
+        return "Không tìm thấy kết quả nào. Thử từ khác."
+    return (
+        f"Không tìm thấy kết quả nào trong {dict(scope_options())[scope]}. "
+        "Thử từ khác hoặc chọn “Tất cả”."
+    )
+
+
 @dataclass(frozen=True)
 class ChunkSearch:
     hits: list[Chunk]
@@ -43,11 +70,17 @@ class ChunkSearch:
 
 
 @dataclass(frozen=True)
-class PageHit:
-    page_id: UUID
+class _QueryVector:
+    values: list[float] | None
+    words_only: WordsOnly | None
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    kind: str
+    id: UUID
     title: str
-    folder: str
-    source_label: str
+    location: str
     heading: int | None
     path: str
     excerpt: str
@@ -56,14 +89,10 @@ class PageHit:
     def anchor(self) -> str | None:
         return f"h-{self.heading}" if self.heading is not None else None
 
-    @property
-    def location(self) -> str:
-        return " / ".join((self.source_label, *filter(None, self.folder.split("/"))))
-
 
 @dataclass(frozen=True)
-class PageSearch:
-    results: list[PageHit]
+class VaultSearch:
+    results: list[SearchHit]
     words_only: WordsOnly | None
 
 
@@ -71,11 +100,16 @@ class PageSearch:
 class IndexCounts:
     chunks: int
     pages: int
+    entries: int
     with_vector: int
 
 
 def visible_chunks(*, mode: PrivacyMode) -> QuerySet[Chunk]:
-    chunks = Chunk.objects.filter(page_id__in=visible_pages(mode=mode).values("pk"))
+    entry_sources = Q(source__in=indexed_kinds())
+    chunks = Chunk.objects.filter(
+        (entry_sources & Q(page_id__in=visible_entry_ids(mode=mode)))
+        | (~entry_sources & Q(page_id__in=visible_pages(mode=mode).values("pk")))
+    )
     if mode is not PrivacyMode.PRIVATE:
         return chunks.filter(sensitivity=Sensitivity.PUBLIC)
     return chunks
@@ -86,12 +120,14 @@ def _current_vectors() -> Q:
 
 
 def index_counts(*, mode: PrivacyMode) -> IndexCounts:
+    entry_sources = Q(source__in=indexed_kinds())
     counts = visible_chunks(mode=mode).aggregate(
         chunks=Count("pk"),
-        pages=Count("page_id", distinct=True),
+        pages=Count("page_id", distinct=True, filter=~entry_sources),
+        entries=Count("page_id", distinct=True, filter=entry_sources),
         with_vector=Count("pk", filter=_current_vectors()),
     )
-    return IndexCounts(counts["chunks"], counts["pages"], counts["with_vector"])
+    return IndexCounts(counts["chunks"], counts["pages"], counts["entries"], counts["with_vector"])
 
 
 def note_for(words_only: WordsOnly | None) -> str | None:
@@ -134,22 +170,31 @@ def query_message(text: str) -> str | None:
     return None
 
 
-@transaction.atomic
-def _candidates(
-    query: str, *, mode: PrivacyMode, meaning: bool
-) -> tuple[list[int], dict[int, Chunk], list[Chunk]]:
-    chunks = visible_chunks(mode=mode)
-    words = words_match(query, public=mode is not PrivacyMode.PRIVATE, visible=chunks)
-    by_number = chunks.defer("vector").in_bulk(words, field_name="number")
-    vectors = list(chunks.filter(_current_vectors())) if meaning else []
-    return words, by_number, vectors
+def _scoped(chunks: QuerySet[Chunk], scope: SearchScope) -> QuerySet[Chunk]:
+    if scope is SearchScope.PAGES:
+        return chunks.exclude(source__in=indexed_kinds())
+    if scope is SearchScope.ALL:
+        return chunks
+    return chunks.filter(source=scope)
 
 
-def _meaning(query: str, embedder: Embedder, candidates: list[Chunk]) -> list[int]:
-    response = embedder.embed([query], timeout=10)
-    if len(response) != 1 or not response[0]:
-        raise OllamaFailed(0)
-    vector = response[0]
+def _query_vector(
+    query: str, *, mode: PrivacyMode, embedder: Embedder, scope: SearchScope
+) -> _QueryVector:
+    if isinstance(embedder, UnconfiguredEmbedder):
+        return _QueryVector(None, WordsOnly.NOT_CONFIGURED)
+    if not _scoped(visible_chunks(mode=mode), scope).filter(_current_vectors()).exists():
+        return _QueryVector(None, WordsOnly.NO_VECTORS)
+    try:
+        response = embedder.embed([query], timeout=10)
+        if len(response) != 1 or not response[0]:
+            raise OllamaFailed(0)
+    except OllamaError as error:
+        return _QueryVector(None, _reason(error))
+    return _QueryVector(response[0], None)
+
+
+def _meaning(vector: list[float], candidates: list[Chunk]) -> list[int]:
     scores: list[tuple[float, int]] = []
     for chunk in candidates:
         if chunk.vector is None:
@@ -177,26 +222,46 @@ def _fuse(words: list[int], meaning: list[int]) -> list[int]:
     return sorted(word_ranks.keys() | meaning_ranks.keys(), key=rank_key)
 
 
-def search_chunks(text: str, *, mode: PrivacyMode, embedder: Embedder) -> ChunkSearch:
+def _rank_chunks(
+    query: str, *, mode: PrivacyMode, scope: SearchScope, vector: _QueryVector
+) -> ChunkSearch:
+    chunks = visible_chunks(mode=mode)
+    ranked = _scoped(chunks, scope)
+    words = words_match(
+        query, public=mode is not PrivacyMode.PRIVATE, visible=chunks, ranked=ranked
+    )
+    by_number = ranked.defer("vector").in_bulk(words, field_name="number")
+    meaning: list[int] = []
+    words_only = vector.words_only
+    if words_only not in (WordsOnly.NO_VECTORS, WordsOnly.NOT_CONFIGURED):
+        # Recheck visibility after Ollama so a hide during the call cannot affect the
+        # final rank, the 50-chunk limit or the result's vector status.
+        eligible = ranked.filter(_current_vectors())
+        if vector.values is not None:
+            candidates = list(eligible)
+            if not candidates:
+                words_only = WordsOnly.NO_VECTORS
+            else:
+                try:
+                    meaning = _meaning(vector.values, candidates)
+                except OllamaError as error:
+                    words_only = _reason(error)
+                else:
+                    by_number.update((chunk.number, chunk) for chunk in candidates)
+        elif not eligible.exists():
+            words_only = WordsOnly.NO_VECTORS
+    return ChunkSearch([by_number[number] for number in _fuse(words, meaning)], words_only)
+
+
+def search_chunks(
+    text: str, *, mode: PrivacyMode, embedder: Embedder, scope: SearchScope
+) -> ChunkSearch:
     if query_message(text) is not None:
         return ChunkSearch([], None)
     query = normalize_name(text)
-    configured = not isinstance(embedder, UnconfiguredEmbedder)
-    words, by_number, vectors = _candidates(query, mode=mode, meaning=configured)
-    meaning: list[int] = []
-    words_only: WordsOnly | None = None
-    if not configured:
-        words_only = WordsOnly.NOT_CONFIGURED
-    elif not vectors:
-        words_only = WordsOnly.NO_VECTORS
-    else:
-        try:
-            meaning = _meaning(query, embedder, vectors)
-        except OllamaError as error:
-            words_only = _reason(error)
-        else:
-            by_number.update((chunk.number, chunk) for chunk in vectors)
-    return ChunkSearch([by_number[number] for number in _fuse(words, meaning)], words_only)
+    vector = _query_vector(query, mode=mode, embedder=embedder, scope=scope)
+    with transaction.atomic():
+        return _rank_chunks(query, mode=mode, scope=scope, vector=vector)
 
 
 def _excerpt(body: str, words: list[str]) -> str:
@@ -223,30 +288,37 @@ def _excerpt(body: str, words: list[str]) -> str:
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def search_pages(text: str, *, mode: PrivacyMode, embedder: Embedder) -> PageSearch:
-    matches = search_chunks(text, mode=mode, embedder=embedder)
-    best: dict[UUID, Chunk] = {}
-    for hit in matches.hits:
-        best.setdefault(hit.page_id, hit)
-    pages = visible_pages(mode=mode).in_bulk(best)
-    query = normalize_name(text)
-    ordered = sorted(
-        (page_id for page_id in best if page_id in pages),
-        key=lambda page_id: normalize_name(pages[page_id].title) != query,
+def _results(hits: list[Chunk], query: str, *, mode: PrivacyMode) -> list[SearchHit]:
+    entries = indexed_kinds()
+    pages = visible_pages(mode=mode).in_bulk(
+        [hit.page_id for hit in hits if hit.source not in entries]
     )
     words = query.split()
-    results = []
-    for page_id in ordered[:20]:
-        page, chunk = pages[page_id], best[page_id]
-        results.append(
-            PageHit(
-                page_id,
-                page.title,
-                page.folder,
-                label_of(page.source),
-                chunk.heading,
-                chunk.path,
-                _excerpt(chunk.body, words),
+    best: dict[tuple[str, UUID], SearchHit] = {}
+    for hit in hits:
+        if hit.source in entries:
+            kind, title, location = hit.source, hit.title, kind_label(hit.source)
+        else:
+            page = pages.get(hit.page_id)
+            if page is None:
+                continue
+            kind, title = "page", page.title
+            location = " / ".join((label_of(page.source), *filter(None, page.folder.split("/"))))
+        key = (kind, hit.page_id)
+        if key not in best:
+            best[key] = SearchHit(
+                kind, hit.page_id, title, location, hit.heading, hit.path, _excerpt(hit.body, words)
             )
-        )
-    return PageSearch(results, matches.words_only)
+    return sorted(best.values(), key=lambda hit: normalize_name(hit.title) != query)[:20]
+
+
+def search_vault(
+    text: str, *, mode: PrivacyMode, embedder: Embedder, scope: SearchScope
+) -> VaultSearch:
+    if query_message(text) is not None:
+        return VaultSearch([], None)
+    query = normalize_name(text)
+    vector = _query_vector(query, mode=mode, embedder=embedder, scope=scope)
+    with transaction.atomic():
+        matches = _rank_chunks(query, mode=mode, scope=scope, vector=vector)
+        return VaultSearch(_results(matches.hits, query, mode=mode), matches.words_only)

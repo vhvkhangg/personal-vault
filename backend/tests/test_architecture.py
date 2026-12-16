@@ -20,6 +20,8 @@ APPS_DIR = Path(__file__).resolve().parents[1] / "apps"
 ALLOWED_FOREIGN = {"services", "selectors"}
 # module → names that may be imported from it by other apps (ADR-0004, ADR-0005).
 ALLOWED_NAMES = {
+    "apps.vault.index_hooks": {"IndexedEntry", "register"},
+    "apps.assistant.entry_sources": {"EntryText", "register"},
     # A module's main record inherits Entry and Work; names and statuses use vault's enums.
     "apps.vault.models": {
         "Entry",
@@ -341,10 +343,13 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
 SELECTOR_MODE_EXEMPT = {"users"}
 # These helpers look up static type labels without loading any rows.
 PURE_SELECTOR_HELPERS = {
+    ("assistant/selectors.py", "empty_message"),
     ("assistant/selectors.py", "note_for"),
     ("assistant/selectors.py", "query_message"),
+    ("assistant/selectors.py", "scope_options"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
+    ("vault/selectors/works.py", "work_lines"),
 }
 # These selectors read the shipped administrative catalogue, which has no owner data.
 OFFICIAL_UNIT_SELECTORS = {
@@ -572,7 +577,11 @@ def test_only_users_decides_the_privacy_mode() -> None:
 # Cross-cutting apps sit beside the feature apps; feature apps register into them
 # (docs/architecture.md → Dependencies between apps).
 CROSS_CUTTING = {"assistant", "portability", "reader", "sync"}
-CROSS_CUTTING_MAY_IMPORT = {"assistant": {"reader"}, "portability": {"vault"}, "sync": {"vault"}}
+CROSS_CUTTING_MAY_IMPORT = {
+    "assistant": {"reader", "vault"},
+    "portability": {"vault"},
+    "sync": {"vault"},
+}
 
 
 def imported_apps(source: str) -> set[str]:

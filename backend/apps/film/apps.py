@@ -7,6 +7,8 @@ class FilmConfig(AppConfig):
     verbose_name = "Phim"
 
     def ready(self) -> None:
+        from apps.assistant.entry_sources import register as register_chunks
+        from apps.film.chunk_sources import film_chunks
         from apps.film.exports import EXPORTER
         from apps.film.imports import IMPORTER
         from apps.film.models import Film
@@ -18,5 +20,6 @@ class FilmConfig(AppConfig):
 
         register_kind(Film.entry_kind(), public_by_default=True)  # brief §6.1: PUBLIC
         register_source(Film.entry_kind(), film_text)
+        register_chunks(Film.entry_kind(), film_chunks)
         register_export(EXPORTER)
         register_import(IMPORTER)

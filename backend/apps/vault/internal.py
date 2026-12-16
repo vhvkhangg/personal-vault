@@ -14,7 +14,7 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.db import models
-from django.db.models import QuerySet
+from django.db.models import OuterRef, QuerySet, Subquery
 
 from apps.vault.models import (
     ENTRY_ENTITY as ENTRY_ENTITY,  # re-exported for sync.records
@@ -30,7 +30,8 @@ from apps.vault.models import (
 
 
 def entry_or_none(entry_id: UUID) -> Entry | None:
-    return Entry.objects.filter(pk=entry_id).first()
+    primary = EntryName.objects.filter(entry=OuterRef("pk"), is_primary=True).values("text")
+    return Entry.objects.filter(pk=entry_id).annotate(index_title=Subquery(primary[:1])).first()
 
 
 def every_entry_id() -> list[UUID]:
@@ -41,6 +42,11 @@ def normalized_names_of(entry_id: UUID) -> list[str]:
     """Primary name first, then the others in the order they were added."""
     names = EntryName.objects.filter(entry_id=entry_id).order_by("-is_primary", "id")
     return list(names.values_list("normalized", flat=True))
+
+
+def names_of(entry_id: UUID) -> list[str]:
+    names = EntryName.objects.filter(entry_id=entry_id).order_by("-is_primary", "id")
+    return list(names.values_list("text", flat=True))
 
 
 def tag_names_of(entry_id: UUID) -> list[str]:

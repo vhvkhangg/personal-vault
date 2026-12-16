@@ -4,27 +4,32 @@
     {% if query_problem %}<p>{{ query_problem }}</p>{% endif %}
     {% if search %}
       {% if note %}<p class="reader-note">{{ note }}</p>{% endif %}
-      <h1>Kết quả cho “{{ q }}” ({{ search.results|length }} trang)</h1>
-      {% for result in search.results %}
+      <h1>Tìm thấy {{ search.results|length }} kết quả cho “{{ q }}”.</h1>
+      {% for result, url in results %}
         <article>
-          <h2><a href="{% url 'admin:reader_page_read' result.page_id %}{% if result.anchor %}#{{ result.anchor }}{% endif %}">{{ result.title }}</a></h2>
+          <h2><a href="{{ url }}">{{ result.title }}</a></h2>
           <p class="reader-location">{{ result.location }}</p>
           {% if result.path %}<p>{{ result.path }}</p>{% endif %}
           {% if result.excerpt %}<p>{{ result.excerpt }}</p>{% endif %}
         </article>
       {% empty %}
-        <p>Không tìm thấy trang nào. Thử từ khác.</p>
+        <p>{{ empty_message }}</p>
       {% endfor %}
     {% endif %}
-    {% if not has_index %}<p>Chưa có chỉ mục. Bấm “Quét lại Ideaverse”.</p>{% endif %}
+    {% if not has_index %}<p>Chưa có chỉ mục. Bấm “Quét lại Ideaverse” hoặc “Cập nhật chỉ mục”.</p>{% endif %}
   </section>
   <aside class="reader-side">
-    <p>Chỉ mục: {{ chunks }} đoạn từ {{ pages }} trang.</p>
+    <p>Chỉ mục: {{ chunks }} đoạn từ {{ pages }} trang vault và {{ entries }} truyện, phim, địa điểm.</p>
     <p>Vector: {{ with_vector }} / {{ chunks }} đoạn{% if vector_status.running %}, đang tính…{% else %}.{% endif %}</p>
     {% if vector_status.problem %}<p>Lần tính vector gần nhất lỗi: {{ vector_status.problem }}</p>{% endif %}
     <form method="post" action="{% url 'admin:assistant_chunk_vectors' %}">
       {% csrf_token %}
       <button class="button" type="submit">Tính vector</button>
+    </form>
+    <form method="post" action="{% url 'admin:assistant_chunk_reindex' %}">
+      {% csrf_token %}
+      <button class="button" type="submit">Cập nhật chỉ mục</button>
+      <p>Dùng khi truyện, phim hoặc địa điểm chưa tìm thấy được, ví dụ sau khi khôi phục bản sao lưu cũ.</p>
     </form>
   </aside>
 {% endblock %}

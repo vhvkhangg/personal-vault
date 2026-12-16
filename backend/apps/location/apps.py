@@ -7,6 +7,8 @@ class LocationConfig(AppConfig):
     verbose_name = "Địa điểm"
 
     def ready(self) -> None:
+        from apps.assistant.entry_sources import register as register_chunks
+        from apps.location.chunk_sources import place_chunks
         from apps.location.exports import EXPORTER
         from apps.location.models import Place
         from apps.location.search_sources import place_text
@@ -16,4 +18,5 @@ class LocationConfig(AppConfig):
 
         register_kind(Place.entry_kind(), public_by_default=True)
         register_source(Place.entry_kind(), place_text)
+        register_chunks(Place.entry_kind(), place_chunks)
         register_export(EXPORTER)

@@ -3,7 +3,10 @@
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+from apps.assistant.entry_sources import EntryText
+from apps.vault.index_hooks import IndexedEntry
 from shared.markdown import Section
+from shared.text import clean_multiline
 
 MAX_CHUNK = 1500
 PATH_SEPARATOR = " \u203a "
@@ -15,6 +18,18 @@ class ChunkText:
     heading: int | None
     path: tuple[str, ...]
     body: str
+
+
+def entry_sections(entry: IndexedEntry, kind_label: str, text: EntryText) -> tuple[Section, ...]:
+    lines = (
+        ("Loại mục", kind_label),
+        ("Tên khác", ", ".join(entry.other_names)),
+        ("Tag", ", ".join(entry.tags)),
+        *text.lines,
+    )
+    main = Section(None, (), "\n".join(f"{label}: {value}" for label, value in lines if value))
+    review = "\n".join(line.rstrip() for line in clean_multiline(text.review).split("\n"))
+    return (main, Section(None, ("Nhận xét",), review)) if review else (main,)
 
 
 def _pieces(text: str) -> Iterator[str]:

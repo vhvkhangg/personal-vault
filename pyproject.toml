@@ -117,7 +117,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection", "apps.media", "apps.location", "apps.feed"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources)", "(internal)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
+layers = ["(urls)", "(api) | (admin) | (admin_kit) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources) | (index_hooks)", "(internal)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers (no models)"
@@ -135,7 +135,7 @@ layers = ["(admin) | (api)", "(schemas)", "services", "(selectors)", "(resolve) 
 name = "assistant layers"
 type = "layers"
 containers = ["apps.assistant"]
-layers = ["(admin) | (api)", "(schemas)", "(indexing) : (vectors)", "selectors", "(chunking)", "adapters", "models"]
+layers = ["(admin) | (api) | (templatetags)", "(schemas)", "(indexing) : (vectors)", "selectors", "(chunking) : (entry_sources)", "adapters", "models"]
 
 [[tool.importlinter.contracts]]
 name = "Only vault indexing and sync records read through vault.internal (it sees PRIVATE and trashed rows)"
@@ -166,6 +166,8 @@ ignore_imports = [
     "apps.sync.selectors -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.bundle",
+    # The entry chunk integration tests build synthetic incoming sync records.
+    "apps.assistant.tests.entries -> apps.sync.records",
 ]
 allow_indirect_imports = true
 
@@ -178,6 +180,11 @@ ignore_imports = [
     "apps.sync.services.apply -> apps.vault.replica",
     "apps.sync.services.lost -> apps.vault.replica",
     "apps.sync.services.resolve -> apps.vault.replica",
+    # Exercise the sync write paths against the local chunk index with synthetic data.
+    "apps.assistant.tests.entries -> apps.vault.replica",
+    "apps.assistant.tests.test_admin -> apps.vault.replica",
+    "apps.assistant.tests.test_entry_chunks -> apps.vault.replica",
+    "apps.assistant.tests.test_search -> apps.vault.replica",
 ]
 allow_indirect_imports = true
 

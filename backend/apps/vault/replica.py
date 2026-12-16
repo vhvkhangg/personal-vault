@@ -369,6 +369,7 @@ def stamp_pending_hide(entity_id: UUID, *, nsfw: bool) -> None:
         rows.exclude(sensitivity_override=Sensitivity.PRIVATE).update(
             sensitivity_override=Sensitivity.PRIVATE
         )
+    indexing.index_entry(entity_id)
 
 
 def restamp(entity: str, entity_id: UUID, *, rev: UUID) -> None:
@@ -393,6 +394,7 @@ def write_chosen(prepared: Prepared, *, rev: UUID) -> None:
         return
     if here.nsfw:
         Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
+        indexing.index_entry(here.pk)
     elif hidden_here:
         hide_entry(ENTRY_ENTITY, here.pk)
 
@@ -406,6 +408,7 @@ def hide_entry(entity: str, entity_id: UUID) -> None:
     entry = Entry._base_manager.filter(pk=entity_id).first()
     if entry is not None and sensitivity.effective_sensitivity(entry) != Sensitivity.PRIVATE:
         Entry._base_manager.filter(pk=entity_id).update(sensitivity_override=Sensitivity.PRIVATE)
+        indexing.index_entry(entity_id)
 
 
 def _columns_naming(instance: models.Model, gone: frozenset[Link]) -> list[Any]:

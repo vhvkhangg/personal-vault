@@ -6,9 +6,9 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.assistant import selectors
 from apps.assistant.adapters import UnconfiguredEmbedder
 from apps.assistant.models import Chunk
-from apps.assistant.selectors import search_pages
 from apps.reader import scan_hooks, sources
 from apps.reader.adapters import LocalFolder
 from apps.reader.models import Page
@@ -59,7 +59,12 @@ def test_scan_indexes_decomposed_heading_and_body_as_searchable_nfc(
     scan_source(source, now=NOW)
 
     assert _rows("SELECT path, body FROM assistant_words_public") == [("linh văn", "linh văn")]
-    result = search_pages("Linh văn", mode=PrivacyMode.PUBLIC, embedder=UnconfiguredEmbedder())
+    result = selectors.search_vault(
+        "Linh văn",
+        mode=PrivacyMode.PUBLIC,
+        embedder=UnconfiguredEmbedder(),
+        scope=selectors.SearchScope.PAGES,
+    )
     [hit] = result.results
     assert (hit.heading, hit.path, hit.excerpt) == (1, "Linh văn", "Linh văn")
 

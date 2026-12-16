@@ -1,19 +1,25 @@
+from __future__ import annotations
+
 from datetime import UTC, datetime
 from itertools import product
 from uuid import UUID
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
 from apps.assistant import adapters, selectors
 from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
+from apps.assistant.tests.entries import FILM, KINDS, PLACE, STORY, entry
 from apps.reader import sources
 from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
+from apps.vault import replica
+from apps.vault.models import Entry
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
 
@@ -22,6 +28,12 @@ NOW = datetime(2026, 12, 16, tzinfo=UTC)
 PUBLIC = PrivacyMode.PUBLIC
 PRIVATE = PrivacyMode.PRIVATE
 API = "/api/assistant/search"
+
+
+def search(text: str, *, mode: PrivacyMode, embedder: adapters.Embedder) -> selectors.VaultSearch:
+    return selectors.search_vault(
+        text, mode=mode, embedder=embedder, scope=selectors.SearchScope.ALL
+    )
 
 
 def _add(source: str, title: str, text: str, folder: str = "") -> Page:
@@ -60,15 +72,15 @@ def test_words_search_is_weighted_or_diacritic_sensitive_and_exact_title_first()
     exact = _add("ideaverse", "Linh Văn", "extra")
     _add("ideaverse", "Accentless", "linh van")
 
-    result = selectors.search_pages("Linh văn", mode=PUBLIC, embedder=Meaning())
+    result = search("Linh văn", mode=PUBLIC, embedder=Meaning())
 
     assert result.words_only == "no_vectors"
     assert len(result.results) == 4
-    assert result.results[0].page_id == exact.pk
+    assert result.results[0].id == exact.pk
     assert [hit.title for hit in result.results][1:3] == ["Linh Núi", "Accentless"]
-    assert [
-        hit.title for hit in selectors.search_pages("van", mode=PUBLIC, embedder=Meaning()).results
-    ] == ["Accentless"]
+    assert [hit.title for hit in search("van", mode=PUBLIC, embedder=Meaning()).results] == [
+        "Accentless"
+    ]
 
 
 def test_fusion_breaks_equal_rank_sums_by_words_then_keeps_meaning_only() -> None:
@@ -79,10 +91,10 @@ def test_fusion_breaks_equal_rank_sums_by_words_then_keeps_meaning_only() -> Non
     _vector(second.pk, [1.0, 0.0])
     _vector(third.pk, [-1.0, 0.0])
 
-    result = selectors.search_pages("key", mode=PUBLIC, embedder=Meaning())
+    result = search("key", mode=PUBLIC, embedder=Meaning())
 
     assert result.words_only is None
-    assert [hit.page_id for hit in result.results] == [first.pk, second.pk, third.pk]
+    assert [hit.id for hit in result.results] == [first.pk, second.pk, third.pk]
     assert [hit.heading for hit in result.results] == [None, 1, 1]
 
 
@@ -107,9 +119,9 @@ def test_ollama_error_falls_back_to_identical_word_hits(
             exception = adapters.OllamaFailed(500) if error is adapters.OllamaFailed else error()
             raise exception
 
-    result = selectors.search_pages(query, mode=PUBLIC, embedder=Failed())
+    result = search(query, mode=PUBLIC, embedder=Failed())
     assert result.words_only == reason
-    assert [hit.page_id for hit in result.results] == [page.pk]
+    assert [hit.id for hit in result.results] == [page.pk]
     note = selectors.note_for(result.words_only)
     assert note is not None
     assert note.startswith("Chỉ tìm theo từ:")
@@ -125,7 +137,7 @@ def test_invalid_queries_skip_embedding_even_when_vectors_exist(query: str) -> N
         def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
             pytest.fail("Invalid query sent to Ollama")
 
-    result = selectors.search_pages(query, mode=PUBLIC, embedder=Never())
+    result = search(query, mode=PUBLIC, embedder=Never())
     assert result.results == []
     assert result.words_only is None
 
@@ -143,13 +155,12 @@ def test_pages_cap_dedup_and_excerpt_window() -> None:
     for index in range(24):
         _add("ideaverse", f"Page {index}", "needle")
 
-    result = selectors.search_pages("needle", mode=PUBLIC, embedder=Meaning())
+    result = search("needle", mode=PUBLIC, embedder=Meaning())
 
-    assert len({hit.page_id for hit in result.results}) == len(result.results) == 20
-    first = next(hit for hit in result.results if hit.page_id == page.pk)
-    assert (first.source_label, first.folder, first.path, first.heading) == (
-        "Ideaverse",
-        "CORE/Maps",
+    assert len({hit.id for hit in result.results}) == len(result.results) == 20
+    first = next(hit for hit in result.results if hit.id == page.pk)
+    assert (first.location, first.path, first.heading) == (
+        "Ideaverse / CORE / Maps",
         "First",
         1,
     )
@@ -164,7 +175,7 @@ def test_excerpt_without_query_word_starts_at_beginning_and_counts_current_vecto
     page = _add("ideaverse", "Compass", "# Draft\n" + "a" * 210)
     _vector(page.pk, [1.0, 0.0], model="old")
 
-    result = selectors.search_pages("compass", mode=PUBLIC, embedder=Meaning())
+    result = search("compass", mode=PUBLIC, embedder=Meaning())
     assert result.words_only == "no_vectors"
     assert result.results[0].excerpt == "a" * 200 + "…"
     assert selectors.index_counts(mode=PUBLIC).with_vector == 0
@@ -200,11 +211,12 @@ def test_visibility_checks_both_page_source_and_stored_sensitivity(
     ),
     stale=st.booleans(),
     public_vectors=st.booleans(),
+    scope=st.sampled_from(["all", "pages", *KINDS]),
 )
-@example(query="rare common", stale=True, public_vectors=True)
+@example(query="rare common", stale=True, public_vectors=True, scope="all")
 @transaction.atomic
 def test_public_answer_is_invariant_under_private_deletion(
-    query: str, stale: bool, public_vectors: bool, monkeypatch: pytest.MonkeyPatch
+    query: str, stale: bool, public_vectors: bool, scope: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for tag, body in (("A", "rare"), ("B", "common common"), ("C", "a b")):
         page = _add("ideaverse", tag, body)
@@ -224,10 +236,22 @@ def test_public_answer_is_invariant_under_private_deletion(
         for index in range(5):
             hidden = _add("hidden", f"CANARY-PRIVATE {index}", "CANARY-PRIVATE rare " * 29)
             _vector(hidden.pk, [0.0, 1.0])
-    before = selectors.search_pages(query, mode=PUBLIC, embedder=Meaning())
+    private_ids = []
+    for kind in KINDS:
+        public = entry(kind, f"Public {kind}", review="rare common")
+        hidden_entry = entry(kind, f"CANARY-PRIVATE {kind}", review="rare " * 20, nsfw=True)
+        private_ids.append(hidden_entry.pk)
+        _vector(hidden_entry.pk, [1.0, 0.0])
+        if public_vectors:
+            _vector(public.pk, [0.0, 1.0])
+    scope_value = selectors.SearchScope(scope)
+    before = selectors.search_vault(query, mode=PUBLIC, embedder=Meaning(), scope=scope_value)
     index_source("hidden", [])
     Page.objects.filter(source="hidden").delete()
-    assert before == selectors.search_pages(query, mode=PUBLIC, embedder=Meaning())
+    Entry.objects.filter(pk__in=private_ids).delete()
+    assert before == selectors.search_vault(
+        query, mode=PUBLIC, embedder=Meaning(), scope=scope_value
+    )
     transaction.set_rollback(True)
 
 
@@ -242,10 +266,10 @@ def test_search_api_shape_and_public_private_modes() -> None:
     assert response.json() == {
         "results": [
             {
-                "page_id": str(public.pk),
+                "kind": "page",
+                "id": str(public.pk),
                 "title": "Public map",
-                "folder": "",
-                "source_label": "Ideaverse",
+                "location": "Ideaverse",
                 "heading": 1,
                 "anchor": "h-1",
                 "path": "North",
@@ -278,6 +302,82 @@ def test_search_api_returns_null_anchor_for_a_hit_without_a_heading() -> None:
     [hit] = response.json()["results"]
     assert hit["heading"] is None
     assert hit["anchor"] is None
+
+
+@pytest.mark.parametrize("scope", ["pages", *KINDS])
+def test_scoped_words_keep_corpus_ranking_without_temp_table(scope: str) -> None:
+    _add("ideaverse", "First page", "Quartz")
+    _add("ideaverse", "Second page", "Quartz Quartz")
+    for kind in KINDS:
+        entry(kind, "Quartz sample", review="quartz")
+        entry(kind, "Another sample", review="quartz quartz")
+    words = adapters.UnconfiguredEmbedder()
+    before = selectors.search_chunks(
+        "quartz", mode=PUBLIC, embedder=words, scope=selectors.SearchScope.ALL
+    )
+    with CaptureQueriesContext(connection) as captured:
+        after = selectors.search_chunks(
+            "quartz", mode=PUBLIC, embedder=words, scope=selectors.SearchScope(scope)
+        )
+    assert not any(
+        "CREATE VIRTUAL TABLE temp." in query["sql"] for query in captured.captured_queries
+    )
+    expected_source = "ideaverse" if scope == "pages" else scope
+    assert [part.pk for part in after.hits] == [
+        part.pk for part in before.hits if part.source == expected_source
+    ]
+    assert after.hits
+
+
+def test_search_api_entry_shape_default_exact_title_and_scope_validation() -> None:
+    _add("ideaverse", "A Quartz page", "quartz " * 50)
+    exact = entry(STORY, "Quartz", review="A story")
+    hidden = entry(FILM, "CANARY-PRIVATE Quartz", nsfw=True)
+    place = entry(PLACE, "Quartz Café")
+    client = make_owner_client()
+
+    results = client.post(API, {"text": "Quartz"}, content_type="application/json").json()[
+        "results"
+    ]
+    assert results[0] == {
+        "kind": STORY,
+        "id": str(exact.pk),
+        "title": "Quartz",
+        "location": "Truyện",
+        "heading": None,
+        "anchor": None,
+        "path": "Nhận xét",
+        "excerpt": "A story",
+    }
+    assert {row["kind"] for row in results} == {"page", STORY, PLACE}
+    assert str(hidden.pk) not in {row["id"] for row in results}
+    scoped = client.post(API, {"text": "Quartz", "scope": PLACE}, content_type="application/json")
+    assert [row["id"] for row in scoped.json()["results"]] == [str(place.pk)]
+    assert (
+        client.post(
+            API, {"text": "Quartz", "scope": "bad"}, content_type="application/json"
+        ).status_code
+        == 422
+    )
+
+
+@pytest.mark.parametrize("public_vector", [False, True])
+def test_hide_during_embedding_recomputes_rank_and_vector_status(public_vector: bool) -> None:
+    visible = entry(STORY, "Cloud Sword")
+    hidden = entry(STORY, "CANARY-PRIVATE draft", review="x" * (1500 * 51))
+    if public_vector:
+        _vector(visible.pk, [0.0, 1.0])
+    _vector(hidden.pk, [1.0, 0.0])
+
+    class HideDuringEmbedding:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            assert replica.apply_hide(hidden.pk, nsfw=True)
+            return [[1.0, 0.0]]
+
+    result = search("unmatchedquery", mode=PUBLIC, embedder=HideDuringEmbedding())
+
+    assert [hit.id for hit in result.results] == ([visible.pk] if public_vector else [])
+    assert result == search("unmatchedquery", mode=PUBLIC, embedder=Meaning())
 
 
 def test_search_api_requires_csrf() -> None:

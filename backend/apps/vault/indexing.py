@@ -9,7 +9,8 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from apps.vault import adapters, internal, search_sources
+from apps.vault import adapters, index_hooks, internal, search_sources
+from apps.vault.sensitivity import effective_sensitivity
 from shared.text import normalize_name
 
 
@@ -17,11 +18,29 @@ def index_entry(entry_id: UUID) -> None:
     entry = internal.entry_or_none(entry_id)
     if entry is None:  # purged: the database trigger already removed its rows
         return
-    names = internal.normalized_names_of(entry_id)
-    texts = internal.tag_names_of(entry_id)
-    texts += [text for source in search_sources.sources_for(entry.kind) for text in source(entry)]
+    normalized_names = internal.normalized_names_of(entry_id)
+    tags = internal.tag_names_of(entry_id)
+    texts = list(tags)
+    texts.extend(
+        text for source in search_sources.sources_for(entry.kind) for text in source(entry)
+    )
     other = [normalized for text in texts if (normalized := normalize_name(text))]
-    adapters.replace_document(entry_id.hex, names=" ".join(names), other=" ".join(other))
+    adapters.replace_document(entry_id.hex, names=" ".join(normalized_names), other=" ".join(other))
+    hooks = index_hooks.hooks()
+    if hooks:
+        title = getattr(entry, "index_title", None)
+        names = internal.names_of(entry_id)
+        indexed = index_hooks.IndexedEntry(
+            entry_id,
+            entry.kind,
+            entry.deleted_at is None,
+            effective_sensitivity(entry),
+            title or "",
+            tuple(names[1:] if title is not None else names),
+            tuple(tags),
+        )
+        for hook in hooks:
+            hook(indexed)
 
 
 def rebuild_index() -> None:

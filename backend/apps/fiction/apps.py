@@ -7,6 +7,8 @@ class FictionConfig(AppConfig):
     verbose_name = "Truyện"
 
     def ready(self) -> None:
+        from apps.assistant.entry_sources import register as register_chunks
+        from apps.fiction.chunk_sources import fiction_chunks
         from apps.fiction.exports import EXPORTER
         from apps.fiction.imports import IMPORTER
         from apps.fiction.models import Fiction
@@ -18,5 +20,6 @@ class FictionConfig(AppConfig):
 
         register_kind(Fiction.entry_kind(), public_by_default=True)  # brief §6.1: PUBLIC
         register_source(Fiction.entry_kind(), fiction_text)
+        register_chunks(Fiction.entry_kind(), fiction_chunks)
         register_export(EXPORTER)
         register_import(IMPORTER)

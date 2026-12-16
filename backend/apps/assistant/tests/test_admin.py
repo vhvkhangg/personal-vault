@@ -4,17 +4,24 @@ from socket import socket
 from threading import Event
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 from pytest_django.fixtures import Settings
 
 from apps.assistant import vectors
 from apps.assistant.models import Chunk
+from apps.assistant.tests.entries import FILM, NOW, PLACE, PRIVATE, STORY, entry, received
 from apps.assistant.tests.ollama import ollama_stub
+from apps.location.services import update_place
 from apps.reader.models import Page
+from apps.vault import replica, services
+from apps.vault.models import Tag
+from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 ADMIN = "/admin/assistant/chunk/"
 SEARCH, VECTORS = f"{ADMIN}search/", f"{ADMIN}vectors/"
+REINDEX = f"{ADMIN}reindex/"
 READ = "/admin/reader/page/read/"
 SCAN = "/admin/reader/page/scan/"
 pytestmark = pytest.mark.django_db
@@ -31,8 +38,8 @@ def owner(settings: Settings, tmp_path: Path) -> Client:
 def test_search_forms_empty_search_and_pin_gate(owner: Client, tmp_path: Path) -> None:
     html = owner.get(SEARCH).content.decode()
     assert "<title>Đọc vault</title>" in html
-    assert "Chưa có chỉ mục. Bấm “Quét lại Ideaverse”." in html
-    assert "Chỉ mục: 0 đoạn từ 0 trang." in html
+    assert "Chưa có chỉ mục. Bấm “Quét lại Ideaverse” hoặc “Cập nhật chỉ mục”." in html
+    assert "Chỉ mục: 0 đoạn từ 0 trang vault và 0 truyện, phim, địa điểm." in html
 
     (tmp_path / "Map.md").touch()
     owner.post(SCAN)
@@ -65,7 +72,7 @@ def test_admin_word_search_title_anchor_location_and_escaping(
     title_only = Page.objects.get(title="Linh Văn")
 
     html = owner.post(SEARCH, {"q": "Linh văn"}).content.decode()
-    assert "Kết quả cho “Linh văn” (2 trang)" in html
+    assert "Tìm thấy 2 kết quả cho “Linh văn”." in html
     assert html.rindex(">Linh Văn</a>") < html.rindex(">Stone &amp; Wind</a>")
     assert f'href="{READ}{page.pk}#h-2"' in html
     assert f'href="{READ}{title_only.pk}">Linh Văn</a>' in html
@@ -109,7 +116,7 @@ def test_admin_semantic_match_and_edit_rescan(owner: Client, tmp_path: Path) -> 
         ("", "Gõ từ cần tìm."),
         ("?!?!", "Gõ từ cần tìm."),
         ("a" * 201, "Gõ ngắn hơn (tối đa 200 ký tự)."),
-        ("Hắc Long", "Không tìm thấy trang nào. Thử từ khác."),
+        ("Hắc Long", "Không tìm thấy kết quả nào. Thử từ khác."),
     ],
 )
 def test_search_admin_feedback(owner: Client, query: str, message: str) -> None:
@@ -123,7 +130,7 @@ def test_vector_status_and_buttons(
     (tmp_path / "Many.md").write_text("# Draft\nbody\n" * 1024, encoding="utf-8")
     owner.post(SCAN)
     html = owner.get(SEARCH).content.decode()
-    assert "Chỉ mục: 1 024 đoạn từ 1 trang." in html
+    assert "Chỉ mục: 1 024 đoạn từ 1 trang vault và 0 truyện, phim, địa điểm." in html
     assert owner.get(VECTORS).status_code == 405
     assert "Chưa đặt Ollama cho app này." in owner.post(VECTORS, follow=True).content.decode()
 
@@ -179,3 +186,86 @@ def test_admin_ollama_off_retains_word_hits_and_displays_problem(
 class MeaningFixture:
     def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
         return [[1.0]] * len(texts)
+
+
+def test_search_story_by_meaning_links_to_entry(owner: Client) -> None:
+    story = entry(STORY, "Kiếm Mây", review="Nhân vật chính trở về lúc mười tuổi.")
+
+    def meaning(texts: list[str]) -> list[list[float]]:
+        return [
+            [1.0, 0.0] if "trọng sinh" in text or "mười tuổi" in text else [0.0, 1.0]
+            for text in texts
+        ]
+
+    class Meaning:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            return meaning(texts)
+
+    assert vectors.embed_pending(embedder=Meaning()) == 2
+    with ollama_stub(meaning) as (url, _), override_settings(OLLAMA_URL=url):
+        html = owner.post(SEARCH, {"q": "trọng sinh trả thù", "scope": STORY}).content.decode()
+    assert f'href="/admin/fiction/fiction/{story.pk}/change/">Kiếm Mây</a>' in html
+    assert "Nhận xét" in html
+    assert "Nhân vật chính trở về lúc mười tuổi." in html
+    assert "Chỉ mục: 2 đoạn từ 0 trang vault và 1 truyện, phim, địa điểm." in html
+
+
+def test_scope_finds_tags_keeps_choice_and_defaults_unknown_to_all(
+    owner: Client, tmp_path: Path
+) -> None:
+    story = entry(STORY, "Kiếm Mây")
+    film = entry(FILM, "Phim Mây")
+    tag = Tag.objects.get(name="Cổ Trang")
+    for row in (story, film):
+        services.tag_entry(row.pk, tag.pk, mode=PRIVATE, now=NOW)
+    (tmp_path / "Trang Mây.md").write_text("Cổ Trang", encoding="utf-8")
+    owner.post(SCAN)
+
+    html = owner.post(SEARCH, {"q": "Cổ Trang", "scope": FILM}).content.decode()
+    assert 'value="film.film" selected' in html
+    assert ">Phim Mây</a>" in html
+    assert ">Kiếm Mây</a>" not in html
+    html = owner.post(SEARCH, {"q": "Cổ Trang", "scope": "unknown"}).content.decode()
+    assert 'value="all" selected' in html
+    assert "Tìm thấy 3 kết quả" in html
+    html = owner.post(SEARCH, {"q": "Trăng", "scope": FILM}).content.decode()
+    assert "Không tìm thấy kết quả nào trong Phim. Thử từ khác hoặc chọn “Tất cả”." in html
+
+
+def test_place_search_trash_restore_sync_hide_and_reindex(owner: Client) -> None:
+    place = entry(PLACE, "Quán Mây")
+    update_place(
+        place.pk,
+        mode=PRIVATE,
+        now=NOW,
+        changes={
+            "place_type": "drink",
+            "status": "visited",
+            "street": "12 Trần Phú",
+        },
+    )
+    form = {"q": "Trần Phú", "scope": PLACE}
+    payload = {"text": "Trần Phú", "scope": PLACE}
+    api = "/api/assistant/search"
+    public_client = Client()
+    public_client.force_login(get_user_model().objects.get())
+    html = owner.post(SEARCH, form).content.decode()
+    assert f'href="/admin/location/place/{place.pk}/change/">Quán Mây</a>' in html
+    assert "Loại: Quán nước Trạng thái: Đã đến Địa chỉ: 12 Trần Phú" in html
+    assert public_client.post(api, payload, content_type="application/json").json()["results"]
+
+    services.trash_entry(place.pk, mode=PRIVATE, now=NOW)
+    assert ">Quán Mây</a>" not in owner.post(SEARCH, form).content.decode()
+    services.restore_entry(place.pk, mode=PRIVATE, now=NOW)
+    assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()
+    replica.write_received(received(place, override=Sensitivity.PRIVATE))
+    assert not public_client.post(api, payload, content_type="application/json").json()["results"]
+    assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()
+
+    Chunk.objects.filter(page_id=place.pk).delete()
+    assert ">Quán Mây</a>" not in owner.post(SEARCH, form).content.decode()
+    assert owner.get(REINDEX).status_code == 405
+    assert public_client.post(REINDEX).headers["Location"].startswith("/privacy/unlock/")
+    html = owner.post(REINDEX, follow=True).content.decode()
+    assert "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền." in html
+    assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()

@@ -549,3 +549,23 @@ def test_vietnamese_migration_has_no_sql_in_either_direction(app: str, number: s
             not line.strip() or line.startswith("--") or line in {"BEGIN;", "COMMIT;"}
             for line in sql.getvalue().splitlines()
         ), sql.getvalue()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_assistant_chunk_cleanup_triggers_are_reversible() -> None:
+    def installed() -> set[str]:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+            return {name for (name,) in cursor.fetchall()} & {
+                "assistant_entry_cleanup",
+                "assistant_chunk_cleanup",
+            }
+
+    expected = {"assistant_entry_cleanup", "assistant_chunk_cleanup"}
+    assert installed() == expected
+    try:
+        call_command("migrate", "assistant", "0001", verbosity=0)
+        assert not installed()
+    finally:
+        call_command("migrate", "assistant", verbosity=0)
+    assert installed() == expected

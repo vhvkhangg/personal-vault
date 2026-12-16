@@ -129,6 +129,16 @@ ASSISTANT_MEANING = Probe(
     body=json.dumps({"text": "quartz"}),
     returns_data=True,
 )
+ASSISTANT_ENTRY_WORDS = [
+    Probe(
+        endpoint=ASSISTANT_SEARCH,
+        path=ASSISTANT_SEARCH[1],
+        body=json.dumps({"text": word, "scope": kind}),
+        returns_data=True,
+    )
+    for kind in ("fiction.fiction", "film.film", "location.place")
+    for word in ("reticentname", "Beside", "reticentreview")
+]
 
 PROBES = [
     Probe(
@@ -144,6 +154,7 @@ PROBES = [
         returns_data=True,
     ),
     ASSISTANT_MEANING,
+    *ASSISTANT_ENTRY_WORDS,
     Probe(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", returns_data=True),
     Probe(
         endpoint=("GET", "/api/reader/pages/{page_id}"),

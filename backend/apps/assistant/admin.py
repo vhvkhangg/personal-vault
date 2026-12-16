@@ -15,6 +15,7 @@ from apps.assistant.adapters import default_embedder
 from apps.assistant.models import Chunk
 from apps.assistant.vectors import NOT_CONFIGURED, start_vectors, vector_status
 from apps.reader.selectors import page_tree
+from apps.vault.services import rebuild_search_index
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -40,9 +41,11 @@ class ChunkAdmin(ChunkAdminBase):
     def get_urls(self) -> list[URLPattern]:
         search = self.admin_site.admin_view(require_http_methods(["GET", "POST"])(self.search_view))
         vectors = self.admin_site.admin_view(require_POST(self.vectors_view))
+        reindex = self.admin_site.admin_view(require_POST(self.reindex_view))
         return [
             path("search/", search, name="assistant_chunk_search"),
             path("vectors/", vectors, name="assistant_chunk_vectors"),
+            path("reindex/", reindex, name="assistant_chunk_reindex"),
         ]
 
     def _private_mode(self, request: HttpRequest) -> PrivacyMode:
@@ -53,6 +56,10 @@ class ChunkAdmin(ChunkAdminBase):
 
     def search_view(self, request: HttpRequest) -> HttpResponse:
         mode = self._private_mode(request)
+        try:
+            scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
+        except ValueError:
+            scope = selectors.SearchScope.ALL
         counts = selectors.index_counts(mode=mode)
         context = self.admin_site.each_context(request)
         context.update(
@@ -60,9 +67,11 @@ class ChunkAdmin(ChunkAdminBase):
             is_nav_sidebar_enabled=False,
             chunks=f"{counts.chunks:,}".replace(",", " "),
             pages=f"{counts.pages:,}".replace(",", " "),
+            entries=f"{counts.entries:,}".replace(",", " "),
             with_vector=f"{counts.with_vector:,}".replace(",", " "),
             has_index=counts.chunks > 0,
             vector_status=vector_status(),
+            scope=scope,
         )
         if request.method == "POST":
             query = request.POST.get("q", "")
@@ -70,8 +79,19 @@ class ChunkAdmin(ChunkAdminBase):
             if problem:
                 context.update(q=query[:200], query_problem=problem)
             else:
-                search = selectors.search_pages(query, mode=mode, embedder=default_embedder())
-                context.update(q=query, search=search, note=selectors.note_for(search.words_only))
+                search = selectors.search_vault(
+                    query,
+                    mode=mode,
+                    embedder=default_embedder(),
+                    scope=scope,
+                )
+                context.update(
+                    q=query,
+                    search=search,
+                    note=selectors.note_for(search.words_only),
+                    empty_message=selectors.empty_message(scope),
+                    results=[(hit, _hit_url(hit)) for hit in search.results],
+                )
         return TemplateResponse(request, "assistant/search.html", context)
 
     def vectors_view(self, request: HttpRequest) -> HttpResponse:
@@ -82,3 +102,19 @@ class ChunkAdmin(ChunkAdminBase):
             start_vectors()
             self.message_user(request, "Đang tính vector ở nền. Tải lại trang để xem tiến độ.")
         return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
+
+    def reindex_view(self, request: HttpRequest) -> HttpResponse:
+        self._private_mode(request)
+        rebuild_search_index()
+        self.message_user(
+            request, "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền."
+        )
+        return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
+
+
+def _hit_url(hit: selectors.SearchHit) -> str:
+    if hit.kind == "page":
+        url = reverse("admin:reader_page_read", args=[hit.id])
+        return f"{url}#{hit.anchor}" if hit.anchor else url
+    app_label, model_name = hit.kind.split(".", 1)
+    return reverse(f"admin:{app_label}_{model_name}_change", args=[hit.id])
