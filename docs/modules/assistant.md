@@ -666,3 +666,300 @@ excerpt that finds a name written with punctuation (Known limit above).
 Decisions (owner, 2026-12-16): build the lookups now, before the first chapter exists;
 chapters only in `CORE/Cốt Truyện`; names match as whole words, case and punctuation
 ignored, diacritics kept; related pages include chapters.
+
+## Slice 6 — answers with progress and citations
+
+### What the owner gets
+- A page **Hỏi trợ lý**: the owner types a question in Vietnamese, presses "Hỏi", and
+  watches the answer being written: the step it is at, the time so far, the text as it
+  comes. Every sentence ends with numbered citations (`[1]`, `[2]`) that open the
+  Reader at the right heading (or a story's, film's or place's admin page); the list
+  "Nguồn" below shows every source the assistant read.
+- On every Reader page and lookup page, a link **Hỏi về trang này**: the question is
+  then about that page ("nhân vật này xuất hiện lần đầu ở chương nào?", "cho tôi thông
+  tin của nhân vật này"); the answer reads the page, its first appearance in Cốt
+  Truyện (slice 5) and the pages one link away (brief §8, sample questions 2 and 3).
+- A question that names tags (`truyện HE, 1v1, cổ trang`) reads only stories, films
+  and places that have all of them, and says so (brief §8, sample question 1).
+- Everything runs on the local Ollama; nothing leaves the machine. The model answers only
+  from the sources and says "Không tìm thấy trong nguồn." when they do not hold the
+  answer (brief §8: it must not answer from what it knows of Overlord).
+- A button **Dừng**; a hard stop at 15 minutes (brief §8). The last 20 questions and
+  answers stay until the app closes (owner, 2026-12-16): nothing is saved, synced or
+  backed up.
+
+### What the assistant reads (RAG scope)
+Brief §8 → Phạm vi lập chỉ mục:
+- Ideaverse pages under `CORE/` (canon) and under `IDEAS/` or `SANDBOX/` (marked
+  **chưa canon**); every other Ideaverse page (`REFERENCE/`, `DOCS/`, `TEMPLATES/`,
+  pages at the root such as `AGENTS.md`) is never read for an answer, though Reader search
+  still finds it. The first folder segment decides, compared after NFC + casefold
+  (`core`, `ideas`, `sandbox`). Pages of any other source (none yet): all, canon.
+- Stories, films and places (slice 4 chunks): all, canon.
+- `canon_of(source_key, folder) -> Canon | None` (`Canon(StrEnum)`: `canon`,
+  `not_canon`; `None` = not read) is the one rule; a page asked about by
+  "Hỏi về trang này" is read whatever its folder, with its `canon_of` label (`None` →
+  `not_canon`).
+
+### Sources (`apps/assistant/retrieval.py`, selector layer above `lookups`)
+`gather_sources(question, *, mode, scope, page_id, embedder) -> Gathered(sources, facts,
+tags, words_only)`. A **source** is one chunk: `Source(number, kind, id, title,
+location, heading, path, body, canon)` (`kind` `"page"` or the entry kind, as
+`SearchHit`), numbered 1, 2, … in the order chosen. At most **8 sources** (8 × 1 500
+characters at most, so the prompt stays within the model's context; slice 7 measures).
+Chunks with an empty body are never sources.
+
+**Ranking** reuses the search: `selectors.rank_chunks(query, *, mode, candidates,
+vector) -> ChunkSearch` is the body of today's `_rank_chunks` with the candidate chunks
+passed in (search passes `_scoped(visible_chunks, scope)`; nothing else changes for
+search). The question is normalized (`normalize_name`) and embedded once, outside the
+read transaction, with a 120-second timeout (a cold model on the laptop, estimate);
+words-only reasons as search (`WordsOnly`).
+
+**A question without a page** (`page_id` `None`):
+1. Candidates: `visible_chunks(mode=…)` whose page `canon_of` is not `None` (pages) or
+   whose kind is indexed (entries), narrowed by `scope` (`SearchScope`, slice 4 rule).
+2. **Tags**: the visible tags (`vault.selectors.list_tag_groups(mode=…)`) whose
+   `normalize_name(name)` is at least 2 characters and occurs as whole words in the
+   normalized question (`" " + tag + " "` in `" " + question + " "`, the slice 5 name
+   rule). When any is found, entry candidates are only entries that have all of them
+   (`vault.selectors.list_entries(mode=…, tag_ids=…)`, AND); page candidates stay (a
+   worldbuilding page may share a word with a tag; "Hỏi về: Truyện" leaves pages out).
+   On by itself (owner, 2026-12-16). `tags` lists their names in the
+   order found in the question. A PRIVATE tag never matches in PUBLIC mode (it is not
+   visible), so it neither filters nor shows.
+3. The first 8 chunks in fused order.
+
+**A question about a page** (`page_id` set; `scope` and tags are ignored, `tags` empty):
+1. The page through `lookup_page(page_id, mode=…)` (slice 5). Asking checks the page
+   first (`reader.selectors.get_page`): hidden or gone → 404 (API) or the plain form
+   with "Không có trang này nữa. Hỏi chung hoặc chọn trang khác." (admin). A page
+   hidden between the ask and this step → the job ends `no_sources`.
+2. Candidates: the visible chunks of the page, of the first appearance's chapter
+   section (chunks with that `heading`), and of the related pages whose `canon_of` is
+   not `None`; ranked once by the question.
+3. Chosen in this order until 8: the first appearance's section chunks (at most 2, in
+   `order`); the page's chunks in fused order (at most 5); then the related pages'
+   chunks in fused order.
+4. `facts`: the lookup as plain lines (Texts → Facts), citing the first appearance's
+   source number.
+
+Everything is read in one transaction (as search), so chunks, pages and lookup agree.
+
+### The job (`apps/assistant/answers.py`, top layer with `vectors`)
+- An `AnswerJob` lives in process memory (Pattern: the same background-thread shape as
+  `vectors`): `id` (UUIDv7), `mode` (the request's mode at ask time), `question`,
+  `scope`, `page_id`, `page_title`, `created`, `state`, `sources`, `facts`, `tags`,
+  `words_only`, `text` (what the model has written so far), `problem`, `finished`.
+  Nothing is written to the database; nothing is synced or backed up.
+- **One question at a time** (one local Ollama): `start_answer(…)` raises `AnswerBusy`
+  while a job runs, whatever its mode. So in PUBLIC mode the busy text can appear while a
+  PRIVATE-mode question runs: it tells that the assistant is busy, never the question,
+  its mode or anything it read (owner, 2026-12-16: accepted).
+  The store keeps the newest 20 jobs; starting a 21st drops the oldest finished one.
+- `state` (`AnswerState(StrEnum)`): `searching` → `writing` → one of `done`,
+  `no_sources` (no source found: Ollama is not called), `failed`, `stopped`,
+  `timed_out`.
+- A daemon thread (`pv-answer`, its own database connection as `vectors`) runs
+  `run_answer(job, *, embedder, writer)`: gather the sources (`searching`), then build
+  the prompt and stream the model's text into `job.text` (`writing`). `run_answer` is
+  plain and synchronous so tests call it directly; tests and the canary replace the
+  function that starts the thread with one that runs the job at once.
+- **Dừng** (`stop_answer`) and the **15-minute deadline** (from `created`) take effect
+  within 2 seconds, even while Ollama has not sent its first word: the writer holds its
+  own `http.client.HTTPConnection` and the stop (or a `threading.Timer` at the
+  deadline) shuts its socket down (`socket.SHUT_RDWR`); the read then fails and the job
+  ends `stopped` or `timed_out`, keeping what was written. Ollama stops working on a
+  request whose connection closed (inference). Stopping a finished job changes nothing.
+- An answer with no text left after `parse_answer` ends `failed` ("Ollama không viết
+  gì. Hỏi lại sau.").
+- Any error ends the job `failed` with its problem text (Texts); the sources found stay
+  on the page, so the owner can still open them. Logs: job id, state, source count,
+  durations and Ollama's `prompt_eval_count` and `eval_count` (numbers for slice 7);
+  never the question, the text or a title.
+
+### The writer (Ollama chat, `apps/assistant/adapters.py`)
+- `AnswerWriter` Protocol: `write(messages: list[ChatMessage], *, on_text:
+  Callable[[str], None], cancel: Cancel) -> WriteStats`. The real one checks the loopback
+  rule of `OllamaEmbedder`, then POSTs `{OLLAMA_URL}/api/chat` with `{"model":
+  ANSWER_MODEL, "messages": …, "stream": true, "think": false, "options":
+  {"temperature": 0.2, "num_ctx": 12288, "num_predict": 1024}}` (verified on Context7
+  2026-12-16: `think` false turns thinking off; `num_ctx`, `num_predict`,
+  `temperature` are request options) and reads one JSON object per line: each
+  `message.content` goes to `on_text`; the last (`done: true`) gives the counts.
+- Errors as the embedder: refused or timeout → `OllamaUnavailable`; HTTP 404 →
+  `AnswerModelMissing`; other non-200 → `OllamaFailed(status)`; a line that is not JSON,
+  or an object with `error` (Ollama reports errors mid-stream that way) →
+  `OllamaFailed(0)`. A socket shut down by `cancel` → `AnswerCancelled`.
+- Settings: `ANSWER_MODEL = "qwen3:4b"` in `base` (brief §8's laptop candidate; slice 7
+  chooses with the evaluation set); `OLLAMA_URL` as slice 3 (`None` in `test`).
+  `default_writer()` returns `UnconfiguredWriter` (raises `OllamaNotConfigured`) when
+  `OLLAMA_URL` is `None`.
+- No new dependency: `http.client`, `json`, `socket`, `threading` (standard library).
+
+### Prompt (`apps/assistant/prompts.py`, pure)
+- `build_messages(question, sources, facts) -> list[ChatMessage]`: one `system` message
+  (Texts → System prompt) and one `user` message:
+  `Nguồn:\n\n[1] {title} › {path} — {location}{, chưa canon}\n{body}\n\n[2] …` (` › {path}`
+  absent when the path is empty), then `\n\nDữ kiện tra cứu:\n- …` when `facts` is not
+  empty, then `\n\nCâu hỏi: {question}`.
+- `parse_answer(text, count) -> AnswerText`: removes every `<think>…</think>` block
+  (some models write one even with thinking off); finds citation marks `[n]` and
+  `[n, m, …]` (spaces optional); a number outside 1…`count` is dropped from its mark, a
+  mark left empty is removed; returns the text cut into plain parts and citation
+  parts, and the cited numbers. Text is never interpreted as markdown or HTML: the
+  page escapes it and keeps line breaks.
+
+### Visibility (fail-closed)
+- Sources come only from `visible_chunks(mode=job.mode)`, lookups and tags from the
+  mode's selectors: a PUBLIC-mode question never reads, counts, ranks with or filters
+  by a PRIVATE record (BM25 and vector rules of slices 3–4 unchanged).
+- Reading a job (page, part, API) takes the request's mode: a job asked in PRIVATE mode
+  is found only in PRIVATE mode; and every source's page or entry must still be visible
+  in the request's mode (`visible_pages` / `visible_entry_ids`), else the job is
+  "not found" (404), like an unknown id. So an answer whose source became Riêng tư after
+  it was written disappears in PUBLIC mode at once.
+- "Câu hỏi gần đây" lists only the jobs readable in the mode.
+- The question goes in a POST body only; URLs carry the job id (and `?page=<uuid>`
+  on the ask page); `<title>` is "Đọc vault". Question, answer and titles are never
+  logged. Responses are `no-store` (middleware).
+- Polling (the answer part, the API GET) sends `X-PV-Passive: 1`, so a running answer
+  never keeps PRIVATE mode open.
+
+### Admin pages (PRIVATE-mode tools like the search page)
+- **Hỏi trợ lý** `admin/assistant/chunk/ask/` (GET form, POST asks): textarea
+  `question` (label "Câu hỏi", `maxlength="500"`, `autocomplete="off"`, 3 rows,
+  placeholder "Ví dụ: Lam Phong học linh văn từ ai?"), select `scope` "Hỏi về" (the
+  slice 4 options), button "Hỏi". With `?page=<uuid>` of a visible page: no select, the
+  line "Hỏi về trang: {title}" (title links to the page) and a link "Hỏi chung" to the
+  plain form; a hidden or unknown page → the plain form. Under the form, "Câu hỏi gần
+  đây": per job, newest first, its question (first 100 characters, `…` when cut), its
+  short state and its ask time (`HH:MM`, local time), linking to its answer; none →
+  nothing.
+- POST: empty or no letter → "Gõ câu hỏi."; over 500 characters → "Gõ ngắn hơn (tối
+  đa 500 ký tự)."; busy → the busy text; each keeps the typed question. Otherwise it
+  starts the job and redirects to its answer page.
+- **Answer** `admin/assistant/chunk/answer/<uuid>/` (GET), in the Reader layout (tree
+  left, answer middle): the question; "Hỏi về trang: {title}" when it has a page; the
+  tags line when `tags`; the words-only note when set; then the **part**: the state line,
+  the answer text with each citation number as a link to its source, and "Nguồn" (every
+  source in number order: `[n]` title linking to its place, the path, the location,
+  "chưa canon" when so, and "(không trích)" when the answer does not cite it). While
+  running: the button "Dừng" (POST `answer/<uuid>/stop/`, back to the answer page)
+  and, inside `<noscript>`, "Tải lại trang để xem tiến độ."; at the end, "Hỏi câu
+  khác" (to the ask page, keeping `?page=` when it had one).
+- `admin/assistant/chunk/answer/<uuid>/part/` (GET) renders only the part (one
+  template, included by the page). `static/assistant/answer.js` fetches it every 2
+  seconds with `X-PV-Passive: 1` while the part says it is running, and replaces it;
+  a reply that is not 200 or was redirected (PIN locked) reloads the page instead.
+- Unknown, dropped or not readable → 404 with "Không còn câu trả lời này. Câu trả lời
+  chỉ được giữ đến khi tắt app." and a link "Hỏi trợ lý".
+- Links: the Reader page and the lookup page get "Hỏi về trang này" (to `ask/?page=…`)
+  under "Tra cứu trang này"; the search page gets "Hỏi trợ lý".
+
+### API (mode-aware, works in PUBLIC mode on PUBLIC sources only)
+| Method | Path | Answer |
+|:-|:-|:-|
+| POST | `/api/assistant/answers` | Body `{question, scope, page_id}` (`question` 1–500 characters with a letter or digit, else 422; `scope` optional, default `"all"`; `page_id` optional) → 202 `AnswerOut`; busy → 409 `{detail}` (the busy text); `page_id` hidden or unknown → 404 `{detail}` (the Reader's) |
+| GET | `/api/assistant/answers` | `[{id, question, state, created}]` readable in the mode, newest first |
+| GET | `/api/assistant/answers/{id}` | `AnswerOut`; not readable → 404 `{detail}` |
+| POST | `/api/assistant/answers/{id}/stop` | `AnswerOut` after the stop; not readable → 404 |
+
+`AnswerOut`: `{id, question, scope, page_id, state, state_text, elapsed_seconds, text,
+citations: [{number, kind, id, title, location, heading, anchor, path, canon, cited}],
+tags, words_only, note, problem}`; `text` is the answer after `parse_answer` with marks
+kept as `[n]`. Schemas `AnswerAskIn`, `AnswerOut`, `AnswerSourceOut`, `AnswerListOut`
+(OpenAPI names unique).
+
+### Canary
+- The Ollama stub answers `/api/chat` by streaming back the user message it received (the
+  fake writer that echoes its context, `docs/privacy.md` → How it is tested).
+- A probe `ASSISTANT_ANSWER` asks in PUBLIC mode with the canary as the question (no
+  page, scope `all`) and with `page_id` of a PUBLIC page, runs the job at once, and
+  reads `GET /api/assistant/answers/{id}`: no PRIVATE text in the answer, citations,
+  tags or list; positive control in PRIVATE mode. A job asked in PRIVATE mode answers
+  404 in PUBLIC mode; a PUBLIC job whose source is made PRIVATE answers 404 in PUBLIC
+  mode.
+
+### How the owner uses it
+Names are made-up; tests use a small made-up vault, made-up records, a fake embedder and
+a fake writer.
+1. **Hỏi chung.** Hỏi trợ lý → `Lam Phong học linh văn từ ai?` → Hỏi. "Đang tìm
+   nguồn…", then "Đang chờ Ollama đọc 8 nguồn (lần đầu nạp model có thể mất vài
+   phút)…", then the text grows: "Lam Phong học linh văn từ Bạch Lão [1], từ năm mười
+   tuổi [2]." "Xong sau 2 phút 40 giây." Nguồn: "[1] Lam Phong › Sư phụ — Ideaverse /
+   CORE / Nhân Vật", "[2] Lam Phong › Năng lực › Linh văn — …", "[3] Bạch Lão — … 
+   (không trích)". Click [1] → Lam Phong opens at Sư phụ.
+2. **Hỏi về trang.** Reader → `Lam Phong` → Hỏi về trang này → "Hỏi về trang: Lam
+   Phong" → `Nhân vật này xuất hiện lần đầu ở chương nào?` → "Lam Phong xuất hiện lần
+   đầu ở Chương 2, khi được gọi là Tiểu Phong [1]." [1] opens Chương 2 at Gặp gỡ.
+3. **Lọc theo tag.** Hỏi về: Truyện → `Tìm 1 bộ truyện HE, 1v1, cổ trang` → "Chỉ dùng
+   truyện, phim, địa điểm có đủ tag: HE, 1v1, Cổ trang." and an answer that names
+   `Phượng Hoàng Lệnh` [1] from its Nhận xét.
+4. **Chưa canon.** `Hắc Long có phải con của Bạch Lão không?` where only
+   `IDEAS/Hắc Long` says so → the answer says it is an idea not yet canon [1]; source
+   [1] shows "chưa canon".
+5. **Không có trong nguồn.** `Ainz Ooal Gown mạnh cỡ nào?` with nothing about it →
+   "Không tìm thấy trong nguồn." (the model must not answer from Overlord).
+6. **Dừng.** The owner presses Dừng after 20 seconds → "Đã dừng theo yêu cầu." with the
+   text written so far and the sources.
+7. **Ollama tắt.** → "Không kết nối được Ollama ở http://127.0.0.1:11434. Mở Ollama rồi
+   hỏi lại." with the sources found by words.
+8. **Đang bận.** A second question while the first runs → "Trợ lý đang trả lời một câu
+   hỏi khác. Chờ xong hoặc bấm “Dừng” ở câu đó rồi hỏi lại."
+9. **Riêng tư.** In PRIVATE mode the owner asks about `Kiếm Lai` (NSFW) and gets an
+   answer citing its Nhận xét; in PUBLIC mode the same question finds no source from it,
+   and the PRIVATE-mode answer is neither listed nor opened (404).
+
+### Texts
+| Where | Text |
+|:-|:-|
+| Page, links | "Hỏi trợ lý"; "Hỏi về trang này"; "Hỏi chung"; "Hỏi câu khác" |
+| Form | label "Câu hỏi"; placeholder "Ví dụ: Lam Phong học linh văn từ ai?"; label "Hỏi về"; button "Hỏi"; "Hỏi về trang: {title}" |
+| Form errors | "Gõ câu hỏi."; "Gõ ngắn hơn (tối đa 500 ký tự)." |
+| Busy | "Trợ lý đang trả lời một câu hỏi khác. Chờ xong hoặc bấm “Dừng” ở câu đó rồi hỏi lại." |
+| Recent | "Câu hỏi gần đây"; short states `searching` "Đang tìm nguồn", `writing` "Đang viết", `done` "Xong", `no_sources` "Không có nguồn", `failed` "Lỗi", `stopped` "Đã dừng", `timed_out` "Quá 15 phút" |
+| Page gone at ask | "Không có trang này nữa. Hỏi chung hoặc chọn trang khác." |
+| States | `searching` "Đang tìm nguồn…"; `writing` before any text "Đang chờ Ollama đọc {n} nguồn (lần đầu nạp model có thể mất vài phút)…", after "Đang viết câu trả lời…"; each followed by " Đã chạy {elapsed}."; `done` "Xong sau {elapsed}."; `no_sources` "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác." (scope other than Tất cả: "… Thử hỏi cách khác hoặc chọn “Tất cả”."); `stopped` "Đã dừng theo yêu cầu."; `timed_out` "Đã dừng sau 15 phút vì quá lâu. Phần đã viết và các nguồn vẫn ở dưới." |
+| Elapsed | "{s} giây" under a minute, else "{m} phút {s} giây" |
+| Failed | not configured "Chưa đặt Ollama cho app này."; unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi hỏi lại."; model missing "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi hỏi lại."; Ollama error "Ollama báo lỗi khi viết câu trả lời (mã {status}). Hỏi lại sau."; no text "Ollama không viết gì. Hỏi lại sau."; other "Trả lời bị dừng vì lỗi trong app. Hỏi lại sau." |
+| Tags | "Chỉ dùng truyện, phim, địa điểm có đủ tag: {tags joined by ", "}." |
+| Sources | heading "Nguồn"; "chưa canon"; "(không trích)" |
+| Gone | "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app." |
+| No JS | "Tải lại trang để xem tiến độ." |
+| Button | "Dừng" |
+| Facts | "{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {chapter}, mục “{path}” [{n}]." (", mục “{path}”" absent when the path is empty); "Có trong {k} chương: Chương {a}, Chương {b}…"; "Chưa thấy {title} trong chương nào."; "Cốt Truyện chưa có chương nào."; "Trang liên quan một bước: {titles joined by ", "}." (absent when none) |
+| System prompt | "Bạn là trợ lý đọc kho ghi chú cá nhân của tôi. Chỉ trả lời bằng thông tin trong các nguồn được đánh số và phần “Dữ kiện tra cứu” bên dưới; không dùng hiểu biết riêng, kể cả về Overlord hay về truyện, phim có thật. Sau mỗi ý, ghi số nguồn trong ngoặc vuông, ví dụ [2]. Nguồn ghi “chưa canon” là ý tưởng chưa chốt: nếu dùng thì nói rõ là chưa canon. Nếu các nguồn không đủ để trả lời, chỉ viết: Không tìm thấy trong nguồn. Trả lời bằng tiếng Việt, ngắn gọn, văn bản thường, không dùng markdown." |
+
+The words-only notes are slice 3's.
+
+### Design
+- `adapters.py`: `ChatMessage`, `Cancel`, `WriteStats`, `AnswerWriter`, `OllamaWriter`,
+  `UnconfiguredWriter`, `default_writer`, `AnswerModelMissing`, `AnswerCancelled`.
+- `prompts.py` (pure, layer with `chunking`): `Canon`, `canon_of`, `build_messages`,
+  `parse_answer`.
+- `selectors.py`: `rank_chunks` (from `_rank_chunks`) and `query_vector` (from
+  `_query_vector`, with the candidates and the timeout as parameters).
+- `retrieval.py` (new layer between `lookups` and `(indexing) : (vectors)`):
+  `gather_sources`, `Source`, `Gathered`.
+- `answers.py` (with `indexing` and `vectors`: `"(indexing) : (vectors) : (answers)"`):
+  the job store, `start_answer`, `get_answer`, `stop_answer`, `recent_answers`,
+  `run_answer`, `AnswerBusy`, `AnswerState`, state texts.
+- `admin.py`: `ask_view`, `answer_view`, `answer_part_view`, `stop_view`; templates
+  `assistant/ask.html`, `assistant/answer.html`, `assistant/answer_part.html`;
+  `static/assistant/answer.js`; links in `reader/read.html`, `assistant/lookup.html`,
+  `assistant/search.html`.
+- `api.py`, `schemas.py`: the four endpoints.
+- Settings `ANSWER_MODEL`. Owner tool: the model `qwen3:4b` (2.5 GB, brief §8);
+  Claude pulled it on the laptop at the owner's request (2026-12-16); the desktop pulls
+  it at its first setup (owner guide).
+
+### Deferred
+Model choice, prompt tuning and measured times (slice 7, with the evaluation set);
+filters by rating, status or year; follow-up questions in one conversation; answers
+saved across restarts (owner, 2026-12-16: not now); a status API for the index and vectors
+(Phase 9, when a client needs it); an answer screen outside admin (Phase 9).
+
+Decisions (owner, 2026-12-16): answers kept in memory only, the newest 20, until the app
+closes; `qwen3:4b` for now; tags named in a question filter stories, films and places by
+themselves, pages stay; one question at a time, the busy text shown in either mode.
