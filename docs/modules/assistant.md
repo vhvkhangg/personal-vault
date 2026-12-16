@@ -38,6 +38,10 @@ both read it, so a result or a citation opens the Reader at the right heading.
   (PUBLIC chunks only) and `assistant_words_all` (every chunk). PUBLIC mode queries the
   first, PRIVATE the second. Vector scores and the fusion use only visible chunks.
   Whether the search is "words only" is decided on visible chunks too.
+- Between a source turning PRIVATE and its next scan, its chunks still have PUBLIC rows.
+  A PUBLIC search that finds any row of `assistant_words_public` outside the visible
+  chunks copies the visible rows into a temporary FTS table and ranks there, so stale
+  rows never touch BM25 statistics (settled in the build, 2026-12-16).
 - Indexing reads every page (PRIVATE ones too): it gets the texts from the scan itself
   (Design), never through `api` or `admin`.
 - Query words go in POST bodies, never in a URL, a `<title>` or a log. Logs carry
@@ -268,7 +272,9 @@ model choice (slice 7); CJK substring matching in chunks; highlighted words in
 excerpts and a Reader search screen outside admin (Phase 9); a status API (with the
 answer job's progress, slice 6); dropping chunks of a source removed from the
 configuration (only Ideaverse exists; until then its rows only slow PUBLIC search
-through the temporary table, never leak).
+through the temporary table, never leak); in the canary, starting the Ollama stub only
+for the meaning probe, so the canary and name probes' positive control again proves
+word search reaches PRIVATE chunks (slice 4, which extends these probes).
 
 Decisions (owner, 2026-12-16): Ollama and `bge-m3` on the laptop (Claude installed them
 at the owner's request: Ollama 0.40.20 through winget); stories, films and places in a

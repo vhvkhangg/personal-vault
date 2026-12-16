@@ -222,7 +222,7 @@ Cỡ uses Django's `filesizeformat` ("12,4 KB" in Vietnamese).
 
 ### Deferred
 HTML, the tree, wikilink pages, callouts, math, mermaid, TOC, backlinks and hover in
-the Reader (slice 2); Reader search and RAG scope and chunks (slice 3); scan on opening
+the Reader (slice 2); scan on opening
 the Reader;
 `aliases` and `chapter` lookups (slice 4); more sources or per-folder sensitivity (when
 the owner asks); inline tags.
@@ -437,9 +437,13 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
   `admin.py` (read views), `templates/reader/read.html`, `static/reader/reader.css`,
   `static/reader/preview.js`; migration `0002` adds `Page.html`.
 - Ask-first: nh3 0.3.8 (approved 2026-12-15).
+- Later, for the chunk index ([assistant.md](assistant.md) → Slice 3): `scan_hooks.py`
+  (Registry: each hook gets the source key and every page's `ScannedText` inside the
+  scan transaction, so `reader` imports no other app), the "Tìm trong vault" form above
+  the tree in both read views, and a `reader_main` block in `read.html`.
 
 ### Deferred
-Search (slice 3); drawing math and mermaid (Phase 9);
+Drawing math and mermaid (Phase 9);
 transclusion of `![[page]]`; showing vault images and other files; previews inside a
 preview; a PUBLIC-mode Reader screen (Phase 9); re-checking stored HTML when one source
 gets folders of different sensitivity.

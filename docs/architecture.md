@@ -86,6 +86,9 @@ flowchart BT
   record table's rules ([modules/sync.md](modules/sync.md) → Slice 2); its one hook is
   `vault.hide_guards`, which tells `vault` that a waiting hide forbids an unhide
   (Slice 6). An architecture test checks that `vault` imports no other app.
+- `assistant` may import `reader` (`selectors`, `sources`, `scan_hooks`) and nothing
+  else; `reader` learns of new scans' consumers only through its `scan_hooks` registry
+  ([modules/assistant.md](modules/assistant.md)).
 
 ## Settings
 

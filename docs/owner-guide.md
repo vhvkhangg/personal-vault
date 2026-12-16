@@ -230,8 +230,9 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   lên liên kết trong bài để xem trước. Bấm **Quét lại Ideaverse** ngay trên màn hình
   đọc để cập nhật và quay lại trang đang mở.
 - Danh sách hiện mọi file `.md` (trừ thư mục bắt đầu bằng dấu chấm như `.obsidian`), theo
-  thứ tự thư mục như trong Obsidian, tối đa 500 trang một lần. Không có ô tìm kiếm: dùng
-  Ctrl+F. Bộ lọc **Vấn đề → Có** hiện các trang lỗi (frontmatter viết sai, file không
+  thứ tự thư mục như trong Obsidian, tối đa 500 trang một lần. Danh sách này không có ô
+  tìm kiếm (dùng Ctrl+F); để tìm nội dung, dùng **Tìm trong vault** ở màn hình đọc (bên
+  dưới). Bộ lọc **Vấn đề → Có** hiện các trang lỗi (frontmatter viết sai, file không
   phải UTF-8, file lớn hơn 2 MB…).
 - Bấm tên trang để xem đường dẫn, frontmatter, các heading, liên kết ra và các trang trỏ
   tới nó.
@@ -242,6 +243,24 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
 - Phần trong `%% … %%` được coi là ghi chú ẩn: liên kết trong đó không tính.
 - Báo "Không thấy thư mục Ideaverse": sửa `IDEAVERSE_PATH` trong `.env` rồi khởi động
   lại app. Chỉ mục cũ vẫn giữ nguyên.
+
+#### Tìm trong vault
+- Cần Ollama cho phần tìm theo nghĩa (làm một lần mỗi máy): cài Ollama
+  (https://ollama.com hoặc `winget install Ollama.Ollama`), rồi mở PowerShell chạy
+  `ollama pull bge-m3` (tải khoảng 1,2 GB). Ollama chạy nền khi bật máy. Không có Ollama
+  thì vẫn tìm được theo từ.
+- Ở màn hình đọc, gõ vào ô **Tìm trong vault** phía trên cây thư mục, bấm **Tìm**. Mỗi
+  kết quả là một trang, kèm heading khớp nhất và một đoạn trích; bấm vào là mở đúng
+  heading đó. Tìm có phân biệt dấu: `linh van` không ra `Linh văn`. Tìm theo nghĩa cũng
+  ra trang không chứa đúng chữ đã gõ, ví dụ `người dạy Lam Phong` ra mục "Sư phụ".
+- Trang kết quả hiện "Chỉ mục: … đoạn từ … trang" và "Vector: … / … đoạn". Sau mỗi lần
+  **Quét lại Ideaverse**, phần mới sửa tìm theo từ được ngay; vector tự tính ở nền (lần
+  đầu trên laptop khoảng 13 phút, các lần sau chỉ tính phần đã sửa). Tải lại trang để
+  xem tiến độ.
+- Thấy "Chỉ tìm theo từ: …": làm theo lời nhắc trong câu đó (mở Ollama, hoặc chạy
+  `ollama pull bge-m3`), rồi bấm **Tính vector** để tính lại. Nếu báo "Lần tính vector
+  gần nhất lỗi: …", sửa theo lời nhắc rồi bấm **Tính vector**.
+- Chỉ mục là của riêng từng máy, không đồng bộ: mỗi máy tự quét và tự tính vector.
 
 ## 3. Dùng hai máy: thói quen nên giữ
 
