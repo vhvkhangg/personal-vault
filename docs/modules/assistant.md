@@ -377,6 +377,9 @@ searched, an exact title first.
 - Known limit: renaming a reference item (a country's Vietnamese name) changes chunk text
   only at the entry's next re-index or "Cập nhật chỉ mục" (the vault search document
   has the same limit).
+- Known limit: migration `0002` adds no chunks for existing entries; on a database that
+  already has stories, films or places the owner presses "Cập nhật chỉ mục" once after
+  updating (owner guide). The "Chưa có chỉ mục" hint shows only when no chunk exists.
 
 ### Registry (`apps/assistant/entry_sources.py`, Pattern: Registry)
 - `EntryText(lines: tuple[tuple[str, str], ...], review: str)`; a source is
@@ -386,7 +389,10 @@ searched, an exact title first.
   (`apps/<module>/chunk_sources.py`), as they register vault search sources.
 
 ### Search and results
-- `search_chunks` is unchanged apart from `visible_chunks`. `search_pages` becomes
+- `search_chunks` embeds the query first, outside the read transaction, then ranks
+  inside it: the vector candidates are read again after the Ollama call, so a hide that
+  lands during the call cannot touch the rank, the 50-chunk limit or `words_only`.
+  `search_pages` becomes
   `search_vault(text, *, mode, embedder) -> VaultSearch(results, words_only)`: each page's
   or entry's best chunk, in fused order, at most 20; results whose normalized title (a
   page's title, an entry's primary name) equals the normalized query move to the front.

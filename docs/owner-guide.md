@@ -249,11 +249,26 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   (https://ollama.com hoặc `winget install Ollama.Ollama`), rồi mở PowerShell chạy
   `ollama pull bge-m3` (tải khoảng 1,2 GB). Ollama chạy nền khi bật máy. Không có Ollama
   thì vẫn tìm được theo từ.
-- Ở màn hình đọc, gõ vào ô **Tìm trong vault** phía trên cây thư mục, bấm **Tìm**. Mỗi
-  kết quả là một trang, kèm heading khớp nhất và một đoạn trích; bấm vào là mở đúng
-  heading đó. Tìm có phân biệt dấu: `linh van` không ra `Linh văn`. Tìm theo nghĩa cũng
-  ra trang không chứa đúng chữ đã gõ, ví dụ `người dạy Lam Phong` ra mục "Sư phụ".
-- Trang kết quả hiện "Chỉ mục: … đoạn từ … trang" và "Vector: … / … đoạn". Sau mỗi lần
+- Ở màn hình đọc, gõ vào ô **Tìm trong vault** phía trên cây thư mục, bấm **Tìm**. Kết
+  quả gồm trang vault và truyện, phim, địa điểm của anh, kèm đoạn khớp nhất và một đoạn
+  trích. Bấm vào trang là mở đúng heading đó; bấm vào truyện, phim, địa điểm là mở trang
+  sửa của mục đó. Tìm có phân biệt dấu: `linh van` không ra `Linh văn`. Tìm theo nghĩa
+  cũng ra kết quả không chứa đúng chữ đã gõ, ví dụ `người dạy Lam Phong` ra mục "Sư phụ",
+  `truyện trọng sinh trả thù` ra truyện có Nhận xét "trọng sinh … báo thù".
+- Truyện, phim, địa điểm được tìm theo tên, tên khác, tag, các thông tin như định dạng,
+  quốc gia, trạng thái, địa chỉ, và Nhận xét. Tên tác giả, diễn viên không tính: gõ tên
+  tác giả sẽ không ra truyện của họ.
+- Ô **Tìm trong** chọn chỉ tìm ở **Trang vault**, **Truyện**, **Phim** hoặc **Địa điểm**;
+  mặc định là **Tất cả**.
+- Sửa, đánh dấu NSFW, chuyển Riêng tư, bỏ vào thùng rác một mục (ở máy này hay nhận qua
+  đồng bộ) thì kết quả tìm đổi theo ngay; khi chưa nhập PIN, mục riêng tư không bao giờ
+  hiện ra.
+- **Sau lần cập nhật app có tính năng này, bấm Cập nhật chỉ mục một lần** (ở trang kết
+  quả tìm) để đưa truyện, phim, địa điểm đã có vào chỉ mục; mục thêm hoặc sửa sau đó tự
+  vào. Cũng bấm nút này khi truyện, phim, địa điểm không tìm thấy được, ví dụ sau khi
+  khôi phục bản sao lưu cũ. Khoảng 5 giây cho mỗi 1.000 mục (ước tính từ lần đo thử).
+- Trang kết quả hiện "Chỉ mục: … đoạn từ … trang vault và … truyện, phim, địa điểm" và
+  "Vector: … / … đoạn". Sau mỗi lần
   **Quét lại Ideaverse**, phần mới sửa tìm theo từ được ngay; vector tự tính ở nền (lần
   đầu trên laptop khoảng 13 phút, các lần sau chỉ tính phần đã sửa). Tải lại trang để
   xem tiến độ.
