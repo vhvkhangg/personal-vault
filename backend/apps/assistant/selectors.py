@@ -178,15 +178,26 @@ def _scoped(chunks: QuerySet[Chunk], scope: SearchScope) -> QuerySet[Chunk]:
     return chunks.filter(source=scope)
 
 
-def _query_vector(
-    query: str, *, mode: PrivacyMode, embedder: Embedder, scope: SearchScope
+def scoped_chunks(*, mode: PrivacyMode, scope: SearchScope) -> QuerySet[Chunk]:
+    return _scoped(visible_chunks(mode=mode), scope)
+
+
+def query_vector(
+    query: str,
+    *,
+    mode: PrivacyMode,
+    embedder: Embedder,
+    candidates: QuerySet[Chunk],
+    timeout: float,
 ) -> _QueryVector:
     if isinstance(embedder, UnconfiguredEmbedder):
         return _QueryVector(None, WordsOnly.NOT_CONFIGURED)
-    if not _scoped(visible_chunks(mode=mode), scope).filter(_current_vectors()).exists():
+    if mode is not PrivacyMode.PRIVATE:
+        candidates = candidates.filter(sensitivity=Sensitivity.PUBLIC)
+    if not candidates.filter(_current_vectors()).exists():
         return _QueryVector(None, WordsOnly.NO_VECTORS)
     try:
-        response = embedder.embed([query], timeout=10)
+        response = embedder.embed([query], timeout=timeout)
         if len(response) != 1 or not response[0]:
             raise OllamaFailed(0)
     except OllamaError as error:
@@ -222,32 +233,31 @@ def _fuse(words: list[int], meaning: list[int]) -> list[int]:
     return sorted(word_ranks.keys() | meaning_ranks.keys(), key=rank_key)
 
 
-def _rank_chunks(
-    query: str, *, mode: PrivacyMode, scope: SearchScope, vector: _QueryVector
+def rank_chunks(
+    query: str, *, mode: PrivacyMode, candidates: QuerySet[Chunk], vector: _QueryVector
 ) -> ChunkSearch:
     chunks = visible_chunks(mode=mode)
-    ranked = _scoped(chunks, scope)
     words = words_match(
-        query, public=mode is not PrivacyMode.PRIVATE, visible=chunks, ranked=ranked
+        query, public=mode is not PrivacyMode.PRIVATE, visible=chunks, ranked=candidates
     )
-    by_number = ranked.defer("vector").in_bulk(words, field_name="number")
+    by_number = candidates.defer("vector").in_bulk(words, field_name="number")
     meaning: list[int] = []
     words_only = vector.words_only
     if words_only not in (WordsOnly.NO_VECTORS, WordsOnly.NOT_CONFIGURED):
         # Recheck visibility after Ollama so a hide during the call cannot affect the
         # final rank, the 50-chunk limit or the result's vector status.
-        eligible = ranked.filter(_current_vectors())
+        eligible = candidates.filter(_current_vectors())
         if vector.values is not None:
-            candidates = list(eligible)
-            if not candidates:
+            with_vectors = list(eligible)
+            if not with_vectors:
                 words_only = WordsOnly.NO_VECTORS
             else:
                 try:
-                    meaning = _meaning(vector.values, candidates)
+                    meaning = _meaning(vector.values, with_vectors)
                 except OllamaError as error:
                     words_only = _reason(error)
                 else:
-                    by_number.update((chunk.number, chunk) for chunk in candidates)
+                    by_number.update((chunk.number, chunk) for chunk in with_vectors)
         elif not eligible.exists():
             words_only = WordsOnly.NO_VECTORS
     return ChunkSearch([by_number[number] for number in _fuse(words, meaning)], words_only)
@@ -259,9 +269,10 @@ def search_chunks(
     if query_message(text) is not None:
         return ChunkSearch([], None)
     query = normalize_name(text)
-    vector = _query_vector(query, mode=mode, embedder=embedder, scope=scope)
+    candidates = scoped_chunks(mode=mode, scope=scope)
+    vector = query_vector(query, mode=mode, embedder=embedder, candidates=candidates, timeout=10)
     with transaction.atomic():
-        return _rank_chunks(query, mode=mode, scope=scope, vector=vector)
+        return rank_chunks(query, mode=mode, candidates=candidates, vector=vector)
 
 
 def excerpt(body: str, words: list[str]) -> str:
@@ -318,7 +329,8 @@ def search_vault(
     if query_message(text) is not None:
         return VaultSearch([], None)
     query = normalize_name(text)
-    vector = _query_vector(query, mode=mode, embedder=embedder, scope=scope)
+    candidates = scoped_chunks(mode=mode, scope=scope)
+    vector = query_vector(query, mode=mode, embedder=embedder, candidates=candidates, timeout=10)
     with transaction.atomic():
-        matches = _rank_chunks(query, mode=mode, scope=scope, vector=vector)
+        matches = rank_chunks(query, mode=mode, candidates=candidates, vector=vector)
         return VaultSearch(_results(matches.hits, query, mode=mode), matches.words_only)

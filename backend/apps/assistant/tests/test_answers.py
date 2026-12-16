@@ -1,0 +1,368 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from datetime import timedelta
+from pathlib import Path
+from threading import Event
+from threading import enumerate as running_threads
+from typing import TYPE_CHECKING
+
+import pytest
+from django.test import Client
+from pytest_django.fixtures import Settings
+
+from apps.assistant import adapters
+from apps.assistant.selectors import SearchScope
+from apps.assistant.tests.entries import NOW, STORY, entry
+from apps.assistant.tests.ollama import ollama_stub
+from apps.assistant.tests.test_retrieval import scan
+from apps.reader import sources as reader_sources
+from apps.vault import services
+from shared.privacy import PrivacyMode, Sensitivity
+from tests.helpers import make_owner_client, unlock
+
+if TYPE_CHECKING:
+    from django.test.client import _MonkeyPatchedWSGIResponse
+
+PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
+API = "/api/assistant/answers"
+pytestmark = pytest.mark.django_db
+
+
+def ask(client: Client, question: str, **extra: object) -> _MonkeyPatchedWSGIResponse:
+    return client.post(API, {"question": question, **extra}, content_type="application/json")
+
+
+def test_job_transitions_busy_and_finish(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    story = entry(STORY, "Quartz", review="Quartz is blue.")
+    job = answers.start_answer("Quartz", mode=PUBLIC, scope=SearchScope.FICTION, page_id=None)
+    assert job.state == answers.AnswerState.SEARCHING
+    assert job.state_text == "Đang tìm nguồn… Đã chạy 0 giây."
+    with pytest.raises(answers.AnswerBusy):
+        answers.start_answer("Other", mode=PRIVATE, scope=SearchScope.ALL, page_id=None)
+
+    class Writer:
+        def write(
+            self,
+            messages: list[adapters.ChatMessage],
+            *,
+            on_text: Callable[[str], None],
+            cancel: adapters.Cancel,
+        ) -> adapters.WriteStats:
+            current = answers.get_answer(job.id, mode=PUBLIC)
+            assert current.state == answers.AnswerState.WRITING
+            assert current.state_text.startswith("Đang chờ Ollama đọc 2 nguồn")
+            on_text("Quartz [1]")
+            assert answers.get_answer(job.id, mode=PUBLIC).state_text.startswith(
+                "Đang viết câu trả lời…"
+            )
+            return adapters.WriteStats(41, 5)
+
+    answers.run_answer(job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer())
+    final = answers.get_answer(job.id, mode=PUBLIC)
+    assert final.state == answers.AnswerState.DONE
+    assert final.state_text == "Xong sau 0 giây."
+    assert replace(final, finished=final.created + timedelta(seconds=160)).state_text == (
+        "Xong sau 2 phút 40 giây."
+    )
+    assert final.text == "Quartz [1]"
+    assert final.sources[0].id == story.pk
+    assert answers.stop_answer(job.id, mode=PUBLIC) == final
+
+
+@pytest.mark.parametrize(
+    ("error", "problem"),
+    [
+        (None, "Ollama không viết gì. Hỏi lại sau."),
+        ("OllamaNotConfigured", "Chưa đặt Ollama cho app này."),
+        (
+            "OllamaUnavailable",
+            "Không kết nối được Ollama ở http://127.0.0.1:11434. Mở Ollama rồi hỏi lại.",
+        ),
+        (
+            "AnswerModelMissing",
+            "Ollama chưa có model qwen3:4b. Mở PowerShell, chạy: "
+            "ollama pull qwen3:4b, rồi hỏi lại.",
+        ),
+        ("OllamaFailed", "Ollama báo lỗi khi viết câu trả lời (mã 500). Hỏi lại sau."),
+        ("AnswerCancelled", "Ollama báo lỗi khi viết câu trả lời (mã 0). Hỏi lại sau."),
+        ("app", "Trả lời bị dừng vì lỗi trong app. Hỏi lại sau."),
+    ],
+)
+def test_failed_job_keeps_sources_and_uses_fixed_problem(
+    error: str | None,
+    problem: str,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    settings.OLLAMA_URL = "http://127.0.0.1:11434"
+    story = entry(STORY, "Quartz", review="CANARY-PRIVATE", nsfw=True)
+
+    class Writer:
+        def write(
+            self,
+            messages: list[adapters.ChatMessage],
+            *,
+            on_text: Callable[[str], None],
+            cancel: adapters.Cancel,
+        ) -> adapters.WriteStats:
+            assert any("CANARY-PRIVATE" in item.content for item in messages)
+            if error == "app":
+                raise ValueError("CANARY-PRIVATE")
+            if error == "OllamaFailed":
+                raise adapters.OllamaFailed(500)
+            if error:
+                raise getattr(adapters, error)
+            on_text("<think>CANARY-PRIVATE</think> [99]")
+            return adapters.WriteStats(3, 1)
+
+    job = answers.start_answer(
+        "Quartz CANARY-PRIVATE", mode=PRIVATE, scope=SearchScope.ALL, page_id=None
+    )
+    answers.run_answer(job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer())
+    final = answers.get_answer(job.id, mode=PRIVATE)
+    assert final.state == answers.AnswerState.FAILED
+    assert final.problem == final.state_text == problem
+    assert final.sources[0].id == story.pk
+    assert "CANARY-PRIVATE" not in caplog.text
+
+
+def test_no_sources_skips_writer_limits_history_to_twenty_and_filters_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+
+    class Writer:
+        def write(
+            self,
+            messages: list[adapters.ChatMessage],
+            *,
+            on_text: Callable[[str], None],
+            cancel: adapters.Cancel,
+        ) -> adapters.WriteStats:
+            pytest.fail("No source should call the writer")
+
+    monkeypatch.setattr(
+        answers,
+        "_spawn",
+        lambda job: answers.run_answer(
+            job,
+            embedder=adapters.UnconfiguredEmbedder(),
+            writer=Writer(),
+        ),
+    )
+    jobs = [
+        answers.start_answer(
+            f"Question {n}",
+            mode=PRIVATE if n == 20 else PUBLIC,
+            scope=SearchScope.FICTION,
+            page_id=None,
+        )
+        for n in range(21)
+    ]
+    assert jobs[0].state == answers.AnswerState.NO_SOURCES
+    assert (
+        jobs[0].state_text
+        == "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác hoặc chọn “Tất cả”."
+    )
+    assert [job.id for job in answers.recent_answers(mode=PRIVATE)] == [
+        job.id for job in jobs[:0:-1]
+    ]
+    assert [job.id for job in answers.recent_answers(mode=PUBLIC)] == [
+        job.id for job in jobs[-2:0:-1]
+    ]
+    for job in (jobs[0], jobs[-1]):
+        with pytest.raises(answers.AnswerNotFound):
+            answers.get_answer(job.id, mode=PUBLIC)
+
+
+@pytest.mark.parametrize(
+    ("timeout", "model", "state"),
+    [
+        (False, "silent", "stopped"),
+        (True, "silent", "timed_out"),
+        (False, "partial", "stopped"),
+    ],
+)
+@pytest.mark.django_db(transaction=True)
+def test_real_worker_shuts_down_socket_within_two_seconds(
+    timeout: bool,
+    model: str,
+    state: str,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    answer_worker_db: Callable[[], None],
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    if timeout:
+        monkeypatch.setattr(answers, "_ANSWER_LIMIT", 1.5)
+    entry(STORY, "Quartz", review="Study Quartz")
+    ready = Event()
+    with ollama_stub(chat_ready=ready) as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, model
+        job = answers.start_answer("Quartz", mode=PUBLIC, scope=SearchScope.ALL, page_id=None)
+        worker = next(thread for thread in running_threads() if thread.name == "pv-answer")
+        try:
+            assert ready.wait(2)
+            if model == "partial":
+                # The adapter test separately verifies the real socket can return this piece.
+                for _ in range(100):
+                    if answers.get_answer(job.id, mode=PUBLIC).text:
+                        break
+                    Event().wait(0.01)
+            if not timeout:
+                answers.stop_answer(job.id, mode=PUBLIC)
+            worker.join(2)
+            assert not worker.is_alive()
+            finished = answers.get_answer(job.id, mode=PUBLIC)
+            assert finished.state == state
+            assert finished.text == ("Text so far [1]" if model == "partial" else "")
+            assert finished.sources
+        finally:
+            answers.stop_answer(job.id, mode=PUBLIC)
+            worker.join(2)
+
+
+def test_api_job_contract_and_openapi(inline_answers: None, settings: Settings) -> None:
+    entry(STORY, "Quartz", review="Quartz is blue.")
+    owner = make_owner_client()
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
+        response = ask(owner, "Quartz", scope=STORY)
+    assert response.status_code == 202
+    data = response.json()
+    route = f"{API}/{data['id']}"
+    assert data["question"] == "Quartz"
+    assert data["scope"] == STORY
+    assert data["page_id"] is None
+    assert data["state"] == "done"
+    assert data["text"] == "<b>Answer</b> [1]\nAnother [1]."
+    assert data["citations"][0]["number"] == 1
+    assert data["citations"][0]["cited"] is True
+    assert data["citations"][1]["cited"] is False
+    assert "body" not in data["citations"][0]
+    assert data["elapsed_seconds"] >= 0
+    assert "Xong sau" in data["state_text"]
+    assert owner.get(route, headers={"X-PV-Passive": "1"}).json() == data
+    assert owner.post(f"{route}/stop").json() == data
+    [summary] = owner.get(API).json()
+    assert set(summary) == {"id", "question", "state", "created"}
+    assert summary["id"] == data["id"]
+    assert "no-store" in response.headers["Cache-Control"]
+    schemas = owner.get("/api/openapi.json").json()["components"]["schemas"]
+    assert {"AnswerAskIn", "AnswerOut", "AnswerSourceOut", "AnswerListOut"} <= schemas.keys()
+
+
+@pytest.mark.parametrize("question", ["", "!!!", "🪨"])
+def test_api_nonalphanumeric_question_has_fixed_422(question: str) -> None:
+    response = ask(make_owner_client(), question)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Gõ câu hỏi."}
+
+
+def test_api_busy_and_unknown_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    owner = make_owner_client()
+    assert (
+        ask(owner, "Question?", page_id="00000000-0000-0000-0000-000000000000").status_code == 404
+    )
+    assert ask(owner, "1").status_code == 202
+    unlock(owner)
+    response = ask(owner, "Second question")
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Trợ lý đang trả lời một câu hỏi khác. "
+        "Chờ xong hoặc bấm “Dừng” ở câu đó rồi hỏi lại."
+    }
+
+
+@pytest.mark.parametrize(
+    "change", ["private job", "hide entry", "trash entry", "hide page", "hide tag"]
+)
+def test_api_job_visibility_is_checked_again_for_detail_stop_and_history(
+    change: str,
+    inline_answers: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    story = entry(STORY, "Quartz", review="Quartz is blue.")
+    owner = make_owner_client()
+    if change == "private job":
+        unlock(owner)
+    if change == "hide page":
+        scan(tmp_path, {"CORE/Quartz.md": "Quartz is blue."})
+    if change == "hide tag":
+        group = services.create_group(mode=PRIVATE, name="Synthetic tag group")
+        tag = services.create_tag(group.pk, mode=PRIVATE, name="Quartz")
+        services.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
+    created = ask(owner, "Quartz").json()
+    assert created["citations"]
+    if change == "hide page":
+        source = reader_sources.ideaverse()
+        monkeypatch.setattr(
+            reader_sources,
+            "configured",
+            lambda: (
+                reader_sources.Source(source.key, source.label, source.root, Sensitivity.PRIVATE),
+            ),
+        )
+    elif change == "hide entry":
+        services.set_sensitivity(
+            story.pk,
+            override=Sensitivity.PRIVATE,
+            nsfw=False,
+            mode=PRIVATE,
+            now=NOW + timedelta(seconds=1),
+        )
+    elif change == "trash entry":
+        services.trash_entry(story.pk, mode=PRIVATE, now=NOW + timedelta(seconds=1))
+    elif change == "hide tag":
+        assert created["tags"] == ["Quartz"]
+        services.untag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW + timedelta(seconds=1))
+    owner.post("/privacy/lock/")
+    route = f"{API}/{created['id']}"
+    missing = owner.get(f"{API}/00000000-0000-0000-0000-000000000000")
+    for response in (owner.get(route), owner.post(f"{route}/stop")):
+        assert response.status_code == 404
+        assert response.json() == missing.json()
+    assert owner.get(API).json() == []
+
+
+def test_removed_source_tag_cannot_survive_in_cached_public_text(
+    inline_answers: None,
+    settings: Settings,
+) -> None:
+    story = entry(STORY, "Quartz", review="Quartz is blue.")
+    group = services.create_group(mode=PRIVATE, name="Synthetic tags")
+    tag = services.create_tag(group.pk, mode=PRIVATE, name="CANARY-PRIVATE sample")
+    services.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
+    owner = make_owner_client()
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "echo"
+        created = ask(owner, "Quartz").json()
+    assert created["tags"] == []
+    assert tag.name in created["text"]
+
+    services.untag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW + timedelta(seconds=1))
+
+    route = f"{API}/{created['id']}"
+    assert owner.get(route).status_code == 404
+    assert owner.post(f"{route}/stop").status_code == 404
+    assert owner.get(API).json() == []

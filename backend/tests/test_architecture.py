@@ -398,6 +398,7 @@ def selector_files() -> list[Path]:
         *APPS_DIR.glob("*/selectors.py"),
         *APPS_DIR.glob("*/selectors/*.py"),
         APPS_DIR / "assistant" / "lookups.py",
+        APPS_DIR / "assistant" / "retrieval.py",
     ]
 
 

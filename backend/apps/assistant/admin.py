@@ -11,12 +11,13 @@ from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
 from django.views.decorators.http import require_http_methods, require_POST
 
-from apps.assistant import selectors
+from apps.assistant import answers, selectors
 from apps.assistant.adapters import default_embedder
 from apps.assistant.lookups import DIRECTION_TEXTS, REASON_TEXTS, lookup_page
 from apps.assistant.models import Chunk
+from apps.assistant.retrieval import Source
 from apps.assistant.vectors import NOT_CONFIGURED, start_vectors, vector_status
-from apps.reader.selectors import PageNotFound, page_tree
+from apps.reader.selectors import PageNotFound, get_page, page_tree
 from apps.vault.services import rebuild_search_index
 from shared.privacy import PrivacyMode, request_mode
 
@@ -45,11 +46,19 @@ class ChunkAdmin(ChunkAdminBase):
         lookup = self.admin_site.admin_view(require_http_methods(["GET"])(self.lookup_view))
         vectors = self.admin_site.admin_view(require_POST(self.vectors_view))
         reindex = self.admin_site.admin_view(require_POST(self.reindex_view))
+        ask = self.admin_site.admin_view(require_http_methods(["GET", "POST"])(self.ask_view))
+        answer = self.admin_site.admin_view(require_http_methods(["GET"])(self.answer_view))
+        part = self.admin_site.admin_view(require_http_methods(["GET"])(self.answer_part_view))
+        stop = self.admin_site.admin_view(require_POST(self.stop_view))
         return [
             path("search/", search, name="assistant_chunk_search"),
             path("lookup/<uuid:page_id>/", lookup, name="assistant_chunk_lookup"),
             path("vectors/", vectors, name="assistant_chunk_vectors"),
             path("reindex/", reindex, name="assistant_chunk_reindex"),
+            path("ask/", ask, name="assistant_chunk_ask"),
+            path("answer/<uuid:job_id>/", answer, name="assistant_chunk_answer"),
+            path("answer/<uuid:job_id>/part/", part, name="assistant_chunk_answer_part"),
+            path("answer/<uuid:job_id>/stop/", stop, name="assistant_chunk_answer_stop"),
         ]
 
     def _private_mode(self, request: HttpRequest) -> PrivacyMode:
@@ -137,8 +146,108 @@ class ChunkAdmin(ChunkAdminBase):
         )
         return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
 
+    def ask_view(self, request: HttpRequest) -> HttpResponse:
+        mode = self._private_mode(request)
+        question = request.POST.get("question", "")
+        try:
+            scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
+        except ValueError:
+            scope = selectors.SearchScope.ALL
+        page = None
+        page_key = request.GET.get("page")
+        problem = None
+        if page_key is not None:
+            try:
+                page, _ = get_page(UUID(page_key), mode=mode)
+            except PageNotFound, ValueError:
+                if request.method == "POST":
+                    problem = _PAGE_GONE
+        if request.method == "POST" and problem is None:
+            try:
+                job = answers.start_answer(
+                    question, mode=mode, scope=scope, page_id=page.pk if page else None
+                )
+            except answers.InvalidQuestion as error:
+                problem = str(error)
+            except answers.AnswerBusy:
+                problem = answers.BUSY
+            except PageNotFound:
+                page, problem = None, _PAGE_GONE
+            else:
+                return HttpResponseRedirect(reverse("admin:assistant_chunk_answer", args=[job.id]))
 
-def _hit_url(hit: selectors.SearchHit) -> str:
+        context = self._reader_context(request, mode=mode)
+        context.update(
+            question=question,
+            problem=problem,
+            scope=scope,
+            page=page,
+            folders=page.folder.split("/") if page and page.folder else [],
+            recent=answers.recent_answers(mode=mode),
+        )
+        return TemplateResponse(request, "assistant/ask.html", context)
+
+    def _reader_context(self, request: HttpRequest, *, mode: PrivacyMode) -> dict[str, object]:
+        return {
+            **self.admin_site.each_context(request),
+            "tree": page_tree(mode=mode),
+            "is_nav_sidebar_enabled": False,
+        }
+
+    def answer_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
+        mode = self._private_mode(request)
+        context = self._reader_context(request, mode=mode)
+        try:
+            context.update(_answer_context(answers.get_answer(job_id, mode=mode)))
+        except answers.AnswerNotFound:
+            return _gone_answer(request, context)
+        return TemplateResponse(request, "assistant/answer.html", context)
+
+    def answer_part_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
+        mode = self._private_mode(request)
+        try:
+            context = _answer_context(answers.get_answer(job_id, mode=mode))
+        except answers.AnswerNotFound:
+            return TemplateResponse(
+                request, "assistant/answer_part.html", {"gone": answers.GONE}, status=404
+            )
+        return TemplateResponse(request, "assistant/answer_part.html", context)
+
+    def stop_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
+        mode = self._private_mode(request)
+        try:
+            answers.stop_answer(job_id, mode=mode)
+        except answers.AnswerNotFound:
+            return _gone_answer(request, self._reader_context(request, mode=mode))
+        return HttpResponseRedirect(reverse("admin:assistant_chunk_answer", args=[job_id]))
+
+
+_PAGE_GONE = "Không có trang này nữa. Hỏi chung hoặc chọn trang khác."
+
+
+def _answer_context(job: answers.AnswerJob) -> dict[str, object]:
+    parsed = job.parsed
+    urls = {source.number: _hit_url(source) for source in job.sources}
+    return {
+        "job": job,
+        "note": selectors.note_for(job.words_only),
+        "parts": [
+            (f"[{part}]", urls[part]) if isinstance(part, int) else (part, "")
+            for part in parsed.parts
+        ],
+        "sources": [
+            (source, urls[source.number], source.number in parsed.cited) for source in job.sources
+        ],
+    }
+
+
+def _gone_answer(request: HttpRequest, context: dict[str, object]) -> HttpResponse:
+    return TemplateResponse(
+        request, "assistant/answer.html", {**context, "gone": answers.GONE}, status=404
+    )
+
+
+def _hit_url(hit: selectors.SearchHit | Source) -> str:
     if hit.kind == "page":
         url = reverse("admin:reader_page_read", args=[hit.id])
         return f"{url}#{hit.anchor}" if hit.anchor else url

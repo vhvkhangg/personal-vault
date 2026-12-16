@@ -1,0 +1,38 @@
+{% extends "reader/read.html" %}
+{% load vault_search %}
+{% block reader_main %}
+  <section class="reader-page">
+    <h1>Hỏi trợ lý</h1>
+    {% if problem %}<p role="alert">{{ problem }}</p>{% endif %}
+    {% if page %}
+      <p>Hỏi về trang: <a href="{% url 'admin:reader_page_read' page.pk %}">{{ page.title }}</a> · <a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi chung</a></p>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <p>
+        <label for="answer-question">Câu hỏi</label><br>
+        <textarea name="question" id="answer-question" maxlength="500" autocomplete="off" rows="3" placeholder="Ví dụ: Lam Phong học linh văn từ ai?" style="box-sizing: border-box; width: 100%;">{{ question }}</textarea>
+      </p>
+      {% if not page %}
+        <p>
+          <label for="answer-scope">Hỏi về</label>
+          {% vault_search_scopes as scopes %}
+          <select name="scope" id="answer-scope">
+            {% for value, label in scopes %}
+              <option value="{{ value }}"{% if value == scope %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </p>
+      {% endif %}
+      <button class="button" type="submit">Hỏi</button>
+    </form>
+    {% if recent %}
+      <h2>Câu hỏi gần đây</h2>
+      <ul>
+        {% for job in recent %}
+          <li><a href="{% url 'admin:assistant_chunk_answer' job.id %}">{{ job.question|slice:':100' }}{% if job.question|length > 100 %}…{% endif %}</a> · {{ job.short_state }} · {{ job.created|date:"H:i" }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+{% endblock %}

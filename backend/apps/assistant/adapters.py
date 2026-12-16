@@ -1,15 +1,20 @@
 """Local Ollama and SQLite FTS5 adapters."""
 
 from array import array
-from collections.abc import Iterable, Sequence
-from http.client import HTTPException
+from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
+from dataclasses import asdict, dataclass
+from http.client import HTTPConnection, HTTPException, HTTPResponse
 from ipaddress import ip_address
 from json import dumps, loads
 from math import hypot, isfinite
+from socket import SHUT_RDWR, socket
 from sys import byteorder
+from threading import Lock
+from time import monotonic
 from typing import Any, Protocol, override
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from django.conf import settings
@@ -37,10 +42,28 @@ class EmbedModelMissing(OllamaError):
     pass
 
 
+class AnswerModelMissing(OllamaError):
+    pass
+
+
+class AnswerCancelled(OllamaError):
+    pass
+
+
 class OllamaFailed(OllamaError):
     def __init__(self, status: int) -> None:
         super().__init__(status)
         self.status = status
+
+
+def _loopback(url: str) -> SplitResult:
+    try:
+        address = urlsplit(url)
+        if address.scheme == "http" and ip_address(address.hostname or "").is_loopback:
+            return address
+    except ValueError:
+        pass
+    raise OllamaUnavailable
 
 
 class Embedder(Protocol):
@@ -68,13 +91,7 @@ class OllamaEmbedder:
         self._opener = build_opener(ProxyHandler({}), _NoRedirect())
 
     def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-        try:
-            address = urlsplit(self.url)
-            loopback = address.scheme == "http" and ip_address(address.hostname or "").is_loopback
-        except ValueError:
-            loopback = False
-        if not loopback:
-            raise OllamaUnavailable
+        _loopback(self.url)
         request = Request(  # noqa: S310 - only HTTP to a loopback IP, without proxies or redirects
             self.url + "/api/embed",
             data=dumps({"model": self.model, "input": texts, "truncate": True}).encode("utf-8"),
@@ -125,6 +142,148 @@ def default_embedder() -> Embedder:
     if settings.OLLAMA_URL is None:
         return UnconfiguredEmbedder()
     return OllamaEmbedder(settings.OLLAMA_URL, settings.EMBED_MODEL)
+
+
+@dataclass(frozen=True)
+class ChatMessage:
+    role: str
+    content: str
+
+
+@dataclass(frozen=True)
+class WriteStats:
+    prompt_tokens: int
+    answer_tokens: int
+
+
+class Cancel:
+    def __init__(self, timeout: float = 15 * 60) -> None:
+        self._deadline = monotonic() + timeout
+        self._lock = Lock()
+        self._socket: socket | None = None
+        self._cancelled = False
+
+    def seconds_left(self) -> float:
+        return max(0, self._deadline - monotonic())
+
+    def check(self) -> None:
+        with self._lock:
+            if self._cancelled or self.seconds_left() == 0:
+                raise AnswerCancelled
+
+    def attach(self, connection: socket | None) -> None:
+        with self._lock:
+            if self._cancelled:
+                raise AnswerCancelled
+            self._socket = connection
+
+    def detach(self) -> None:
+        with self._lock:
+            self._socket = None
+
+    def cancel(self) -> None:
+        with self._lock:
+            self._cancelled = True
+            if self._socket is not None:
+                # The worker may have just closed the connection.
+                with suppress(OSError):
+                    self._socket.shutdown(SHUT_RDWR)
+
+
+class AnswerWriter(Protocol):
+    def write(
+        self, messages: list[ChatMessage], *, on_text: Callable[[str], None], cancel: Cancel
+    ) -> WriteStats: ...
+
+
+class UnconfiguredWriter:
+    def write(
+        self, messages: list[ChatMessage], *, on_text: Callable[[str], None], cancel: Cancel
+    ) -> WriteStats:
+        raise OllamaNotConfigured
+
+
+def _read_chat(
+    response: HTTPResponse, *, on_text: Callable[[str], None], cancel: Cancel
+) -> WriteStats:
+    if response.status == 404:
+        raise AnswerModelMissing
+    if response.status != 200:
+        raise OllamaFailed(response.status)
+    for line in response:
+        cancel.check()
+        reply = loads(line)
+        if not isinstance(reply, dict) or "error" in reply:
+            raise OllamaFailed(0)
+        message = reply.get("message", {})
+        content = message.get("content", "") if isinstance(message, dict) else None
+        if not isinstance(content, str):
+            raise OllamaFailed(0)
+        if content:
+            on_text(content)
+        if reply.get("done") is True:
+            prompt = reply.get("prompt_eval_count", 0)
+            answer = reply.get("eval_count", 0)
+            if type(prompt) is not int or type(answer) is not int or min(prompt, answer) < 0:
+                raise OllamaFailed(0)
+            return WriteStats(prompt, answer)
+    cancel.check()
+    raise OllamaFailed(0)
+
+
+class OllamaWriter:
+    """Pattern: Adapter — send chat only to the configured loopback IP."""
+
+    def __init__(self, url: str, model: str) -> None:
+        self.url = url.rstrip("/")
+        self.model = model
+
+    def write(
+        self, messages: list[ChatMessage], *, on_text: Callable[[str], None], cancel: Cancel
+    ) -> WriteStats:
+        cancel.check()
+        address = _loopback(self.url)
+        try:
+            port = address.port
+        except ValueError:
+            raise OllamaUnavailable from None
+        chat = HTTPConnection(
+            address.hostname or "", port if port is not None else 80, timeout=cancel.seconds_left()
+        )
+        try:
+            chat.connect()
+            cancel.attach(chat.sock)
+            chat.request(
+                "POST",
+                address.path + "/api/chat",
+                body=dumps(
+                    {
+                        "model": self.model,
+                        "messages": [asdict(message) for message in messages],
+                        "stream": True,
+                        "think": False,
+                        "options": {"temperature": 0.2, "num_ctx": 12288, "num_predict": 1024},
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            with chat.getresponse() as response:
+                return _read_chat(response, on_text=on_text, cancel=cancel)
+        except OSError:
+            cancel.check()
+            raise OllamaUnavailable from None
+        except HTTPException, ValueError, RecursionError:
+            cancel.check()
+            raise OllamaFailed(0) from None
+        finally:
+            cancel.detach()
+            chat.close()
+
+
+def default_writer() -> AnswerWriter:
+    if settings.OLLAMA_URL is None:
+        return UnconfiguredWriter()
+    return OllamaWriter(settings.OLLAMA_URL, settings.ANSWER_MODEL)
 
 
 def pack(vector: Sequence[float]) -> bytes:

@@ -29,6 +29,8 @@ from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
 
+from apps.assistant import answers
+from apps.assistant.selectors import SearchScope
 from apps.finance.models import Category, CategoryFlow, Wallet
 from apps.media.models import Media
 from apps.people.links import read
@@ -42,6 +44,12 @@ from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures
 from tests.canary.probes import (
+    ANSWER_ID,
+    ANSWER_PATH,
+    ASSISTANT_ANSWER,
+    ASSISTANT_ANSWER_ACTIONS,
+    ASSISTANT_ANSWER_LIST,
+    ASSISTANT_ANSWER_PROBES,
     ID,
     NAME,
     PRIVATE_WALLET,
@@ -397,6 +405,22 @@ def _send_watching(
 
 
 def _request(client: Client, probe: Probe, request: Request) -> Any:
+    if probe in ASSISTANT_ANSWER_PROBES:
+        answers._jobs.clear()
+        if probe is ASSISTANT_ANSWER_LIST:
+            answers.start_answer(
+                CANARY, mode=PrivacyMode.PRIVATE, scope=SearchScope.ALL, page_id=None
+            )
+        if probe in ASSISTANT_ANSWER_ACTIONS:
+            response = client.post(
+                ANSWER_PATH, {"question": CANARY}, content_type="application/json"
+            )
+            job_id = (
+                response.json()["id"]
+                if response.status_code == 202
+                else "00000000-0000-0000-0000-000000000000"
+            )
+            request = replace(request, path=request.path.replace(ANSWER_ID, job_id))
     method = probe.endpoint[0].lower()
     if method == "get":
         return client.get(request.path)
@@ -413,7 +437,8 @@ def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> byte
     """The response text to search for secrets. For a probe that echoes its input, only
     the `prefill` values read from the pasted text are blanked; every other field, and a
     prefill value that is not the paste, is searched as is."""
-    if not (probe.echoes_input and request.body):
+    answer_echo = probe is ASSISTANT_ANSWER or probe in ASSISTANT_ANSWER_ACTIONS
+    if not answer_echo and not (probe.echoes_input and request.body):
         return _text(response)
     content = getattr(response, "content", None)  # a streamed answer has none
     try:
@@ -422,8 +447,16 @@ def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> byte
         data = None
     if data is None:
         return _text(response)
+    if answer_echo and isinstance(data, dict):
+        # Only blank the supplied question, including its final line in the echo writer.
+        # An occurrence in the source blocks, citations or tags is still a leak.
+        if data.get("question") == CANARY:
+            data["question"] = ""
+        suffix = "\n\nCâu hỏi: " + CANARY
+        if isinstance(data.get("text"), str):
+            data["text"] = data["text"].removesuffix(suffix)
     prefill = data.get("prefill") if isinstance(data, dict) else None
-    if isinstance(prefill, dict):
+    if isinstance(prefill, dict) and request.body:
         pasted = str(json.loads(request.body).get("text", ""))
         reading = read(pasted)
         echoes = {pasted, reading.handle, reading.external_id, reading.url, reading.name}

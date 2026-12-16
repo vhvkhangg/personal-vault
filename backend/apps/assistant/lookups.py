@@ -84,6 +84,7 @@ class PageLookup:
     has_chapters: bool
     skipped: list[PageRef]
     related: list[reader.RelatedPage]
+    chapter_witness: UUID | None
 
     @property
     def first(self) -> Appearance | None:
@@ -243,6 +244,7 @@ def lookup_page(page_id: UUID, *, mode: PrivacyMode) -> PageLookup:
             has_chapters,
             skipped,
             related,
+            chapters[0].page.id if chapters else (page_id if has_chapters else None),
         )
     _LOG.info(
         "Reader lookup page=%s appearances=%d skipped=%d related=%d",

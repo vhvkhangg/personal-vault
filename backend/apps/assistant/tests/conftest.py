@@ -11,26 +11,42 @@ from django.test import override_settings
 from apps.assistant.indexing import index_source
 
 
-def _join_vector_worker() -> None:
+@pytest.fixture
+def inline_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.assistant import answers
+    from apps.assistant.adapters import default_embedder, default_writer
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(
+        answers,
+        "_spawn",
+        lambda job: answers.run_answer(
+            job,
+            embedder=default_embedder(),
+            writer=default_writer(),
+        ),
+    )
+
+
+def _join_worker(name: str) -> None:
     for thread in running_threads():
-        if thread.name == "pv-vectors":
+        if thread.name == name:
             thread.join(timeout=15)
             assert not thread.is_alive()
 
 
-@pytest.fixture
-def vector_worker_db(transactional_db: None) -> Iterator[Callable[[], None]]:
+def _worker_db(name: str) -> Iterator[Callable[[], None]]:
     handles: list[Connection] = []
 
     def capture_connection(connection: BaseDatabaseWrapper, **kwargs: object) -> None:
-        if current_thread().name == "pv-vectors" and isinstance(connection.connection, Connection):
+        if current_thread().name == name and isinstance(connection.connection, Connection):
             handles.append(connection.connection)
 
     connection_created.connect(capture_connection)
     try:
-        yield _join_vector_worker
+        yield lambda: _join_worker(name)
     finally:
-        _join_vector_worker()
+        _join_worker(name)
         connection_created.disconnect(capture_connection)
         # Django keeps shared in-memory SQLite handles open after close().
         for handle in handles:
@@ -39,3 +55,13 @@ def vector_worker_db(transactional_db: None) -> Iterator[Callable[[], None]]:
         # no model and must be cleared through the index writer.
         with override_settings(OLLAMA_URL=None):
             index_source("ideaverse", [])
+
+
+@pytest.fixture
+def vector_worker_db(transactional_db: None) -> Iterator[Callable[[], None]]:
+    yield from _worker_db("pv-vectors")
+
+
+@pytest.fixture
+def answer_worker_db(transactional_db: None) -> Iterator[Callable[[], None]]:
+    yield from _worker_db("pv-answer")

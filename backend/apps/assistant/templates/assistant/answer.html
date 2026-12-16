@@ -1,0 +1,12 @@
+{% extends "reader/read.html" %}
+{% load static %}
+{% block extrahead %}{{ block.super }}<script src="{% static 'assistant/answer.js' %}" defer></script>{% endblock %}
+{% block reader_main %}
+  <article class="reader-page">
+    {% if job %}
+      <h1>{{ job.question }}</h1>
+      {% if job.page_id %}<p>Hỏi về trang: <a href="{% url 'admin:reader_page_read' job.page_id %}">{{ job.page_title }}</a></p>{% endif %}
+    {% endif %}
+    {% include "assistant/answer_part.html" %}
+  </article>
+{% endblock %}

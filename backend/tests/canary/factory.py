@@ -207,6 +207,7 @@ def _reader_pages(fixtures: Fixtures) -> None:
         source="ideaverse",
         path="Reader sample.md",
         title="Reader sample",
+        folder="CORE",
         position=1,
         size=10,
         modified_at=now,

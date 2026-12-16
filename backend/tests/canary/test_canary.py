@@ -18,24 +18,31 @@ from django.http import HttpResponse
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
+from apps.assistant import answers
+from apps.assistant.adapters import default_embedder, default_writer
 from apps.assistant.models import Chunk
 from apps.assistant.tests.ollama import ollama_stub
 from apps.feed import adapters as feed_adapters
 from apps.media.models import Media
 from apps.media.tests.factories import configure_drive
 from apps.portability.exporters import EXPORTERS
+from apps.reader import sources as reader_sources
+from apps.reader.models import Page
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
-from shared.privacy import PrivacyMode
+from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import (
     ALLOWLIST,
     ALLOWLIST_PREFIXES,
+    ANSWER_PATH,
+    ASSISTANT_ANSWER_PROBES,
     ASSISTANT_ENTRY_WORDS,
     ASSISTANT_MEANING,
+    ASSISTANT_PAGE_ANSWER,
     PRIVATE_IMAGE_DUPLICATE,
     PROBES,
     Probe,
@@ -92,12 +99,70 @@ def fixtures(
     monkeypatch.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
     callspec = getattr(request.node, "callspec", None)
     probe = callspec.params.get("probe") if callspec is not None else None
-    if probe is ASSISTANT_MEANING:
+    if probe in ASSISTANT_ANSWER_PROBES:
+        monkeypatch.setattr(answers, "_jobs", {})
+        monkeypatch.setattr(
+            answers,
+            "_spawn",
+            lambda job: answers.run_answer(
+                job,
+                embedder=default_embedder(),
+                writer=default_writer(),
+            ),
+        )
+        with ollama_stub() as (url, _):
+            settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "echo"
+            yield built
+    elif probe is ASSISTANT_MEANING:
         with ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, _):
             settings.OLLAMA_URL = url
             yield built
     else:
         yield built
+
+
+@pytest.mark.django_db
+@each([ASSISTANT_PAGE_ANSWER])
+def test_answer_read_hides_private_jobs_and_public_jobs_after_a_source_hide(
+    probe: Probe,
+    owner: Client,
+    fixtures: Fixtures,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = Page.objects.get(pk__in=fixtures.public_ids)
+    hidden = Page.objects.get(pk__in=fixtures.private_ids, outgoing_links__target_page=page)
+    request = next(
+        request for request in all_requests(probe, fixtures) if request.probe_id == page.pk
+    )
+    started = send(owner, probe, request)
+    assert started.status_code == 202
+    public_url = f"{ANSWER_PATH}/{started.json()['id']}"
+    public = owner.get(public_url, headers={"X-PV-Passive": "1"}).json()
+    assert public["state"] == "done"
+    assert CANARY not in json.dumps(public)
+    assert "quartz" in public["text"]
+    unlock(owner)
+    linked = owner.post(
+        ANSWER_PATH, {"question": "quartz", "page_id": page.pk}, content_type="application/json"
+    ).json()
+    assert f"Trang liên quan một bước: {hidden.title}." in linked["text"]
+    private = owner.post(ANSWER_PATH, {"question": CANARY}, content_type="application/json").json()
+    private_url = f"{ANSWER_PATH}/{private['id']}"
+    control = owner.get(private_url, headers={"X-PV-Passive": "1"}).json()
+    assert any(CANARY in source["title"] for source in control["citations"])
+    assert CANARY in control["text"].split("\n\nCâu hỏi:")[0]
+    owner.post("/privacy/lock/")
+    assert owner.get(private_url).status_code == 404
+    source = reader_sources.ideaverse()
+    monkeypatch.setattr(
+        reader_sources,
+        "configured",
+        lambda: (
+            reader_sources.Source(source.key, source.label, source.root, Sensitivity.PRIVATE),
+        ),
+    )
+    assert owner.get(public_url).status_code == 404
+    assert owner.get(ANSWER_PATH).json() == []
 
 
 @pytest.mark.django_db

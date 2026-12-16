@@ -11,6 +11,7 @@ from django.http import HttpRequest, HttpResponse
 from ninja import NinjaAPI, Schema
 from ninja.security import django_auth
 
+from apps.assistant import answers
 from apps.assistant.api import assistant_router
 from apps.collection.api import items_router as collection_items_router
 from apps.collection.api import router as collections_router
@@ -108,6 +109,22 @@ NOT_FOUND = {"detail": NotFoundError.public_message}
 def not_found(request: HttpRequest, exc: NotFoundError | PageNotFound) -> HttpResponse:
     # Hidden and missing records get the same answer (docs/privacy.md).
     return api.create_response(request, NOT_FOUND, status=404)
+
+
+@api.exception_handler(answers.AnswerNotFound)
+@api.exception_handler(answers.AnswerBusy)
+@api.exception_handler(answers.InvalidQuestion)
+def answer_error(
+    request: HttpRequest, exc: answers.AnswerNotFound | answers.AnswerBusy | answers.InvalidQuestion
+) -> HttpResponse:
+    match exc:
+        case answers.AnswerNotFound():
+            status, detail = 404, answers.GONE
+        case answers.AnswerBusy():
+            status, detail = 409, answers.BUSY
+        case answers.InvalidQuestion():
+            status, detail = 422, str(exc)
+    return api.create_response(request, {"detail": detail}, status=status)
 
 
 @api.exception_handler(VaultError)

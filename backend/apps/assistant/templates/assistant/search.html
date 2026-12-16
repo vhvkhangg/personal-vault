@@ -1,6 +1,7 @@
 {% extends "reader/read.html" %}
 {% block reader_main %}
   <section class="reader-page">
+    <p><a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi trợ lý</a></p>
     {% if query_problem %}<p>{{ query_problem }}</p>{% endif %}
     {% if search %}
       {% if note %}<p class="reader-note">{{ note }}</p>{% endif %}

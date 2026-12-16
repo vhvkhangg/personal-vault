@@ -140,6 +140,55 @@ ASSISTANT_ENTRY_WORDS = [
     for word in ("reticentname", "Beside", "reticentreview")
 ]
 
+ANSWER_PATH = "/api/assistant/answers"
+ANSWER_ID = "{answer_id}"
+# IDs and wall-clock times vary on each ask. Sources, text and status still compare.
+_ANSWER_VOLATILE = ("id", "elapsed_seconds")
+_ANSWER_TIME = (r"Xong sau [0-9]+ giây",)
+ASSISTANT_ANSWER = Probe(
+    endpoint=("POST", ANSWER_PATH),
+    path=ANSWER_PATH,
+    body=json.dumps({"question": CANARY}),
+    returns_data=True,
+    mutates=True,
+    differential_ignore=_ANSWER_VOLATILE,
+    differential_masks=_ANSWER_TIME,
+)
+ASSISTANT_PAGE_ANSWER = Probe(
+    endpoint=("POST", ANSWER_PATH),
+    path=ANSWER_PATH,
+    body=json.dumps({"question": "quartz", "page_id": ID}),
+    returns_data=True,
+    mutates=True,
+    targets=(Page,),
+    differential_ignore=_ANSWER_VOLATILE,
+    differential_masks=_ANSWER_TIME,
+)
+ASSISTANT_ANSWER_LIST = Probe(endpoint=("GET", ANSWER_PATH), path=ANSWER_PATH, returns_data=True)
+ASSISTANT_ANSWER_ACTIONS = (
+    Probe(
+        endpoint=("GET", f"{ANSWER_PATH}/{{id}}"),
+        path=f"{ANSWER_PATH}/{ANSWER_ID}",
+        returns_data=True,
+        differential_ignore=_ANSWER_VOLATILE,
+        differential_masks=_ANSWER_TIME,
+    ),
+    Probe(
+        endpoint=("POST", f"{ANSWER_PATH}/{{id}}/stop"),
+        path=f"{ANSWER_PATH}/{ANSWER_ID}/stop",
+        returns_data=True,
+        mutates=True,
+        differential_ignore=_ANSWER_VOLATILE,
+        differential_masks=_ANSWER_TIME,
+    ),
+)
+ASSISTANT_ANSWER_PROBES = (
+    ASSISTANT_ANSWER,
+    ASSISTANT_PAGE_ANSWER,
+    ASSISTANT_ANSWER_LIST,
+    *ASSISTANT_ANSWER_ACTIONS,
+)
+
 PROBES = [
     Probe(
         endpoint=("POST", "/api/assistant/search"),
@@ -155,6 +204,7 @@ PROBES = [
     ),
     ASSISTANT_MEANING,
     *ASSISTANT_ENTRY_WORDS,
+    *ASSISTANT_ANSWER_PROBES,
     # Ideaverse is PUBLIC in the canary. Lookup tests exercise chapters from a PRIVATE source.
     Probe(
         endpoint=("GET", "/api/assistant/pages/{page_id}/lookup"),

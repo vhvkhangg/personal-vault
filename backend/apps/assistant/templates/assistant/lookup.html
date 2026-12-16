@@ -3,6 +3,7 @@
   <article class="reader-page">
     <p class="reader-location">{{ lookup.location }}</p>
     <h1>Tra cứu: <a href="{% url 'admin:reader_page_read' page.pk %}">{{ page.title }}</a></h1>
+    <p><a href="{% url 'admin:assistant_chunk_ask' %}?page={{ page.pk }}">Hỏi về trang này</a></p>
     {% if lookup.names %}<p>Tên dùng để tìm: {{ lookup.names|join:", " }}.</p>{% endif %}
     <section>
       <h2>Xuất hiện lần đầu trong Cốt Truyện</h2>

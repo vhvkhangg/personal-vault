@@ -1,0 +1,30 @@
+{% if gone %}
+  <p>{{ gone }}</p>
+  <p><a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi trợ lý</a></p>
+{% else %}
+  <div data-answer-part="{% url 'admin:assistant_chunk_answer_part' job.id %}" data-running="{{ job.state.running|yesno:'true,false' }}">
+    {% if job.tags %}<p>Chỉ dùng truyện, phim, địa điểm có đủ tag: {{ job.tags|join:", " }}.</p>{% endif %}
+    {% if note %}<p class="reader-note">{{ note }}</p>{% endif %}
+    <p>{{ job.state_text }}</p>
+    {% if parts %}
+      <p style="white-space: pre-wrap; overflow-wrap: anywhere;">{% for text, url in parts %}{% if url %}<a href="{{ url }}">{{ text }}</a>{% else %}{{ text }}{% endif %}{% endfor %}</p>
+    {% endif %}
+    {% if sources %}
+      <h2>Nguồn</h2>
+      <ul>
+        {% for source, url, cited in sources %}
+          <li><a href="{{ url }}">[{{ source.number }}] {{ source.title }}</a>{% if source.path %} › {{ source.path }}{% endif %} — {{ source.location }}{% if source.canon == 'not_canon' %}, chưa canon{% endif %}{% if not cited %} (không trích){% endif %}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+    {% if job.state.running %}
+      <form method="post" action="{% url 'admin:assistant_chunk_answer_stop' job.id %}">
+        {% csrf_token %}
+        <button class="button" type="submit">Dừng</button>
+      </form>
+      <noscript><p>Tải lại trang để xem tiến độ.</p></noscript>
+    {% else %}
+      <p><a href="{% url 'admin:assistant_chunk_ask' %}{% if job.page_id %}?page={{ job.page_id }}{% endif %}" data-next-question>Hỏi câu khác</a></p>
+    {% endif %}
+  </div>
+{% endif %}
