@@ -127,7 +127,9 @@ có", `other_file` "Tệp không phải trang". "Hỏng" (broken) = `missing_pag
   bytes changed (SHA-256), its headings and links replaced; a path gone → the page and
   its rows deleted. A renamed file is a new page. Ids stay stable while the path stays.
 - Every link of the source is resolved again on every scan: a new page can fix a link in
-  an unchanged page.
+  an unchanged page. A page whose bytes are unchanged but whose stored headings or links
+  differ from a fresh parse (the parser changed) gets its rows replaced, without counting
+  as changed.
 - `position` orders pages by path in Vietnamese order (`vietnamese_sort_key` on each
   path segment), so `Đ…` sorts after `D…`, not after `Z…`.
 - Counts in the message: new and removed pages, changed = known pages whose SHA-256
@@ -220,8 +222,7 @@ Cỡ uses Django's `filesizeformat` ("12,4 KB" in Vietnamese).
 
 ### Deferred
 HTML, the tree, wikilink pages, callouts, math, mermaid, TOC, backlinks and hover in
-the Reader (slice 2); scan on opening the Reader; rebuilding unchanged pages when the
-parser changes (rows are replaced only when a file's SHA-256 changes; slice 2 decides); RAG scope and chunks (slice 3);
+the Reader (slice 2); scan on opening the Reader; RAG scope and chunks (slice 3);
 `aliases` and `chapter` lookups (slice 4); more sources or per-folder sensitivity (when
 the owner asks); inline tags.
 

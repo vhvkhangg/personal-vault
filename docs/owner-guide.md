@@ -217,6 +217,28 @@ Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục
   dung. Nếu phần đầu file viết sai (thiếu dấu `:`), dòng của file đó báo "lỗi cú pháp ở
   dòng …": mở file trong Obsidian, sửa đúng dòng đó rồi tải lên lại.
 
+### Vault Obsidian (Ideaverse)
+
+App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đó. Đường dẫn lấy từ
+`IDEAVERSE_PATH` trong `.env` (mặc định `Downloads\Ideaverse`).
+- Vào **Vault Obsidian → Trang** → bấm **Quét lại Ideaverse**. Vài giây sau app báo, ví
+  dụ: "Ideaverse: 248 trang (248 mới, 0 đổi, 0 bỏ đi). 12 liên kết hỏng, 2 trang có vấn
+  đề." Mỗi lần sửa vault trong Obsidian xong thì bấm quét lại; mỗi máy tự quét, không
+  đồng bộ.
+- Danh sách hiện mọi file `.md` (trừ thư mục bắt đầu bằng dấu chấm như `.obsidian`), theo
+  thứ tự thư mục như trong Obsidian, tối đa 500 trang một lần. Không có ô tìm kiếm: dùng
+  Ctrl+F. Bộ lọc **Vấn đề → Có** hiện các trang lỗi (frontmatter viết sai, file không
+  phải UTF-8, file lớn hơn 2 MB…).
+- Bấm tên trang để xem đường dẫn, frontmatter, các heading, liên kết ra và các trang trỏ
+  tới nó.
+- **Vault Obsidian → Liên kết** mở sẵn các liên kết **Hỏng**: trỏ tới trang không có,
+  hoặc trang có nhưng heading không có (thường do đổi tên heading). Mở Obsidian, sửa ở
+  đúng trang và dòng ghi trong bảng, rồi quét lại. Lọc **Nhiều trang cùng tên** để thấy
+  liên kết `[[Tên]]` mà vault có nhiều file trùng tên; nên ghi rõ thư mục.
+- Phần trong `%% … %%` được coi là ghi chú ẩn: liên kết trong đó không tính.
+- Báo "Không thấy thư mục Ideaverse": sửa `IDEAVERSE_PATH` trong `.env` rồi khởi động
+  lại app. Chỉ mục cũ vẫn giữ nguyên.
+
 ## 3. Dùng hai máy: thói quen nên giữ
 
 Ví dụ: sáng anh thêm 3 truyện trên laptop, tối mở máy bàn.
