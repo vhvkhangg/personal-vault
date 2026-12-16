@@ -370,7 +370,10 @@ counted 2026-12-16):
   `p-h-k`, so the page's own anchors stay unique.
 - It closes 300 ms after the pointer leaves both the link and the box, on Esc and on
   blur. Links in the box work by click; they open no second box. A non-200 answer shows
-  no box; a page whose `html` is `null` or `""` shows only its title. Missing links and file links have only their `title` tooltip.
+  no box; a page whose `html` is `null` or `""` shows only its title. Its requests are
+  passive (they never extend the PRIVATE timer), and a cached page is reused only after
+  `/api/privacy/status` still answers PRIVATE; otherwise the cache is cleared (settled
+  in the build, 2026-12-16). Missing links and file links have only their `title` tooltip.
 
 ### API (`reader_router`, mounted at `/api/reader`)
 | Method | Path | Answer |
@@ -378,7 +381,9 @@ counted 2026-12-16):
 | GET | `/api/reader/tree` | `{sources: [{key, label, folders: [Folder], pages: [PageRef]}]}`; `Folder` = `{name, folders, pages}`, `PageRef` = `{id, title}`; order as the tree above; sources with no visible page left out |
 | GET | `/api/reader/pages/{page_id}` | `{id, source, source_label, title, folder, modified_at, frontmatter, problems, html, headings: [{order, level, text, anchor}], backlinks: [{page_id, title, folder, count}]}`; `anchor` = `h-{order}` |
 
-The tree answers whole: a tree cannot be cut into pages, and the scan caps a source at
+Schemas are named `ReaderSourceOut`, `ReaderFolderOut`, `ReaderPageRefOut`, `PageOut`:
+ninja keys OpenAPI components by class name, and `backend/tests/test_api.py` fails on
+two different schemas with one name (review 2026-12-16). The tree answers whole: a tree cannot be cut into pages, and the scan caps a source at
 20 000 files. Backlinks answer whole (a record's own short list). An unconfigured
 source's label is its key.
 
@@ -438,6 +443,10 @@ Search (slice 3); drawing math and mermaid (Phase 9);
 transclusion of `![[page]]`; showing vault images and other files; previews inside a
 preview; a PUBLIC-mode Reader screen (Phase 9); re-checking stored HTML when one source
 gets folders of different sensitivity.
+
+Known limit: a callout with an invalid type that mixes an escape and formatting
+(`> [!a\_*b*] Title`) may lose the first letters of its title; valid types are
+unaffected (review 2026-12-16).
 
 Decisions (owner, 2026-12-16): read in admin with the PIN until Phase 9; math and mermaid
 as code until Phase 9; a callout without a title shows its type in English, as Obsidian.
