@@ -281,3 +281,205 @@ at the owner's request: Ollama 0.40.20 through winget); stories, films and place
 slice of their own (slice 4; later slices move up by one); results include pages found
 by meaning only; one result per page at its best heading, at most 20, every folder
 searched, an exact title first.
+
+## Slice 4 — stories, films and places in the chunk index
+
+### What the owner gets
+- "Tìm trong vault" also finds stories (Truyện), films (Phim) and places (Địa điểm) by
+  their names, tags, details and Nhận xét, by words and by meaning:
+  `truyện trọng sinh trả thù` finds a story whose Nhận xét says so, without the words.
+  A result opens the entry's admin page.
+- The index follows every change at once, whatever made it: an edit, a tag, a new
+  sensitivity, the trash, a purge, or a change received by sync. A story made Riêng tư
+  (NSFW or the override) leaves PUBLIC search at the same moment, here and, after the
+  next sync, on the other machine.
+- A button "Cập nhật chỉ mục" rebuilds the chunks of every story, film and place (after
+  restoring a backup made before this slice, or when one is not found).
+- A choice "Tìm trong": Tất cả (default), Trang vault, Truyện, Phim, Địa điểm (owner,
+  2026-12-16), so `trọng sinh` in Truyện shows stories only.
+
+### Which entries, which text
+- Kinds indexed: `fiction.fiction`, `film.film`, `location.place`, each registered by its
+  module (Registry, below). Other kinds are not indexed (Deferred).
+- An entry has chunks only while it is live (not in the trash) and its module row
+  exists. Its chunks' `source` is its kind and `page_id` its entry id (the field keeps
+  its name: "a Reader page's or an entry's id"); `heading` is always `None`.
+- The chunk title is the entry's primary name (an entry without one, which services never
+  make, gets its `kind_label`). The text is the entry's **own** data
+  only, never a linked entry's (an author, a cast member, "Chuyển thể từ", a series):
+  the derived-data rule, as vault search sources. Reference names (country, language,
+  ward, province) are shared reference data and may appear. Episode titles stay out
+  (owner, 2026-11-26). Typing an author's name does not find their stories (owner,
+  2026-12-16): the person is found by vault search, as today.
+- Two sections, then `chunk_page` as for pages (so a long Nhận xét is cut the same way):
+  1. path `()`: one `Nhãn: giá trị` line per non-empty value, in this order:
+     `Loại mục: {kind_label}`; `Tên khác: {other names, in name order, joined by ", "}`;
+     `Tag: {tag names, as vault.internal.tag_names_of, joined by ", "}`; then the
+     module's lines:
+     - story: `Định dạng`, then the Work lines;
+     - film: `Định dạng`, `Hình thức`, then the Work lines;
+     - Work lines (`vault.selectors.work_lines(work)`, shared by both): `Quốc gia`
+       (name_vi), `Ngôn ngữ gốc` (name_vi), `Năm`, `Trạng thái phát hành`, `Trạng thái`
+       (choice labels as stored, e.g. "Đang đọc/xem");
+     - place: `Loại` (place type label), `Trạng thái`, `Địa chỉ`
+       (`location.displays.address_text`), `Quốc gia`.
+     Rating, favourite, progress, chapter and episode counts and coordinates stay out:
+     they are filters, not text (slice 6 filters by metadata).
+  2. path `("Nhận xét",)`: the review (NFC, trailing spaces trimmed); absent when empty.
+- Example: story `Kiếm Lai` (made-up) → chunk 1 body
+  `Loại mục: Truyện\nTên khác: Sword Comes\nTag: HE, Tiên hiệp\nĐịnh dạng: Truyện chữ\nQuốc gia: Trung Quốc\nNăm: 2017\nTrạng thái: Đang đọc/xem`;
+  chunk 2 path `Nhận xét`, body the review. Ollama gets `Kiếm Lai › Nhận xét\n\n…`.
+
+### Sensitivity and visibility (fail-closed)
+- A chunk's stored sensitivity is the entry's effective sensitivity
+  (`vault.sensitivity.effective_sensitivity`, the one resolution order), computed by
+  vault and handed to the hook; every re-index rewrites it and moves the rows in or out
+  of `assistant_words_public`.
+- Visible chunks (`visible_chunks`): a chunk whose `source` is an indexed kind is visible
+  when its `page_id` is in `vault.selectors.visible_entry_ids(mode=…)` (live, allowed in
+  the mode) and, in PUBLIC mode, its stored sensitivity is PUBLIC; every other chunk
+  keeps the slice 3 rule (`visible_pages`). Both checks, so a stale flag never shows a
+  hidden or trashed entry. Unknown mode is PUBLIC.
+- PUBLIC mode never shows, counts, ranks with or links to a PRIVATE entry's chunk: the
+  status counts, BM25 statistics, vector scores and fusion all use visible chunks only
+  (slice 3 rules, unchanged). A PRIVATE story's name, tag or Nhận xét typed in PUBLIC
+  mode finds nothing and the result count does not change.
+- Indexing reads every entry (PRIVATE and trashed too) inside vault's own index pass
+  (`vault.indexing` reads through `vault.internal`); `assistant` never reads
+  `vault.internal`, `api` or `admin`. Logs carry entry ids, kinds and counts only.
+
+### Keeping the index in step
+- `vault/index_hooks.py` (Registry + Observer, like `vault.hide_guards`): `register(hook)`
+  and `hooks()`; `IndexedEntry(id, kind, live, sensitivity, title, other_names, tags)`.
+  `vault.indexing.index_entry` builds it after the search document (primary name text,
+  other names in order, tag names) and calls every hook, inside the caller's
+  transaction. `vault` still imports no other app.
+- Every path that can change an entry's text, tags, sensitivity or trash state already
+  calls `index_entry` (create, `save_with_stamp`, tag rename and delete, sync
+  `write_received`, `delete_received` of a tag), except three sync paths that update
+  `nsfw` or `sensitivity_override` directly: `replica.stamp_pending_hide`,
+  `replica.write_chosen` (re-hiding after the chosen version is written) and
+  `replica.hide_entry`. Each calls `indexing.index_entry(entity_id)` after its update.
+- `assistant.indexing.index_entry_chunks(entry)` (the hook): kind not registered in
+  `entry_sources` → nothing; not live, or the module's source returns `None` → delete
+  the entry's chunks; else build the sections, cut them, and save them through the same
+  per-page code as `index_source` (unchanged chunks untouched, a chunk with an equal
+  `sha256` keeps its vector), then `transaction.on_commit(start_vectors)`.
+- Purge (local `purge_entry`, `empty_trash`, sync `delete_received`, any cascade): a
+  database trigger `AFTER DELETE ON vault_entry` deletes the entry's chunks, and a
+  trigger `AFTER DELETE ON assistant_chunk` deletes the chunk's rows in both FTS tables
+  (vault's search document uses the same kind of trigger), so no delete path can leave
+  a chunk or a word of a purged entry behind. `indexing._drop` then deletes chunks only.
+- "Cập nhật chỉ mục" (POST `admin/assistant/chunk/reindex/`, a PRIVATE-mode tool like the
+  search page: PUBLIC mode → the PIN screen; a GET → 405) calls
+  `vault.services.rebuild_search_index()`, which re-runs `index_entry` (and so the hook)
+  for every entry, in one transaction; `manage.py rebuild_search_index` does the same.
+- Known limit: renaming a reference item (a country's Vietnamese name) changes chunk text
+  only at the entry's next re-index or "Cập nhật chỉ mục" (the vault search document
+  has the same limit).
+
+### Registry (`apps/assistant/entry_sources.py`, Pattern: Registry)
+- `EntryText(lines: tuple[tuple[str, str], ...], review: str)`; a source is
+  `Callable[[UUID], EntryText | None]` reading only that entry's own module row (every
+  row, as vault search sources); `register(kind, source)` and `source_for(kind)`,
+  `indexed_kinds()`. Fiction, film and location register in `AppConfig.ready()`
+  (`apps/<module>/chunk_sources.py`), as they register vault search sources.
+
+### Search and results
+- `search_chunks` is unchanged apart from `visible_chunks`. `search_pages` becomes
+  `search_vault(text, *, mode, embedder) -> VaultSearch(results, words_only)`: each page's
+  or entry's best chunk, in fused order, at most 20; results whose normalized title (a
+  page's title, an entry's primary name) equals the normalized query move to the front.
+- A result (`SearchHit`): `kind` (`"page"` or the entry kind), `id`, `title`,
+  `location` (a page: `Ideaverse / CORE / Nhân Vật` as before; an entry: its
+  `kind_label`, `Truyện`), `heading`, `path`, `excerpt` (slice 3 rule).
+- **Scope** (`SearchScope(StrEnum)`: `all`, `pages`, and one value per indexed kind,
+  `fiction.fiction`, `film.film`, `location.place`): `search_chunks` and `search_vault`
+  take `scope` keyword-only (`SearchScope.ALL` by default only at the API and form
+  boundary, never in the selectors). `pages` keeps chunks whose `source` is not an
+  indexed kind, a kind value keeps that kind's chunks. The scope narrows the ranked rows
+  (words in the SQL before `LIMIT 50`, vectors before scoring); the stale-row check of
+  `words_match` and BM25 statistics still use every visible chunk, so a scoped PUBLIC
+  search never takes the temporary-table path because of the scope, and the scope never
+  changes the order of the rows it keeps (inference: BM25 ranks against the same
+  corpus).
+- The form: select `scope`, label "Tìm trong", options in this order "Tất cả", "Trang
+  vault", then `kind_label` of each indexed kind in registration order (Truyện, Phim,
+  Địa điểm); it keeps the chosen value after a search; an unknown value shows "Tất cả"
+  results (the form's default). The status counts ignore the scope.
+- Admin: a page links to its read view at `#h-{heading}` as before; an entry links to
+  `admin:{app_label}_{model}_change` built from its kind (as `portability` does). The
+  results heading reads "Tìm thấy {n} kết quả cho “{q}”."
+- Status: "Chỉ mục: {chunks} đoạn từ {pages} trang vault và {entries} truyện, phim, địa
+  điểm." and the vector line as before; all counts over visible chunks.
+- API `POST /api/assistant/search`: body `{text, scope}` (`scope` optional, default
+  `"all"`, any other value than the enum's → 422) → `{results: [{kind, id,
+  title, location, heading, anchor, path, excerpt}], words_only, note}` (replaces
+  `page_id`, `folder` and `source_label`; no client uses them yet).
+
+### Canary
+- The canary factory's PRIVATE stories, films and places get chunks through the hook;
+  the assistant probes check their names, tags and Nhận xét never come back in PUBLIC
+  mode, with the PRIVATE-mode positive control.
+- The Ollama stub starts only for the meaning probe (`ASSISTANT_MEANING`), so the canary
+  and name probes' positive control proves word search reaches PRIVATE chunks
+  (slice 3 → Deferred).
+
+### How the owner uses it
+Names are made-up; tests use the same made-up records and a fake embedder.
+1. **Tìm truyện theo nghĩa.** Truyện `Kiếm Lai` has Nhận xét "Nhân vật chính trọng sinh
+   về năm mười tuổi để báo thù." Type `truyện trọng sinh trả thù` → "Tìm thấy 3 kết quả
+   cho “truyện trọng sinh trả thù”." with `Kiếm Lai`, "Truyện", "Nhận xét",
+   "…Nhân vật chính trọng sinh về năm mười tuổi để báo thù." Click → its admin page.
+2. **Tìm theo tag.** Type `Tiên hiệp` → stories and films tagged Tiên hiệp, and
+   Ideaverse pages that mention it, in one list. "Tìm trong" Phim → only the films;
+   none → "Không tìm thấy kết quả nào trong Phim. Thử từ khác hoặc chọn “Tất cả”."
+3. **Địa điểm.** Type `cà phê Đà Lạt` → `Quán Mây`, "Địa điểm", "Loại: Quán nước
+   Trạng thái: Đã đến Địa chỉ: 12 Trần Phú, Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng…".
+4. **Làm riêng tư.** The owner ticks NSFW on `Kiếm Lai` and saves; in PUBLIC mode
+   (`/api/assistant/search` without the PIN) `Kiếm Lai` and its Nhận xét are no longer
+   found and `index_counts` in PUBLIC mode counts one entry fewer; in PRIVATE mode it
+   still is.
+5. **Thùng rác.** Trashed → not found in any mode; restored → found again (its two
+   chunks embedded again in the background).
+6. **Đồng bộ.** On the desktop the owner makes `Quán Mây` Riêng tư; after the sync on the
+   laptop, PUBLIC search no longer finds it.
+7. **Cập nhật chỉ mục.** After restoring an old backup, stories are not found; the owner
+   presses "Cập nhật chỉ mục" → "Đã cập nhật chỉ mục của truyện, phim và địa điểm.
+   Vector được tính ở nền." and they are found by words at once.
+
+### Texts
+| Where | Text |
+|:-|:-|
+| Results | "Tìm thấy {n} kết quả cho “{q}”."; none → "Không tìm thấy kết quả nào. Thử từ khác."; none with a scope other than Tất cả → "Không tìm thấy kết quả nào trong {scope label}. Thử từ khác hoặc chọn “Tất cả”." |
+| Scope | label "Tìm trong"; options "Tất cả", "Trang vault", "Truyện", "Phim", "Địa điểm" |
+| No index yet | "Chưa có chỉ mục. Bấm “Quét lại Ideaverse” hoặc “Cập nhật chỉ mục”." |
+| Status | "Chỉ mục: {chunks} đoạn từ {pages} trang vault và {entries} truyện, phim, địa điểm." |
+| Button | "Cập nhật chỉ mục"; help under it: "Dùng khi truyện, phim hoặc địa điểm chưa tìm thấy được, ví dụ sau khi khôi phục bản sao lưu cũ." |
+| Done | "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền." |
+| Entry lines | labels `Loại mục`, `Tên khác`, `Tag`, `Định dạng`, `Hình thức`, `Quốc gia`, `Ngôn ngữ gốc`, `Năm`, `Trạng thái phát hành`, `Trạng thái`, `Loại`, `Địa chỉ`; section `Nhận xét` |
+
+Other texts as slice 3.
+
+### Design
+- `vault`: `index_hooks.py` (new), `indexing.index_entry` (builds `IndexedEntry`, calls
+  hooks), `internal.names_of` (texts, primary first), `selectors.visible_entry_ids`,
+  `selectors.work_lines`, three `replica` paths re-index.
+- `assistant`: `entry_sources.py` (new), `indexing.index_entry_chunks` (shares the
+  per-page save with `index_source`), `chunking.entry_sections` (pure), `selectors`
+  (`visible_chunks`, `search_vault`, `SearchHit`, `index_counts` with entries), admin
+  (results, links, "Cập nhật chỉ mục"), schemas and API, migration `0002` (two
+  triggers, reversible).
+- `fiction`, `film`, `location`: `chunk_sources.py` and one `register` each.
+- `assistant` may import `reader` and `vault` (`index_hooks`, `selectors`, `services`)
+  (`test_architecture.py`: `CROSS_CUTTING_MAY_IMPORT`, `ALLOWED_NAMES` for
+  `apps.vault.index_hooks` and `apps.assistant.entry_sources`); import-linter layers get
+  `(index_hooks)` in vault and `(entry_sources)` in assistant.
+
+### Deferred
+Other kinds (notes, people, articles, collections) in the index; linked names (authors,
+cast) in an entry's text (owner, 2026-12-16: not now); metadata filters (tags, rating, status) and RAG scope
+(slice 6); a results screen outside admin (Phase 9).
+
+Decisions (owner, 2026-12-16): a "Tìm trong" choice with Tất cả by default; linked
+names (authors, cast) stay out of an entry's text.
