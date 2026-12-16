@@ -9,7 +9,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from django.conf import settings
+
+from apps.assistant.adapters import pack, write_rows
 from apps.assistant.indexing import index_source
+from apps.assistant.models import Chunk
 from apps.collection.services import add_item, create_collection
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
@@ -229,7 +233,16 @@ def _reader_pages(fixtures: Fixtures) -> None:
     )
     fixtures.private_ids.extend(page.pk for page in hidden)
     fixtures.private_names.extend(page.title for page in hidden)
-    index_source("ideaverse", [ScannedText(public.pk, public.title, "Visible sample")])
+    index_source(
+        "ideaverse",
+        [
+            ScannedText(
+                public.pk,
+                public.title,
+                "# Quartz mineral\nquartz\n# Gravel\nquartz quartz\n# Slate\nquartz elsewhere",
+            )
+        ],
+    )
     index_source(
         "canary-private",
         [
@@ -237,6 +250,18 @@ def _reader_pages(fixtures: Fixtures) -> None:
             for page in hidden
         ],
     )
+    # For "quartz", word ranks are Quartz mineral, Gravel, Slate. The visible
+    # vectors put Slate ahead in fusion. Hidden vectors would push both down
+    # enough for Gravel to win, even if a later page filter hid the PRIVATE hits.
+    for heading, vector in ((2, [0.0, 1.0]), (3, [0.6, 0.8])):
+        Chunk.objects.filter(page_id=public.pk, heading=heading).update(
+            vector=pack(vector), vector_model=settings.EMBED_MODEL
+        )
+    private_chunks = Chunk.objects.filter(source="canary-private")
+    private_chunks.update(vector=pack([1.0, 0.0]), vector_model=settings.EMBED_MODEL)
+    stale = private_chunks.earliest("number")
+    private_chunks.filter(pk=stale.pk).update(sensitivity=Sensitivity.PUBLIC)
+    write_rows(stale, public=True)
     PageHeading.objects.bulk_create(
         PageHeading(page=page, order=1, level=1, line=1, text=CANARY) for page in hidden
     )

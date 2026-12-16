@@ -7,7 +7,7 @@ from unicodedata import normalize
 
 from markdown_it.token import Token
 
-from shared.markdown.frontmatter import frontmatter_text, read_frontmatter
+from shared.markdown.frontmatter import frontmatter_plain, read_frontmatter
 from shared.markdown.parser import MARKDOWN
 from shared.markdown.render import link_text
 from shared.text import html_to_text
@@ -97,7 +97,7 @@ def page_sections(text: str) -> tuple[Section, ...]:
             skip_inline = index + 1
         elif kind == "front_matter" and token.map is not None:
             values, _ = read_frontmatter(token.content, token.map[0] + 2)
-            blocks.add(frontmatter_text(values, empty_null=True))
+            blocks.add(frontmatter_plain(values))
         elif kind == "inline" and index != skip_inline:
             plain = _inline(token.children or ())
             if (

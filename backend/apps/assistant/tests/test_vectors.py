@@ -1,52 +1,23 @@
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from json import dumps, loads
+from hashlib import sha256
 from socket import socket
-from sqlite3 import Connection
-from threading import Event, Thread
+from threading import Event
 from uuid import UUID
 
 import pytest
-from django.db import connections
 from django.test import override_settings
 
 from apps.assistant import adapters, indexing, vectors
 from apps.assistant.models import Chunk
+from apps.assistant.tests.ollama import Endpoint, ollama_stub
 from apps.reader.scan_hooks import ScannedText
 from shared.ids import new_id
-
-type Endpoint = tuple[str, list[tuple[str, object]]]
 
 
 @pytest.fixture
 def endpoint() -> Iterator[Endpoint]:
-    requests: list[tuple[str, object]] = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def do_POST(self) -> None:
-            body = loads(self.rfile.read(int(self.headers["Content-Length"])))
-            requests.append((self.path, body))
-            model = body["model"]
-            status = {"missing": 404, "server": 500, "redirect": 307}.get(model, 200)
-            self.send_response(status)
-            if status == 307:
-                self.send_header("Location", "/do-not-follow")
-            self.end_headers()
-            outputs = {
-                "bad_json": b"{",
-                "count": b'{"embeddings": []}',
-                "ragged": b'{"embeddings": [[1], [2, 3]]}',
-                "zero": b'{"embeddings": [[0, 0], [0, 0]]}',
-                "strings": b'{"embeddings": [["invalid"], ["invalid"]]}',
-            }
-            self.wfile.write(outputs.get(model, dumps({"embeddings": [[3, 4], [3, 4]]}).encode()))
-
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        thread = Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        yield f"http://127.0.0.1:{server.server_port}", requests
-        server.shutdown()
-        thread.join()
+    with ollama_stub() as stub:
+        yield stub
 
 
 def test_ollama_posts_only_the_embedding_contract(endpoint: Endpoint) -> None:
@@ -98,16 +69,6 @@ def test_embedding_rejects_non_loopback_endpoints(url: str) -> None:
         adapters.OllamaEmbedder(url, "sample").embed(["synthetic"], timeout=0)
 
 
-@pytest.fixture
-def worker_connections() -> Iterator[list[Connection]]:
-    handles: list[Connection] = []
-    yield handles
-    # Django keeps shared in-memory SQLite handles open even after close().
-    # The main test connection remains open, so these worker handles can close.
-    for handle in handles:
-        handle.close()
-
-
 @pytest.mark.django_db
 def test_embedding_batches_in_number_order_and_replaces_only_missing_or_old_model() -> None:
     page: UUID = new_id()
@@ -142,6 +103,26 @@ def test_embedding_batches_in_number_order_and_replaces_only_missing_or_old_mode
 
 
 @pytest.mark.django_db
+def test_empty_heading_chunk_hash_matches_the_text_sent_to_ollama() -> None:
+    indexing.index_source("ideaverse", [ScannedText(new_id(), "Map", "#\n\nbody")])
+    sent: list[str] = []
+
+    class RecordingEmbedder:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            sent.extend(texts)
+            return [[1.0]]
+
+    assert vectors.embed_pending(embedder=RecordingEmbedder()) == 1
+    assert sent == ["Map\n\nbody"]
+    chunk = Chunk.objects.get()
+    assert (chunk.heading, chunk.path, chunk.sha256) == (
+        1,
+        "",
+        sha256(sent[0].encode("utf-8")).hexdigest(),
+    )
+
+
+@pytest.mark.django_db
 def test_vector_reply_for_changed_sha_is_discarded() -> None:
     page = new_id()
     indexing.index_source("ideaverse", [ScannedText(page, "Map", "old")])
@@ -158,7 +139,7 @@ def test_vector_reply_for_changed_sha_is_discarded() -> None:
     assert Chunk.objects.get().body == "new"
 
 
-@pytest.mark.django_db(transaction=True)
+@pytest.mark.usefixtures("vector_worker_db")
 @pytest.mark.parametrize(
     ("error_name", "problem"),
     [
@@ -176,23 +157,25 @@ def test_vector_reply_for_changed_sha_is_discarded() -> None:
             "Ollama báo lỗi khi tính vector (mã 500). Thử lại bằng nút “Tính vector”.",
         ),
         ("OllamaNotConfigured", "Chưa đặt Ollama cho app này."),
+        (
+            "RuntimeError",
+            "Tính vector bị dừng vì lỗi trong app. Thử lại bằng nút “Tính vector”.",
+        ),
     ],
 )
 def test_only_one_thread_runs_and_clean_run_clears_error(
     monkeypatch: pytest.MonkeyPatch,
     error_name: str,
     problem: str,
-    worker_connections: list[Connection],
 ) -> None:
     indexing.index_source("ideaverse", [ScannedText(new_id(), "Map", "text")])
     entered, release = Event(), Event()
 
     class Error:
         def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-            worker_connections.append(connections["default"].connection)
             entered.set()
             assert release.wait(5)
-            error = getattr(adapters, error_name)
+            error = RuntimeError if error_name == "RuntimeError" else getattr(adapters, error_name)
             raise error(500) if error_name == "OllamaFailed" else error()
 
     assert vectors.start_vectors() is None
@@ -214,7 +197,6 @@ def test_only_one_thread_runs_and_clean_run_clears_error(
 
         class Ready:
             def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-                worker_connections.append(connections["default"].connection)
                 return [[1.0]] * len(texts)
 
         monkeypatch.setattr(vectors, "default_embedder", Ready)

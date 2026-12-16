@@ -268,6 +268,18 @@ def test_search_api_enforces_raw_length(query: str) -> None:
     assert client.post(API, {"text": query}, content_type="application/json").status_code == 422
 
 
+def test_search_api_returns_null_anchor_for_a_hit_without_a_heading() -> None:
+    _add("ideaverse", "Map", "needle")
+    client = make_owner_client()
+
+    response = client.post(API, {"text": "needle"}, content_type="application/json")
+
+    assert response.status_code == 200
+    [hit] = response.json()["results"]
+    assert hit["heading"] is None
+    assert hit["anchor"] is None
+
+
 def test_search_api_requires_csrf() -> None:
     login = make_owner_client()
     csrf_client = Client(enforce_csrf_checks=True)

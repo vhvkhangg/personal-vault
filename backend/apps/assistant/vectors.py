@@ -54,10 +54,7 @@ def embed_pending(*, embedder: Embedder) -> int:
     pending = Chunk.objects.filter(Q(vector__isnull=True) | ~Q(vector_model=model))
     stored = 0
     while batch := list(pending.order_by("number")[:16]):
-        texts = [
-            embed_text(chunk.title, (chunk.path,) if chunk.path else (), chunk.body)
-            for chunk in batch
-        ]
+        texts = [embed_text(chunk.title, chunk.path, chunk.body) for chunk in batch]
         vectors = embedder.embed(texts, timeout=120)
         if len(vectors) != len(batch) or len({len(vector) for vector in vectors}) != 1:
             raise OllamaFailed(0)
@@ -112,7 +109,11 @@ def _worker() -> None:
                 _rescan = False
     except Exception as error:
         with _STATE:
-            _problem = _problem_text(error) if isinstance(error, OllamaError) else _failure(0)
+            _problem = (
+                _problem_text(error)
+                if isinstance(error, OllamaError)
+                else "Tính vector bị dừng vì lỗi trong app. Thử lại bằng nút “Tính vector”."
+            )
             _rescan = False
             _RUN.release()
         _LOG.warning("Vector run failed type=%s", type(error).__name__)

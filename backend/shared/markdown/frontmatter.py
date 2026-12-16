@@ -13,22 +13,34 @@ _ANCHOR = "Frontmatter dùng &/* của YAML; app bỏ qua frontmatter này."
 _SYNTAX = "Frontmatter lỗi ở dòng {line}."
 
 
-def _value_text(value: YamlValue, *, empty_null: bool) -> str:
-    if value is None and empty_null:
-        return ""
+def _value_text(value: YamlValue) -> str:
     return value if isinstance(value, str) else dumps(value, ensure_ascii=False)
 
 
-def frontmatter_text(frontmatter: dict[str, YamlValue], *, empty_null: bool = False) -> str:
+def _format_frontmatter(frontmatter: dict[str, YamlValue]) -> str:
     return "\n".join(
         f"{key}: "
-        + (
-            ", ".join(_value_text(item, empty_null=empty_null) for item in value)
-            if isinstance(value, list)
-            else _value_text(value, empty_null=empty_null)
-        )
+        + (", ".join(map(_value_text, value)) if isinstance(value, list) else _value_text(value))
         for key, value in frontmatter.items()
     )
+
+
+def frontmatter_text(frontmatter: dict[str, YamlValue]) -> str:
+    return _format_frontmatter(frontmatter)
+
+
+def _blank_nulls(value: YamlValue) -> YamlValue:
+    if value is None:
+        return ""
+    if isinstance(value, list):
+        return [_blank_nulls(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _blank_nulls(item) for key, item in value.items()}
+    return value
+
+
+def frontmatter_plain(frontmatter: dict[str, YamlValue]) -> str:
+    return _format_frontmatter({key: _blank_nulls(value) for key, value in frontmatter.items()})
 
 
 def _mapping(node: MappingNode) -> dict[str, YamlValue]:

@@ -25,8 +25,6 @@ else:
 
 @admin.register(Chunk)
 class ChunkAdmin(ChunkAdminBase):
-    list_display = ("number",)
-
     def has_module_permission(self, request: HttpRequest) -> bool:
         return False
 

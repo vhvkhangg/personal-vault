@@ -40,8 +40,8 @@ def test_title_only_chunk_and_embedding_format() -> None:
     [chunk] = chunking.chunk_page("Only title", ())
 
     assert (chunk.order, chunk.heading, chunk.path, chunk.body) == (1, None, (), "")
-    assert chunking.embed_text("Only title", (), "") == "Only title\n\n"
+    assert chunking.embed_text("Only title", "", "") == "Only title\n\n"
     assert (
-        chunking.embed_text("Title", ("Top", "Sub"), "Body")
+        chunking.embed_text("Title", "Top \u203a Sub", "Body")
         == "Title \u203a Top \u203a Sub\n\nBody"
     )

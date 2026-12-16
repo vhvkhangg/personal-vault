@@ -67,8 +67,14 @@ def test_models_name_owner_visible_fields_and_constraints(model: Any) -> None:
             request.user = User(is_staff=True, is_superuser=True)
             setattr(request, REQUEST_MODE_ATTR, PrivacyMode.PRIVATE)
             readonly_fields = model_admin.get_readonly_fields(request)
+            changelist = f"{model._meta.app_label}_{model._meta.model_name}_changelist"
+            list_display = (
+                model_admin.list_display
+                if any(getattr(url, "name", None) == changelist for url in model_admin.get_urls())
+                else ()
+            )
             for option in (
-                model_admin.list_display,
+                list_display,
                 model_admin.list_filter,
                 model_admin.fields or (),
                 model_admin.readonly_fields,
@@ -82,7 +88,7 @@ def test_models_name_owner_visible_fields_and_constraints(model: Any) -> None:
                         visible.add(item)
                     elif inspect.isclass(item) and issubclass(item, admin.SimpleListFilter):
                         assert item.title, item.__name__
-            for column in (*model_admin.list_display, *readonly_fields):
+            for column in (*list_display, *readonly_fields):
                 accessor = getattr(model_admin, column, None) if isinstance(column, str) else column
                 if callable(accessor):
                     assert getattr(accessor, "short_description", None), column

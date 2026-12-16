@@ -44,5 +44,6 @@ def chunk_page(title: str, sections: Sequence[Section]) -> list[ChunkText]:
     return chunks or [ChunkText(1, None, (), "")]
 
 
-def embed_text(title: str, path: Sequence[str], body: str) -> str:
-    return f"{PATH_SEPARATOR.join((title, *path))}\n\n{body}"
+def embed_text(title: str, path: str, body: str) -> str:
+    location = f"{title}{PATH_SEPARATOR}{path}" if path else title
+    return f"{location}\n\n{body}"

@@ -7,14 +7,19 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from django.db import connection
 from django.http import HttpResponse
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 
+from apps.assistant.models import Chunk
+from apps.assistant.tests.ollama import ollama_stub
 from apps.feed import adapters as feed_adapters
 from apps.media.models import Media
 from apps.media.tests.factories import configure_drive
@@ -29,6 +34,8 @@ from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_privat
 from tests.canary.probes import (
     ALLOWLIST,
     ALLOWLIST_PREFIXES,
+    ASSISTANT_MEANING,
+    ASSISTANT_SEARCH,
     PRIVATE_IMAGE_DUPLICATE,
     PROBES,
     Probe,
@@ -74,11 +81,20 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
 
 
 @pytest.fixture
-def fixtures(settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fixtures:
+def fixtures(
+    settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> Iterator[Fixtures]:
     configure_drive(settings, tmp_path, monkeypatch)
     built = build_fixtures()
     monkeypatch.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
-    return built
+    callspec = getattr(request.node, "callspec", None)
+    probe = callspec.params.get("probe") if callspec is not None else None
+    if probe is not None and probe.endpoint == ASSISTANT_SEARCH:
+        with ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, _):
+            settings.OLLAMA_URL = url
+            yield built
+    else:
+        yield built
 
 
 def test_every_endpoint_is_probed_or_allowlisted() -> None:
@@ -196,6 +212,39 @@ def test_public_responses_ignore_private_data(
     without_private = snapshot_public([probe], fixtures, owner)
     changed = [path for path in with_private if with_private[path] != without_private[path]]
     assert changed == []
+
+
+@pytest.mark.django_db
+@each([ASSISTANT_MEANING])
+def test_assistant_probe_exercises_meaning_and_stale_public_words(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    [request] = all_requests(probe, fixtures)
+
+    with CaptureQueriesContext(connection) as queries:
+        response = send(owner, probe, request)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["words_only"] is None
+    [hit] = data["results"]
+    assert hit["path"] == "Slate"
+    assert any("CREATE VIRTUAL TABLE temp.assistant_words_visible" in q["sql"] for q in queries)
+    assert positive_control([probe], fixtures, owner) == []
+
+
+@pytest.mark.django_db
+@each([ASSISTANT_MEANING])
+def test_assistant_probe_ignores_private_vectors_when_public_has_none(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    Chunk.objects.filter(source="ideaverse").update(vector=None)
+
+    before = snapshot_public([probe], fixtures, owner)
+    [(status, body)] = before.values()
+    assert status == 200
+    assert json.loads(body)["words_only"] == "no_vectors"
+    delete_private(fixtures)
+    assert snapshot_public([probe], fixtures, owner) == before
 
 
 @pytest.mark.django_db

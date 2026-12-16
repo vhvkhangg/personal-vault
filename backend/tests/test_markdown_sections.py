@@ -1,4 +1,6 @@
-from shared.markdown import parse_page
+from unicodedata import normalize
+
+from shared.markdown import Section, page_sections, parse_page
 
 TEXT = """---
 name: Fi el
@@ -50,8 +52,6 @@ West
 
 
 def test_sections_keep_reader_heading_numbers_plain_blocks_and_paths() -> None:
-    from shared.markdown import page_sections
-
     sections = page_sections(TEXT)
     assert [section.heading for section in sections] == [
         None,
@@ -64,7 +64,7 @@ def test_sections_keep_reader_heading_numbers_plain_blocks_and_paths() -> None:
         ("Khác",),
     ]
     assert sections[0].text == (
-        'name: Fi el\ntags: đá, gió\nempty:\nmap: {"shape": ["round", null]}\n\nDấu â.'
+        'name: Fi el\ntags: đá, gió\nempty:\nmap: {"shape": ["round", ""]}\n\nDấu â.'
     )
     assert sections[1].text == (
         "alias Map > North North Map\ncaption alt with x, y, bold\nline two.\n\n"
@@ -76,8 +76,6 @@ def test_sections_keep_reader_heading_numbers_plain_blocks_and_paths() -> None:
 
 
 def test_empty_intro_and_heading_are_kept_and_inline_heading_is_plain() -> None:
-    from shared.markdown import Section, page_sections
-
     assert page_sections("# [[Note#Top|Alias]] $x$ ![flag](flag.png)\n## Next") == (
         Section(None, (), ""),
         Section(1, ("Alias x flag",), ""),
@@ -93,9 +91,27 @@ def test_frontmatter_formatter_keeps_reader_display_for_nested_values() -> None:
     )
 
 
-def test_only_the_first_paragraph_of_a_quote_can_open_a_callout() -> None:
-    from shared.markdown import page_sections
+def test_plain_frontmatter_blanks_top_level_and_nested_nulls() -> None:
+    from shared.markdown.frontmatter import frontmatter_plain
 
+    assert frontmatter_plain(parse_page(TEXT).frontmatter) == (
+        'name: Fi el\ntags: đá, gió\nempty: \nmap: {"shape": ["round", ""]}'
+    )
+
+
+def test_sections_normalize_heading_and_body_to_nfc() -> None:
+    decomposed = normalize("NFD", "Linh văn")
+    assert decomposed != "Linh văn"
+    _, section = page_sections(f"# {decomposed}\n{decomposed}")
+    assert section == Section(1, ("Linh văn",), "Linh văn")
+
+
+def test_sections_collapse_three_blank_lines_and_remove_trailing_spaces() -> None:
+    [section] = page_sections("first  \n\n\n\nsecond  \n")
+    assert section.text == "first\n\nsecond"
+
+
+def test_only_the_first_paragraph_of_a_quote_can_open_a_callout() -> None:
     [section] = page_sections("> [!note]- Heading\n> Body\n>\n> [!note] Ordinary text")
     assert section.text == "Heading\nBody\n\n[!note] Ordinary text"
     [escaped] = page_sections(r"> \[!note] Literal marker")

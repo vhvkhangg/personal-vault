@@ -1,12 +1,15 @@
+from collections.abc import Callable
 from pathlib import Path
 from socket import socket
+from threading import Event
 
 import pytest
-from django.test import Client
+from django.test import Client, override_settings
 from pytest_django.fixtures import Settings
 
 from apps.assistant import vectors
 from apps.assistant.models import Chunk
+from apps.assistant.tests.ollama import ollama_stub
 from apps.reader.models import Page
 from tests.helpers import make_owner_client, unlock
 
@@ -59,36 +62,36 @@ def test_admin_word_search_title_anchor_location_and_escaping(
     )
     owner.post(SCAN)
     page = Page.objects.get(title="Stone & Wind")
+    title_only = Page.objects.get(title="Linh Văn")
 
     html = owner.post(SEARCH, {"q": "Linh văn"}).content.decode()
     assert "Kết quả cho “Linh văn” (2 trang)" in html
     assert html.rindex(">Linh Văn</a>") < html.rindex(">Stone &amp; Wind</a>")
     assert f'href="{READ}{page.pk}#h-2"' in html
+    assert f'href="{READ}{title_only.pk}">Linh Văn</a>' in html
     assert "Ideaverse / CORE / Maps" in html
     assert "Năng lực \u203a Linh văn" in html
     assert "&lt;caption&gt;" in html
 
 
-def test_admin_semantic_match_and_edit_rescan(
-    owner: Client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from apps.assistant import admin
-
+def test_admin_semantic_match_and_edit_rescan(owner: Client, tmp_path: Path) -> None:
     root = tmp_path / "Lantern.md"
     root.write_text("# First\nnew apprentice\n# Sư phụ\nmaster of the forge", encoding="utf-8")
     owner.post(SCAN)
 
+    def meaning(texts: list[str]) -> list[list[float]]:
+        return [
+            [1.0, 0.0] if "forge" in text or "người dạy" in text else [0.0, 1.0] for text in texts
+        ]
+
     class Meaning:
         def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-            return [
-                [1.0, 0.0] if "forge" in text or "người dạy" in text else [0.0, 1.0]
-                for text in texts
-            ]
+            return meaning(texts)
 
-    monkeypatch.setattr(admin, "default_embedder", Meaning)
     assert vectors.embed_pending(embedder=Meaning()) == 2
 
-    html = owner.post(SEARCH, {"q": "người dạy"}).content.decode()
+    with ollama_stub(meaning) as (url, _), override_settings(OLLAMA_URL=url):
+        html = owner.post(SEARCH, {"q": "người dạy"}).content.decode()
     assert "#h-2" in html
     assert "master of the forge" in html
 
@@ -113,36 +116,48 @@ def test_search_admin_feedback(owner: Client, query: str, message: str) -> None:
     assert message in owner.post(SEARCH, {"q": query}).content.decode()
 
 
+@pytest.mark.django_db(transaction=True)
 def test_vector_status_and_buttons(
-    owner: Client, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    owner: Client, tmp_path: Path, settings: Settings, vector_worker_db: Callable[[], None]
 ) -> None:
-    from apps.assistant import admin
-
     (tmp_path / "Many.md").write_text("# Draft\nbody\n" * 1024, encoding="utf-8")
     owner.post(SCAN)
-    monkeypatch.setattr(admin, "vector_status", lambda: vectors.VectorStatus(True, None))
     html = owner.get(SEARCH).content.decode()
     assert "Chỉ mục: 1 024 đoạn từ 1 trang." in html
-    assert "Vector: 0 / 1 024 đoạn, đang tính…" in html
     assert owner.get(VECTORS).status_code == 405
     assert "Chưa đặt Ollama cho app này." in owner.post(VECTORS, follow=True).content.decode()
 
-    settings.OLLAMA_URL = "http://127.0.0.1:11434"
-    monkeypatch.setattr(admin, "start_vectors", lambda: None)
-    assert (
-        "Đang tính vector ở nền. Tải lại trang để xem tiến độ."
-        in owner.post(VECTORS, follow=True).content.decode()
-    )
+    entered, release = Event(), Event()
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        entered.set()
+        assert release.wait(15)
+        return [[1.0] for _ in texts]
+
+    with ollama_stub(embed) as (url, _):
+        settings.OLLAMA_URL = url
+        try:
+            html = owner.post(VECTORS, follow=True).content.decode()
+            assert "Đang tính vector ở nền. Tải lại trang để xem tiến độ." in html
+            assert entered.wait(15)
+            assert "Vector: 0 / 1 024 đoạn, đang tính…" in html
+        finally:
+            release.set()
+            vector_worker_db()
+    finished = owner.get(SEARCH).content.decode()
+    assert "Vector: 1 024 / 1 024 đoạn." in finished
+    assert ", đang tính…" not in finished
 
 
+@pytest.mark.django_db(transaction=True)
 def test_admin_ollama_off_retains_word_hits_and_displays_problem(
-    owner: Client, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+    owner: Client, tmp_path: Path, settings: Settings, vector_worker_db: Callable[[], None]
 ) -> None:
-    from apps.assistant import admin
-
     (tmp_path / "Lantern.md").write_text("glow", encoding="utf-8")
     owner.post(SCAN)
-    vectors.embed_pending(embedder=MeaningFixture())
+    assert vectors.embed_pending(embedder=MeaningFixture()) == 1
+    (tmp_path / "Pending.md").write_text("needs a vector", encoding="utf-8")
+    owner.post(SCAN)
 
     with socket() as unavailable:
         unavailable.bind(("127.0.0.1", 0))
@@ -150,12 +165,14 @@ def test_admin_ollama_off_retains_word_hits_and_displays_problem(
         problem = (
             f"Không kết nối được Ollama ở {settings.OLLAMA_URL}. Mở Ollama rồi bấm “Tính vector”."
         )
-        monkeypatch.setattr(admin, "vector_status", lambda: vectors.VectorStatus(False, problem))
-
+        response = owner.post(VECTORS)
+        vector_worker_db()
+        assert response.status_code == 302
+        status = owner.get(SEARCH).content.decode()
+        assert "Lần tính vector gần nhất lỗi: " + problem in status
         html = owner.post(SEARCH, {"q": "glow"}).content.decode()
 
     assert "Chỉ tìm theo từ: không kết nối được Ollama. Mở Ollama rồi tìm lại." in html
-    assert "Lần tính vector gần nhất lỗi: " + problem in html
     assert ">Lantern</a>" in html
 
 

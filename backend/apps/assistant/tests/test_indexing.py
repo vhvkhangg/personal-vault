@@ -1,16 +1,19 @@
 from datetime import UTC, datetime
 from pathlib import Path
+from unicodedata import normalize
 
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from apps.assistant.adapters import UnconfiguredEmbedder
 from apps.assistant.models import Chunk
+from apps.assistant.selectors import search_pages
 from apps.reader import scan_hooks, sources
 from apps.reader.adapters import LocalFolder
 from apps.reader.models import Page
 from apps.reader.services import scan_source
-from shared.privacy import Sensitivity
+from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
@@ -46,6 +49,19 @@ def test_scan_indexes_normalized_chunks_and_rescan_leaves_them_untouched(
         row["sql"].startswith(writes) and "assistant_" in row["sql"]
         for row in queries.captured_queries
     )
+
+
+def test_scan_indexes_decomposed_heading_and_body_as_searchable_nfc(
+    source: sources.Source, tmp_path: Path
+) -> None:
+    text = normalize("NFD", "Linh văn")
+    (tmp_path / "Map.md").write_text(f"# {text}\n{text}", encoding="utf-8")
+    scan_source(source, now=NOW)
+
+    assert _rows("SELECT path, body FROM assistant_words_public") == [("linh văn", "linh văn")]
+    result = search_pages("Linh văn", mode=PrivacyMode.PUBLIC, embedder=UnconfiguredEmbedder())
+    [hit] = result.results
+    assert (hit.heading, hit.path, hit.excerpt) == (1, "Linh văn", "Linh văn")
 
 
 def test_scan_reuses_vectors_when_chunks_move_or_keep_their_text(

@@ -122,6 +122,14 @@ PRIVATE_IMAGE_DUPLICATE = Probe(
     mutates=True,
 )
 
+ASSISTANT_SEARCH = ("POST", "/api/assistant/search")
+ASSISTANT_MEANING = Probe(
+    endpoint=ASSISTANT_SEARCH,
+    path=ASSISTANT_SEARCH[1],
+    body=json.dumps({"text": "quartz"}),
+    returns_data=True,
+)
+
 PROBES = [
     Probe(
         endpoint=("POST", "/api/assistant/search"),
@@ -135,6 +143,7 @@ PROBES = [
         body=json.dumps({"text": NAME}),
         returns_data=True,
     ),
+    ASSISTANT_MEANING,
     Probe(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", returns_data=True),
     Probe(
         endpoint=("GET", "/api/reader/pages/{page_id}"),

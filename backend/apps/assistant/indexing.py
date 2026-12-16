@@ -52,7 +52,7 @@ def _save_page(
     updated = 0
     for part in chunk_page(page.title, page_sections(page.text)):
         path = PATH_SEPARATOR.join(part.path)
-        digest = sha256(embed_text(page.title, part.path, part.body).encode("utf-8")).hexdigest()
+        digest = sha256(embed_text(page.title, path, part.body).encode("utf-8")).hexdigest()
         desired = (page.title, part.heading, path, part.body, digest, sensitivity)
         chunk: Chunk | None = by_order.pop(part.order, None)
         if chunk is None:
