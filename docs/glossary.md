@@ -61,6 +61,10 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Thường dùng | Common | A reference row shown first in pickers |
 | Tìm kiếm chung | Global search | Search over every module, grouped by module |
 | Tìm trong module | Module search | Search within one module, paged |
+| Tìm trong vault | Reader search | Search over vault pages by words and meaning, opening the best heading |
+| Trợ lý | Assistant (`assistant`) | The chunk index, Reader search and (later) RAG answers |
+| Đoạn | Chunk (`assistant.Chunk`) | A piece of a page under one heading, with words, vector and sensitivity |
+| Vector | Embedding | Numbers Ollama computes for a chunk's meaning |
 | Chuỗi đánh dấu | Canary (`CANARY-PRIVATE`) | Marker in PRIVATE test data to detect leaks |
 | Lát cắt | Slice | A small feature done end to end, spec to commit |
 | Trích dẫn | Citation | A link from a RAG answer to its source heading |

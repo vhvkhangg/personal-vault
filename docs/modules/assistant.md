@@ -1,0 +1,266 @@
+# Assistant (`assistant`)
+
+Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 8 ([roadmap.md](../roadmap.md)
+→ Phase 8). Requirements: [PROJECT-BRIEF.md](../PROJECT-BRIEF.md) §8 (search and RAG).
+Pages and the shared parser: [reader.md](reader.md).
+
+## Purpose
+The owner asks questions about the vault and finds things in it by meaning, not only by
+exact words. Everything runs on the owner's machines: text goes to the local Ollama only,
+never to a cloud service. The assistant keeps one **chunk index** (a chunk, "đoạn", is
+a piece of a page under one heading) with each chunk's sensitivity, words (FTS5, BM25)
+and vector (Ollama embedding). Reader search (this slice) and RAG answers (slice 6)
+both read it, so a result or a citation opens the Reader at the right heading.
+
+## Slice 3 — chunk index and Reader search
+
+### What the owner gets
+- After every Quét lại Ideaverse, the index follows the vault: new and changed sections
+  are re-cut at once, so search by words works right away; vectors for them are
+  computed in the background by Ollama, so search by meaning follows a few minutes later.
+- A search box in the Reader: "Tìm trong vault". The results are pages, each opened at
+  its best-matching heading, with a short excerpt. Words and meaning are combined:
+  `người dạy Lam Phong` finds the section "Sư phụ" of `Lam Phong` even without the word.
+- Without Ollama (closed, not installed, model not pulled) search still works by words,
+  and the page says why it is words only.
+- Stories, films and places join the index in slice 4; answers come in slice 6.
+
+### Sensitivity (fail-closed)
+- A chunk's sensitivity is its page's: the page's source sensitivity
+  (`reader.sources.sensitivity_of`), so Ideaverse chunks are PUBLIC and a chunk of an
+  unconfigured source is PRIVATE. Stored on the chunk; every index pass of a source
+  rewrites it (re-flag), so a source that becomes PRIVATE is hidden at the next scan.
+- A chunk is visible when both hold: mode PRIVATE, or its stored sensitivity is PUBLIC;
+  and its page is in `reader.selectors.visible_pages(mode=…)`. Both checks, so a stale
+  flag can never show a hidden page.
+- PRIVATE chunks never change a PUBLIC answer, not even its order: BM25 uses statistics
+  of the whole FTS table, so there are **two FTS tables**: `assistant_words_public`
+  (PUBLIC chunks only) and `assistant_words_all` (every chunk). PUBLIC mode queries the
+  first, PRIVATE the second. Vector scores and the fusion use only visible chunks.
+  Whether the search is "words only" is decided on visible chunks too.
+- Indexing reads every page (PRIVATE ones too): it gets the texts from the scan itself
+  (Design), never through `api` or `admin`.
+- Query words go in POST bodies, never in a URL, a `<title>` or a log. Logs carry
+  source keys, counts and durations only.
+
+### Sections (`shared/markdown/sections.py`, pure)
+`page_sections(text) -> tuple[Section, ...]` with `Section(heading, path, text)`: the
+same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n`.
+- A section starts at each heading and runs to the next heading of any level;
+  `heading` is that heading's order (`None` for the text before the first heading).
+  `path` is the plain texts of the headings that contain it, outermost first, ending
+  with its own (`("Năng lực", "Linh văn")`); `()` before the first heading.
+- `text` is plain text, NFC, blocks separated by one blank line, trailing spaces and
+  extra blank lines removed:
+  - paragraphs: inline text; a link as the Reader shows it (alias, else
+    `target > heading`, else the target or heading); inline code and math as written;
+    an image's alt text; inline HTML tags dropped, their text kept; line breaks kept;
+  - list items: one line each, starting `- ` (any list);
+  - tables: one line per row, cells joined by ` | `;
+  - blockquotes and callouts: their content; a callout's `[!type]`, `+` or `-` marker
+    dropped, its title kept;
+  - code blocks, math blocks: their content as written; HTML blocks: their text
+    (`shared.text.html_to_text`);
+  - `%%` comments: absent (as in the parser); horizontal rules: nothing.
+- The frontmatter, when not empty, opens the first section as `key: value` lines
+  (lists joined by `, `, null as empty), the same text as the Reader's Thuộc tính:
+  `frontmatter_text` moves from `reader/admin.py` to `shared/markdown/frontmatter.py`
+  and both use it.
+
+### Chunks (`apps/assistant/chunking.py`, pure)
+`chunk_page(title, sections) -> list[ChunkText]` with
+`ChunkText(order, heading, path, body)`:
+- one chunk per section with a non-empty `text`; a section longer than 1 500 characters
+  is cut into several chunks of at most 1 500 (same `heading` and `path`): at blank
+  lines first, then at line ends, then at the last space before 1 500, then hard;
+- a page with no chunk (empty, only headings) gets one chunk with heading `None` and an
+  empty body, so its title is still found;
+- `order` 1, 2, … in the page.
+- The text sent to Ollama is `"{title} › {path joined by ' › '}\n\n{body}"` (without
+  ` › …` when `path` is empty); `sha256` is that text's SHA-256.
+- Size (estimate): Ideaverse today (259 pages, ~390 KB, ~680 headings) gives about
+  1 000 chunks.
+
+### Index (models, local to each machine, not synced)
+| Model | Fields | Notes |
+|:-|:-|:-|
+| `Chunk` | `id` UUIDv7; `number` (positive big int, unique: the FTS rowid); `page_id` (UUID, index; no foreign key: slice 4 adds entries); `source` (≤ 40); `order`; `heading` (int, null); `title`, `path`, `body` (text); `sha256` (64); `sensitivity` (`Sensitivity`); `vector` (bytes, null: float32 little-endian); `vector_model` (≤ 100, blank) | Unique (`page_id`, `order`); index (`source`); `__str__` = id; verbose "đoạn" / "đoạn" |
+
+- FTS5 tables (migration, `RunSQL` as vault's): `assistant_words_public` and
+  `assistant_words_all`, columns `title`, `path`, `body`, tokenizer
+  `unicode61 remove_diacritics 0` (diacritics matter, as vault search), rowid =
+  `Chunk.number`. They hold `shared.text.normalize_name` of each column.
+- `Chunk` is `NOT_SYNCED` in `test_outbox_complete.py` ("built on each machine from its
+  own copy of the vault and its own Ollama"). Backups copy it with the database
+  (~5 MB with vectors, estimate); after a restore the next scan fixes it.
+
+### Keeping the index in step
+- `index_source(source_key, pages)` runs **inside the scan's transaction**, after the
+  pages are written: a failure rolls the whole scan back, so index and pages never
+  disagree. `pages` is every page of the source after the scan, each
+  `ScannedText(page_id, title, text)`: `text` is the decoded text when the file was
+  read, `""` for a page over 2 MB or not UTF-8 (title-only chunk), `None` when the
+  file could not be read this time (its chunks are kept).
+- For each page with a text: the wanted chunks replace the stored ones when any field
+  differs (`order`, `heading`, `path`, `title`, `body`, `sha256`); a new chunk whose
+  `sha256` equals a stored chunk of the same page keeps that chunk's vector and model,
+  so an unchanged section is never embedded again.
+- Chunks of the source whose page is not in `pages` are deleted (renamed or removed
+  pages). FTS rows are written and deleted with their chunks, in the same transaction.
+- Every chunk of the source gets `sensitivity_of(source)`; a chunk that changes moves
+  in or out of `assistant_words_public`.
+- After the transaction commits, the background vector run starts
+  (`transaction.on_commit`).
+
+### Vectors (Ollama, `apps/assistant/adapters.py`)
+- `Embedder` Protocol: `embed(texts: list[str], *, timeout: float) -> list[list[float]]`.
+  The real one POSTs `{OLLAMA_URL}/api/embed` with `{"model": EMBED_MODEL, "input":
+  texts, "truncate": true}` through `urllib.request` (standard library, no new
+  dependency) and reads `embeddings` (Ollama returns unit-length vectors, verified on
+  Context7 2026-12-16). Errors: connection refused or timeout → `OllamaUnavailable`;
+  HTTP 404 → `EmbedModelMissing`; any other non-200 → `OllamaFailed(status)`; a reply
+  without one vector per text, or vectors of different lengths → `OllamaFailed(0)`.
+- Settings: `OLLAMA_URL` (`None` in `base` and `test`; `"http://127.0.0.1:11434"` in
+  `dev` and `prod`), `EMBED_MODEL = "bge-m3"` in `base` (the final model is chosen
+  with the evaluation set, slice 7). `None` → `OllamaNotConfigured`; no test calls a
+  real Ollama.
+- `embed_pending(*, embedder)`: takes chunks whose `vector` is null or whose
+  `vector_model` differs from `EMBED_MODEL`, 16 at a time in `number` order, timeout
+  120 s per batch (a cold model load on the laptop is slow, estimate), and stores each
+  vector unless the chunk's `sha256` changed meanwhile (a scan ran). Stops when none is
+  left or at the first error. Vectors are stored after normalising to unit length.
+- `start_vectors()`: runs `embed_pending` in one daemon thread (`pv-vectors`, its own
+  database connection as `sync.timer`); a second call while one runs does nothing.
+  Not configured → does nothing. Started after each scan and by the button "Tính vector".
+- Status (process memory, reset on restart): running or not, and the last run's
+  problem text (cleared when a run ends without error). Logs: counts, durations and the
+  error type only.
+
+### Search (`apps/assistant/selectors.py`)
+`search_chunks(text, *, mode, embedder) -> ChunkSearch(hits, words_only)`:
+1. `normalize_name(text)`; no letter or digit, or more than 200 characters → no hits
+   (the views say so before calling).
+2. **Words**: the mode's FTS table, `MATCH` the query's words joined by `OR` (each
+   quoted, as `vault.adapters.words_match`), restricted to visible chunks in the SQL
+   before the limit, ordered by `bm25(table, 5.0, 2.0, 1.0)` (title, path, body), then
+   `number`; the best 50.
+3. **Meaning**: when the embedder is configured and at least one visible chunk has a
+   vector of `EMBED_MODEL`: the query's vector (timeout 10 s), the dot product with every
+   such visible chunk (`math.sumprod`, standard library; 1 000 × 1 024 in 37 ms on the
+   laptop, measured 2026-12-16), the best 50 by score, then `number`. Any Ollama error → no meaning list,
+   `words_only` set with its reason.
+4. **Fusion** (reciprocal rank fusion): score = Σ 1 / (60 + rank) over the lists the
+   chunk is in (rank from 1); ties by best word rank, then `number`.
+- `words_only` is one of `None` (both used), `no_vectors`, `not_configured`,
+  `unavailable`, `model_missing`, `failed`.
+
+`search_pages(text, *, mode, embedder) -> PageSearch(results, words_only)` (Reader
+search): each page's best chunk, in fused order, at most 20 pages; pages whose
+`normalize_name(title)` equals the normalized query move to the front, in fused order.
+A result: page id, title, folder, source label, `heading` (order or `None`), `path`
+joined by ` › `, and an excerpt of `body`: from 60 characters before the first
+occurrence of any query word in `body.casefold()` (moved to the next space), 200
+characters, line breaks as spaces, `…` where cut; no word found → the first 200
+characters.
+
+### Reader search (admin)
+- The read views (start and page) get a form above the tree: input `q` (label "Tìm trong
+  vault", `autocomplete="off"`, `maxlength="200"`) and the button "Tìm"; POST to
+  `admin/assistant/chunk/search/`.
+- That view (PRIVATE-mode tool like the read views; a GET shows the box and the status)
+  renders the Reader layout: the tree on the left, the results in the middle, the
+  status and the button "Tính vector" on the right. `<title>` "Đọc vault".
+- Results: "Kết quả cho “{q}” ({n} trang)", then per result: the title linking to its
+  read view at `#h-{heading}` (no anchor when `None`), the location (`Ideaverse / CORE /
+  Nhân Vật`), the path when not empty, the excerpt. Every field is escaped.
+- Status: "Chỉ mục: {chunks} đoạn từ {pages} trang." and "Vector: {with} / {chunks}
+  đoạn." with ", đang tính…" while running; the problem text when the last run failed.
+- `ChunkAdmin` is read-only and hidden from the admin index (`has_module_permission`
+  False); it exists for the URLs.
+- "Tính vector" (POST `admin/assistant/chunk/vectors/`) starts the run and comes back to
+  the search page with "Đang tính vector ở nền. Tải lại trang để xem tiến độ."; not
+  configured → the not-configured text as an error.
+
+### API (`assistant_router`, mounted at `/api/assistant`)
+| Method | Path | Answer |
+|:-|:-|:-|
+| POST | `/api/assistant/search` | Body `{text}` (1–200 characters, else 422) → `{results: [{page_id, title, folder, source_label, heading, anchor, path, excerpt}], words_only, note}`; `anchor` = `h-{heading}` or `null`; `note` = the words-only text or `null` |
+
+Mode-aware (works in PUBLIC mode, finds only PUBLIC chunks); answers whole (at most 20).
+Schemas `AssistantSearchIn`, `AssistantHitOut`, `AssistantSearchOut` (OpenAPI names are
+unique, `backend/tests/test_api.py`).
+
+### How the owner uses it
+Names are made-up; tests use a small made-up vault in a temporary folder and a fake
+embedder.
+1. **Lần đầu.** The owner installs Ollama and runs `ollama pull bge-m3` once (owner
+   guide). Reader → **Quét lại Ideaverse** → the scan message as before. Search page
+   (box empty, "Tìm"): "Chỉ mục: 1 024 đoạn từ 259 trang." "Vector: 0 / 1 024 đoạn,
+   đang tính…"; later "Vector: 1 024 / 1 024 đoạn." On the laptop about 13 minutes
+   (measured 2026-12-16: 16 chunks of 800 characters in 12 s on the CPU); the
+   desktop's GPU is much faster (estimate).
+2. **Tìm theo từ.** Type `Linh văn` → "Kết quả cho “Linh văn” (12 trang)": first
+   `Linh Văn` (its title equals the query), then `Lam Phong`, "Ideaverse / CORE /
+   Nhân Vật", "Năng lực › Linh văn", "…Lam Phong học linh văn từ năm mười tuổi…". Click
+   → the page opens at the heading Linh văn.
+3. **Tìm theo nghĩa.** Type `người dạy Lam Phong` → `Lam Phong` at "Sư phụ" ("…Bạch
+   lão nhận Lam Phong làm đệ tử…") though no word matches exactly.
+4. **Ollama tắt.** Search still answers, with "Chỉ tìm theo từ: không kết nối được
+   Ollama. Mở Ollama rồi tìm lại." **Tính vector** → back on the page; the status shows
+   "Lần tính vector gần nhất lỗi: Không kết nối được Ollama ở http://127.0.0.1:11434.
+   Mở Ollama rồi bấm “Tính vector”."
+5. **Sửa rồi quét lại.** The owner edits one section in Obsidian → Quét lại: that section
+   is found by its new words at once; "Vector: 1 023 / 1 024 đoạn, đang tính…" for a
+   moment; the other sections are not embedded again.
+6. **Không có kết quả.** `Hắc Long` with no such text and no vectors → "Không tìm thấy
+   trang nào. Thử từ khác." An empty box or only punctuation → "Gõ từ cần tìm."
+
+### Texts
+| Where | Text |
+|:-|:-|
+| App, model | "Trợ lý"; "đoạn" / "đoạn" |
+| Form | label "Tìm trong vault"; button "Tìm" |
+| Results | "Kết quả cho “{q}” ({n} trang)"; none → "Không tìm thấy trang nào. Thử từ khác." |
+| Empty query | "Gõ từ cần tìm." |
+| Too long | "Gõ ngắn hơn (tối đa 200 ký tự)." |
+| No index yet | "Chưa có chỉ mục. Bấm “Quét lại Ideaverse”." |
+| Status | "Chỉ mục: {chunks} đoạn từ {pages} trang."; "Vector: {with} / {chunks} đoạn." (", đang tính…" while running) |
+| Last run failed | "Lần tính vector gần nhất lỗi: {problem}" |
+| Problems | unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi bấm “Tính vector”."; model missing "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi bấm “Tính vector”."; failed "Ollama báo lỗi khi tính vector (mã {status}). Thử lại bằng nút “Tính vector”."; not configured "Chưa đặt Ollama cho app này." |
+| Button, message | "Tính vector"; "Đang tính vector ở nền. Tải lại trang để xem tiến độ." |
+| Words only (`note`) | `no_vectors` "Chỉ tìm theo từ: chưa có vector. Bấm “Tính vector”."; `unavailable` "Chỉ tìm theo từ: không kết nối được Ollama. Mở Ollama rồi tìm lại."; `model_missing` "Chỉ tìm theo từ: Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}"; `failed` "Chỉ tìm theo từ: Ollama báo lỗi. Thử lại sau."; `not_configured` "Chỉ tìm theo từ: chưa đặt Ollama cho app này." |
+
+Numbers use a space as the thousands separator (`1 024`), as the scan message.
+
+### Design
+- `shared/markdown/sections.py` (`page_sections`, `Section`), `frontmatter.py`
+  (`frontmatter_text`, moved); the link-text rule shared with `render.py`.
+- `apps/reader/scan_hooks.py` (Registry pattern, like `vault.hide_guards`): `register`
+  and the hooks list; `scan_source` calls each hook with the source key and the
+  `ScannedText` list inside its transaction. `reader` still imports no other app.
+- `apps/assistant/`: `apps.py` (registers `indexing.index_source` as a scan hook),
+  `models.py`, `migrations/0001` (model, two FTS tables), `chunking.py`, `indexing.py`,
+  `vectors.py` (`embed_pending`, `start_vectors`, status), `adapters.py` (Ollama, FTS
+  rows), `selectors.py`, `schemas.py`, `api.py`, `admin.py`,
+  `templates/assistant/search.html` (extends the Reader layout: `reader/read.html` gets
+  a block for the middle and right columns).
+- `assistant` is a cross-cutting app that may import `reader` (`selectors`, `sources`,
+  `scan_hooks`) and nothing else (`test_architecture.py`); import-linter gets an
+  `assistant layers` contract.
+- No new Python dependency: HTTP through `urllib`, dot products through `math.sumprod`.
+  numpy (brief §8) waits until a measured search is too slow (> 0.5 s).
+- Owner tool: Ollama v0.40.20 or newer (GitHub releases, checked 2026-12-16: v0.40.21
+  and v0.40.22 were < 2 weeks old) and the model `bge-m3` (1.2 GB); owner guide.
+
+### Deferred
+Stories, films, places in the index (slice 4); deterministic lookups (slice 5); answers,
+citations, RAG scope (`CORE/`, "chưa canon" for `IDEAS/` and `SANDBOX/`, slice 6);
+model choice (slice 7); CJK substring matching in chunks; highlighted words in
+excerpts and a Reader search screen outside admin (Phase 9); a status API (with the
+answer job's progress, slice 6).
+
+Decisions (owner, 2026-12-16): Ollama and `bge-m3` on the laptop (Claude installed them
+at the owner's request: Ollama 0.40.20 through winget); stories, films and places in a
+slice of their own (slice 4; later slices move up by one); results include pages found
+by meaning only; one result per page at its best heading, at most 20, every folder
+searched, an exact title first.

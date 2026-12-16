@@ -90,10 +90,12 @@ system, brief §7).
 2. `reader`: HTML (nh3), tree, wikilinks, callouts, tables, math and mermaid markup, TOC,
    backlinks, hover preview (search moved to slice 3).
 3. `assistant` indexing: chunks with sensitivity, embeddings in SQLite, BM25 + vector; Reader
-   search on the same chunk index.
-4. Deterministic lookups (first chapter appearance, character info).
-5. Answer job with progress, citations that open the Reader at the heading.
-6. Evaluation set (20–30 Vietnamese questions) and model choice.
+   search on the same chunk index (Ideaverse pages).
+4. Stories, films and places in the chunk index; their chunks re-flagged when an entry's
+   sensitivity changes, locally or by sync.
+5. Deterministic lookups (first chapter appearance, character info).
+6. Answer job with progress, citations that open the Reader at the heading.
+7. Evaluation set (20–30 Vietnamese questions) and model choice.
 
 ## Phase 9 — UI
 A Windows desktop app (owner, 2026-12-01): the React UI in a native window
