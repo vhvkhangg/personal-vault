@@ -1059,11 +1059,15 @@ Claude's service as any file Claude reads); the owner checks the expected answer
 `uv run python backend/manage.py assistant_eval <file> [--sources-only]
 [--system-prompt <file>] [--only q01,q05]`
 1. Loads and checks the file (above).
-2. Brings the index up to date: scans Ideaverse (`reader.services.scan_source`, the
-   admin button's call; entries are already indexed on every write), then computes
-   missing vectors at once (`vectors.embed_now(embedder=…)`: waits for a running
-   background pass, then `embed_pending`), printing the count. An Ollama problem here
-   stops the run with its text (slice 3 texts, "… rồi chạy lại.").
+2. Brings the index up to date: scans Ideaverse (`reader.services.scan_ideaverse`, the
+   admin button's call; entries are already indexed on every write) without starting the
+   background vector pass (`vectors.defer_vectors()`), then computes the missing vectors
+   of **PUBLIC chunks** at once (`vectors.embed_now(embedder=…)`: waits for a running
+   background pass, then embeds `visible_chunks(mode=PUBLIC)`; a scan from admin during
+   it still gets its full background pass afterwards), printing the count. PRIVATE
+   chunks get their vectors at the next scan or "Tính vector" (settled in the build,
+   2026-12-17: the command reads only PUBLIC records). An Ollama problem here stops the
+   run with its text (slice 3 texts, "… rồi chạy lại.").
 3. Runs each question **in PUBLIC mode** (so a report never holds PRIVATE text) through
    the same pieces as an answer job: `gather_sources`, `build_messages`, the writer
    (`OllamaWriter` of `ANSWER_MODEL`, 15-minute `Cancel`), `parse_answer`. One at a time;
@@ -1071,9 +1075,13 @@ Claude's service as any file Claude reads); the owner checks the expected answer
    developer tool; accepted). `--sources-only` stops after `gather_sources` (no answer
    model; used to compare embedding models). `--system-prompt` replaces the system
    prompt for this run (UTF-8 text file) to try a prompt change. `--only` runs the listed
-   ids.
+   ids. No source → `no_sources` without calling the writer, as the answer job (facts
+   alone are not enough).
 4. An Ollama unavailable or model missing error stops the run (its text); any other
-   failure is recorded on that question and the run goes on.
+   failure is recorded on that question and the run goes on (a failed query embedding:
+   "Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau.").
+- The command refuses the real-use settings, and a report folder outside `DATA_DIR` or
+  inside the repo (hard rule 3; settled in the build, 2026-12-17).
 5. Writes two files to `<DATA_DIR>/eval/` named `<YYYYMMDD-HHMMSS>-<label>` where `label`
    is `sources-<embed model>` or `<answer model>-<embed model>` (`:` and `/` replaced by
    `-`): `.json` (every field below) and `.md` (the same for reading). Prints one line per
@@ -1147,8 +1155,19 @@ many were `cut`, `timed_out` or `failed`.
 - The command reads only in PUBLIC mode; PRIVATE records are never read, ranked or
   written to a report. Reports hold Ideaverse text and made-up entries, in the dev data
   dir only (`.gitignore` is not involved: the folder is outside the repo).
+- After each question and again just before the reports are written (in one
+  transaction), every result is re-checked with the answer job's readable rule
+  (`retrieval.context_visible`): a source, fact page or tag hidden or changed since →
+  that question becomes `failed` with "Nguồn thay đổi trong lúc đánh giá. Chạy lại." and
+  keeps no source or text (settled in the build, 2026-12-17).
 - No endpoint, admin page or canary probe is added: nothing new is reachable from a
   request. `chunking.query_text` changes only the text sent to Ollama.
+- **Local models only** (settled in the build, 2026-12-17): every embed and chat request
+  names the model with Ollama's `:local` suffix (`bge-m3` → `bge-m3:latest:local`), so
+  Ollama runs it on this machine and answers 404 for a model it would route to its cloud
+  (brief §8: no cloud LLM). Verified on the laptop's Ollama 0.40.20, 2026-12-17: a pulled
+  model answers, a missing one gives 404 (shown as "model missing"). Needs Ollama 0.40.20
+  or newer (`docs/tech-stack.md`).
 
 ### How the owner uses it
 1. **Máy bàn, sau khi chọn.** The owner guide says: "Máy bàn: thêm dòng
@@ -1166,10 +1185,11 @@ many were `cut`, `timed_out` or `failed`.
 ### Texts (command output)
 | Where | Text |
 |:-|:-|
-| File | "Không thấy file câu hỏi: {path}."; "File câu hỏi không phải JSON hợp lệ (dòng {line}, cột {column})."; "File câu hỏi cần một danh sách “questions”." |
+| File | "Không thấy file câu hỏi: {path}."; "Không đọc được file câu hỏi ở dạng UTF-8: {path}."; "File câu hỏi không phải JSON hợp lệ (dòng {line}, cột {column})."; "File câu hỏi cần một danh sách “questions”."; "Câu {id}: “expect” cần là danh sách chuỗi." (same for “words”) |
+| Guards | "Chạy đánh giá với cấu hình phát triển của app."; "Thư mục báo cáo đánh giá cần nằm trong thư mục dữ liệu phát triển, ngoài repo."; "Không ghi được báo cáo đánh giá trong {folder}." |
 | Question problems | "Câu {n}: thiếu “id”." ({n} = position from 1 when the id is missing); "Câu {id}: trùng id."; "Câu {id}: “kind” không hợp lệ: {value}."; "Câu {id}: thiếu “question”."; "Câu {id}: {question_message text}"; "Câu {id}: loại “page” cần “page”."; "Câu {id}: chỉ loại “page” mới có “page”."; "Câu {id}: “scope” không hợp lệ: {value}."; "Câu {id}: không dùng “scope” cùng “page”."; "Câu {id}: cần ít nhất một nguồn trong “expect”." (kinds other than `page` and `not_found`); "Câu {id}: loại “not_found” không có “expect” hay “words”."; "Câu {id}: không thấy trang {path}."; "Câu {id}: không thấy mục {title}."; "Câu {id}: có nhiều mục tên {title}."; "Câu {id} trong --only không có trong file." |
 | Stop | "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."; "Không thấy file prompt: {path}."; a scan problem: its Reader message; not configured "Chưa đặt Ollama cho app này."; unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi chạy lại."; model missing (embedding or answer) "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi chạy lại."; another Ollama error while computing vectors "Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau." |
-| Progress | "Quét Ideaverse: {scan result message}"; "Tính vector ({model}): {n} đoạn cần tính."; then "Đã tính {n} đoạn." |
+| Progress | the scan result message as the admin button shows it ("Ideaverse: …"); "Tính vector ({model}): {n} đoạn cần tính."; then "Đã tính {n} đoạn." |
 | Per question | "[{i}/{total}] {id} {short state} sau {elapsed} · {đạt \| chưa đạt}" (`--sources-only`: "[{i}/{total}] {id} nguồn đúng {found}%") |
 | Summary | "Đạt {passes}/{n} câu · nguồn đúng {found}% · trung vị {median} · lâu nhất {max}. Báo cáo: {path}"; `--sources-only`: "Nguồn đúng {found}% · MRR {mrr} · Báo cáo: {path}" |
 

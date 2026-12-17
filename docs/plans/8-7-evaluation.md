@@ -104,3 +104,41 @@ change in `8-7b`. `PV_ANSWER_MODEL` already works in `.env`.
 `uv run python scripts/check.py` is green; every test above exists and passes; spec and
 code names match; one commit `feat(assistant): evaluation command and per-machine
 models` (no push).
+
+## Review
+Round 1 (Claude, 2026-12-17). Spec updated for what the build settled (`:local` model
+names, PUBLIC-only `embed_now` with `defer_vectors`, the visibility re-check, the guards
+and their texts); keep those. Fix the items below, one test per item first.
+
+1. **Important**, `evaluation.py:382`: `if not (gathered.sources or gathered.facts)`
+   sends facts to the writer when no chunk was found; the answer job ends `no_sources`
+   there (`answers.py:294`). A `page` question on an empty stub page then "passes" in the
+   evaluation while the owner sees "Không tìm thấy nguồn nào…". Fix: `if not
+   gathered.sources:` (spec → The command, step 3); add a `run_question` test for the
+   `no_sources` branch (writer not called).
+2. **Important**, `evaluation.py:328-331`: `except Exception: visible = False` hides any
+   error (a bug, "database is locked" during a long run) as "Nguồn thay đổi…", so a run
+   looks like a model scoring 0. Remove the try/except and let it surface (the command
+   then stops before writing a report, which is already fail-closed).
+3. **Important**, `evaluation.py:140` and `:167`: `page` and every `expect` reference are
+   looked up as typed; `Page.path` and titles are stored NFC. A file saved with
+   decomposed Vietnamese (Unikey "Unicode tổ hợp") gets "không thấy trang …" for a page
+   that exists. Fix: `normalize("NFC", …)` on `page` and each reference before lookup;
+   test with an NFD path and an NFD `entry:` title.
+4. **Important**, `evaluation.py:379-380`: a failed query embedding (`WordsOnly.FAILED`)
+   is recorded as "Ollama báo lỗi khi viết câu trả lời (mã {status})…". Use the spec
+   text "Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau." (spec → step 4);
+   update `test_evaluation.py:390`.
+5. **Important**, `assistant_eval.py` output: the first line reads "Quét Ideaverse:
+   Ideaverse: …". Print the scan message alone (spec → Texts → Progress, changed).
+6. **Important**, `evaluation.py:528-550` (`.md` report, read by Claude to choose
+   models): `by_kind` renders as `<QuestionKind.FACT: 'fact'>` and times are raw floats.
+   Use the kind values as keys and round every `*_seconds` to one decimal in both
+   reports.
+
+Nits (fix while there): `evaluation.py:249` strip leading spaces before the markdown
+line check ("  - a" counts); make `_NO_TEXT` and `_problem_text` public in `answers.py`
+instead of importing private names; drop the `check_visibility` call at the end of
+`run_question` (the command's final re-check in one transaction is the one that counts;
+keep its test there); add the test of one PUBLIC and one NSFW entry sharing a title →
+`entry:<title>` resolves to the PUBLIC one with no "có nhiều mục" problem.
