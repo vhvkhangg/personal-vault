@@ -45,7 +45,7 @@ GONE = (
     "và ẩn đi khi một nguồn của nó thay đổi."
 )
 _APP_ERROR = "Trả lời bị dừng vì lỗi trong app. Hỏi lại sau."
-_NO_TEXT = "Ollama không viết gì. Hỏi lại sau."
+NO_TEXT = "Ollama không viết gì. Hỏi lại sau."
 
 
 class AnswerState(StrEnum):
@@ -251,7 +251,7 @@ def _spawn(job: AnswerJob) -> None:
         _LOG.warning("Answer worker could not start id=%s", job.id)
 
 
-def _problem_text(error: Exception) -> str:
+def problem_text(error: Exception) -> str:
     match error:
         case OllamaNotConfigured():
             return "Chưa đặt Ollama cho app này."
@@ -307,9 +307,9 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
                 if any(isinstance(part, str) and part.strip() for part in current.parsed.parts):
                     _finish_locked(current, AnswerState.DONE)
                 else:
-                    _finish_locked(current, AnswerState.FAILED, _NO_TEXT)
+                    _finish_locked(current, AnswerState.FAILED, NO_TEXT)
     except Exception as error:
-        _finish(job.id, AnswerState.FAILED, _problem_text(error))
+        _finish(job.id, AnswerState.FAILED, problem_text(error))
         _LOG.info("Answer worker ended id=%s type=%s", job.id, type(error).__name__)
     finally:
         with _LOCK:

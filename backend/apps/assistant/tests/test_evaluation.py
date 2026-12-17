@@ -1,8 +1,9 @@
 from dataclasses import replace
-from json import dumps
+from json import dumps, loads
 from pathlib import Path
 from socket import socket
 from typing import Any
+from unicodedata import normalize
 
 import pytest
 from django.test import override_settings
@@ -114,6 +115,37 @@ def test_valid_questions_resolve_sources_and_select_ids(tmp_path: Path) -> None:
 
 
 @pytest.mark.django_db
+def test_decomposed_page_and_expected_references_resolve_to_stored_ids(tmp_path: Path) -> None:
+    from apps.assistant.evaluation import load_questions
+
+    pages = scan(tmp_path, {"CORE/Mây.md": "Cloud"})
+    story = entry(STORY, "Đám Mây", review="Cloud")
+    path = normalize("NFD", "CORE/Mây.md")
+    title = normalize("NFD", "entry:Đám Mây")
+
+    [question] = load_questions(
+        dumps({"questions": [_row(kind="page", page=path, expect=[path, title])]})
+    )
+
+    assert question.page_id == pages["Mây"].pk
+    assert question.expect == {pages["Mây"].pk, story.pk}
+
+
+@pytest.mark.django_db
+def test_an_nsfw_entry_does_not_make_a_public_title_ambiguous() -> None:
+    from apps.assistant.evaluation import load_questions
+
+    story = entry(STORY, "Shared title")
+    entry(FILM, "Shared title", review="CANARY-PRIVATE", nsfw=True)
+
+    [question] = load_questions(
+        dumps({"questions": [_row(kind="fact", expect=["entry:Shared title"])]})
+    )
+
+    assert question.expect == {story.pk}
+
+
+@pytest.mark.django_db
 def test_hidden_and_ambiguous_sources_are_rejected(tmp_path: Path) -> None:
     from apps.assistant.evaluation import QuestionFileError, load_questions
 
@@ -186,7 +218,7 @@ def test_refusal_ignores_citation_marks_and_optional_period(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "marker", ["#heading", "- bullet", "* thing", "1. Item", "Text **emphasis**"]
+    "marker", ["#heading", "- bullet", "  - bullet", "* thing", "1. Item", "Text **emphasis**"]
 )
 def test_markdown_markers_prevent_a_pass(marker: str) -> None:
     from apps.assistant.evaluation import QuestionKind, score_answer
@@ -288,6 +320,67 @@ def test_unscored_retrieval_is_not_reported_as_zero_percent() -> None:
     )
 
 
+def test_reports_round_times_and_use_kind_values() -> None:
+    from apps.assistant.evaluation import (
+        QuestionKind,
+        QuestionResult,
+        report_json,
+        report_markdown,
+        summary,
+    )
+
+    result = QuestionResult(
+        "q1",
+        QuestionKind.FACT,
+        "Mây?",
+        passed=True,
+        gather_seconds=0.234,
+        first_word_seconds=0.468,
+        total_seconds=1.279,
+    )
+    overall = summary([result])
+
+    payload = loads(report_json({}, [result], overall))
+    markdown = report_markdown({}, [result], overall)
+
+    expected_times = {
+        "gather_seconds": 0.2,
+        "first_word_seconds": 0.5,
+        "total_seconds": 1.3,
+        "median_seconds": 1.3,
+        "p90_seconds": 1.3,
+        "max_seconds": 1.3,
+    }
+    [row] = payload["results"]
+    report_data = row | payload["summary"]
+    assert {key: report_data[key] for key in expected_times} == expected_times
+    for key, seconds in expected_times.items():
+        assert f"    {key}: {seconds}\n" in markdown
+    assert payload["summary"]["by_kind"] == {"fact": {"passes": 1, "total": 1}}
+    assert "    by_kind: {'fact': {'passes': 1, 'total': 1}}\n" in markdown
+
+
+@pytest.mark.django_db
+def test_page_with_lookup_facts_but_without_sources_skips_the_writer(tmp_path: Path) -> None:
+    from apps.assistant.evaluation import load_questions, run_question
+
+    scan(tmp_path, {"CORE/Mây.md": ""})
+    [question] = load_questions(dumps({"questions": [_row(kind="page", page="CORE/Mây.md")]}))
+
+    with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
+        result = run_question(
+            question,
+            embedder=adapters.default_embedder(),
+            writer=adapters.default_writer(),
+            system=SYSTEM_PROMPT,
+        )
+
+    assert result.state is AnswerState.NO_SOURCES
+    assert not result.sources
+    assert result.passed is False
+    assert requests == []
+
+
 @pytest.mark.django_db
 def test_question_runs_in_public_and_reports_only_visible_context(tmp_path: Path) -> None:
     from apps.assistant.evaluation import (
@@ -387,7 +480,7 @@ def test_query_embedding_failure_keeps_the_ollama_error(tmp_path: Path, model: s
             result = run_question(question, embedder=embedder, writer=None, system=SYSTEM_PROMPT)
             assert result.state is AnswerState.FAILED
             assert result.words_only == "failed"
-            assert result.problem == "Ollama báo lỗi khi viết câu trả lời (mã 500). Hỏi lại sau."
+            assert result.problem == "Ollama báo lỗi khi tính vector (mã 500). Chạy lại sau."
         else:
             error = (
                 adapters.OllamaUnavailable if model == "unavailable" else adapters.EmbedModelMissing

@@ -49,7 +49,7 @@ def _ollama_message(error: OllamaError) -> str:
             )
         case _:
             status = error.status if isinstance(error, OllamaFailed) else 0
-            return f"Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau."
+            return evaluation.vector_problem_text(status)
 
 
 def _read_text(path: Path, label: str) -> str:
@@ -130,7 +130,7 @@ class Command(BaseCommand):
                 scan_message = scan_ideaverse(now=_CLOCK.now())
         except ReaderError as error:
             raise CommandError(error.message) from None
-        self.stdout.write(f"Quét Ideaverse: {scan_message}")
+        self.stdout.write(scan_message)
 
         embed_model, answer_model = settings.EMBED_MODEL, settings.ANSWER_MODEL
         pending = index_counts(mode=PrivacyMode.PUBLIC)
@@ -149,10 +149,15 @@ class Command(BaseCommand):
                 result = evaluation.run_question(
                     question, embedder=embedder, writer=writer, system=system
                 )
+                # The live score is also PUBLIC output, so emit it in the checked snapshot.
+                with transaction.atomic():
+                    result = evaluation.check_visibility(result)
+                    self.stdout.write(
+                        evaluation.question_line(
+                            n, len(questions), result, sources_only=sources_only
+                        )
+                    )
                 results.append(result)
-                self.stdout.write(
-                    evaluation.question_line(n, len(questions), result, sources_only=sources_only)
-                )
         except OllamaError as error:
             raise CommandError(_ollama_message(error)) from None
 
@@ -176,4 +181,6 @@ class Command(BaseCommand):
                 evaluation.report_json(meta, results, overall),
                 evaluation.report_markdown(meta, results, overall),
             )
-        self.stdout.write(evaluation.summary_line(overall, str(path), sources_only=sources_only))
+            self.stdout.write(
+                evaluation.summary_line(overall, str(path), sources_only=sources_only)
+            )

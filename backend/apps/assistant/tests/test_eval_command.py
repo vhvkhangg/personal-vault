@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError, connection
 from django.test import override_settings
 
 from apps.assistant.adapters import Cancel, ChatMessage, WriteStats
@@ -100,8 +101,7 @@ def test_command_walkthrough_writes_both_reports_without_private_text(tmp_path: 
 
     report, markdown, path = _reports(file, "cite-fixture-embed-1")
     assert stdout.getvalue().splitlines() == [
-        "Quét Ideaverse: Ideaverse: 1 trang, không có gì thay đổi. "
-        "0 liên kết hỏng, 0 trang có vấn đề.",
+        "Ideaverse: 1 trang, không có gì thay đổi. 0 liên kết hỏng, 0 trang có vấn đề.",
         "Tính vector (fixture/embed:1): 1 đoạn cần tính.",
         "Đã tính 1 đoạn.",
         "[1/2] q1 Xong sau 0 giây · đạt",
@@ -166,13 +166,15 @@ def test_prompt_file_reaches_the_writer(tmp_path: Path) -> None:
     assert report["meta"]["system_prompt"] == prompt.name
 
 
-def test_report_rechecks_earlier_answers_after_a_source_is_hidden(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("hide_while_writing", [False, True])
+def test_scores_and_reports_recheck_visibility_before_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hide_while_writing: bool
 ) -> None:
     from apps.assistant.management.commands import assistant_eval
 
     vault, data, file = _fixture(tmp_path)
     story = entry(STORY, "Cloud CANARY-PRIVATE later", review="Cloud body")
+    stdout = StringIO()
     file.write_text(
         dumps(
             {
@@ -180,6 +182,7 @@ def test_report_rechecks_earlier_answers_after_a_source_is_hidden(
                     {
                         "id": "q1",
                         "kind": "fact",
+                        "scope": STORY,
                         "question": "Cloud?",
                         "expect": ["entry:Cloud CANARY-PRIVATE later"],
                     },
@@ -201,13 +204,12 @@ def test_report_rechecks_earlier_answers_after_a_source_is_hidden(
             self, messages: list[ChatMessage], *, on_text: Callable[[str], None], cancel: Cancel
         ) -> WriteStats:
             prompt = messages[-1].content
-            if "CANARY-PRIVATE later" in prompt:
-                on_text("Cloud CANARY-PRIVATE later [2].")
-            else:
+            uses_story = "CANARY-PRIVATE later" in prompt
+            if uses_story == hide_while_writing:
                 services.set_sensitivity(
                     story.pk, override=Sensitivity.PRIVATE, nsfw=False, mode=PRIVATE, now=NOW
                 )
-                on_text("Cloud [1].")
+            on_text("Cloud CANARY-PRIVATE later [1]." if uses_story else "Cloud [1].")
             return WriteStats(1, 1)
 
     monkeypatch.setattr(assistant_eval, "default_writer", Writer)
@@ -215,14 +217,48 @@ def test_report_rechecks_earlier_answers_after_a_source_is_hidden(
         ollama_stub() as (url, _),
         override_settings(DATA_DIR=data, IDEAVERSE_DIR=vault, OLLAMA_URL=url),
     ):
-        call_command("assistant_eval", str(file))
+        call_command("assistant_eval", str(file), stdout=stdout)
 
     report, markdown, _ = _reports(file, "qwen3-4b-bge-m3")
     first, second = report["results"]
     assert first["state"] == "failed"
     assert first["sources"] == []
+    assert first["text"] is None
     assert second["state"] == "done"
-    assert "CANARY-PRIVATE" not in str(report) + markdown
+    [progress] = [line for line in stdout.getvalue().splitlines() if line.startswith("[1/2] q1 ")]
+    assert progress.endswith(" · chưa đạt" if hide_while_writing else " · đạt")
+    assert "CANARY-PRIVATE" not in str(report) + markdown + stdout.getvalue()
+
+
+def test_visibility_database_error_aborts_before_writing_either_report(tmp_path: Path) -> None:
+    vault, data, file = _fixture(tmp_path)
+    checks = 0
+
+    with ollama_stub() as (url, requests):
+
+        def fail_visibility_query(
+            execute: Callable[..., Any], sql: str, params: object, many: bool, context: object
+        ) -> Any:
+            nonlocal checks
+            if sql.startswith('SELECT COUNT(*) AS "__count" FROM "reader_page"') and any(
+                path == "/api/chat" for path, _ in requests
+            ):
+                checks += 1
+                if checks == 2:
+                    raise OperationalError("database is locked")
+            return execute(sql, params, many, context)
+
+        with (
+            override_settings(
+                DATA_DIR=data, IDEAVERSE_DIR=vault, OLLAMA_URL=url, ANSWER_MODEL="cite"
+            ),
+            connection.execute_wrapper(fail_visibility_query),
+            pytest.raises(OperationalError, match="database is locked"),
+        ):
+            call_command("assistant_eval", str(file), "--only", "q1")
+
+    assert checks == 2
+    assert list(file.parent.iterdir()) == [file]
 
 
 def test_unknown_page_stops_before_scan_and_lists_problems(tmp_path: Path) -> None:

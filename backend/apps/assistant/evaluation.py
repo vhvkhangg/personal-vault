@@ -18,15 +18,14 @@ from apps.assistant.adapters import (
     Cancel,
     Embedder,
     EmbedModelMissing,
-    OllamaFailed,
     OllamaNotConfigured,
     OllamaUnavailable,
 )
 from apps.assistant.answers import (
-    _NO_TEXT,
+    NO_TEXT,
     AnswerState,
-    _problem_text,
     elapsed_text,
+    problem_text,
     question_message,
     short_state,
 )
@@ -73,7 +72,7 @@ class QuestionFileError(Exception):
 
 
 def _page_id(path: str) -> UUID:
-    page = visible_pages(mode=_PUBLIC).filter(path=path).first()
+    page = visible_pages(mode=_PUBLIC).filter(path=normalize("NFC", path)).first()
     if page is None:
         raise ValueError(f"không thấy trang {path}.")
     return page.pk
@@ -85,7 +84,7 @@ def _source_id(reference: str) -> UUID:
     title = reference.removeprefix("entry:")
     matches = list(
         visible_chunks(mode=_PUBLIC)
-        .filter(source__in=indexed_kinds(), title=title)
+        .filter(source__in=indexed_kinds(), title=normalize("NFC", title))
         .order_by()
         .values_list("page_id", flat=True)
         .distinct()[:2]
@@ -246,7 +245,7 @@ def score_answer(
     refused = normalized == normalize_name("Không tìm thấy trong nguồn.")
     canon = "chưa canon" in normalized
     markdown = "**" in plain or any(
-        line.startswith(("#", "-", "*", "1.")) for line in plain.splitlines()
+        line.lstrip().startswith(("#", "-", "*", "1.")) for line in plain.splitlines()
     )
     correct = (
         refused
@@ -323,13 +322,7 @@ class QuestionResult:
 
 
 def check_visibility(result: QuestionResult) -> QuestionResult:
-    if result._evidence is None:
-        return result
-    try:
-        visible = result._evidence.visible()
-    except Exception:
-        visible = False
-    if visible:
+    if result._evidence is None or result._evidence.visible():
         return result
     return QuestionResult(
         result.id,
@@ -342,6 +335,10 @@ def check_visibility(result: QuestionResult) -> QuestionResult:
         total_seconds=result.total_seconds,
         problem="Nguồn thay đổi trong lúc đánh giá. Chạy lại.",
     )
+
+
+def vector_problem_text(status: int) -> str:
+    return f"Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau."
 
 
 def run_question(
@@ -377,9 +374,10 @@ def run_question(
         if gathered.words_only in _EMBED_ERRORS:
             raise _EMBED_ERRORS[gathered.words_only]()
         if gathered.words_only is WordsOnly.FAILED:
-            raise OllamaFailed(gathered.embed_failure_status or 0)
-        if writer is not None:
-            if not (gathered.sources or gathered.facts):
+            state = AnswerState.FAILED
+            problem = vector_problem_text(gathered.embed_failure_status or 0)
+        elif writer is not None:
+            if not gathered.sources:
                 state = AnswerState.NO_SOURCES
             else:
                 cancel.check()
@@ -403,7 +401,7 @@ def run_question(
     except AnswerCancelled:
         state = AnswerState.TIMED_OUT
     except Exception as error:
-        state, problem = AnswerState.FAILED, _problem_text(error)
+        state, problem = AnswerState.FAILED, problem_text(error)
 
     ended = monotonic()
     sources = tuple(
@@ -415,7 +413,7 @@ def run_question(
     if state is AnswerState.DONE and not any(
         isinstance(part, str) and part.strip() for part in parsed.parts
     ):
-        state, problem = AnswerState.FAILED, _NO_TEXT
+        state, problem = AnswerState.FAILED, NO_TEXT
     text = score = None
     if writer is not None and state is not None:
         text = "".join(f"[{part}]" if isinstance(part, int) else part for part in parsed.parts)
@@ -453,7 +451,7 @@ def run_question(
             markdown=score.markdown,
             passed=score.passed,
         )
-    return check_visibility(result)
+    return result
 
 
 @dataclass(frozen=True)
@@ -503,11 +501,31 @@ def summary(results: list[QuestionResult]) -> Summary:
     )
 
 
+def _round_report_times(data: dict[str, object]) -> dict[str, object]:
+    return {
+        name: round(float(value), 1)
+        if name.endswith("_seconds") and isinstance(value, (int, float))
+        else value
+        for name, value in data.items()
+    }
+
+
 def _result_data(result: QuestionResult) -> dict[str, object]:
-    data = {
+    data: dict[str, object] = {
         item.name: getattr(result, item.name) for item in fields(result) if item.name != "_evidence"
     }
-    return {**data, "sources": [asdict(source) for source in result.sources], "cut": result.cut}
+    data["sources"] = [asdict(source) for source in result.sources]
+    data["cut"] = result.cut
+    return _round_report_times(data)
+
+
+def _summary_data(overall: Summary) -> dict[str, object]:
+    return _round_report_times(
+        {
+            **asdict(overall),
+            "by_kind": {kind.value: asdict(count) for kind, count in overall.by_kind.items()},
+        }
+    )
 
 
 def report_json(meta: dict[str, object], results: list[QuestionResult], overall: Summary) -> str:
@@ -516,7 +534,7 @@ def report_json(meta: dict[str, object], results: list[QuestionResult], overall:
             {
                 "meta": meta,
                 "results": [_result_data(result) for result in results],
-                "summary": asdict(overall),
+                "summary": _summary_data(overall),
             },
             ensure_ascii=False,
             indent=2,
@@ -538,7 +556,7 @@ def report_markdown(
         "# Đánh giá trợ lý",
         _report_block(meta),
         "## Tổng hợp",
-        _report_block(asdict(overall)),
+        _report_block(_summary_data(overall)),
     ]
     for n, result in enumerate(results, 1):
         data = _result_data(result)

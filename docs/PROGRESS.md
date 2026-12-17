@@ -6,7 +6,7 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slices 1–6 done; slice 7
-  (evaluation set and model choice): step **fix review round 1 (Codex)**,
+  (evaluation set and model choice): step **review (Claude)**,
   `docs/plans/8-7-evaluation.md` → Review; the draft question file (25 questions) and the made-up
   catalogue are in `%LOCALAPPDATA%\PersonalVault-dev\eval\`, waiting for the owner's
   check.
