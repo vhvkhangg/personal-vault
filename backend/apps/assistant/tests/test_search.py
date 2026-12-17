@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 from django.db import connection, transaction
-from django.test import Client
+from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
@@ -64,6 +64,22 @@ class Meaning:
         assert len(texts) == 1
         assert timeout == 10
         return [[1.0, 0.0]]
+
+
+@override_settings(EMBED_MODEL="qwen3-embedding:0.6b")
+def test_search_sends_only_the_query_with_the_qwen_instruction() -> None:
+    page = _add("ideaverse", "Key Hill", "body")
+    _vector(page.pk, [1.0, 0.0], model="qwen3-embedding:0.6b")
+
+    class RecordingEmbedder:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            assert texts == [
+                "Instruct: Given a question or search words, retrieve note passages "
+                "that answer or match them\nQuery:key"
+            ]
+            return [[1.0, 0.0]]
+
+    assert search("KEY?", mode=PUBLIC, embedder=RecordingEmbedder()).words_only is None
 
 
 def test_words_search_is_weighted_or_diacritic_sensitive_and_exact_title_first() -> None:

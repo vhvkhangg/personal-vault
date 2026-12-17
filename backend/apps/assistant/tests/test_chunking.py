@@ -45,3 +45,13 @@ def test_title_only_chunk_and_embedding_format() -> None:
         chunking.embed_text("Title", "Top \u203a Sub", "Body")
         == "Title \u203a Top \u203a Sub\n\nBody"
     )
+
+
+def test_query_text_uses_the_model_specific_prefix() -> None:
+    from apps.assistant.chunking import query_text
+
+    assert query_text("Mây?", model="bge-m3") == "Mây?"
+    assert query_text("Mây?", model="qwen3-embedding:0.6b") == (
+        "Instruct: Given a question or search words, retrieve note passages "
+        "that answer or match them\nQuery:Mây?"
+    )

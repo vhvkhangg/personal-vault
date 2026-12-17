@@ -29,7 +29,7 @@ def ollama_stub(
         def do_POST(self) -> None:
             body = loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append((self.path, body))
-            model = body["model"]
+            model = body["model"].removesuffix(":local").removesuffix(":latest")
             status = {"missing": 404, "server": 500, "redirect": 307}.get(model, 200)
             self.send_response(status)
             if status == 307:
@@ -37,7 +37,7 @@ def ollama_stub(
             self.end_headers()
             if self.path.endswith("/api/chat"):
                 if status == 200:
-                    self.stream_chat(body)
+                    self.stream_chat(body, model=model)
                 return
             outputs = {
                 "bad_json": b"{",
@@ -51,16 +51,16 @@ def ollama_stub(
             elif status == 200:
                 self.wfile.write(dumps({"embeddings": embed(body["input"])}).encode())
 
-        def stream_chat(self, body: _ChatRequest) -> None:
+        def stream_chat(self, body: _ChatRequest, *, model: str) -> None:
             def line(payload: dict[str, object]) -> None:
                 self.wfile.write(dumps(payload).encode() + b"\n")
 
             def content(text: str) -> None:
                 line({"message": {"content": text}, "done": False})
 
-            match body["model"]:
+            match model:
                 case "silent" | "partial":
-                    if body["model"] == "partial":
+                    if model == "partial":
                         content("Text so far [1]")
                     if chat_ready is not None:
                         chat_ready.set()

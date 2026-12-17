@@ -24,7 +24,7 @@ def test_writer_sends_exact_request_and_streams_text() -> None:
         (
             "/api/chat",
             {
-                "model": "echo",
+                "model": "echo:latest:local",
                 "messages": [
                     {"role": "system", "content": "Rule"},
                     {"role": "user", "content": "Câu hỏi mèo"},
@@ -35,6 +35,20 @@ def test_writer_sends_exact_request_and_streams_text() -> None:
             },
         )
     ]
+
+
+@pytest.mark.parametrize("model", ["fixture:4b", "fixture:4b:LOCAL"])
+def test_writer_keeps_the_original_tag_and_forces_local_execution(model: str) -> None:
+    with ollama_stub() as (url, requests):
+        adapters.OllamaWriter(url, model).write(
+            [adapters.ChatMessage("user", "question")],
+            on_text=lambda _: None,
+            cancel=adapters.Cancel(),
+        )
+    [(endpoint, payload)] = requests
+    assert endpoint == "/api/chat"
+    assert isinstance(payload, dict)
+    assert payload["model"] == "fixture:4b:local"
 
 
 @pytest.mark.parametrize(

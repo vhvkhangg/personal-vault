@@ -17,7 +17,7 @@ from apps.reader.adapters import MAX_PAGE_BYTES, FileInfo, LocalFolder, VaultFol
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from apps.reader.resolve import LinkRef, PageRef, resolve_links
 from apps.reader.scan_hooks import ScannedText, hooks
-from apps.reader.sources import Source
+from apps.reader.sources import Source, ideaverse
 from shared.markdown import (
     LinkState,
     ParsedHeading,
@@ -343,3 +343,8 @@ def scan_source(source: Source, *, now: datetime, folder: VaultFolder | None = N
         round((perf_counter() - started) * 1000),
     )
     return result
+
+
+def scan_ideaverse(*, now: datetime) -> str:
+    source = ideaverse()
+    return scan_source(source, now=now).message(source.label)

@@ -61,6 +61,7 @@ class Gathered:
     fact_pages: frozenset[UUID] = frozenset()
     tag_ids: frozenset[UUID] = frozenset()
     revisions: frozenset[tuple[UUID, str]] = frozenset()
+    embed_failure_status: int | None = None
 
 
 @dataclass(frozen=True)
@@ -247,6 +248,7 @@ def gather_sources(
         fact_pages,
         frozenset(tag.id for tags in selected.tag_groups for tag in tags),
         frozenset((chunk.pk, chunk.sha256) for chunk in chunks),
+        vector.failure_status,
     )
 
 

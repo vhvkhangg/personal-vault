@@ -85,6 +85,15 @@ _SHORT_STATES = {
 }
 
 
+def short_state(state: AnswerState) -> str:
+    return _SHORT_STATES[state]
+
+
+def elapsed_text(seconds: float) -> str:
+    minutes, seconds = divmod(int(seconds), 60)
+    return f"{minutes} phút {seconds} giây" if minutes else f"{seconds} giây"
+
+
 @dataclass(frozen=True)
 class AnswerJob:
     id: UUID
@@ -127,12 +136,11 @@ class AnswerJob:
 
     @property
     def short_state(self) -> str:
-        return _SHORT_STATES[self.state]
+        return short_state(self.state)
 
     @property
     def state_text(self) -> str:
-        minutes, seconds = divmod(self.elapsed_seconds, 60)
-        elapsed = f"{minutes} phút {seconds} giây" if minutes else f"{seconds} giây"
+        elapsed = elapsed_text(self.elapsed_seconds)
         match self.state:
             case AnswerState.SEARCHING:
                 return f"Đang tìm nguồn… Đã chạy {elapsed}."

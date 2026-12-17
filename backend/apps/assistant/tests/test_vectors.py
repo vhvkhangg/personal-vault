@@ -1,7 +1,8 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from hashlib import sha256
+from pathlib import Path
 from socket import socket
-from threading import Event
+from threading import Event, Thread
 from uuid import UUID
 
 import pytest
@@ -9,7 +10,9 @@ from django.test import override_settings
 
 from apps.assistant import adapters, indexing, vectors
 from apps.assistant.models import Chunk
+from apps.assistant.tests.entries import STORY, entry
 from apps.assistant.tests.ollama import Endpoint, ollama_stub
+from apps.assistant.tests.test_retrieval import scan
 from apps.reader.scan_hooks import ScannedText
 from shared.ids import new_id
 
@@ -26,7 +29,10 @@ def test_ollama_posts_only_the_embedding_contract(endpoint: Endpoint) -> None:
 
     assert adapter.embed(["a", "b"], timeout=10) == [[3, 4], [3, 4]]
     assert requests == [
-        ("/api/embed", {"model": "sample-model", "input": ["a", "b"], "truncate": True})
+        (
+            "/api/embed",
+            {"model": "sample-model:latest:local", "input": ["a", "b"], "truncate": True},
+        )
     ]
 
 
@@ -137,6 +143,52 @@ def test_vector_reply_for_changed_sha_is_discarded() -> None:
 
     assert vectors.embed_pending(embedder=Embed()) == 1
     assert Chunk.objects.get().body == "new"
+
+
+@pytest.mark.usefixtures("vector_worker_db")
+def test_embed_now_waits_for_the_running_pass_then_embeds_pending(tmp_path: Path) -> None:
+    pages = scan(tmp_path, {"CORE/Map.md": "text"})
+    entered, finished = Event(), Event()
+    counts: list[int] = []
+
+    class Embed:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            return [[1.0]] * len(texts)
+
+    def run() -> None:
+        entered.set()
+        counts.append(vectors.embed_now(embedder=Embed()))
+        finished.set()
+
+    # Use the same lock as the worker without racing for a SQLite write.
+    with vectors._RUN:
+        waiter = Thread(target=run, name="pv-vectors")
+        waiter.start()
+        assert entered.wait(5)
+        assert not finished.wait(0.1)
+
+    waiter.join(5)
+    assert counts == [1]
+    assert Chunk.objects.get(page_id=pages["Map"].pk).vector is not None
+
+
+def test_scan_during_embed_now_does_not_lose_the_new_pass(
+    tmp_path: Path, vector_worker_db: Callable[[], None]
+) -> None:
+    scan(tmp_path, {"CORE/Map.md": "first"})
+    with ollama_stub() as (url, _), override_settings(OLLAMA_URL=url):
+
+        class Embed:
+            def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+                if texts[0].endswith("first"):
+                    scan(tmp_path, {"CORE/Map.md": "second"})
+                    entry(STORY, "CANARY-PRIVATE unprocessed", nsfw=True)
+                return [[1.0]] * len(texts)
+
+        assert vectors.embed_now(embedder=Embed()) == 1
+        vector_worker_db()
+        assert Chunk.objects.get(body="second").vector is not None
+        assert Chunk.objects.get(title="CANARY-PRIVATE unprocessed").vector is not None
 
 
 @pytest.mark.usefixtures("vector_worker_db")

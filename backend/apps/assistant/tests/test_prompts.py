@@ -74,3 +74,15 @@ def test_messages_match_the_spec(facts: tuple[str, ...]) -> None:
         ChatMessage("system", prompt[1]),
         ChatMessage("user", user + "\n\nCâu hỏi: Mây?"),
     ]
+
+
+def test_override_replaces_only_the_system_message() -> None:
+    from apps.assistant.adapters import ChatMessage
+    from apps.assistant.prompts import build_messages
+
+    default = build_messages("Mây?", (), ("Có trong một chương.",))
+
+    assert build_messages("Mây?", (), ("Có trong một chương.",), system="Fixture") == [
+        ChatMessage("system", "Fixture"),
+        default[1],
+    ]

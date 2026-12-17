@@ -264,13 +264,12 @@ class PageAdmin(_ReadOnly, PageAdminBase):
 
     def scan_view(self, request: HttpRequest) -> HttpResponse:
         self._private_mode(request)
-        source = sources.ideaverse()
         try:
-            result = services.scan_source(source, now=_clock.now())
+            message = services.scan_ideaverse(now=_clock.now())
         except services.ReaderError as error:
             self.message_user(request, error.message, level=messages.ERROR)
         else:
-            self.message_user(request, result.message(source.label), level=messages.SUCCESS)
+            self.message_user(request, message, level=messages.SUCCESS)
         page = request.POST.get("page")
         if page is None:
             return HttpResponseRedirect(reverse("admin:reader_page_changelist"))

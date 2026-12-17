@@ -10,6 +10,14 @@ from shared.text import clean_multiline
 
 MAX_CHUNK = 1500
 PATH_SEPARATOR = " \u203a "
+QWEN_QUERY_PREFIX = (
+    "Instruct: Given a question or search words, retrieve note passages that answer or match them"
+    "\nQuery:"
+)
+
+
+def query_text(query: str, *, model: str) -> str:
+    return QWEN_QUERY_PREFIX + query if model.startswith("qwen3-embedding") else query
 
 
 @dataclass(frozen=True)

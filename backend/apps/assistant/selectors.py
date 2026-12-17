@@ -21,6 +21,7 @@ from apps.assistant.adapters import (
     unpack,
     words_match,
 )
+from apps.assistant.chunking import query_text
 from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.models import Chunk
 from apps.reader.selectors import visible_pages
@@ -73,6 +74,7 @@ class ChunkSearch:
 class _QueryVector:
     values: list[float] | None
     words_only: WordsOnly | None
+    failure_status: int | None = None
 
 
 @dataclass(frozen=True)
@@ -197,11 +199,12 @@ def query_vector(
     if not candidates.filter(_current_vectors()).exists():
         return _QueryVector(None, WordsOnly.NO_VECTORS)
     try:
-        response = embedder.embed([query], timeout=timeout)
+        response = embedder.embed([query_text(query, model=settings.EMBED_MODEL)], timeout=timeout)
         if len(response) != 1 or not response[0]:
             raise OllamaFailed(0)
     except OllamaError as error:
-        return _QueryVector(None, _reason(error))
+        status = error.status if isinstance(error, OllamaFailed) else None
+        return _QueryVector(None, _reason(error), status)
     return _QueryVector(response[0], None)
 
 

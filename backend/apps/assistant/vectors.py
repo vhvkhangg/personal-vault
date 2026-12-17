@@ -1,6 +1,9 @@
 """Fill the local index with embeddings in small batches."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from math import hypot, isfinite
 from threading import Lock, Thread
@@ -8,7 +11,7 @@ from time import perf_counter
 
 from django.conf import settings
 from django.db import close_old_connections, connection, transaction
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 
 from apps.assistant.adapters import (
     Embedder,
@@ -22,10 +25,13 @@ from apps.assistant.adapters import (
 )
 from apps.assistant.chunking import embed_text
 from apps.assistant.models import Chunk
+from apps.assistant.selectors import visible_chunks
+from shared.privacy import PrivacyMode
 
 _LOG = logging.getLogger(__name__)
 _RUN = Lock()
 _STATE = Lock()
+_DEFER_VECTORS = ContextVar("defer_vectors", default=False)
 _problem: str | None = None
 _rescan = False
 NOT_CONFIGURED = "Chưa đặt Ollama cho app này."
@@ -50,8 +56,12 @@ def _unit(vector: list[float]) -> list[float]:
 
 
 def embed_pending(*, embedder: Embedder) -> int:
+    return _embed_pending(Chunk.objects.all(), embedder=embedder)
+
+
+def _embed_pending(chunks: QuerySet[Chunk], *, embedder: Embedder) -> int:
     model: str = settings.EMBED_MODEL
-    pending = Chunk.objects.filter(Q(vector__isnull=True) | ~Q(vector_model=model))
+    pending = chunks.filter(Q(vector__isnull=True) | ~Q(vector_model=model))
     stored = 0
     while batch := list(pending.order_by("number")[:16]):
         texts = [embed_text(chunk.title, chunk.path, chunk.body) for chunk in batch]
@@ -61,10 +71,36 @@ def embed_pending(*, embedder: Embedder) -> int:
         packed = [pack(_unit(vector)) for vector in vectors]
         with transaction.atomic():
             for chunk, vector in zip(batch, packed, strict=True):
-                stored += Chunk.objects.filter(pk=chunk.pk, sha256=chunk.sha256).update(
+                stored += pending.filter(pk=chunk.pk, sha256=chunk.sha256).update(
                     vector=vector, vector_model=model
                 )
     return stored
+
+
+@contextmanager
+def defer_vectors() -> Iterator[None]:
+    """Let the evaluation scan hand its work to the synchronous PUBLIC pass."""
+    token = _DEFER_VECTORS.set(True)
+    try:
+        yield
+    finally:
+        _DEFER_VECTORS.reset(token)
+
+
+def embed_now(*, embedder: Embedder) -> int:
+    """Wait for the worker, then bring the PUBLIC index up to date synchronously."""
+    global _rescan
+    _RUN.acquire()
+    try:
+        return _embed_pending(visible_chunks(mode=PrivacyMode.PUBLIC), embedder=embedder)
+    finally:
+        with _STATE:
+            rerun = _rescan
+            _rescan = False
+            _RUN.release()
+        if rerun:
+            # A normal scan during evaluation still needs its full background pass.
+            start_vectors()
 
 
 def _failure(status: int) -> str:
@@ -125,7 +161,7 @@ def _worker() -> None:
 
 def start_vectors() -> Thread | None:
     global _rescan
-    if settings.OLLAMA_URL is None:
+    if settings.OLLAMA_URL is None or _DEFER_VECTORS.get():
         return None
     with _STATE:
         if not _RUN.acquire(blocking=False):

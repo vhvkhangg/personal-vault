@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from config import env
 from config.settings.base import *  # noqa: F403
-from config.settings.base import sqlite_database
+from config.settings.base import ANSWER_MODEL, EMBED_MODEL, sqlite_database
 
 DEBUG = True
 
@@ -18,3 +18,5 @@ SYNC_KEY_SERVICE = "PersonalVault-dev"  # never the real passphrase
 SYNC_DIR = env.dev_sync_dir()  # never the real Drive folder
 IDEAVERSE_DIR = env.ideaverse_path()
 OLLAMA_URL = "http://127.0.0.1:11434"
+EMBED_MODEL = env.get("PV_EMBED_MODEL", EMBED_MODEL)
+ANSWER_MODEL = env.get("PV_ANSWER_MODEL", ANSWER_MODEL)

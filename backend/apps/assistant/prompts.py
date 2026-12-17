@@ -54,7 +54,11 @@ class _PromptSource(Protocol):
 
 
 def build_messages(
-    question: str, sources: Sequence[_PromptSource], facts: Sequence[str]
+    question: str,
+    sources: Sequence[_PromptSource],
+    facts: Sequence[str],
+    *,
+    system: str = SYSTEM_PROMPT,
 ) -> list[ChatMessage]:
     blocks = ["Nguồn:"]
     for source in sources:
@@ -66,7 +70,7 @@ def build_messages(
     if facts:
         blocks.append("Dữ kiện tra cứu:\n- " + "\n- ".join(facts))
     blocks.append(f"Câu hỏi: {question}")
-    return [ChatMessage("system", SYSTEM_PROMPT), ChatMessage("user", "\n\n".join(blocks))]
+    return [ChatMessage("system", system), ChatMessage("user", "\n\n".join(blocks))]
 
 
 @dataclass(frozen=True)

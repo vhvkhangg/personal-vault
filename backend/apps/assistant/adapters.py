@@ -25,6 +25,8 @@ from django.db.models import QuerySet
 from apps.assistant.models import Chunk
 from shared.text import normalize_name
 
+NUM_CTX = 12288
+
 
 class OllamaError(Exception):
     pass
@@ -66,6 +68,16 @@ def _loopback(url: str) -> SplitResult:
     raise OllamaUnavailable
 
 
+def _local_model(model: str) -> str:
+    model = model.strip()
+    if model.lower().endswith(":local"):
+        model = model[: -len(":local")].rstrip()
+    # A separate tag makes old daemons reject the request instead of treating local as a tag.
+    if ":" not in model.rpartition("/")[2]:
+        model += ":latest"
+    return model + ":local"
+
+
 class Embedder(Protocol):
     def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]: ...
 
@@ -94,7 +106,9 @@ class OllamaEmbedder:
         _loopback(self.url)
         request = Request(  # noqa: S310 - only HTTP to a loopback IP, without proxies or redirects
             self.url + "/api/embed",
-            data=dumps({"model": self.model, "input": texts, "truncate": True}).encode("utf-8"),
+            data=dumps(
+                {"model": _local_model(self.model), "input": texts, "truncate": True}
+            ).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -258,11 +272,11 @@ class OllamaWriter:
                 address.path + "/api/chat",
                 body=dumps(
                     {
-                        "model": self.model,
+                        "model": _local_model(self.model),
                         "messages": [asdict(message) for message in messages],
                         "stream": True,
                         "think": False,
-                        "options": {"temperature": 0.2, "num_ctx": 12288, "num_predict": 1024},
+                        "options": {"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": 1024},
                     }
                 ).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
