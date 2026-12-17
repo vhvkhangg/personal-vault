@@ -6,10 +6,11 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slices 1–6 done; slice 7
-  (evaluation set and model choice): the command is built and reviewed (2 rounds); step
-  **evaluation run (Claude)**: waits for the owner's check of the 25 questions
-  (`%LOCALAPPDATA%\PersonalVault-dev\eval\questions.json`), then the runs, the choice
-  and the follow-up plan `8-7b` (`assistant.md` → Slice 7 → Steps).
+  (evaluation set and model choice): command built and reviewed, evaluation run done
+  (`assistant.md` → Slice 7 → Results: `bge-m3` stays, `qwen3.5:4b` for the laptop,
+  desktop decided at its setup). Step **slice 7b build (Codex)**: plan
+  `docs/plans/8-7b-eval-fixes.md`; then Claude reviews, re-runs the page questions,
+  updates the owner guide and removes `qwen3:4b` (`assistant.md` → Slice 7b → Steps).
   Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

@@ -939,7 +939,7 @@ a fake writer.
 | Gone | "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app, và ẩn đi khi một nguồn của nó thay đổi." |
 | No JS | "Tải lại trang để xem tiến độ." |
 | Button | "Dừng" |
-| Facts | "{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {chapter}, mục “{path}” [{n}]." (", mục “{path}”" absent when the path is empty); "Có trong {k} chương: Chương {a}, Chương {b}…"; "Chưa thấy {title} trong chương nào."; "Cốt Truyện chưa có chương nào."; "Trang liên quan một bước: {titles joined by ", "}." (absent when none) |
+| Facts | "{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {chapter}, mục “{path}” [{n}]." (", mục “{path}”" absent when the path is empty); "Có trong {k} chương: Chương {a}, Chương {b}…"; "Chưa thấy {title} trong chương nào."; "Cốt Truyện chưa có chương nào, nên chưa biết {title} xuất hiện lần đầu ở chương nào." (slice 7b); "Trang liên quan một bước: {titles joined by ", "}." (absent when none) |
 | System prompt | "Bạn là trợ lý đọc kho ghi chú cá nhân của tôi. Chỉ trả lời bằng thông tin trong các nguồn được đánh số và phần “Dữ kiện tra cứu” bên dưới; không dùng hiểu biết riêng, kể cả về Overlord hay về truyện, phim có thật. Sau mỗi ý, ghi số nguồn trong ngoặc vuông, ví dụ [2]. Nguồn ghi “chưa canon” là ý tưởng chưa chốt: nếu dùng thì nói rõ là chưa canon. Nếu các nguồn không đủ để trả lời, chỉ viết: Không tìm thấy trong nguồn. Trả lời bằng tiếng Việt, ngắn gọn, văn bản thường, không dùng markdown." |
 
 The words-only notes are slice 3's.
@@ -1221,3 +1221,83 @@ Decisions (owner, 2026-12-17): about 20 GB of candidate models pulled on the lap
 the unchosen removed; Claude drafts the questions from Ideaverse, the owner checks them;
 the answer model with more passes wins while its median stays under 5 minutes, the
 faster one only within 1 pass.
+Expected answers (owner, 2026-12-17): each question carries an `answer` field (the full
+reference answer, read by Claude, not scored; the loader ignores it) and `words` hold the
+key facts of that answer, so a brief answer that leaves a fact out does not pass. A
+smaller laptop model answering less fully is accepted.
+
+### Results (laptop, 2026-12-17/18)
+Run by Claude with the command above on the laptop (CPU), 25 questions, PUBLIC mode.
+Reports stay in the dev data dir (`eval\`); under the Claude desktop app `%LOCALAPPDATA%`
+is that app's own package folder (`…\Packages\Claude_…\LocalCache\Local`), so the files
+are there, not in the folder Explorer shows.
+
+**Embedding** (`--sources-only`): `bge-m3` found 92 %, MRR 0.85; `qwen3-embedding:0.6b`
+found 92 %, MRR 0.84 → within 0.03 → **`bge-m3` stays** (no change, half the embedding
+time: about 6 against 12 minutes for the whole vault).
+
+**Answer model** (with `bge-m3`, current prompt):
+
+| Model | Passes | Median | Longest | Note |
+|:-|:-|:-|:-|:-|
+| `qwen3:4b` | 11 (not real) | 3 min 29 s | 7 min 18 s | The tag is now a thinking-only model (`ollama show`: thinking levels `true` only): it ignores `think: false`, writes English reasoning into the text and stopped at `num_predict` 1024 inside it on 17 of 25 questions; the words matched in the reasoning. Scored on the text after `</think>`: about 5. Out. |
+| `qwen3.5:4b` | 10 | 55 s | 5 min 3 s | Clean, correct, brief answers. **Chosen for the laptop.** |
+| `gemma4:e2b` | 4 | 11 s | 55 s | Leaves facts out, refuses wrongly. Out. |
+| `qwen3:8b` | 8 | 1 min 35 s | 3 min 7 s | Laptop CPU; two answers in markdown. |
+| `qwen3.5:9b` | 12 | 2 min 8 s | 15 min (1 timed out) | Laptop CPU. Best quality: **desktop candidate**. |
+
+Desktop: quality favours `qwen3.5:9b` (12 against 8). Its speed is measured at the
+desktop's setup (Phase 5 slice 10) with the 1-minute median rule; if it misses it,
+`qwen3:8b` is measured the same way. Until then the desktop uses `qwen3.5:4b`.
+
+**Prompt**: v2 (asks for every related detail) passed 12 but lost p04 and made the 4B
+model invent facts (a wrong spouse link, ranks mixed between branches) → rejected. v3
+(only: facts may answer without a number, open with "Đây là ý tưởng, chưa canon.", refuse
+with one sentence) passed the same 10 → no gain, not adopted. The prompt stays.
+
+Failures shared by every model, and their cause:
+- p01–p04 ("Hỏi về trang này"): the page's name never reaches the model (`build_messages`
+  gets the question only), so "nhân vật này" is unknown; the no-chapter fact did not name
+  the page either. Fixed in slice 7b.
+- "chưa canon" missing from the answer text (c01): accepted; the source list already shows
+  "chưa canon" for each such source (slice 6).
+- c02: the only page that holds the answer has no headings, so the line sits in a long
+  chunk of name lists and never ranks in the top 8 with either embedding model. Known
+  limit (a page structure matter, not code).
+- Brief answers missing key words: accepted for the laptop (owner, 2026-12-17).
+
+Models removed from the laptop after the run: `gemma4:e2b`, `qwen3:8b`, `qwen3.5:9b`,
+`qwen3-embedding:0.6b`; `qwen3:4b` is removed once slice 7b changes the default.
+
+## Slice 7b — fixes from the evaluation
+
+### What the owner gets
+- "Hỏi trợ lý" answers in clean Vietnamese with `qwen3.5:4b` instead of English reasoning
+  cut off mid-way.
+- "Hỏi về trang này" knows which page it is asked about ("nhân vật này" works).
+- After updating: run `ollama pull qwen3.5:4b` once on each machine (the app's
+  model-missing message says the same).
+
+### Rules
+1. **Default answer model** `qwen3.5:4b` (`config/settings/base.py`; `.env.example`
+   comment "Default: qwen3.5:4b"). `PV_ANSWER_MODEL` still overrides it per machine.
+2. **Page name in the prompt**: `build_messages(question, sources, facts, *,
+   page_title: str | None = None, system=SYSTEM_PROMPT)`; with a title, the block
+   `Trang đang hỏi: {page_title}` comes right before `Câu hỏi: …`. The answer job passes
+   its `page_title`; the evaluation passes the title of a `page` question's page
+   (resolved in PUBLIC mode while loading). The title is that of a page the mode may see,
+   as the job already holds it; nothing new is read.
+3. **No-chapter fact** names the page (Texts → Facts, slice 6 table).
+4. **Leaked reasoning**: `parse_answer` first removes `<think>…</think>` blocks as now,
+   then, if a `</think>` is still left, keeps only the text after the last one (a
+   thinking-only model writes its reasoning with the closing tag only). Known limit: while
+   such a model streams, its reasoning shows until the answer ends; the default model does
+   not think, and the evaluation now scores only the answer.
+5. **Evaluation order**: read the question file → read the prompt file → scan Ideaverse →
+   load and select questions → `embed_now` → the loop. A fresh dev database has no pages
+   until the scan, so loading first reported every page as missing.
+
+### Steps
+1. Codex builds plan `8-7b` (tests first). 2. Claude reviews, re-runs `--only
+p01,p02,p03,p04,p05,p06` with `qwen3.5:4b`, records the result above, updates the owner
+guide, and removes `qwen3:4b` from the laptop.
