@@ -727,7 +727,11 @@ words-only reasons as search (`WordsOnly`).
    worldbuilding page may share a word with a tag; "Hỏi về: Truyện" leaves pages out).
    On by itself (owner, 2026-12-16). `tags` lists their names in the
    order found in the question. A PRIVATE tag never matches in PUBLIC mode (it is not
-   visible), so it neither filters nor shows.
+   visible), so it neither filters nor shows. Tags are unique only within a group:
+   visible tags with the same normalized name count as one requirement, met by an entry
+   that has any of them, and the name is listed once (review, 2026-12-17). Known limit:
+   whole words need spaces, so a Chinese tag inside unspaced Chinese text does not match
+   (the slice 5 name rule).
 3. The first 8 chunks in fused order.
 
 **A question about a page** (`page_id` set; `scope` and tags are ignored, `tags` empty):
@@ -739,7 +743,9 @@ words-only reasons as search (`WordsOnly`).
    section (chunks with that `heading`), and of the related pages whose `canon_of` is
    not `None`; ranked once by the question.
 3. Chosen in this order until 8: the first appearance's section chunks (at most 2, in
-   `order`); the page's chunks in fused order (at most 5); then the related pages'
+   `order`); the page's chunks in fused order, filled up to 5 with its other chunks in
+   `order` when fewer rank (a question such as "cho tôi thông tin của nhân vật này"
+   shares no word with the page; settled in the build, 2026-12-17); then the related pages'
    chunks in fused order.
 4. `facts`: the lookup as plain lines (Texts → Facts), citing the first appearance's
    source number.
@@ -818,7 +824,11 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   is found only in PRIVATE mode; and every source's page or entry must still be visible
   in the request's mode (`visible_pages` / `visible_entry_ids`), else the job is
   "not found" (404), like an unknown id. So an answer whose source became Riêng tư after
-  it was written disappears in PUBLIC mode at once.
+  it was written disappears in PUBLIC mode at once. The same holds for the pages behind
+  its facts (chapters, related pages) and the tags that filtered it; and in PUBLIC mode
+  a source chunk changed or removed since (another `sha256`) hides it too, since the
+  text may quote what is no longer public, such as a tag whose last visible entry lost
+  it (settled in the build, 2026-12-17). PRIVATE mode keeps such answers readable.
 - "Câu hỏi gần đây" lists only the jobs readable in the mode.
 - The question goes in a POST body only; URLs carry the job id (and `?page=<uuid>`
   on the ask page); `<title>` is "Đọc vault". Question, answer and titles are never
@@ -832,8 +842,9 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   placeholder "Ví dụ: Lam Phong học linh văn từ ai?"), select `scope` "Hỏi về" (the
   slice 4 options), button "Hỏi". With `?page=<uuid>` of a visible page: no select, the
   line "Hỏi về trang: {title}" (title links to the page) and a link "Hỏi chung" to the
-  plain form; a hidden or unknown page → the plain form. Under the form, "Câu hỏi gần
-  đây": per job, newest first, its question (first 100 characters, `…` when cut), its
+  plain form; a hidden or unknown page → the plain form, which then asks a question
+  without a page (its form posts to `ask/`, never back to the stale `?page=`). Under
+  the form, "Câu hỏi gần đây": per job, newest first, its question (first 100 characters, `…` when cut), its
   short state and its ask time (`HH:MM`, local time), linking to its answer; none →
   nothing.
 - POST: empty or no letter → "Gõ câu hỏi."; over 500 characters → "Gõ ngắn hơn (tối
@@ -852,8 +863,8 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   template, included by the page). `static/assistant/answer.js` fetches it every 2
   seconds with `X-PV-Passive: 1` while the part says it is running, and replaces it;
   a reply that is not 200 or was redirected (PIN locked) reloads the page instead.
-- Unknown, dropped or not readable → 404 with "Không còn câu trả lời này. Câu trả lời
-  chỉ được giữ đến khi tắt app." and a link "Hỏi trợ lý".
+- Unknown, dropped or not readable → 404 with the gone text (Texts) and a link "Hỏi
+  trợ lý".
 - Links: the Reader page and the lookup page get "Hỏi về trang này" (to `ask/?page=…`)
   under "Tra cứu trang này"; the search page gets "Hỏi trợ lý".
 
@@ -925,7 +936,7 @@ a fake writer.
 | Failed | not configured "Chưa đặt Ollama cho app này."; unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi hỏi lại."; model missing "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi hỏi lại."; Ollama error "Ollama báo lỗi khi viết câu trả lời (mã {status}). Hỏi lại sau."; no text "Ollama không viết gì. Hỏi lại sau."; other "Trả lời bị dừng vì lỗi trong app. Hỏi lại sau." |
 | Tags | "Chỉ dùng truyện, phim, địa điểm có đủ tag: {tags joined by ", "}." |
 | Sources | heading "Nguồn"; "chưa canon"; "(không trích)" |
-| Gone | "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app." |
+| Gone | "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app, và ẩn đi khi một nguồn của nó thay đổi." |
 | No JS | "Tải lại trang để xem tiến độ." |
 | Button | "Dừng" |
 | Facts | "{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {chapter}, mục “{path}” [{n}]." (", mục “{path}”" absent when the path is empty); "Có trong {k} chương: Chương {a}, Chương {b}…"; "Chưa thấy {title} trong chương nào."; "Cốt Truyện chưa có chương nào."; "Trang liên quan một bước: {titles joined by ", "}." (absent when none) |

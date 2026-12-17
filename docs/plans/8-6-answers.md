@@ -124,3 +124,43 @@ Claude updates `docs/owner-guide.md` at close.
 `uv run python scripts/check.py` is green; every test above exists and passes; spec and
 code names match; one commit `feat(assistant): answers with progress and citations`
 (no push).
+
+## Review
+Round 1 (2026-12-17). Gate run by Claude; code-reviewer and privacy-reviewer found no
+blocker and no leak. The spec now records what the build settled (PUBLIC answers hidden
+when a source chunk changes, the page's chunks filled in `order`); no code change for
+those.
+
+1. **Important — the ask form loops on a stale `?page=`.** `admin.py` `ask_view` and
+   `templates/assistant/ask.html` (the `<form method="post">` has no `action`).
+   `GET ask/?page=<hidden or unknown id>` shows the plain form (correct), but the form
+   posts back to `ask/?page=<id>`, so every "Hỏi" answers "Không có trang này nữa. Hỏi
+   chung hoặc chọn trang khác." and the owner can never ask; the same after a POST whose
+   page vanished. `test_admin_validation_retains_question_and_handles_missing_page`
+   asserts that loop. Fix: the form's `action` is `{% url 'admin:assistant_chunk_ask' %}`
+   plus `?page={{ page.pk }}` only when `page` is set (spec → Admin pages, updated).
+   Test: GET `ask/?page=<unknown>`, POST to the rendered `action` with a question →
+   redirect to an answer page with `page_id` `None`; after a POST whose page vanished,
+   the re-rendered form's `action` is plain `ask/`.
+2. **Nit — same-named tags in two groups.** `retrieval.py` `_matching_tags`: tags are
+   unique per group only, so two visible "HE" tags give the line "HE, HE" and an AND
+   that needs both. Fix (spec → Sources, step 2, updated): group matched tags by
+   normalized name; each name is one requirement met by any of its tags (intersect the
+   per-name entry sets from `list_entries(mode=…, tag_ids=[one id])`); `tags` lists each
+   name once (first written form in group order); `tag_ids` keeps all of them for the
+   readable check. Test: two groups with "HE", an entry with either one is a candidate,
+   line "HE" once.
+3. **Nit — gone text.** `answers.GONE` → the new text in spec → Texts → Gone ("…, và ẩn
+   đi khi một nguồn của nó thay đổi."); update the tests that compare it.
+4. **Nit — NFC.** `answers.start_answer`: `unicodedata.normalize("NFC", question)` before
+   the checks, the prompt and the store (`backend.md`: user text NFC).
+5. **Nit — one 422 shape.** `schemas.AnswerAskIn.question`: drop `min_length` /
+   `max_length` so `question_message` alone answers 422 `{detail: str}` for empty, no
+   letter and over 500 (OpenAPI says `ErrorOut`); test each case's body.
+6. **Nit — test path.** `tests/test_prompts.py` reads `docs/modules/assistant.md` by a
+   relative path; build it from `Path(__file__).resolve().parents[4]`.
+
+Listed once, no change needed: `_selection` runs twice for a page question (accepted:
+the first pass only feeds the vector check); `"ideaverse"` literal in `prompts.py`,
+`Cancel`'s default timeout and `'not_canon'` in the template repeat constants;
+`AnswerJob` and `Source` default `repr` hold question and body (nothing formats them).
