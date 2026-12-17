@@ -6,8 +6,8 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slices 1–6 done; slice 7
-  (evaluation set and model choice): step **spec (Claude)**, in a fresh session with
-  `/resume`.
+  (evaluation set and model choice): step **spec drafted, waiting for the owner's
+  answers** (Q1–Q3 in `assistant.md` → Slice 7), then the plan `8-7` (Claude).
   Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

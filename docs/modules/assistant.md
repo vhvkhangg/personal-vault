@@ -977,3 +977,208 @@ ninja's list `detail`; only `question_message` texts are `{detail: str}`); a sta
 Decisions (owner, 2026-12-16): answers kept in memory only, the newest 20, until the app
 closes; `qwen3:4b` for now; tags named in a question filter stories, films and places by
 themselves, pages stay; one question at a time, the busy text shown in either mode.
+
+## Slice 7 — evaluation set and model choice
+
+### What the owner gets
+- Better answers and search on each machine: the embedding model and the answer model
+  are chosen by measurement on about 25 Vietnamese questions about the owner's own
+  vault (brief §8), not by guess; the measured times are written here.
+- Each machine can use its own answer model (the desktop's GPU runs a bigger one): one
+  line in `.env`, `PV_ANSWER_MODEL=…`; without it the laptop's choice is used.
+- A command that re-runs the questions when a new model comes out, so a later change is
+  measured the same way. The owner never has to run it (Claude does), but can.
+
+### Steps of this slice
+1. Spec (this section), owner decisions.
+2. Codex builds the evaluation command and the per-machine settings (plan `8-7`).
+3. Meanwhile Claude writes the question file and the made-up catalogue (below); the owner
+   checks the expected answers. [NEEDS CLARIFICATION: Q2]
+4. After review, Claude pulls the candidate models [NEEDS CLARIFICATION: Q1], runs the
+   evaluation on the laptop, chooses by the rules below, writes the results here and in
+   `docs/tech-stack.md`, and hands Codex a short follow-up plan (`8-7b`) for the new
+   defaults and any prompt change. Unchosen models are removed (`ollama rm`).
+
+### The question file (outside the repo)
+The questions quote the owner's Ideaverse, so they are owner data (hard rule 3): the file
+and every report live in the dev data dir, `%LOCALAPPDATA%\PersonalVault-dev\eval\`,
+never in the repo, a test, a doc or a commit. Tests use a made-up vault and a made-up
+file. JSON, UTF-8:
+
+```json
+{"questions": [
+  {"id": "q01", "kind": "fact", "question": "…", "expect": ["CORE/Nhân Vật/A.md"],
+   "words": ["…"]},
+  {"id": "q09", "kind": "page", "page": "CORE/Nhân Vật/A.md",
+   "question": "Nhân vật này xuất hiện lần đầu ở chương nào?",
+   "expect": ["CORE/Cốt Truyện/Chương 2.md"], "words": ["2"]},
+  {"id": "q20", "kind": "tags", "scope": "fiction", "question": "Tìm 1 bộ truyện HE, 1v1, cổ trang",
+   "expect": ["entry:Phượng Hoàng Lệnh"], "words": ["Phượng Hoàng Lệnh"]},
+  {"id": "q24", "kind": "not_found", "question": "…"}
+]}
+```
+
+- `id`: unique, 1–20 characters. `question`: 1–500 characters (the ask form's rule,
+  `answers.question_message`).
+- `kind` (`QuestionKind(StrEnum)`): `fact` (a general question), `page` (asked about
+  `page`, as "Hỏi về trang này"), `tags` (names tags, brief sample 1), `not_canon` (only
+  `IDEAS/` or `SANDBOX/` holds the answer), `not_found` (the vault does not hold it).
+- `page`: required for `page`, refused for the others. `scope`: optional, a
+  `SearchScope` value, default `all`; refused with `page`.
+- `expect`: the sources that hold the answer, at least one, except `not_found` (none
+  allowed). A page is its `Page.path` (relative to the vault, `/` separators, as stored);
+  an entry is `entry:` + its exact title.
+- `words`: optional; every word must appear in the answer (compared after
+  `normalize_name`, as a substring). Not allowed for `not_found`.
+- Loading checks every question before anything runs and lists every problem at once
+  (Texts); one problem → nothing runs. Pages and entries are resolved in PUBLIC mode
+  (`reader.selectors.visible_pages`, `assistant.selectors.visible_chunks` with an
+  indexed kind and that title): an unknown or hidden one, or an entry title shared by
+  two entries, is a problem.
+
+### The set (Claude drafts, owner checks)
+About 25 questions in Vietnamese, every kind present:
+- 8 `fact` on `CORE/` (characters, places, systems), 2 of them worded without the page's
+  own words (meaning search), 1 using Hán Việt names;
+- 3 `page` on first appearance in Cốt Truyện and 3 `page` "cho tôi thông tin của nhân vật
+  này" (brief samples 2 and 3);
+- 2 `not_canon`; 4 `not_found` (2 about Overlord itself, 2 about real-world facts);
+- 4 `tags` or scoped questions on the made-up catalogue: about 12 made-up stories, films
+  and places (PUBLIC, with tags, Mô tả and Nhận xét), which Claude adds to the dev
+  database with the app's own services; never real titles.
+[NEEDS CLARIFICATION: Q2 — Claude drafts by reading Ideaverse; the owner checks]
+
+### The command (`manage.py assistant_eval`)
+`uv run python backend/manage.py assistant_eval <file> [--sources-only]
+[--system-prompt <file>] [--only q01,q05]`
+1. Loads and checks the file (above).
+2. Brings the index up to date: scans Ideaverse (`reader.services.scan_source`, the
+   admin button's call; entries are already indexed on every write), then computes
+   missing vectors at once (`vectors.embed_now(embedder=…)`: waits for a running
+   background pass, then `embed_pending`), printing the count. An Ollama problem here
+   stops the run with its text (slice 3 texts, "… rồi chạy lại.").
+3. Runs each question **in PUBLIC mode** (so a report never holds PRIVATE text) through
+   the same pieces as an answer job: `gather_sources`, `build_messages`, the writer
+   (`OllamaWriter` of `ANSWER_MODEL`, 15-minute `Cancel`), `parse_answer`. One at a time;
+   while it runs, an answer job asked from admin may wait for Ollama (the run is a
+   developer tool; accepted). `--sources-only` stops after `gather_sources` (no answer
+   model; used to compare embedding models). `--system-prompt` replaces the system
+   prompt for this run (UTF-8 text file) to try a prompt change. `--only` runs the listed
+   ids.
+4. An Ollama unavailable or model missing error stops the run (its text); any other
+   failure is recorded on that question and the run goes on.
+5. Writes two files to `<DATA_DIR>/eval/` named `<YYYYMMDD-HHMMSS>-<label>` where `label`
+   is `sources-<embed model>` or `<answer model>-<embed model>` (`:` and `/` replaced by
+   `-`): `.json` (every field below) and `.md` (the same for reading). Prints one line per
+   question and the summary (Texts). Nothing is logged but ids, counts and times.
+
+### What is measured (pure functions in `apps/assistant/evaluation.py`)
+Per question:
+- **Sources**: `found` = expected sources among the (at most 8) sources ÷ expected;
+  `first` = the number of the first expected source, or none. `words_only` reason.
+- **Answer** (not with `--sources-only`): state; the answer text after `parse_answer`;
+  `cited` = it cites at least one expected source; `words` = share of `words` present;
+  `refused` = the text, citations removed, equals "Không tìm thấy trong nguồn." (after
+  `normalize_name`, final `.` optional); `canon` = contains "chưa canon"; `markdown` =
+  a line starting with `#`, `-`, `*` or `1.`, or `**` anywhere.
+- **Pass**: state `done` and no `markdown`, and: `not_found` → `refused`; others → not
+  `refused`, `cited`, `words` = 1, and for `not_canon` also `canon`.
+- **Times and size**: seconds to gather, to the first word, to the end; Ollama's
+  `prompt_tokens` and `answer_tokens`; `cut` = `prompt_tokens` ≥ `num_ctx` (12 288: the
+  prompt was cut, sources were lost).
+
+Summary: passes / questions (and per kind); mean `found`; MRR (mean of 1 ÷ `first`, 0
+when none); median, 90th percentile and longest total time; median `prompt_tokens`; how
+many were `cut`, `timed_out` or `failed`.
+
+### Candidates (Ollama library tags, checked 2026-12-17; all released > 2 weeks ago)
+- Embedding: `bge-m3` (1.2 GB, current) and `qwen3-embedding:0.6b` (639 MB; brief's
+  fallback). Qwen3-Embedding expects queries as `Instruct: {task}\nQuery:{query}` and
+  documents plain (verified on Context7, the model's README, 2026-12-17), so a query
+  sent to a model whose name starts with `qwen3-embedding` gets the prefix
+  `Instruct: Given a question or search words, retrieve note passages that answer or match them\nQuery:`
+  (`chunking.query_text(query, model=…)`, used by `selectors.query_vector` for search
+  and answers); other models get the query as now.
+- Answer, laptop (CPU, 15.6 GB RAM): `qwen3:4b` (2.5 GB, current), `qwen3.5:4b`
+  (3.3 GB), `gemma4:e2b` (about 4.6 GB).
+- Answer, desktop (RTX 2070, 8 GB): `qwen3:8b` (5.2 GB, brief), `qwen3.5:9b` (6.6 GB).
+  Quality is the same model on either machine, so their answers are measured on the
+  laptop now (slow, run overnight); their speed on the desktop is measured when it is
+  set up (Phase 5 slice 10), with the same command.
+[NEEDS CLARIFICATION: Q1 — about 20 GB of downloads on the laptop]
+
+### How the choice is made (technical, Claude)
+- **Embedding**: run `--sources-only` once per embedding model (each switch recomputes
+  every vector: about 13 minutes on the laptop, slice 3). Higher mean `found` wins; within
+  0.03, the higher MRR; still within 0.03, `bge-m3` (no change). The same model on both
+  machines (one owner guide line, one behaviour).
+- **Answer model, laptop**: full runs with the chosen embedding. The most passes wins;
+  a model within 1 pass of the best and faster (median total) wins over it. A model is
+  out if its median total time is over 5 minutes, or any question timed out (brief §8).
+  [NEEDS CLARIFICATION: Q3]
+- **Answer model, desktop**: the same rule with a 1-minute median, decided at the
+  desktop's setup; until then the desktop uses the laptop's model.
+- **Prompt**: when a failure repeats across models (markdown, missing citations, false
+  "Không tìm thấy trong nguồn."), Claude tries a changed system prompt with
+  `--system-prompt` on the failing questions, then the whole set; a change that adds
+  passes without losing any goes into `8-7b`.
+- `cut` on any question → `8-7b` lowers the source count or raises `num_ctx` (whichever
+  the measured `prompt_tokens` show fits).
+
+### Settings
+- `dev` and `prod`: `EMBED_MODEL = env.get("PV_EMBED_MODEL", EMBED_MODEL)` and
+  `ANSWER_MODEL = env.get("PV_ANSWER_MODEL", ANSWER_MODEL)` (base keeps the defaults;
+  `test` unchanged). `.env.example` documents both, commented out.
+- Changing `PV_EMBED_MODEL` recomputes every vector in the background after the next
+  scan or "Tính vector" (slice 3 rule: a vector of another model is pending); search
+  works by words meanwhile.
+
+### Visibility
+- The command reads only in PUBLIC mode; PRIVATE records are never read, ranked or
+  written to a report. Reports hold Ideaverse text and made-up entries, in the dev data
+  dir only (`.gitignore` is not involved: the folder is outside the repo).
+- No endpoint, admin page or canary probe is added: nothing new is reachable from a
+  request. `chunking.query_text` changes only the text sent to Ollama.
+
+### How the owner uses it
+1. **Máy bàn, sau khi chọn.** The owner guide says: "Máy bàn: thêm dòng
+   `PV_ANSWER_MODEL=qwen3:8b` vào file `.env`, chạy `ollama pull qwen3:8b`, rồi khởi động
+   lại app." (model name per the result). Hỏi trợ lý then answers with it.
+2. **Chạy lại khi có model mới (tuỳ chọn).** In PowerShell, in the repo folder:
+   `$env:PV_ANSWER_MODEL='qwen3.5:4b'; uv run python backend/manage.py assistant_eval
+   $env:LOCALAPPDATA\PersonalVault-dev\eval\questions.json` → "Quét Ideaverse: …",
+   "Tính vector (bge-m3): 0 đoạn cần tính.", "[1/25] q01 Xong sau 1 phút 50 giây · đạt",
+   …, "Đạt 21/25 câu · nguồn đúng 88% · trung vị 2 phút 5 giây · lâu nhất 4 phút 30
+   giây. Báo cáo: C:\…\eval\20261218-091500-qwen3.5-4b-bge-m3.md".
+3. **File câu hỏi sai.** "Câu q07: không thấy trang CORE/Nhân Vật/B.md." and "Không chạy
+   câu nào. Sửa file câu hỏi rồi chạy lại."
+
+### Texts (command output)
+| Where | Text |
+|:-|:-|
+| File | "Không thấy file câu hỏi: {path}."; "File câu hỏi không phải JSON hợp lệ (dòng {line}, cột {column})."; "File câu hỏi cần một danh sách “questions”." |
+| Question problems | "Câu {n}: thiếu “id”." ({n} = position from 1 when the id is missing); "Câu {id}: trùng id."; "Câu {id}: “kind” không hợp lệ: {value}."; "Câu {id}: thiếu “question”."; "Câu {id}: {question_message text}"; "Câu {id}: loại “page” cần “page”."; "Câu {id}: chỉ loại “page” mới có “page”."; "Câu {id}: “scope” không hợp lệ: {value}."; "Câu {id}: không dùng “scope” cùng “page”."; "Câu {id}: cần ít nhất một nguồn trong “expect”."; "Câu {id}: loại “not_found” không có “expect” hay “words”."; "Câu {id}: không thấy trang {path}."; "Câu {id}: không thấy mục {title}."; "Câu {id}: có nhiều mục tên {title}."; "Câu {id} trong --only không có trong file." |
+| Stop | "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."; Ollama texts of slice 3/6 ending "… rồi chạy lại."; "Không thấy file prompt: {path}." |
+| Progress | "Quét Ideaverse: {scan result message}"; "Tính vector ({model}): {n} đoạn cần tính."; then "Đã tính {n} đoạn." |
+| Per question | "[{i}/{total}] {id} {short state} sau {elapsed} · {đạt \| chưa đạt}" (`--sources-only`: "[{i}/{total}] {id} nguồn đúng {found}%") |
+| Summary | "Đạt {passes}/{n} câu · nguồn đúng {found}% · trung vị {median} · lâu nhất {max}. Báo cáo: {path}"; `--sources-only`: "Nguồn đúng {found}% · MRR {mrr} · Báo cáo: {path}" |
+
+Short states and elapsed as slice 6.
+
+### Design
+- `evaluation.py` (layer `(indexing) : (vectors) : (answers) : (evaluation)`): `Question`,
+  `QuestionKind`, `load_questions(text) -> list[Question]` (raises `QuestionFileError`
+  with every problem), `run_question(question, *, embedder, writer, system) ->
+  QuestionResult`, scoring functions, `summary(results)`, `report_markdown(...)`,
+  `report_json(...)`.
+- `management/commands/assistant_eval.py` (top layer, with `admin` and `api`): arguments,
+  scan, `embed_now`, the loop, files, output.
+- `vectors.embed_now(*, embedder) -> int`. `prompts.build_messages(…, system=SYSTEM_PROMPT)`
+  (keyword-only). `chunking.query_text`.
+- Settings in `dev.py` and `prod.py`; `.env.example`.
+- No new dependency (`json`, `statistics`, `argparse` via Django commands).
+
+### Deferred
+A reranker (brief §8: none, no torch); tuning BM25 weights or the fusion constant;
+an LLM judging answers (the checks above are plain rules; Claude reads the reports);
+the desktop's speed run (Phase 5 slice 10); evaluating in PRIVATE mode.
