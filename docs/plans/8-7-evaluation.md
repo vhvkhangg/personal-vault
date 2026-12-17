@@ -75,7 +75,9 @@ Claude's (outside the repo); tests use made-up data only.
   resolution); two entries with one title → "có nhiều mục".
 - scoring: `found` and `first`; `cited`; `words` after `normalize_name`; `refused` with
   and without the final `.` and with citations around it; `canon`; each `markdown`
-  marker; `passed` per kind (one passing and one failing case each); `cut` at 12 288.
+  marker; `passed` per kind (one passing and one failing case each); a `page` question
+  with empty `expect` passes without a citation and is left out of `found`/MRR; `cut` at
+  12 288.
 - `summary`: passes per kind, mean `found` and MRR over questions with `expect` only,
   median / 90th percentile / longest, counts of `cut`, `timed_out`, `failed`.
 - `run_question` (made-up vault, `ollama_stub`): sources-only skips the writer; a full

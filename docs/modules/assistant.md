@@ -1012,8 +1012,11 @@ file. JSON, UTF-8:
   {"id": "q09", "kind": "page", "page": "CORE/Nhân Vật/A.md",
    "question": "Nhân vật này xuất hiện lần đầu ở chương nào?",
    "expect": ["CORE/Cốt Truyện/Chương 2.md"], "words": ["2"]},
-  {"id": "q20", "kind": "tags", "scope": "fiction", "question": "Tìm 1 bộ truyện HE, 1v1, cổ trang",
+  {"id": "q20", "kind": "tags", "scope": "fiction.fiction", "question": "Tìm 1 bộ truyện HE, 1v1, cổ trang",
    "expect": ["entry:Phượng Hoàng Lệnh"], "words": ["Phượng Hoàng Lệnh"]},
+  {"id": "q12", "kind": "page", "page": "CORE/Nhân Vật/B.md",
+   "question": "Nhân vật này xuất hiện lần đầu ở chương nào?", "expect": [],
+   "words": ["chưa có chương"]},
   {"id": "q24", "kind": "not_found", "question": "…"}
 ]}
 ```
@@ -1026,7 +1029,9 @@ file. JSON, UTF-8:
 - `page`: required for `page`, refused for the others. `scope`: optional, a
   `SearchScope` value, default `all`; refused with `page`.
 - `expect`: the sources that hold the answer, at least one, except `not_found` (none
-  allowed). A page is its `Page.path` (relative to the vault, `/` separators, as stored);
+  allowed) and `page` (may be empty: the answer is a lookup fact that cites no source,
+  such as "Cốt Truyện chưa có chương nào." while the vault has no chapter); with none,
+  `found`, `first` and `cited` are not scored. A page is its `Page.path` (relative to the vault, `/` separators, as stored);
   an entry is `entry:` + its exact title.
 - `words`: optional; every word must appear in the answer (compared after
   `normalize_name`, as a substring). Not allowed for `not_found`.
@@ -1084,7 +1089,8 @@ Per question:
   `normalize_name`, final `.` optional); `canon` = contains "chưa canon"; `markdown` =
   a line starting with `#`, `-`, `*` or `1.`, or `**` anywhere.
 - **Pass**: state `done` and no `markdown`, and: `not_found` → `refused`; others → not
-  `refused`, `cited`, `words` = 1, and for `not_canon` also `canon`.
+  `refused`, `cited` (when `expect` is not empty), `words` = 1, and for `not_canon` also
+  `canon`.
 - **Times and size**: seconds to gather, to the first word, to the end; Ollama's
   `prompt_tokens` and `answer_tokens`; `cut` = `prompt_tokens` ≥ `num_ctx` (12 288, the
   writer's `NUM_CTX`: the prompt was cut, sources were lost).
@@ -1161,7 +1167,7 @@ many were `cut`, `timed_out` or `failed`.
 | Where | Text |
 |:-|:-|
 | File | "Không thấy file câu hỏi: {path}."; "File câu hỏi không phải JSON hợp lệ (dòng {line}, cột {column})."; "File câu hỏi cần một danh sách “questions”." |
-| Question problems | "Câu {n}: thiếu “id”." ({n} = position from 1 when the id is missing); "Câu {id}: trùng id."; "Câu {id}: “kind” không hợp lệ: {value}."; "Câu {id}: thiếu “question”."; "Câu {id}: {question_message text}"; "Câu {id}: loại “page” cần “page”."; "Câu {id}: chỉ loại “page” mới có “page”."; "Câu {id}: “scope” không hợp lệ: {value}."; "Câu {id}: không dùng “scope” cùng “page”."; "Câu {id}: cần ít nhất một nguồn trong “expect”."; "Câu {id}: loại “not_found” không có “expect” hay “words”."; "Câu {id}: không thấy trang {path}."; "Câu {id}: không thấy mục {title}."; "Câu {id}: có nhiều mục tên {title}."; "Câu {id} trong --only không có trong file." |
+| Question problems | "Câu {n}: thiếu “id”." ({n} = position from 1 when the id is missing); "Câu {id}: trùng id."; "Câu {id}: “kind” không hợp lệ: {value}."; "Câu {id}: thiếu “question”."; "Câu {id}: {question_message text}"; "Câu {id}: loại “page” cần “page”."; "Câu {id}: chỉ loại “page” mới có “page”."; "Câu {id}: “scope” không hợp lệ: {value}."; "Câu {id}: không dùng “scope” cùng “page”."; "Câu {id}: cần ít nhất một nguồn trong “expect”." (kinds other than `page` and `not_found`); "Câu {id}: loại “not_found” không có “expect” hay “words”."; "Câu {id}: không thấy trang {path}."; "Câu {id}: không thấy mục {title}."; "Câu {id}: có nhiều mục tên {title}."; "Câu {id} trong --only không có trong file." |
 | Stop | "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."; "Không thấy file prompt: {path}."; a scan problem: its Reader message; not configured "Chưa đặt Ollama cho app này."; unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi chạy lại."; model missing (embedding or answer) "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi chạy lại."; another Ollama error while computing vectors "Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau." |
 | Progress | "Quét Ideaverse: {scan result message}"; "Tính vector ({model}): {n} đoạn cần tính."; then "Đã tính {n} đoạn." |
 | Per question | "[{i}/{total}] {id} {short state} sau {elapsed} · {đạt \| chưa đạt}" (`--sources-only`: "[{i}/{total}] {id} nguồn đúng {found}%") |
