@@ -968,7 +968,10 @@ The words-only notes are slice 3's.
 ### Deferred
 Model choice, prompt tuning and measured times (slice 7, with the evaluation set);
 filters by rating, status or year; follow-up questions in one conversation; answers
-saved across restarts (owner, 2026-12-16: not now); a status API for the index and vectors
+saved across restarts (owner, 2026-12-16: not now); a canary probe whose question
+names a PRIVATE tag (the tag path is covered by unit tests only, review 2026-12-17); one
+422 shape for schema errors too (a bad `scope` or a missing `question` still answers
+ninja's list `detail`; only `question_message` texts are `{detail: str}`); a status API for the index and vectors
 (Phase 9, when a client needs it); an answer screen outside admin (Phase 9).
 
 Decisions (owner, 2026-12-16): answers kept in memory only, the newest 20, until the app
