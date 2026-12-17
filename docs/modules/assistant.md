@@ -993,8 +993,8 @@ themselves, pages stay; one question at a time, the busy text shown in either mo
 1. Spec (this section), owner decisions.
 2. Codex builds the evaluation command and the per-machine settings (plan `8-7`).
 3. Meanwhile Claude writes the question file and the made-up catalogue (below); the owner
-   checks the expected answers. [NEEDS CLARIFICATION: Q2]
-4. After review, Claude pulls the candidate models [NEEDS CLARIFICATION: Q1], runs the
+   checks the expected answers.
+4. After review, Claude pulls the candidate models, runs the
    evaluation on the laptop, chooses by the rules below, writes the results here and in
    `docs/tech-stack.md`, and hands Codex a short follow-up plan (`8-7b`) for the new
    defaults and any prompt change. Unchosen models are removed (`ollama rm`).
@@ -1046,7 +1046,9 @@ About 25 questions in Vietnamese, every kind present:
 - 4 `tags` or scoped questions on the made-up catalogue: about 12 made-up stories, films
   and places (PUBLIC, with tags, Mô tả and Nhận xét), which Claude adds to the dev
   database with the app's own services; never real titles.
-[NEEDS CLARIFICATION: Q2 — Claude drafts by reading Ideaverse; the owner checks]
+Claude drafts the questions by reading Ideaverse (read only; the text passes through
+Claude's service as any file Claude reads); the owner checks the expected answers
+(owner, 2026-12-17).
 
 ### The command (`manage.py assistant_eval`)
 `uv run python backend/manage.py assistant_eval <file> [--sources-only]
@@ -1084,11 +1086,12 @@ Per question:
 - **Pass**: state `done` and no `markdown`, and: `not_found` → `refused`; others → not
   `refused`, `cited`, `words` = 1, and for `not_canon` also `canon`.
 - **Times and size**: seconds to gather, to the first word, to the end; Ollama's
-  `prompt_tokens` and `answer_tokens`; `cut` = `prompt_tokens` ≥ `num_ctx` (12 288: the
-  prompt was cut, sources were lost).
+  `prompt_tokens` and `answer_tokens`; `cut` = `prompt_tokens` ≥ `num_ctx` (12 288, the
+  writer's `NUM_CTX`: the prompt was cut, sources were lost).
 
-Summary: passes / questions (and per kind); mean `found`; MRR (mean of 1 ÷ `first`, 0
-when none); median, 90th percentile and longest total time; median `prompt_tokens`; how
+Summary: passes / questions (and per kind); mean `found` (shown as a whole percent);
+MRR (mean of 1 ÷ `first`, 0 when none; two decimals); both over the questions with
+`expect`, so `not_found` ones are left out; median, 90th percentile and longest total time; median `prompt_tokens`; how
 many were `cut`, `timed_out` or `failed`.
 
 ### Candidates (Ollama library tags, checked 2026-12-17; all released > 2 weeks ago)
@@ -1105,7 +1108,8 @@ many were `cut`, `timed_out` or `failed`.
   Quality is the same model on either machine, so their answers are measured on the
   laptop now (slow, run overnight); their speed on the desktop is measured when it is
   set up (Phase 5 slice 10), with the same command.
-[NEEDS CLARIFICATION: Q1 — about 20 GB of downloads on the laptop]
+- About 20 GB of downloads on the laptop (105 GB free, checked 2026-12-17); unchosen
+  models are removed after the runs (owner, 2026-12-17).
 
 ### How the choice is made (technical, Claude)
 - **Embedding**: run `--sources-only` once per embedding model (each switch recomputes
@@ -1115,7 +1119,7 @@ many were `cut`, `timed_out` or `failed`.
 - **Answer model, laptop**: full runs with the chosen embedding. The most passes wins;
   a model within 1 pass of the best and faster (median total) wins over it. A model is
   out if its median total time is over 5 minutes, or any question timed out (brief §8).
-  [NEEDS CLARIFICATION: Q3]
+  So more right answers beat speed while under 5 minutes (owner, 2026-12-17).
 - **Answer model, desktop**: the same rule with a 1-minute median, decided at the
   desktop's setup; until then the desktop uses the laptop's model.
 - **Prompt**: when a failure repeats across models (markdown, missing citations, false
@@ -1158,7 +1162,7 @@ many were `cut`, `timed_out` or `failed`.
 |:-|:-|
 | File | "Không thấy file câu hỏi: {path}."; "File câu hỏi không phải JSON hợp lệ (dòng {line}, cột {column})."; "File câu hỏi cần một danh sách “questions”." |
 | Question problems | "Câu {n}: thiếu “id”." ({n} = position from 1 when the id is missing); "Câu {id}: trùng id."; "Câu {id}: “kind” không hợp lệ: {value}."; "Câu {id}: thiếu “question”."; "Câu {id}: {question_message text}"; "Câu {id}: loại “page” cần “page”."; "Câu {id}: chỉ loại “page” mới có “page”."; "Câu {id}: “scope” không hợp lệ: {value}."; "Câu {id}: không dùng “scope” cùng “page”."; "Câu {id}: cần ít nhất một nguồn trong “expect”."; "Câu {id}: loại “not_found” không có “expect” hay “words”."; "Câu {id}: không thấy trang {path}."; "Câu {id}: không thấy mục {title}."; "Câu {id}: có nhiều mục tên {title}."; "Câu {id} trong --only không có trong file." |
-| Stop | "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."; Ollama texts of slice 3/6 ending "… rồi chạy lại."; "Không thấy file prompt: {path}." |
+| Stop | "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."; "Không thấy file prompt: {path}."; a scan problem: its Reader message; not configured "Chưa đặt Ollama cho app này."; unavailable "Không kết nối được Ollama ở {url}. Mở Ollama rồi chạy lại."; model missing (embedding or answer) "Ollama chưa có model {model}. Mở PowerShell, chạy: ollama pull {model}, rồi chạy lại."; another Ollama error while computing vectors "Ollama báo lỗi khi tính vector (mã {status}). Chạy lại sau." |
 | Progress | "Quét Ideaverse: {scan result message}"; "Tính vector ({model}): {n} đoạn cần tính."; then "Đã tính {n} đoạn." |
 | Per question | "[{i}/{total}] {id} {short state} sau {elapsed} · {đạt \| chưa đạt}" (`--sources-only`: "[{i}/{total}] {id} nguồn đúng {found}%") |
 | Summary | "Đạt {passes}/{n} câu · nguồn đúng {found}% · trung vị {median} · lâu nhất {max}. Báo cáo: {path}"; `--sources-only`: "Nguồn đúng {found}% · MRR {mrr} · Báo cáo: {path}" |
@@ -1182,3 +1186,8 @@ Short states and elapsed as slice 6.
 A reranker (brief §8: none, no torch); tuning BM25 weights or the fusion constant;
 an LLM judging answers (the checks above are plain rules; Claude reads the reports);
 the desktop's speed run (Phase 5 slice 10); evaluating in PRIVATE mode.
+
+Decisions (owner, 2026-12-17): about 20 GB of candidate models pulled on the laptop and
+the unchosen removed; Claude drafts the questions from Ideaverse, the owner checks them;
+the answer model with more passes wins while its median stays under 5 minutes, the
+faster one only within 1 pass.
