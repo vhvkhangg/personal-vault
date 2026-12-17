@@ -6,10 +6,10 @@ session-start hook prints it every time.
 
 ## Now
 - **Phase 8 (Reader and RAG)**: slices in `docs/roadmap.md`. Slices 1–6 done; slice 7
-  (evaluation set and model choice): step **review (Claude)**,
-  `docs/plans/8-7-evaluation.md` → Review; the draft question file (25 questions) and the made-up
-  catalogue are in `%LOCALAPPDATA%\PersonalVault-dev\eval\`, waiting for the owner's
-  check.
+  (evaluation set and model choice): the command is built and reviewed (2 rounds); step
+  **evaluation run (Claude)**: waits for the owner's check of the 25 questions
+  (`%LOCALAPPDATA%\PersonalVault-dev\eval\questions.json`), then the runs, the choice
+  and the follow-up plan `8-7b` (`assistant.md` → Slice 7 → Steps).
   Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

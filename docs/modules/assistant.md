@@ -991,7 +991,8 @@ themselves, pages stay; one question at a time, the busy text shown in either mo
 
 ### Steps of this slice
 1. Spec (this section), owner decisions.
-2. Codex builds the evaluation command and the per-machine settings (plan `8-7`).
+2. Codex builds the evaluation command and the per-machine settings (plan `8-7`;
+   reviewed in 2 rounds, 2026-12-17).
 3. Meanwhile Claude writes the question file and the made-up catalogue (below); the owner
    checks the expected answers.
 4. After review, Claude pulls the candidate models, runs the
@@ -1160,6 +1161,9 @@ many were `cut`, `timed_out` or `failed`.
   (`retrieval.context_visible`): a source, fact page or tag hidden or changed since →
   that question becomes `failed` with "Nguồn thay đổi trong lúc đánh giá. Chạy lại." and
   keeps no source or text (settled in the build, 2026-12-17).
+- The first output line is the scan message of the admin button (page and link counts
+  of the whole Ideaverse source, counts only, never a name); the source is PUBLIC as a
+  whole (`reader.sources`).
 - No endpoint, admin page or canary probe is added: nothing new is reachable from a
   request. `chunking.query_text` changes only the text sent to Ollama.
 - **Local models only** (settled in the build, 2026-12-17): every embed and chat request
