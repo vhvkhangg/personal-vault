@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from socket import socket
@@ -25,6 +26,16 @@ def owner() -> Client:
     client = make_owner_client()
     unlock(client)
     return client
+
+
+def _form_action(html: str) -> str:
+    form = re.search(
+        r'<form method="post" action="([^"]+)">\s*<input[^>]+>\s*<p>\s*'
+        r'<label for="answer-question">',
+        html,
+    )
+    assert form is not None
+    return form[1]
 
 
 def test_admin_page_form_links_citations_and_related_first_appearance(
@@ -55,6 +66,7 @@ def test_admin_page_form_links_citations_and_related_first_appearance(
     assert 'rows="3"' in form
     assert 'autocomplete="off"' in form
     assert "Ví dụ: Lam Phong học linh văn từ ai?" in form
+    assert _form_action(form) == ask_url
 
     with ollama_stub() as (url, requests):
         settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
@@ -112,18 +124,35 @@ def test_admin_tags_answer_and_words_only_error_keep_sources(
     assert "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác." in html
 
 
-def test_admin_validation_retains_question_and_handles_missing_page(owner: Client) -> None:
-    plain = owner.get(f"{ASK}?page={new_id()}").content.decode()
-    assert 'name="scope"' in plain
-    assert "Hỏi về trang:" not in plain
+def test_admin_validation_retains_question(owner: Client) -> None:
     assert "Gõ câu hỏi." in owner.post(ASK, {"question": "?!?"}).content.decode()
     long = "a" * 501
     html = owner.post(ASK, {"question": long}).content.decode()
     assert "Gõ ngắn hơn (tối đa 500 ký tự)." in html
     assert long in html
+
+
+def test_admin_unknown_page_form_submits_a_general_question(
+    owner: Client, inline_answers: None
+) -> None:
+    html = owner.get(f"{ASK}?page={new_id()}").content.decode()
+    assert 'id="answer-scope"' in html
+    assert "Hỏi về trang:" not in html
+
+    action = _form_action(html)
+    assert action == ASK
+    response = owner.post(action, {"question": "Quartz?"})
+
+    assert response.status_code == 302
+    job_id = response.headers["Location"].rstrip("/").rsplit("/", 1)[1]
+    assert owner.get(f"/api/assistant/answers/{job_id}").json()["page_id"] is None
+
+
+def test_admin_missing_page_post_keeps_question_and_returns_to_general_form(owner: Client) -> None:
     html = owner.post(f"{ASK}?page={new_id()}", {"question": "Keep me"}).content.decode()
     assert "Không có trang này nữa. Hỏi chung hoặc chọn trang khác." in html
     assert "Keep me" in html
+    assert _form_action(html) == ASK
 
 
 def test_admin_running_part_passive_stop_busy_gone_and_pin(
@@ -170,8 +199,8 @@ def test_admin_running_part_passive_stop_busy_gone_and_pin(
     missing = owner.get(f"/admin/assistant/chunk/answer/{new_id()}/")
     assert missing.status_code == 404
     assert (
-        "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app."
-        in missing.content.decode()
+        "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app, "
+        "và ẩn đi khi một nguồn của nó thay đổi." in missing.content.decode()
     )
     owner.post("/privacy/lock/")
     for gated in (

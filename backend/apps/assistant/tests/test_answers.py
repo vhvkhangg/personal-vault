@@ -267,11 +267,38 @@ def test_api_job_contract_and_openapi(inline_answers: None, settings: Settings) 
     assert {"AnswerAskIn", "AnswerOut", "AnswerSourceOut", "AnswerListOut"} <= schemas.keys()
 
 
-@pytest.mark.parametrize("question", ["", "!!!", "🪨"])
-def test_api_nonalphanumeric_question_has_fixed_422(question: str) -> None:
+@pytest.mark.parametrize(
+    ("question", "detail"),
+    [
+        ("", "Gõ câu hỏi."),
+        ("!!!", "Gõ câu hỏi."),
+        ("🪨", "Gõ câu hỏi."),
+        ("a" * 501, "Gõ ngắn hơn (tối đa 500 ký tự)."),
+    ],
+    ids=["empty", "punctuation", "emoji", "too-long"],
+)
+def test_api_invalid_question_has_fixed_422(question: str, detail: str) -> None:
     response = ask(make_owner_client(), question)
     assert response.status_code == 422
-    assert response.json() == {"detail": "Gõ câu hỏi."}
+    assert response.json() == {"detail": detail}
+
+
+def test_api_normalizes_question_before_validation_storage_and_prompt(
+    inline_answers: None, settings: Settings
+) -> None:
+    entry(STORY, "Quartz", review="Quartz is blue.")
+    owner = make_owner_client()
+    question = "Quartz " + "a\u0306" * 493
+    expected = "Quartz " + "ă" * 493
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "echo"
+        response = ask(owner, question)
+
+    assert response.status_code == 202
+    created = response.json()
+    assert created["question"] == expected
+    assert created["text"].endswith(f"\n\nCâu hỏi: {expected}")
+    assert owner.get(API).json()[0]["question"] == expected
 
 
 def test_api_busy_and_unknown_page(monkeypatch: pytest.MonkeyPatch) -> None:

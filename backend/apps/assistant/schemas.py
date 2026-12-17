@@ -2,9 +2,9 @@ from datetime import datetime
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import Field, field_validator
+from pydantic import Field
 
-from apps.assistant.answers import EMPTY_QUESTION, AnswerState, InvalidQuestion
+from apps.assistant.answers import AnswerState
 from apps.assistant.lookups import Reason
 from apps.assistant.prompts import Canon
 from apps.assistant.selectors import SearchScope, WordsOnly
@@ -67,16 +67,9 @@ class LookupOut(Schema):
 
 
 class AnswerAskIn(Schema):
-    question: str = Field(min_length=1, max_length=500)
+    question: str
     scope: SearchScope = SearchScope.ALL
     page_id: UUID | None = None
-
-    @field_validator("question", mode="before")
-    @classmethod
-    def empty_question(cls, value: object) -> object:
-        if value == "":
-            raise InvalidQuestion(EMPTY_QUESTION)
-        return value
 
 
 class AnswerSourceOut(Schema):

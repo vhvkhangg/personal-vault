@@ -7,7 +7,7 @@
     {% if page %}
       <p>Hỏi về trang: <a href="{% url 'admin:reader_page_read' page.pk %}">{{ page.title }}</a> · <a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi chung</a></p>
     {% endif %}
-    <form method="post">
+    <form method="post" action="{% url 'admin:assistant_chunk_ask' %}{% if page %}?page={{ page.pk }}{% endif %}">
       {% csrf_token %}
       <p>
         <label for="answer-question">Câu hỏi</label><br>

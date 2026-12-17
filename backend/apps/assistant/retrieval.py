@@ -74,20 +74,23 @@ class _PageSource:
 class _Selection:
     chunks: QuerySet[Chunk]
     pages: dict[UUID, _PageSource]
-    tags: tuple[TagView, ...] = ()
+    tag_groups: tuple[tuple[TagView, ...], ...] = ()
     lookup: PageLookup | None = None
 
 
-def _matching_tags(query: str, *, mode: PrivacyMode) -> tuple[TagView, ...]:
+def _matching_tags(query: str, *, mode: PrivacyMode) -> tuple[tuple[TagView, ...], ...]:
     padded = f" {query} "
     matches = []
     for group in list_tag_groups(mode=mode):
         for tag in group.tags:
             key = normalize_name(tag.name)
             if len(key) > 1 and (position := padded.find(f" {key} ")) >= 0:
-                matches.append((position, tag))
+                matches.append((position, key, tag))
     matches.sort(key=lambda item: item[0])
-    return tuple(tag for _, tag in matches)
+    by_name: dict[str, list[TagView]] = {}
+    for _, key, tag in matches:
+        by_name.setdefault(key, []).append(tag)
+    return tuple(tuple(tags) for tags in by_name.values())
 
 
 def _pages(*, mode: PrivacyMode, include: frozenset[UUID] | None = None) -> dict[UUID, _PageSource]:
@@ -123,18 +126,22 @@ def _selection(
         )
         return _Selection(chunks, pages, lookup=lookup)
 
-    tags = _matching_tags(query, mode=mode)
+    tag_groups = _matching_tags(query, mode=mode)
     pages = _pages(mode=mode) if scope in (SearchScope.ALL, SearchScope.PAGES) else {}
     entries = Q(source__in=indexed_kinds())
-    if tags:
-        tagged = list_entries(mode=mode, tag_ids=[tag.id for tag in tags]).values("pk")
-        entries &= Q(page_id__in=tagged)
+    for tags in tag_groups:
+        # Either tag with this name qualifies; every distinct name must match.
+        matching_entries = Q()
+        for tag in tags:
+            tagged = list_entries(mode=mode, tag_ids=[tag.id]).values("pk")
+            matching_entries |= Q(page_id__in=tagged)
+        entries &= matching_entries
     chunks = (
         scoped_chunks(mode=mode, scope=scope)
         .exclude(body="")
         .filter(entries | Q(page_id__in=pages))
     )
-    return _Selection(chunks, pages, tags)
+    return _Selection(chunks, pages, tag_groups)
 
 
 def _source(number: int, chunk: Chunk, pages: dict[UUID, _PageSource]) -> Source:
@@ -235,10 +242,10 @@ def gather_sources(
     return Gathered(
         sources,
         facts,
-        tuple(tag.name for tag in selected.tags),
+        tuple(tags[0].name for tags in selected.tag_groups),
         ranked.words_only,
         fact_pages,
-        frozenset(tag.id for tag in selected.tags),
+        frozenset(tag.id for tags in selected.tag_groups for tag in tags),
         frozenset((chunk.pk, chunk.sha256) for chunk in chunks),
     )
 

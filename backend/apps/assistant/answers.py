@@ -6,6 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from threading import Lock, Thread, Timer
 from time import monotonic
+from unicodedata import normalize
 from uuid import UUID
 
 from django.conf import settings
@@ -39,8 +40,10 @@ _ANSWER_LIMIT = 15 * 60
 _KEEP = 20
 _clock = SystemClock()
 BUSY = "Trợ lý đang trả lời một câu hỏi khác. Chờ xong hoặc bấm “Dừng” ở câu đó rồi hỏi lại."
-GONE = "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app."
-EMPTY_QUESTION = "Gõ câu hỏi."
+GONE = (
+    "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app, "
+    "và ẩn đi khi một nguồn của nó thay đổi."
+)
 _APP_ERROR = "Trả lời bị dừng vì lỗi trong app. Hỏi lại sau."
 _NO_TEXT = "Ollama không viết gì. Hỏi lại sau."
 
@@ -165,13 +168,14 @@ def question_message(question: str) -> str | None:
     if len(question) > 500:
         return "Gõ ngắn hơn (tối đa 500 ký tự)."
     if not has_letter_or_digit(normalize_name(question)):
-        return EMPTY_QUESTION
+        return "Gõ câu hỏi."
     return None
 
 
 def start_answer(
     question: str, *, mode: PrivacyMode, scope: SearchScope, page_id: UUID | None
 ) -> AnswerJob:
+    question = normalize("NFC", question)
     if problem := question_message(question):
         raise InvalidQuestion(problem)
     page_title = get_page(page_id, mode=mode)[0].title if page_id is not None else None

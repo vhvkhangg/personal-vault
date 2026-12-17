@@ -150,6 +150,42 @@ def test_tags_use_whole_words_and_and_filter_for_entries_only(tmp_path: Path) ->
     assert {source.id for source in result.sources} == {good.pk, pages["Jade"].pk}
 
 
+def test_same_named_tags_in_separate_groups_are_alternatives_for_one_name() -> None:
+    from apps.assistant.retrieval import gather_sources
+
+    first = services.create_group(mode=PRIVATE, name="Synthetic group one", position=100)
+    second = services.create_group(mode=PRIVATE, name="Synthetic group two", position=101)
+    hidden_group = services.create_group(mode=PRIVATE, name="Synthetic group three", position=99)
+    he_first = services.create_tag(first.pk, mode=PRIVATE, name="HE")
+    he_second = services.create_tag(second.pk, mode=PRIVATE, name="He")
+    he_hidden = services.create_tag(hidden_group.pk, mode=PRIVATE, name="He")
+    period = Tag.objects.get(name="Cổ Trang")
+    one = entry(STORY, "Quartz one")
+    two = entry(STORY, "Quartz two")
+    partial = entry(STORY, "Quartz partial")
+    hidden = entry(STORY, "Quartz CANARY-PRIVATE", nsfw=True)
+    for row, tags in (
+        (one, (he_first, period)),
+        (two, (he_second, period)),
+        (partial, (he_second,)),
+        (hidden, (he_hidden, period)),
+    ):
+        for tag in tags:
+            services.tag_entry(row.pk, tag.pk, mode=PRIVATE, now=NOW)
+
+    result = gather_sources(
+        "Quartz cổ trang HE",
+        mode=PUBLIC,
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+    )
+
+    assert result.tags == ("Cổ Trang", "HE")
+    assert {source.id for source in result.sources} == {one.pk, two.pk}
+    assert result.tag_ids == {he_first.pk, he_second.pk, period.pk}
+
+
 def test_page_reserves_two_section_chunks_then_five_page_chunks_and_related(tmp_path: Path) -> None:
     from apps.assistant.retrieval import gather_sources
 

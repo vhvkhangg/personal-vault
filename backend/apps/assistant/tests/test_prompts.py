@@ -56,7 +56,8 @@ def test_messages_match_the_spec(facts: tuple[str, ...]) -> None:
     from apps.assistant.prompts import Canon, build_messages
     from apps.assistant.retrieval import Source
 
-    spec = Path("docs/modules/assistant.md").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[4]
+    spec = (root / "docs/modules/assistant.md").read_text(encoding="utf-8")
     prompt = re.search(r'^\| System prompt \| "(.*)" \|$', spec, re.MULTILINE)
     assert prompt is not None
     sources = (
