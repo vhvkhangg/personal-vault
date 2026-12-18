@@ -33,6 +33,11 @@ def test_canon_uses_the_first_folder_only(key: str, folder: str, expected: str |
         ("[1, 2][1,2]", (1, 2, 1, 2), {1, 2}),
         ("A[0, 2, 99]B[99]C", ("A", 2, "BC"), {2}),
         ("<think>hidden [1]</think>A<think>more</think>B<think>partial", ("AB",), set()),
+        ("reasoning…</think>Đáp án [1]", ("Đáp án ", 1), {1}),
+        ("<think>a</think>b</think>Đáp án", ("Đáp án",), set()),
+        ("a</think>b</THINK>Đáp án", ("Đáp án",), set()),
+        ("Đáp án", ("Đáp án",), set()),
+        ("<think>only", (), set()),
         (
             "**bold** <b>[2]</b>\n[link](https://invalid.test)",
             ("**bold** <b>", 2, "</b>\n[link](https://invalid.test)"),
@@ -74,6 +79,14 @@ def test_messages_match_the_spec(facts: tuple[str, ...]) -> None:
         ChatMessage("system", prompt[1]),
         ChatMessage("user", user + "\n\nCâu hỏi: Mây?"),
     ]
+
+
+def test_page_title_comes_immediately_before_the_question() -> None:
+    from apps.assistant.prompts import build_messages
+
+    _, user = build_messages("Ai vậy?", (), ("Có trong một chương.",), page_title="Trang A")
+
+    assert user.content.endswith("\n\nTrang đang hỏi: Trang A\n\nCâu hỏi: Ai vậy?")
 
 
 def test_override_replaces_only_the_system_message() -> None:

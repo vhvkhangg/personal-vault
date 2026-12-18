@@ -298,7 +298,9 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
         job.cancel.check()
         writing_since = monotonic()
         stats = writer.write(
-            build_messages(job.question, gathered.sources, gathered.facts),
+            build_messages(
+                job.question, gathered.sources, gathered.facts, page_title=job.page_title
+            ),
             on_text=on_text,
             cancel=job.cancel,
         )

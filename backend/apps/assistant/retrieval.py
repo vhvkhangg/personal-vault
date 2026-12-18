@@ -206,7 +206,9 @@ def _facts(
         if lookup.chapter_witness is not None:
             dependencies.add(lookup.chapter_witness)
     else:
-        lines = ["Cốt Truyện chưa có chương nào."]
+        lines = [
+            f"Cốt Truyện chưa có chương nào, nên chưa biết {title} xuất hiện lần đầu ở chương nào."
+        ]
     related = [row for row in lookup.related if row.page_id in pages]
     if related:
         lines.append(f"Trang liên quan một bước: {', '.join(row.title for row in related)}.")

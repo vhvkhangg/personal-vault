@@ -44,7 +44,7 @@ def test_dev_model_settings(
 
     dev = importlib.reload(importlib.import_module("config.settings.dev"))
 
-    expected = (embed or "bge-m3", answer or "qwen3:4b")
+    expected = (embed or "bge-m3", answer or "qwen3.5:4b")
     actual = (dev.EMBED_MODEL, dev.ANSWER_MODEL)
     assert actual == expected
 

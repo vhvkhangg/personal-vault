@@ -18,6 +18,7 @@ SYSTEM_PROMPT = (
     "tiếng Việt, ngắn gọn, văn bản thường, không dùng markdown."
 )
 _THINKING = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL | re.IGNORECASE)
+_THINKING_END = re.compile(r"</think>", re.IGNORECASE)
 _CITATION = re.compile(r"\[(\s*[0-9]+(?:\s*,\s*[0-9]+)*\s*)\]")
 
 
@@ -58,6 +59,7 @@ def build_messages(
     sources: Sequence[_PromptSource],
     facts: Sequence[str],
     *,
+    page_title: str | None = None,
     system: str = SYSTEM_PROMPT,
 ) -> list[ChatMessage]:
     blocks = ["Nguồn:"]
@@ -69,6 +71,8 @@ def build_messages(
         )
     if facts:
         blocks.append("Dữ kiện tra cứu:\n- " + "\n- ".join(facts))
+    if page_title is not None:
+        blocks.append(f"Trang đang hỏi: {page_title}")
     blocks.append(f"Câu hỏi: {question}")
     return [ChatMessage("system", system), ChatMessage("user", "\n\n".join(blocks))]
 
@@ -81,6 +85,7 @@ class AnswerText:
 
 def parse_answer(text: str, count: int) -> AnswerText:
     text = _THINKING.sub("", text)
+    text = _THINKING_END.split(text)[-1]
     parts: list[str | int] = []
     cited: set[int] = set()
     cursor = 0

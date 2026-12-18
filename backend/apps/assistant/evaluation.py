@@ -61,6 +61,7 @@ class Question:
     question: str
     scope: SearchScope
     page_id: UUID | None
+    page_title: str | None
     expect: frozenset[UUID]
     words: tuple[str, ...]
 
@@ -71,16 +72,16 @@ class QuestionFileError(Exception):
         self.problems = problems
 
 
-def _page_id(path: str) -> UUID:
+def _page(path: str) -> tuple[UUID, str]:
     page = visible_pages(mode=_PUBLIC).filter(path=normalize("NFC", path)).first()
     if page is None:
         raise ValueError(f"không thấy trang {path}.")
-    return page.pk
+    return page.pk, page.title
 
 
 def _source_id(reference: str) -> UUID:
     if not reference.startswith("entry:"):
-        return _page_id(reference)
+        return _page(reference)[0]
     title = reference.removeprefix("entry:")
     matches = list(
         visible_chunks(mode=_PUBLIC)
@@ -130,13 +131,14 @@ def _validate(
             local.append(message)
 
     page_id = None
+    page_title = None
     if kind is QuestionKind.PAGE:
         page = row.get("page")
         if not isinstance(page, str) or not page:
             local.append("loại “page” cần “page”.")
         else:
             try:
-                page_id = _page_id(page)
+                page_id, page_title = _page(page)
             except ValueError as error:
                 local.append(str(error))
     elif "page" in row:
@@ -171,7 +173,7 @@ def _validate(
     problems.extend(f"Câu {key}: {problem}" for problem in local)
     if local or kind is None or scope is None:
         return None
-    return Question(key, kind, question, scope, page_id, frozenset(expect), words)
+    return Question(key, kind, question, scope, page_id, page_title, frozenset(expect), words)
 
 
 def load_questions(text: str) -> list[Question]:
@@ -387,7 +389,11 @@ def run_question(
                 try:
                     stats = writer.write(
                         build_messages(
-                            question.question, gathered.sources, gathered.facts, system=system
+                            question.question,
+                            gathered.sources,
+                            gathered.facts,
+                            page_title=question.page_title,
+                            system=system,
                         ),
                         on_text=on_text,
                         cancel=cancel,

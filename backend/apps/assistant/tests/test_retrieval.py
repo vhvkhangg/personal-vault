@@ -240,7 +240,7 @@ def test_lookup_facts_when_page_has_no_appearances(tmp_path: Path, chapters_exis
         (
             "Chưa thấy Jade trong chương nào."
             if chapters_exist
-            else "Cốt Truyện chưa có chương nào."
+            else "Cốt Truyện chưa có chương nào, nên chưa biết Jade xuất hiện lần đầu ở chương nào."
         ),
     )
 

@@ -116,12 +116,6 @@ class Command(BaseCommand):
         prompt_value = options["system_prompt"]
         prompt = Path(prompt_value) if prompt_value is not None else None
         text = _read_text(file, "câu hỏi")
-        try:
-            questions = evaluation.select(evaluation.load_questions(text), options["only"])
-        except evaluation.QuestionFileError as error:
-            for problem in error.problems:
-                self.stderr.write(problem)
-            raise CommandError(_STOP) from None
         system = _read_text(prompt, "prompt") if prompt is not None else SYSTEM_PROMPT
         folder = _report_dir()
 
@@ -131,6 +125,12 @@ class Command(BaseCommand):
         except ReaderError as error:
             raise CommandError(error.message) from None
         self.stdout.write(scan_message)
+        try:
+            questions = evaluation.select(evaluation.load_questions(text), options["only"])
+        except evaluation.QuestionFileError as error:
+            for problem in error.problems:
+                self.stderr.write(problem)
+            raise CommandError(_STOP) from None
 
         embed_model, answer_model = settings.EMBED_MODEL, settings.ANSWER_MODEL
         pending = index_counts(mode=PrivacyMode.PUBLIC)

@@ -100,18 +100,21 @@ def test_valid_questions_resolve_sources_and_select_ids(tmp_path: Path) -> None:
         _row(kind="fact", expect=["CORE/Mây.md", "entry:Mây"], words=["Ống"]),
         _row(id="q2", kind="page", page="CORE/Mây.md", expect=[]),
         _row(id="q3", kind="tags", scope=STORY, expect=["entry:Mây"]),
+        _row(id="q4", kind="not_canon", expect=["CORE/Mây.md"]),
+        _row(id="q5"),
     ]
-    first, second, third = questions = load_questions(dumps({"questions": rows}))
+    first, second, third, *_ = questions = load_questions(dumps({"questions": rows}))
 
     assert first.expect == {pages["Mây"].pk, story.pk}
     assert first.words == ("Ống",)
     assert second.page_id == pages["Mây"].pk
+    assert [question.page_title for question in questions] == [None, "Mây", None, None, None]
     assert second.expect == set()
     assert third.scope == STORY
     assert select(questions, "q3, q1") == [first, third]
     with pytest.raises(QuestionFileError) as caught:
-        select(questions, "q4,q5")
-    assert caught.value.problems == [f"Câu q{n} trong --only không có trong file." for n in (4, 5)]
+        select(questions, "q6,q7")
+    assert caught.value.problems == [f"Câu q{n} trong --only không có trong file." for n in (6, 7)]
 
 
 @pytest.mark.django_db
@@ -250,6 +253,17 @@ def test_lookup_only_pass_and_normalized_word_fraction() -> None:
     assert not partial.passed
 
 
+def test_keywords_in_a_thinking_only_reply_do_not_count() -> None:
+    from apps.assistant.evaluation import QuestionKind, score_answer
+    from apps.assistant.prompts import parse_answer
+
+    parsed = parse_answer("Reasoning about Mây [1]</think>", 1)
+    score = score_answer(QuestionKind.PAGE, parsed, None, ("Mây",), state=AnswerState.DONE)
+
+    assert score.words == 0.0
+    assert not score.passed
+
+
 def test_summary_excludes_questions_without_expect_from_retrieval_metrics() -> None:
     from apps.assistant.evaluation import QuestionKind, QuestionResult, summary
 
@@ -358,6 +372,32 @@ def test_reports_round_times_and_use_kind_values() -> None:
         assert f"    {key}: {seconds}\n" in markdown
     assert payload["summary"]["by_kind"] == {"fact": {"passes": 1, "total": 1}}
     assert "    by_kind: {'fact': {'passes': 1, 'total': 1}}\n" in markdown
+
+
+@pytest.mark.django_db
+def test_page_question_identifies_the_page_to_the_writer(tmp_path: Path) -> None:
+    from apps.assistant.evaluation import load_questions, run_question
+
+    scan(tmp_path, {"CORE/Mây.md": "# Ghi chú\nMây ở trên núi."})
+    [question] = load_questions(
+        dumps(
+            {"questions": [_row(kind="page", page="CORE/Mây.md", question="Nhân vật này ở đâu?")]}
+        )
+    )
+
+    with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
+        result = run_question(
+            question,
+            embedder=adapters.default_embedder(),
+            writer=adapters.default_writer(),
+            system=SYSTEM_PROMPT,
+        )
+
+    assert result.state is AnswerState.DONE
+    [chat] = [body for endpoint, body in requests if endpoint == "/api/chat"]
+    assert isinstance(chat, dict)
+    user = next(message["content"] for message in chat["messages"] if message["role"] == "user")
+    assert user.endswith("Trang đang hỏi: Mây\n\nCâu hỏi: Nhân vật này ở đâu?")
 
 
 @pytest.mark.django_db

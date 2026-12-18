@@ -219,7 +219,7 @@ def test_scores_and_reports_recheck_visibility_before_publication(
     ):
         call_command("assistant_eval", str(file), stdout=stdout)
 
-    report, markdown, _ = _reports(file, "qwen3-4b-bge-m3")
+    report, markdown, _ = _reports(file, "qwen3.5-4b-bge-m3")
     first, second = report["results"]
     assert first["state"] == "failed"
     assert first["sources"] == []
@@ -261,7 +261,46 @@ def test_visibility_database_error_aborts_before_writing_either_report(tmp_path:
     assert list(file.parent.iterdir()) == [file]
 
 
-def test_unknown_page_stops_before_scan_and_lists_problems(tmp_path: Path) -> None:
+def test_command_scans_a_fresh_vault_before_loading_a_page_question(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    core = vault / "CORE"
+    core.mkdir(parents=True)
+    (core / "Cloud.md").write_text("Cloud", encoding="utf-8")
+    data = tmp_path / "data"
+    report_dir = data / "eval"
+    report_dir.mkdir(parents=True)
+    file = report_dir / "questions.json"
+    file.write_text(
+        dumps(
+            {
+                "questions": [
+                    {
+                        "id": "q1",
+                        "kind": "page",
+                        "page": "CORE/Cloud.md",
+                        "question": "Where is this character?",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    stdout = StringIO()
+
+    with (
+        ollama_stub() as (url, _),
+        override_settings(DATA_DIR=data, IDEAVERSE_DIR=vault, OLLAMA_URL=url, ANSWER_MODEL="cite"),
+    ):
+        call_command("assistant_eval", str(file), stdout=stdout)
+
+    report, _, _ = _reports(file, "cite-bge-m3")
+    [result] = report["results"]
+    assert result["id"] == "q1"
+    assert result["state"] == "done"
+    assert stdout.getvalue().splitlines()[0].startswith("Ideaverse: 1 trang")
+
+
+def test_unknown_page_stops_after_scan_and_lists_problems(tmp_path: Path) -> None:
     vault, data, file = _fixture(tmp_path)
     file.write_text(
         dumps(
@@ -278,20 +317,20 @@ def test_unknown_page_stops_before_scan_and_lists_problems(tmp_path: Path) -> No
         ),
         encoding="utf-8",
     )
-    stdout, stderr = StringIO(), StringIO()
+    output = StringIO()
     with (
-        override_settings(DATA_DIR=data, IDEAVERSE_DIR=vault / "missing"),
+        override_settings(DATA_DIR=data, IDEAVERSE_DIR=vault),
         pytest.raises(CommandError) as caught,
     ):
-        call_command("assistant_eval", str(file), stdout=stdout, stderr=stderr)
+        call_command("assistant_eval", str(file), stdout=output, stderr=output)
 
     assert caught.value.returncode == 1
     assert str(caught.value) == "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."
-    assert stderr.getvalue().splitlines() == [
+    assert output.getvalue().splitlines() == [
+        "Ideaverse: 1 trang, không có gì thay đổi. 0 liên kết hỏng, 0 trang có vấn đề.",
         "Câu q07: không thấy trang CORE/B.md.",
         "Câu q07: không thấy trang CORE/C.md.",
     ]
-    assert stdout.getvalue() == ""
     assert list(file.parent.iterdir()) == [file]
 
 

@@ -9,7 +9,7 @@ from threading import enumerate as running_threads
 from typing import TYPE_CHECKING
 
 import pytest
-from django.test import Client
+from django.test import Client, override_settings
 from pytest_django.fixtures import Settings
 
 from apps.assistant import adapters
@@ -75,6 +75,35 @@ def test_job_transitions_busy_and_finish(monkeypatch: pytest.MonkeyPatch) -> Non
     assert answers.stop_answer(job.id, mode=PUBLIC) == final
 
 
+@pytest.mark.parametrize("has_page", [False, True])
+def test_job_identifies_the_page_to_the_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, has_page: bool
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    pages = scan(tmp_path, {"CORE/Mây.md": "# Ghi chú\nMây ở trên núi."})
+    question = "Nhân vật này ở đâu?" if has_page else "Mây ở đâu?"
+    job = answers.start_answer(
+        question, mode=PUBLIC, scope=SearchScope.ALL, page_id=pages["Mây"].pk if has_page else None
+    )
+
+    with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
+        answers.run_answer(
+            job, embedder=adapters.UnconfiguredEmbedder(), writer=adapters.default_writer()
+        )
+
+    assert answers.get_answer(job.id, mode=PUBLIC).state is answers.AnswerState.DONE
+    [chat] = [body for endpoint, body in requests if endpoint == "/api/chat"]
+    assert isinstance(chat, dict)
+    user = next(message["content"] for message in chat["messages"] if message["role"] == "user")
+    if has_page:
+        assert user.endswith(f"Trang đang hỏi: Mây\n\nCâu hỏi: {question}")
+    else:
+        assert "Trang đang hỏi:" not in user
+
+
 @pytest.mark.parametrize(
     ("error", "problem"),
     [
@@ -86,8 +115,8 @@ def test_job_transitions_busy_and_finish(monkeypatch: pytest.MonkeyPatch) -> Non
         ),
         (
             "AnswerModelMissing",
-            "Ollama chưa có model qwen3:4b. Mở PowerShell, chạy: "
-            "ollama pull qwen3:4b, rồi hỏi lại.",
+            "Ollama chưa có model qwen3.5:4b. Mở PowerShell, chạy: "
+            "ollama pull qwen3.5:4b, rồi hỏi lại.",
         ),
         ("OllamaFailed", "Ollama báo lỗi khi viết câu trả lời (mã 500). Hỏi lại sau."),
         ("AnswerCancelled", "Ollama báo lỗi khi viết câu trả lời (mã 0). Hỏi lại sau."),
