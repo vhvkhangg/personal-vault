@@ -296,7 +296,8 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
 
 #### Hỏi trợ lý
 - Cần thêm model viết câu trả lời (một lần mỗi máy; laptop đã có): mở PowerShell chạy
-  `ollama pull qwen3:4b` (tải khoảng 2,5 GB). Mọi thứ chạy trên máy, không gửi đi đâu.
+  `ollama pull qwen3.5:4b` (tải khoảng 3,3 GB). Mọi thứ chạy trên máy, không gửi đi đâu.
+  Máy bàn tạm dùng model này; model riêng cho máy bàn chọn khi cài máy bàn.
 - Ở trang kết quả tìm, bấm **Hỏi trợ lý**; gõ câu hỏi (tối đa 500 ký tự), chọn **Hỏi về**
   (mặc định Tất cả) rồi bấm **Hỏi**. Trang hiện bước đang làm, thời gian đã chạy và chữ
   hiện dần. Trên laptop một câu có thể mất vài phút (lần đầu nạp model lâu hơn); tự
@@ -307,16 +308,18 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   "Không tìm thấy trong nguồn."
 - Trợ lý đọc trang trong `CORE/`; trang trong `IDEAS/` và `SANDBOX/` cũng đọc nhưng gắn
   "chưa canon". Không đọc `REFERENCE/`, `DOCS/`, `TEMPLATES/` và trang ở gốc vault.
-- Hỏi về một trang: mở trang (ví dụ một nhân vật) → **Hỏi về trang này**, rồi hỏi "Nhân
-  vật này xuất hiện lần đầu ở chương nào?" hoặc "Cho tôi thông tin của nhân vật này".
-  Trợ lý đọc trang đó, chương nó xuất hiện lần đầu và các trang liên kết một bước.
+- Hỏi về một trang: mở trang (ví dụ một nhân vật) → **Hỏi về trang này**, rồi hỏi "Cho
+  tôi thông tin của nhân vật này". Trợ lý biết đang hỏi trang nào, đọc trang đó, chương nó
+  xuất hiện lần đầu và các trang liên kết một bước. Câu trả lời trên laptop thường ngắn.
+- Muốn biết nhân vật xuất hiện lần đầu ở chương nào, xem **Tra cứu trang này** (luôn
+  đúng); model nhỏ trên laptop hay trả lời "Không tìm thấy trong nguồn." cho câu này.
 - Câu hỏi có tên tag (ví dụ `Tìm 1 bộ truyện HE, 1v1, cổ trang`) chỉ đọc truyện, phim, địa
   điểm có đủ các tag đó, và ghi rõ "Chỉ dùng … có đủ tag: …". Muốn bỏ trang vault ra, chọn
   **Hỏi về: Truyện**.
 - Mỗi lúc chỉ trả lời một câu. **Câu hỏi gần đây** giữ 20 câu cuối đến khi tắt app. Khi
   chưa nhập PIN, câu trả lời có nguồn vừa đổi (sửa, chuyển Riêng tư, bỏ thùng rác) sẽ ẩn
   đi; hỏi lại để có câu trả lời mới.
-- Báo lỗi Ollama: làm theo lời nhắc (mở Ollama, hoặc chạy `ollama pull qwen3:4b`) rồi hỏi
+- Báo lỗi Ollama: làm theo lời nhắc (mở Ollama, hoặc chạy `ollama pull qwen3.5:4b`) rồi hỏi
   lại; các nguồn tìm được vẫn hiện để mở.
 
 ## 3. Dùng hai máy: thói quen nên giữ

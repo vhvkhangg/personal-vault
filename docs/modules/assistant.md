@@ -797,8 +797,8 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   `AnswerModelMissing`; other non-200 → `OllamaFailed(status)`; a line that is not JSON,
   or an object with `error` (Ollama reports errors mid-stream that way) →
   `OllamaFailed(0)`. A socket shut down by `cancel` → `AnswerCancelled`.
-- Settings: `ANSWER_MODEL = "qwen3:4b"` in `base` (brief §8's laptop candidate; slice 7
-  chooses with the evaluation set); `OLLAMA_URL` as slice 3 (`None` in `test`).
+- Settings: `ANSWER_MODEL` in `base` (`qwen3.5:4b` since slice 7b, chosen by the
+  evaluation, slice 7 → Results); `OLLAMA_URL` as slice 3 (`None` in `test`).
   `default_writer()` returns `UnconfiguredWriter` (raises `OllamaNotConfigured`) when
   `OLLAMA_URL` is `None`.
 - No new dependency: `http.client`, `json`, `socket`, `threading` (standard library).
@@ -961,9 +961,8 @@ The words-only notes are slice 3's.
   `static/assistant/answer.js`; links in `reader/read.html`, `assistant/lookup.html`,
   `assistant/search.html`.
 - `api.py`, `schemas.py`: the four endpoints.
-- Settings `ANSWER_MODEL`. Owner tool: the model `qwen3:4b` (2.5 GB, brief §8);
-  Claude pulled it on the laptop at the owner's request (2026-12-16); the desktop pulls
-  it at its first setup (owner guide).
+- Settings `ANSWER_MODEL`. Owner tool: the answer model, pulled once per machine with
+  `ollama pull` (owner guide; which model: slice 7 → Results).
 
 ### Deferred
 Model choice, prompt tuning and measured times (slice 7, with the evaluation set);
@@ -975,7 +974,7 @@ ninja's list `detail`; only `question_message` texts are `{detail: str}`); a sta
 (Phase 9, when a client needs it); an answer screen outside admin (Phase 9).
 
 Decisions (owner, 2026-12-16): answers kept in memory only, the newest 20, until the app
-closes; `qwen3:4b` for now; tags named in a question filter stories, films and places by
+closes; the answer model chosen by slice 7; tags named in a question filter stories, films and places by
 themselves, pages stay; one question at a time, the busy text shown in either mode.
 
 ## Slice 7 — evaluation set and model choice
@@ -1117,7 +1116,7 @@ many were `cut`, `timed_out` or `failed`.
   `Instruct: Given a question or search words, retrieve note passages that answer or match them\nQuery:`
   (`chunking.query_text(query, model=…)`, used by `selectors.query_vector` for search
   and answers); other models get the query as now.
-- Answer, laptop (CPU, 15.6 GB RAM): `qwen3:4b` (2.5 GB, current), `qwen3.5:4b`
+- Answer, laptop (CPU, 15.6 GB RAM): `qwen3:4b` (2.5 GB, then current), `qwen3.5:4b`
   (3.3 GB), `gemma4:e2b` (about 4.6 GB).
 - Answer, desktop (RTX 2070, 8 GB): `qwen3:8b` (5.2 GB, brief), `qwen3.5:9b` (6.6 GB).
   Quality is the same model on either machine, so their answers are measured on the
@@ -1267,7 +1266,7 @@ Failures shared by every model, and their cause:
 - Brief answers missing key words: accepted for the laptop (owner, 2026-12-17).
 
 Models removed from the laptop after the run: `gemma4:e2b`, `qwen3:8b`, `qwen3.5:9b`,
-`qwen3-embedding:0.6b`; `qwen3:4b` is removed once slice 7b changes the default.
+`qwen3-embedding:0.6b`; `qwen3:4b` after slice 7b changed the default (2026-12-18).
 
 ## Slice 7b — fixes from the evaluation
 
@@ -1301,3 +1300,14 @@ Models removed from the laptop after the run: `gemma4:e2b`, `qwen3:8b`, `qwen3.5
 1. Codex builds plan `8-7b` (tests first). 2. Claude reviews, re-runs `--only
 p01,p02,p03,p04,p05,p06` with `qwen3.5:4b`, records the result above, updates the owner
 guide, and removes `qwen3:4b` from the laptop.
+
+### Result (laptop, 2026-12-18)
+Page questions p01–p06 with `qwen3.5:4b`: 1 of 6 pass, as before the fix; sources found
+100 %, median 53 s. The page name and the no-chapter fact now reach the model (checked
+in the user message): "nhân vật này" answers name the right page and no longer mix two
+characters up, but stay brief (the accepted laptop limit). p01–p02 ("xuất hiện lần đầu ở
+chương nào?") still answer "Không tìm thấy trong nguồn." although the fact says Cốt
+Truyện has no chapter: the 4B model prefers the refusal. A prompt line saying the facts
+are certain and may answer on their own passed 0 of 6 (p04 lost) → not adopted. Known
+limit: first-appearance questions belong to "Tra cứu trang này" (slice 5, exact); the
+owner guide says so.
