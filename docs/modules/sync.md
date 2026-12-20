@@ -524,12 +524,15 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 
 ### What the page shows (Phase 8 review)
 Both versions field by field, in the owner's words: the field's Vietnamese name
-(`capfirst(verbose_name)`), a child group under its plural name ("Tên", "Tag"…). Left
+(`capfirst(verbose_name)`; every shown field has one, a test checks it: "Tạo lúc",
+"Vào thùng rác lúc"…), a child group under its plural name ("Tên của mục"…). Left
 out: the primary key, `rev`, `kind`, `normalized`, `sha256`, `key` and a child row's
-link to its own entry. Values: a choice's label, "Có"/"Không", "—" when empty, dates as
-"18/12/2026 09:30" (local time), a link to an entry as its primary name ("(chưa có ở máy
-này)" when missing here), another link as the target's `name` when it has one. A child
-row reads "Tên: Mèo · Tên chính: Có"; rows are joined by " | ".
+link to its own entry. Values: a choice's label, "Có"/"Không", "—" when empty, a moment
+as "18/12/2026 09:30" (local time) and a date as "18/12/2026", a link to an entry as its
+primary name ("(chưa có ở máy này)" when missing here), another link as the target's
+first of `name`, `name_vi`, `code` (a currency or a country reads its Vietnamese name), else
+the id. A
+child row reads "Tên: Mèo · Tên chính: Có"; rows are joined by " | ".
 Known limit: an amount shows in the currency's smallest unit (150000 for 1 500.00 USD);
 sync does not know currencies, and amounts in VND read as they are.
 

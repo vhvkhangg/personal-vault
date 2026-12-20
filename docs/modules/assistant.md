@@ -762,7 +762,9 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   while a job runs, whatever its mode. So in PUBLIC mode the busy text can appear while a
   PRIVATE-mode question runs: it tells that the assistant is busy, never the question,
   its mode or anything it read (owner, 2026-12-16: accepted).
-  The store keeps the newest 20 jobs; starting a 21st drops the oldest finished one.
+  The store keeps the newest 20 jobs of each mode (Phase 8 review: PRIVATE questions
+  never shorten the PUBLIC list); starting a 21st drops the oldest one of its mode,
+  always finished, as only one runs. PRIVATE mode lists both modes' jobs.
 - `state` (`AnswerState(StrEnum)`): `searching` → `writing` → one of `done`,
   `no_sources` (no source found: Ollama is not called), `failed`, `stopped`,
   `timed_out`.
@@ -973,8 +975,8 @@ names a PRIVATE tag (the tag path is covered by unit tests only, review 2026-12-
 ninja's list `detail`; only `question_message` texts are `{detail: str}`); a status API for the index and vectors
 (Phase 9, when a client needs it); an answer screen outside admin (Phase 9).
 
-Decisions (owner, 2026-12-16): answers kept in memory only, the newest 20, until the app
-closes; the answer model chosen by slice 7; tags named in a question filter stories, films and places by
+Decisions (owner, 2026-12-16): answers kept in memory only, the newest 20 (of each mode since
+the Phase 8 review), until the app closes; the answer model chosen by slice 7; tags named in a question filter stories, films and places by
 themselves, pages stay; one question at a time, the busy text shown in either mode.
 
 ## Slice 7 — evaluation set and model choice

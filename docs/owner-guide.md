@@ -317,9 +317,9 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
 - Câu hỏi có tên tag (ví dụ `Tìm 1 bộ truyện HE, 1v1, cổ trang`) chỉ đọc truyện, phim, địa
   điểm có đủ các tag đó, và ghi rõ "Chỉ dùng … có đủ tag: …". Muốn bỏ trang vault ra, chọn
   **Hỏi về: Truyện**.
-- Mỗi lúc chỉ trả lời một câu. **Câu hỏi gần đây** giữ 20 câu cuối đến khi tắt app. Khi
-  chưa nhập PIN, câu trả lời có nguồn vừa đổi (sửa, chuyển Riêng tư, bỏ thùng rác) sẽ ẩn
-  đi; hỏi lại để có câu trả lời mới.
+- Mỗi lúc chỉ trả lời một câu. **Câu hỏi gần đây** giữ 20 câu cuối của mỗi chế độ đến
+  khi tắt app. Khi chưa nhập PIN, câu trả lời có nguồn vừa đổi (sửa, chuyển Riêng tư, bỏ
+  thùng rác) sẽ ẩn đi; hỏi lại để có câu trả lời mới.
 - Báo lỗi Ollama: làm theo lời nhắc (mở Ollama, hoặc chạy `ollama pull qwen3.5:4b`) rồi hỏi
   lại; các nguồn tìm được vẫn hiện để mở.
 
