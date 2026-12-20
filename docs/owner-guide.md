@@ -157,8 +157,9 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   Phường/xã và Tỉnh/thành.
 - **Tọa độ**: trên Google Maps, nhấn giữ (hoặc chuột phải) vào điểm rồi chép dòng số,
   dán vào, ví dụ `10.772300, 106.698000`. Có tọa độ thì có link **Mở trên Google Maps**.
-  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt; với nơi riêng tư (nhà
-  người thân) nên mở ở cửa sổ ẩn danh.
+  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và khóa chế độ riêng
+  tư không che tab Google Maps; với nơi riêng tư (nhà người thân) nên mở ở cửa sổ ẩn
+  danh. Bài báo mở từ Nguồn tin cũng vậy.
 - **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag, Yêu thích, NSFW và
   Riêng tư dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
   trang Ảnh → Thêm cho đúng địa điểm này.

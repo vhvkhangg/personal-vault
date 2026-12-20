@@ -228,7 +228,9 @@ letters (`https://tênmiền.vn/rss`) fails as "Không kết nối được…" 
 are encoded, the host is not converted to punycode); in a feed of more than 500
 entries an undated article may come back once as new after 500 newer posts; the
 cached Bài mới search survives a lock and unlock within 10 minutes (PRIVATE mode
-only).
+only). A source on this computer or the local network (`localhost`, `192.168.…`), or a
+feed redirecting there, is fetched like any other (Claude, Phase 8 review): the app
+only reads the reply, and the owner chooses the sources.
 
 Decisions (owner, 2026-12-15): feedparser as a dependency
 ([tech-stack.md](../tech-stack.md)) and the app connecting to the sites of the sources

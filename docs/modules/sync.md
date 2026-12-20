@@ -489,12 +489,9 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   does). A link to a record deleted here is cut as that delete's cascade will cut it on
   the other machine (a child row naming it dropped, a nullable link set to null), so
   the version taken is the one that will remain. When it still cannot be written here
-  nothing changes and the page says so with a fixed text: a link not here yet ("chưa
-  lấy được: thiếu bản ghi liên kết…; chờ bản ghi đó đến"), a record that goes with a
-  record deleted here ("…: liên kết tới một bản ghi đã xoá ở máy này; giữ bản máy này
-  để xoá nó ở máy kia"), a clash or a protected link ("…: trùng hoặc vướng một bản ghi
-  ở máy này"), a record deleted here whose delete has not been sent yet ("…: máy này
-  vừa xoá nó và chưa gửi đi; đồng bộ trước rồi chọn lại": that delete's cascade must
+  nothing changes and the page says so with a fixed text (Messages below): a link not
+  here yet, a record that goes with a record deleted here, a clash or a protected link,
+  a record deleted here whose delete has not been sent yet (that delete's cascade must
   reach the other machine first, so that bringing it back there sends the links again).
   After a take, records held back for a link to it are retried at once.
 - Never un-hide by resolving: the result is PRIVATE when either version is (the hide
@@ -517,13 +514,36 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   makes.
 - Stale page: the form carries the two revs it showed (here, incoming). If either has
   changed (an edit here, a newer item, a sync that closed it), nothing is written and the
-  page says "bản ghi vừa thay đổi, xem lại".
+  page says the stale text (Messages below).
 - Held back by a clash, retried by itself: like a missing link, a record held for a clash
   is tried again after every apply and applies once the clash is gone (renamed or deleted
   here), closing as "đã áp dụng khi hết trùng".
 - Resolve on one machine only (the page says so). Resolving the same record on both
   before they sync makes a new "cả hai máy cùng sửa" conflict; resolving it once on one
   machine ends it.
+
+### What the page shows (Phase 8 review)
+Both versions field by field, in the owner's words: the field's Vietnamese name
+(`capfirst(verbose_name)`), a child group under its plural name ("Tên", "Tag"…). Left
+out: the primary key, `rev`, `kind`, `normalized`, `sha256`, `key` and a child row's
+link to its own entry. Values: a choice's label, "Có"/"Không", "—" when empty, dates as
+"18/12/2026 09:30" (local time), a link to an entry as its primary name ("(chưa có ở máy
+này)" when missing here), another link as the target's `name` when it has one. A child
+row reads "Tên: Mèo · Tên chính: Có"; rows are joined by " | ".
+Known limit: an amount shows in the currency's smallest unit (150000 for 1 500.00 USD);
+sync does not know currencies, and amounts in VND read as they are.
+
+### Messages
+| Case | Text |
+|:-|:-|
+| Any other refusal | Chưa giải quyết được xung đột này. |
+| Not found (or hidden) | Không tìm thấy xung đột này. |
+| Stale page | Bản ghi vừa thay đổi hoặc xung đột đã đóng. Xem lại rồi chọn lại. |
+| Link not here yet | Chưa lấy được bản máy kia: thiếu một bản ghi mà nó liên kết tới. Chờ bản ghi đó đồng bộ về rồi chọn lại. |
+| Delete here not sent | Chưa lấy được bản máy kia: máy này vừa xóa bản ghi và chưa gửi đi. Đồng bộ trước rồi chọn lại. |
+| Links a record deleted here | Chưa lấy được bản máy kia: nó liên kết tới một bản ghi đã xóa ở máy này. Chọn “Giữ bản máy này” để xóa nó ở máy kia. |
+| Clash or protected link | Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. Sửa hoặc xóa bản ghi đó trước, hoặc chọn “Giữ bản máy này”. |
+| Stored version not readable | Bản máy kia có dữ liệu mà app này không nhận, nên chỉ giữ được bản máy này. |
 
 ### Code
 - `sync.services.resolve`: `keep_here(conflict_id, *, mode, seen, now)` and

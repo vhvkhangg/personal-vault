@@ -358,7 +358,9 @@ counted 2026-12-16):
   in `position` order; none → the empty text.
 - Buttons: "Quét lại Ideaverse" (POSTs to the slice 1 scan with `page` = this id, then
   comes back to this page; from the start, or with a `page` that is not a UUID, back to
-  the start), "Danh sách trang" (the list).
+  the start), "Danh sách trang" (the list), then "Hỏi trợ lý" (the ask page) and "Chỉ
+  mục tìm kiếm" (the search page without a query: counts, status, "Tính vector" and
+  "Cập nhật chỉ mục"; Phase 8 review).
   Slice 1's list gets "Đọc Ideaverse" (object tool) and a column "Đọc" per row; the
   detail gets "Đọc trang này".
 
@@ -415,7 +417,7 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
 | Where | Text |
 |:-|:-|
 | Read views `<title>` | "Đọc vault" |
-| Buttons, links | "Đọc Ideaverse"; "Đọc" (list column); "Đọc trang này"; "Quét lại Ideaverse"; "Danh sách trang" |
+| Buttons, links | "Đọc Ideaverse"; "Đọc" (list column); "Đọc trang này"; "Quét lại Ideaverse"; "Danh sách trang"; "Hỏi trợ lý"; "Chỉ mục tìm kiếm" |
 | Start | "Chọn một trang ở cây bên trái để đọc." |
 | No pages | "Chưa quét vault. Bấm “Quét lại Ideaverse”." (slice 1) |
 | Breadcrumbs | "Trang chủ › Vault Obsidian › Trang › Đọc" |

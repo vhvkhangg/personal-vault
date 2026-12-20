@@ -733,5 +733,13 @@ name rule on both), `TaggedEntryForm` (check boxes grouped by tag group for the
 request's mode, set on the form instance, never on the shared field; `clean_tags`
 calls `check_tag_choice`), `TagFilter` (one visible tag, through `entry_rows`), and
 `EntryAdminMixin.save_entry_extras` (title → `rename_entry`, tags → `set_entry_tags`,
-Yêu thích → `set_favorite`). The note admin uses them; other entry admins adopt them
-when the owner asks.
+Yêu thích → `set_favorite`, the rating). The note, collection, feed and place admins
+use them. From the Phase 8 review the mixin also owns `save_model` (Template Method:
+the module admin gives only `update_from_form` and `create_from_form`), `get_form`
+(sets `form.mode`), the tag column and the ★ column.
+
+Creating a named entry (Phase 8 review): `create_named_entry(model, *, mode, now,
+names, nsfw, sensitivity_override, **fields)` refuses an empty name list and a PUBLIC
+pin, creates the entry, refuses a PUBLIC-mode create that would be hidden
+(`ensure_still_visible`) and adds the names, the first primary. Every module's create
+service calls it; `create_entry` is called only inside `vault` (architecture test).

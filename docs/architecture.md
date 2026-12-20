@@ -72,9 +72,13 @@ flowchart BT
 ```
 
 - An app may import another app's `services` and `selectors` only, never its models.
-  One exception: `fiction` and `film` import `people.imports` (the credit columns of
-  the CSV/JSON import, [modules/portability.md](modules/portability.md)); the
-  architecture test's allow-list names it.
+  The exceptions are named, each with its reason, in `ALLOWED_NAMES` of
+  `backend/tests/test_architecture.py`: the shared base records and enums of
+  `vault.models`, the shared schemas and admin kit, the registries (`vault.kinds`,
+  `vault.index_hooks`, `vault.record_checks`, `vault.hide_guards`,
+  `assistant.entry_sources`, the portability exporters and importers) and
+  `people.imports` (the credit columns of the CSV/JSON import,
+  [modules/portability.md](modules/portability.md)).
 - `vault` and `shared` never import feature apps.
 - Feature apps may depend on each other in one direction only, never in a cycle: today
   `fiction` and `film` → `people` (credits), `film` → `fiction` (adapted from), and

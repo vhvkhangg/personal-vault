@@ -70,8 +70,9 @@ external system. A file past ~400 lines becomes a package (`people` has
   default sensitivity and which records may be pinned PUBLIC; an unregistered kind is
   PRIVATE), its search source and its exporter (`portability.exporters.register`).
   `apps/people/apps.py` is the example.
-- Entry writes go through the vault services (`create_entry`, `save_with_stamp`,
-  `add_names` for a new entry's names, the first primary, and the tag services); writes to the module's other synced models go through
+- Entry writes go through the vault services (`create_named_entry` for a new entry with
+  its names, `save_with_stamp`, and the tag services); writes to the module's other
+  synced models go through
   `insert_record`, `save_record` and `delete_record`, which record the sync outbox.
 - Add every new model to `SYNC_TABLE` in `backend/tests/test_outbox_complete.py`. The
   sync record table ([modules/sync.md](modules/sync.md) → Slice 2) decides how it
@@ -83,6 +84,20 @@ external system. A file past ~400 lines becomes a package (`people` has
   `rev`, leaves its ends unstamped, is read through `vault.visible_links` (visible only
   when both ends are), and its foreign keys say what a purge does (`CASCADE` or
   `SET_NULL`); add its canary fixtures.
+- A model that stays on one machine (like feed's new articles) goes in `NOT_SYNCED`
+  in `backend/apps/vault/internal.py` as well as in `SYNC_TABLE`. A new synced record
+  model gets its Vietnamese name in `RECORD_LABELS` (`vault/selectors/outbox.py`).
+- A check that a received row must pass beyond its constraints (finance's category
+  flow) registers with `vault.record_checks.register` and raises `IntegrityError`.
+- Optional registries in `AppConfig.ready()`: a RAG chunk source
+  (`assistant.entry_sources.register`, in `chunk_sources.py`, which reads only the
+  entry's own records, like a search source) and an importer
+  (`portability.importers.register`). `apps/location/apps.py` and `apps/fiction/apps.py`
+  are the examples.
+- Admin: entry admins use the shared kit (`vault/admin_kit.py`: `TitledEntryForm`,
+  `TaggedEntryForm`, `EntryAdminMixin`), as `apps/knowledge/admin.py` does. Every name
+  the owner reads is Vietnamese (`verbose_name`, help texts with an example, messages
+  as `public_message` sentences); `backend/tests/test_owner_text.py` checks them.
 - Another app may import only this app's `services` and `selectors`; a dependency
   between feature apps runs one way only (`backend/tests/test_architecture.py`).
 - If the module adds endpoints, make sure its PRIVATE test data includes

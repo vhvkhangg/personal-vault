@@ -5,9 +5,9 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 8 (Reader and RAG)**: all 7 slices done (and 7b). Step **Phase 8 review
-  (Claude)**: both reviewers over the whole backend (`docs/workflow.md` → Phase review),
-  in a fresh session; findings go to Codex before Phase 9.
+- **Phase 8 (Reader and RAG)**: all 7 slices done (and 7b). **Phase 8 review** round 1
+  done (2026-12-20): no blocker, no leak, seven important findings. Step **fix (Codex)**:
+  `docs/plans/8-review.md` → Review; then Claude reviews the fixes (round 2).
   Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.

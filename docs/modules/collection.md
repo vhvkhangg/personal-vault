@@ -119,7 +119,7 @@ order typed; rows with no number go last, in the order typed. The result is numb
   checks; a duplicate → `DuplicateCollectionItem` (the constraint message). Goes after the
   last item this mode sees, or at `position` (a rank; a rank past the last means last).
   As credits, any place but the last needs PRIVATE mode
-  (`CollectionOrderNeedsPrivateMode`, "Đổi thứ tự mục cần chế độ riêng tư."), because
+  (`CollectionOrderNeedsPrivateMode`, "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự mục."), because
   PUBLIC mode cannot see the hidden items it would pass. Allowed in PUBLIC mode at the
   end: both ends are visible, so the item is too.
 - `update_item(item_id, *, mode, changes) -> CollectionItem`: keys `note`, `position`

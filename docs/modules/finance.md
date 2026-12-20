@@ -117,7 +117,9 @@ text; categories added, renamed, moved and deleted there through the services.
   `1 500 000 VND` (digits grouped by spaces, for reading only); filters by type,
   currency (only the currencies its wallets use) and "Đã đóng". Editing a wallet, the
   date is required (its help text says so; "Để trống: hôm nay" is on the add form only).
-- **Danh mục**: the list reads as the tree (each top category followed by its children,
+- **Danh mục**: the name has the help text "Ví dụ: Cà phê. Tối đa 50 ký tự, không trùng
+  tên với danh mục cùng cấp." (Phase 8 review). The list reads as the tree (each top
+  category followed by its children,
   in Vietnamese order) with a filter Thu/Chi; the parent picker shows "Chi · Ăn uống",
   only top categories of the same flow, and says why it is empty for a category that
   has children. Deleting a category that has children names those children.
