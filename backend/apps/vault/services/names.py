@@ -19,8 +19,14 @@ from apps.vault.models import (
     NameLanguage,
 )
 from apps.vault.selectors import VaultError, get_entry, get_name, list_names
-from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
-from shared.privacy import PrivacyMode
+from apps.vault.services.core import (
+    create_entry,
+    ensure_still_visible,
+    normalized_if_valid,
+    refuse_public_pin,
+    save_with_stamp,
+)
+from shared.privacy import PrivacyMode, Sensitivity
 
 
 @dataclass(frozen=True)
@@ -134,6 +140,24 @@ def add_names(
             entry_id, mode=mode, text=name.text, language=name.language, primary=position == 0,
             now=now,
         )  # fmt: skip
+
+
+@transaction.atomic
+def create_named_entry(
+    model: type[Entry], *, mode: PrivacyMode, now: datetime, names: Sequence[NewName],
+    nsfw: bool = False, sensitivity_override: Sensitivity | None = None,
+    **fields: object,
+) -> UUID:  # fmt: skip
+    """Create a visible named entry and its outbox changes as one transaction."""
+    if not names:
+        raise InvalidName
+    refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
+    entry = create_entry(
+        model, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **fields
+    )
+    ensure_still_visible(entry.pk, mode=mode)
+    add_names(entry.pk, names, mode=mode, now=now)
+    return entry.pk
 
 
 @transaction.atomic

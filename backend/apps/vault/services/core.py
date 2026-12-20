@@ -76,8 +76,8 @@ def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -
 
     Sets `kind` from the model (an entry without it would be PRIVATE, fail-closed, but
     wrongly), `created_at` and `updated_at` from `now` (the caller's clock), and a fresh
-    `rev`, and records it in the outbox (a new record). A module's create service calls
-    this inside its own transaction, then returns the row through `selectors.entry_rows`.
+    `rev`, and records it in the outbox (a new record). The named-entry create path calls
+    this inside its own transaction, then the module returns the row through its selector.
 
     `fields` are not checked against the mode: a module's create service resolves every
     related id through its mode-aware selector first (`get_entry` for a series or a
@@ -97,7 +97,7 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
     Every update service of every module saves through this, so no update can skip the
     sync revision (docs/sync-backup.md) or the search index, and the returned entry
     carries a current `pv_effective_public` flag; it records the change in the outbox,
-    from the old rev to the new one. Create services use `create_entry` instead.
+    from the old rev to the new one. Named entries are created through `create_named_entry`.
     """
     base = entry.rev
     entry.updated_at = now

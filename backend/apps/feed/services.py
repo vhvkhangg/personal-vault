@@ -102,16 +102,11 @@ def create_source(
     *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], url: str,
     nsfw: bool = False, sensitivity_override: Sensitivity | None = None,
 ) -> Source:  # fmt: skip
-    if not names:
-        raise vault.InvalidName
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
-    source = vault.create_entry(
-        Source, now=now, url=check_source_url(url, mode=mode),
+    entry_id = vault.create_named_entry(
+        Source, mode=mode, now=now, names=names, url=check_source_url(url, mode=mode),
         nsfw=nsfw, sensitivity_override=sensitivity_override,
     )  # fmt: skip
-    vault.ensure_still_visible(source.pk, mode=mode)
-    vault.add_names(source.pk, names, mode=mode, now=now)
-    return selectors.get_source(source.pk, mode=mode)
+    return selectors.get_source(entry_id, mode=mode)
 
 
 @transaction.atomic
@@ -133,18 +128,14 @@ def create_article(
     summary: str = "", published_at: datetime | None = None, nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Article:  # fmt: skip
-    if not names:
-        raise vault.InvalidName
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
     url = check_article_url(url)
-    article = vault.create_entry(
-        Article, now=now, url=url, site=_site(url), summary=clean_summary(summary),
+    entry_id = vault.create_named_entry(
+        Article, mode=mode, now=now, names=names, url=url, site=_site(url),
+        summary=clean_summary(summary),
         published_at=_published_at(published_at), nsfw=nsfw,
         sensitivity_override=sensitivity_override,
     )  # fmt: skip
-    vault.ensure_still_visible(article.pk, mode=mode)
-    vault.add_names(article.pk, names, mode=mode, now=now)
-    return selectors.get_article(article.pk, mode=mode)
+    return selectors.get_article(entry_id, mode=mode)
 
 
 class ArticleChanges(TypedDict, total=False):

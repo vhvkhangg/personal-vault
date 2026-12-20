@@ -37,15 +37,16 @@ def create_note(
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Note:
-    if not names:
-        raise vault.InvalidName
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
-    note = vault.create_entry(
-        Note, now=now, body=clean_body(body), nsfw=nsfw, sensitivity_override=sensitivity_override
+    entry_id = vault.create_named_entry(
+        Note,
+        mode=mode,
+        now=now,
+        names=names,
+        body=clean_body(body),
+        nsfw=nsfw,
+        sensitivity_override=sensitivity_override,
     )
-    vault.ensure_still_visible(note.pk, mode=mode)
-    vault.add_names(note.pk, names, mode=mode, now=now)
-    return selectors.get_note(note.pk, mode=mode)
+    return selectors.get_note(entry_id, mode=mode)
 
 
 @transaction.atomic

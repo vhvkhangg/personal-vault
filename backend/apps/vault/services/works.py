@@ -2,7 +2,7 @@
 
 Pattern: Template Method. A module's create or update service checks its own fields,
 then calls `create_work` / `update_work`, which check the shared ones and write through
-`create_entry` / `save_with_stamp`. So a module can add rules but never skip one.
+`create_named_entry` / `save_with_stamp`. So a module can add rules but never skip one.
 """
 
 from __future__ import annotations
@@ -27,12 +27,10 @@ from apps.vault.models import (
 )
 from apps.vault.selectors import EntryNotFound, ReferenceList, VaultError, entry_rows, get_reference
 from apps.vault.services.core import (
-    create_entry,
     ensure_still_visible,
-    refuse_public_pin,
     save_with_stamp,
 )
-from apps.vault.services.names import NewName, add_names
+from apps.vault.services.names import NewName, create_named_entry
 from shared.privacy import PrivacyMode, Sensitivity
 
 
@@ -156,14 +154,18 @@ def create_work[M: Entry](
     _refuse_reserved(own)
     if not names:
         raise InvalidWorkValue
-    refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
     values = _work_values(work.as_changes(), mode=mode)
-    entry = create_entry(
-        model, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values, **own
+    entry_id = create_named_entry(
+        model,
+        mode=mode,
+        now=now,
+        names=names,
+        nsfw=nsfw,
+        sensitivity_override=sensitivity_override,
+        **values,
+        **own,
     )
-    ensure_still_visible(entry.pk, mode=mode)
-    add_names(entry.pk, names, mode=mode, now=now)
-    return entry_rows(model.objects.filter(pk=entry.pk), mode=mode).get()
+    return entry_rows(model.objects.filter(pk=entry_id), mode=mode).get()
 
 
 @transaction.atomic

@@ -206,16 +206,17 @@ def create_place(
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Place:
-    if not names:
-        raise vault.InvalidName
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
     values = clean_place_fields(fields, mode=mode, current=None)
-    place = vault.create_entry(
-        Place, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values
+    entry_id = vault.create_named_entry(
+        Place,
+        mode=mode,
+        now=now,
+        names=names,
+        nsfw=nsfw,
+        sensitivity_override=sensitivity_override,
+        **values,
     )
-    vault.ensure_still_visible(place.pk, mode=mode)
-    vault.add_names(place.pk, names, mode=mode, now=now)
-    return selectors.get_place(place.pk, mode=mode)
+    return selectors.get_place(entry_id, mode=mode)
 
 
 @transaction.atomic

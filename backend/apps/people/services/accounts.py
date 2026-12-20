@@ -190,18 +190,22 @@ def create_account(
     _refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
     try:
         with transaction.atomic():  # savepoint: two requests racing for the same id
-            account = vault.create_entry(
-                Account, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **values
+            entry_id = vault.create_named_entry(
+                Account,
+                mode=mode,
+                now=now,
+                names=names,
+                nsfw=nsfw,
+                sensitivity_override=sensitivity_override,
+                **values,
             )
     except IntegrityError:
         _refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
         raise
-    vault.ensure_still_visible(account.pk, mode=mode)
-    vault.add_names(account.pk, names, mode=mode, now=now)
     if decision is not None:
         # A fresh copy: the names above stamped the account, so this one carries its rev.
-        record_decision(selectors.get_account(account.pk, mode=mode), decision, mode=mode, now=now)
-    return selectors.get_account(account.pk, mode=mode)
+        record_decision(selectors.get_account(entry_id, mode=mode), decision, mode=mode, now=now)
+    return selectors.get_account(entry_id, mode=mode)
 
 
 @transaction.atomic

@@ -178,13 +178,14 @@ def create_person(
     if role not in PersonRole.values or not names:
         raise InvalidPersonValue
     _refuse_private_role(role, mode=mode)
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
     values = _person_values(details.as_changes(), mode=mode, current=None)
     try:
         with transaction.atomic():  # savepoint: the one-"Chính tôi" constraint
-            person = vault.create_entry(
+            entry_id = vault.create_named_entry(
                 Person,
+                mode=mode,
                 now=now,
+                names=names,
                 role=role,
                 nsfw=nsfw,
                 sensitivity_override=sensitivity_override,
@@ -194,9 +195,7 @@ def create_person(
         if role != PersonRole.ME:
             raise
         raise OnlyOneMe from None
-    vault.ensure_still_visible(person.pk, mode=mode)
-    vault.add_names(person.pk, names, mode=mode, now=now)
-    return selectors.get_person(person.pk, mode=mode)
+    return selectors.get_person(entry_id, mode=mode)
 
 
 @transaction.atomic

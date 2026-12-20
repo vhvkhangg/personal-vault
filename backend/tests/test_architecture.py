@@ -339,6 +339,21 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
 
 
 # --- privacy rules that code shape must follow (.claude/rules/privacy.md) ------------
+def test_only_vault_calls_create_entry() -> None:
+    problems = []
+    for path in APPS_DIR.glob("*/**/*.py"):
+        rel = path.relative_to(APPS_DIR)
+        if rel.parts[0] == "vault" or "tests" in rel.parts or "migrations" in rel.parts:
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and (
+                (isinstance(node.func, ast.Name) and node.func.id == "create_entry")
+                or (isinstance(node.func, ast.Attribute) and node.func.attr == "create_entry")
+            ):
+                problems.append(f"{rel.as_posix()}:{node.lineno}")
+    assert problems == []
+
+
 
 # `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
 SELECTOR_MODE_EXEMPT = {"users"}

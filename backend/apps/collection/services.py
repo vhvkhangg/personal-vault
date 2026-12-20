@@ -101,19 +101,16 @@ def create_collection(
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Collection:
-    if not names:
-        raise vault.InvalidName
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
-    row = vault.create_entry(
+    entry_id = vault.create_named_entry(
         Collection,
+        mode=mode,
         now=now,
+        names=names,
         description=clean_description(description),
         nsfw=nsfw,
         sensitivity_override=sensitivity_override,
     )
-    vault.ensure_still_visible(row.pk, mode=mode)
-    vault.add_names(row.pk, names, mode=mode, now=now)
-    return selectors.get_collection(row.pk, mode=mode)
+    return selectors.get_collection(entry_id, mode=mode)
 
 
 @transaction.atomic

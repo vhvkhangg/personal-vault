@@ -251,17 +251,15 @@ def create_wallet(
     currency_id: UUID, opening_balance: str, opened_on: date | None = None, note: str = '',
 ) -> Wallet:  # fmt: skip
     _require_private(mode)
-    if not names:
-        raise vault.InvalidName
     currency = _currency(currency_id, mode=mode)
-    wallet = vault.create_entry(
-        Wallet, now=now, wallet_type=_wallet_type(wallet_type), currency=currency,
+    entry_id = vault.create_named_entry(
+        Wallet, mode=mode, now=now, names=names, wallet_type=_wallet_type(wallet_type),
+        currency=currency,
         opening_balance=check_opening_balance(opening_balance, currency=currency),
         opened_on=_opened_on_or_today(opened_on, now=now),
         note=_wallet_note(note),
     )  # fmt: skip
-    vault.add_names(wallet.pk, names, mode=mode, now=now)
-    return selectors.get_wallet(wallet.pk, mode=mode)
+    return selectors.get_wallet(entry_id, mode=mode)
 
 
 def check_wallet_entry_guards(
