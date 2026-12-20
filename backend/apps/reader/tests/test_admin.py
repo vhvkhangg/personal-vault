@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from django.contrib import messages
 from django.test import Client
+from django.urls import reverse
 from pytest_django.fixtures import Settings
 
 from apps.reader.adapters import MAX_PAGE_BYTES
@@ -67,6 +68,8 @@ def test_reader_requires_pin_and_start_shows_empty_hint(owner: Client) -> None:
     assert "Chọn một trang ở cây bên trái để đọc." in html
     assert "Chưa quét vault. Bấm “Quét lại Ideaverse”." in html
     assert "Danh sách trang" in html
+    assert f'href="{reverse("admin:assistant_chunk_ask")}">Hỏi trợ lý' in html
+    assert f'href="{reverse("admin:assistant_chunk_search")}">Chỉ mục tìm kiếm' in html
     assert "Mục lục" not in html
     assert 'id="nav-sidebar"' not in html
 
@@ -126,6 +129,8 @@ def test_reader_walkthrough_tree_links_headings_and_backlinks(
     assert "Liên kết tới trang này" in html
     assert "(2 lần)" in html
     assert f'href="{city.pk}#h-1"' in html
+    assert f'href="{reverse("admin:assistant_chunk_ask")}">Hỏi trợ lý' in html
+    assert f'href="{reverse("admin:assistant_chunk_search")}">Chỉ mục tìm kiếm' in html
     assert "Thành Bạch Vân &gt; Lịch sử" in html
     assert 'title="Không có trang này">Hắc Long</span>' in html
     assert "Tệp Bảng Nhân Vật.base: mở trong Obsidian để xem." in html

@@ -19,6 +19,8 @@
   </form>
   <a href="{% url 'admin:reader_page_changelist' %}">Danh sách trang</a>
 </div>
+  <a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi trợ lý</a>
+  <a href="{% url 'admin:assistant_chunk_search' %}">Chỉ mục tìm kiếm</a>
 <div class="reader-layout">
   <nav class="reader-tree" aria-label="Cây thư mục">
     <form method="post" action="{% url 'admin:assistant_chunk_search' %}" class="reader-search">
