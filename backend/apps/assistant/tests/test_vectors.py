@@ -3,6 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 from socket import socket
 from threading import Event, Thread
+from urllib.error import URLError
 from uuid import UUID
 
 import pytest
@@ -67,6 +68,33 @@ def test_connection_refused_maps_to_unavailable() -> None:
         url = f"http://127.0.0.1:{unavailable.getsockname()[1]}"
         with pytest.raises(adapters.OllamaUnavailable):
             adapters.OllamaEmbedder(url, "sample").embed(["a"], timeout=0.5)
+
+
+@pytest.mark.parametrize("error", [ConnectionRefusedError(), URLError(ConnectionRefusedError())])
+def test_refused_connection_is_unavailable(
+    error: Exception, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    embedder = adapters.OllamaEmbedder("http://127.0.0.1:11434", "sample")
+
+    def refuse_connection(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(embedder._opener, "open", refuse_connection)
+    with pytest.raises(adapters.OllamaUnavailable) as caught:
+        embedder.embed(["synthetic"], timeout=1)
+    assert type(caught.value) is adapters.OllamaUnavailable
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), URLError(TimeoutError())])
+def test_embedding_timeout_is_busy(error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
+    embedder = adapters.OllamaEmbedder("http://127.0.0.1:11434", "sample")
+
+    def timed_out(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(embedder._opener, "open", timed_out)
+    with pytest.raises(adapters.OllamaBusy):
+        embedder.embed(["synthetic"], timeout=1)
 
 
 @pytest.mark.parametrize("url", ["file:///tmp/fixture", "http://192.0.2.1", "http://example.test"])
@@ -195,6 +223,11 @@ def test_scan_during_embed_now_does_not_lose_the_new_pass(
 @pytest.mark.parametrize(
     ("error_name", "problem"),
     [
+        (
+            "OllamaBusy",
+            "Ollama trả lời chậm quá khi tính vector (đang bận hoặc đang nạp model). "
+            "Bấm “Tính vector” sau ít phút để tính tiếp.",
+        ),
         (
             "OllamaUnavailable",
             "Không kết nối được Ollama ở http://127.0.0.1:11434. Mở Ollama rồi bấm “Tính vector”.",

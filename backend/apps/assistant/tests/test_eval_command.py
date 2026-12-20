@@ -377,3 +377,35 @@ def test_errors_stop_without_a_report(tmp_path: Path, kind: str) -> None:
     if kind == "bad_json":
         assert stderr.getvalue() == "File câu hỏi không phải JSON hợp lệ (dòng 2, cột 14).\n"
     assert list(file.parent.iterdir()) == [file]
+
+
+def test_busy_ollama_stops_evaluation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.assistant import adapters
+    from apps.assistant.management.commands import assistant_eval
+
+    vault, data, file = _fixture(tmp_path)
+
+    class Busy:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            raise adapters.OllamaBusy
+
+    monkeypatch.setattr(assistant_eval, "default_embedder", Busy)
+    with (
+        override_settings(DATA_DIR=data, IDEAVERSE_DIR=vault, OLLAMA_URL="http://127.0.0.1:11434"),
+        pytest.raises(CommandError) as caught,
+    ):
+        call_command("assistant_eval", str(file))
+    assert str(caught.value) == (
+        "Ollama trả lời chậm quá (đang bận hoặc đang nạp model). Chạy lại sau ít phút."
+    )
+    assert list(file.parent.iterdir()) == [file]
+
+
+def test_eval_refuses_the_real_data_directory_under_dev_settings(tmp_path: Path) -> None:
+    with (
+        override_settings(
+            DATA_DIR=tmp_path, REAL_DATA_DIR=tmp_path, SETTINGS_MODULE="config.settings.dev"
+        ),
+        pytest.raises(CommandError, match=r"Chạy đánh giá với cấu hình phát triển của app\."),
+    ):
+        call_command("assistant_eval", str(tmp_path / "missing.json"))

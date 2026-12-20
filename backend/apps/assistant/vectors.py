@@ -14,8 +14,12 @@ from django.db import close_old_connections, connection, transaction
 from django.db.models import Q, QuerySet
 
 from apps.assistant.adapters import (
+    NOT_CONFIGURED as NOT_CONFIGURED,
+)
+from apps.assistant.adapters import (
     Embedder,
     EmbedModelMissing,
+    OllamaBusy,
     OllamaError,
     OllamaFailed,
     OllamaNotConfigured,
@@ -34,7 +38,6 @@ _STATE = Lock()
 _DEFER_VECTORS = ContextVar("defer_vectors", default=False)
 _problem: str | None = None
 _rescan = False
-NOT_CONFIGURED = "Chưa đặt Ollama cho app này."
 
 
 @dataclass(frozen=True)
@@ -111,6 +114,11 @@ def _problem_text(error: OllamaError) -> str:
     match error:
         case OllamaNotConfigured():
             return NOT_CONFIGURED
+        case OllamaBusy():
+            return (
+                "Ollama trả lời chậm quá khi tính vector (đang bận hoặc đang nạp model). "
+                "Bấm “Tính vector” sau ít phút để tính tiếp."
+            )
         case OllamaUnavailable():
             return (
                 f"Không kết nối được Ollama ở {settings.OLLAMA_URL}. "

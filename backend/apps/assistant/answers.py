@@ -13,10 +13,12 @@ from django.conf import settings
 from django.db import close_old_connections, connection, transaction
 
 from apps.assistant.adapters import (
+    NOT_CONFIGURED,
     AnswerModelMissing,
     AnswerWriter,
     Cancel,
     Embedder,
+    OllamaBusy,
     OllamaError,
     OllamaFailed,
     OllamaNotConfigured,
@@ -254,7 +256,9 @@ def _spawn(job: AnswerJob) -> None:
 def problem_text(error: Exception) -> str:
     match error:
         case OllamaNotConfigured():
-            return "Chưa đặt Ollama cho app này."
+            return NOT_CONFIGURED
+        case OllamaBusy():
+            return "Ollama trả lời chậm quá (đang bận hoặc đang nạp model). Hỏi lại sau ít phút."
         case OllamaUnavailable():
             return f"Không kết nối được Ollama ở {settings.OLLAMA_URL}. Mở Ollama rồi hỏi lại."
         case AnswerModelMissing():

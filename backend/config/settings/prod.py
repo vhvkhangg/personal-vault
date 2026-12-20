@@ -7,6 +7,7 @@ from config.settings.base import *  # noqa: F403
 from config.settings.base import ANSWER_MODEL, EMBED_MODEL, sqlite_database
 
 DATA_DIR = env.prod_data_dir()
+REAL_DATA_DIR = DATA_DIR
 SECRET_KEY = env.load_or_create_secret_key(DATA_DIR)
 DATABASES = {"default": sqlite_database(DATA_DIR / "vault.sqlite3")}
 SYNC_KEY_SERVICE = "PersonalVault"  # the real passphrase

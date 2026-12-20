@@ -12,6 +12,7 @@ from config.settings.base import sqlite_database
 # Fixed path, not created here: settings are imported by many tools and must not
 # leave a new temp dir behind each time. The test database itself is in memory.
 DATA_DIR = Path(tempfile.gettempdir()) / "pv-test"
+REAL_DATA_DIR = DATA_DIR / "real-data-placeholder"
 SECRET_KEY = "test-only-secret-key-not-used-anywhere-else"  # noqa: S105
 DATABASES = {"default": sqlite_database(Path(":memory:"))}
 # Argon2 is slow by design; tests use a fast hasher. Real hashing is set in base.

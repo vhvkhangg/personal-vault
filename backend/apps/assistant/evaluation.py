@@ -18,6 +18,7 @@ from apps.assistant.adapters import (
     Cancel,
     Embedder,
     EmbedModelMissing,
+    OllamaBusy,
     OllamaNotConfigured,
     OllamaUnavailable,
 )
@@ -40,6 +41,7 @@ from shared.text import has_letter_or_digit, normalize_name
 _PUBLIC = PrivacyMode.PUBLIC
 _STOP_ERRORS = (OllamaUnavailable, EmbedModelMissing, AnswerModelMissing, OllamaNotConfigured)
 _EMBED_ERRORS = {
+    WordsOnly.BUSY: OllamaBusy,
     WordsOnly.UNAVAILABLE: OllamaUnavailable,
     WordsOnly.MODEL_MISSING: EmbedModelMissing,
     WordsOnly.NOT_CONFIGURED: OllamaNotConfigured,

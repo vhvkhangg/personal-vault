@@ -110,6 +110,10 @@ def test_job_identifies_the_page_to_the_writer(
         (None, "Ollama không viết gì. Hỏi lại sau."),
         ("OllamaNotConfigured", "Chưa đặt Ollama cho app này."),
         (
+            "OllamaBusy",
+            "Ollama trả lời chậm quá (đang bận hoặc đang nạp model). Hỏi lại sau ít phút.",
+        ),
+        (
             "OllamaUnavailable",
             "Không kết nối được Ollama ở http://127.0.0.1:11434. Mở Ollama rồi hỏi lại.",
         ),

@@ -495,7 +495,7 @@ def test_writer_failure_is_recorded_or_stops_for_missing_model(tmp_path: Path, m
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("model", ["unavailable", "missing", "server"])
+@pytest.mark.parametrize("model", ["unavailable", "busy", "missing", "server"])
 def test_query_embedding_failure_keeps_the_ollama_error(tmp_path: Path, model: str) -> None:
     from apps.assistant.evaluation import load_questions, run_question
     from apps.assistant.vectors import embed_now
@@ -512,6 +512,15 @@ def test_query_embedding_failure_keeps_the_ollama_error(tmp_path: Path, model: s
     )
     with ollama_stub() as (url, _), socket() as unavailable:
         embed_now(embedder=adapters.OllamaEmbedder(url, "bge-m3"))
+        if model == "busy":
+
+            class Busy:
+                def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+                    raise adapters.OllamaBusy
+
+            with pytest.raises(adapters.OllamaBusy):
+                run_question(question, embedder=Busy(), writer=None, system=SYSTEM_PROMPT)
+            return
         if model == "unavailable":
             unavailable.bind(("127.0.0.1", 0))
             url = f"http://127.0.0.1:{unavailable.getsockname()[1]}"

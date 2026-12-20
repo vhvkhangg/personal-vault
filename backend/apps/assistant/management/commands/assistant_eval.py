@@ -14,6 +14,7 @@ from apps.assistant import evaluation, vectors
 from apps.assistant.adapters import (
     AnswerModelMissing,
     EmbedModelMissing,
+    OllamaBusy,
     OllamaError,
     OllamaFailed,
     OllamaNotConfigured,
@@ -35,6 +36,8 @@ def _ollama_message(error: OllamaError) -> str:
     match error:
         case OllamaNotConfigured():
             return vectors.NOT_CONFIGURED
+        case OllamaBusy():
+            return "Ollama trả lời chậm quá (đang bận hoặc đang nạp model). Chạy lại sau ít phút."
         case OllamaUnavailable():
             return f"Không kết nối được Ollama ở {settings.OLLAMA_URL}. Mở Ollama rồi chạy lại."
         case EmbedModelMissing() | AnswerModelMissing():
@@ -105,10 +108,15 @@ class Command(BaseCommand):
             "--sources-only", action="store_true", help="Chỉ tìm nguồn, không viết câu trả lời."
         )
         parser.add_argument("--system-prompt", type=Path, help="Dùng nội dung của file prompt này.")
-        parser.add_argument("--only", help="Chỉ chạy các ID đã chọn, ngăn cách bằng dấu phẩy.")
+        parser.add_argument(
+            "--only", help="Chỉ chạy các ID đã chọn, ngăn cách bằng dấu phẩy. Ví dụ: q01,q05."
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        if settings.SETTINGS_MODULE == "config.settings.prod":
+        if (
+            settings.SETTINGS_MODULE == "config.settings.prod"
+            or Path(settings.DATA_DIR).resolve() == Path(settings.REAL_DATA_DIR).resolve()
+        ):
             raise CommandError("Chạy đánh giá với cấu hình phát triển của app.")
         started = _CLOCK.now().astimezone()
         file = Path(options["file"])

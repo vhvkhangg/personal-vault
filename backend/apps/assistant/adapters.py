@@ -26,6 +26,7 @@ from apps.assistant.models import Chunk
 from shared.text import normalize_name
 
 NUM_CTX = 12288
+NOT_CONFIGURED = "Chưa đặt Ollama cho app này."
 
 
 class OllamaError(Exception):
@@ -38,6 +39,10 @@ class OllamaNotConfigured(OllamaError):
 
 class OllamaUnavailable(OllamaError):
     pass
+
+
+class OllamaBusy(OllamaUnavailable):
+    """The embedding request timed out while waiting for Ollama."""
 
 
 class EmbedModelMissing(OllamaError):
@@ -122,7 +127,13 @@ class OllamaEmbedder:
             if error.code == 404:
                 raise EmbedModelMissing from None
             raise OllamaFailed(error.code) from None
-        except URLError, OSError:
+        except TimeoutError:
+            raise OllamaBusy from None
+        except URLError as error:
+            if isinstance(error.reason, TimeoutError):
+                raise OllamaBusy from None
+            raise OllamaUnavailable from None
+        except OSError:
             raise OllamaUnavailable from None
         except HTTPException:
             raise OllamaFailed(0) from None

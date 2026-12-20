@@ -118,6 +118,7 @@ def test_fusion_breaks_equal_rank_sums_by_words_then_keeps_meaning_only() -> Non
     ("error", "reason"),
     [
         (adapters.OllamaNotConfigured, "not_configured"),
+        (adapters.OllamaBusy, "busy"),
         (adapters.OllamaUnavailable, "unavailable"),
         (adapters.EmbedModelMissing, "model_missing"),
         (adapters.OllamaFailed, "failed"),
@@ -141,6 +142,11 @@ def test_ollama_error_falls_back_to_identical_word_hits(
     note = selectors.note_for(result.words_only)
     assert note is not None
     assert note.startswith("Chỉ tìm theo từ:")
+    if reason == "busy":
+        assert note == (
+            "Chỉ tìm theo từ: Ollama trả lời chậm (đang bận hoặc đang nạp model). "
+            "Thử lại sau ít phút."
+        )
     assert query not in caplog.text
 
 

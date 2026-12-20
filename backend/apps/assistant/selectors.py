@@ -13,6 +13,7 @@ from django.db.models import Count, Q, QuerySet
 from apps.assistant.adapters import (
     Embedder,
     EmbedModelMissing,
+    OllamaBusy,
     OllamaError,
     OllamaFailed,
     OllamaNotConfigured,
@@ -35,6 +36,7 @@ class WordsOnly(StrEnum):
     NO_VECTORS = "no_vectors"
     NOT_CONFIGURED = "not_configured"
     UNAVAILABLE = "unavailable"
+    BUSY = "busy"
     MODEL_MISSING = "model_missing"
     FAILED = "failed"
 
@@ -140,6 +142,11 @@ def note_for(words_only: WordsOnly | None) -> str | None:
             return "Chỉ tìm theo từ: chưa đặt Ollama cho app này."
         case WordsOnly.UNAVAILABLE:
             return "Chỉ tìm theo từ: không kết nối được Ollama. Mở Ollama rồi tìm lại."
+        case WordsOnly.BUSY:
+            return (
+                "Chỉ tìm theo từ: Ollama trả lời chậm (đang bận hoặc đang nạp model). "
+                "Thử lại sau ít phút."
+            )
         case WordsOnly.MODEL_MISSING:
             return (
                 f"Chỉ tìm theo từ: Ollama chưa có model {settings.EMBED_MODEL}. "
@@ -155,6 +162,8 @@ def _reason(error: OllamaError) -> WordsOnly:
     match error:
         case OllamaNotConfigured():
             return WordsOnly.NOT_CONFIGURED
+        case OllamaBusy():
+            return WordsOnly.BUSY
         case OllamaUnavailable():
             return WordsOnly.UNAVAILABLE
         case EmbedModelMissing():
