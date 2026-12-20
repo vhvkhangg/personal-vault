@@ -535,6 +535,7 @@ def test_finance_seeds_are_fixed_and_idempotent() -> None:
         ("users", "0004"),
         ("vault", "0017"),
         ("vault", "0018"),
+        ("vault", "0020"),
         ("people", "0010"),
         ("sync", "0013"),
     ],

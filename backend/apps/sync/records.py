@@ -175,6 +175,7 @@ def recovered_ids(items: Iterable[object]) -> set[UUID]:
     return recovered
 
 
+@sensitive_variables()  # these rows can contain PRIVATE values
 def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
     """Every row a record holds, by model label."""
     if record is None:

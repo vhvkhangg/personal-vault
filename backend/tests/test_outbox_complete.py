@@ -49,6 +49,7 @@ from apps.people.services import AccountIdentity, DecisionData
 from apps.portability import services as portability
 from apps.portability.parse import FileKind, Upload, UploadFile
 from apps.portability.selectors import preview_import
+from apps.sync.selectors import _comparison_columns
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
@@ -530,6 +531,17 @@ def test_the_record_table_lists_every_model_as_it_is() -> None:
 def test_every_app_with_services_is_scanned() -> None:
     scanned = {m.__name__.split(".")[1] for m in _service_modules()}
     assert {"vault", "fiction", "film", "people", "sync", "media"} <= scanned
+
+
+def test_synced_fields_shown_in_conflicts_have_explicit_labels() -> None:
+    unlabeled = []
+    for model in _synced_models():
+        kind = _kind(model)
+        owner = kind[1] if isinstance(kind, tuple) else None
+        for column in _comparison_columns(model, owner=owner):
+            if "verbose_name" not in column.deconstruct()[3]:
+                unlabeled.append(f"{model._meta.label_lower}.{column.name}")
+    assert unlabeled == []
 
 
 def test_every_write_service_is_in_the_scripted_run() -> None:

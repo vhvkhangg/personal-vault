@@ -12,11 +12,14 @@ import pytest
 from django.contrib import admin
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.core.exceptions import PermissionDenied
+from django.db.models import ForeignKey
 from django.http import HttpResponse
 from django.test import Client, RequestFactory
+from pytest_django.fixtures import DjangoAssertNumQueries
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.finance import services as finance
+from apps.finance.models import Wallet
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.sync import selectors, services
@@ -85,6 +88,10 @@ def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> N
     assert "Tên: Truyện CANARY-PRIVATE" in page
     assert "Tên chính: Có" in page
     comparison = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
+    assert "<td>Tạo lúc</td>" in comparison
+    assert "<td>Vào thùng rác lúc</td>" in comparison
+    assert "Created at" not in comparison
+    assert "Deleted at" not in comparison
     assert all(technical not in comparison for technical in ("_id", "vault.", "normalized"))
     assert SECRET not in page
     assert client.get("/admin/sync/conflict/add/").status_code == 403
@@ -123,8 +130,44 @@ def test_ledger_conflict_shows_names_choices_and_missing_wallet(
     assert detail is not None
     assert next(row for row in detail.rows if row.field == "Ví").differs
     assert "<td>Loại</td><td>Chi</td><td>Chi</td>" in comparison
+    assert "<td>Ngày</td><td>13/12/2026</td><td>13/12/2026</td>" in comparison
     assert f"<td>{category.name}</td>" in comparison
     assert all(technical not in comparison for technical in ("_id", "vault.", "normalized"))
+
+
+@pytest.mark.django_db
+def test_wallet_conflict_shows_the_localized_currency_name(keys: FakeKeys, drive: Path) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    wallet = make_wallet()
+    record = record_now(ENTRY_ENTITY, wallet.pk)
+    assert record is not None
+    rev = new_id()
+    record["module"]["row"]["note"] = "CANARY-PRIVATE remote"
+    deliver(
+        drive,
+        [item(ENTRY_ENTITY, wallet.pk, base=wallet.rev, rev=rev, record=with_rev(record, rev))],
+    )
+    finance.update_wallet(
+        wallet.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"note": "CANARY-PRIVATE local"}
+    )
+    services.apply_received(now=NOW)
+    conflict = Conflict.objects.get()
+    page = _private_client().get(f"/admin/sync/conflict/{conflict.pk}/change/").content.decode()
+    name = wallet.currency.name_vi
+    assert f"<td>Tiền tệ</td><td>{name}</td><td>{name}</td>" in page
+
+
+@pytest.mark.django_db
+def test_public_lookup_does_not_read_the_reference_row(
+    django_assert_num_queries: DjangoAssertNumQueries,
+) -> None:
+    wallet = make_wallet()
+    column = Wallet._meta.get_field("currency")
+    assert isinstance(column, ForeignKey)
+    links = selectors._ConflictLinks(PUBLIC, {})
+    with django_assert_num_queries(0):
+        assert links.name_of(column, wallet.currency_id) == str(wallet.currency_id)
 
 
 # --- resolving (slice 5) ----------------------------------------------------------------

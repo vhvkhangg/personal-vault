@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -30,7 +30,7 @@ from apps.sync.models import (
     SyncProblem,
 )
 from apps.sync.records import current_record as _current_record
-from apps.sync.records import entry_link
+from apps.sync.records import entry_link, rows_of
 from apps.sync.records import record_rev as _record_rev
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
@@ -219,29 +219,73 @@ def list_conflicts(*, mode: PrivacyMode) -> QuerySet[Conflict]:
     return Conflict.objects.order_by(F("closed_at").desc(nulls_first=True), "detected_at")
 
 
-@sensitive_variables()
-def _foreign_name(column: ForeignKey[Any, Any], value: object, *, mode: PrivacyMode) -> str:
+def _comparison_columns(model: type[Model], *, owner: str | None) -> list[Field[Any, Any]]:
+    return [
+        column
+        for column in model._meta.local_concrete_fields
+        if not column.primary_key
+        and column.attname != owner
+        and column.name not in {"rev", "kind", "normalized", "sha256", "key"}
+    ]
+
+
+def _entry_target(column: Field[Any, Any]) -> bool:
     target = column.related_model
-    if isinstance(target, type) and issubclass(target, Entry):
-        try:
-            entry_id = UUID(str(value))
-        except ValueError:
-            return str(value)
-        return vault.dedup_primary_names([entry_id], mode=mode).get(entry_id, "(chưa có ở máy này)")
-    if (
-        isinstance(target, type)
-        and issubclass(target, Model)
-        and any(field.name == "name" for field in target._meta.concrete_fields)
-    ):
-        with suppress(ValidationError):  # a held record may outlive an older schema
-            name = target._default_manager.filter(pk=value).values_list("name", flat=True).first()
-            if name is not None:
-                return str(name)
-    return str(value)
+    return isinstance(column, ForeignKey) and isinstance(target, type) and issubclass(target, Entry)
+
+
+def _entry_id(value: object) -> UUID | None:
+    if value not in (None, ""):
+        with suppress(ValueError):
+            return UUID(str(value))
+    return None
 
 
 @sensitive_variables()
-def _text(column: Field[Any, Any], value: object, *, mode: PrivacyMode) -> str:
+def _linked_entry_ids(record: dict[str, Any] | None) -> set[UUID]:
+    children = record.get("children", {}) if record is not None else {}
+    ids: set[UUID] = set()
+    for label, rows in rows_of(record).items():
+        model = django_apps.get_model(label)
+        owner = entry_link(model) if label in children else None
+        for column in _comparison_columns(model, owner=owner):
+            if _entry_target(column):
+                ids.update(
+                    entry_id
+                    for row in rows
+                    if (entry_id := _entry_id(row.get(column.attname))) is not None
+                )
+    return ids
+
+
+@dataclass(frozen=True)
+class _ConflictLinks:
+    mode: PrivacyMode
+    primary_names: dict[UUID, str] = field(repr=False)
+
+    @sensitive_variables()
+    def name_of(self, column: ForeignKey[Any, Any], value: object) -> str:
+        if self.mode is not PrivacyMode.PRIVATE:
+            return str(value)
+        if _entry_target(column):
+            entry_id = _entry_id(value)
+            if entry_id is not None:
+                return self.primary_names.get(entry_id, "(chưa có ở máy này)")
+            return str(value)
+        target = column.related_model
+        if isinstance(target, type) and issubclass(target, Model):
+            fields = {field.name for field in target._meta.concrete_fields}
+            names = [name for name in ("name", "name_vi", "code") if name in fields]
+            if names:
+                with suppress(ValidationError):  # a held record may outlive an older schema
+                    row = target._default_manager.filter(pk=value).values_list(*names).first()
+                    if row is not None:
+                        return next((str(name) for name in row if name), str(value))
+        return str(value)
+
+
+@sensitive_variables()
+def _text(column: Field[Any, Any], value: object, *, links: _ConflictLinks) -> str:
     """A value as text, the same whether it came from this database or a bundle."""
     if value is None or value == "":
         return "—"
@@ -251,8 +295,10 @@ def _text(column: Field[Any, Any], value: object, *, mode: PrivacyMode) -> str:
         return "Có" if value else "Không"
     if isinstance(value, datetime):
         return local_text(value, zone=timezone.get_current_timezone())
+    if isinstance(value, date):
+        return value.strftime("%d/%m/%Y")
     if isinstance(column, ForeignKey):
-        return _foreign_name(column, value, mode=mode)
+        return links.name_of(column, value)
     return str(value)
 
 
@@ -264,46 +310,43 @@ class _ShownValue:
 
 
 @sensitive_variables()
-def _shown_value(column: Field[Any, Any], value: object, *, mode: PrivacyMode) -> _ShownValue:
+def _shown_value(column: Field[Any, Any], value: object, *, links: _ConflictLinks) -> _ShownValue:
     with suppress(ValidationError):  # shown as it came
         value = column.to_python(value)
     identity = value.astimezone(UTC).isoformat() if isinstance(value, datetime) else str(value)
-    return _ShownValue(_text(column, value, mode=mode), identity)
+    return _ShownValue(_text(column, value, links=links), identity)
 
 
 @sensitive_variables()
 def _row_fields(
-    label: str, row: dict[str, Any], *, mode: PrivacyMode, child: bool = False
+    label: str, row: dict[str, Any], *, links: _ConflictLinks, child: bool = False
 ) -> dict[tuple[str, str], _ShownValue]:
     model = django_apps.get_model(label)
     owner = entry_link(model) if child else None
     return {
         (capfirst(str(column.verbose_name)), f"{label}.{column.attname}"): _shown_value(
-            column, row[column.attname], mode=mode
+            column, row[column.attname], links=links
         )
-        for column in model._meta.local_concrete_fields
+        for column in _comparison_columns(model, owner=owner)
         if column.attname in row
-        and not column.primary_key
-        and column.attname != owner
-        and column.name not in {"rev", "kind", "normalized", "sha256", "key"}
     }
 
 
 @sensitive_variables()
 def _flat(
-    record: dict[str, Any] | None, *, mode: PrivacyMode
+    record: dict[str, Any] | None, *, links: _ConflictLinks
 ) -> dict[tuple[str, str], _ShownValue]:
     """A record as field → text: an entry's own and module fields, then one line per
     kind of child row."""
     if record is None:
         return {}
     if "entry" not in record:
-        return _row_fields(record["model"], record["row"], mode=mode)
-    flat = _row_fields("vault.entry", record["entry"], mode=mode)
+        return _row_fields(record["model"], record["row"], links=links)
+    flat = _row_fields("vault.entry", record["entry"], links=links)
     if record["module"] is not None:
-        flat |= _row_fields(record["module"]["model"], record["module"]["row"], mode=mode)
+        flat |= _row_fields(record["module"]["model"], record["module"]["row"], links=links)
     for label, rows in sorted(record["children"].items()):
-        child_fields = [_row_fields(label, row, mode=mode, child=True) for row in rows]
+        child_fields = [_row_fields(label, row, links=links, child=True) for row in rows]
         lines = sorted(
             " · ".join(f"{key[0]}: {value.text}" for key, value in fields.items())
             for fields in child_fields
@@ -327,7 +370,10 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
         return None
     here_record = _current_record(conflict.entity, conflict.entity_id)
     incoming = conflict.incoming_item()
-    here, there = _flat(here_record, mode=mode), _flat(incoming["record"], mode=mode)
+    there_record = incoming["record"]
+    ids = _linked_entry_ids(here_record) | _linked_entry_ids(there_record)
+    links = _ConflictLinks(mode, vault.dedup_primary_names(ids, mode=mode))
+    here, there = _flat(here_record, links=links), _flat(there_record, links=links)
     absent = _ShownValue("—", "")
     rows = [
         ConflictRow(
