@@ -100,12 +100,16 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class _EmbedOpener(Protocol):
+    def open(self, request: Request, *, timeout: float) -> HTTPResponse: ...
+
+
 class OllamaEmbedder:
-    def __init__(self, url: str, model: str) -> None:
+    def __init__(self, url: str, model: str, *, opener: _EmbedOpener | None = None) -> None:
         self.url = url.rstrip("/")
         self.model = model
         # Keep vault text on the configured local connection, including on HTTP errors.
-        self._opener = build_opener(ProxyHandler({}), _NoRedirect())
+        self._opener = build_opener(ProxyHandler({}), _NoRedirect()) if opener is None else opener
 
     def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
         _loopback(self.url)

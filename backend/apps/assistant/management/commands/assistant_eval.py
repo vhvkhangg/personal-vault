@@ -113,10 +113,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        if (
-            settings.SETTINGS_MODULE == "config.settings.prod"
-            or Path(settings.DATA_DIR).resolve() == Path(settings.REAL_DATA_DIR).resolve()
-        ):
+        is_production = settings.SETTINGS_MODULE == "config.settings.prod"
+        real_data_dir = Path(settings.REAL_DATA_DIR).resolve()
+        if is_production or Path(settings.DATA_DIR).resolve().is_relative_to(real_data_dir):
             raise CommandError("Chạy đánh giá với cấu hình phát triển của app.")
         started = _CLOCK.now().astimezone()
         file = Path(options["file"])

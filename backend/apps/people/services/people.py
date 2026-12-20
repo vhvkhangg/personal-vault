@@ -1,7 +1,7 @@
 """Writes for people and relationships (docs/modules/people.md → Use cases).
 
-People are written through `vault.create_entry` / `save_with_stamp` and named through
-`vault.add_name`, like every entry. A relationship is a synced record of its own: a write
+People are created and named through `vault.create_named_entry` and updated through
+`vault.save_with_stamp`. A relationship is a synced record of its own: a write
 gives it a new rev and leaves both people alone (docs/modules/sync.md → Slice 1). In
 PUBLIC mode no write leaves a person PRIVATE.
 """

@@ -401,10 +401,15 @@ def test_busy_ollama_stops_evaluation(tmp_path: Path, monkeypatch: pytest.Monkey
     assert list(file.parent.iterdir()) == [file]
 
 
-def test_eval_refuses_the_real_data_directory_under_dev_settings(tmp_path: Path) -> None:
+@pytest.mark.parametrize("suffix", [".", "eval/subdir"])
+def test_eval_refuses_the_real_data_directory_under_dev_settings(
+    tmp_path: Path, suffix: str
+) -> None:
     with (
         override_settings(
-            DATA_DIR=tmp_path, REAL_DATA_DIR=tmp_path, SETTINGS_MODULE="config.settings.dev"
+            DATA_DIR=tmp_path / suffix,
+            REAL_DATA_DIR=tmp_path,
+            SETTINGS_MODULE="config.settings.dev",
         ),
         pytest.raises(CommandError, match=r"Chạy đánh giá với cấu hình phát triển của app\."),
     ):

@@ -36,6 +36,7 @@ def test_create_entry_sets_kind_and_times_and_indexes_it() -> None:
     [
         (False, Sensitivity.PUBLIC, services.PublicModeCanOnlyHide),
         (True, None, services.PrivateRecordNeedsPrivateMode),
+        (False, Sensitivity.PRIVATE, services.PrivateRecordNeedsPrivateMode),
     ],
 )
 def test_create_named_entry_refuses_private_create_without_writes(

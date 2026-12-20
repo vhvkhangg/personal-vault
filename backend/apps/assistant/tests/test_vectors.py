@@ -3,7 +3,9 @@ from hashlib import sha256
 from pathlib import Path
 from socket import socket
 from threading import Event, Thread
+from typing import NoReturn
 from urllib.error import URLError
+from urllib.request import Request
 from uuid import UUID
 
 import pytest
@@ -70,29 +72,29 @@ def test_connection_refused_maps_to_unavailable() -> None:
             adapters.OllamaEmbedder(url, "sample").embed(["a"], timeout=0.5)
 
 
+class FailingOpener:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def open(self, request: Request, *, timeout: float) -> NoReturn:
+        raise self.error
+
+
 @pytest.mark.parametrize("error", [ConnectionRefusedError(), URLError(ConnectionRefusedError())])
-def test_refused_connection_is_unavailable(
-    error: Exception, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    embedder = adapters.OllamaEmbedder("http://127.0.0.1:11434", "sample")
-
-    def refuse_connection(*args: object, **kwargs: object) -> None:
-        raise error
-
-    monkeypatch.setattr(embedder._opener, "open", refuse_connection)
+def test_refused_connection_is_unavailable(error: Exception) -> None:
+    embedder = adapters.OllamaEmbedder(
+        "http://127.0.0.1:11434", "sample", opener=FailingOpener(error)
+    )
     with pytest.raises(adapters.OllamaUnavailable) as caught:
         embedder.embed(["synthetic"], timeout=1)
     assert type(caught.value) is adapters.OllamaUnavailable
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), URLError(TimeoutError())])
-def test_embedding_timeout_is_busy(error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
-    embedder = adapters.OllamaEmbedder("http://127.0.0.1:11434", "sample")
-
-    def timed_out(*args: object, **kwargs: object) -> None:
-        raise error
-
-    monkeypatch.setattr(embedder._opener, "open", timed_out)
+def test_embedding_timeout_is_busy(error: Exception) -> None:
+    embedder = adapters.OllamaEmbedder(
+        "http://127.0.0.1:11434", "sample", opener=FailingOpener(error)
+    )
     with pytest.raises(adapters.OllamaBusy):
         embedder.embed(["synthetic"], timeout=1)
 

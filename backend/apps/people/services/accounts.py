@@ -1,7 +1,7 @@
 """Writes for accounts and platforms (docs/modules/people.md → Slice 2).
 
-An account is written through `vault.create_entry` / `save_with_stamp` and named through
-`vault.add_name`, like every entry. Its identity (handle, platform id, link) is checked
+An account is created and named through `vault.create_named_entry` and updated through
+`vault.save_with_stamp`. Its identity (handle, platform id, link) is checked
 here; one account per (platform, id). Platforms are managed in PRIVATE mode only.
 """
 
