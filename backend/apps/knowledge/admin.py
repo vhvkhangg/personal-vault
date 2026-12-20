@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from django import forms
 from django.contrib import admin
-from django.contrib.admin.views.main import ChangeList
 from django.db.models import QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
@@ -14,7 +13,6 @@ from django.utils import timezone
 from apps.knowledge import selectors, services
 from apps.knowledge.displays import excerpt
 from apps.knowledge.models import Note
-from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
     SENSITIVITY_FIELDS,
@@ -22,8 +20,9 @@ from apps.vault.admin_kit import (
     TagFilter,
     TaggedEntryForm,
 )
-from apps.vault.models import NameLanguage
-from shared.privacy import request_mode
+from apps.vault.models import Entry, NameLanguage
+from shared.clock import local_text
+from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     AdminBase = admin.ModelAdmin[Note]
@@ -31,7 +30,6 @@ else:
     AdminBase = admin.ModelAdmin
 
 FORM_FIELDS = ("name", "body", "tags", "favorite", *SENSITIVITY_FIELDS)
-TAG_NAMES = "pv_tag_names"
 
 
 class NoteForm(TaggedEntryForm):
@@ -73,21 +71,6 @@ class NoteAdmin(EntryAdminMixin, AdminBase):
     def get_queryset(self, request: HttpRequest) -> QuerySet[Note]:
         return selectors.list_notes(mode=request_mode(request))
 
-    def get_form(
-        self, request: HttpRequest, obj: Note | None = None, change: bool = False, **kwargs: Any
-    ) -> type[NoteForm]:
-        form = cast("type[NoteForm]", super().get_form(request, obj, change=change, **kwargs))
-        form.mode = request_mode(request)
-        return form
-
-    def get_changelist_instance(self, request: HttpRequest) -> ChangeList:
-        page = super().get_changelist_instance(request)
-        notes: QuerySet[Note] = page.result_list
-        tags = vault_reads.tags_by_entry(notes, mode=request_mode(request))
-        for note in notes:
-            setattr(note, TAG_NAMES, ", ".join(tags.get(note.pk, [])))
-        return page
-
     @admin.display(description="Tiêu đề")
     def title(self, obj: Note) -> str:
         return self.primary_name(obj)
@@ -96,33 +79,27 @@ class NoteAdmin(EntryAdminMixin, AdminBase):
     def snippet(self, obj: Note) -> str:
         return excerpt(obj.body)
 
-    @admin.display(description="Tag")
-    def tag_names(self, obj: Note) -> str:
-        names: str = getattr(obj, TAG_NAMES, "")
-        return names
-
-    @admin.display(description="★", empty_value="")
-    def star(self, obj: Note) -> str:
-        return "★" if obj.favorite else ""
-
     @admin.display(description="Cập nhật")
     def updated(self, obj: Note) -> str:
-        return timezone.localtime(obj.updated_at).strftime("%d/%m/%Y %H:%M")
+        return local_text(obj.updated_at, zone=timezone.get_current_timezone())
 
-    def save_model(self, request: HttpRequest, obj: Note, form: Any, change: bool) -> None:
-        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        if change:
-            saved = services.update_note(obj.pk, mode=mode, now=now, changes={"body": data["body"]})
-            self.save_entry_extras(request, saved, form)
-            self.save_sensitivity(request, saved, form)
-        else:
-            saved = services.create_note(
-                mode=mode,
-                now=now,
-                names=[vault.NewName(data["name"], NameLanguage.VI)],
-                body=data["body"],
-                nsfw=data["nsfw"],
-                sensitivity_override=data["sensitivity_override"] or None,
-            )
-            self.save_entry_extras(request, saved, form)
-        obj.pk = saved.pk
+    def update_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Note:
+        data = form.cleaned_data
+        return services.update_note(
+            obj.pk, mode=mode, now=vault.clock.now(), changes={"body": data["body"]}
+        )
+
+    def create_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Note:
+        data = form.cleaned_data
+        return services.create_note(
+            mode=mode,
+            now=vault.clock.now(),
+            names=[vault.NewName(data["name"], NameLanguage.VI)],
+            body=data["body"],
+            nsfw=data["nsfw"],
+            sensitivity_override=data["sensitivity_override"] or None,
+        )

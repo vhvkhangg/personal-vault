@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import UUID
 
 from django import forms
@@ -21,8 +21,9 @@ from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, TagFilter, TaggedEntryForm
-from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, NameLanguage
-from shared.privacy import request_mode
+from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
+from shared.clock import local_text
+from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     AdminBase = admin.ModelAdmin[Place]
@@ -204,13 +205,6 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     def get_queryset(self, request: HttpRequest) -> QuerySet[Place]:
         return selectors.list_places(mode=request_mode(request))
 
-    def get_form(
-        self, request: HttpRequest, obj: Place | None = None, change: bool = False, **kwargs: Any
-    ) -> type[PlaceForm]:
-        form = cast("type[PlaceForm]", super().get_form(request, obj, change=change, **kwargs))
-        form.mode = request_mode(request)
-        return form
-
     def get_fields(self, request: HttpRequest, obj: Place | None = None) -> tuple[str, ...]:
         if obj is None:
             return FORM_FIELDS
@@ -250,13 +244,9 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     def rating_display(self, obj: Place) -> int | None:
         return obj.rating
 
-    @admin.display(description="★", empty_value="")
-    def star(self, obj: Place) -> str:
-        return "★" if obj.favorite else ""
-
     @admin.display(description="Cập nhật")
     def updated(self, obj: Place) -> str:
-        return timezone.localtime(obj.updated_at).strftime("%d/%m/%Y %H:%M")
+        return local_text(obj.updated_at, zone=timezone.get_current_timezone())
 
     @admin.display(description="Bản đồ")
     def map_link(self, obj: Place) -> str:
@@ -284,20 +274,25 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
         add = reverse("admin:media_media_add") + f"?entry={obj.pk}"
         return format_html('{}<p><a href="{}">Thêm ảnh</a></p>', thumbnails or "Chưa có ảnh.", add)
 
-    def save_model(self, request: HttpRequest, obj: Place, form: Any, change: bool) -> None:
-        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        if change:
-            saved = services.update_place(obj.pk, mode=mode, now=now, changes=form.place_fields())
-            self.save_entry_extras(request, saved, form)
-            self.save_sensitivity(request, saved, form)
-        else:
-            saved = services.create_place(
-                mode=mode, now=now, names=[vault.NewName(data["name"], NameLanguage.VI)],
-                fields=form.place_fields(), nsfw=data["nsfw"],
-                sensitivity_override=data["sensitivity_override"] or None,
-            )  # fmt: skip
-            self.save_entry_extras(request, saved, form)
-        obj.pk = saved.pk
+    def update_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Place:
+        return services.update_place(
+            obj.pk, mode=mode, now=vault.clock.now(), changes=form.place_fields()
+        )
+
+    def create_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Place:
+        data = form.cleaned_data
+        return services.create_place(
+            mode=mode,
+            now=vault.clock.now(),
+            names=[vault.NewName(data["name"], NameLanguage.VI)],
+            fields=form.place_fields(),
+            nsfw=data["nsfw"],
+            sensitivity_override=data["sensitivity_override"] or None,
+        )
 
 
 class ReadOnlyUnitAdmin(UnitAdminBase):

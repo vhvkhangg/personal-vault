@@ -21,6 +21,7 @@ from apps.sync.services import SyncError
 from apps.vault import selectors as vault
 from apps.vault.admin_kit import EntryKindChoiceField
 from apps.vault.models import Entry
+from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -139,7 +140,7 @@ class MediaAdmin(AdminBase):
 
     @admin.display(description="Ngày thêm", ordering="created_at")
     def added(self, obj: Media) -> str:
-        return timezone.localtime(obj.created_at).strftime("%d/%m/%Y %H:%M")
+        return local_text(obj.created_at, zone=timezone.get_current_timezone())
 
     def add_view(
         self, request: HttpRequest, form_url: str = "", extra_context: dict[str, Any] | None = None,

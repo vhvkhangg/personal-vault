@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 
 from apps.reader import selectors, services, sources
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
-from shared.clock import SystemClock
+from shared.clock import SystemClock, local_text
 from shared.markdown.frontmatter import frontmatter_text
 from shared.privacy import PrivacyMode, request_mode
 
@@ -178,7 +178,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
 
     @admin.display(description="Sửa lần cuối")
     def modified(self, page: Page) -> str:
-        return timezone.localtime(page.modified_at).strftime("%d/%m/%Y %H:%M")
+        return local_text(page.modified_at, zone=timezone.get_current_timezone())
 
     @admin.display(description="Nguồn")
     def source_label(self, page: Page) -> str:

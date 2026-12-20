@@ -19,6 +19,7 @@ from django.shortcuts import redirect
 
 from apps.vault import services
 from apps.vault.admin_filters import RecordTypeFilter
+from apps.vault.admin_kit import FormModeMixin
 from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup
 from apps.vault.selectors import ReferenceList, list_changes, record_label
 from shared.privacy import PrivacyMode, request_mode
@@ -103,23 +104,11 @@ class TagForm(TagFormBase):
         return cleaned
 
 
-def _form_with_mode(form: Any, request: HttpRequest) -> Any:
-    # The services need the request's mode; get_form builds a new class per request,
-    # so setting it there never leaks into another request.
-    form.mode = request_mode(request)
-    return form
-
-
 @admin.register(TagGroup)
-class TagGroupAdmin(GroupAdminBase):
+class TagGroupAdmin(FormModeMixin, GroupAdminBase):
     form = TagGroupForm
 
     list_display = ["name", "single_choice", "position"]
-
-    def get_form(
-        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
-    ) -> Any:
-        return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
 
     def save_model(self, request: HttpRequest, obj: TagGroup, form: Any, change: bool) -> None:
         data = form.cleaned_data
@@ -168,17 +157,12 @@ class TagGroupAdmin(GroupAdminBase):
 
 
 @admin.register(Tag)
-class TagAdmin(TagAdminBase):
+class TagAdmin(FormModeMixin, TagAdminBase):
     form = TagForm
 
     list_display = ["name", "group_name"]
     list_filter = [("group", GroupFilter)]
     list_select_related = ["group"]
-
-    def get_form(
-        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
-    ) -> Any:
-        return _form_with_mode(super().get_form(request, obj, change, **kwargs), request)
 
     @admin.display(description="nhóm", ordering="group__position")
     def group_name(self, obj: Tag) -> str:

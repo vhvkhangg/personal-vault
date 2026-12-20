@@ -9,7 +9,6 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin
-from django.contrib.admin.views.main import ChangeList
 from django.db.models import QuerySet
 from django.forms.formsets import ManagementForm
 from django.http import HttpRequest
@@ -28,6 +27,7 @@ from apps.vault.admin_kit import (
     TaggedEntryForm,
 )
 from apps.vault.models import NAME_MAX_LENGTH, Entry, NameLanguage
+from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -44,7 +44,6 @@ else:
     ItemFormSetBase = forms.BaseInlineFormSet
 
 FORM_FIELDS = ("name", "description", "tags", "favorite", *SENSITIVITY_FIELDS)
-TAG_NAMES = "pv_tag_names"
 ITEM_SNAPSHOT = "ITEM_SNAPSHOT"
 
 
@@ -244,17 +243,6 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
     def get_queryset(self, request: HttpRequest) -> QuerySet[Collection]:
         return selectors.list_collections(mode=request_mode(request))
 
-    def get_form(
-        self,
-        request: HttpRequest,
-        obj: Collection | None = None,
-        change: bool = False,
-        **kwargs: Any,
-    ) -> type[CollectionForm]:
-        form = cast("type[CollectionForm]", super().get_form(request, obj, change=change, **kwargs))
-        form.mode = request_mode(request)
-        return form
-
     def get_formset_kwargs(
         self, request: HttpRequest, obj: Collection, inline: Any, prefix: str
     ) -> dict[str, Any]:
@@ -262,14 +250,6 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
             **super().get_formset_kwargs(request, obj, inline, prefix),
             "mode": request_mode(request),
         }
-
-    def get_changelist_instance(self, request: HttpRequest) -> ChangeList:
-        page = super().get_changelist_instance(request)
-        rows: QuerySet[Collection] = page.result_list
-        tags = vault_reads.tags_by_entry(rows, mode=request_mode(request))
-        for row in rows:
-            setattr(row, TAG_NAMES, ", ".join(tags.get(row.pk, [])))
-        return page
 
     @admin.display(description="Tên")
     def title(self, obj: Collection) -> str:
@@ -279,40 +259,30 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
     def item_count(self, obj: Collection) -> int:
         return obj.item_count
 
-    @admin.display(description="Tag")
-    def tag_names(self, obj: Collection) -> str:
-        return str(getattr(obj, TAG_NAMES, ""))
-
-    @admin.display(description="★", empty_value="")
-    def star(self, obj: Collection) -> str:
-        return "★" if obj.favorite else ""
-
     @admin.display(description="Cập nhật")
     def updated(self, obj: Collection) -> str:
-        return timezone.localtime(obj.updated_at).strftime("%d/%m/%Y %H:%M")
+        return local_text(obj.updated_at, zone=timezone.get_current_timezone())
 
-    def save_model(self, request: HttpRequest, obj: Collection, form: Any, change: bool) -> None:
-        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        if change:
-            saved = services.update_collection(
-                obj.pk,
-                mode=mode,
-                now=now,
-                changes={"description": data["description"]},
-            )
-            self.save_entry_extras(request, saved, form)
-            self.save_sensitivity(request, saved, form)
-        else:
-            saved = services.create_collection(
-                mode=mode,
-                now=now,
-                names=[vault.NewName(data["name"], NameLanguage.VI)],
-                description=data["description"],
-                nsfw=data["nsfw"],
-                sensitivity_override=data["sensitivity_override"] or None,
-            )
-            self.save_entry_extras(request, saved, form)
-        obj.pk = saved.pk
+    def update_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Collection:
+        data = form.cleaned_data
+        return services.update_collection(
+            obj.pk, mode=mode, now=vault.clock.now(), changes={"description": data["description"]}
+        )
+
+    def create_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Collection:
+        data = form.cleaned_data
+        return services.create_collection(
+            mode=mode,
+            now=vault.clock.now(),
+            names=[vault.NewName(data["name"], NameLanguage.VI)],
+            description=data["description"],
+            nsfw=data["nsfw"],
+            sensitivity_override=data["sensitivity_override"] or None,
+        )
 
     def save_formset(
         self, request: HttpRequest, form: Any, formset: ItemFormSet, change: bool

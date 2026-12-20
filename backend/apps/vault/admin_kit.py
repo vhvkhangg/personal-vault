@@ -13,6 +13,7 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.views.main import ChangeList
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 
@@ -30,6 +31,7 @@ else:
 
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
 _OTHER_NAMES_HELP = "Tên khác thêm sau."
+TAG_NAMES = "pv_tag_names"
 
 
 class NamedEntryForm(FormBase):
@@ -164,8 +166,57 @@ class EntryKindChoiceField(EntryChoiceField):
         return f"{name} ({selectors.kind_label(obj.kind)})"
 
 
-class EntryAdminMixin(_EntryAdminBase):
+class FormModeMixin(_EntryAdminBase):
+    def get_form(
+        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
+    ) -> Any:
+        # Django builds a fresh form class per request.
+        form: Any = super().get_form(request, obj, change=change, **kwargs)
+        form.mode = request_mode(request)
+        return form
+
+
+class EntryAdminMixin(FormModeMixin):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
+
+    # Pattern: Template Method — the module writes its own fields, then the kit writes the extras.
+    def save_model(self, request: HttpRequest, obj: Any, form: Any, change: bool) -> None:
+        mode = request_mode(request)
+        if change:
+            saved = self.update_from_form(request, obj, form, mode=mode)
+            self.save_entry_extras(request, saved, form)
+            self.save_sensitivity(request, saved, form)
+        else:
+            saved = self.create_from_form(request, obj, form, mode=mode)
+            self.save_entry_extras(request, saved, form)
+        obj.pk = obj.id = saved.pk
+
+    def update_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Entry:
+        raise NotImplementedError
+
+    def create_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Entry:
+        raise NotImplementedError
+
+    def get_changelist_instance(self, request: HttpRequest) -> ChangeList:
+        page = super().get_changelist_instance(request)
+        if "tag_names" in page.list_display:
+            rows: QuerySet[Entry] = page.result_list
+            tags = selectors.tags_by_entry(rows, mode=request_mode(request))
+            for row in rows:
+                setattr(row, TAG_NAMES, ", ".join(tags.get(row.pk, [])))
+        return page
+
+    @admin.display(description="Tag")
+    def tag_names(self, obj: Entry) -> str:
+        return str(getattr(obj, TAG_NAMES, ""))
+
+    @admin.display(description="★", empty_value="")
+    def star(self, obj: Entry) -> str:
+        return "★" if obj.favorite else ""
 
     @admin.display(description="tên")
     def primary_name(self, obj: Entry) -> str:

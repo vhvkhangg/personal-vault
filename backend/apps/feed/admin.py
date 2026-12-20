@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django.contrib import admin, messages
-from django.contrib.admin.views.main import PAGE_VAR, SEARCH_VAR, ChangeList
+from django.contrib.admin.views.main import PAGE_VAR, SEARCH_VAR
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
@@ -24,7 +24,8 @@ from apps.feed.models import NEVER_FETCHED, Article, Item, Source
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, TagFilter
-from apps.vault.models import NameLanguage
+from apps.vault.models import Entry, NameLanguage
+from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
@@ -48,7 +49,7 @@ def _item_search(request: HttpRequest) -> str:
 
 
 def _local_datetime(value: datetime | None) -> str:
-    return timezone.localtime(value).strftime("%d/%m/%Y %H:%M") if value else "—"
+    return local_text(value, zone=timezone.get_current_timezone())
 
 
 def _article_link(url: str, label: str, *, fallback: str | None = None) -> str:
@@ -74,13 +75,6 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
         self, request: HttpRequest, obj: Source | None = None
     ) -> tuple[str, ...]:
         return ("checked", "result", "item_count") if obj is not None else ()
-
-    def get_form(
-        self, request: HttpRequest, obj: Source | None = None, change: bool = False, **kwargs: Any
-    ) -> type[SourceForm]:
-        form = cast("type[SourceForm]", super().get_form(request, obj, change, **kwargs))
-        form.mode = request_mode(request)
-        return form
 
     @admin.display(description="Tên")
     def name(self, obj: Source) -> str:
@@ -108,10 +102,6 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
     def item_count(self, obj: Source) -> int:
         return obj.item_count
 
-    @admin.display(description="★", empty_value="")
-    def star(self, obj: Source) -> str:
-        return "★" if obj.favorite else ""
-
     @admin.action(description="Lấy bài mới", permissions=["change"])
     def fetch_selected(self, request: HttpRequest, queryset: QuerySet[Source]) -> None:
         ids = list(queryset.values_list("pk", flat=True))
@@ -119,23 +109,31 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
             _fetch(self, request, ids)
 
     def save_model(self, request: HttpRequest, obj: Source, form: Any, change: bool) -> None:
-        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        address_changed = data["url"] != form.initial.get("url")
-        if change:
-            saved = services.update_source(obj.pk, mode=mode, now=now, changes={"url": data["url"]})
-            self.save_entry_extras(request, saved, form)
-            self.save_sensitivity(request, saved, form)
-        else:
-            saved = services.create_source(
-                mode=mode, now=now, names=[vault.NewName(data["name"], NameLanguage.VI)],
-                url=data["url"], nsfw=data["nsfw"],
-                sensitivity_override=data["sensitivity_override"] or None,
-            )  # fmt: skip
-            self.save_entry_extras(request, saved, form)
-        obj.pk = obj.id = saved.pk
-        if not change or address_changed:
-            # Commit the source and release SQLite's write lock before reaching its site.
-            transaction.on_commit(lambda: self._fetch_saved(request, saved.pk))
+        super().save_model(request, obj, form, change)
+        if not change or form.cleaned_data["url"] != form.initial.get("url"):
+            # Commit before reaching the site, once all entry fields are saved.
+            transaction.on_commit(lambda: self._fetch_saved(request, obj.pk))
+
+    def update_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Source:
+        data = form.cleaned_data
+        return services.update_source(
+            obj.pk, mode=mode, now=vault.clock.now(), changes={"url": data["url"]}
+        )
+
+    def create_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Source:
+        data = form.cleaned_data
+        return services.create_source(
+            mode=mode,
+            now=vault.clock.now(),
+            names=[vault.NewName(data["name"], NameLanguage.VI)],
+            url=data["url"],
+            nsfw=data["nsfw"],
+            sensitivity_override=data["sensitivity_override"] or None,
+        )
 
     def _fetch_saved(self, request: HttpRequest, source_id: UUID) -> None:
         try:
@@ -327,21 +325,6 @@ class ArticleAdmin(EntryAdminMixin, ArticleAdminBase):
     def get_queryset(self, request: HttpRequest) -> QuerySet[Article]:
         return selectors.list_articles(mode=request_mode(request))
 
-    def get_form(
-        self, request: HttpRequest, obj: Article | None = None, change: bool = False, **kwargs: Any
-    ) -> type[ArticleForm]:
-        form = cast("type[ArticleForm]", super().get_form(request, obj, change, **kwargs))
-        form.mode = request_mode(request)
-        return form
-
-    def get_changelist_instance(self, request: HttpRequest) -> ChangeList:
-        page = super().get_changelist_instance(request)
-        articles: QuerySet[Article] = page.result_list
-        tags = vault_reads.tags_by_entry(articles, mode=request_mode(request))
-        for article in articles:
-            article.pv_tag_names = ", ".join(tags.get(article.pk, []))
-        return page
-
     @admin.display(description="Tiêu đề")
     def title(self, obj: Article) -> str:
         return self.primary_name(obj)
@@ -358,34 +341,36 @@ class ArticleAdmin(EntryAdminMixin, ArticleAdminBase):
     def published(self, obj: Article) -> str:
         return _local_datetime(obj.published_at)
 
-    @admin.display(description="Tag")
-    def tag_names(self, obj: Article) -> str:
-        names: str = getattr(obj, "pv_tag_names", "")
-        return names
-
-    @admin.display(description="★", empty_value="")
-    def star(self, obj: Article) -> str:
-        return "★" if obj.favorite else ""
-
     @admin.display(description="Lưu lúc")
     def saved_at(self, obj: Article) -> str:
         return _local_datetime(obj.created_at)
 
-    def save_model(self, request: HttpRequest, obj: Article, form: Any, change: bool) -> None:
-        data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        if change:
-            saved = services.update_article(
-                obj.pk, mode=mode, now=now,
-                changes={"url": data["url"], "summary": data["summary"],
-                         "published_at": data["published_at"]},
-            )  # fmt: skip
-            self.save_entry_extras(request, saved, form)
-            self.save_sensitivity(request, saved, form)
-        else:
-            saved = services.create_article(
-                mode=mode, now=now, names=[vault.NewName(data["name"], NameLanguage.VI)],
-                url=data["url"], summary=data["summary"], published_at=data["published_at"],
-                nsfw=data["nsfw"], sensitivity_override=data["sensitivity_override"] or None,
-            )  # fmt: skip
-            self.save_entry_extras(request, saved, form)
-        obj.pk = obj.id = saved.pk
+    def update_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Article:
+        data = form.cleaned_data
+        return services.update_article(
+            obj.pk,
+            mode=mode,
+            now=vault.clock.now(),
+            changes={
+                "url": data["url"],
+                "summary": data["summary"],
+                "published_at": data["published_at"],
+            },
+        )
+
+    def create_from_form(
+        self, request: HttpRequest, obj: Entry, form: Any, *, mode: PrivacyMode
+    ) -> Article:
+        data = form.cleaned_data
+        return services.create_article(
+            mode=mode,
+            now=vault.clock.now(),
+            names=[vault.NewName(data["name"], NameLanguage.VI)],
+            url=data["url"],
+            summary=data["summary"],
+            published_at=data["published_at"],
+            nsfw=data["nsfw"],
+            sensitivity_override=data["sensitivity_override"] or None,
+        )
