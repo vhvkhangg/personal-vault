@@ -5,9 +5,9 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 8 (Reader and RAG)**: all 7 slices done (and 7b). The remaining conflict
-  display finding is fixed and the gate passed (2026-12-20). Step **review (Claude)**
-  for `docs/plans/8-review.md` round 3.
+- **Phase 8 done** (2026-12-20), its phase review closed in 3 rounds. Next: **Phase 9
+  (UI)**, step **spec (Claude)**: first 2–3 design directions for the owner to pick
+  (`docs/roadmap.md` → Phase 9), in a fresh session.
   Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
@@ -24,13 +24,16 @@ session-start hook prints it every time.
 | 5 Sync (in progress) | outbox, bundle format + keys, push + pull, apply + conflict queue, resolve conflicts, backups + restore, slice 6 review items, a lost bundle of the other machine, restoring past an own lost bundle (`sync.md`); phase review 2 rounds; slice 10 (real run) left | slices 1–5 by 2026-12-02; slices 6–9 and review 2026-12-09 |
 | 6 Finance | wallets and categories (`finance.md`); review 3 rounds; Vietnamese for the older modules (`finance.md` → Slice 1b); review 2 rounds; ledger entries and balances (Slice 2); review 2 rounds; monthly report (Slice 3); review 1 round | 2026-12-13 |
 | 7 Remaining modules | notes (`knowledge.md`; title, tags and Yêu thích in admin through the shared kit, `vault.md` → Phase 7); review 2 rounds; collections (`collection.md`; ordered items with notes, edited in one admin table); review 2 rounds; media (`media.md`; encrypted images in `PV-Media`, main image, per-image Riêng tư); review 2 rounds; places (`location.md`; address picked from the official ward and province list, coordinates and map link, photos); review 2 rounds; feed (`feed.md`; RSS sources, new articles local to each machine, saved articles as entries); review 2 rounds; import 1 (`portability.md` → Import; Truyện and Phim from CSV/JSON in admin, preview then write); review 2 rounds; import 2 (`portability.md` → Import from markdown files; `.md` files and Ghi chú); review 2 rounds | slice 1 2026-12-13; slices 2–3 2026-12-14; slices 4–7 2026-12-15 |
-| 8 Reader and RAG (in progress) | shared markdown parser and vault index (`reader.md`; Vault Obsidian in admin, broken links); review 2 rounds; Reader pages (`reader.md` → Slice 2; tree, rendered pages, Mục lục, backlinks, hover preview in admin, read API); review 2 rounds; chunk index and Reader search (`assistant.md`; Tìm trong vault by words and meaning through local Ollama, Tính vector); review 2 rounds; stories, films and places in the chunk index (`assistant.md` → Slice 4; Tìm trong, Cập nhật chỉ mục, re-flag on every write and sync); review 1 round; deterministic lookups (`assistant.md` → Slice 5; Tra cứu trang này: first appearance in Cốt Truyện, chapters, pages one link away); review 2 rounds; answers with progress and citations (`assistant.md` → Slice 6; Hỏi trợ lý and Hỏi về trang này through local Ollama, citations to the heading, Dừng, tag filter); review 2 rounds; evaluation set and model choice (`assistant.md` → Slice 7; `assistant_eval`, `bge-m3` and `qwen3.5:4b` measured on the laptop); review 2 rounds; evaluation fixes (Slice 7b; default `qwen3.5:4b`, page name in the prompt, leaked reasoning removed); review 1 round; phase review left | slices 1–5 2026-12-16; slice 6 2026-12-17; slices 7–7b 2026-12-18 |
+| 8 Reader and RAG | shared markdown parser and vault index (`reader.md`; Vault Obsidian in admin, broken links); review 2 rounds; Reader pages (`reader.md` → Slice 2; tree, rendered pages, Mục lục, backlinks, hover preview in admin, read API); review 2 rounds; chunk index and Reader search (`assistant.md`; Tìm trong vault by words and meaning through local Ollama, Tính vector); review 2 rounds; stories, films and places in the chunk index (`assistant.md` → Slice 4; Tìm trong, Cập nhật chỉ mục, re-flag on every write and sync); review 1 round; deterministic lookups (`assistant.md` → Slice 5; Tra cứu trang này: first appearance in Cốt Truyện, chapters, pages one link away); review 2 rounds; answers with progress and citations (`assistant.md` → Slice 6; Hỏi trợ lý and Hỏi về trang này through local Ollama, citations to the heading, Dừng, tag filter); review 2 rounds; evaluation set and model choice (`assistant.md` → Slice 7; `assistant_eval`, `bge-m3` and `qwen3.5:4b` measured on the laptop); review 2 rounds; evaluation fixes (Slice 7b; default `qwen3.5:4b`, page name in the prompt, leaked reasoning removed); review 1 round; phase review 3 rounds (one create path for named entries, the shared entry admin, a readable conflict page, Ollama busy vs off, links to Hỏi trợ lý and the index) | slices 1–5 2026-12-16; slice 6 2026-12-17; slices 7–7b 2026-12-18; phase review 2026-12-20 |
 
 Known limits: a credit or a collection item with a trashed end keeps its old position
 number when others move (order only, `people` slice 5, `collection` slice 2).
+Kept from the Phase 8 review (nits): Dừng while a question is still searching lets
+its embed call run on (up to 120 s); a feed's 20 s timeout is per read, not per
+fetch; answer probes in the canary scan use the canary question only.
 
 ## Next
-- Phase 8 (`docs/roadmap.md`): slice by slice; Phase 5 slice 10 (real run) when
+- Phase 9 (`docs/roadmap.md`): design directions first, then slice by slice; Phase 5 slice 10 (real run) when
   the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
