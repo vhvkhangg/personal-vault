@@ -24,6 +24,9 @@ from apps.vault.internal import (
     record_of,
     unsent_changes,
 )
+from apps.vault.internal import (
+    entry_link as entry_link,
+)
 
 
 def _chain(changes: list[Any]) -> list[Any]:

@@ -76,6 +76,7 @@ ALLOWED_NAMES = {
         "ENTRY_ENTITY",
         "TOMBSTONE",
         "RecordShapes",
+        "entry_link",
         "outbox_history",
         "record_of",
         "unsent_changes",

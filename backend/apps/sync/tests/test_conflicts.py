@@ -4,6 +4,7 @@ mode only (docs/modules/sync.md → Slice 4), and the two choices that resolve i
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -15,6 +16,9 @@ from django.http import HttpResponse
 from django.test import Client, RequestFactory
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.finance import services as finance
+from apps.finance.tests.factories import NOW as FINANCE_NOW
+from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.sync import selectors, services
 from apps.sync.admin import ConflictAdmin
 from apps.sync.models import Conflict, ConflictClosed
@@ -58,9 +62,9 @@ def test_a_conflict_shows_both_versions_field_by_field(keys: FakeKeys, drive: Pa
     assert selectors.conflict_detail(conflict.id, mode=PUBLIC) is None
     detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
     assert detail is not None
-    rating = next(r for r in detail.rows if r.field == "rating")
+    rating = next(r for r in detail.rows if r.field == "Điểm")
     assert (rating.here, rating.there, rating.differs) == ("2", "5", True)
-    assert not next(r for r in detail.rows if r.field == "kind").differs
+    assert all(r.field not in {"kind", "rev", "id"} for r in detail.rows)
 
 
 @pytest.mark.django_db
@@ -77,11 +81,50 @@ def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> N
     narrowed = client.get("/admin/sync/conflict/", {"entity": "vault.entry"})
     assert str(conflict.sequence) in narrowed.content.decode()
     page = client.get(f"/admin/sync/conflict/{conflict.id}/change/").content.decode()
-    assert "rating" in page
+    assert "<td>Điểm</td>" in page
+    assert "Tên: Truyện CANARY-PRIVATE" in page
+    assert "Tên chính: Có" in page
+    comparison = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
+    assert all(technical not in comparison for technical in ("_id", "vault.", "normalized"))
     assert SECRET not in page
     assert client.get("/admin/sync/conflict/add/").status_code == 403
     status = client.get("/admin/sync/machine/").content.decode()
     assert "xung đột đang chờ: 1" in status
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("missing", [True, False])
+def test_ledger_conflict_shows_names_choices_and_missing_wallet(
+    keys: FakeKeys, drive: Path, missing: bool
+) -> None:
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    wallet = make_wallet()
+    category = make_category()
+    ledger = book(wallet, category, "15000", occurred_on=date(2026, 12, 13))
+    entity = "finance.ledgerentry"
+    record = record_now(entity, ledger.pk)
+    assert record is not None
+    rev = new_id()
+    record["row"]["wallet_id"] = new_id() if missing else make_wallet().pk
+    deliver(
+        drive, [item(entity, ledger.pk, base=ledger.rev, rev=rev, record=with_rev(record, rev))]
+    )
+    finance.update_ledger_entry(
+        ledger.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"note": "CANARY-PRIVATE changed"}
+    )
+    services.apply_received(now=NOW)
+    conflict = Conflict.objects.get()
+    page = _private_client().get(f"/admin/sync/conflict/{conflict.pk}/change/").content.decode()
+    comparison = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
+    expected = "(chưa có ở máy này)" if missing else "Ví thử CANARY-PRIVATE"
+    assert f"<td>Ví</td><td>Ví thử CANARY-PRIVATE</td><td>{expected}</td>" in comparison
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert detail is not None
+    assert next(row for row in detail.rows if row.field == "Ví").differs
+    assert "<td>Loại</td><td>Chi</td><td>Chi</td>" in comparison
+    assert f"<td>{category.name}</td>" in comparison
+    assert all(technical not in comparison for technical in ("_id", "vault.", "normalized"))
 
 
 # --- resolving (slice 5) ----------------------------------------------------------------
