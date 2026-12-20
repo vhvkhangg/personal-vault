@@ -97,7 +97,11 @@ class Wallet(Entry):
 
 class Category(models.Model):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    name = models.CharField("tên", max_length=CATEGORY_NAME_MAX_LENGTH)
+    name = models.CharField(
+        "tên",
+        max_length=CATEGORY_NAME_MAX_LENGTH,
+        help_text="Ví dụ: Cà phê. Tối đa 50 ký tự, không trùng tên với danh mục cùng cấp.",
+    )
     normalized = models.CharField(max_length=CATEGORY_NAME_MAX_LENGTH, editable=False)
     flow = models.CharField("thu/chi", max_length=10, choices=CategoryFlow.choices)
     parent = models.ForeignKey(
