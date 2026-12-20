@@ -1,5 +1,6 @@
 {% extends "reader/read.html" %}
 {% load vault_search %}
+{% block scan_destination %}<input type="hidden" name="destination" value="ask">{% endblock %}
 {% block reader_main %}
   <section class="reader-page">
     <h1>Hỏi trợ lý</h1>

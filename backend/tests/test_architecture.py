@@ -70,7 +70,7 @@ ALLOWED_NAMES = {
     "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
-    "apps.reader.sources": {"label_of", "location_of", "sensitivity_of"},  # page source metadata
+    "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of", "sensitivity_of"},
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
     "apps.vault.internal": {
         "ENTRY_ENTITY",
@@ -339,7 +339,6 @@ def test_apps_import_other_apps_only_through_services_and_selectors() -> None:
     assert problems == []
 
 
-# --- privacy rules that code shape must follow (.claude/rules/privacy.md) ------------
 def test_only_vault_calls_create_entry() -> None:
     problems = []
     for path in APPS_DIR.glob("*/**/*.py"):
@@ -355,6 +354,7 @@ def test_only_vault_calls_create_entry() -> None:
     assert problems == []
 
 
+# --- privacy rules that code shape must follow (.claude/rules/privacy.md) ------------
 
 # `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
 SELECTOR_MODE_EXEMPT = {"users"}
@@ -680,6 +680,7 @@ def test_vault_imports_no_other_app() -> None:
 # dependency only runs work app -> people and film -> fiction (docs/modules/people.md →
 # Slice 5): a cycle would make every work app need every other.
 FORBIDDEN_APP_IMPORTS = {
+    "media": {"location"},
     "finance": {"fiction", "film", "people"},
     "people": {"fiction", "film"},
     "fiction": {"film"},

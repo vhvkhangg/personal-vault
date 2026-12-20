@@ -66,7 +66,7 @@ def update_collection(request: HttpRequest, entry_id: UUID, payload: CollectionP
         entry_id,
         mode=request_mode(request),
         now=vault.clock.now(),
-        changes={key: value for key, value in payload if key in payload.model_fields_set},
+        changes=payload.model_dump(exclude_unset=True),
     )
 
 
@@ -106,7 +106,7 @@ def update_item(request: HttpRequest, item_id: UUID, payload: ItemPatch) -> sele
     services.update_item(
         item_id,
         mode=mode,
-        changes={key: value for key, value in payload if key in payload.model_fields_set},
+        changes=payload.model_dump(exclude_unset=True),
     )
     return selectors.view_item(item_id, mode=mode)
 

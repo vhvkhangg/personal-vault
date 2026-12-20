@@ -334,21 +334,34 @@ def test_scoped_words_keep_corpus_ranking_without_temp_table(scope: str) -> None
         entry(kind, "Quartz sample", review="quartz")
         entry(kind, "Another sample", review="quartz quartz")
     words = adapters.UnconfiguredEmbedder()
-    before = selectors.search_chunks(
+    before = selectors.search_vault(
         "quartz", mode=PUBLIC, embedder=words, scope=selectors.SearchScope.ALL
     )
     with CaptureQueriesContext(connection) as captured:
-        after = selectors.search_chunks(
+        after = selectors.search_vault(
             "quartz", mode=PUBLIC, embedder=words, scope=selectors.SearchScope(scope)
         )
     assert not any(
         "CREATE VIRTUAL TABLE temp." in query["sql"] for query in captured.captured_queries
     )
-    expected_source = "ideaverse" if scope == "pages" else scope
-    assert [part.pk for part in after.hits] == [
-        part.pk for part in before.hits if part.source == expected_source
+    expected_kind = "page" if scope == "pages" else scope
+    assert [hit.id for hit in after.results] == [
+        hit.id for hit in before.results if hit.kind == expected_kind
     ]
-    assert after.hits
+    assert after.results
+
+
+def test_rank_chunks_refuses_hidden_candidates_even_with_vectors() -> None:
+    shown = _add("ideaverse", "Visible", "Quartz")
+    hidden = entry(STORY, "CANARY-PRIVATE", review="Quartz", nsfw=True)
+    _vector(shown.pk, [1.0, 0.0])
+    _vector(hidden.pk, [1.0, 0.0])
+    candidates = Chunk.objects.all()
+    vector = selectors.query_vector(
+        "quartz", mode=PUBLIC, embedder=Meaning(), candidates=candidates, timeout=10
+    )
+    ranked = selectors.rank_chunks("quartz", mode=PUBLIC, candidates=candidates, vector=vector)
+    assert {chunk.page_id for chunk in ranked.hits} == {shown.pk}
 
 
 def test_search_api_entry_shape_default_exact_title_and_scope_validation() -> None:

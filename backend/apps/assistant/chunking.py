@@ -57,7 +57,7 @@ def _pieces(text: str) -> Iterator[str]:
         yield text[start:]
 
 
-def chunk_page(title: str, sections: Sequence[Section]) -> list[ChunkText]:
+def chunk_page(sections: Sequence[Section]) -> list[ChunkText]:
     chunks = [
         ChunkText(order, section.heading, section.path, body)
         for order, (section, body) in enumerate(

@@ -90,7 +90,7 @@ def check_work_cells(
     entry, errors = check_entry_cells(cells, mode=mode, context=context)
     progress = cell_text(cells, "Tiến độ")
     if len(progress) > WORK_PROGRESS_MAX_LENGTH:
-        errors.append(RowError("Tiến độ", "Tiến độ: tối đa 50 ký tự."))
+        errors.append(RowError("Tiến độ", f"Tiến độ: tối đa {WORK_PROGRESS_MAX_LENGTH} ký tự."))
     work = services.WorkData(
         country_id=_ref(
             cells,

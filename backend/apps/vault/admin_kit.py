@@ -39,7 +39,7 @@ class NamedEntryForm(FormBase):
     go through the vault API. Subclasses set `Meta`."""
 
     name = forms.CharField(
-        label="tên",
+        label="Tên",
         max_length=NAME_MAX_LENGTH,
         required=False,
         widget=forms.TextInput(attrs={"autocomplete": "off"}),

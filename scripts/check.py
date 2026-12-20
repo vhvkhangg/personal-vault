@@ -28,7 +28,11 @@ MANAGE = [PY, "backend/manage.py"]
 TEST_SETTINGS = "--settings=config.settings.test"
 LINT_TARGETS = ["backend", "scripts", ".claude/hooks"]
 # Brief §13: branch coverage ≥ 90% for users, vault, sync and privacy code, ≥ 80% overall.
-CORE_COVERAGE = "*/apps/users/*,*/apps/vault/*,*/apps/sync/*"
+CORE_COVERAGE = (
+    "*/apps/users/*,*/apps/vault/*,*/apps/sync/*,"
+    "*/apps/*/selectors.py,*/apps/*/selectors/*,"
+    "*/apps/assistant/retrieval.py,*/apps/assistant/lookups.py"
+)
 MAX_OUTPUT_LINES = 200
 # pytest-xdist: one test process per CPU core. The canary scan is one test per probe, so
 # it spreads over them; a single test file run by hand stays in one process.
@@ -134,26 +138,29 @@ def main() -> int:
     parser.add_argument("--fast", action="store_true")
     parser.add_argument("--only", choices=[s.name for s in STEPS])
     args = parser.parse_args()
+    fast = args.fast and args.only != "coverage-core"
 
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     env = {**os.environ, "PYTHONPATH": str(REPO / "backend"), "PYTHONUTF8": "1"}
     steps = [
         s
         for s in STEPS
-        if (args.only == s.name) or (not args.only and (s.in_fast or not args.fast))
+        if (args.only == s.name)
+        or (args.only == "coverage-core" and s.name == "tests")
+        or (not args.only and (s.in_fast or not fast))
     ]
 
     failed: list[str] = []
     started = time.monotonic()
     for step in steps:
-        ok, output = run(step, fast=args.fast, env=env)
+        ok, output = run(step, fast=fast, env=env)
         if not ok:
             failed.append(step.name)
             lines = output.splitlines()
             shown = "\n".join(lines[-MAX_OUTPUT_LINES:])
             print(f"\n✗ {step.name}\n{shown}")
     elapsed = time.monotonic() - started
-    mode = " (fast)" if args.fast else ""
+    mode = " (fast)" if fast else ""
     if failed:
         print(
             f"\ncheck{mode}: FAILED {', '.join(failed)} ({len(steps) - len(failed)}/"

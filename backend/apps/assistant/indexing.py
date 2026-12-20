@@ -71,7 +71,7 @@ def _save_sections(
         if chunk.vector is not None
     }
     updated = 0
-    for part in chunk_page(title, sections):
+    for part in chunk_page(sections):
         path = PATH_SEPARATOR.join(part.path)
         digest = sha256(embed_text(title, path, part.body).encode("utf-8")).hexdigest()
         desired = (title, part.heading, path, part.body, digest, sensitivity)

@@ -271,6 +271,22 @@ class PageAdmin(_ReadOnly, PageAdminBase):
         else:
             self.message_user(request, message, level=messages.SUCCESS)
         page = request.POST.get("page")
+        destination = request.POST.get("destination")
+        if destination == "search":
+            return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
+        if destination == "ask":
+            ask = reverse("admin:assistant_chunk_ask")
+            try:
+                page_id = UUID(page or "")
+            except ValueError:
+                return HttpResponseRedirect(ask)
+            return HttpResponseRedirect(f"{ask}?page={page_id}")
+        if destination == "answer":
+            try:
+                job_id = UUID(request.POST.get("job", ""))
+            except ValueError:
+                return HttpResponseRedirect(reverse("admin:assistant_chunk_ask"))
+            return HttpResponseRedirect(reverse("admin:assistant_chunk_answer", args=[job_id]))
         if page is None:
             return HttpResponseRedirect(reverse("admin:reader_page_changelist"))
         try:

@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from apps.portability.exporters import EXPORTERS
 from apps.portability.importers import IMPORTERS
+from shared.text import vietnamese_sort_key
 
 register = template.Library()
 
@@ -23,6 +24,8 @@ def export_box() -> dict[str, object]:
             if exporter.module in importable
             else "",
         )
-        for exporter in EXPORTERS.all()
+        for exporter in sorted(
+            EXPORTERS.all(), key=lambda exporter: vietnamese_sort_key(exporter.title)
+        )
     ]
     return {"links": links}

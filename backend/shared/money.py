@@ -4,6 +4,8 @@ import re
 from fractions import Fraction
 from math import floor
 
+from shared.text import grouped_integer
+
 AMOUNT_LIMIT = 10**15  # exclusive, in either direction
 _AMOUNT = re.compile(r"(-?)([0-9]+)(?:\.([0-9]+))?")
 
@@ -47,7 +49,7 @@ def format_amount(value: int, *, minor_units: int) -> str:
 def display_amount(value: int, *, minor_units: int) -> str:
     """Display a balance with groups of three whole digits."""
     whole, point, fraction = format_amount(abs(value), minor_units=minor_units).partition(".")
-    grouped = f"{int(whole):,}".replace(",", " ")
+    grouped = grouped_integer(int(whole))
     sign = "-" if value < 0 else ""
     return f"{sign}{grouped}{point}{fraction}"
 

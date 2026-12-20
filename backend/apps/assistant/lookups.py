@@ -17,11 +17,10 @@ from django.db import transaction
 
 from apps.assistant.selectors import excerpt, visible_chunks
 from apps.reader import selectors as reader
-from apps.reader.sources import location_of
+from apps.reader.sources import IDEAVERSE_KEY, location_of
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 
-CHAPTER_SOURCE = "ideaverse"
 CHAPTER_FOLDER = "CORE/Cốt Truyện"
 
 _CHAPTER_PARTS = tuple(normalize("NFC", CHAPTER_FOLDER).casefold().split("/"))
@@ -141,7 +140,7 @@ def mentioned_name(text: str, names: Sequence[str]) -> str | None:
 def _chapters(page_id: UUID, *, mode: PrivacyMode) -> tuple[list[_Chapter], list[PageRef], bool]:
     pages = (
         reader.visible_pages(mode=mode)
-        .filter(source=CHAPTER_SOURCE)
+        .filter(source=IDEAVERSE_KEY)
         .order_by("position", "pk")
         .values_list("pk", "title", "folder", "frontmatter")
     )
@@ -186,7 +185,7 @@ def _chapter_evidence(
     link_words = [word for name in names for word in normalize_name(name).split()]
     rows = (
         visible_chunks(mode=mode)
-        .filter(source=CHAPTER_SOURCE, page_id__in=chapter_ids)
+        .filter(source=IDEAVERSE_KEY, page_id__in=chapter_ids)
         .order_by("page_id", "order")
         .values_list("page_id", "heading", "path", "body")
     )

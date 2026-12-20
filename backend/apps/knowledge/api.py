@@ -53,5 +53,5 @@ def update_note(request: HttpRequest, entry_id: UUID, payload: NotePatch) -> Not
         entry_id,
         mode=request_mode(request),
         now=vault.clock.now(),
-        changes=payload.dict(exclude_unset=True),
+        changes=payload.model_dump(exclude_unset=True),
     )

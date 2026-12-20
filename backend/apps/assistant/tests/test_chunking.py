@@ -9,7 +9,7 @@ def test_chunks_split_at_preferred_boundary_without_losing_text(separator: str) 
 
     first = "a" * (1500 - len(separator))
     second = "b" * 100
-    chunks = chunking.chunk_page("Title", (Section(3, ("Top", "Sub"), first + separator + second),))
+    chunks = chunking.chunk_page((Section(3, ("Top", "Sub"), first + separator + second),))
 
     assert [(c.order, c.heading, c.path, c.body) for c in chunks] == [
         (1, 3, ("Top", "Sub"), first),
@@ -22,7 +22,6 @@ def test_chunking_keeps_sections_and_prioritizes_blank_lines() -> None:
 
     text = "a" * 900 + "\n\n" + "b" * 200 + "\n" + "c" * 700
     chunks = chunking.chunk_page(
-        "Page",
         (
             Section(None, (), "Intro"),
             Section(1, ("Empty",), ""),
@@ -37,7 +36,7 @@ def test_chunking_keeps_sections_and_prioritizes_blank_lines() -> None:
 
 
 def test_title_only_chunk_and_embedding_format() -> None:
-    [chunk] = chunking.chunk_page("Only title", ())
+    [chunk] = chunking.chunk_page(())
 
     assert (chunk.order, chunk.heading, chunk.path, chunk.body) == (1, None, (), "")
     assert chunking.embed_text("Only title", "", "") == "Only title\n\n"

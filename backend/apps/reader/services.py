@@ -28,7 +28,7 @@ from shared.markdown import (
     parse_page,
     render_page,
 )
-from shared.text import vietnamese_sort_key
+from shared.text import grouped_integer, vietnamese_sort_key
 
 _LOG = logging.getLogger(__name__)
 _SCAN_LOCK = Lock()
@@ -73,12 +73,16 @@ class ScanResult:
     problem_pages: int
 
     def message(self, label: str) -> str:
-        counts = f"{self.broken} liên kết hỏng, {self.problem_pages} trang có vấn đề."
+        counts = (
+            f"{grouped_integer(self.broken)} liên kết hỏng, "
+            f"{grouped_integer(self.problem_pages)} trang có vấn đề."
+        )
         if not (self.new or self.changed or self.removed):
-            return f"{label}: {self.total} trang, không có gì thay đổi. {counts}"
+            return f"{label}: {grouped_integer(self.total)} trang, không có gì thay đổi. {counts}"
         return (
-            f"{label}: {self.total} trang "
-            f"({self.new} mới, {self.changed} đổi, {self.removed} bỏ đi). {counts}"
+            f"{label}: {grouped_integer(self.total)} trang "
+            f"({grouped_integer(self.new)} mới, {grouped_integer(self.changed)} đổi, "
+            f"{grouped_integer(self.removed)} bỏ đi). {counts}"
         )
 
 

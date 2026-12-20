@@ -15,7 +15,7 @@ from django.utils.html import format_html, format_html_join
 
 from apps.location import selectors, services
 from apps.location.displays import coordinates_text, format_coordinate
-from apps.location.models import STREET_HELP, Place, Province, Ward
+from apps.location.models import STREET_HELP, VIETNAM_CODE, Place, Province, Ward
 from apps.media import selectors as media_reads
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
@@ -81,7 +81,7 @@ class PlaceForm(TaggedEntryForm):
             ]  # fmt: skip
             if place._state.adding:
                 self.initial["country"] = next(
-                    country.pk for country in countries if country.code == "VN"
+                    (country.pk for country in countries if country.code == VIETNAM_CODE), None
                 )
         self.initial["coordinates"] = coordinates_text(place)
 

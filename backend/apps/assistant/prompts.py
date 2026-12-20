@@ -8,6 +8,7 @@ from typing import Protocol
 from unicodedata import normalize
 
 from apps.assistant.adapters import ChatMessage
+from apps.reader.sources import IDEAVERSE_KEY
 
 SYSTEM_PROMPT = (
     "Bạn là trợ lý đọc kho ghi chú cá nhân của tôi. Chỉ trả lời bằng thông tin trong các nguồn "
@@ -28,7 +29,7 @@ class Canon(StrEnum):
 
 
 def canon_of(source_key: str, folder: str) -> Canon | None:
-    if source_key != "ideaverse":
+    if source_key != IDEAVERSE_KEY:
         return Canon.CANON
     match normalize("NFC", folder.partition("/")[0]).casefold():
         case "core":

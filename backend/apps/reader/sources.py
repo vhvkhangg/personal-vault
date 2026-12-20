@@ -5,6 +5,8 @@ from django.conf import settings
 
 from shared.privacy import Sensitivity
 
+IDEAVERSE_KEY = "ideaverse"
+
 
 @dataclass(frozen=True)
 class Source:
@@ -15,7 +17,7 @@ class Source:
 
 
 def ideaverse() -> Source:
-    return Source("ideaverse", "Ideaverse", settings.IDEAVERSE_DIR, Sensitivity.PUBLIC)
+    return Source(IDEAVERSE_KEY, "Ideaverse", settings.IDEAVERSE_DIR, Sensitivity.PUBLIC)
 
 
 def configured() -> tuple[Source, ...]:

@@ -7,7 +7,7 @@ from uuid import UUID
 from django.db.models import Q, QuerySet
 
 from apps.location.displays import address_text as address_text
-from apps.location.models import Place, PlaceStatus, PlaceType, Province, Ward
+from apps.location.models import VIETNAM_CODE, Place, PlaceStatus, PlaceType, Province, Ward
 from apps.vault import selectors as vault
 from apps.vault.models import Country
 from shared.privacy import PrivacyMode
@@ -138,6 +138,6 @@ def get_country(country_id: UUID, *, mode: PrivacyMode) -> Country:
 
 def vietnam_country_id(*, mode: PrivacyMode) -> UUID:
     for country in countries(mode=mode):
-        if country.code == "VN":
+        if country.code == VIETNAM_CODE:
             return country.pk
     raise vault.ReferenceNotFound

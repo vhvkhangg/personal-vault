@@ -1,4 +1,5 @@
 {% extends "reader/read.html" %}
+{% block scan_destination %}<input type="hidden" name="destination" value="search">{% endblock %}
 {% block reader_main %}
   <section class="reader-page">
     <p><a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi trợ lý</a></p>

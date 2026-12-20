@@ -17,6 +17,7 @@ from apps.location.models import (
     LONGITUDE_MAX,
     REVIEW_MAX,
     STREET_MAX,
+    VIETNAM_CODE,
     WARD_PROVINCE_HELP,
     Place,
     PlaceStatus,
@@ -67,6 +68,7 @@ class WardNotInProvince(vault_reads.VaultError):
             f"Phường/xã này thuộc {ward.province.name}, không thuộc tỉnh/thành đã chọn. "
             f"{WARD_PROVINCE_HELP}"
         )
+        super().__init__(self.public_message)
 
 
 class VietnamOnly(vault_reads.VaultError):
@@ -77,6 +79,7 @@ class VietnamOnly(vault_reads.VaultError):
 
     def __init__(self, field: str) -> None:
         self.field = field
+        super().__init__(self.public_message)
 
 
 class UnitClosed(vault_reads.VaultError):
@@ -84,6 +87,7 @@ class UnitClosed(vault_reads.VaultError):
 
     def __init__(self, field: str) -> None:
         self.field = field
+        super().__init__(self.public_message)
 
 
 class InvalidPlace(vault_reads.VaultError):
@@ -91,6 +95,7 @@ class InvalidPlace(vault_reads.VaultError):
 
     def __init__(self, field: str | None = None) -> None:
         self.field = field
+        super().__init__(self.public_message)
 
 
 def parse_coordinates(text: object) -> tuple[Decimal, Decimal] | None:
@@ -153,7 +158,7 @@ def _address_fields(
             raise UnitClosed("province")
         if country is None:
             country_id = selectors.vietnam_country_id(mode=mode)
-        elif country.code != "VN":
+        elif country.code != VIETNAM_CODE:
             raise VietnamOnly("ward" if ward is not None else "province")
     return {
         "ward_id": ward.pk if ward is not None else None,

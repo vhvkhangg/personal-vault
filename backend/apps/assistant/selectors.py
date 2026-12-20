@@ -249,6 +249,7 @@ def rank_chunks(
     query: str, *, mode: PrivacyMode, candidates: QuerySet[Chunk], vector: _QueryVector
 ) -> ChunkSearch:
     chunks = visible_chunks(mode=mode)
+    candidates = candidates.filter(pk__in=chunks.values("pk"))
     words = words_match(
         query, public=mode is not PrivacyMode.PRIVATE, visible=chunks, ranked=candidates
     )
@@ -273,18 +274,6 @@ def rank_chunks(
         elif not eligible.exists():
             words_only = WordsOnly.NO_VECTORS
     return ChunkSearch([by_number[number] for number in _fuse(words, meaning)], words_only)
-
-
-def search_chunks(
-    text: str, *, mode: PrivacyMode, embedder: Embedder, scope: SearchScope
-) -> ChunkSearch:
-    if query_message(text) is not None:
-        return ChunkSearch([], None)
-    query = normalize_name(text)
-    candidates = scoped_chunks(mode=mode, scope=scope)
-    vector = query_vector(query, mode=mode, embedder=embedder, candidates=candidates, timeout=10)
-    with transaction.atomic():
-        return rank_chunks(query, mode=mode, candidates=candidates, vector=vector)
 
 
 def excerpt(body: str, words: list[str]) -> str:

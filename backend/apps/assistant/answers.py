@@ -203,8 +203,13 @@ def start_answer(
             Cancel(_ANSWER_LIMIT),
         )
         _jobs[job.id] = job
-        if len(_jobs) > _KEEP:
-            del _jobs[next(iter(_jobs))]
+        same_mode = [
+            key
+            for key, previous in _jobs.items()
+            if (previous.mode is PrivacyMode.PRIVATE) == (mode is PrivacyMode.PRIVATE)
+        ]
+        if len(same_mode) > _KEEP:
+            del _jobs[same_mode[0]]
     _spawn(job)
     with _LOCK:
         return _jobs.get(job.id, job)
@@ -337,7 +342,7 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
 
 
 def _readable(job: AnswerJob, *, mode: PrivacyMode) -> bool:
-    if job.mode is PrivacyMode.PRIVATE and mode is not PrivacyMode.PRIVATE:
+    if job.mode is not PrivacyMode.PUBLIC and mode is not PrivacyMode.PRIVATE:
         return False
     pages = job.context.fact_pages
     if job.page_id is not None:

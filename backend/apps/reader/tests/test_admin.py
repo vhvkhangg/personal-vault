@@ -80,6 +80,25 @@ def test_reader_requires_pin_and_start_shows_empty_hint(owner: Client) -> None:
         assert response.headers["Location"].startswith("/privacy/unlock/")
 
 
+def test_scan_returns_to_assistant_pages(owner: Client) -> None:
+    job, page = new_id(), new_id()
+    destinations = [
+        ({"destination": "search"}, reverse("admin:assistant_chunk_search")),
+        (
+            {"destination": "ask", "page": str(page)},
+            f"{reverse('admin:assistant_chunk_ask')}?page={page}",
+        ),
+        (
+            {"destination": "answer", "job": str(job)},
+            reverse("admin:assistant_chunk_answer", args=[job]),
+        ),
+    ]
+    for data, location in destinations:
+        response = owner.post(SCAN, data)
+        assert response.status_code == 302
+        assert response.headers["Location"] == location
+
+
 def test_reader_walkthrough_tree_links_headings_and_backlinks(
     owner: Client, tmp_path: Path
 ) -> None:
@@ -110,6 +129,8 @@ def test_reader_walkthrough_tree_links_headings_and_backlinks(
     html = response.content.decode()
     assert response.status_code == 200
     assert "<title>Đọc vault</title>" in html
+    assert f'href="{reverse("admin:assistant_chunk_ask")}">Hỏi trợ lý' in html
+    assert f'href="{reverse("admin:assistant_chunk_search")}">Chỉ mục tìm kiếm' in html
     assert 'id="nav-sidebar"' not in html
     assert "Ideaverse / CORE / Nhân Vật" in html
     assert re.search(r"Sửa lần cuối \d\d/\d\d/\d{4} \d\d:\d\d", html)
@@ -129,8 +150,6 @@ def test_reader_walkthrough_tree_links_headings_and_backlinks(
     assert "Liên kết tới trang này" in html
     assert "(2 lần)" in html
     assert f'href="{city.pk}#h-1"' in html
-    assert f'href="{reverse("admin:assistant_chunk_ask")}">Hỏi trợ lý' in html
-    assert f'href="{reverse("admin:assistant_chunk_search")}">Chỉ mục tìm kiếm' in html
     assert "Thành Bạch Vân &gt; Lịch sử" in html
     assert 'title="Không có trang này">Hắc Long</span>' in html
     assert "Tệp Bảng Nhân Vật.base: mở trong Obsidian để xem." in html

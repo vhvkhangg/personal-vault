@@ -5,6 +5,11 @@ from __future__ import annotations
 import unicodedata
 from html.parser import HTMLParser
 
+
+def grouped_integer(value: int) -> str:
+    return f"{value:,}".replace(",", " ")
+
+
 # Han, Hiragana, Katakana, Hangul (syllables and jamo), CJK punctuation and full-width
 # forms: scripts written without spaces between words.
 _CJK_RANGES = (

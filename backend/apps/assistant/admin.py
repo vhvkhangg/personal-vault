@@ -20,6 +20,7 @@ from apps.assistant.vectors import NOT_CONFIGURED, start_vectors, vector_status
 from apps.reader.selectors import PageNotFound, get_page, page_tree
 from apps.vault.services import rebuild_search_index
 from shared.privacy import PrivacyMode, request_mode
+from shared.text import grouped_integer
 
 if TYPE_CHECKING:
     ChunkAdminBase = admin.ModelAdmin[Chunk]
@@ -74,14 +75,12 @@ class ChunkAdmin(ChunkAdminBase):
         except ValueError:
             scope = selectors.SearchScope.ALL
         counts = selectors.index_counts(mode=mode)
-        context = self.admin_site.each_context(request)
+        context = self._reader_context(request, mode=mode)
         context.update(
-            tree=page_tree(mode=mode),
-            is_nav_sidebar_enabled=False,
-            chunks=f"{counts.chunks:,}".replace(",", " "),
-            pages=f"{counts.pages:,}".replace(",", " "),
-            entries=f"{counts.entries:,}".replace(",", " "),
-            with_vector=f"{counts.with_vector:,}".replace(",", " "),
+            chunks=grouped_integer(counts.chunks),
+            pages=grouped_integer(counts.pages),
+            entries=grouped_integer(counts.entries),
+            with_vector=grouped_integer(counts.with_vector),
             has_index=counts.chunks > 0,
             vector_status=vector_status(),
             scope=scope,
@@ -109,8 +108,7 @@ class ChunkAdmin(ChunkAdminBase):
 
     def lookup_view(self, request: HttpRequest, page_id: UUID) -> HttpResponse:
         mode = self._private_mode(request)
-        context = self.admin_site.each_context(request)
-        context.update(tree=page_tree(mode=mode), is_nav_sidebar_enabled=False)
+        context = self._reader_context(request, mode=mode)
         try:
             lookup = lookup_page(page_id, mode=mode)
         except PageNotFound:

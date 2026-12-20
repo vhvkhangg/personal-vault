@@ -14,7 +14,7 @@ from apps.vault import services
 
 
 class Command(BaseCommand):
-    help = "Dựng lại chỉ mục tìm kiếm từ mọi mục."
+    help = "Dựng lại chỉ mục tìm kiếm từ mọi mục, gồm đoạn của truyện, phim và địa điểm."
 
     def handle(self, *args: Any, **options: Any) -> None:
         services.rebuild_search_index()

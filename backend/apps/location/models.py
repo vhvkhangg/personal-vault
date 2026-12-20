@@ -4,6 +4,7 @@ from django.db.models import Q
 from apps.vault.models import Entry
 
 STREET_MAX = 200
+VIETNAM_CODE = "VN"
 REVIEW_MAX = 20_000
 COORDINATE_PLACES = 6
 LATITUDE_MAX = 90

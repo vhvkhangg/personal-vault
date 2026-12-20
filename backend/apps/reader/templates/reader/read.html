@@ -15,12 +15,13 @@
   <form method="post" action="{% url 'admin:reader_page_scan' %}">
     {% csrf_token %}
     <input type="hidden" name="page" value="{% if page %}{{ page.pk }}{% else %}start{% endif %}">
+    {% block scan_destination %}{% endblock %}
     <button class="button" type="submit">Quét lại Ideaverse</button>
   </form>
   <a href="{% url 'admin:reader_page_changelist' %}">Danh sách trang</a>
-</div>
   <a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi trợ lý</a>
   <a href="{% url 'admin:assistant_chunk_search' %}">Chỉ mục tìm kiếm</a>
+</div>
 <div class="reader-layout">
   <nav class="reader-tree" aria-label="Cây thư mục">
     <form method="post" action="{% url 'admin:assistant_chunk_search' %}" class="reader-search">

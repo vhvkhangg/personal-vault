@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import UUID
 
-from apps.knowledge.models import Note
+from apps.knowledge.models import NOTE_BODY_MAX, Note
 from apps.knowledge.services import InvalidNoteBody, clean_body, create_note
 from apps.portability.entry_columns import (
     FLAG_COLUMNS,
@@ -22,6 +22,7 @@ from apps.portability.importers import CheckedRow, Column, ImportContext, Import
 from apps.portability.markdown import as_frontmatter
 from apps.portability.parse import Cell
 from shared.privacy import PrivacyMode
+from shared.text import grouped_integer
 
 
 @dataclass(frozen=True)
@@ -36,7 +37,11 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
         body = clean_body(cell_text(cells, "Nội dung"))
     except InvalidNoteBody:
         errors.append(
-            RowError("Nội dung", "Nội dung: dài quá 200 000 ký tự. Hãy tách thành nhiều ghi chú.")
+            RowError(
+                "Nội dung",
+                f"Nội dung: dài quá {grouped_integer(NOTE_BODY_MAX)} ký tự. "
+                "Hãy tách thành nhiều ghi chú.",
+            )
         )
         body = ""
     return CheckedRow(NoteValues(entry, body), errors, entry.names)

@@ -199,11 +199,11 @@ def test_no_sources_skips_writer_limits_history_to_twenty_and_filters_mode(
     jobs = [
         answers.start_answer(
             f"Question {n}",
-            mode=PRIVATE if n == 20 else PUBLIC,
+            mode=PRIVATE if n >= 21 else PUBLIC,
             scope=SearchScope.FICTION,
             page_id=None,
         )
-        for n in range(21)
+        for n in range(42)
     ]
     assert jobs[0].state == answers.AnswerState.NO_SOURCES
     assert (
@@ -211,10 +211,10 @@ def test_no_sources_skips_writer_limits_history_to_twenty_and_filters_mode(
         == "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác hoặc chọn “Tất cả”."
     )
     assert [job.id for job in answers.recent_answers(mode=PRIVATE)] == [
-        job.id for job in jobs[:0:-1]
+        job.id for job in [*jobs[:21][1:], *jobs[22:]][::-1]
     ]
     assert [job.id for job in answers.recent_answers(mode=PUBLIC)] == [
-        job.id for job in jobs[-2:0:-1]
+        job.id for job in jobs[20:0:-1]
     ]
     for job in (jobs[0], jobs[-1]):
         with pytest.raises(answers.AnswerNotFound):

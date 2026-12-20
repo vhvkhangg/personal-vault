@@ -98,7 +98,7 @@ def valid_name(text: str) -> bool:
 
 
 def name_error(column: str) -> RowError:
-    return RowError(column, f"{column}: tên cần có chữ hoặc số, tối đa 500 ký tự.")
+    return RowError(column, f"{column}: tên cần có chữ hoặc số, tối đa {NAME_MAX_LENGTH} ký tự.")
 
 
 def _names(cells: Mapping[str, Cell], errors: list[RowError]) -> list[str]:

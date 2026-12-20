@@ -55,7 +55,7 @@ class DuplicateCollectionItem(vault_reads.VaultError):
 
 
 class CollectionOrderNeedsPrivateMode(vault_reads.VaultError):
-    public_message = "Đổi thứ tự mục cần chế độ riêng tư."
+    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự mục."
 
 
 class ItemsChanged(vault_reads.VaultError):
