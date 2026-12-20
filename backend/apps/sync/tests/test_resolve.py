@@ -44,6 +44,47 @@ from shared.privacy import PrivacyMode, Sensitivity
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 
 
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (services.ResolveError, "Chưa giải quyết được xung đột này."),
+        (services.ConflictNotFound, "Không tìm thấy xung đột này."),
+        (
+            services.ConflictStale,
+            "Bản ghi vừa thay đổi hoặc xung đột đã đóng. Xem lại rồi chọn lại.",
+        ),
+        (
+            services.TakeMissingLink,
+            "Chưa lấy được bản máy kia: thiếu một bản ghi mà nó liên kết tới. "
+            "Chờ bản ghi đó đồng bộ về rồi chọn lại.",
+        ),
+        (
+            services.TakeDeleteNotSent,
+            "Chưa lấy được bản máy kia: máy này vừa xóa bản ghi và chưa gửi đi. "
+            "Đồng bộ trước rồi chọn lại.",
+        ),
+        (
+            services.TakeLinkDeleted,
+            "Chưa lấy được bản máy kia: nó liên kết tới một bản ghi đã xóa ở máy này. "
+            "Chọn “Giữ bản máy này” để xóa nó ở máy kia.",
+        ),
+        (
+            services.TakeClash,
+            "Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. "
+            "Sửa hoặc xóa bản ghi đó trước, hoặc chọn “Giữ bản máy này”.",
+        ),
+        (
+            services.IncomingRefused,
+            "Bản máy kia có dữ liệu mà app này không nhận, nên chỉ giữ được bản máy này.",
+        ),
+    ],
+)
+def test_resolve_errors_have_complete_public_messages(
+    error: type[services.ResolveError], message: str
+) -> None:
+    assert error.public_message == message
+
+
 @pytest.fixture
 def desktop(keys: FakeKeys, drive: Path) -> Path:
     keys.set(SECRET)

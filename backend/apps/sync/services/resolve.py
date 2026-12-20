@@ -51,17 +51,17 @@ logger = logging.getLogger("sync.resolve")
 
 
 class ResolveError(Exception):
-    """A conflict was not resolved; nothing changed. `message` is a fixed text."""
+    """A conflict was not resolved; nothing changed. `public_message` is fixed text."""
 
-    message = "chưa giải quyết được"
+    public_message = "Chưa giải quyết được xung đột này."
 
 
 class ConflictNotFound(ResolveError):
-    message = "không tìm thấy xung đột"
+    public_message = "Không tìm thấy xung đột này."
 
 
 class ConflictStale(ResolveError):
-    message = "bản ghi vừa thay đổi hoặc xung đột đã đóng, xem lại"
+    public_message = "Bản ghi vừa thay đổi hoặc xung đột đã đóng. Xem lại rồi chọn lại."
 
 
 class CannotTake(ResolveError):
@@ -69,31 +69,37 @@ class CannotTake(ResolveError):
 
 
 class TakeMissingLink(CannotTake):
-    message = "chưa lấy được: thiếu bản ghi liên kết ở máy này; chờ bản ghi đó đến"
+    public_message = (
+        "Chưa lấy được bản máy kia: thiếu một bản ghi mà nó liên kết tới. "
+        "Chờ bản ghi đó đồng bộ về rồi chọn lại."
+    )
 
 
 class TakeDeleteNotSent(CannotTake):
-    message = "chưa lấy được: máy này vừa xóa nó và chưa gửi đi; đồng bộ trước rồi chọn lại"
+    public_message = (
+        "Chưa lấy được bản máy kia: máy này vừa xóa bản ghi và chưa gửi đi. "
+        "Đồng bộ trước rồi chọn lại."
+    )
 
 
 class TakeLinkDeleted(CannotTake):
-    message = (
-        "chưa lấy được: nó liên kết tới một bản ghi đã xóa ở máy này; giữ bản máy này để"
-        " xóa nó ở máy kia"
+    public_message = (
+        "Chưa lấy được bản máy kia: nó liên kết tới một bản ghi đã xóa ở máy này. "
+        "Chọn “Giữ bản máy này” để xóa nó ở máy kia."
     )
 
 
 class TakeClash(CannotTake):
-    message = (
-        "chưa lấy được: trùng hoặc vướng một bản ghi ở máy này; đổi hoặc xóa bản ghi đó"
-        " trước, hoặc giữ bản máy này"
+    public_message = (
+        "Chưa lấy được bản máy kia: nó trùng hoặc vướng một bản ghi ở máy này. "
+        "Sửa hoặc xóa bản ghi đó trước, hoặc chọn “Giữ bản máy này”."
     )
 
 
 class IncomingRefused(ResolveError):
     """The stored version no longer fits this app (it was checked on arrival)."""
 
-    message = "bản máy kia có dữ liệu app này không nhận"
+    public_message = "Bản máy kia có dữ liệu mà app này không nhận, nên chỉ giữ được bản máy này."
 
 
 @dataclass(frozen=True)

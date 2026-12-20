@@ -196,7 +196,7 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         try:
             seen = _seen(request)
         except ValueError:
-            messages.error(request, services.ConflictStale.message)
+            messages.error(request, services.ConflictStale.public_message)
             return HttpResponseRedirect(change_page)
         if choice.deletes(detail) and request.POST.get("confirmed") != "1":
             context = {**self.admin_site.each_context(request), "title": choice.label,
@@ -205,7 +205,7 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         try:
             choice.resolve(conflict_id, mode=mode, seen=seen, now=vault.clock.now())
         except services.ResolveError as refused:
-            messages.error(request, refused.message)
+            messages.error(request, refused.public_message)
             return HttpResponseRedirect(change_page)
         messages.success(request, choice.done)
         return HttpResponseRedirect(reverse("admin:sync_conflict_changelist"))
