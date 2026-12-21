@@ -11,7 +11,7 @@ session-start hook prints it every time.
   Order now (owner, 2026-12-21): **1. performance** (measured 2026-12-21: pages and API stay
   under 0.11 s with 1 200 records of each kind, the app takes ~100 MB; the AI model is the
   cost, plan `docs/plans/pre9-5-light-rag.md`, step: implementing) →
-  2. a hang alarm inside `scripts/implement.py` → 3. compare each module with well-known
+  2. a hang alarm inside `scripts/implement.py` (done 2026-12-21) → 3. compare each module with well-known
   open-source projects and give the owner the ideas worth taking, each with its reason (no
   fixed number) → 4. group 3 (sync and restore), its design reviewed by Codex while the
   plan lasts. **Phase 9 (UI) waits until the owner says so**; there is no hurry.

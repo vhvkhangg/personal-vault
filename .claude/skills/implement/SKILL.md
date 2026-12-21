@@ -15,7 +15,8 @@ Run the long commands in the background and wait for them.
    mechanical plans.
 2. **Read its answer.** It is a claim, not proof. `blocked`: answer from the spec with
    `continue`, or ask the owner if it is theirs to decide. Refused calls: see whether the
-   task needed them or the agent strayed.
+   task needed them or the agent strayed. `went silent`: the script stopped it after 15
+   minutes without a call and names the last one; its work is kept. Find the cause first.
 3. **Review the diff** (the printed `work.patch`) with `/review`. Look at every file marked
    `LOOK`; one marked `REFUSED` must be undone by the agent.
 4. **Findings left**: write them to a file in the scratchpad (severity, `file:line`,
