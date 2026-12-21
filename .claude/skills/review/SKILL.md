@@ -19,8 +19,7 @@ Follow `docs/workflow.md` → Review protocol.
    rule the plan lists.
    For sync, privacy or money, also ask Codex while the plan lasts (until 2026-12-29):
    `codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort=high -o <file> -`
-   in the folder, prompt on stdin. A used-up 5-hour limit: tell the owner, who switches
-   account.
+   in the folder, prompt on stdin. A used-up quota: `CLAUDE.md` → The loop.
 3. **Verify** each finding against the code; drop what does not hold.
 4. **Findings left** (blocker or important): for a job, `/implement` step 4. For commits,
    put them in the plan's `## Review`. Nits are listed once.
