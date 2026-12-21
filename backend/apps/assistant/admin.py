@@ -12,7 +12,7 @@ from django.urls import URLPattern, path, reverse
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.assistant import answers, selectors
-from apps.assistant.adapters import default_embedder
+from apps.assistant.adapters import query_embedder
 from apps.assistant.lookups import (
     DIRECTION_TEXTS,
     POSSIBLE_REASON_TEXTS,
@@ -99,7 +99,7 @@ class ChunkAdmin(ChunkAdminBase):
                 search = selectors.search_vault(
                     query,
                     mode=mode,
-                    embedder=default_embedder(),
+                    embedder=query_embedder(),
                     scope=scope,
                 )
                 context.update(

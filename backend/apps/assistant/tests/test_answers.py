@@ -426,3 +426,28 @@ def test_removed_source_tag_cannot_survive_in_cached_public_text(
     assert owner.get(route).status_code == 404
     assert owner.post(f"{route}/stop").status_code == 404
     assert owner.get(API).json() == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_answer_embeds_question_on_cpu(
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+    answer_worker_db: Callable[[], None],
+) -> None:
+    from apps.assistant import answers
+    from apps.assistant.models import Chunk
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    story = entry(STORY, "Quartz", review="Study Quartz")
+    Chunk.objects.filter(page_id=story.pk).update(
+        vector=adapters.pack([1.0, 0.0]), vector_model="bge-m3"
+    )
+    with ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, requests):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
+        job = answers.start_answer("Quartz", mode=PUBLIC, scope=SearchScope.ALL, page_id=None)
+        answer_worker_db()
+        assert answers.get_answer(job.id, mode=PUBLIC).state is answers.AnswerState.DONE
+
+    [embed_body] = [body for path, body in requests if path == "/api/embed"]
+    assert isinstance(embed_body, dict)
+    assert embed_body["options"] == {"num_gpu": 0}

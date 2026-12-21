@@ -275,7 +275,7 @@ def test_summary_excludes_questions_without_expect_from_retrieval_metrics() -> N
         first=2,
         state=AnswerState.DONE,
         passed=True,
-        prompt_tokens=12288,
+        prompt_tokens=adapters.NUM_CTX,
         total_seconds=1,
     )
     results = [
@@ -300,7 +300,7 @@ def test_summary_excludes_questions_without_expect_from_retrieval_metrics() -> N
             state=AnswerState.DONE,
             passed=True,
             total_seconds=8,
-            prompt_tokens=12287,
+            prompt_tokens=adapters.NUM_CTX - 1,
         ),
     ]
     overall = summary(results)
@@ -313,7 +313,7 @@ def test_summary_excludes_questions_without_expect_from_retrieval_metrics() -> N
     assert (overall.found, overall.mrr) == (0.25, 0.25)
     assert (overall.median_seconds, overall.p90_seconds, overall.max_seconds) == (4, 8, 8)
     assert (overall.cut, overall.timed_out, overall.failed) == (1, 1, 1)
-    assert overall.median_prompt_tokens == 12287.5
+    assert overall.median_prompt_tokens == adapters.NUM_CTX - 0.5
     assert first.cut
     assert not results[-1].cut
 
@@ -388,7 +388,7 @@ def test_page_question_identifies_the_page_to_the_writer(tmp_path: Path) -> None
     with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
         result = run_question(
             question,
-            embedder=adapters.default_embedder(),
+            embedder=adapters.query_embedder(),
             writer=adapters.default_writer(),
             system=SYSTEM_PROMPT,
         )
@@ -410,7 +410,7 @@ def test_page_with_lookup_facts_but_without_sources_skips_the_writer(tmp_path: P
     with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
         result = run_question(
             question,
-            embedder=adapters.default_embedder(),
+            embedder=adapters.query_embedder(),
             writer=adapters.default_writer(),
             system=SYSTEM_PROMPT,
         )
@@ -438,7 +438,7 @@ def test_question_runs_in_public_and_reports_only_visible_context(tmp_path: Path
         dumps({"questions": [_row(kind="fact", expect=["CORE/Cloud.md"], question="Cloud?")]})
     )
     with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
-        embedder = adapters.default_embedder()
+        embedder = adapters.query_embedder()
         sources = run_question(question, embedder=embedder, writer=None, system=SYSTEM_PROMPT)
         assert requests == []
         result = run_question(
@@ -475,7 +475,7 @@ def test_writer_failure_is_recorded_or_stops_for_missing_model(tmp_path: Path, m
         dumps({"questions": [_row(kind="fact", expect=["CORE/Cloud.md"], question="Cloud?")]})
     )
     with ollama_stub() as (url, _), override_settings(OLLAMA_URL=url, ANSWER_MODEL=model):
-        embedder, writer = adapters.default_embedder(), adapters.default_writer()
+        embedder, writer = adapters.query_embedder(), adapters.default_writer()
         if model == "missing":
             with pytest.raises(adapters.AnswerModelMissing):
                 run_question(question, embedder=embedder, writer=writer, system=SYSTEM_PROMPT)

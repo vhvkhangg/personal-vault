@@ -24,8 +24,8 @@ from apps.assistant.adapters import (
     OllamaNotConfigured,
     OllamaUnavailable,
     WriteStats,
-    default_embedder,
     default_writer,
+    query_embedder,
 )
 from apps.assistant.prompts import AnswerText, build_messages, parse_answer
 from apps.assistant.retrieval import Gathered, Source, context_visible, gather_sources
@@ -239,7 +239,7 @@ def _spawn(job: AnswerJob) -> None:
     def work() -> None:
         try:
             close_old_connections()
-            run_answer(job, embedder=default_embedder(), writer=default_writer())
+            run_answer(job, embedder=query_embedder(), writer=default_writer())
         except Exception as error:
             _finish(job.id, AnswerState.FAILED, _APP_ERROR)
             _LOG.warning("Answer worker failed id=%s type=%s", job.id, type(error).__name__)

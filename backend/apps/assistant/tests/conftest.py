@@ -14,7 +14,7 @@ from apps.assistant.indexing import index_source
 @pytest.fixture
 def inline_answers(monkeypatch: pytest.MonkeyPatch) -> None:
     from apps.assistant import answers
-    from apps.assistant.adapters import default_embedder, default_writer
+    from apps.assistant.adapters import default_writer, query_embedder
 
     monkeypatch.setattr(answers, "_jobs", {})
     monkeypatch.setattr(
@@ -22,7 +22,7 @@ def inline_answers(monkeypatch: pytest.MonkeyPatch) -> None:
         "_spawn",
         lambda job: answers.run_answer(
             job,
-            embedder=default_embedder(),
+            embedder=query_embedder(),
             writer=default_writer(),
         ),
     )

@@ -21,6 +21,7 @@ from apps.assistant.adapters import (
     OllamaUnavailable,
     default_embedder,
     default_writer,
+    query_embedder,
 )
 from apps.assistant.prompts import SYSTEM_PROMPT
 from apps.assistant.selectors import index_counts
@@ -148,9 +149,9 @@ class Command(BaseCommand):
         try:
             if settings.OLLAMA_URL is None:
                 raise OllamaNotConfigured
-            embedder = default_embedder()
-            computed = vectors.embed_now(embedder=embedder)
+            computed = vectors.embed_now(embedder=default_embedder())
             self.stdout.write(f"Đã tính {computed} đoạn.")
+            embedder = query_embedder()
             writer = None if sources_only else default_writer()
             for n, question in enumerate(questions, 1):
                 result = evaluation.run_question(

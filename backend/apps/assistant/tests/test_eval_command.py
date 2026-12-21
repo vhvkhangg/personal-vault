@@ -126,6 +126,24 @@ def test_command_walkthrough_writes_both_reports_without_private_text(tmp_path: 
     assert "CANARY-PRIVATE" not in str(report) + markdown + stdout.getvalue() + str(requests)
 
 
+def test_eval_command_embeds_index_without_options_and_questions_on_cpu(tmp_path: Path) -> None:
+    vault, data, file = _fixture(tmp_path)
+    with (
+        ollama_stub() as (url, requests),
+        override_settings(DATA_DIR=data, IDEAVERSE_DIR=vault, OLLAMA_URL=url),
+    ):
+        call_command("assistant_eval", str(file), "--sources-only", stdout=StringIO())
+
+    embeds = [body for path, body in requests if path == "/api/embed"]
+    assert len(embeds) == 3
+    index_body, *question_bodies = embeds
+    assert isinstance(index_body, dict)
+    assert "options" not in index_body
+    for body in question_bodies:
+        assert isinstance(body, dict)
+        assert body["options"] == {"num_gpu": 0}
+
+
 def test_sources_only_and_only_ids(tmp_path: Path) -> None:
     vault, data, file = _fixture(tmp_path)
     stdout = StringIO()

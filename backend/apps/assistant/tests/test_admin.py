@@ -97,10 +97,21 @@ def test_admin_semantic_match_and_edit_rescan(owner: Client, tmp_path: Path) -> 
 
     assert vectors.embed_pending(embedder=Meaning()) == 2
 
-    with ollama_stub(meaning) as (url, _), override_settings(OLLAMA_URL=url):
+    with ollama_stub(meaning) as (url, requests), override_settings(OLLAMA_URL=url):
         html = owner.post(SEARCH, {"q": "người dạy"}).content.decode()
     assert "#h-2" in html
     assert "master of the forge" in html
+    assert requests == [
+        (
+            "/api/embed",
+            {
+                "model": "bge-m3:latest:local",
+                "input": ["người dạy"],
+                "truncate": True,
+                "options": {"num_gpu": 0},
+            },
+        )
+    ]
 
     root.write_text("# First\nnew apprentice\n# Sư phụ\nblacksmith", encoding="utf-8")
     owner.post(SCAN)
@@ -141,7 +152,7 @@ def test_vector_status_and_buttons(
         assert release.wait(15)
         return [[1.0] for _ in texts]
 
-    with ollama_stub(embed) as (url, _):
+    with ollama_stub(embed) as (url, requests):
         settings.OLLAMA_URL = url
         try:
             html = owner.post(VECTORS, follow=True).content.decode()
@@ -151,6 +162,20 @@ def test_vector_status_and_buttons(
         finally:
             release.set()
             vector_worker_db()
+    first, *batches = requests
+    assert first == (
+        "/api/embed",
+        {"model": "bge-m3:latest:local", "input": [], "keep_alive": 0},
+    )
+    assert batches
+    assert all(
+        path == "/api/embed"
+        and isinstance(body, dict)
+        and body.get("input")
+        and "options" not in body
+        and "keep_alive" not in body
+        for path, body in batches
+    )
     finished = owner.get(SEARCH).content.decode()
     assert "Vector: 1 024 / 1 024 đoạn." in finished
     assert ", đang tính…" not in finished

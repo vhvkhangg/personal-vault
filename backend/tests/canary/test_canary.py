@@ -28,7 +28,7 @@ from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from apps.assistant import answers
-from apps.assistant.adapters import Cancel, default_embedder, default_writer
+from apps.assistant.adapters import Cancel, default_writer, query_embedder
 from apps.assistant.models import Chunk
 from apps.assistant.selectors import SearchScope
 from apps.assistant.tests.ollama import ollama_stub
@@ -186,7 +186,7 @@ def fixtures(
                 "_spawn",
                 lambda job: answers.run_answer(
                     job,
-                    embedder=default_embedder(),
+                    embedder=query_embedder(),
                     writer=default_writer(),
                 ),
             )

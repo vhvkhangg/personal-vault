@@ -31,7 +31,7 @@ def test_writer_sends_exact_request_and_streams_text() -> None:
                 ],
                 "stream": True,
                 "think": False,
-                "options": {"temperature": 0.2, "num_ctx": 12288, "num_predict": 1024},
+                "options": {"temperature": 0.2, "num_ctx": 6144, "num_predict": 1024},
             },
         )
     ]

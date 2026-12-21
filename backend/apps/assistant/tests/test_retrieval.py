@@ -358,3 +358,95 @@ def test_lookup_facts_cover_possible_appearances_and_track_them_as_dependencies(
         tag_ids=south_gathered.tag_ids,
         revisions=south_gathered.revisions,
     )
+
+
+def test_gather_sources_excludes_dropped_chunks_from_sources_and_revisions(tmp_path: Path) -> None:
+    from apps.assistant.prompts import MAX_PROMPT_WEIGHT, build_messages, prompt_weight
+    from apps.assistant.retrieval import context_visible, gather_sources
+
+    heavy = "Jade " + "中" * 1400
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/One.md": heavy,
+            "CORE/Two.md": heavy,
+            "CORE/Three.md": heavy,
+            "CORE/Four.md": heavy,
+        },
+    )
+
+    result = gather_sources(
+        "Jade",
+        mode=PUBLIC,
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+    )
+
+    assert len(result.sources) == 2
+    assert [source.number for source in result.sources] == [1, 2]
+    assert (
+        prompt_weight(build_messages("Jade", result.sources, result.facts)[1].content)
+        <= MAX_PROMPT_WEIGHT
+    )
+    kept_ids = {source.id for source in result.sources}
+    dropped_ids = {page.pk for page in pages.values()} - kept_ids
+    assert len(dropped_ids) == 2
+    kept_chunk_pks = set(Chunk.objects.filter(page_id__in=kept_ids).values_list("pk", flat=True))
+    dropped_chunk_pks = set(
+        Chunk.objects.filter(page_id__in=dropped_ids).values_list("pk", flat=True)
+    )
+    revision_pks = {pk for pk, _ in result.revisions}
+    assert revision_pks == kept_chunk_pks
+    assert revision_pks.isdisjoint(dropped_chunk_pks)
+
+    dropped_title = next(title for title, page in pages.items() if page.pk in dropped_ids)
+    scan(tmp_path, {f"CORE/{dropped_title}.md": "Jade updated"})
+    assert context_visible(
+        result.sources,
+        mode=PUBLIC,
+        page_ids=result.fact_pages,
+        tag_ids=result.tag_ids,
+        revisions=result.revisions,
+    )
+
+    kept_title = next(title for title, page in pages.items() if page.pk in kept_ids)
+    scan(tmp_path, {f"CORE/{kept_title}.md": "Jade updated"})
+    assert not context_visible(
+        result.sources,
+        mode=PUBLIC,
+        page_ids=result.fact_pages,
+        tag_ids=result.tag_ids,
+        revisions=result.revisions,
+    )
+
+
+def test_gather_sources_for_page_counts_page_title_and_facts_when_fitting(tmp_path: Path) -> None:
+    from apps.assistant.prompts import MAX_PROMPT_WEIGHT, build_messages, prompt_weight
+    from apps.assistant.retrieval import gather_sources
+
+    heavy = "中" * 1400
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/Mây.md": "\n".join(f"# Mục {n}\n{heavy}" for n in range(1, 5)),
+        },
+    )
+
+    result = gather_sources(
+        "Ai vậy?",
+        mode=PUBLIC,
+        scope=SearchScope.ALL,
+        page_id=pages["Mây"].pk,
+        embedder=UnconfiguredEmbedder(),
+    )
+
+    assert len(result.sources) == 2
+    assert [source.number for source in result.sources] == [1, 2]
+    assert len(result.revisions) == 2
+    assert (
+        prompt_weight(
+            build_messages("Ai vậy?", result.sources, result.facts, page_title="Mây")[1].content
+        )
+        <= MAX_PROMPT_WEIGHT
+    )

@@ -15,6 +15,7 @@ from apps.assistant import adapters, selectors
 from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
 from apps.assistant.tests.entries import FILM, KINDS, PLACE, STORY, entry
+from apps.assistant.tests.ollama import ollama_stub
 from apps.reader import sources
 from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
@@ -423,3 +424,29 @@ def test_search_api_requires_csrf() -> None:
     assert (
         csrf_client.post(API, {"text": "map"}, content_type="application/json").status_code == 403
     )
+
+
+def test_search_api_embeds_query_on_cpu() -> None:
+    page = _add("ideaverse", "Public map", "# North\nneedle")
+    _vector(page.pk, [1.0, 0.0])
+    client = make_owner_client()
+
+    with (
+        ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, requests),
+        override_settings(OLLAMA_URL=url),
+    ):
+        response = client.post(API, {"text": "needle"}, content_type="application/json")
+
+    assert response.status_code == 200
+    assert response.json()["words_only"] is None
+    assert requests == [
+        (
+            "/api/embed",
+            {
+                "model": "bge-m3:latest:local",
+                "input": ["needle"],
+                "truncate": True,
+                "options": {"num_gpu": 0},
+            },
+        )
+    ]

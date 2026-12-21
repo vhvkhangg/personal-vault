@@ -21,6 +21,10 @@ SYSTEM_PROMPT = (
 _THINKING = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL | re.IGNORECASE)
 _THINKING_END = re.compile(r"</think>", re.IGNORECASE)
 _CITATION = re.compile(r"\[(\s*[0-9]+(?:\s*,\s*[0-9]+)*\s*)\]")
+# Roughly 1 token per CJK character (weight 3) and 3 characters per token otherwise (weight 1),
+# leaving room in NUM_CTX for the system prompt and the answer.
+MAX_PROMPT_WEIGHT = 12_500
+_CJK_START = "\u2e80"
 
 
 class Canon(StrEnum):
@@ -55,14 +59,17 @@ class _PromptSource(Protocol):
     def canon(self) -> Canon: ...
 
 
-def build_messages(
+def prompt_weight(text: str) -> int:
+    return sum(3 if character >= _CJK_START else 1 for character in text)
+
+
+def _user_message(
     question: str,
     sources: Sequence[_PromptSource],
     facts: Sequence[str],
     *,
     page_title: str | None = None,
-    system: str = SYSTEM_PROMPT,
-) -> list[ChatMessage]:
+) -> str:
     blocks = ["Nguồn:"]
     for source in sources:
         path = f" \u203a {source.path}" if source.path else ""
@@ -75,7 +82,45 @@ def build_messages(
     if page_title is not None:
         blocks.append(f"Trang đang hỏi: {page_title}")
     blocks.append(f"Câu hỏi: {question}")
-    return [ChatMessage("system", system), ChatMessage("user", "\n\n".join(blocks))]
+    return "\n\n".join(blocks)
+
+
+def fit_prompt[S: _PromptSource](
+    question: str,
+    sources: Sequence[S],
+    facts: Sequence[str],
+    *,
+    page_title: str | None = None,
+) -> tuple[tuple[S, ...], tuple[str, ...]]:
+    kept_sources = list(sources)
+    kept_facts = list(facts)
+    while (
+        len(kept_sources) > 1
+        and prompt_weight(_user_message(question, kept_sources, kept_facts, page_title=page_title))
+        > MAX_PROMPT_WEIGHT
+    ):
+        kept_sources.pop()
+    while (
+        kept_facts
+        and prompt_weight(_user_message(question, kept_sources, kept_facts, page_title=page_title))
+        > MAX_PROMPT_WEIGHT
+    ):
+        kept_facts.pop()
+    return tuple(kept_sources), tuple(kept_facts)
+
+
+def build_messages(
+    question: str,
+    sources: Sequence[_PromptSource],
+    facts: Sequence[str],
+    *,
+    page_title: str | None = None,
+    system: str = SYSTEM_PROMPT,
+) -> list[ChatMessage]:
+    return [
+        ChatMessage("system", system),
+        ChatMessage("user", _user_message(question, sources, facts, page_title=page_title)),
+    ]
 
 
 @dataclass(frozen=True)

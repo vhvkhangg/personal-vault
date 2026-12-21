@@ -11,7 +11,7 @@ from apps.assistant.adapters import Embedder
 from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.lookups import PageLookup, lookup_page
 from apps.assistant.models import Chunk
-from apps.assistant.prompts import Canon, canon_of
+from apps.assistant.prompts import Canon, canon_of, fit_prompt
 from apps.assistant.selectors import (
     SearchScope,
     WordsOnly,
@@ -253,6 +253,9 @@ def gather_sources(
             )
     except PageNotFound:
         return Gathered()
+    page_title = lookup.page.title if lookup else None
+    sources, facts = fit_prompt(question, sources, facts, page_title=page_title)
+    chunks = chunks[: len(sources)]
     return Gathered(
         sources,
         facts,

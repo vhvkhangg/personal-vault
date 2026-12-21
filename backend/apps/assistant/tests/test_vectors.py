@@ -1,10 +1,14 @@
 from collections.abc import Callable, Iterator
+from email.message import Message
 from hashlib import sha256
+from http.client import HTTPException
+from io import BytesIO
+from json import loads
 from pathlib import Path
 from socket import socket
 from threading import Event, Thread
 from typing import NoReturn
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request
 from uuid import UUID
 
@@ -37,6 +41,190 @@ def test_ollama_posts_only_the_embedding_contract(endpoint: Endpoint) -> None:
             {"model": "sample-model:latest:local", "input": ["a", "b"], "truncate": True},
         )
     ]
+
+
+def test_ollama_embedder_sends_options_when_configured(endpoint: Endpoint) -> None:
+    url, requests = endpoint
+    adapter = adapters.OllamaEmbedder(url, "sample-model", options={"num_gpu": 0})
+
+    assert adapter.embed(["a"], timeout=10) == [[3, 4]]
+    assert requests == [
+        (
+            "/api/embed",
+            {
+                "model": "sample-model:latest:local",
+                "input": ["a"],
+                "truncate": True,
+                "options": {"num_gpu": 0},
+            },
+        )
+    ]
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes = b'{"embeddings": [[3.0, 4.0]]}', *, status: int = 200) -> None:
+        self.status = status
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+class RecordingOpener:
+    def __init__(
+        self, response: _FakeResponse | None = None, *, error: Exception | None = None
+    ) -> None:
+        self.requests: list[tuple[str, str, dict[str, object], float]] = []
+        self._response = _FakeResponse() if response is None else response
+        self._error = error
+
+    @property
+    def bodies(self) -> list[dict[str, object]]:
+        return [body for _, _, body, _ in self.requests]
+
+    def open(self, request: Request, *, timeout: float) -> _FakeResponse:
+        assert isinstance(request.data, bytes)
+        self.requests.append((request.full_url, request.get_method(), loads(request.data), timeout))
+        if self._error is not None:
+            raise self._error
+        return self._response
+
+
+def test_embedder_request_body_omits_or_includes_options() -> None:
+    opener = RecordingOpener(_FakeResponse(b'{"embeddings": [[3.0, 4.0], [3.0, 4.0]]}'))
+    adapters.OllamaEmbedder("http://127.0.0.1:11434", "sample-model", opener=opener).embed(
+        ["a", "b"], timeout=10
+    )
+    single_opener = RecordingOpener()
+    adapters.OllamaEmbedder(
+        "http://127.0.0.1:11434", "sample-model", options={"num_gpu": 0}, opener=single_opener
+    ).embed(["a"], timeout=10)
+
+    assert opener.bodies + single_opener.bodies == [
+        {"model": "sample-model:latest:local", "input": ["a", "b"], "truncate": True},
+        {
+            "model": "sample-model:latest:local",
+            "input": ["a"],
+            "truncate": True,
+            "options": {"num_gpu": 0},
+        },
+    ]
+
+
+def test_unload_sends_exact_body_without_options_or_truncate() -> None:
+    opener = RecordingOpener(_FakeResponse(b'{"embeddings": []}'))
+    embedder = adapters.OllamaEmbedder(
+        "http://127.0.0.1:11434", "sample-model", options={"num_gpu": 0}, opener=opener
+    )
+
+    embedder.unload(timeout=10)
+
+    assert opener.requests == [
+        (
+            "http://127.0.0.1:11434/api/embed",
+            "POST",
+            {"model": "sample-model:latest:local", "input": [], "keep_alive": 0},
+            10,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("error", "response", "expected", "status"),
+    [
+        (
+            HTTPError("http://127.0.0.1:11434/api/embed", 404, "Not Found", Message(), BytesIO()),
+            None,
+            "EmbedModelMissing",
+            None,
+        ),
+        (
+            HTTPError(
+                "http://127.0.0.1:11434/api/embed", 500, "Server Error", Message(), BytesIO()
+            ),
+            None,
+            "OllamaFailed",
+            500,
+        ),
+        (None, _FakeResponse(b"", status=307), "OllamaFailed", 307),
+        (TimeoutError(), None, "OllamaBusy", None),
+        (URLError(TimeoutError()), None, "OllamaBusy", None),
+        (ConnectionRefusedError(), None, "OllamaUnavailable", None),
+        (URLError(ConnectionRefusedError()), None, "OllamaUnavailable", None),
+        (HTTPException("bad reply"), None, "OllamaFailed", 0),
+    ],
+)
+def test_unload_maps_errors_like_embed(
+    error: Exception | None,
+    response: _FakeResponse | None,
+    expected: str,
+    status: int | None,
+) -> None:
+    opener = RecordingOpener(response, error=error)
+    embedder = adapters.OllamaEmbedder("http://127.0.0.1:11434", "sample-model", opener=opener)
+
+    with pytest.raises(getattr(adapters, expected)) as caught:
+        embedder.unload(timeout=10)
+
+    assert type(caught.value) is getattr(adapters, expected)
+    assert getattr(caught.value, "status", None) == status
+    assert len(opener.requests) == 1
+
+
+def test_unload_rejects_non_loopback_and_helper_skips_when_unconfigured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(adapters.OllamaUnavailable):
+        adapters.OllamaEmbedder("http://example.test", "sample-model").unload(timeout=10)
+
+    with override_settings(OLLAMA_URL=None), monkeypatch.context() as patch:
+        patch.setattr(
+            adapters,
+            "OllamaEmbedder",
+            lambda *args, **kwargs: pytest.fail("unload_embed_model must not run without URL"),
+        )
+        adapters.unload_embed_model()
+
+    with (
+        override_settings(OLLAMA_URL="http://example.test"),
+        pytest.raises(adapters.OllamaUnavailable),
+    ):
+        adapters.unload_embed_model()
+
+
+def test_query_embedder_uses_cpu_and_unconfigured_without_url() -> None:
+    with override_settings(OLLAMA_URL=None):
+        assert isinstance(adapters.default_embedder(), adapters.UnconfiguredEmbedder)
+        assert isinstance(adapters.query_embedder(), adapters.UnconfiguredEmbedder)
+    with override_settings(OLLAMA_URL="http://127.0.0.1:11434", EMBED_MODEL="bge-m3"):
+        default = adapters.default_embedder()
+        query = adapters.query_embedder()
+        assert isinstance(default, adapters.OllamaEmbedder)
+        assert isinstance(query, adapters.OllamaEmbedder)
+        assert default.options is None
+        assert query.options == {"num_gpu": 0}
+
+
+@pytest.mark.django_db
+def test_embed_now_with_default_embedder_sends_no_options(
+    tmp_path: Path, endpoint: Endpoint
+) -> None:
+    scan(tmp_path, {"CORE/Map.md": "text"})
+    url, requests = endpoint
+    with override_settings(OLLAMA_URL=url):
+        assert vectors.embed_now(embedder=adapters.default_embedder()) == 1
+
+    assert len(requests) == 1
+    path, body = requests[0]
+    assert path == "/api/embed"
+    assert isinstance(body, dict)
+    assert "options" not in body
 
 
 @pytest.mark.parametrize(
@@ -287,6 +475,163 @@ def test_only_one_thread_runs_and_clean_run_clears_error(
                 return [[1.0]] * len(texts)
 
         monkeypatch.setattr(vectors, "default_embedder", Ready)
+        next_worker = vectors.start_vectors()
+        assert next_worker is not None
+        next_worker.join(5)
+        assert vectors.vector_status() == vectors.VectorStatus(False, None)
+
+
+@pytest.mark.usefixtures("vector_worker_db")
+@pytest.mark.parametrize(
+    ("waiting", "expected_events"),
+    [
+        (0, []),
+        (16, [("embed", 16)]),
+        (17, ["unload", ("embed", 16), ("embed", 1)]),
+    ],
+)
+def test_worker_unloads_only_when_more_than_one_batch_waits(
+    monkeypatch: pytest.MonkeyPatch,
+    waiting: int,
+    expected_events: list[object],
+) -> None:
+    if waiting:
+        indexing.index_source(
+            "ideaverse",
+            [ScannedText(new_id(), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(waiting)))],
+        )
+    events: list[object] = []
+
+    class RecordingEmbedder:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            events.append(("embed", len(texts)))
+            return [[1.0]] * len(texts)
+
+    def record_unload(*, timeout: float = 10) -> None:
+        events.append("unload")
+
+    with override_settings(OLLAMA_URL="http://127.0.0.1:11434"):
+        monkeypatch.setattr(vectors, "default_embedder", RecordingEmbedder)
+        monkeypatch.setattr(vectors, "unload_embed_model", record_unload)
+        worker = vectors.start_vectors()
+        assert worker is not None
+        worker.join(5)
+
+    assert events == expected_events
+    assert vectors.vector_status() == vectors.VectorStatus(False, None)
+
+
+@pytest.mark.usefixtures("vector_worker_db")
+def test_worker_unloads_again_when_rescan_finds_more_than_one_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    indexing.index_source(
+        "ideaverse",
+        [ScannedText(new_id(), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(17)))],
+    )
+    events: list[object] = []
+    real_embed_pending = vectors.embed_pending
+    rescanned = False
+
+    class RecordingEmbedder:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            events.append(("embed", len(texts)))
+            return [[1.0]] * len(texts)
+
+    def record_unload(*, timeout: float = 10) -> None:
+        events.append("unload")
+
+    def embed_pending_with_rescan(*, embedder: adapters.Embedder) -> int:
+        nonlocal rescanned
+        stored = real_embed_pending(embedder=embedder)
+        if not rescanned:
+            rescanned = True
+            indexing.index_source(
+                "ideaverse",
+                [
+                    ScannedText(
+                        new_id(), "Rescan", "\n".join(f"# R{i}\nbody {i}" for i in range(17))
+                    )
+                ],
+            )
+        return stored
+
+    with override_settings(OLLAMA_URL="http://127.0.0.1:11434"):
+        monkeypatch.setattr(vectors, "default_embedder", RecordingEmbedder)
+        monkeypatch.setattr(vectors, "unload_embed_model", record_unload)
+        monkeypatch.setattr(vectors, "embed_pending", embed_pending_with_rescan)
+        worker = vectors.start_vectors()
+        assert worker is not None
+        worker.join(5)
+
+    assert events == [
+        "unload",
+        ("embed", 16),
+        ("embed", 1),
+        "unload",
+        ("embed", 16),
+        ("embed", 1),
+    ]
+    assert vectors.vector_status() == vectors.VectorStatus(False, None)
+    assert not Chunk.objects.filter(vector__isnull=True).exists()
+
+
+@pytest.mark.usefixtures("vector_worker_db")
+@pytest.mark.parametrize(
+    ("error", "problem"),
+    [
+        (
+            adapters.OllamaUnavailable(),
+            "Không kết nối được Ollama ở http://127.0.0.1:11434. Mở Ollama rồi bấm “Tính vector”.",
+        ),
+        (
+            adapters.OllamaBusy(),
+            "Ollama trả lời chậm quá khi tính vector (đang bận hoặc đang nạp model). "
+            "Bấm “Tính vector” sau ít phút để tính tiếp.",
+        ),
+        (
+            adapters.EmbedModelMissing(),
+            "Ollama chưa có model bge-m3. Mở PowerShell, chạy: ollama pull bge-m3, "
+            "rồi bấm “Tính vector”.",
+        ),
+        (
+            adapters.OllamaFailed(500),
+            "Ollama báo lỗi khi tính vector (mã 500). Thử lại bằng nút “Tính vector”.",
+        ),
+    ],
+)
+def test_worker_unload_failure_sets_problem_and_releases_run(
+    monkeypatch: pytest.MonkeyPatch,
+    error: adapters.OllamaError,
+    problem: str,
+) -> None:
+    indexing.index_source(
+        "ideaverse",
+        [ScannedText(new_id(), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(17)))],
+    )
+
+    class NeverEmbed:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            pytest.fail("embed must not run after unload fails")
+
+    def fail_unload(*, timeout: float = 10) -> None:
+        raise error
+
+    with override_settings(OLLAMA_URL="http://127.0.0.1:11434"):
+        monkeypatch.setattr(vectors, "default_embedder", NeverEmbed)
+        monkeypatch.setattr(vectors, "unload_embed_model", fail_unload)
+        worker = vectors.start_vectors()
+        assert worker is not None
+        worker.join(5)
+        assert vectors.vector_status() == vectors.VectorStatus(False, problem)
+
+        # The run lock is released so a follow-up pass can start cleanly.
+        class Ready:
+            def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+                return [[1.0]] * len(texts)
+
+        monkeypatch.setattr(vectors, "default_embedder", Ready)
+        monkeypatch.setattr(vectors, "unload_embed_model", lambda *, timeout=10: None)
         next_worker = vectors.start_vectors()
         assert next_worker is not None
         next_worker.join(5)

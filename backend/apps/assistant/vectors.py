@@ -26,6 +26,7 @@ from apps.assistant.adapters import (
     OllamaUnavailable,
     default_embedder,
     pack,
+    unload_embed_model,
 )
 from apps.assistant.chunking import embed_text
 from apps.assistant.models import Chunk
@@ -33,6 +34,7 @@ from apps.assistant.selectors import visible_chunks
 from shared.privacy import PrivacyMode
 
 _LOG = logging.getLogger(__name__)
+_BATCH = 16
 _RUN = Lock()
 _STATE = Lock()
 _DEFER_VECTORS = ContextVar("defer_vectors", default=False)
@@ -58,15 +60,19 @@ def _unit(vector: list[float]) -> list[float]:
     return [value / length for value in vector]
 
 
+def _pending(chunks: QuerySet[Chunk]) -> QuerySet[Chunk]:
+    return chunks.filter(Q(vector__isnull=True) | ~Q(vector_model=settings.EMBED_MODEL))
+
+
 def embed_pending(*, embedder: Embedder) -> int:
     return _embed_pending(Chunk.objects.all(), embedder=embedder)
 
 
 def _embed_pending(chunks: QuerySet[Chunk], *, embedder: Embedder) -> int:
     model: str = settings.EMBED_MODEL
-    pending = chunks.filter(Q(vector__isnull=True) | ~Q(vector_model=model))
+    pending = _pending(chunks)
     stored = 0
-    while batch := list(pending.order_by("number")[:16]):
+    while batch := list(pending.order_by("number")[:_BATCH]):
         texts = [embed_text(chunk.title, chunk.path, chunk.body) for chunk in batch]
         vectors = embedder.embed(texts, timeout=120)
         if len(vectors) != len(batch) or len({len(vector) for vector in vectors}) != 1:
@@ -143,6 +149,8 @@ def _worker() -> None:
         close_old_connections()
         embedder = default_embedder()
         while True:
+            if _pending(Chunk.objects.all()).count() > _BATCH:
+                unload_embed_model()
             count += embed_pending(embedder=embedder)
             with _STATE:
                 # A scan may commit just after the last empty batch was read.

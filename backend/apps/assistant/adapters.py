@@ -1,7 +1,7 @@
 """Local Ollama and SQLite FTS5 adapters."""
 
 from array import array
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from http.client import HTTPConnection, HTTPException, HTTPResponse
@@ -12,7 +12,7 @@ from socket import SHUT_RDWR, socket
 from sys import byteorder
 from threading import Lock
 from time import monotonic
-from typing import Any, Protocol, override
+from typing import Any, Protocol, Self, override
 from urllib.error import HTTPError, URLError
 from urllib.parse import SplitResult, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -25,7 +25,7 @@ from django.db.models import QuerySet
 from apps.assistant.models import Chunk
 from shared.text import normalize_name
 
-NUM_CTX = 12288
+NUM_CTX = 6144
 NOT_CONFIGURED = "Chưa đặt Ollama cho app này."
 
 
@@ -100,24 +100,38 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class _EmbedResponse(Protocol):
+    status: int
+
+    def read(self) -> bytes: ...
+    def __enter__(self) -> Self: ...
+    def __exit__(self, *args: object) -> None: ...
+
+
 class _EmbedOpener(Protocol):
-    def open(self, request: Request, *, timeout: float) -> HTTPResponse: ...
+    def open(self, request: Request, *, timeout: float) -> _EmbedResponse: ...
 
 
 class OllamaEmbedder:
-    def __init__(self, url: str, model: str, *, opener: _EmbedOpener | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        model: str,
+        *,
+        options: Mapping[str, object] | None = None,
+        opener: _EmbedOpener | None = None,
+    ) -> None:
         self.url = url.rstrip("/")
         self.model = model
+        self.options = dict(options) if options is not None else None
         # Keep vault text on the configured local connection, including on HTTP errors.
         self._opener = build_opener(ProxyHandler({}), _NoRedirect()) if opener is None else opener
 
-    def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+    def _post_embed(self, body: dict[str, object], *, timeout: float) -> bytes:
         _loopback(self.url)
         request = Request(  # noqa: S310 - only HTTP to a loopback IP, without proxies or redirects
             self.url + "/api/embed",
-            data=dumps(
-                {"model": _local_model(self.model), "input": texts, "truncate": True}
-            ).encode("utf-8"),
+            data=dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -125,7 +139,7 @@ class OllamaEmbedder:
             with self._opener.open(request, timeout=timeout) as response:
                 if response.status != 200:
                     raise OllamaFailed(response.status)
-                raw = response.read()
+                return response.read()
         except HTTPError as error:
             error.close()
             if error.code == 404:
@@ -141,10 +155,26 @@ class OllamaEmbedder:
             raise OllamaUnavailable from None
         except HTTPException:
             raise OllamaFailed(0) from None
+
+    def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+        body: dict[str, object] = {
+            "model": _local_model(self.model),
+            "input": texts,
+            "truncate": True,
+        }
+        if self.options is not None:
+            body["options"] = self.options
+        raw = self._post_embed(body, timeout=timeout)
         try:
             return _read_embeddings(raw, count=len(texts))
         except ValueError, OverflowError, RecursionError:
             raise OllamaFailed(0) from None
+
+    def unload(self, *, timeout: float) -> None:
+        self._post_embed(
+            {"model": _local_model(self.model), "input": [], "keep_alive": 0},
+            timeout=timeout,
+        )
 
 
 def _read_embeddings(raw: bytes, *, count: int) -> list[list[float]]:
@@ -171,6 +201,18 @@ def default_embedder() -> Embedder:
     if settings.OLLAMA_URL is None:
         return UnconfiguredEmbedder()
     return OllamaEmbedder(settings.OLLAMA_URL, settings.EMBED_MODEL)
+
+
+def query_embedder() -> Embedder:
+    if settings.OLLAMA_URL is None:
+        return UnconfiguredEmbedder()
+    return OllamaEmbedder(settings.OLLAMA_URL, settings.EMBED_MODEL, options={"num_gpu": 0})
+
+
+def unload_embed_model(*, timeout: float = 10) -> None:
+    if settings.OLLAMA_URL is None:
+        return
+    OllamaEmbedder(settings.OLLAMA_URL, settings.EMBED_MODEL).unload(timeout=timeout)
 
 
 @dataclass(frozen=True)

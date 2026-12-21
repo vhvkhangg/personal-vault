@@ -6,7 +6,7 @@ from django.http import HttpRequest
 from ninja import Router, Status
 
 from apps.assistant import answers
-from apps.assistant.adapters import default_embedder
+from apps.assistant.adapters import query_embedder
 from apps.assistant.lookups import lookup_page
 from apps.assistant.schemas import (
     AnswerAskIn,
@@ -28,7 +28,7 @@ assistant_router = Router(tags=["assistant"])
 @assistant_router.post("/search", response=AssistantSearchOut)
 def assistant_search(request: HttpRequest, payload: AssistantSearchIn) -> AssistantSearchOut:
     result = search_vault(
-        payload.text, scope=payload.scope, mode=request_mode(request), embedder=default_embedder()
+        payload.text, scope=payload.scope, mode=request_mode(request), embedder=query_embedder()
     )
     return AssistantSearchOut(
         results=[
