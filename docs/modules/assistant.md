@@ -559,7 +559,9 @@ mention of a shared name. Any other evidence is *certain*. In one chapter the ea
 certain evidence is used, and possible evidence only when there is no certain one. A
 chapter with certain evidence is an **appearance**; one with possible evidence only is a
 **possible appearance**, listed apart and never counted as an appearance. The first
-appearance is the first (certain) appearance in chapter order.
+appearance is the first (certain) appearance in chapter order. A bare link with its folder
+(`[[North/Star]]`) is certain for its target, and its text still mentions the shared name,
+so the chapter stays possible for `South/Star` (settled in review, 2026-12-21).
 
 An `Appearance`: chapter page id, title, `chapter` (as written, trimmed), `heading`,
 `path` (that section's chunk path joined by ` › `, empty when `None` or no chunk),
@@ -656,8 +658,8 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
 - `reader.sources.location_of(source_key, folder)` (`Ideaverse / CORE / Nhân Vật`), now
   used by the Reader page, search results and the lookup (one rule, three callers).
 - `reader.selectors`: `related_pages(page, *, mode) -> list[RelatedPage]` and
-  `link_sections(page, *, mode) -> dict[UUID, int | None]` (for each visible page that
-  links to `page`, the section of its first such link).
+  `link_sections(page, *, mode) -> dict[UUID, list[LinkSection]]` (for each visible page
+  that links to `page`, the section of its first such link of each link status).
 - `assistant/lookups.py` (new, selector layer above `selectors`: import-linter
   `"(lookups)"` between `"(indexing) : (vectors)"` and `"selectors"`):
   `lookup_page(page_id, *, mode) -> PageLookup`; pure helpers `chapter_number`,
