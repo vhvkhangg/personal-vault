@@ -763,14 +763,14 @@ and Codex never run it (the guard hook refuses it).
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the
 last file never seen again), and a number used twice is never read by the other machine.
-- So every restore moves on: the next bundle is numbered by the clock (minutes since 2026; higher than the
-  highest own number known in any case), and declares the numbers from that highest one up to it as given up
-  (Slice 8). The clock keeps two restores of one old copy apart. An own file that shows up before that
-  push is still received.
-- The other machine first applies what it can of that range, closes the rest as for any give-up, and sends
-  back what it had applied from it: what the restored machine no longer had comes back. Usually
-  the range is empty and nothing is sent.
-- In a later restore, missing own numbers covered by such a declaration are not lost.
+- So every restore moves on: the next bundle is numbered by the clock (seconds since 2026; above the
+  highest own number known in any case), and declares every number above the last own one known at that push
+  as given up (Slice 8). The clock keeps two restores of one old copy apart. An own file that shows up
+  before that push is still received.
+- The other machine first takes the hides of that bundle and applies what it can of the range, closes the
+  rest as for any give-up, and sends back what it had applied from it: what the restored machine no longer
+  had comes back. Usually the range is empty and nothing is sent.
+- In a later restore, missing own numbers right before the bundle that declares them are not lost.
 - Known limit: a bundle the restored machine lost and the other one could not receive in order (it waits for an
   earlier one) is given up with it, as after any loss on both machines at once.
 
