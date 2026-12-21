@@ -1176,7 +1176,7 @@ many were `cut`, `timed_out` or `failed`.
 
 ### How the owner uses it
 1. **Máy bàn, sau khi chọn.** The owner guide says: "Máy bàn: thêm dòng
-   `PV_ANSWER_MODEL=qwen3:8b` vào file `.env`, chạy `ollama pull qwen3:8b`, rồi khởi động
+   `PV_ANSWER_MODEL=qwen3.5:9b` vào file `.env`, chạy `ollama pull qwen3.5:9b`, rồi khởi động
    lại app." (model name per the result). Hỏi trợ lý then answers with it.
 2. **Chạy lại khi có model mới (tuỳ chọn).** In PowerShell, in the repo folder:
    `$env:PV_ANSWER_MODEL='qwen3.5:4b'; uv run python backend/manage.py assistant_eval
