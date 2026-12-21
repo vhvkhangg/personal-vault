@@ -1,11 +1,9 @@
 # Codex settings for this repo; Codex reads them only once the project is trusted.
 # Shared rules: AGENTS.md. Guard rails: .claude/hooks/guard_paths.py (same as Claude Code).
 
-sandbox_mode = "workspace-write"
+# Codex only reviews (owner, 2026-12-21); it changes nothing.
+sandbox_mode = "read-only"
 approval_policy = "on-request"
-
-[sandbox_workspace_write]
-network_access = true # uv sync and pip-audit in the gate need PyPI
 
 [mcp_servers.context7]
 url = "https://mcp.context7.com/mcp"

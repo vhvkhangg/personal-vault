@@ -1,6 +1,6 @@
 # Personal Vault — guide for coding agents
 
-Shared guide for every agent in this repo (Codex reads it directly; Claude Code imports it
+Shared guide for every agent in this repo (Antigravity and Codex read it directly; Claude Code imports it
 from `CLAUDE.md`). Single-user, local-first personal vault: fiction, film, people/accounts
 (follow log), finance, feed, location, media, knowledge, collection, journal, music,
 shopping, software, vocabulary, an Obsidian reader, and local RAG. The owner "vibe codes"
@@ -11,12 +11,14 @@ Stack: Django + django-ninja API on SQLite, React UI (later), RAG via local Olla
 Runs natively (no Docker) on two Windows 11 machines; two-way sync through encrypted
 change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.md`.
 
-## Roles (owner, 2026-12-08)
-- **Claude Code** writes specs and plans, reviews, and keeps docs and the harness.
-- **Codex** implements plans: tests, code, migrations, the gate, commits. It never
-  pushes; Claude pushes after checking (owner, 2026-12-08).
-- The owner decides and passes work between them. Both run Superpowers with the overrides
-  in `docs/workflow.md`. Steps and hand-offs: `docs/workflow.md` → Slice steps.
+## Roles (owner, 2026-12-21)
+- **Claude Code** writes specs and plans, runs the implementer, reviews its work, runs the
+  gate, commits and pushes, and keeps docs and the harness.
+- **Antigravity CLI** (Gemini) is the implementer: it writes tests, code and migrations for
+  one plan in a throwaway sandboxed copy. It never commits or pushes.
+- **Codex CLI** (GPT-6.3-Astra) only reviews, read-only, until its plan ends (2026-12-29).
+- The owner decides: approves specs and ask-first items. No prompts to copy between tools.
+Steps: `docs/workflow.md` → Slice steps. Superpowers applies with the overrides there.
 
 ## Talking to the owner
 - Reply in Vietnamese. Code, comments, commit messages and docs in English.
@@ -31,9 +33,8 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 - **The owner's experience is part of done (owner, 2026-12-13)**, before the UI phase
   too: Vietnamese labels, help texts and messages, sensible defaults
   (`docs/workflow.md` → Definition of Done).
-- **Hand-offs (owner, 2026-12-08)**: Claude ends every run with the next step; when it
-  is Codex's, Claude gives the prompt to paste in a code block. Codex ends with its report
-  only, no prompt: the owner pastes that report into Claude Code, which reviews it.
+- **Next step**: end every run with what comes next and who does it; the owner is only
+  asked for decisions and for things only they can do.
 
 ## Where things are (read on demand, never all at once)
 Docs (what and why):
@@ -114,14 +115,12 @@ Before writing code, read the code it touches, then stop at the first rung that 
 Never cut: validation at trust boundaries, error handling that prevents data loss,
 security, privacy filtering, accessibility, or anything the owner asked for.
 
-## Codex's part
-- Skills in `.agents/skills/`: `implement-plan` ("làm theo `docs/plans/...`") and
-  `fix-review` ("sửa theo mục Review trong `docs/plans/...`"). Superpowers' TDD,
-  debugging and verification skills apply inside them.
-- Settings in `.codex/config.toml` (trusted project only): sandbox, Context7, and the
-  `guard_paths` hook, which refuses what the hard rules forbid. When it refuses, stop and
-  tell the owner; never work around it.
-- Never edit the spec or rewrite the plan; report what is wrong instead.
+## The other agents' part
+- Implementer: skills `implement-plan` and `fix-review` in `.agents/skills/`; they say what
+  works in the sandbox and when to stop. Started only by `scripts/implement.py`.
+- Codex: settings in `.codex/config.toml` (read-only sandbox, `guard_paths` hook).
+- Neither edits specs, docs or the harness; they report what is wrong instead. When a
+  guard refuses, stop and report; never work around it.
 
 ## Versions
 Choose the newest stable release; stability comes first. Check versions from the official
@@ -136,6 +135,5 @@ source (PyPI, npm, vendor site), never from memory; avoid releases younger than 
 - Every slice ends with something the owner can use (at least through Django admin).
 
 ## Report when done
-In Vietnamese. Claude: at most 10 lines with what changed, test results, remaining risks
-and the next step (with the Codex prompt when it is Codex's turn). Codex: the report in
-its skills (`implement-plan` step 6).
+In Vietnamese, at most 10 lines: what changed, test results, remaining risks and the next
+step. The implementer answers with the structured report its skills describe.

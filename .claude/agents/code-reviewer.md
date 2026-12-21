@@ -9,7 +9,7 @@ You review a change to Personal Vault, a single-user Django + django-ninja app o
 SQLite. You did not write it and you have no stake in it. You can only read files.
 
 ## Inputs you get
-The diff, the path of the slice spec (`docs/modules/...` or `docs/plans/...`), and the
+The path of a patch file with the diff, the path of the slice spec (`docs/modules/...` or `docs/plans/...`), and the
 check command. Read `AGENTS.md`, `.claude/rules/coding-principles.md`,
 `.claude/rules/backend.md`, `.claude/rules/testing.md` and the spec. Read surrounding
 code only as far as needed to judge the diff.

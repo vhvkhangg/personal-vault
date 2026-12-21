@@ -1,0 +1,77 @@
+"""PreToolUse guard for the implementer (Antigravity CLI), run by `scripts/implement.py`.
+
+Usage: implementer_guard.py <workspace> <log file>   (the tool call comes on stdin)
+
+The boundary is Antigravity's own sandbox: a command sees only the throwaway copy and has
+no network. This hook covers what the sandbox does not, the agent's own file tools and the
+request to leave the sandbox, and answers with a reason so the agent can go on or report.
+
+Antigravity lets a call through when a hook crashes, so everything unknown or unexpected
+is a "deny" here, and `scripts/implement.py` proves the hook works before trusting it.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import guard_paths
+
+WRITE_TOOLS = {"write_file", "edit_file"}
+HARMLESS_TOOLS = {"update_steps", "manage_task"}
+# The implementer writes product code and tests; Claude keeps the guide and the harness.
+CLAUDE_OWNED = (
+    ".claude/", ".agents/", ".codex/", ".github/", ".git/", "docs/",
+    ".mcp.json", ".gitignore", ".gitattributes", "agents.md", "claude.md",
+)  # fmt: skip
+STOP = "Do not work around this; if the task needs it, stop and report it as blocked."
+
+
+def is_claude_owned(relative: str) -> bool:
+    return relative.lower().startswith(CLAUDE_OWNED)
+
+
+def refusal(tool: str, arguments: dict[str, object], workspace: Path) -> str | None:
+    """Why this call is refused, or None to allow it."""
+    if tool == "run_command":
+        if arguments.get("BypassSandbox"):
+            return "commands run only inside the sandbox"
+        decision = guard_paths.check_command(str(arguments["CommandLine"]))
+        return decision[1] if decision else None
+    if tool == "read_file" or tool in WRITE_TOOLS:
+        # `resolve` follows links, so a link inside the copy cannot lead out of it.
+        path = (workspace / str(arguments["Path"])).resolve()
+        if not path.is_relative_to(workspace.resolve()):
+            return "only files inside the workspace may be used"
+        relative = path.relative_to(workspace.resolve()).as_posix()
+        if guard_paths.ENV_FILE.search("/" + path.name.lower()):
+            return "`.env` files hold secrets"
+        if tool in WRITE_TOOLS and is_claude_owned(relative):
+            return "specs, docs and the harness are Claude's files"
+        return None
+    if tool in HARMLESS_TOOLS:
+        return None
+    return f"the tool {tool!r} is not available here"
+
+
+def main() -> int:
+    try:
+        workspace, log = Path(sys.argv[1]), Path(sys.argv[2])
+        call = json.loads(sys.stdin.buffer.read().decode("utf-8"))["toolCall"]
+        tool, arguments = str(call["name"]), call.get("args") or {}
+        reason = refusal(tool, arguments, workspace)
+        target = str(arguments.get("CommandLine") or arguments.get("Path") or "")
+        with log.open("a", encoding="utf-8") as lines:
+            lines.write(json.dumps({"tool": tool, "target": target, "refused": reason}) + "\n")
+    except Exception as error:  # fail closed: a crash would let the call through
+        reason = f"the guard failed ({type(error).__name__})"
+    answer = {"decision": "deny", "reason": f"{reason}. {STOP}"} if reason else {}
+    sys.stdout.write(json.dumps(answer))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

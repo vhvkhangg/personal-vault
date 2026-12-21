@@ -19,7 +19,8 @@ looking at the owner's screen must not see PRIVATE data while the app is in PUBL
    messages, URLs.
 2. For each path, trace back to the query. Ask:
    - Does it go through a selector that takes `mode` explicitly? Any `Model.objects`
-     read outside a selector is a finding.
+     read outside a selector is a finding, except in the internal scope that
+     import-linter allows for sync, backup and indexing (`pyproject.toml`).
    - What happens when the mode is missing, malformed or expired? It must be PUBLIC.
    - What happens when sensitivity is missing, or NSFW is set? It must be PRIVATE.
    - Can a PRIVATE record be reached indirectly: through a related object, a prefetch,

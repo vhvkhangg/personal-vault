@@ -1,0 +1,205 @@
+"""Tests for the implementer's guard and for the patch that leaves its throwaway copy."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+PROJECT = Path(__file__).resolve().parents[3]
+GUARD = PROJECT / ".claude" / "hooks" / "implementer_guard.py"
+
+Job = tuple[ModuleType, dict[str, Any]]
+
+
+def guard(workspace: Path, tool: str, arguments: object, *, stdin: str | None = None) -> str:
+    """The guard's answer as Antigravity reads it: "deny" or "allow"."""
+    payload = json.dumps({"toolCall": {"name": tool, "args": arguments}})
+    result = subprocess.run(
+        [sys.executable, str(GUARD), str(workspace), str(workspace.parent / "log.jsonl")],
+        input=payload if stdin is None else stdin,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return str(json.loads(result.stdout).get("decision", "allow"))
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    folder = tmp_path / "copy"
+    folder.mkdir()
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("run_command", {"CommandLine": r".venv\Scripts\python.exe -m pytest backend/apps/film"}),
+        ("run_command", {"CommandLine": "git diff", "BypassSandbox": False}),
+        ("read_file", {"Path": "docs/privacy.md"}),
+        ("write_file", {"Path": "backend/apps/film/services.py", "Content": ""}),
+        ("edit_file", {"Path": "backend/apps/film/services.py", "Target": "a"}),
+        ("update_steps", {"steps": []}),
+    ],
+)
+def test_ordinary_work_is_allowed(workspace: Path, tool: str, arguments: dict[str, object]) -> None:
+    assert guard(workspace, tool, arguments) == "allow"
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("run_command", {"CommandLine": "whoami", "BypassSandbox": True}),
+        ("run_command", {"CommandLine": "git push --force"}),
+        ("run_command", {"CommandLine": "type .env"}),
+        ("run_command", {}),
+        ("read_file", {"Path": "../secret.txt"}),
+        ("read_file", {"Path": "C:/Windows/win.ini"}),
+        ("read_file", {"Path": ".env"}),
+        ("write_file", {"Path": "../outside.py"}),
+        ("write_file", {"Path": "docs/modules/film.md"}),
+        ("write_file", {"Path": "AGENTS.md"}),
+        ("edit_file", {"Path": ".agents/hooks.json"}),
+        ("edit_file", {"Path": "backend/../.claude/settings.json"}),
+        ("write_file", {}),
+        ("write_file", "not an object"),
+        ("search_web", {"query": "django"}),
+        ("a_tool_added_later", {}),
+    ],
+)
+def test_everything_else_is_refused(workspace: Path, tool: str, arguments: object) -> None:
+    assert guard(workspace, tool, arguments) == "deny"
+
+
+@pytest.mark.parametrize("stdin", ["", "not json", "{}", '{"toolCall": {}}', "[]"])
+def test_an_unreadable_call_is_refused(workspace: Path, stdin: str) -> None:
+    assert guard(workspace, "read_file", {}, stdin=stdin) == "deny"
+
+
+# ---------------------------------------------------------------- the patch
+
+
+def mark_green(script: ModuleType) -> None:
+    """As if the gate had passed on the copy as it is now."""
+    state = script.load_state()
+    script.write_patch(state)
+    script.save_state({**state, "green": script.patch_digest(state)})
+
+
+def git(folder: Path, *args: str) -> str:
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    result = subprocess.run(
+        ["git", *identity, *args], cwd=folder, capture_output=True, text=True, check=True
+    )
+    return result.stdout
+
+
+@pytest.fixture
+def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Job:
+    """The script on a small repository and a copy of it, with one job open."""
+    spec = importlib.util.spec_from_file_location("implement", PROJECT / "scripts/implement.py")
+    assert spec is not None
+    assert spec.loader is not None
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    main, home = tmp_path / "main", tmp_path / "home"
+    main.mkdir()
+    (main / "code.py").write_text("a = 1\n", newline="\n")
+    (main / ".gitattributes").write_text("* text=auto eol=lf\n", newline="\n")
+    git(main, "init", "--quiet")
+    git(main, "add", ".")
+    git(main, "commit", "--quiet", "-m", "base")
+    git(tmp_path, "clone", "--quiet", str(main), str(home / "repo"))
+    places = {
+        "REPO": main,
+        "HOME": home,
+        "CLONE": home / "repo",
+        "JOBS": home / "jobs",
+        "STATE": home / "job.json",
+        "MARKER": home / "marker.txt",
+    }
+    for name, value in places.items():
+        monkeypatch.setattr(script, name, value)
+    state = {"job": "one", "base": git(main, "rev-parse", "HEAD").strip(), "round": 0}
+    script.job_dir(state).mkdir(parents=True)
+    script.save_state(state)
+    return script, state
+
+
+def test_changed_new_and_committed_files_reach_the_checkout(job: Job) -> None:
+    script, _ = job
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    git(script.CLONE, "commit", "--quiet", "-am", "the agent committed")
+    (script.CLONE / "new.py").write_text("b = 'Việt'\n", encoding="utf-8", newline="\n")
+    (script.CLONE / ".agents" / "job").mkdir(parents=True)
+    (script.CLONE / ".agents" / "hooks.json").write_text("{}")
+    mark_green(script)
+
+    assert script.apply() == 0
+
+    assert (script.REPO / "code.py").read_text() == "a = 2\n"
+    assert (script.REPO / "new.py").read_text(encoding="utf-8") == "b = 'Việt'\n"
+    assert not (script.REPO / ".agents").exists()
+    assert git(script.REPO, "log", "--oneline").count("\n") == 1  # nothing committed
+    assert git(script.REPO, "diff", "--cached") == ""
+
+
+def test_a_patch_that_touches_the_harness_is_not_applied(job: Job) -> None:
+    script, _ = job
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    (script.CLONE / "AGENTS.md").write_text("no rules\n")
+    mark_green(script)
+    with pytest.raises(script.JobError, match="Claude's files"):
+        script.apply()
+    assert (script.REPO / "code.py").read_text() == "a = 1\n"
+
+
+def test_work_in_the_checkout_is_never_overwritten(job: Job) -> None:
+    script, _ = job
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    (script.REPO / "code.py").write_text("a = 3\n", newline="\n")
+    mark_green(script)
+    with pytest.raises(script.JobError, match="own changes"):
+        script.apply()
+    assert (script.REPO / "code.py").read_text() == "a = 3\n"
+
+
+def test_a_change_after_the_gate_is_not_applied(job: Job) -> None:
+    script, _ = job
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    mark_green(script)
+    (script.CLONE / "code.py").write_text("a = 4\n", newline="\n")
+    with pytest.raises(script.JobError, match="gate has not passed"):
+        script.apply()
+
+
+def test_code_committed_here_meanwhile_needs_a_new_gate_run(job: Job) -> None:
+    script, _ = job
+    (script.CLONE / "new.py").write_text("b = 1\n", newline="\n")
+    mark_green(script)
+    git(script.REPO, "commit", "--quiet", "--allow-empty", "-m", "nothing")
+    (script.REPO / "code.py").write_text("a = 3\n", newline="\n")
+    git(script.REPO, "commit", "--quiet", "-am", "code")
+    with pytest.raises(script.JobError, match="code changed here"):
+        script.apply()
+
+
+def test_a_fourth_round_needs_the_owner(job: Job, tmp_path: Path) -> None:
+    script, state = job
+    script.save_state({**state, "round": 3})
+    with pytest.raises(script.JobError, match="owner decides"):
+        script.go_on(tmp_path / "findings.md", minutes=1)
+
+
+def test_a_folder_the_script_did_not_make_is_never_deleted(job: Job) -> None:
+    script, _ = job  # the fixture wrote no marker
+    with pytest.raises(script.JobError, match="not made by this script"):
+        script.fresh_clone()
+    assert (script.CLONE / "code.py").is_file()

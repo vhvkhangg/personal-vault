@@ -5,17 +5,14 @@ decisions in the specs (`docs/modules/`) and plans (`docs/plans/`). Keep "Now" s
 session-start hook prints it every time.
 
 ## Now
-- **Phase 8 done** (2026-12-20), its phase review closed in 3 rounds. Next: **Phase 9
-  (UI)**, step **spec (Claude)**: first 2–3 design directions for the owner to pick
-  (`docs/roadmap.md` → Phase 9), in a fresh session.
-  Before it, in this order (owner, 2026-12-21): (1) the GPT-6.3-Astra review,
-  done, checked list in `docs/plans/pre9-review.md`, the owner decides; (2) the new workflow, Claude
-  calling Antigravity CLI to write code (`PROJECT-BRIEF.md` §11); (3) the accepted
-  findings and a faster gate, as its first trial. Codex writes no more code.
+- **Before Phase 9** (owner approved the list and its order, 2026-12-21;
+  `docs/plans/pre9-review.md`): group 1, new workflow. Built: `/implement`, Antigravity in
+  a sandboxed copy, review before push. Next: its first real job, a faster gate
+  (`docs/plans/pre9-1-gate.md`); then group 2 (16 small fixes), then **Phase 9 (UI)**,
+  spec first: 2–3 design directions for the owner to pick. Group 3 (sync and restore)
+  before the owner enters real data.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
-- Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
-  2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
 - Gate: ~35 min on the desktop (6 cores; 3 723 tests, measured 2026-12-21 with downloads
   running beside it). The canary scan is most of it: 950 tests at 5–9 s each.
 - CI has not run since 2026-12-13: GitHub refuses the job over the account's billing.
@@ -46,8 +43,6 @@ fetch; answer probes in the canary scan use the canary question only.
 
 ## Owner actions
 - [ ] Desktop: create `.env` with `PV_ANSWER_MODEL=qwen3.5:9b` (owner guide → Hỏi trợ lý).
-- [ ] Codex on the desktop: open this folder and trust the project, or its guard hook and
-      settings stay off.
 - [ ] GitHub → Settings → Billing & plans: clear the payment problem so CI runs again.
 - [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`
       (a folder inside Google Drive for desktop) to `.env`; the laptop alone is enough
@@ -59,5 +54,5 @@ fetch; answer probes in the canary scan use the canary question only.
 
 ## Resume
 After a usage-limit reset, say "tiếp tục" in the same session. In a new session run
-`/resume` in Claude Code: it reads this file and git state, says whose turn it is, and
-continues Claude's step or gives the words to type in Codex.
+`/resume` in Claude Code: it reads this file, git state and the open Antigravity job, and
+continues.

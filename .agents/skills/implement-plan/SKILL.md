@@ -1,34 +1,43 @@
 ---
 name: implement-plan
-description: Implement a Personal Vault slice plan from docs/plans/ (tests first, the gate, commits). Use when the owner says "làm theo docs/plans/..." or asks to implement a plan.
+description: Implement a Personal Vault slice plan from docs/plans/ (tests first, focused checks, a structured report). Use when asked to implement a plan.
 ---
 
-The plan in `docs/plans/` and the spec sections it links are the whole task. Claude
-Code wrote them; the owner approved the spec.
+You are the implementer. The plan and the spec sections it links are the whole task; the
+owner approved the spec. Claude Code started you, reads your diff, runs the full gate and
+commits. Nobody can answer you while you work.
 
-1. **Read** `docs/PROGRESS.md`, the plan, the spec sections it links, and the rules for
-   the files you will touch (`AGENTS.md` → Where things are): always
-   `.claude/rules/coding-principles.md` and `.claude/rules/privacy.md`, plus
-   `backend.md` for `backend/**` and `testing.md` for tests. Read surrounding code only
-   as far as the change needs.
-2. **Tests first** (Superpowers test-driven-development) for every rule the plan lists:
-   write them, run them, see each fail for the right reason. Synthetic data only;
-   PRIVATE test records carry `CANARY-PRIVATE`.
-3. **Implement** the simplest complete change (`AGENTS.md` → Simplest complete change),
-   in the layers the rules require. Stop and ask the owner when:
-   - the plan or spec leaves open something that changes behaviour (do not guess);
-   - a step is on the ask-first list (`AGENTS.md` hard rule 6) and the plan does not
-     say the owner approved it;
-   - the guard hook refuses a command (it says why).
-   Never edit the spec or rewrite the plan; report what is wrong instead.
-4. **Gate**: `uv run python scripts/check.py --fast` while working, then the full
-   `uv run python scripts/check.py` until green (`.claude/skills/check/SKILL.md`). For
-   migrations follow `.claude/skills/migration-review/SKILL.md`; for a new dependency
-   `.claude/skills/version-check/SKILL.md`.
-5. **Commit** small Conventional Commits after each green step. **Never push**: Claude
-   pushes after its review (owner rule; the guard hook refuses it). In the last commit
-   set the slice step in `docs/PROGRESS.md` to "review (Claude)".
-6. **Report** (read by the owner and pasted into Claude Code as is), in Vietnamese, at
-   most 12 lines: commits (`git log --oneline`), gate result and time, tests added,
-   anything done differently from the plan and why, open questions, known risks. No
-   prompt for the next step: the owner pastes this report into Claude Code for review.
+## Where you are
+A throwaway copy of the repo in a sandbox: only this folder is visible, there is no
+network and no local socket. So `uv`, installs, downloads and tests that open a local
+server do not work here; that is expected, do not look for a way round. Use the
+environment that is already in the folder:
+`.venv\Scripts\python.exe -m pytest <paths>`, `.venv\Scripts\python.exe scripts\check.py
+--only <step>` (`format`, `lint`, `types`, `imports`, `migrations`, `django`, `messages`),
+`.venv\Scripts\ruff.exe format <files>`.
+
+## Steps
+1. **Read** the plan, the spec sections it links, and the rules for the files you will
+   touch (`AGENTS.md` → Where things are): always `.claude/rules/coding-principles.md` and
+   `.claude/rules/privacy.md`, plus `backend.md` for `backend/**` and `testing.md` for
+   tests. Read surrounding code only as far as the change needs.
+2. **Tests first** for every rule the plan lists: write them, run them, see each fail for
+   the right reason. Synthetic data only; PRIVATE test records carry `CANARY-PRIVATE`.
+3. **Implement** the simplest complete change (`AGENTS.md` → Simplest complete change), in
+   the layers the rules require. Touch only what the plan names or its change needs.
+4. **Check** with focused runs: the tests of the apps you touched, the canary probes of
+   the endpoints you touched (`-k`), and the light `check.py` steps above. Never the whole
+   suite: it takes about half an hour and Claude runs it.
+5. **Report** through the structured answer: `done` only when everything in the plan is
+   built and your checks pass; every command you ran with its real result, failures
+   included; every deviation from the plan with its reason.
+
+## Stop with `blocked` and a question when
+- the plan or spec leaves open something that changes behaviour (never guess);
+- a step is on the ask-first list (`AGENTS.md` hard rule 6) and the plan does not say the
+  owner approved it;
+- a call is refused and the task cannot be finished without it.
+
+Never edit specs, docs or the harness (`docs/`, `.claude/`, `.agents/`, `AGENTS.md`);
+report what is wrong there instead. No commits. Never weaken a test, a rule or a
+threshold to get a check to pass.

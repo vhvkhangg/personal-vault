@@ -1,30 +1,41 @@
 # Workflow
 
 How work is done in this repo. Summary and roles in [AGENTS.md](../AGENTS.md); owner
-decisions in [PROJECT-BRIEF.md §11](PROJECT-BRIEF.md). Superpowers (installed in Claude
-Code and in Codex) is the process engine with three overrides: questions are batched,
-work happens on `main`, plans and specs live in `docs/plans/` and `docs/modules/`.
-
-## Roles (owner, 2026-12-08)
-
-Claude Code writes specs and plans, reviews, and keeps docs and the harness. Codex
-implements. The owner approves and passes work between them: Claude ends each run with
-the next step and, when it is Codex's, the prompt to paste; Codex ends with its report,
-which the owner pastes into Claude Code for review. Each slice starts in a fresh session.
+decisions in [PROJECT-BRIEF.md §11](PROJECT-BRIEF.md). Superpowers is the process engine
+with three overrides: questions are batched, work happens on `main`, plans and specs live
+in `docs/plans/` and `docs/modules/`.
 
 ## Slice steps
 
-| # | Step | Who | Start with |
+| # | Step | Who | How |
 |:-|:-|:-|:-|
 | 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
-| 2 | **Plan** in `docs/plans/<phase>-<slice>.md` for Codex; commit, push | Claude | (same run) |
-| 3 | **Tests first** for business and privacy rules, then **implement**, gate green, commit (no push) | Codex | "làm theo `docs/plans/<plan>.md`" |
-| 4 | **Review**: gate, `code-reviewer`, `privacy-reviewer` when the diff touches selectors, API, search, export, sync or RAG; findings into the plan's `## Review` | Claude | paste Codex's report, or `/review` |
-| 5 | **Fix** findings, gate green, commit (no push) | Codex | "sửa theo mục Review trong `docs/plans/<plan>.md`" |
-| 6 | Repeat 4–5 until no blocker or important remains (max 3 rounds, then the owner) | | |
-| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of the clean `/review`) |
+| 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; local commit | Claude | (same run) |
+| 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Antigravity | `/implement` → `implement.py start` |
+| 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex for sync, privacy or money while it lasts | Claude | `/review` |
+| 5 | **Fix** the findings, same conversation; back to 4. At most 3 rounds, then the owner | Antigravity | `implement.py continue` |
+| 6 | **Gate** on the reviewed code, once; then apply, commit, push | Claude | `implement.py check`, `apply` |
+| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of `/review`) |
 
-Each slice ends with something the owner can use, at least through Django admin.
+Claude runs steps 2–7 without the owner (owner, 2026-12-21). Each slice ends with
+something the owner can use, at least through Django admin.
+
+## How the implementer is fenced in
+
+- `scripts/implement.py` gives it a throwaway clone in `~/pv-agent/repo`, without a remote,
+  and starts Antigravity with its Windows sandbox on: commands see only that folder, no
+  network, no local sockets (tested 2026-12-21).
+- `.claude/hooks/implementer_guard.py` covers its file tools and refuses to leave the
+  sandbox, unknown tools, `.env`, docs and the harness. Antigravity lets a call through if
+  a hook crashes, so the script proves both barriers before the first job of every new
+  Antigravity or guard version, and refuses to go on if they do not hold.
+- Its work comes back as a patch, compared through our own git. `apply` takes only the
+  exact patch the gate passed on, and none that touches docs or the harness.
+- The gate runs outside the sandbox (it needs PyPI and sockets), so Claude reads the diff
+  before running it. Job files (answers, patches, refused calls) stay in
+  `~/pv-agent/jobs/`.
+- Google permits calling the unmodified `agy -p` from another tool (its FAQ, checked
+  2026-12-21); never read or reuse its sign-in tokens.
 
 ## Questions to the owner
 
@@ -33,7 +44,7 @@ can accept with "ok". Claims are labelled verified / inference / assumption / es
 
 ## Review protocol
 
-- Reviewers get only: the diff, the slice spec and plan paths, `AGENTS.md` and rules
+- Reviewers get only: the diff as a patch file, the slice spec and plan paths, `AGENTS.md` and rules
   (they read them), and the check command. Never the author's reasoning, chat history, real data or
   secrets. Reviewers are read-only (Read, Grep, Glob).
 - Severity: **blocker** (wrong result, data loss, security or privacy hole),
@@ -55,15 +66,15 @@ rules apply. Findings are fixed before the next phase starts.
 - Work on `main`. A branch only for risky changes (large migration, sync format).
 - Conventional Commits 1.0 in English, small commits: `feat(vault): …`,
   `fix(users): …`, `docs: …`, `chore(harness): …`, `test(…)`, `refactor(…)`.
-- Commit after every green step. Codex commits code and never pushes; Claude commits
-  specs, plans, reviews and docs, and pushes everything once its own gate run in
-  `/review` is green (owner, 2026-12-08). CI repeats the gate on
-  GitHub Actions (`windows-latest`).
+- Only Claude commits and pushes. Code is pushed after its review and a green gate, never
+  before; docs-only changes need no gate. CI repeats the gate on GitHub Actions
+  (`windows-latest`).
 - Never force-push or rewrite history without the owner.
 
 ## Definition of Done
 
-- [ ] `/check` green and CI green.
+- [ ] `/check` green and CI green (CI has been off since 2026-12-13 over billing; until it
+      is back, the local gate decides).
 - [ ] Tests for the slice's business and privacy rules, including the canary scan when
       the slice touches data.
 - [ ] The owner's experience (owner, 2026-12-13): what the owner sees and types reads
@@ -93,4 +104,4 @@ a Django app label.
 ## Report when done
 
 At most 10 lines, in Vietnamese: what changed, test results, remaining risks, and the
-next step: who does it (owner, Claude or Codex) and the exact words to type.
+next step. The owner is asked only for decisions and things only they can do.

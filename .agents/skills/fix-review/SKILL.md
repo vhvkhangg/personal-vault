@@ -1,17 +1,15 @@
 ---
 name: fix-review
-description: Fix the review findings Claude Code wrote into a plan's "## Review" section. Use when the owner says "sửa theo mục Review trong docs/plans/..." or asks to fix review findings.
+description: Fix the review findings Claude Code sends after reading your diff. Use when given review findings to fix.
 ---
 
-1. Read the plan's `## Review` section and, for each finding, the code at its
-   `file:line` and the rules for that file (`AGENTS.md` → Where things are).
-2. For every **blocker** and **important** finding: first a test that fails because of
-   the problem (when it is a behaviour), then the smallest fix. Nits only when trivial.
-   If you disagree with a finding, do not fix it: say why in the report, with the line
+Same place, limits and report as `implement-plan`.
+
+1. For each finding, read the code at its `file:line` and the rules for that file.
+2. For every **blocker** and **important** finding: first a test that fails because of the
+   problem (when it is a behaviour), then the smallest fix. Nits only when trivial.
+   If you disagree with a finding, do not fix it: say why in `deviations`, with the line
    and a scenario.
-3. Gate: `uv run python scripts/check.py` green.
-4. Commit (Conventional Commits, `fix(<app>): ...`); never push. Do not edit the plan
-   or the spec: Claude Code records the outcome there.
-5. Report like `implement-plan` step 6: commits, gate, and for each finding
-   `fixed in <short hash>` or `not fixed: <reason>`. No prompt for the next step: the
-   owner pastes this report into Claude Code.
+3. Look for the same mistake elsewhere in your own diff and fix it there too.
+4. Focused checks again, then the report: in `summary`, one line per finding, `fixed` or
+   `not fixed: <reason>`.

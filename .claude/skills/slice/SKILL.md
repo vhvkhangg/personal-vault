@@ -1,6 +1,6 @@
 ---
 name: slice
-description: Prepare one feature slice for Codex (spec → owner approval → plan). Codex implements; /review follows.
+description: Prepare one feature slice (spec → owner approval → plan), then run /implement.
 argument-hint: "[module] [slice name]"
 disable-model-invocation: true
 ---
@@ -30,12 +30,11 @@ and the code the slice will touch (enough to name files and functions in the pla
    - defaults, order and empty states are stated; no dead end (a refusal says what to
      do instead);
    - nothing from another slice or "for later" crept in.
-3. **Plan.** Write `docs/plans/<phase>-<slice>.md` for Codex (`CLAUDE.md` → Plans for
-   Codex): goal, files and functions, tests to write first, approved ask-first items,
+3. **Plan.** Write `docs/plans/<phase>-<slice>.md` (`CLAUDE.md` → Plans for the
+   implementer): goal, files and functions, tests to write first, approved ask-first items,
    risks, what the owner can use at the end, done when. No behaviour left open.
 4. **Cross-check** (adapted from Spec-Kit's analyze): every rule and walk-through in the
    spec has a test line in the plan, every test line traces back to the spec, and names
    (functions, fields, messages) match between the two. Fix the plan or the spec.
-5. **Hand over.** Update `docs/PROGRESS.md` (step: implementing, Codex), commit the docs
-   and push. End with the prompt for Codex in a code block:
-   `làm theo docs/plans/<phase>-<slice>.md`.
+5. **Go on.** Update `docs/PROGRESS.md` (step: implementing), commit the docs locally and
+   continue with `/implement docs/plans/<phase>-<slice>.md` without asking.
