@@ -941,13 +941,15 @@ even while it waits or a file before it is missing.
 - **A waiting delete hides**: a tombstone of an entry, or of a type with its own private flag
   (images), counts as a PRIVATE hide in `verified_hides`. Only in the other machine's bundles: a
   local hide for a delete in our own given-up files would clash with the peer's send-back.
-- **Files that cannot be received yet** (after a gap or an unreadable file; the other machine's
-  identity file does not open; our own push failed on the folder) are remembered in `SeenBundle`:
+- Moving to the trash is not a hide: a PUBLIC entry stays PUBLIC in the trash.
+- **Files that cannot be received yet** (after a gap or an unreadable file; an identity file, ours
+  or the other machine's, does not open; our own push failed on the folder) are remembered in `SeenBundle`:
   their hides, `gives_up` and SHA-256. It is never a receipt. The digest saves opening a file again
   (~2 s each, verified); a file with other content is opened again and its hides are added, never
   taken away.
 - These hides act as any waiting hide (enforced, and they guard an unhide). They end only with a
-  receipt: of that number (merged into the row's `pending_hides`), or of a bundle that gives it up
+  receipt: of that number (merged into the row's `pending_hides`; a hide the received file no longer holds was read from
+  a file since replaced, and is inherited like a given-up one), or of a bundle that gives it up
   (inherited with the others).
 - A remembered file that vanished proves a bundle is missing: the problem line and its "nhờ gửi
   lại" button stay.
