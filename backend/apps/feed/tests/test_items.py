@@ -196,3 +196,57 @@ def test_items_are_visible_in_public_exactly_for_live_public_sources(
             list(selectors.list_items(mode=PUBLIC).values_list("source_id", flat=True)) == expected
         )
         transaction.set_rollback(True)
+
+
+def test_changing_address_hides_old_items_until_restored_and_keeps_other_sources() -> None:
+    old_url = "https://old.test/rss"
+    new_url = "https://new.test/rss"
+    moved = source(url=old_url, name="Nguồn đổi")
+    other = source(url="https://other.test/rss", name="Nguồn khác")
+    fetcher = FakeFetcher(
+        {
+            old_url: FetchAnswer(200, rss(rss_item("old", title="Bài trang cũ"))),
+            other.url: FetchAnswer(200, rss(rss_item("stay", title="Bài nguồn khác"))),
+        }
+    )
+    services.fetch_sources([moved.pk, other.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    old_item = Item.objects.get(source=moved, key="old")
+    (saved_id,) = services.save_items([old_item.pk], mode=PUBLIC, now=T0).saved
+
+    # Change address with NO fetch.
+    services.update_source(moved.pk, mode=PUBLIC, now=T0, changes={"url": new_url})
+
+    assert list(selectors.list_items(mode=PUBLIC).values_list("key", flat=True)) == ["stay"]
+    assert list(selectors.list_items(mode=PRIVATE).values_list("key", flat=True)) == ["stay"]
+    assert (
+        list(
+            selectors.search_items(Item.objects.all(), "trang cũ", mode=PUBLIC).values_list(
+                "key", flat=True
+            )
+        )
+        == []
+    )
+    assert (
+        list(
+            selectors.search_items(Item.objects.all(), "trang cũ", mode=PRIVATE).values_list(
+                "key", flat=True
+            )
+        )
+        == []
+    )
+    assert selectors.get_source(moved.pk, mode=PUBLIC).item_count == 0
+    assert selectors.get_source(other.pk, mode=PUBLIC).item_count == 1
+    with pytest.raises(services.ItemNotFound):
+        services.save_items([old_item.pk], mode=PUBLIC, now=T0)
+    assert selectors.get_article(saved_id, mode=PUBLIC).pk == saved_id
+
+    # Put the old address back before any fetch -> items show again everywhere.
+    services.update_source(moved.pk, mode=PUBLIC, now=T0, changes={"url": old_url})
+    assert set(selectors.list_items(mode=PUBLIC).values_list("key", flat=True)) == {"old", "stay"}
+    assert list(
+        selectors.search_items(Item.objects.all(), "trang cũ", mode=PUBLIC).values_list(
+            "key", flat=True
+        )
+    ) == ["old"]
+    assert selectors.get_source(moved.pk, mode=PUBLIC).item_count == 1
+    assert services.save_items([old_item.pk], mode=PUBLIC, now=T0).already_saved == 1

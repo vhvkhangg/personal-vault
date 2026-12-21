@@ -291,7 +291,7 @@ def _record_fetch(
     moved = state is not None and state.fetched_url != current.url
     items = selectors.items_for_fetch(current.pk, mode=mode)
     if moved:
-        items.filter(in_latest_feed=True).update(in_latest_feed=False)
+        items.delete()
     code = None if isinstance(reply, FetchFailed) else reply.status
     added: list[UUID] = []
     if parsed is not None or code == 304:

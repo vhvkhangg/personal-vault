@@ -113,7 +113,7 @@ def test_source_add_and_new_address_fetch_after_save_and_keep_failure_warning(
     )
     feed.refresh_from_db()
     assert feed.url == next_url
-    assert Item.objects.filter(source=feed).count() == 1
+    assert Item.objects.filter(source=feed).count() == 0
 
 
 def test_item_list_filters_searches_links_and_supports_save_action(owner: Client) -> None:
@@ -295,3 +295,23 @@ def test_source_admin_trashes_and_restoring_brings_back_existing_items(owner: Cl
     assert "0 bài mới." in owner.get(ITEMS).content.decode()
     vault.restore_entry(feed.pk, mode=PRIVATE, now=T0 + timedelta(seconds=1))
     assert "Bài thử" in owner.get(ITEMS).content.decode()
+
+
+def test_admin_lists_hide_items_of_a_moved_source_until_address_is_put_back(owner: Client) -> None:
+    old_url = FEED_URL
+    new_url = "https://moved.test/rss"
+    feed = source(url=old_url)
+    fake = FakeFetcher({old_url: FetchAnswer(200, rss(rss_item("old", title="Bài trang cũ")))})
+    services.fetch_sources([feed.pk], mode=PRIVATE, now=T0, fetcher=fake)
+    assert "Bài trang cũ" in owner.get(ITEMS).content.decode()
+
+    services.update_source(feed.pk, mode=PRIVATE, now=T0, changes={"url": new_url})
+    items_html = owner.get(ITEMS).content.decode()
+    assert "Bài trang cũ" not in items_html
+    assert "0 bài mới." in items_html
+    source_list = owner.get(SOURCES).context["cl"].result_list
+    assert [row.item_count for row in source_list] == [0]
+
+    services.update_source(feed.pk, mode=PRIVATE, now=T0, changes={"url": old_url})
+    assert "Bài trang cũ" in owner.get(ITEMS).content.decode()
+    assert [row.item_count for row in owner.get(SOURCES).context["cl"].result_list] == [1]

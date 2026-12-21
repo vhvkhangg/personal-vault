@@ -336,4 +336,64 @@ def test_changing_source_address_never_reuses_previous_sites_validators() -> Non
     after = FakeFetcher({new_url: FetchAnswer(200, rss())})
     services.fetch_sources([feed.pk], mode=PUBLIC, now=later, fetcher=after)
     assert after.calls == [(new_url, "", "")]
-    assert Item.objects.filter(source=feed, key="one").exists()
+    assert not Item.objects.filter(source=feed, key="one").exists()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        FetchAnswer(200, rss(rss_item("one", title="Tiêu đề trang mới"))),
+        FetchAnswer(304),
+        FetchAnswer(403),
+        FetchFailed(FetchOutcome.NETWORK),
+    ],
+    ids=["200", "304", "403", "network"],
+)
+def test_fetch_after_address_change_deletes_old_items_and_keeps_other_sources_and_saved(
+    reply: FetchAnswer | FetchFailed,
+) -> None:
+    feed = source(url="https://old.test/rss", name="Nguồn đổi")
+    other = source(url="https://other.test/rss", name="Nguồn khác")
+    initial = FakeFetcher(
+        {
+            feed.url: FetchAnswer(
+                200,
+                rss(rss_item("one", title="Tiêu đề cũ"), rss_item("two", title="Bài cũ khác")),
+                '"v1"',
+                "old",
+            ),
+            other.url: FetchAnswer(200, rss(rss_item("stay", title="Bài nguồn khác"))),
+        }
+    )
+    services.fetch_sources([feed.pk, other.pk], mode=PUBLIC, now=T0, fetcher=initial)
+    old_one = Item.objects.get(source=feed, key="one")
+    (saved_id,) = services.save_items([old_one.pk], mode=PUBLIC, now=T0).saved
+
+    new_url = "https://new.test/rss"
+    later = T0 + timedelta(hours=1)
+    services.update_source(feed.pk, mode=PUBLIC, now=later, changes={"url": new_url})
+
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=later, fetcher=FakeFetcher({new_url: reply}))
+
+    assert not Item.objects.filter(source=feed, key="two").exists()
+    if isinstance(reply, FetchAnswer) and reply.status == 200:
+        reused = Item.objects.get(source=feed, key="one")
+        assert reused.title == "Tiêu đề trang mới"
+        assert selectors.get_source(feed.pk, mode=PUBLIC).item_count == 1
+    else:
+        assert not Item.objects.filter(source=feed).exists()
+        assert selectors.get_source(feed.pk, mode=PUBLIC).item_count == 0
+    assert selectors.get_article(saved_id, mode=PUBLIC).pk == saved_id
+    assert list(
+        selectors.list_items(mode=PUBLIC, source_id=other.pk).values_list("key", flat=True)
+    ) == ["stay"]
+
+
+def test_failed_fetch_of_unchanged_address_keeps_items_visible() -> None:
+    feed = source()
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("keep", title="Giữ lại")))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    fetcher.answers[feed.url] = FetchFailed(FetchOutcome.NETWORK)
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(hours=1), fetcher=fetcher)
+    assert list(selectors.list_items(mode=PUBLIC).values_list("key", flat=True)) == ["keep"]
+    assert selectors.get_source(feed.pk, mode=PUBLIC).item_count == 1

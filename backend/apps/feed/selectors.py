@@ -5,7 +5,8 @@ from datetime import date, datetime, time
 from typing import Literal
 from uuid import UUID
 
-from django.db.models import Count, Exists, OuterRef, QuerySet, Subquery
+from django.db.models import Count, Exists, F, IntegerField, OuterRef, QuerySet, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from apps.feed.models import ITEM_COUNT, SAVED, SOURCE_NAME, Article, Item, Source
@@ -24,10 +25,18 @@ def list_sources(
     sources = Source.objects.order_by("-updated_at", "-created_at", "-id")
     if favorite is not None:
         sources = sources.filter(favorite=favorite)
+    count = (
+        _visible_items(mode=mode)
+        .filter(source_id=OuterRef("pk"))
+        .order_by()
+        .values("source")
+        .annotate(total=Count("pk"))
+        .values("total")
+    )
     return (
         vault.entry_rows(sources, mode=mode, tag_ids=tag_ids)
         .select_related("fetchstate")
-        .annotate(**{ITEM_COUNT: Count("items")})
+        .annotate(**{ITEM_COUNT: Coalesce(Subquery(count, output_field=IntegerField()), 0)})
     )
 
 
@@ -86,12 +95,19 @@ def get_article(entry_id: UUID, *, mode: PrivacyMode) -> Article:
     return article
 
 
-def _visible_items(*, mode: PrivacyMode) -> QuerySet[Item]:
-    return vault.visible_children(Item.objects.all(), mode=mode, owner="source")
+def _visible_items(queryset: QuerySet[Item] | None = None, *, mode: PrivacyMode) -> QuerySet[Item]:
+    base = Item.objects.all() if queryset is None else queryset
+    return vault.visible_children(base, mode=mode, owner="source").filter(
+        source__fetchstate__fetched_url=F("source__url")
+    )
 
 
 def items_for_fetch(source_id: UUID, *, mode: PrivacyMode) -> QuerySet[Item]:
-    return _visible_items(mode=mode).filter(source_id=source_id)
+    # All stored items of the visible source, regardless of FetchState, so a moved
+    # source's old items can be deleted and a first fetch can count its new items.
+    return vault.visible_children(
+        Item.objects.filter(source_id=source_id), mode=mode, owner="source"
+    )
 
 
 def _with_item_fields(items: QuerySet[Item], *, mode: PrivacyMode) -> QuerySet[Item]:
@@ -117,7 +133,7 @@ def list_items(
 
 
 def search_items(queryset: QuerySet[Item], text: str, *, mode: PrivacyMode) -> QuerySet[Item]:
-    visible = vault.visible_children(queryset, mode=mode, owner="source")
+    visible = _visible_items(queryset, mode=mode)
     # A public item can have a saved copy visible only in PRIVATE mode.
     items = _with_item_fields(visible, mode=mode)
     term = normalize_name(text)

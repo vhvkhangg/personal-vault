@@ -18,6 +18,7 @@ from django.db import connection
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
 from apps.feed.adapters import FetchAnswer
+from apps.feed.models import Item as FeedItem
 from apps.feed.tests.factories import FakeFetcher, rss, rss_item, source
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.finance import selectors as finance_reads
@@ -254,12 +255,19 @@ def test_fetch_after_a_synced_source_move_keeps_validators_with_the_old_address(
     )
     assert services.apply_received(now=NOW) == 1
     assert feed_reads.get_source(original.pk, mode=PRIVATE).url == address
+    old_item = FeedItem.objects.get(source=original, key="old")
+    assert list(feed_reads.list_items(mode=PRIVATE)) == []
+    assert list(feed_reads.search_items(FeedItem.objects.all(), "Bài thử", mode=PRIVATE)) == []
+    assert feed_reads.get_source(original.pk, mode=PRIVATE).item_count == 0
+    with pytest.raises(feed.ItemNotFound):
+        feed.save_items([old_item.pk], mode=PRIVATE, now=NOW)
     next_fetch = FakeFetcher({address: FetchAnswer(503)})
     for offset in (1, 2):
         feed.fetch_sources(
             [original.pk], mode=PRIVATE, now=NOW + timedelta(seconds=offset), fetcher=next_fetch
         )
     assert next_fetch.calls == [(address, "", ""), (address, "", "")]
+    assert not FeedItem.objects.filter(source=original).exists()
 
 
 @pytest.mark.django_db
