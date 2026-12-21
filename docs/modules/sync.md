@@ -725,7 +725,8 @@ so the first of them carried every change the backup still held as unsent.
   newest own bundle that carried it, so a later "send again" carries it, deletes included. A
   held own change is never closed by its own resend, and a hide in an own version whose rev is
   already here is still taken (review, 2026-12-21). A resend made by "Giữ bản máy này" is
-  marked sent only by the push that seals it, never by an own bundle received later. Changes
+  marked sent only by the push that seals it, never by an own bundle received later, until a
+  newer version built on it settles here. Two own versions of one rev keep the stricter hide. Changes
   already here are skipped: the same rev, or a rev anywhere in this machine's own
   history of the record (no time limit; a bundle left by a crash, then edited again).
 - Push never holds a change back: a local change to a record with an open own conflict
