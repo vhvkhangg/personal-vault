@@ -26,6 +26,9 @@ Spec: `vault.md` → A form opened before a change.
   changes count; saving twice with "Lưu và tiếp tục chỉnh sửa" works; a feed fetch does not
   make its source stale; a collection item changed, added, removed or moved elsewhere.
 
+- While there: the comment "Deleting moves to the trash (vault)…" in `admin_kit.py` belongs
+  above `get_deleted_objects`, not above `format_delete_refusal`.
+
 ## 2. An image's hide wins at once (A2)
 Spec: `sync.md` → Slice 4 (the hide rule) and Slice 5 (Never un-hide by resolving),
 `media.md` → Privacy notes.
@@ -64,7 +67,8 @@ An entry or image set Riêng tư on the other machine hides at once even while a
 gap waits; the rest of the list. Bundles behind a missing number stay for group 3 (C6).
 
 ## Checks to run
-The tests of `vault`, `sync`, `media`, `collection`, `finance`, `feed`, `knowledge`,
+Each app's tests in a run of its own, so one that hangs is seen at once (the skill names the
+tests that cannot run in the sandbox). The tests of `vault`, `sync`, `media`, `collection`, `finance`, `feed`, `knowledge`,
 `location`, `fiction`, `film`; `backend/tests/test_architecture.py`, `test_owner_text.py`,
 `test_outbox_complete.py`; the canary with `-k` on media, and its self-tests; then
 `check.py --only format`, `lint`, `types`, `imports`, `migrations`, `messages`.
