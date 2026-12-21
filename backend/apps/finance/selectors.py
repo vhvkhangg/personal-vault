@@ -169,6 +169,20 @@ def get_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> LedgerEntry:
     return entry
 
 
+def wallet_currency(wallet_id: UUID, *, mode: PrivacyMode) -> UUID | None:
+    """Stored currency for sync checks, including trashed wallets."""
+    if mode is not PrivacyMode.PRIVATE:
+        return None
+    return Wallet.objects.filter(pk=wallet_id).values_list("currency_id", flat=True).first()
+
+
+def wallet_has_entries(wallet_id: UUID, *, mode: PrivacyMode) -> bool:
+    """Whether any transaction names this wallet on either side, visible or not."""
+    if mode is not PrivacyMode.PRIVATE:
+        return False
+    return LedgerEntry.objects.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id)).exists()
+
+
 def wallet_entry_dates(wallet_id: UUID, *, mode: PrivacyMode) -> date | None:
     """Earliest transaction for guards, including transfers to or from trashed wallets."""
     if mode is not PrivacyMode.PRIVATE:

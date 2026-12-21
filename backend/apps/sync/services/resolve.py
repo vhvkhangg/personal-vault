@@ -241,7 +241,7 @@ def _delete_here(found: _Open) -> None:
     try:
         with transaction.atomic():
             delete_received(conflict.entity, conflict.entity_id)
-    except ProtectedError, RestrictedError:
+    except IntegrityError, ProtectedError, RestrictedError:
         raise TakeClash from None
 
 

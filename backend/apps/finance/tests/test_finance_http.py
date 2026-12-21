@@ -261,15 +261,31 @@ def test_wallet_admin_add_defaults_and_shows_service_validation() -> None:
     assert Wallet.objects.get().opened_on == timezone.localdate()
 
 
-def test_wallet_admin_currency_change_uses_the_same_rules_as_the_api() -> None:
+def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
     client = _private_admin()
     usd, vnd = currency_id("USD"), currency_id("VND")
     opened_on = date(2024, 3, 1)
     wallet = make_wallet(currency_id=usd, opening_balance="1500000.00", opened_on=opened_on)
+
+    add_form = client.get("/admin/finance/wallet/add/").context["adminform"].form
+    assert (
+        add_form["currency"].help_text == "Chọn đúng ngay từ đầu: thêm ví rồi thì không đổi được."
+    )
+
     url = f"/admin/finance/wallet/{wallet.pk}/change/"
+    change_page = client.get(url)
+    assert change_page.status_code == 200
+    assert "currency" not in change_page.context["adminform"].form.fields
+    html = change_page.content.decode()
+    assert 'name="currency"' not in html
+    assert "USD · Đô la Mỹ" in html
+    assert (
+        "Ví không dùng nữa thì chọn ô này. Ví đã đóng không nhận giao dịch mới. "
+        "Ví đã có giao dịch thì chỉ đóng được, không xóa được."
+    ) in html
+
     values = {
         "wallet_type": "cash",
-        "currency": vnd,
         "opened_on": opened_on.isoformat(),
         "opening_balance_text": "1500000.00",
         "note": wallet.note,
@@ -289,26 +305,41 @@ def test_wallet_admin_currency_change_uses_the_same_rules_as_the_api() -> None:
     )
     assert SyncChange.objects.count() == before
 
-    assert client.post(url, values).status_code == 302
-    wallet.refresh_from_db()
-    assert (wallet.currency_id, wallet.opening_balance, wallet.opened_on) == (
-        vnd,
-        1500000,
-        opened_on,
-    )
+    # Forged POST trying to change currency is refused without writing, with or without entries.
+    category = make_category("Chi")
+    for with_entry in (False, True):
+        if with_entry:
+            services.create_ledger_entry(
+                mode=PRIVATE,
+                now=NOW,
+                flow="expense",  # type: ignore[arg-type]
+                wallet_id=wallet.pk,
+                category_id=category.pk,
+                amount="1.00",
+                note=CANARY,
+            )
+        before_try, rev = SyncChange.objects.count(), wallet.rev
+        forged = client.post(url, {**values, "currency": str(vnd)})
+        assert forged.status_code == 200
+        assert services.WalletCurrencyFixed.public_message in forged.content.decode()
+        api_refused = client.patch(
+            f"/api/wallets/{wallet.pk}", {"currency": str(vnd)}, content_type=FORMAT
+        )
+        assert api_refused.status_code == 400
+        assert api_refused.json() == {"detail": services.WalletCurrencyFixed.public_message}
+        wallet.refresh_from_db()
+        assert (wallet.currency_id, wallet.rev) == (usd, rev)
+        assert SyncChange.objects.count() == before_try
 
-    other = make_wallet(currency_id=usd, opening_balance="12.34")
-    rejected = client.post(
-        f"/admin/finance/wallet/{other.pk}/change/", {**values, "opening_balance_text": "12.34"}
+    # Sending the same currency again is accepted by both API and admin.
+    assert (
+        client.patch(
+            f"/api/wallets/{wallet.pk}", {"currency": str(usd)}, content_type=FORMAT
+        ).status_code
+        == 200
     )
-    assert rejected.status_code == 200
-    changed = client.patch(f"/api/wallets/{other.pk}", {"currency": str(vnd)}, content_type=FORMAT)
-    assert changed.status_code == 400
-    assert changed.json() == {"detail": services.CurrencyChangeLosesDecimals.public_message}
-    errors = rejected.context["adminform"].form.errors
-    assert errors["opening_balance_text"] == [changed.json()["detail"]]
-    other.refresh_from_db()
-    assert (other.currency_id, other.opening_balance) == (usd, 1234)
+    assert client.post(url, {**values, "currency": str(usd)}).status_code == 302
+    assert client.post(url, values).status_code == 302
 
 
 def test_wallet_admin_orders_filters_and_shows_grouped_balances() -> None:

@@ -12,6 +12,7 @@ from uuid import UUID
 
 from django.db import transaction
 
+from apps.vault import delete_guards
 from apps.vault.hide_guards import pending_hide
 from apps.vault.kinds import NO_PUBLIC_PIN, PUBLIC_PIN_RULES
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry
@@ -106,6 +107,7 @@ def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: date
 @transaction.atomic
 def trash_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
     entry = get_entry(entry_id, mode=mode)  # live only: trashing twice is "not found"
+    delete_guards.check_delete(entry.kind, entry.pk)
     entry.deleted_at = now
     save_with_stamp(entry, now=now, fields=["deleted_at"])
     return entry
@@ -122,7 +124,9 @@ def restore_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
 @transaction.atomic
 def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
     """Delete a trashed entry for good, with its child records (cascade)."""
-    delete_record(get_trashed_entry(entry_id, mode=mode))
+    entry = get_trashed_entry(entry_id, mode=mode)
+    delete_guards.check_delete(entry.kind, entry.pk)
+    delete_record(entry)
 
 
 @transaction.atomic
@@ -130,4 +134,8 @@ def empty_trash(*, mode: PrivacyMode) -> None:
     """Purge every trashed entry this mode can see; returns nothing, so PUBLIC mode never
     learns how many PRIVATE entries stay behind."""
     for entry in in_trash(Entry.objects.all(), mode=mode):  # one tombstone each (sync)
+        try:
+            delete_guards.check_delete(entry.kind, entry.pk)
+        except VaultError:
+            continue
         delete_record(entry)

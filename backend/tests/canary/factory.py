@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from django.conf import settings
+from django.utils import timezone
 
 from apps.assistant.adapters import pack, write_rows
 from apps.assistant.indexing import index_source
@@ -24,7 +25,7 @@ from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
 from apps.finance import services as finance
-from apps.finance.models import Category, CategoryFlow, LedgerFlow, Wallet, WalletType
+from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
 from apps.knowledge.services import create_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
@@ -199,6 +200,7 @@ def build_fixtures() -> Fixtures:
         trash_entry(entry_id, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
+    _received_trashed_wallet_ledger(fixtures)
     return fixtures
 
 
@@ -816,9 +818,8 @@ def _categories(fixtures: Fixtures) -> None:
 def _ledger(fixtures: Fixtures) -> None:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
     wallets = {wallet.wallet_type: wallet for wallet in Wallet.objects.all()}
-    cash, bank, usd, trash = (
-        wallets[kind]
-        for kind in (WalletType.CASH, WalletType.BANK, WalletType.SAVINGS, WalletType.OTHER)
+    cash, bank, usd = (
+        wallets[kind] for kind in (WalletType.CASH, WalletType.BANK, WalletType.SAVINGS)
     )
     expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name=f"Synthetic child {CANARY}")
     income = Category.objects.get(flow=CategoryFlow.INCOME, name=f"Synthetic child {CANARY}")
@@ -832,7 +833,7 @@ def _ledger(fixtures: Fixtures) -> None:
             amount="45000",
             note=f"Synthetic expense {CANARY}",
         )
-        for wallet in (cash, bank, trash)
+        for wallet in (cash, bank)
     ]
     rows.extend(
         [
@@ -855,20 +856,39 @@ def _ledger(fixtures: Fixtures) -> None:
                 to_amount="2540000",
                 note=f"Synthetic conversion {CANARY}",
             ),
-            finance.create_ledger_entry(
-                mode=mode,
-                now=now,
-                flow=LedgerFlow.TRANSFER,
-                wallet_id=cash.pk,
-                to_wallet_id=trash.pk,
-                amount="70000",
-                note=f"Synthetic transfer to a trashed wallet {CANARY}",
-            ),
         ]
     )
     fixtures.private_wallet = cash.pk
     fixtures.private_ids.extend(entry.pk for entry in rows)
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
+
+
+def _received_trashed_wallet_ledger(fixtures: Fixtures) -> None:
+    """Build entries on a trashed wallet the way it can still arise: received from peer."""
+    today = timezone.localdate(SystemClock().now())
+    wallets = {wallet.wallet_type: wallet for wallet in Wallet.objects.all()}
+    cash, trash = wallets[WalletType.CASH], wallets[WalletType.OTHER]
+    expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name=f"Synthetic child {CANARY}")
+    rows = [
+        LedgerEntry.objects.create(
+            flow=LedgerFlow.EXPENSE,
+            wallet=trash,
+            category=expense,
+            amount=45000,
+            occurred_on=today,
+            note=f"Synthetic expense {CANARY}",
+        ),
+        LedgerEntry.objects.create(
+            flow=LedgerFlow.TRANSFER,
+            wallet=cash,
+            to_wallet=trash,
+            amount=70000,
+            to_amount=70000,
+            occurred_on=today,
+            note=f"Synthetic transfer to a trashed wallet {CANARY}",
+        ),
+    ]
+    fixtures.private_ids.extend(entry.pk for entry in rows)
 
 
 def delete_private(fixtures: Fixtures) -> None:

@@ -247,3 +247,214 @@ def test_sync_holds_a_received_category_flow_change(keys: FakeKeys, drive: Path)
     assert conflict.kind == ConflictKind.CLASH
     category.refresh_from_db()
     assert (category.flow, category.rev) == (CategoryFlow.EXPENSE, old_rev)
+
+
+@pytest.mark.django_db
+def test_sync_accepts_a_new_received_wallet(keys: FakeKeys, drive: Path) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance.tests.factories import make_wallet
+    from apps.sync.tests.laptop import forget, item, record_now
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    wallet = make_wallet("Ví mới")
+    incoming = record_now("vault.entry", wallet.pk)
+    assert incoming is not None
+    wallet_id, wallet_rev, wallet_currency = wallet.pk, wallet.rev, wallet.currency_id
+    forget(wallet_id)
+
+    deliver(drive, [item("vault.entry", wallet_id, base=None, rev=wallet_rev, record=incoming)])
+    assert services.apply_received(now=NOW) == 1
+    assert not Conflict.objects.exists()
+    received = finance_selectors.get_wallet(wallet_id, mode=PrivacyMode.PRIVATE)
+    assert (received.currency_id, received.rev) == (wallet_currency, wallet_rev)
+
+
+@pytest.mark.django_db
+def test_sync_holds_received_wallet_currency_change_and_keep_here_resolves_it(
+    keys: FakeKeys, drive: Path
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance.tests.factories import currency_id, make_wallet
+    from apps.sync.models import ConflictClosed, ConflictKind
+    from apps.sync.services.resolve import Seen, keep_here
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    wallet = make_wallet("Ví tiền tệ")
+    vnd, usd, old_rev = wallet.currency_id, currency_id("USD"), wallet.rev
+    peer = record_now("vault.entry", wallet.pk)
+    assert peer is not None
+    peer["module"]["row"]["currency_id"] = usd
+    rev = new_id()
+    deliver(
+        drive,
+        [item("vault.entry", wallet.pk, base=old_rev, rev=rev, record=with_rev(peer, rev))],
+    )
+
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity="vault.entry", entity_id=wallet.pk)
+    assert conflict.kind == ConflictKind.CLASH
+    wallet.refresh_from_db()
+    assert (wallet.currency_id, wallet.rev) == (vnd, old_rev)
+
+    keep_here(conflict.pk, mode=PrivacyMode.PRIVATE, seen=Seen(here=old_rev, there=rev), now=NOW)
+    conflict.refresh_from_db()
+    assert conflict.closed_how == ConflictClosed.KEPT_HERE
+    current = finance_selectors.get_wallet(wallet.pk, mode=PrivacyMode.PRIVATE)
+    assert current.currency_id == vnd
+    assert current.rev != old_rev
+    change = SyncChange.objects.get(entity="vault.entry", entity_id=wallet.pk, rev=current.rev)
+    assert change.base_rev == rev
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("operation", ["trash", "delete"])
+def test_sync_holds_wallet_trash_or_delete_when_local_entry_exists_and_keep_here_restores_it(
+    keys: FakeKeys, drive: Path, operation: str
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry, LedgerFlow
+    from apps.finance.tests.factories import NOW as FIN_NOW
+    from apps.finance.tests.factories import make_wallet
+    from apps.sync.models import ConflictClosed, ConflictKind
+    from apps.sync.services.resolve import Seen, TakeClash, keep_here, take_there
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    wallet = make_wallet("Ví giữ")
+    other = make_wallet("Ví nhận")
+    old_rev = wallet.rev
+    peer = record_now("vault.entry", wallet.pk)
+    assert peer is not None
+    # A local transfer only on this machine names `wallet`.
+    entry = finance.create_ledger_entry(
+        mode=PrivacyMode.PRIVATE,
+        now=FIN_NOW,
+        flow=LedgerFlow.TRANSFER,
+        wallet_id=wallet.pk,
+        to_wallet_id=other.pk,
+        amount="50000",
+        note="Chỉ có ở máy này",
+    )
+    rev = new_id()
+    if operation == "trash":
+        peer["entry"]["deleted_at"] = NOW.isoformat()
+        incoming = item("vault.entry", wallet.pk, base=old_rev, rev=rev, record=with_rev(peer, rev))
+    else:
+        incoming = item(
+            "vault.entry", wallet.pk, base=old_rev, rev=rev, record=None, operation="tombstone"
+        )
+    deliver(drive, [incoming])
+
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity="vault.entry", entity_id=wallet.pk)
+    assert conflict.kind == ConflictKind.CLASH
+    # Wallet, entry and both balances are untouched.
+    assert finance_selectors.get_wallet(wallet.pk, mode=PrivacyMode.PRIVATE).balance == 1450000
+    assert finance_selectors.get_wallet(other.pk, mode=PrivacyMode.PRIVATE).balance == 1550000
+    assert LedgerEntry.objects.filter(pk=entry.pk).exists()
+
+    with pytest.raises(TakeClash):
+        take_there(
+            conflict.pk, mode=PrivacyMode.PRIVATE, seen=Seen(here=old_rev, there=rev), now=NOW
+        )
+    assert LedgerEntry.objects.filter(pk=entry.pk).exists()
+
+    # Mark prior outbox rows sent so the assertion below proves keep_here queues a new resend.
+    SyncChange.objects.filter(sent_at__isnull=True).update(sent_at=NOW)
+    keep_here(conflict.pk, mode=PrivacyMode.PRIVATE, seen=Seen(here=old_rev, there=rev), now=NOW)
+    conflict.refresh_from_db()
+    assert conflict.closed_how == ConflictClosed.KEPT_HERE
+    current = finance_selectors.get_wallet(wallet.pk, mode=PrivacyMode.PRIVATE)
+    assert current.deleted_at is None
+    assert current.rev != old_rev
+    wallet_change = SyncChange.objects.get(
+        entity="vault.entry", entity_id=wallet.pk, rev=current.rev
+    )
+    assert (wallet_change.operation, wallet_change.base_rev) == ("upsert", rev)
+    if operation == "delete":
+        # Keeping a wallet deleted there resends its dependent entries as new.
+        entry.refresh_from_db()
+        assert SyncChange.objects.filter(
+            entity="finance.ledgerentry",
+            entity_id=entry.pk,
+            rev=entry.rev,
+            operation="upsert",
+            base_rev__isnull=True,
+            sent_at__isnull=True,
+        ).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("operation", ["trash", "delete"])
+@pytest.mark.parametrize("wallet_first", [False, True])
+def test_sync_applies_wallet_trash_or_delete_when_entries_deleted_in_same_bundle(
+    keys: FakeKeys, drive: Path, operation: str, wallet_first: bool
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry, LedgerFlow, Wallet
+    from apps.finance.tests.factories import NOW as FIN_NOW
+    from apps.finance.tests.factories import make_category, make_wallet
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    wallet = make_wallet("Ví sẽ xóa")
+    category = make_category("Chi sẽ xóa")
+    entry = finance.create_ledger_entry(
+        mode=PrivacyMode.PRIVATE,
+        now=FIN_NOW,
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount="25000",
+        note="Sẽ xóa cùng gói",
+    )
+    peer = record_now("vault.entry", wallet.pk)
+    assert peer is not None
+    wallet_rev, entry_del_rev = new_id(), new_id()
+    if operation == "trash":
+        peer["entry"]["deleted_at"] = NOW.isoformat()
+        wallet_item = item(
+            "vault.entry",
+            wallet.pk,
+            base=wallet.rev,
+            rev=wallet_rev,
+            record=with_rev(peer, wallet_rev),
+        )
+    else:
+        wallet_item = item(
+            "vault.entry",
+            wallet.pk,
+            base=wallet.rev,
+            rev=wallet_rev,
+            record=None,
+            operation="tombstone",
+        )
+    entry_item = item(
+        "finance.ledgerentry",
+        entry.pk,
+        base=entry.rev,
+        rev=entry_del_rev,
+        record=None,
+        operation="tombstone",
+    )
+    bundle_items = [wallet_item, entry_item] if wallet_first else [entry_item, wallet_item]
+    deliver(drive, bundle_items)
+
+    assert services.apply_received(now=NOW) == 1
+    assert not Conflict.objects.exists()
+    assert not LedgerEntry.objects.filter(pk=entry.pk).exists()
+    if operation == "trash":
+        assert Wallet.objects.get(pk=wallet.pk).deleted_at is not None
+        assert finance_selectors.list_wallets(mode=PrivacyMode.PRIVATE) == []
+    else:
+        assert not Wallet.objects.filter(pk=wallet.pk).exists()

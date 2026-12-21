@@ -14,6 +14,7 @@ from apps.finance.tests.factories import (
     currency_id,
     make_category,
     make_wallet,
+    receive_ledger_entry,
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
@@ -149,31 +150,114 @@ def test_closed_wallet_blocks_create_change_and_delete(expense: dict[str, Any], 
 
 
 def test_wallet_guards_include_hidden_transfers_and_earliest_date(expense: dict[str, Any]) -> None:
-    wallet = expense["wallet_id"]
+    wallet = selectors.get_wallet(expense["wallet_id"], mode=PRIVATE)
     other = make_wallet("Ví nhận", opened_on=YESTERDAY)
-    _transfer(expense, to_wallet_id=other.pk, occurred_on=YESTERDAY)
-    _transfer(expense, to_wallet_id=other.pk)
-    for source, hidden in [(other.pk, wallet), (wallet, other.pk)]:
-        vault.trash_entry(hidden, mode=PRIVATE, now=NOW)
+    for source, hidden in [(other, wallet), (wallet, other)]:
+        # Build the state the way it can still arise: hidden trashed empty, then entries arrive.
+        vault.trash_entry(hidden.pk, mode=PRIVATE, now=NOW)
+        first = receive_ledger_entry(
+            flow=LedgerFlow.TRANSFER,
+            wallet=wallet,
+            amount=45000,
+            to_wallet=other,
+            to_amount=45000,
+            occurred_on=YESTERDAY,
+        )
+        second = receive_ledger_entry(
+            flow=LedgerFlow.TRANSFER,
+            wallet=wallet,
+            amount=45000,
+            to_wallet=other,
+            to_amount=45000,
+            occurred_on=TODAY,
+        )
         with pytest.raises(services.WalletCurrencyFixed):
             services.update_wallet(
-                source, mode=PRIVATE, now=NOW, changes={"currency": currency_id("USD")}
+                source.pk, mode=PRIVATE, now=NOW, changes={"currency": currency_id("USD")}
             )
         with pytest.raises(services.WalletStartAfterEntries):
-            services.update_wallet(source, mode=PRIVATE, now=NOW, changes={"opened_on": TODAY})
+            services.update_wallet(source.pk, mode=PRIVATE, now=NOW, changes={"opened_on": TODAY})
         unchanged = services.update_wallet(
-            source, mode=PRIVATE, now=NOW, changes={"opened_on": YESTERDAY}
+            source.pk, mode=PRIVATE, now=NOW, changes={"opened_on": YESTERDAY}
         )
         assert unchanged.opened_on == YESTERDAY
-        vault.restore_entry(hidden, mode=PRIVATE, now=NOW)
+        vault.restore_entry(hidden.pk, mode=PRIVATE, now=NOW)
+        services.delete_ledger_entry(first.pk, mode=PRIVATE)
+        services.delete_ledger_entry(second.pk, mode=PRIVATE)
 
     unused = make_wallet("Ví chưa dùng")
-    assert (
+    with pytest.raises(services.WalletCurrencyFixed):
         services.update_wallet(
             unused.pk, mode=PRIVATE, now=NOW, changes={"currency": currency_id("USD")}
-        ).currency.code
-        == "USD"
+        )
+
+
+def test_wallet_with_entries_cannot_be_trashed_or_purged(expense: dict[str, Any]) -> None:
+    assert services.WalletHasEntries.public_message == (
+        "Ví đã có giao dịch nên không xóa được, vì số dư các ví khác sẽ sai. "
+        'Không dùng nữa thì đánh dấu "Đã đóng" ở ví.'
     )
+    wallet = selectors.get_wallet(expense["wallet_id"], mode=PRIVATE)
+    other = make_wallet("Ví nhận", opened_on=YESTERDAY)
+    empty = make_wallet("Ví trống", opened_on=YESTERDAY)
+    vault.trash_entry(empty.pk, mode=PRIVATE, now=NOW)
+    assert empty.pk not in {w.pk for w in selectors.list_wallets(mode=PRIVATE)}
+
+    # Expense blocks trashing its wallet until deleted.
+    entry = _add(expense)
+    with pytest.raises(services.WalletHasEntries):
+        vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    services.delete_ledger_entry(entry.pk, mode=PRIVATE)
+
+    # Transfer blocks trashing both source and target until deleted.
+    move = _transfer(expense, to_wallet_id=other.pk)
+    with pytest.raises(services.WalletHasEntries):
+        vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    with pytest.raises(services.WalletHasEntries):
+        vault.trash_entry(other.pk, mode=PRIVATE, now=NOW)
+    services.delete_ledger_entry(move.pk, mode=PRIVATE)
+    vault.trash_entry(other.pk, mode=PRIVATE, now=NOW)
+
+    # Hidden transfer (other wallet trashed, entry received from peer) still blocks the live side,
+    # and blocks purge / empty_trash on the trashed wallet while purging other entries.
+    received = receive_ledger_entry(
+        flow=LedgerFlow.TRANSFER,
+        wallet=wallet,
+        amount=45000,
+        to_wallet=other,
+        to_amount=45000,
+        occurred_on=TODAY,
+    )
+    with pytest.raises(services.WalletHasEntries):
+        vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    with pytest.raises(services.WalletHasEntries):
+        vault.purge_entry(other.pk, mode=PRIVATE)
+
+    from apps.fiction.models import FictionFormat
+    from apps.fiction.services import create_fiction
+    from apps.vault.models import NameLanguage
+
+    story = create_fiction(
+        mode=PRIVATE,
+        now=NOW,
+        names=[vault.NewName("Truyện thử xóa", NameLanguage.VI)],
+        format=FictionFormat.TEXT,
+    )
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.empty_trash(mode=PRIVATE)
+    # `empty` wallet and `story` (other kind) are purged; `other` wallet with entry stays.
+    assert LedgerEntry.objects.filter(pk=received.pk).exists()
+    assert vault_reads.get_trashed_entry(other.pk, mode=PRIVATE).pk == other.pk
+    with pytest.raises(vault_reads.EntryNotFound):
+        vault_reads.get_trashed_entry(empty.pk, mode=PRIVATE)
+    with pytest.raises(vault_reads.EntryNotFound):
+        vault_reads.get_trashed_entry(story.pk, mode=PRIVATE)
+
+    # Restoring, deleting the entry, then trashing & purging works.
+    vault.restore_entry(other.pk, mode=PRIVATE, now=NOW)
+    services.delete_ledger_entry(received.pk, mode=PRIVATE)
+    vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(wallet.pk, mode=PRIVATE)
 
 
 def test_category_children_take_precedence_over_entries(expense: dict[str, Any]) -> None:
@@ -254,34 +338,37 @@ def test_patch_checks_merged_fields_and_empty_patch_does_not_write(expense: dict
 def test_balance_uses_live_entries_and_restores_transfers_on_both_sides(
     expense: dict[str, Any],
 ) -> None:
-    wallet_id = expense["wallet_id"]
+    wallet = selectors.get_wallet(expense["wallet_id"], mode=PRIVATE)
     usd = make_wallet("Ví USD", currency_id=currency_id("USD"), opening_balance="100")
     income = make_category("Thu thử", flow=CategoryFlow.INCOME)
     _add(expense)
     _add(expense, flow="income", category_id=income.pk, amount="50000")
-    transfer = _transfer(expense, to_wallet_id=usd.pk, amount="25400", to_amount="1")
-    incoming = _transfer(
-        expense, wallet_id=usd.pk, to_wallet_id=wallet_id, amount="2", to_amount="50800"
+    # Trash `usd` while empty, then receive transfers from the other machine.
+    vault.trash_entry(usd.pk, mode=PRIVATE, now=NOW)
+    receive_ledger_entry(
+        flow=LedgerFlow.TRANSFER,
+        wallet=wallet,
+        amount=25400,
+        to_wallet=usd,
+        to_amount=100,
+        occurred_on=TODAY,
+    )
+    receive_ledger_entry(
+        flow=LedgerFlow.TRANSFER,
+        wallet=usd,
+        amount=200,
+        to_wallet=wallet,
+        to_amount=50800,
+        occurred_on=TODAY,
     )
 
     def balance(pk: Any) -> int:
         return selectors.get_wallet(pk, mode=PRIVATE).balance
 
-    assert (balance(wallet_id), balance(usd.pk)) == (1530400, 9900)
-    vault.trash_entry(usd.pk, mode=PRIVATE, now=NOW)
-    assert balance(wallet_id) == 1505000
+    assert balance(wallet.pk) == 1505000
     assert not selectors.list_ledger_entries(mode=PRIVATE, wallet_id=usd.pk).exists()
     vault.restore_entry(usd.pk, mode=PRIVATE, now=NOW)
-    assert (balance(wallet_id), balance(usd.pk)) == (1530400, 9900)
-    vault.trash_entry(wallet_id, mode=PRIVATE, now=NOW)
-    assert balance(usd.pk) == 10000
-    before = SyncChange.objects.order_by("pk").last()
-    assert before is not None
-    vault.purge_entry(wallet_id, mode=PRIVATE)
-    assert not LedgerEntry.objects.filter(pk__in=[transfer.pk, incoming.pk]).exists()
-    assert list(
-        SyncChange.objects.filter(pk__gt=before.pk).values_list("entity_id", "operation")
-    ) == [(wallet_id, "tombstone")]
+    assert (balance(wallet.pk), balance(usd.pk)) == (1530400, 9900)
 
 
 def test_ledger_list_order_and_filters(expense: dict[str, Any]) -> None:
@@ -345,15 +432,30 @@ def test_ledger_has_its_own_revision_chain(expense: dict[str, Any]) -> None:
 def test_ledger_visibility_requires_all_named_wallets(
     expense: dict[str, Any], mode: PrivacyMode, source_trashed: bool, target: str
 ) -> None:
-    if target == "none":
-        entry = _add(expense)
-    else:
-        other = make_wallet("Ví nhận")
-        entry = _transfer(expense, to_wallet_id=other.pk)
-        if target == "trashed":
-            vault.trash_entry(other.pk, mode=PRIVATE, now=NOW)
+    wallet = selectors.get_wallet(expense["wallet_id"], mode=PRIVATE)
+    category = selectors.get_category(expense["category_id"], mode=PRIVATE)
+    other = None if target == "none" else make_wallet("Ví nhận")
     if source_trashed:
-        vault.trash_entry(entry.wallet_id, mode=PRIVATE, now=NOW)
+        vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    if target == "trashed" and other is not None:
+        vault.trash_entry(other.pk, mode=PRIVATE, now=NOW)
+    if target == "none":
+        entry = receive_ledger_entry(
+            flow=LedgerFlow.EXPENSE,
+            wallet=wallet,
+            amount=45000,
+            category=category,
+            occurred_on=TODAY,
+        )
+    else:
+        entry = receive_ledger_entry(
+            flow=LedgerFlow.TRANSFER,
+            wallet=wallet,
+            amount=45000,
+            to_wallet=other,
+            to_amount=45000,
+            occurred_on=TODAY,
+        )
     assert selectors.ledger_rows(mode=mode).filter(pk=entry.pk).exists() == (
         mode is PRIVATE and not source_trashed and target != "trashed"
     )

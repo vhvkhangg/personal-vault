@@ -107,7 +107,9 @@ def list_tag_groups(request: HttpRequest) -> list[TagGroupOut]:
 
 
 @router.post(
-    "/{entry_id}/trash", response={200: TrashItemOut, 404: ErrorOut}, summary="Move to trash"
+    "/{entry_id}/trash",
+    response={200: TrashItemOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Move to trash",
 )
 def trash_entry(request: HttpRequest, entry_id: UUID) -> Entry:
     return services.trash_entry(entry_id, mode=request_mode(request), now=services.clock.now())
@@ -138,7 +140,9 @@ def restore_entry(request: HttpRequest, entry_id: UUID) -> Entry:
     return services.restore_entry(entry_id, mode=request_mode(request), now=services.clock.now())
 
 
-@trash_router.delete("/{entry_id}", response={204: None, 404: ErrorOut}, summary="Delete for good")
+@trash_router.delete(
+    "/{entry_id}", response={204: None, 400: ErrorOut, 404: ErrorOut}, summary="Delete for good"
+)
 def purge_entry(request: HttpRequest, entry_id: UUID) -> Status[None]:
     services.purge_entry(entry_id, mode=request_mode(request))
     return Status(204, None)

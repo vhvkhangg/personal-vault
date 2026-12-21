@@ -93,30 +93,34 @@ class WalletForm(NamedEntryForm):
 
     def clean(self) -> dict[str, Any]:
         data: dict[str, Any] = super().clean() or {}
-        currency, text = data.get("currency"), data.get("opening_balance_text")
+        adding = self.instance._state.adding
+        currency = data.get("currency") if adding else self.instance.currency
+        text = data.get("opening_balance_text")
         if currency is None or text is None:
             return data
-        if not self.instance._state.adding:
+        if not adding:
+            currency_id = self.instance.currency_id
+            currency_key = self.add_prefix("currency")
+            if currency_key in self.data:
+                try:
+                    currency_id = UUID(self.data[currency_key])
+                except ValueError:
+                    self.add_error(None, services.InvalidWalletValue.public_message)
+                    return data
             try:
                 services.check_wallet_entry_guards(
-                    self.instance, mode=self.finance_mode, currency_id=currency.pk,
+                    self.instance, mode=self.finance_mode, currency_id=currency_id,
                     opened_on=data.get("opened_on") or self.instance.opened_on,
                 )  # fmt: skip
             except services.WalletCurrencyFixed as error:
-                self.add_error("currency", error.public_message)
+                self.add_error(None, error.public_message)
                 return data
             except services.WalletStartAfterEntries as error:
                 self.add_error("opened_on", error.public_message)
                 return data
         try:
-            if self.instance._state.adding or "opening_balance_text" in self.changed_data:
+            if adding or "opening_balance_text" in self.changed_data:
                 services.check_opening_balance(text, currency=currency)
-            elif currency.pk != self.instance.currency_id:
-                services.check_currency_change(
-                    self.instance.opening_balance,
-                    old_currency=self.instance.currency,
-                    new_currency=currency,
-                )
         except vault_reads.VaultError as error:
             self.add_error("opening_balance_text", error.public_message)
         return data
@@ -182,13 +186,14 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
             fields.insert(0, "name")
             fields.remove("closed")
         else:
+            fields[fields.index("currency")] = "currency_display"
             fields.insert(fields.index("opened_on"), "current_balance")
         return tuple(fields)
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: Wallet | None = None
     ) -> tuple[str, ...]:
-        return ("current_balance",) if obj is not None else ()
+        return ("currency_display", "current_balance") if obj is not None else ()
 
     def get_form(
         self, request: HttpRequest, obj: Wallet | None = None, change: bool = False, **kwargs: Any
@@ -210,6 +215,10 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
     def currency_code(self, obj: Wallet) -> str:
         return obj.currency.code
 
+    @admin.display(description="tiền tệ")
+    def currency_display(self, obj: Wallet) -> str:
+        return _currency_label(obj.currency)
+
     @admin.display(description="số dư")
     def balance_text(self, obj: Wallet) -> str:
         amount = display_amount(obj.balance, minor_units=obj.currency.minor_units)
@@ -225,11 +234,7 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
 
     def save_model(self, request: HttpRequest, obj: Wallet, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
-        values = {
-            **data,
-            "currency": data["currency"].pk,
-            "opening_balance": data["opening_balance_text"],
-        }
+        values = {**data, "opening_balance": data["opening_balance_text"]}
         if change:
             changes = {
                 key: values[key]
@@ -241,11 +246,14 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         else:
             saved = services.create_wallet(
                 mode=mode, now=now, names=[vault.NewName(data['name'], NameLanguage.VI)],
-                wallet_type=data['wallet_type'], currency_id=values['currency'],
+                wallet_type=data['wallet_type'], currency_id=data['currency'].pk,
                 opening_balance=values['opening_balance'], opened_on=data['opened_on'],
                 note=data['note'],
             )  # fmt: skip
         obj.pk = saved.pk
+
+    def format_delete_refusal(self, obj: Wallet, error: vault_reads.VaultError) -> str:
+        return format_html("{} {}", error.public_message, _ledger_link("wallet", obj.pk))
 
 
 class CategoryParentSelect(forms.Select):

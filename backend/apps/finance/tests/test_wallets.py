@@ -71,42 +71,47 @@ def test_create_wallet_validates_names_amount_date_and_text() -> None:
     assert str(wallet) == str(wallet.pk)
 
 
-def test_wallet_currency_changes_are_atomic() -> None:
+def test_wallet_currency_is_fixed_with_and_without_entries() -> None:
+    assert not hasattr(services, "check_currency_change")
+    assert not hasattr(services, "CurrencyChangeLosesDecimals")
+    assert services.WalletCurrencyFixed.public_message == (
+        "Tiền tệ của ví không đổi được sau khi thêm ví. "
+        "Hãy thêm ví mới với tiền tệ đúng; ví chưa có giao dịch thì xóa được."
+    )
     wallet = make_wallet(opened_on=date(1900, 1, 1))
     usd, vnd = currency_id("USD"), wallet.currency_id
-    wallet = services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": usd})
-    assert (wallet.currency_id, wallet.opening_balance) == (usd, 150000000)
-    wallet = services.update_wallet(
-        wallet.pk, mode=PRIVATE, now=NOW, changes={"opening_balance": "12.34"}
-    )
-    rev = wallet.rev
-    with pytest.raises(services.CurrencyChangeLosesDecimals):
-        services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd})
+    before, rev = SyncChange.objects.count(), wallet.rev
+    with pytest.raises(services.WalletCurrencyFixed):
+        services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": usd})
     wallet.refresh_from_db()
-    assert (wallet.currency_id, wallet.opening_balance, wallet.rev) == (usd, 1234, rev)
-    saved = services.update_wallet(
-        wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd, "opening_balance": "12"}
+    assert (wallet.currency_id, wallet.opening_balance, wallet.rev) == (vnd, 1500000, rev)
+    assert SyncChange.objects.count() == before
+
+    same = services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd})
+    assert same.currency_id == vnd
+
+    category = services.create_category(mode=PRIVATE, name=f"Chi {CANARY}", flow="expense")
+    services.create_ledger_entry(
+        mode=PRIVATE,
+        now=NOW,
+        flow="expense",  # type: ignore[arg-type]
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount="1000",
+        note=CANARY,
     )
-    assert (saved.currency_id, saved.opening_balance) == (vnd, 12)
-
-
-@pytest.mark.parametrize(("amount", "expected"), [("1500000.00", 1500000), ("-12.00", -12)])
-def test_switching_to_fewer_minor_units_keeps_exact_amounts(amount: str, expected: int) -> None:
-    wallet = make_wallet(currency_id=currency_id("USD"), opening_balance=amount)
-    vnd = currency_id("VND")
-    changed = services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd})
-    assert (changed.opening_balance, changed.currency_id) == (expected, vnd)
-
-
-def test_switching_currency_refuses_a_balance_that_would_overflow() -> None:
-    wallet = make_wallet(opening_balance=str(10**13))
-    known = SyncChange.objects.count()
-    with pytest.raises(services.FinanceAmountOutOfRange):
+    before_with_entry, rev_with_entry = SyncChange.objects.count(), same.rev
+    with pytest.raises(services.WalletCurrencyFixed):
+        services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": usd})
+    wallet.refresh_from_db()
+    assert (wallet.currency_id, wallet.rev) == (vnd, rev_with_entry)
+    assert SyncChange.objects.count() == before_with_entry
+    assert (
         services.update_wallet(
-            wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": currency_id("USD")}
-        )
-    assert selectors.get_wallet(wallet.pk, mode=PRIVATE).rev == wallet.rev
-    assert SyncChange.objects.count() == known
+            wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd, "note": f"Mới {CANARY}"}
+        ).currency_id
+        == vnd
+    )
 
 
 @pytest.mark.parametrize(

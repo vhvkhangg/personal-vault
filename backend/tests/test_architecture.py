@@ -65,7 +65,8 @@ ALLOWED_NAMES = {
     "apps.vault.admin_filters": {
         "RecordTypeFilter"
     },  # outbox and conflicts share this display filter
-    "apps.vault.record_checks": {"register"},  # enforce tree validity on received records
+    "apps.vault.record_checks": {"register", "register_delete"},  # enforce cross-record sync rules
+    "apps.vault.delete_guards": {"register"},  # a module guards its entries against deletion
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
@@ -529,7 +530,11 @@ def _mode_strings() -> set[str]:
     from apps.users import selectors as user_selectors
     from shared import privacy
 
-    keys = {user_selectors.UNLOCKED_AT_KEY, user_selectors.LAST_ACTION_KEY}
+    keys = {
+        user_selectors.UNLOCKED_AT_KEY,
+        user_selectors.LAST_ACTION_KEY,
+        user_selectors.PROCESS_KEY,
+    }
     return {*keys, privacy.REQUEST_MODE_ATTR, "privacy_mode", "session"}
 
 
@@ -578,6 +583,7 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
             "privacy_mode",
             "UNLOCKED_AT_KEY",
             "LAST_ACTION_KEY",
+            "PROCESS_KEY",
             "REQUEST_MODE_ATTR",
         }:
             found.append(node.id)

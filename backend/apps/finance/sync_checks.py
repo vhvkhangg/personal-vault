@@ -1,9 +1,11 @@
-"""Hold incoming category edits that would break the local tree."""
+"""Hold incoming category and wallet edits that break local finance invariants."""
+
+from uuid import UUID
 
 from django.db import IntegrityError
 
 from apps.finance import selectors, services
-from apps.finance.models import Category
+from apps.finance.models import Category, Wallet
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
 
@@ -20,3 +22,17 @@ def check_received_category(category: Category) -> None:
         )  # fmt: skip
     except VaultError as error:
         raise IntegrityError(error.public_message) from None
+
+
+def check_received_wallet(wallet: Wallet) -> None:
+    mode = PrivacyMode.PRIVATE
+    current_currency = selectors.wallet_currency(wallet.pk, mode=mode)
+    if current_currency is not None and current_currency != wallet.currency_id:
+        raise IntegrityError(services.WalletCurrencyFixed.public_message)
+    if wallet.deleted_at is not None and selectors.wallet_has_entries(wallet.pk, mode=mode):
+        raise IntegrityError(services.WalletHasEntries.public_message)
+
+
+def check_received_wallet_delete(wallet_id: UUID) -> None:
+    if selectors.wallet_has_entries(wallet_id, mode=PrivacyMode.PRIVATE):
+        raise IntegrityError(services.WalletHasEntries.public_message)

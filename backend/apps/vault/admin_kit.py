@@ -14,10 +14,11 @@ from uuid import UUID
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.views.main import ChangeList
+from django.db import transaction
 from django.db.models import QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 
-from apps.vault import selectors, services
+from apps.vault import delete_guards, selectors, services
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
 from shared.privacy import PrivacyMode, request_mode
@@ -260,15 +261,49 @@ class EntryAdminMixin(FormModeMixin):
 
     # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
     # the only ways an entry leaves, so sync records them (Phase 5).
+    def format_delete_refusal(self, obj: Any, error: selectors.VaultError) -> str:
+        return error.public_message
+
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
         # Nothing cascades: the entries only move to the trash (restore is possible there).
-        return [f"{obj} → Thùng rác" for obj in objs], {}, set(), []
+        objects = list(objs)
+        protected: list[str] = []
+        for obj in objects:
+            try:
+                delete_guards.check_delete(obj.kind, obj.pk)
+            except selectors.VaultError as error:
+                message = self.format_delete_refusal(obj, error)
+                if message not in protected:
+                    protected.append(message)
+        return [f"{obj} → Thùng rác" for obj in objects], {}, set(), protected
+
+    def delete_view(
+        self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        try:
+            return super().delete_view(request, object_id, extra_context)
+        except selectors.VaultError as error:
+            messages.error(request, error.public_message)
+            return HttpResponseRedirect(request.path)
+
+    def response_action(
+        self, request: HttpRequest, queryset: QuerySet[Any], *args: Any, **kwargs: Any
+    ) -> HttpResponse | None:
+        if request.POST.get("action") != "delete_selected":
+            return super().response_action(request, queryset, *args, **kwargs)
+        try:
+            with transaction.atomic():
+                return super().response_action(request, queryset, *args, **kwargs)
+        except selectors.VaultError as error:
+            messages.error(request, error.public_message)
+            return HttpResponseRedirect(request.get_full_path())
 
     def delete_model(self, request: HttpRequest, obj: Entry) -> None:
         services.trash_entry(obj.pk, mode=request_mode(request), now=services.clock.now())
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Any]) -> None:
-        for entry in queryset:
-            services.trash_entry(entry.pk, mode=request_mode(request), now=services.clock.now())
+        with transaction.atomic():
+            for entry in queryset:
+                services.trash_entry(entry.pk, mode=request_mode(request), now=services.clock.now())

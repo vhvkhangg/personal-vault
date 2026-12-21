@@ -1,5 +1,7 @@
 from datetime import date
+from html import escape
 from typing import Any
+from uuid import UUID
 
 import pytest
 from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
@@ -7,7 +9,7 @@ from django.test import Client
 from django.utils import timezone
 
 from apps.finance import selectors, services
-from apps.finance.models import CategoryFlow, LedgerEntry
+from apps.finance.models import CategoryFlow, LedgerEntry, LedgerFlow, Wallet
 from apps.finance.tests.factories import (
     CANARY,
     NOW,
@@ -15,6 +17,7 @@ from apps.finance.tests.factories import (
     currency_id,
     make_category,
     make_wallet,
+    receive_ledger_entry,
 )
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
@@ -353,23 +356,112 @@ def test_admin_change_keeps_the_amount_typed_for_a_new_destination_currency() ->
 
 def test_category_confirmation_links_to_ledger_without_entry_ids() -> None:
     client = _ready()
-    values = _values()
-    assert client.post(ADMIN + "add/", values, follow=True).status_code == 200
-    entry = LedgerEntry.objects.get()
-    vault.trash_entry(entry.wallet_id, mode=PRIVATE, now=NOW)
-    page = f"/admin/finance/category/{values['category']}/delete/"
+    wallet = make_wallet("Ví nhận giao dịch", opened_on=START)
+    root = make_category("Ăn uống thử")
+    child = make_category("Cà phê thử", parent_id=root.pk)
+    vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    entry = receive_ledger_entry(
+        flow=LedgerFlow.EXPENSE,
+        wallet=wallet,
+        amount=45000,
+        category=child,
+        occurred_on=START,
+    )
+    page = f"/admin/finance/category/{child.pk}/delete/"
     for response in (client.get(page), client.post(page, {"post": "yes"})):
         html = response.content.decode()
         assert (
             "Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. "
             "Giao dịch của ví trong thùng rác chỉ hiện lại khi lấy ví ra khỏi thùng rác."
         ) in html
-        assert f"{ADMIN}?category={values['category']}" in html
+        assert f"{ADMIN}?category={child.pk}" in html
         assert str(entry.pk) not in html
-    linked = f"{ADMIN}?category={values['category']}"
+    linked = f"{ADMIN}?category={child.pk}"
     assert list(client.get(linked).context["cl"].result_list) == []
-    vault.restore_entry(entry.wallet_id, mode=PRIVATE, now=NOW)
+    vault.restore_entry(wallet.pk, mode=PRIVATE, now=NOW)
     assert list(client.get(linked).context["cl"].result_list) == [entry]
+
+
+def test_wallet_delete_refused_in_api_and_admin_when_wallet_has_entries() -> None:
+    from apps.vault.models import SyncChange
+
+    client = _ready()
+    # Create the empty wallet first so admin's queryset reaches it before the used wallet.
+    empty = make_wallet("Ví trống", opened_on=START)
+    values = _values()
+    assert client.post(LEDGER, values, content_type=FORMAT).status_code == 201
+    used_id = values["wallet"]
+    assert list(
+        selectors.ordered_wallet_admin_rows(mode=PRIVATE)
+        .filter(pk__in=[empty.pk, UUID(used_id)])
+        .values_list("pk", flat=True)
+    ) == [empty.pk, UUID(used_id)]
+
+    # API refuses trashing a wallet with entries and returns the module's text.
+    refused = client.post(f"/api/entries/{used_id}/trash")
+    assert refused.status_code == 400
+    assert refused.json() == {"detail": services.WalletHasEntries.public_message}
+    assert Wallet.objects.get(pk=used_id).deleted_at is None
+
+    # API refuses purging a trashed wallet that received an entry from the other machine.
+    trashed = make_wallet("Ví thùng rác", opened_on=START)
+    vault.trash_entry(trashed.pk, mode=PRIVATE, now=NOW)
+    receive_ledger_entry(
+        flow=LedgerFlow.EXPENSE,
+        wallet=trashed,
+        amount=10000,
+        category=selectors.get_category(UUID(values["category"]), mode=PRIVATE),
+        occurred_on=START,
+    )
+    purge_refused = client.delete(f"/api/trash/{trashed.pk}")
+    assert purge_refused.status_code == 400
+    assert purge_refused.json() == {"detail": services.WalletHasEntries.public_message}
+    assert Wallet.objects.filter(pk=trashed.pk).exists()
+
+    # Single admin delete shows WalletHasEntries + link and deletes nothing.
+    single_url = f"{WALLETS}{used_id}/delete/"
+    expected_html = escape(services.WalletHasEntries.public_message)
+    for response in (client.get(single_url), client.post(single_url, {"post": "yes"})):
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert expected_html in html
+        assert f"{ADMIN}?wallet={used_id}" in html
+    assert Wallet.objects.get(pk=used_id).deleted_at is None
+
+    # Bulk admin delete of [empty, used] deletes NEITHER (all or none) and links to entries.
+    bulk = {
+        "action": "delete_selected",
+        ACTION_CHECKBOX_NAME: [str(empty.pk), used_id],
+    }
+    for payload in (bulk, bulk | {"post": "yes"}):
+        response = client.post(WALLETS, payload)
+        assert response.status_code == 200
+        html = response.content.decode()
+        assert expected_html in html
+        assert f"{ADMIN}?wallet={used_id}" in html
+    assert Wallet.objects.get(pk=empty.pk).deleted_at is None
+    assert Wallet.objects.get(pk=used_id).deleted_at is None
+
+    # Even if a guard fails inside delete_queryset/delete_view (e.g. a concurrent entry),
+    # EntryAdminMixin rolls back the whole batch (all or none) and shows the error message.
+    from apps.finance.admin import WalletAdmin
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            WalletAdmin,
+            "get_deleted_objects",
+            lambda self, objs, req: ([f"{o} → Thùng rác" for o in objs], {}, set(), []),
+        )
+        raced_single = client.post(single_url, {"post": "yes"}, follow=True)
+        assert expected_html in raced_single.content.decode()
+        assert Wallet.objects.get(pk=used_id).deleted_at is None
+
+        changes_before = SyncChange.objects.count()
+        raced_bulk = client.post(WALLETS, bulk | {"post": "yes"}, follow=True)
+        assert expected_html in raced_bulk.content.decode()
+        assert Wallet.objects.get(pk=empty.pk).deleted_at is None
+        assert Wallet.objects.get(pk=used_id).deleted_at is None
+        assert SyncChange.objects.count() == changes_before
 
 
 def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
@@ -388,6 +480,18 @@ def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
         "note": f"Đổi thử {CANARY}",
     }
     assert client.post(LEDGER, transfer, content_type=FORMAT).status_code == 201
+    trashed_usd = make_wallet("Ví USD ẩn", currency_id=currency_id("USD"), opened_on=START)
+    vault.trash_entry(trashed_usd.pk, mode=PRIVATE, now=NOW)
+    hidden_note = f"Giao dịch ví ẩn {CANARY}"
+    receive_ledger_entry(
+        flow=LedgerFlow.TRANSFER,
+        wallet=trashed_usd,
+        amount=5000,
+        to_wallet=Wallet.objects.get(pk=values["wallet"]),
+        to_amount=1270000,
+        occurred_on=START,
+        note=hidden_note,
+    )
     url = "/api/export/ledger"
     exported = client.get(url + "?include_private=true")
     assert exported["Content-Disposition"] == 'attachment; filename="ledger-all.md"'
@@ -401,6 +505,7 @@ def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
     assert "45000 VND" in markdown
     assert "1 USD = 25 400 VND" in markdown
     assert markdown.index(transfer["note"]) < markdown.index(expense["note"])
+    assert hidden_note not in markdown
     assert CANARY not in client.get(url).content.decode()
     assert client.post("/api/privacy/lock").status_code == 204
     public = client
@@ -410,7 +515,3 @@ def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
     wallets = client.get("/api/export/wallets?include_private=true").content.decode()
     assert "| Số dư đầu | Số dư |" in wallets
     assert "3995000 VND" in wallets
-    vault.trash_entry(usd.pk, mode=PRIVATE, now=NOW)
-    remaining = client.get(url + "?include_private=true").content.decode()
-    assert transfer["note"] not in remaining
-    assert expense["note"] in remaining

@@ -60,7 +60,11 @@ class Wallet(Entry):
 
     wallet_type = models.CharField("loại ví", max_length=20, choices=WalletType.choices)
     currency = models.ForeignKey(
-        "vault.Currency", models.PROTECT, related_name="+", verbose_name="tiền tệ"
+        "vault.Currency",
+        models.PROTECT,
+        related_name="+",
+        verbose_name="tiền tệ",
+        help_text="Chọn đúng ngay từ đầu: thêm ví rồi thì không đổi được.",
     )
     opening_balance = models.BigIntegerField("số dư đầu")
     opened_on = models.DateField("ngày bắt đầu")
@@ -68,8 +72,8 @@ class Wallet(Entry):
         "đã đóng",
         default=False,
         help_text=(
-            "Ví không dùng nữa thì chọn ô này thay vì xóa. Ví đã đóng không nhận giao dịch mới. "
-            "Xóa ví sẽ ẩn cả giao dịch của ví, kể cả tiền chuyển qua lại với ví khác."
+            "Ví không dùng nữa thì chọn ô này. Ví đã đóng không nhận giao dịch mới. "
+            "Ví đã có giao dịch thì chỉ đóng được, không xóa được."
         ),
     )
     note = models.TextField(

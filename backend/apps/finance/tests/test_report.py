@@ -5,7 +5,7 @@ from django.utils import timezone
 from pytest_django.fixtures import DjangoAssertNumQueries
 
 from apps.finance import reports, selectors, services
-from apps.finance.models import CategoryFlow, WalletType
+from apps.finance.models import CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import (
     CANARY,
     NOW,
@@ -15,6 +15,7 @@ from apps.finance.tests.factories import (
     currency_id,
     make_category,
     make_wallet,
+    receive_ledger_entry,
     transfer,
 )
 from apps.vault import services as vault
@@ -164,13 +165,30 @@ def test_trash_omits_entries_and_both_transfer_sides_and_restore_brings_them_bac
     visible = make_wallet("Thấy", opened_on=NOV)
     hidden = make_wallet("Ẩn", opened_on=NOV, currency_id=currency_id("USD"))
     expense = make_category()
-    book(hidden, expense, "1.20", occurred_on=NOV)
-    book(hidden, expense, "2.50", occurred_on=DEC)
-    transfer(hidden, visible, "10.00", to_amount="254000", occurred_on=DEC)
-    transfer(visible, hidden, "254000", to_amount="10.00", occurred_on=DEC)
-    before = reports.monthly_report(mode=PRIVATE, month=DEC)
-
     vault.trash_entry(hidden.pk, mode=PRIVATE, now=NOW)
+    receive_ledger_entry(
+        flow=LedgerFlow.EXPENSE, wallet=hidden, amount=120, category=expense, occurred_on=NOV
+    )
+    receive_ledger_entry(
+        flow=LedgerFlow.EXPENSE, wallet=hidden, amount=250, category=expense, occurred_on=DEC
+    )
+    receive_ledger_entry(
+        flow=LedgerFlow.TRANSFER,
+        wallet=hidden,
+        amount=1000,
+        to_wallet=visible,
+        to_amount=254000,
+        occurred_on=DEC,
+    )
+    receive_ledger_entry(
+        flow=LedgerFlow.TRANSFER,
+        wallet=visible,
+        amount=254000,
+        to_wallet=hidden,
+        to_amount=1000,
+        occurred_on=DEC,
+    )
+
     (keep,) = reports.monthly_report(mode=PRIVATE, month=DEC).currencies
     assert keep.code == "VND"
     assert keep.totals == reports.MonthTotals(DEC, 0, 0, 0)
@@ -182,7 +200,29 @@ def test_trash_omits_entries_and_both_transfer_sides_and_restore_brings_them_bac
     )
 
     vault.restore_entry(hidden.pk, mode=PRIVATE, now=NOW)
-    assert reports.monthly_report(mode=PRIVATE, month=DEC) == before
+    vnd_block, usd_block = reports.monthly_report(mode=PRIVATE, month=DEC).currencies
+    assert (vnd_block.code, usd_block.code) == ("VND", "USD")
+    assert usd_block.totals == reports.MonthTotals(DEC, 0, 250, -250)
+    assert usd_block.expense == (
+        reports.CategoryLine(expense.pk, f"Danh mục thử {CANARY}", 250, "100%", ()),
+    )
+    assert usd_block.wallets == (
+        reports.WalletLine(hidden.pk, f"Ẩn {CANARY}", 149999880, 0, 250, 1000, 1000, 149999630),
+    )
+    assert usd_block.months[:2] == (
+        reports.MonthTotals(DEC, 0, 250, -250),
+        reports.MonthTotals(NOV, 0, 120, -120),
+    )
+    assert all(line.income == line.expense == line.net == 0 for line in usd_block.months[2:])
+    assert vnd_block.wallets == (
+        reports.WalletLine(visible.pk, f"Thấy {CANARY}", 1500000, 0, 0, 254000, 254000, 1500000),
+    )
+    _, nov_usd = reports.monthly_report(mode=PRIVATE, month=NOV).currencies
+    assert nov_usd.code == "USD"
+    assert nov_usd.totals == reports.MonthTotals(NOV, 0, 120, -120)
+    assert nov_usd.wallets == (
+        reports.WalletLine(hidden.pk, f"Ẩn {CANARY}", 150000000, 0, 120, 0, 0, 149999880),
+    )
 
 
 @pytest.mark.parametrize(

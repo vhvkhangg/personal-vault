@@ -54,3 +54,27 @@ def transfer(
         to_wallet_id=to_wallet.pk, amount=amount, to_amount=to_amount,
         occurred_on=occurred_on, note=CANARY,
     )  # fmt: skip
+
+
+def receive_ledger_entry(
+    *,
+    flow: LedgerFlow,
+    wallet: Wallet,
+    amount: int,
+    occurred_on: date,
+    category: Category | None = None,
+    to_wallet: Wallet | None = None,
+    to_amount: int | None = None,
+    note: str = CANARY,
+) -> LedgerEntry:
+    """Simulate a peer transaction arriving after one of its wallets was trashed locally."""
+    return LedgerEntry.objects.create(
+        flow=flow,
+        wallet=wallet,
+        amount=amount,
+        category=category,
+        to_wallet=to_wallet,
+        to_amount=to_amount,
+        occurred_on=occurred_on,
+        note=note,
+    )

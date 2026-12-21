@@ -275,8 +275,17 @@ def _keep_local(instance: models.Model, missing: frozenset[str]) -> bool:
 def write_received(prepared: Prepared) -> None:
     """Write a record as received: its rows, and an entry's children made equal to it."""
     empty: frozenset[str] = frozenset()
+    entry = (
+        prepared.rows[0]
+        if prepared.entity == ENTRY_ENTITY and isinstance(prepared.rows[0], Entry)
+        else None
+    )
     for row in prepared.rows:
         present = _keep_local(row, prepared.missing.get(type(row), empty))
+        if entry is not None and row is not entry and isinstance(row, Entry):
+            # Expose incoming base Entry fields (such as deleted_at) to module record checks.
+            for col in Entry._meta.local_concrete_fields:
+                setattr(row, col.attname, getattr(entry, col.attname))
         record_checks.check_received(row)
         row.save_base(raw=True, force_insert=not present, force_update=present)
     for model, (link, rows) in prepared.children.items():
@@ -529,9 +538,16 @@ def _collect(
 def delete_received(entity: str, entity_id: UUID) -> None:
     """Delete a record with the same cascade as a local delete (its children and links
     go with it on both machines)."""
+    model = record_model(entity)
+    if entity == ENTRY_ENTITY:
+        kind = Entry._base_manager.filter(pk=entity_id).values_list("kind", flat=True).first()
+        if kind:
+            module_model = current_shapes().modules.get(kind)
+            if module_model is not None:
+                record_checks.check_received_delete(module_model, entity_id)
     reindex: Iterable[UUID] = ()
     if entity == TAG_ENTITY:
         reindex = internal.entry_ids_with_tag(entity_id)
-    record_model(entity)._base_manager.filter(pk=entity_id).delete()
+    model._base_manager.filter(pk=entity_id).delete()
     for entry_id in reindex:
         indexing.index_entry(entry_id)

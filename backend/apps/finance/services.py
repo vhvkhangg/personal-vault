@@ -33,7 +33,7 @@ from apps.finance.models import (
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Currency
-from shared.money import AMOUNT_LIMIT, AmountOutOfRange, InvalidAmount, format_amount, parse_amount
+from shared.money import AmountOutOfRange, InvalidAmount, format_amount, parse_amount
 from shared.privacy import PrivacyMode
 
 WALLET_FIELDS = ("wallet_type", "currency", "opening_balance", "opened_on", "closed", "note")
@@ -71,12 +71,6 @@ class InvalidWalletAmount(vault_reads.VaultError):
 
 class FinanceAmountOutOfRange(vault_reads.VaultError):
     public_message = AMOUNT_LIMIT_MESSAGE
-
-
-class CurrencyChangeLosesDecimals(vault_reads.VaultError):
-    public_message = (
-        "Số dư đầu có phần lẻ mà tiền tệ mới không có. Nhập lại số dư đầu khi đổi tiền tệ."
-    )
 
 
 class InvalidCategoryValue(vault_reads.VaultError):
@@ -158,8 +152,15 @@ class WalletClosed(vault_reads.VaultError):
 
 class WalletCurrencyFixed(vault_reads.VaultError):
     public_message = (
-        "Ví đã có giao dịch nên không đổi được tiền tệ. "
-        "Hãy thêm ví mới với tiền tệ khác rồi chuyển tiền sang."
+        "Tiền tệ của ví không đổi được sau khi thêm ví. "
+        "Hãy thêm ví mới với tiền tệ đúng; ví chưa có giao dịch thì xóa được."
+    )
+
+
+class WalletHasEntries(vault_reads.VaultError):
+    public_message = (
+        "Ví đã có giao dịch nên không xóa được, vì số dư các ví khác sẽ sai. "
+        'Không dùng nữa thì đánh dấu "Đã đóng" ở ví.'
     )
 
 
@@ -200,22 +201,6 @@ def check_opening_balance(value: object, *, currency: Currency) -> int:
         raise InvalidWalletAmount from None
     except AmountOutOfRange:
         raise FinanceAmountOutOfRange from None
-
-
-def check_currency_change(value: int, *, old_currency: Currency, new_currency: Currency) -> int:
-    """Return the same balance in the new currency's minor units."""
-    difference = new_currency.minor_units - old_currency.minor_units
-    if difference < 0:
-        divisor: int = 10**-difference
-        value, remainder = divmod(value, divisor)
-        if remainder:
-            raise CurrencyChangeLosesDecimals
-    else:
-        scale: int = 10**difference
-        value *= scale
-    if abs(value) >= AMOUNT_LIMIT:
-        raise FinanceAmountOutOfRange
-    return value
 
 
 def check_opened_on(value: object) -> date:
@@ -262,18 +247,21 @@ def create_wallet(
     return selectors.get_wallet(entry_id, mode=mode)
 
 
+def check_wallet_delete(wallet_id: UUID) -> None:
+    if selectors.wallet_has_entries(wallet_id, mode=PrivacyMode.PRIVATE):
+        raise WalletHasEntries
+
+
 def check_wallet_entry_guards(
     wallet: Wallet, *, mode: PrivacyMode, currency_id: UUID, opened_on: date
 ) -> None:
     _require_private(mode)
-    if currency_id == wallet.currency_id and opened_on == wallet.opened_on:
-        return
-    earliest = selectors.wallet_entry_dates(wallet.pk, mode=mode)
-    if earliest is None:
-        return
     if currency_id != wallet.currency_id:
         raise WalletCurrencyFixed
-    if opened_on > earliest:
+    if opened_on == wallet.opened_on:
+        return
+    earliest = selectors.wallet_entry_dates(wallet.pk, mode=mode)
+    if earliest is not None and opened_on > earliest:
         raise WalletStartAfterEntries
 
 
@@ -287,25 +275,18 @@ def update_wallet(
         return wallet
     if changes.keys() - set(WALLET_FIELDS):
         raise InvalidWalletValue
-    old_currency = wallet.currency
-    new_currency = (
-        _currency(changes["currency"], mode=mode) if "currency" in changes else old_currency
+    currency = (
+        _currency(changes["currency"], mode=mode) if "currency" in changes else wallet.currency
     )
     opened_on = (
         check_opened_on(changes["opened_on"]) if "opened_on" in changes else wallet.opened_on
     )
-    check_wallet_entry_guards(wallet, mode=mode, currency_id=new_currency.pk, opened_on=opened_on)
-    wallet.currency = new_currency
+    check_wallet_entry_guards(wallet, mode=mode, currency_id=currency.pk, opened_on=opened_on)
     fields = list(changes)
     if "opening_balance" in changes:
         wallet.opening_balance = check_opening_balance(
             changes["opening_balance"], currency=wallet.currency
         )
-    elif wallet.currency_id != old_currency.pk:
-        wallet.opening_balance = check_currency_change(
-            wallet.opening_balance, old_currency=old_currency, new_currency=wallet.currency
-        )
-        fields.append("opening_balance")
     if "wallet_type" in changes:
         wallet.wallet_type = _wallet_type(changes["wallet_type"])
     if "opened_on" in changes:
