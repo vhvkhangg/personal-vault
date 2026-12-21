@@ -11,7 +11,7 @@ from apps.vault.models import ProgressStatus
 from apps.vault.selectors import visible
 from apps.vault.services import WorkData
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 EMPTY_WORK = {"progress": "", "review": "", "release_status": "", "status": ""}
 
@@ -40,9 +40,16 @@ def test_admin_adds_a_film_with_its_name(admin_client: Client) -> None:
 def test_admin_edits_through_the_service(admin_client: Client) -> None:
     film = make_film()
     rev = film.rev
+    url = f"/admin/film/film/{film.pk}/change/"
     response = admin_client.post(
-        f"/admin/film/film/{film.pk}/change/",
-        {"format": FilmFormat.SERIES, "style": FilmStyle.OTHER, **EMPTY_WORK, "progress": "S1E2"},
+        url,
+        {
+            **change_token(admin_client, url),
+            "format": FilmFormat.SERIES,
+            "style": FilmStyle.OTHER,
+            **EMPTY_WORK,
+            "progress": "S1E2",
+        },
     )
     assert response.status_code == 302
     film.refresh_from_db()
@@ -53,9 +60,16 @@ def test_admin_edits_through_the_service(admin_client: Client) -> None:
 @pytest.mark.django_db
 def test_admin_shows_a_bad_year_as_a_form_error(admin_client: Client) -> None:
     film = make_film()
+    url = f"/admin/film/film/{film.pk}/change/"
     response = admin_client.post(
-        f"/admin/film/film/{film.pk}/change/",
-        {"format": FilmFormat.SERIES, "style": FilmStyle.LIVE_ACTION, "year": 3000, **EMPTY_WORK},
+        url,
+        {
+            **change_token(admin_client, url),
+            "format": FilmFormat.SERIES,
+            "style": FilmStyle.LIVE_ACTION,
+            "year": 3000,
+            **EMPTY_WORK,
+        },
     )
     assert response.status_code == 200
     film.refresh_from_db()

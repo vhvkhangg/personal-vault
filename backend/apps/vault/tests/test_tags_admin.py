@@ -10,7 +10,7 @@ from apps.vault import services
 from apps.vault.models import Tag, TagGroup
 from apps.vault.tests.factories import make_entry
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 
@@ -75,7 +75,8 @@ def test_admin_bulk_delete_of_tags_goes_through_the_service(admin_client: Client
 def test_renaming_a_tag_to_a_taken_name_is_a_form_error(admin_client: Client) -> None:
     group = TagGroup.objects.get(name="Bối cảnh")
     modern = Tag.objects.get(group=group, name="Hiện Đại")
-    response = admin_client.post(f"/admin/vault/tag/{modern.pk}/change/", {"name": "cổ trang"})
+    url = f"/admin/vault/tag/{modern.pk}/change/"
+    response = admin_client.post(url, {**change_token(admin_client, url), "name": "cổ trang"})
     assert response.status_code == 200
     modern.refresh_from_db()
     assert modern.name == "Hiện Đại"
@@ -106,9 +107,15 @@ def test_admin_refuses_single_choice_while_an_entry_has_two_tags(admin_client: C
     entry = make_entry()
     for tag in Tag.objects.filter(group=group):
         services.tag_entry(entry.pk, tag.pk, mode=PrivacyMode.PRIVATE, now=T0)
+    url = f"/admin/vault/taggroup/{group.pk}/change/"
     response = admin_client.post(
-        f"/admin/vault/taggroup/{group.pk}/change/",
-        {"name": group.name, "single_choice": "on", "position": group.position},
+        url,
+        {
+            **change_token(admin_client, url),
+            "name": group.name,
+            "single_choice": "on",
+            "position": group.position,
+        },
     )
     assert response.status_code == 200
     assert services.GroupHasMultiTagEntries.public_message in response.content.decode()

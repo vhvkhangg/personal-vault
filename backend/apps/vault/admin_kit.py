@@ -7,15 +7,19 @@ The architecture test lists the shared pieces other apps may import (ADR-0005).
 
 from __future__ import annotations
 
+import json
 import unicodedata
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
+from hashlib import sha256
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.utils import flatten_fieldsets
 from django.contrib.admin.views.main import ChangeList
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 
 from apps.vault import delete_guards, selectors, services
@@ -33,6 +37,27 @@ else:
 SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
 _OTHER_NAMES_HELP = "Tên khác thêm sau."
 TAG_NAMES = "pv_tag_names"
+STALE_CHECK_FIELD = "pv_state"
+STALE_FORM_MESSAGE = (
+    "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, "
+    "nên chưa lưu gì. Mở lại mục này ở tab mới để xem bản mới nhất, chép phần vừa sửa "
+    "sang đó rồi lưu."
+)
+_TOKEN_HIDE_FIELDS = ("nsfw", "sensitivity_override", "is_private")
+
+
+def record_token(rows: Iterable[Model]) -> str:
+    """Hash the id, revision and own hide marks of the rows a change form shows."""
+    parts: list[list[object]] = []
+    for row in rows:
+        field_names = {field.name for field in row._meta.concrete_fields}
+        entry: list[object] = [str(row.pk), str(getattr(row, "rev", ""))]
+        for name in _TOKEN_HIDE_FIELDS:
+            if name in field_names:
+                value = getattr(row, name)
+                entry.append(None if value is None else str(value))
+        parts.append(entry)
+    return sha256(json.dumps(parts, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 class NamedEntryForm(FormBase):
@@ -167,6 +192,63 @@ class EntryKindChoiceField(EntryChoiceField):
         return f"{name} ({selectors.kind_label(obj.kind)})"
 
 
+class StaleFormMixin(_EntryAdminBase):
+    """Carry a hidden token on change forms and refuse stale saves inside the save transaction."""
+
+    def stale_token_rows(self, request: HttpRequest, obj: Any) -> Iterable[Model]:
+        return (obj,)
+
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        fieldsets = list(super().get_fieldsets(request, obj))
+        if obj is not None and self.has_change_permission(request, obj):
+            if fieldsets:
+                name, options = fieldsets[-1]
+                fields = tuple(options["fields"])
+                if STALE_CHECK_FIELD not in fields:
+                    fieldsets[-1] = (name, {**options, "fields": (*fields, STALE_CHECK_FIELD)})
+            else:
+                fieldsets.append((None, {"fields": (STALE_CHECK_FIELD,)}))
+        return fieldsets
+
+    def get_form(
+        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
+    ) -> Any:
+        fields = (
+            kwargs["fields"]
+            if "fields" in kwargs
+            else flatten_fieldsets(self.get_fieldsets(request, obj))
+        )
+        if fields is not None and STALE_CHECK_FIELD in fields:
+            kwargs["fields"] = [name for name in fields if name != STALE_CHECK_FIELD]
+        base_form: Any = super().get_form(request, obj, change=change, **kwargs)
+        if not (change and obj is not None and self.has_change_permission(request, obj)):
+            return base_form
+        # Read from the row loaded inside the save transaction (IMMEDIATE), never from POST.
+        expected_token = record_token(self.stale_token_rows(request, obj))
+
+        class StaleCheckedForm(base_form):  # type: ignore[misc]
+            def __init__(self, *args: Any, **form_kwargs: Any) -> None:
+                super().__init__(*args, **form_kwargs)
+                self.fields[STALE_CHECK_FIELD] = forms.CharField(
+                    required=False, widget=forms.HiddenInput, initial=expected_token
+                )
+                self._stale = False
+
+            def clean(self) -> dict[str, Any]:
+                token = self.data.get(self.add_prefix(STALE_CHECK_FIELD))
+                if token != expected_token:
+                    self._stale = True
+                    raise forms.ValidationError(STALE_FORM_MESSAGE)
+                return cast("dict[str, Any]", super().clean() or self.cleaned_data)
+
+            def _post_clean(self) -> None:
+                if self._stale:
+                    return
+                super()._post_clean()
+
+        return StaleCheckedForm
+
+
 class FormModeMixin(_EntryAdminBase):
     def get_form(
         self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
@@ -177,7 +259,7 @@ class FormModeMixin(_EntryAdminBase):
         return form
 
 
-class EntryAdminMixin(FormModeMixin):
+class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 
     # Pattern: Template Method — the module writes its own fields, then the kit writes the extras.
@@ -259,11 +341,11 @@ class EntryAdminMixin(FormModeMixin):
         if "rating" in changed and data["rating"] != obj.rating:
             services.set_rating(obj.pk, mode=mode, now=now, rating=data["rating"])
 
-    # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
-    # the only ways an entry leaves, so sync records them (Phase 5).
     def format_delete_refusal(self, obj: Any, error: selectors.VaultError) -> str:
         return error.public_message
 
+    # Deleting moves to the trash (vault), never a hard delete: the trash and its purge are
+    # the only ways an entry leaves, so sync records them (Phase 5).
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:

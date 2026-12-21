@@ -22,7 +22,7 @@ from apps.vault.selectors import EntryNotFound, NotFoundError, visible
 from apps.vault.services import NewName
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 PUBLIC = PrivacyMode.PUBLIC
 # 2026-06-01 20:00 UTC is already 2026-06-02 in Vietnam: "today" is the owner's day.
@@ -220,9 +220,11 @@ def test_admin_records_a_decision_from_the_account_page() -> None:
     unlock(client)
     account = make_account("Kênh admin", handle="kenh_admin")
     decide(account, FollowStatus.CONSIDERING, reason="Đang xem")
-    page = client.get(f"/admin/people/account/{account.pk}/change/").content.decode()
-    assert "Đang cân nhắc" in page  # the history, read-only
-    saved = client.post(f"/admin/people/account/{account.pk}/change/", {
+    url = f"/admin/people/account/{account.pk}/change/"
+    response = client.get(url)
+    assert "Đang cân nhắc" in response.content.decode()  # the history, read-only
+    saved = client.post(url, {
+        **form_token(response),
         "platform": tiktok().pk, "handle": "kenh_admin", "external_id": "", "url": "",
         "holder": "", "note": "", "new_status": FollowStatus.FOLLOWED, "new_reason": "Thích",
         "new_seen_at": "", "new_decided_on": "",
@@ -285,7 +287,9 @@ def test_the_decision_page_shows_a_later_date_as_a_form_error() -> None:
     client = make_owner_client()
     unlock(client)
     decision = decide(make_account(), FollowStatus.FOLLOWED, decided_on=date(2026, 5, 1))
-    page = client.post(f"/admin/people/followdecision/{decision.pk}/change/", {
+    url = f"/admin/people/followdecision/{decision.pk}/change/"
+    page = client.post(url, {
+        **change_token(client, url),
         "status": FollowStatus.FOLLOWED, "decided_on": "2999-01-01", "reason": "", "seen_at": "",
     })  # fmt: skip
     assert page.status_code == 200  # a form error, not a 500

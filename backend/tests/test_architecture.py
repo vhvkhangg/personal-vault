@@ -57,6 +57,7 @@ ALLOWED_NAMES = {
         "EntryKindChoiceField",
         "NamedEntryForm",
         "SENSITIVITY_FIELDS",
+        "StaleFormMixin",
         "TagFilter",
         "TaggedEntryForm",
         "TitledEntryForm",
@@ -68,7 +69,13 @@ ALLOWED_NAMES = {
     "apps.vault.record_checks": {"register", "register_delete"},  # enforce cross-record sync rules
     "apps.vault.delete_guards": {"register"},  # a module guards its entries against deletion
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
-    "apps.vault.hide_guards": {"register"},  # cross-cutting app supplies its privacy constraint
+    "apps.vault.hide_guards": {
+        "pending_hide",
+        "register",
+    },  # cross-cutting app supplies its privacy constraint
+    "apps.vault.record_hides": {
+        "register"
+    },  # a module registers its record type's own private flag
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
     "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of", "sensitivity_of"},
@@ -744,3 +751,27 @@ def test_people_imports_no_work_app_and_fiction_no_film() -> None:
         if found
     ]
     assert violations == []
+
+
+def test_every_editable_synced_admin_uses_stale_form_mixin() -> None:
+    from django.contrib import admin
+    from django.test import RequestFactory
+
+    from apps.users.models import User
+    from apps.vault import internal
+    from apps.vault.admin_kit import StaleFormMixin
+    from shared.privacy import REQUEST_MODE_ATTR, PrivacyMode
+
+    request = RequestFactory().get("/admin/")
+    request.user = User(is_staff=True, is_superuser=True)
+    setattr(request, REQUEST_MODE_ATTR, PrivacyMode.PRIVATE)
+    synced = set(internal.synced_models())
+    missing = [
+        f"{model._meta.label_lower}: {type(model_admin).__name__}"
+        for model, model_admin in admin.site._registry.items()
+        if model.__module__.startswith("apps.")
+        and (internal.has_rev(model) or model in synced)
+        and model_admin.has_change_permission(request)
+        and not isinstance(model_admin, StaleFormMixin)
+    ]
+    assert missing == []

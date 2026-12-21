@@ -24,7 +24,7 @@ from apps.finance.displays import category_path, ledger_rate
 from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm, StaleFormMixin
 from apps.vault.models import Currency, NameLanguage
 from shared.money import display_amount, format_amount
 from shared.privacy import PrivacyMode, request_mode
@@ -330,7 +330,7 @@ class CategoryForm(CategoryFormBase):
 
 
 @admin.register(Category)
-class CategoryAdmin(CategoryAdminBase):
+class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
     form = CategoryForm
     list_display = ["name", "flow", "parent_name", "seeded"]
     list_filter = ["flow"]
@@ -596,7 +596,7 @@ class LedgerCategoryFilter(admin.SimpleListFilter):
 
 
 @admin.register(LedgerEntry)
-class LedgerEntryAdmin(LedgerAdminBase):
+class LedgerEntryAdmin(StaleFormMixin, LedgerAdminBase):
     change_list_template = "finance/ledger_change_list.html"
     form = LedgerForm
     list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]

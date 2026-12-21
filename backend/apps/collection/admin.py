@@ -9,7 +9,7 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin
-from django.db.models import QuerySet
+from django.db.models import Model, QuerySet
 from django.forms.formsets import ManagementForm
 from django.http import HttpRequest
 from django.utils import timezone
@@ -242,6 +242,9 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Collection]:
         return selectors.list_collections(mode=request_mode(request))
+
+    def stale_token_rows(self, request: HttpRequest, obj: Collection) -> Iterable[Model]:
+        return (obj, *selectors.items_in_order(obj.pk, mode=request_mode(request)))
 
     def get_formset_kwargs(
         self, request: HttpRequest, obj: Collection, inline: Any, prefix: str

@@ -5,7 +5,7 @@ from django.test import Client
 
 from apps.vault.admin import SHOWN_IN_BOTH_MODES
 from apps.vault.models import Country, Currency
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 
 @pytest.fixture
@@ -43,9 +43,15 @@ def test_the_three_lists_answer_in_public_mode(client_public: Client) -> None:
 @pytest.mark.django_db
 def test_admin_renames_through_the_service(admin_client: Client) -> None:
     vietnam = Country.objects.get(code="VN")
+    url = f"/admin/vault/country/{vietnam.pk}/change/"
     response = admin_client.post(
-        f"/admin/vault/country/{vietnam.pk}/change/",
-        {"name_vi": "  Việt   Nam ", "name_en": "Viet Nam", "common": "on"},
+        url,
+        {
+            **change_token(admin_client, url),
+            "name_vi": "  Việt   Nam ",
+            "name_en": "Viet Nam",
+            "common": "on",
+        },
     )
     assert response.status_code == 302
     vietnam.refresh_from_db()
@@ -55,9 +61,17 @@ def test_admin_renames_through_the_service(admin_client: Client) -> None:
 @pytest.mark.django_db
 def test_admin_cannot_change_codes_add_or_delete(admin_client: Client) -> None:
     dong = Currency.objects.get(code="VND")
+    url = f"/admin/vault/currency/{dong.pk}/change/"
     admin_client.post(
-        f"/admin/vault/currency/{dong.pk}/change/",
-        {"code": "XXX", "symbol": "?", "minor_units": 5, "name_vi": "Đồng", "name_en": "Dong"},
+        url,
+        {
+            **change_token(admin_client, url),
+            "code": "XXX",
+            "symbol": "?",
+            "minor_units": 5,
+            "name_vi": "Đồng",
+            "name_en": "Dong",
+        },
     )
     dong.refresh_from_db()
     assert (dong.code, dong.symbol, dong.minor_units) == ("VND", "₫", 0)
@@ -72,8 +86,9 @@ def test_admin_cannot_change_codes_add_or_delete(admin_client: Client) -> None:
 @pytest.mark.django_db
 def test_an_empty_name_is_a_form_error(admin_client: Client) -> None:
     vietnam = Country.objects.get(code="VN")
+    url = f"/admin/vault/country/{vietnam.pk}/change/"
     response = admin_client.post(
-        f"/admin/vault/country/{vietnam.pk}/change/", {"name_vi": "   ", "name_en": "Vietnam"}
+        url, {**change_token(admin_client, url), "name_vi": "   ", "name_en": "Vietnam"}
     )
     assert response.status_code == 200
     vietnam.refresh_from_db()

@@ -12,7 +12,7 @@ from apps.media.tests.factories import configure_drive, picture_bytes, upload
 from apps.vault import services as vault
 from apps.vault.models import RATING_MESSAGE, Tag
 from shared.ids import new_id
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 LIST = "/admin/location/place/"
 ADD = f"{LIST}add/"
@@ -97,7 +97,12 @@ def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> Non
     ) in html
     assert "Chưa có ảnh." in html
     assert f'href="{MEDIA_ADD}?entry={place.pk}">Thêm ảnh</a>' in html
-    assert owner.post(edit, {"name": "Phở Gió", "coordinates": "", "rating": ""}).status_code == 302
+    assert (
+        owner.post(
+            edit, {**form_token(response), "name": "Phở Gió", "coordinates": "", "rating": ""}
+        ).status_code
+        == 302
+    )
     place.refresh_from_db()
     assert (place.latitude, place.longitude, place.rating) == (None, None, None)
     assert "Mở trên Google Maps" not in owner.get(edit).content.decode()
@@ -122,10 +127,12 @@ def test_want_to_go_filter_then_edit_and_show_foreign_address(owner: Client) -> 
     assert "Hồ Tuyền Lâm" in html
     assert "Muốn đến" in html
     assert "Hồ Tuyền Lâm" not in owner.get(LIST, {"status": "visited"}).content.decode()
+    edit = f"{LIST}{place.pk}/change/"
     assert (
         owner.post(
-            f"{LIST}{place.pk}/change/",
+            edit,
             {
+                **change_token(owner, edit),
                 "name": "Hồ Tuyền Lâm",
                 "place_type": "nature",
                 "status": "visited",
@@ -198,12 +205,14 @@ def test_autocomplete_hides_closed_wards_but_keeps_the_current_ward(owner: Clien
         row["id"] for row in owner.get(AUTOCOMPLETE, query).json()["results"]
     }
     edit = f"{LIST}{place.pk}/change/"
-    assert "Phường Bến Thành" in owner.get(edit).content.decode()
-    assert "(đã sáp nhập)" in owner.get(edit).content.decode()
+    page = owner.get(edit)
+    assert "Phường Bến Thành" in page.content.decode()
+    assert "(đã sáp nhập)" in page.content.decode()
     assert (
         owner.post(
             edit,
             {
+                **form_token(page),
                 "name": "Phở Gió",
                 "ward": ward.pk,
                 "province": ward.province_id,
@@ -230,12 +239,14 @@ def test_editing_ward_in_admin_moves_the_place_when_the_province_box_is_unchange
         Ward.objects.filter(pk=ward.pk).update(closed=True)
         Province.objects.filter(pk=ward.province_id).update(closed=True)
     edit = f"{LIST}{place.pk}/change/"
-    form = owner.get(edit).context["adminform"].form
+    page = owner.get(edit)
+    form = page.context["adminform"].form
     assert form["province"].value() == ward.province_id
 
     edited = owner.post(
         edit,
         {
+            **form_token(page),
             "name": "Phở Gió",
             "ward": destination.pk,
             "province": form["province"].value(),

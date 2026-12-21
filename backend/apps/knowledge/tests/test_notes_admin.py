@@ -8,7 +8,7 @@ from apps.vault import services as vault
 from apps.vault.models import NAME_MAX_LENGTH, Entry, SyncChange, Tag, TagGroup
 from apps.vault.services import InvalidName
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 LIST = "/admin/knowledge/note/"
 ADD = f"{LIST}add/"
@@ -40,7 +40,8 @@ def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
     assert owner.post(ADD, {"name": TITLE, "body": BODY, "tags": [food.pk]}).status_code == 302
     note = Entry.objects.get(kind="knowledge.note")
     entry_url = f"{LIST}{note.pk}/change/"
-    initial = owner.get(entry_url).context["adminform"].form
+    initial_page = owner.get(entry_url)
+    initial = initial_page.context["adminform"].form
     assert initial["name"].value() == TITLE
     assert initial["tags"].value() == [food.pk]
     row = owner.get(LIST).content.decode()
@@ -55,6 +56,7 @@ def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
     response = owner.post(
         entry_url,
         {
+            **form_token(initial_page),
             "name": edited_title,
             "body": f"{BODY}\n- Nước 92 °C",
             "tags": [food.pk],
@@ -105,8 +107,9 @@ def test_admin_reports_two_single_choice_tags_under_the_field_without_saving(own
     note = make_note()
     ids = list(Tag.objects.filter(name__in=("HE", "BE")).values_list("pk", flat=True))
     before = SyncChange.objects.count()
+    url = f"{LIST}{note.pk}/change/"
     response = owner.post(
-        f"{LIST}{note.pk}/change/", {"name": "Tên mới", "body": "Chữ mới", "tags": ids}
+        url, {**change_token(owner, url), "name": "Tên mới", "body": "Chữ mới", "tags": ids}
     )
     assert response.status_code == 200
     assert response.context["adminform"].form["tags"].errors == [
@@ -122,7 +125,8 @@ def test_admin_validates_the_title_on_edit(owner: Client, title: str) -> None:
     from apps.knowledge.tests.factories import make_note
 
     note = make_note()
-    response = owner.post(f"{LIST}{note.pk}/change/", {"name": title, "body": "Nội dung mới"})
+    url = f"{LIST}{note.pk}/change/"
+    response = owner.post(url, {**change_token(owner, url), "name": title, "body": "Nội dung mới"})
     assert response.status_code == 200
     assert response.context["adminform"].form["name"].errors == [InvalidName.public_message]
     note.refresh_from_db()

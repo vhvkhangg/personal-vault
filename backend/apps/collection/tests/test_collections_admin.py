@@ -12,7 +12,7 @@ from apps.film.tests.factories import make_film
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services as vault
 from apps.vault.models import Entry, SyncChange, SyncOperation, Tag
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import form_token, make_owner_client, unlock
 
 LIST = "/admin/collection/collection/"
 ADD = f"{LIST}add/"
@@ -31,9 +31,14 @@ def _inline(response: Any) -> Any:
 
 
 def _data(owner: Client, url: str, *, name: str = "Tuyển tập thử") -> tuple[dict[str, Any], str]:
-    inline = _inline(owner.get(url))
+    response = owner.get(url)
+    inline = _inline(response)
     prefix = inline.prefix
-    data = {field.html_name: field.value() for field in inline.management_form.hidden_fields()}
+    data: dict[str, Any] = {
+        field.html_name: field.value() for field in inline.management_form.hidden_fields()
+    }
+    if url.endswith("/change/"):
+        data.update(form_token(response))
     data.update({"name": name, "description": "Mô tả mới"})
     for form in inline.initial_forms:
         for field in form:

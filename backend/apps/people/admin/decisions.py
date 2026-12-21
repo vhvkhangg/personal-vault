@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 from django import forms
 from django.contrib import admin
-from django.db.models import QuerySet
+from django.db.models import Model, QuerySet
 from django.http import HttpRequest
 
 from apps.people import selectors, services
 from apps.people.models import DECISION_DATE_MESSAGE, FollowDecision
 from apps.vault import services as vault
+from apps.vault.admin_kit import StaleFormMixin
 from shared.privacy import request_mode
 
 if TYPE_CHECKING:
@@ -45,13 +47,16 @@ class FollowDecisionForm(DecisionFormBase):
 
 
 @admin.register(FollowDecision)
-class FollowDecisionAdmin(DecisionAdminBase):
+class FollowDecisionAdmin(StaleFormMixin, DecisionAdminBase):
     """Fix or remove a decision; new ones are added on the account page."""
 
     form = FollowDecisionForm
     list_display = ["account_name", "status", "decided_on"]
     list_filter = ["status"]
     fields = ["status", "decided_on", "reason", "seen_at"]
+
+    def stale_token_rows(self, request: HttpRequest, obj: FollowDecision) -> Iterable[Model]:
+        return (obj.account,)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[FollowDecision]:
         return selectors.list_decision_rows(mode=request_mode(request))

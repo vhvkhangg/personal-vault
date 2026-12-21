@@ -8,7 +8,7 @@ from apps.people.tests.factories import T0, link, make_person
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 EMPTY = {"gender": "", "note": "", "country": "", "birth_year": "", "birth_month": "",
          "birth_day": "", "height_cm": "", "weight_kg": ""}  # fmt: skip
@@ -31,14 +31,26 @@ def test_admin_adds_and_edits_a_person_through_the_services(admin_client: Client
     person = Person.objects.get()
     assert (person.names.get().text, person.height_cm) == ("Người từ admin", 170)
     rev = person.rev
+    url = f"/admin/people/person/{person.pk}/change/"
     edited = admin_client.post(
-        f"/admin/people/person/{person.pk}/change/",
-        {"role": PersonRole.ACQUAINTANCE, **EMPTY, "birth_month": 4, "birth_day": 31},
+        url,
+        {
+            **change_token(admin_client, url),
+            "role": PersonRole.ACQUAINTANCE,
+            **EMPTY,
+            "birth_month": 4,
+            "birth_day": 31,
+        },
     )
     assert edited.status_code == 200  # a form error (31/4), not a 500
     edited = admin_client.post(
-        f"/admin/people/person/{person.pk}/change/",
-        {"role": PersonRole.ACQUAINTANCE, **EMPTY, "note": "Bạn học"},
+        url,
+        {
+            **change_token(admin_client, url),
+            "role": PersonRole.ACQUAINTANCE,
+            **EMPTY,
+            "note": "Bạn học",
+        },
     )
     assert edited.status_code == 302
     person.refresh_from_db()

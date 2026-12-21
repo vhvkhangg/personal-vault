@@ -10,7 +10,7 @@ from apps.film.tests.factories import T0, make_film
 from apps.people import services
 from apps.people.models import Credit, CreditRole, Person
 from apps.people.tests.factories import PRIVATE, make_person
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 FILM_FORM = {
     "format": "series", "style": "live_action", "country": "",
@@ -75,9 +75,12 @@ def test_admin_edits_and_removes_a_credit(admin_client: Client) -> None:
         movie.pk, mode=PRIVATE, person_id=actor.pk, role=CreditRole.ACTOR, character="Vai A"
     )
     url = f"/admin/people/credit/{credit.pk}/change/"
-    wrong = admin_client.post(url, {"role": "director", "character": "Vai A", "position": 1})
+    token = change_token(admin_client, url)
+    wrong = admin_client.post(
+        url, {**token, "role": "director", "character": "Vai A", "position": 1}
+    )
     assert wrong.status_code == 200  # a director plays no character: a form error
-    edited = admin_client.post(url, {"role": "actor", "character": "Vai B", "position": 1})
+    edited = admin_client.post(url, {**token, "role": "actor", "character": "Vai B", "position": 1})
     assert edited.status_code == 302
     credit.refresh_from_db()
     assert (credit.character, credit.position) == ("Vai B", 1)
@@ -89,8 +92,9 @@ def test_admin_edits_and_removes_a_credit(admin_client: Client) -> None:
 def test_admin_picks_the_source_story_by_name(admin_client: Client) -> None:
     story, movie = make_fiction("Truyện gốc A"), make_film("Phim B")
     url = f"/admin/film/film/{movie.pk}/change/"
-    assert "Truyện gốc A" in admin_client.get(url).content.decode()
-    saved = admin_client.post(url, {**FILM_FORM, "adapted_from": story.pk})
+    page = admin_client.get(url)
+    assert "Truyện gốc A" in page.content.decode()
+    saved = admin_client.post(url, {**form_token(page), **FILM_FORM, "adapted_from": story.pk})
     assert saved.status_code == 302
     assert Film.objects.get(pk=movie.pk).adapted_from_id == story.pk
 

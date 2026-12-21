@@ -24,6 +24,7 @@ from apps.vault.admin_kit import (
     EntryAdminMixin,
     EntryChoiceField,
     NamedEntryForm,
+    StaleFormMixin,
 )
 from apps.vault.models import NameLanguage
 from shared.privacy import request_mode
@@ -166,7 +167,7 @@ class RelationshipForm(RelationshipFormBase):
 
 
 @admin.register(Relationship)
-class RelationshipAdmin(RelationshipAdminBase):
+class RelationshipAdmin(StaleFormMixin, RelationshipAdminBase):
     form = RelationshipForm
     list_display = ["people", "kind", "in_contact"]
     list_filter = ["kind", "in_contact"]

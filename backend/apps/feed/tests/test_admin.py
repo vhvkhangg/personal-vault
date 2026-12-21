@@ -12,7 +12,7 @@ from apps.feed.tests.factories import ARTICLE_URL, FEED_URL, T0, FakeFetcher, rs
 from apps.vault import services as vault
 from apps.vault.models import Tag
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 SOURCES = "/admin/feed/source/"
 ITEMS = "/admin/feed/item/"
@@ -96,12 +96,17 @@ def test_source_add_and_new_address_fetch_after_save_and_keep_failure_warning(
 
     feed = Source.objects.get()
     change = f"{SOURCES}{feed.pk}/change/"
-    editor = owner.get(change).context["adminform"]
+    change_page = owner.get(change)
+    editor = change_page.context["adminform"]
     assert set(editor.readonly_fields) == {"checked", "result", "item_count"}
-    renamed = owner.post(change, {"name": "Nguồn đổi tên", "url": f" {FEED_URL} "})
+    renamed = owner.post(
+        change, {**form_token(change_page), "name": "Nguồn đổi tên", "url": f" {FEED_URL} "}
+    )
     assert renamed.status_code == 302
     assert len(fetcher.calls) == 1
-    moved = owner.post(change, {"name": "Nguồn đổi tên", "url": next_url})
+    moved = owner.post(
+        change, {**change_token(owner, change), "name": "Nguồn đổi tên", "url": next_url}
+    )
     assert moved.status_code == 302
     assert fetcher.calls[-1] == (next_url, "", "")
     status = owner.get(SOURCES)

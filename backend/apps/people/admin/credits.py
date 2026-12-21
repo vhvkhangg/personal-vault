@@ -13,7 +13,7 @@ from django.http import HttpRequest
 from apps.people import selectors, services
 from apps.people.models import Credit
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryChoiceField
+from apps.vault.admin_kit import EntryChoiceField, StaleFormMixin
 from apps.vault.models import NAME_MAX_LENGTH
 from shared.privacy import request_mode
 
@@ -80,7 +80,7 @@ class CreditForm(CreditFormBase):
 
 
 @admin.register(Credit)
-class CreditAdmin(CreditAdminBase):
+class CreditAdmin(StaleFormMixin, CreditAdminBase):
     form = CreditForm
     list_display = ["work_name", "person_name", "role", "character", "rank"]
     list_filter = ["role"]

@@ -29,6 +29,7 @@ from apps.vault.admin_kit import (
     EntryAdminMixin,
     EntryChoiceField,
     NamedEntryForm,
+    StaleFormMixin,
 )
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
 from shared.privacy import PrivacyMode, request_mode
@@ -396,7 +397,7 @@ class PlatformForm(forms.ModelForm):  # type: ignore[type-arg]
 
 
 @admin.register(Platform)
-class PlatformAdmin(PlatformAdminBase):
+class PlatformAdmin(StaleFormMixin, PlatformAdminBase):
     form = PlatformForm
     list_display = ["name", "seeded"]
 

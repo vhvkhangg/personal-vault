@@ -20,7 +20,7 @@ from apps.finance.tests.factories import (
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.ids import new_id
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
@@ -191,10 +191,12 @@ def test_wallet_admin_parses_currency_and_trashes() -> None:
     assert wallet.opening_balance == 1234
     assert SyncChange.objects.filter(entity_id=wallet.pk).exists()
     change = url + f"{wallet.pk}/change/"
-    assert b'value="12.34"' in client.get(change).content
+    change_page = client.get(change)
+    assert b'value="12.34"' in change_page.content
     assert (
         client.post(
-            change, {**payload, "closed": "on", "opening_balance_text": "-0.05"}
+            change,
+            {**form_token(change_page), **payload, "closed": "on", "opening_balance_text": "-0.05"},
         ).status_code
         == 302
     )
@@ -224,7 +226,12 @@ def test_category_admin_uses_services_for_tree_writes() -> None:
     change = url + f"{child.pk}/change/"
     response = client.get(change)
     assert str(income.pk).encode() not in response.content
-    assert client.post(change, {"name": f"Đã đổi {CANARY}", "parent": ""}).status_code == 302
+    assert (
+        client.post(
+            change, {**form_token(response), "name": f"Đã đổi {CANARY}", "parent": ""}
+        ).status_code
+        == 302
+    )
     child.refresh_from_db()
     assert child.name == f"Đã đổi {CANARY}"
     assert child.parent_id is None
@@ -291,7 +298,7 @@ def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
         "note": wallet.note,
     }
     before = SyncChange.objects.count()
-    rejected = client.post(url, {**values, "opened_on": ""})
+    rejected = client.post(url, {**form_token(change_page), **values, "opened_on": ""})
     assert rejected.status_code == 200
     field = rejected.context["adminform"].form["opened_on"]
     assert field.errors == [WALLET_DATE_REQUIRED]
@@ -319,7 +326,7 @@ def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
                 note=CANARY,
             )
         before_try, rev = SyncChange.objects.count(), wallet.rev
-        forged = client.post(url, {**values, "currency": str(vnd)})
+        forged = client.post(url, {**change_token(client, url), **values, "currency": str(vnd)})
         assert forged.status_code == 200
         assert services.WalletCurrencyFixed.public_message in forged.content.decode()
         api_refused = client.patch(
@@ -338,8 +345,11 @@ def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
         ).status_code
         == 200
     )
-    assert client.post(url, {**values, "currency": str(usd)}).status_code == 302
-    assert client.post(url, values).status_code == 302
+    assert (
+        client.post(url, {**change_token(client, url), **values, "currency": str(usd)}).status_code
+        == 302
+    )
+    assert client.post(url, {**change_token(client, url), **values}).status_code == 302
 
 
 def test_wallet_admin_orders_filters_and_shows_grouped_balances() -> None:
@@ -459,9 +469,11 @@ def test_wallet_admin_explains_a_cleared_start_date_and_names_the_currency_filte
     wallet = make_wallet()
     client = make_owner_client()
     unlock(client)
+    url = f"/admin/finance/wallet/{wallet.pk}/change/"
     response = client.post(
-        f"/admin/finance/wallet/{wallet.pk}/change/",
+        url,
         {
+            **change_token(client, url),
             "wallet_type": wallet.wallet_type,
             "currency": wallet.currency_id,
             "opening_balance_text": "0",

@@ -13,7 +13,7 @@ from apps.media.tests.factories import T0, picture_bytes, private_picture, uploa
 from apps.sync import services as sync
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 LIST = "/admin/media/media/"
 ADD = f"{LIST}add/"
@@ -72,8 +72,15 @@ def test_admin_adds_poster_then_adds_batch_and_can_change_or_delete(
     assert one.is_primary
     assert not two.is_primary
     assert not three.is_primary
-    assert owner.post(f"{LIST}{two.pk}/change/", {"is_primary": "on"}).status_code == 302
-    assert owner.post(f"{LIST}{three.pk}/change/", {"is_private": "on"}).status_code == 302
+    two_url = f"{LIST}{two.pk}/change/"
+    three_url = f"{LIST}{three.pk}/change/"
+    assert (
+        owner.post(two_url, {**change_token(owner, two_url), "is_primary": "on"}).status_code == 302
+    )
+    assert (
+        owner.post(three_url, {**change_token(owner, three_url), "is_private": "on"}).status_code
+        == 302
+    )
     one.refresh_from_db()
     two.refresh_from_db()
     three.refresh_from_db()
@@ -106,7 +113,10 @@ def test_admin_shows_file_errors_and_rejects_private_primary(owner: Client, driv
         files=[upload(), upload(data=private_picture())],
         private=False,
     )
-    result = owner.post(f"{LIST}{row.pk}/change/", {"is_primary": "on", "is_private": "on"})
+    row_url = f"{LIST}{row.pk}/change/"
+    result = owner.post(
+        row_url, {**change_token(owner, row_url), "is_primary": "on", "is_private": "on"}
+    )
     assert list(result.context["adminform"].form.non_field_errors()) == [
         errors.PrivateNotPrimary.public_message
     ]
@@ -154,7 +164,7 @@ def test_admin_marking_the_main_image_private_clears_its_preselected_primary_che
     )
     assert row.is_primary
     url = f"{LIST}{row.pk}/change/"
-    response = owner.post(url, {"is_primary": "on", "is_private": "on"})
+    response = owner.post(url, {**change_token(owner, url), "is_primary": "on", "is_private": "on"})
     assert response.status_code == 302
     row.refresh_from_db()
     assert (row.is_primary, row.is_private) == (False, True)

@@ -22,7 +22,7 @@ from apps.finance.tests.factories import (
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.ids import new_id
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
@@ -181,7 +181,7 @@ def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
     assert "Số dư hiện tại" in wallet_change
     assert "Ví không dùng nữa thì chọn ô này" in wallet_change
     change = f"{ADMIN}{entry.pk}/change/"
-    wrong = client.post(change, values | {"occurred_on": ""})
+    wrong = client.post(change, change_token(client, change) | values | {"occurred_on": ""})
     date_field = wrong.context["adminform"].form["occurred_on"]
     assert date_field.errors == ["Cần ngày giao dịch."]
     assert date_field.help_text == "Không sau hôm nay."
@@ -300,7 +300,7 @@ def test_admin_change_saves_ledger_edits_and_records_each_once() -> None:
 
     def save(values: dict[str, Any]) -> None:
         before, old_rev = SyncChange.objects.count(), entry.rev
-        response = client.post(change, values)
+        response = client.post(change, change_token(client, change) | values)
         assert response.status_code == 302, response.context["adminform"].form.errors
         entry.refresh_from_db()
         assert SyncChange.objects.count() == before + 1
@@ -346,7 +346,8 @@ def test_admin_change_keeps_the_amount_typed_for_a_new_destination_currency() ->
     entry = LedgerEntry.objects.get()
     before, old_rev = SyncChange.objects.count(), entry.rev
 
-    response = client.post(f"{ADMIN}{entry.pk}/change/", transfer | {"to_wallet": eur.pk})
+    change = f"{ADMIN}{entry.pk}/change/"
+    response = client.post(change, change_token(client, change) | transfer | {"to_wallet": eur.pk})
     assert response.status_code == 302, response.context["adminform"].form.errors
     entry.refresh_from_db()
     assert (entry.to_wallet_id, entry.to_amount) == (eur.pk, 1250)

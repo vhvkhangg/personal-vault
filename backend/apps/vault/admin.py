@@ -19,7 +19,7 @@ from django.shortcuts import redirect
 
 from apps.vault import services
 from apps.vault.admin_filters import RecordTypeFilter
-from apps.vault.admin_kit import FormModeMixin
+from apps.vault.admin_kit import FormModeMixin, StaleFormMixin
 from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup
 from apps.vault.selectors import ReferenceList, list_changes, record_label
 from shared.privacy import PrivacyMode, request_mode
@@ -105,7 +105,7 @@ class TagForm(TagFormBase):
 
 
 @admin.register(TagGroup)
-class TagGroupAdmin(FormModeMixin, GroupAdminBase):
+class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
     form = TagGroupForm
 
     list_display = ["name", "single_choice", "position"]
@@ -157,7 +157,7 @@ class TagGroupAdmin(FormModeMixin, GroupAdminBase):
 
 
 @admin.register(Tag)
-class TagAdmin(FormModeMixin, TagAdminBase):
+class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
     form = TagForm
 
     list_display = ["name", "group_name"]
@@ -218,7 +218,7 @@ class ReferenceForm(forms.ModelForm):  # type: ignore[type-arg]
             raise forms.ValidationError(services.InvalidReferenceName.public_message) from None
 
 
-class ReferenceAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
+class ReferenceAdmin(StaleFormMixin, admin.ModelAdmin):  # type: ignore[type-arg]
     """Rename and mark common through the services; codes come from the standard."""
 
     kind: ReferenceList

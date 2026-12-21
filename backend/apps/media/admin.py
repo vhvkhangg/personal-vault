@@ -19,7 +19,7 @@ from apps.media import errors, selectors, services
 from apps.media.models import PRIVATE_HELP, Media
 from apps.sync.services import SyncError
 from apps.vault import selectors as vault
-from apps.vault.admin_kit import EntryKindChoiceField
+from apps.vault.admin_kit import EntryKindChoiceField, StaleFormMixin
 from apps.vault.models import Entry
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -108,7 +108,7 @@ class EntryKindFilter(admin.SimpleListFilter):
 
 
 @admin.register(Media)
-class MediaAdmin(AdminBase):
+class MediaAdmin(StaleFormMixin, AdminBase):
     form = EditMediaForm
     list_display = ("thumbnail", "entry_display", "is_primary", "is_private", "dimensions", "added")
     list_display_links = ("entry_display",)
@@ -180,6 +180,20 @@ class MediaAdmin(AdminBase):
         }
         request.current_app = self.admin_site.name
         return TemplateResponse(request, "media/add.html", context)
+
+    def change_view(
+        self,
+        request: HttpRequest,
+        object_id: str,
+        form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        try:
+            return super().change_view(request, object_id, form_url, extra_context)
+        except errors.MediaUnhideWaitsForHide:
+            # The admin's save transaction has rolled back the entire edit.
+            messages.error(request, errors.MediaUnhideWaitsForHide.public_message)
+            return HttpResponseRedirect(request.path)
 
     def save_model(
         self, request: HttpRequest, obj: Media, form: forms.ModelForm[Media], change: bool

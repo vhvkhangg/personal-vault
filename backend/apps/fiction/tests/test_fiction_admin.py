@@ -11,7 +11,7 @@ from apps.vault.models import ProgressStatus
 from apps.vault.selectors import visible
 from apps.vault.services import UnhideWaitsForHide, WorkData
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import change_token, make_owner_client, unlock
 
 
 @pytest.fixture
@@ -38,10 +38,11 @@ def test_admin_adds_a_story_with_its_name(admin_client: Client) -> None:
 def test_admin_edits_through_the_service(admin_client: Client) -> None:
     story = make_fiction()
     rev = story.rev
+    url = f"/admin/fiction/fiction/{story.pk}/change/"
     response = admin_client.post(
-        f"/admin/fiction/fiction/{story.pk}/change/",
-        {"format": FictionFormat.COMIC, "progress": "Chương 9", "review": "",
-         "release_status": "", "status": ""},
+        url,
+        {**change_token(admin_client, url), "format": FictionFormat.COMIC, "progress": "Chương 9",
+         "review": "", "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 302
     story.refresh_from_db()
@@ -57,10 +58,11 @@ def test_admin_shows_why_a_waiting_hide_refuses_an_edit(admin_client: Client) ->
         machine="laptop", sequence=1, received_at=T0, pending_hides={str(story.pk): True}
     )
 
+    url = f"/admin/fiction/fiction/{story.pk}/change/"
     response = admin_client.post(
-        f"/admin/fiction/fiction/{story.pk}/change/",
-        {"format": FictionFormat.COMIC, "progress": "", "review": "",
-         "release_status": "", "status": ""}, follow=True,
+        url,
+        {**change_token(admin_client, url), "format": FictionFormat.COMIC, "progress": "",
+         "review": "", "release_status": "", "status": ""}, follow=True,
     )  # fmt: skip
 
     assert response.status_code == 200
@@ -72,10 +74,11 @@ def test_admin_shows_why_a_waiting_hide_refuses_an_edit(admin_client: Client) ->
 @pytest.mark.django_db
 def test_admin_shows_a_bad_year_as_a_form_error(admin_client: Client) -> None:
     story = make_fiction()
+    url = f"/admin/fiction/fiction/{story.pk}/change/"
     response = admin_client.post(
-        f"/admin/fiction/fiction/{story.pk}/change/",
-        {"format": FictionFormat.TEXT, "year": 3000, "progress": "", "review": "",
-         "release_status": "", "status": ""},
+        url,
+        {**change_token(admin_client, url), "format": FictionFormat.TEXT, "year": 3000,
+         "progress": "", "review": "", "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 200
     story.refresh_from_db()
