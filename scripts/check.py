@@ -4,7 +4,7 @@ Runs format, lint, types, import contracts, migrations, Django checks, tests wit
 coverage and a dependency audit. Prints only failures plus one summary line, and exits
 non-zero if any step fails.
 
-    --fast         skip coverage thresholds and the dependency audit (quick loops only)
+    --fast         skip the canary scan, coverage and audit (quick loops only)
     --only NAME    run one step (names: see STEPS)
 """
 
@@ -98,7 +98,7 @@ STEPS = [
     Step(
         "tests",
         lambda fast: (
-            [tool("pytest"), *PARALLEL]
+            [tool("pytest"), *PARALLEL, "--ignore=backend/tests/canary/test_canary.py"]
             if fast
             else [tool("pytest"), *PARALLEL, "--cov", "--cov-report=", "--cov-fail-under=80"]
         ),
@@ -135,7 +135,11 @@ def run(step: Step, *, fast: bool, env: dict[str, str]) -> tuple[bool, str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--fast", action="store_true")
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="skip the canary scan, coverage and audit (quick loops only)",
+    )
     parser.add_argument("--only", choices=[s.name for s in STEPS])
     args = parser.parse_args()
     fast = args.fast and args.only != "coverage-core"
@@ -160,7 +164,7 @@ def main() -> int:
             shown = "\n".join(lines[-MAX_OUTPUT_LINES:])
             print(f"\n✗ {step.name}\n{shown}")
     elapsed = time.monotonic() - started
-    mode = " (fast)" if fast else ""
+    mode = " (fast: no canary scan, coverage or audit)" if fast else ""
     if failed:
         print(
             f"\ncheck{mode}: FAILED {', '.join(failed)} ({len(steps) - len(failed)}/"

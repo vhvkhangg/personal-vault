@@ -222,9 +222,17 @@ def _attribute_violations(source: str, *, own_app: str) -> list[str]:
     return found
 
 
-HTTP_LAYER_FILES = {"api.py", "schemas.py"}
+HTTP_LAYER_NAMES = ("api", "schemas")
 # Direct ORM access that would bypass the privacy filter in selectors.
 ORM_BYPASS_ATTRS = {"objects", "_default_manager", "_base_manager", "raw", "cursor"}
+
+
+def layer_files(name: str, *, root: Path = APPS_DIR) -> list[Path]:
+    """Return `<app>/<name>.py` and `<app>/<name>/**/*.py` under `root`, outside `tests/`."""
+    matches = [*root.glob(f"*/{name}.py"), *root.glob(f"*/{name}/**/*.py")]
+    return sorted(
+        path for path in matches if path.is_file() and "tests" not in path.relative_to(root).parts
+    )
 
 
 # Shortcuts that query a model directly (`get_object_or_404(Model, ...)`).
@@ -266,8 +274,8 @@ def test_orm_bypass_checker_flags_direct_queries() -> None:
 def test_http_layer_reads_only_through_selectors() -> None:
     problems = [
         f"{path.relative_to(APPS_DIR).as_posix()}: .{attr}"
-        for path in APPS_DIR.glob("*/*.py")
-        if path.name in HTTP_LAYER_FILES
+        for name in HTTP_LAYER_NAMES
+        for path in layer_files(name)
         for attr in orm_bypasses(path.read_text(encoding="utf-8"))
     ]
     config_api = APPS_DIR.parent / "config" / "api.py"
@@ -386,7 +394,9 @@ def selector_functions_missing_mode(source: str) -> list[str]:
     """Public functions in a selectors module must take `mode` keyword-only, no default."""
     missing = []
     for node in ast.parse(source).body:
-        if not isinstance(node, ast.FunctionDef) or node.name.startswith("_"):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name.startswith(
+            "_"
+        ):
             continue
         args = node.args
         kwonly = {
@@ -404,15 +414,46 @@ def test_mode_checker_flags_missing_or_defaulted_mode() -> None:
         "def positional(mode): ...\n"
         "def defaulted(*, mode=None): ...\n"
         "def _private_helper(x): ...\n"
+        "async def ok_async(qs, *, mode): ...\n"
+        "async def async_no_mode(qs): ...\n"
+        "async def async_positional(mode): ...\n"
+        "async def async_defaulted(*, mode=None): ...\n"
+        "async def _private_async(x): ...\n"
     )
-    assert selector_functions_missing_mode(source) == ["no_mode", "positional", "defaulted"]
+    assert selector_functions_missing_mode(source) == [
+        "no_mode",
+        "positional",
+        "defaulted",
+        "async_no_mode",
+        "async_positional",
+        "async_defaulted",
+    ]
+
+
+def test_layer_files_finds_module_and_package_spellings_outside_tests(tmp_path: Path) -> None:
+    expected = [
+        tmp_path / "alpha" / "api.py",
+        tmp_path / "beta" / "api" / "__init__.py",
+        tmp_path / "beta" / "api" / "nested" / "routes.py",
+    ]
+    ignored = [
+        tmp_path / "alpha" / "other.py",
+        tmp_path / "alpha" / "api_extra.py",
+        tmp_path / "beta" / "api" / "tests" / "test_routes.py",
+        tmp_path / "gamma" / "tests" / "api.py",
+        tmp_path / "tests" / "api.py",
+    ]
+    for path in (*expected, *ignored):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8")
+
+    assert layer_files("api", root=tmp_path) == sorted(expected)
 
 
 def selector_files() -> list[Path]:
     """Read modules covered by the selector privacy-mode rule."""
     return [
-        *APPS_DIR.glob("*/selectors.py"),
-        *APPS_DIR.glob("*/selectors/*.py"),
+        *layer_files("selectors"),
         APPS_DIR / "assistant" / "lookups.py",
         APPS_DIR / "assistant" / "retrieval.py",
     ]
@@ -478,7 +519,7 @@ def test_api_routes_are_never_hidden_from_the_schema() -> None:
     # (include_in_schema=False) could share a path with a listed one and escape it.
     hidden = [
         path.relative_to(APPS_DIR).as_posix()
-        for path in APPS_DIR.glob("*/api.py")
+        for path in layer_files("api")
         if "include_in_schema" in path.read_text(encoding="utf-8")
     ]
     assert hidden == []

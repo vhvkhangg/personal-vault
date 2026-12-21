@@ -1,30 +1,43 @@
 """The canary scan over every endpoint (docs/privacy.md → How it is tested).
 
-The scan runs as one test per probe, each on freshly built fixtures, so the gate can
-spread the probes over several processes (pytest-xdist)."""
+The scan builds the synthetic vault once per test process in a rolled-back outer
+transaction, then runs each probe in its own savepoint and drive copy so pytest-xdist can
+spread the probes over several processes."""
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
-from collections.abc import Iterator
-from datetime import timedelta
+import shutil
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
-from django.db import connection
+from django.apps import apps as django_apps
+from django.conf import settings as django_settings
+from django.db import connection, models, transaction
 from django.http import HttpResponse
-from django.test import Client
+from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 
 from apps.assistant import answers
-from apps.assistant.adapters import default_embedder, default_writer
+from apps.assistant.adapters import Cancel, default_embedder, default_writer
 from apps.assistant.models import Chunk
+from apps.assistant.selectors import SearchScope
 from apps.assistant.tests.ollama import ollama_stub
 from apps.feed import adapters as feed_adapters
+from apps.feed.adapters import FetchAnswer
+from apps.feed.tests.factories import OfflineFetcher
+from apps.media import services as media_services
 from apps.media.models import Media
-from apps.media.tests.factories import configure_drive
+from apps.media.tests.factories import bind_drive, configure_drive, picture_bytes, upload
 from apps.portability.exporters import EXPORTERS
 from apps.reader import sources as reader_sources
 from apps.reader.models import Page
@@ -32,6 +45,7 @@ from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
+from shared.clock import SystemClock
 from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
@@ -43,6 +57,8 @@ from tests.canary.probes import (
     ASSISTANT_ENTRY_WORDS,
     ASSISTANT_MEANING,
     ASSISTANT_PAGE_ANSWER,
+    ID,
+    NAME,
     PRIVATE_IMAGE_DUPLICATE,
     PROBES,
     Probe,
@@ -52,9 +68,13 @@ from tests.canary.scan import (
     all_requests,
     endpoints,
     positive_control,
+    requests,
+    sample_ids,
+    sampled_requests,
     scan_public,
     send,
     snapshot_public,
+    warm_probe_ids,
 )
 from tests.helpers import make_owner_client, unlock
 
@@ -90,35 +110,241 @@ def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
     return make_owner_client()
 
 
+@dataclass(frozen=True)
+class _Baseline:
+    fixtures: Fixtures
+    drive_dir: Path
+    identities: dict[UUID, str]
+    retry_key_after: dict[tuple[UUID, PrivacyMode], datetime]
+    answer_jobs: dict[UUID, answers.AnswerJob]
+
+
+@contextmanager
+def _baseline_vault(
+    drive_dir: Path, *, build: Callable[[], Fixtures] = build_fixtures
+) -> Iterator[_Baseline]:
+    """Build the synthetic vault once inside an outer transaction that always rolls back."""
+    with transaction.atomic():
+        try:
+            with override_settings(SYNC_DIR=drive_dir), pytest.MonkeyPatch.context() as mp:
+                mp.setattr(feed_adapters, "feed_fetcher", OfflineFetcher)
+                mp.setattr(media_services, "_identities", {})
+                mp.setattr(media_services, "_retry_key_after", {})
+                mp.setattr(answers, "_jobs", {})
+                configure_drive(django_settings, drive_dir, mp)
+                built = build()
+                warm_probe_ids(PROBES, built)
+                identities = dict(media_services._identities)
+                retry_key_after = dict(media_services._retry_key_after)
+                answer_jobs = dict(answers._jobs)
+            yield _Baseline(
+                fixtures=built,
+                drive_dir=drive_dir,
+                identities=identities,
+                retry_key_after=retry_key_after,
+                answer_jobs=answer_jobs,
+            )
+        finally:
+            transaction.set_rollback(True)
+
+
+@pytest.fixture(scope="module")
+def baseline(
+    django_db_setup: None,
+    django_db_blocker: Any,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[_Baseline]:
+    with (
+        django_db_blocker.unblock(),
+        _baseline_vault(tmp_path_factory.mktemp("canary-drive")) as built,
+        django_db_blocker.block(),
+    ):
+        yield built
+
+
+@contextmanager
+def _test_world(baseline: _Baseline, drive_dir: Path) -> Iterator[Fixtures]:
+    """Copy the baseline's drive folder, caches and Fixtures object for one test."""
+    shutil.copytree(baseline.drive_dir, drive_dir)
+    with override_settings(SYNC_DIR=drive_dir), pytest.MonkeyPatch.context() as mp:
+        bind_drive(django_settings, drive_dir, mp)
+        mp.setattr(media_services, "_identities", dict(baseline.identities))
+        mp.setattr(media_services, "_retry_key_after", dict(baseline.retry_key_after))
+        mp.setattr(answers, "_jobs", dict(baseline.answer_jobs))
+        built = copy.deepcopy(baseline.fixtures)
+        mp.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
+        yield built
+
+
 @pytest.fixture
 def fixtures(
-    settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+    baseline: _Baseline,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> Iterator[Fixtures]:
-    configure_drive(settings, tmp_path, monkeypatch)
-    built = build_fixtures()
-    monkeypatch.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
-    callspec = getattr(request.node, "callspec", None)
-    probe = callspec.params.get("probe") if callspec is not None else None
-    if probe in ASSISTANT_ANSWER_PROBES:
-        monkeypatch.setattr(answers, "_jobs", {})
-        monkeypatch.setattr(
-            answers,
-            "_spawn",
-            lambda job: answers.run_answer(
-                job,
-                embedder=default_embedder(),
-                writer=default_writer(),
-            ),
-        )
-        with ollama_stub() as (url, _):
-            settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "echo"
+    with _test_world(baseline, tmp_path / "drive") as built:
+        callspec = getattr(request.node, "callspec", None)
+        probe = callspec.params.get("probe") if callspec is not None else None
+        if probe in ASSISTANT_ANSWER_PROBES:
+            monkeypatch.setattr(
+                answers,
+                "_spawn",
+                lambda job: answers.run_answer(
+                    job,
+                    embedder=default_embedder(),
+                    writer=default_writer(),
+                ),
+            )
+            with (
+                ollama_stub() as (url, _),
+                override_settings(OLLAMA_URL=url, ANSWER_MODEL="echo"),
+            ):
+                yield built
+        elif probe is ASSISTANT_MEANING:
+            with (
+                ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, _),
+                override_settings(OLLAMA_URL=url),
+            ):
+                yield built
+        else:
             yield built
-    elif probe is ASSISTANT_MEANING:
-        with ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, _):
-            settings.OLLAMA_URL = url
-            yield built
-    else:
-        yield built
+
+
+_MUTATION_ID = UUID("00000000-0000-0000-0000-000000000001")
+_MUTATION_KEY = ("canary-isolation-mess",)
+_MUTATION_NAME = "CANARY-ISOLATION-MESS"
+_MUTATION_URL = "https://canary-isolation-mess.test/rss"
+_MUTATION_FILE = "isolation-mess.age"
+
+
+@pytest.mark.django_db
+def test_baseline_teardown_leaves_no_entries(tmp_path: Path) -> None:
+    # Sits before any test that activates the module-scoped `baseline` fixture, so the
+    # database starts empty and `_baseline_vault` must roll back its own rows on exit.
+    assert not Entry.objects.exists()
+    with _baseline_vault(tmp_path / "normal") as built:
+        assert built.fixtures.private_ids
+        assert Entry.objects.exists()
+    assert not Entry.objects.exists()
+
+    def fail_inside() -> None:
+        with _baseline_vault(tmp_path / "failed"):
+            assert Entry.objects.exists()
+            raise RuntimeError("synthetic failure")
+
+    with pytest.raises(RuntimeError, match="synthetic failure"):
+        fail_inside()
+    assert not Entry.objects.exists()
+
+
+@pytest.mark.django_db
+def test_baseline_build_disables_real_feeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Simulate module-fixture timing, before conftest's function-scoped guard runs.
+    monkeypatch.setattr(feed_adapters, "feed_fetcher", feed_adapters.UrlFeedFetcher)
+
+    class _Checked(Exception):
+        pass
+
+    def check_fetcher() -> Fixtures:
+        fetcher = feed_adapters.feed_fetcher()
+        assert not isinstance(fetcher, feed_adapters.UrlFeedFetcher)
+        with pytest.raises(AssertionError, match="fake fetcher"):
+            fetcher.fetch("https://example.test/feed", etag="", last_modified="")
+        raise _Checked
+
+    def run_build() -> None:
+        with _baseline_vault(tmp_path / "offline", build=check_fetcher):
+            pass
+
+    with pytest.raises(_Checked):
+        run_build()
+
+
+def test_requests_rejects_empty_ids_or_names() -> None:
+    entry_id = UUID("00000000-0000-0000-0000-000000000002")
+    path_id_probe = Probe(
+        endpoint=("GET", "/api/entries/{entry_id}"),
+        path=f"/api/entries/{ID}",
+        returns_data=True,
+    )
+    body_id_probe = Probe(
+        endpoint=("POST", "/api/search"),
+        path="/api/search",
+        body='{"tags": ["' + ID + '"]}',
+        returns_data=True,
+    )
+    name_probe = Probe(
+        endpoint=("POST", "/api/search"),
+        path="/api/search",
+        body='{"text": "' + NAME + '"}',
+        returns_data=True,
+    )
+    with pytest.raises(ValueError, match="takes an id"):
+        requests(path_id_probe, ids=(), names=["name"], public_entry=entry_id, public_person=None)
+    with pytest.raises(ValueError, match="takes an id"):
+        requests(body_id_probe, ids=(), names=["name"], public_entry=entry_id, public_person=None)
+    with pytest.raises(ValueError, match="takes a name"):
+        requests(name_probe, ids=[entry_id], names=(), public_entry=entry_id, public_person=None)
+
+
+def _assert_baseline_clean_then_mutate(world: Fixtures) -> None:
+    extra_image = picture_bytes(color="green")
+    extra_digest = sha256(extra_image).hexdigest()
+    assert django_settings.SYNC_DIR is not None
+    media_dir = Path(django_settings.SYNC_DIR) / "PV-Media"
+
+    assert Entry.objects.filter(pk__in=world.private_ids).exists()
+    assert not Media.objects.filter(sha256=extra_digest).exists()
+    assert not (media_dir / _MUTATION_FILE).exists()
+    assert _MUTATION_ID not in world.private_ids
+    assert _MUTATION_NAME not in world.private_names
+    assert _MUTATION_KEY not in world.probe_ids
+    assert _MUTATION_URL not in world.feed_fetcher.answers
+    assert (_MUTATION_URL, "", "") not in world.feed_fetcher.calls
+    assert _MUTATION_ID not in media_services._identities
+    assert media_services._retry_key_after == {}
+    assert answers._jobs == {}
+
+    delete_private(world)
+    assert not Entry.objects.filter(pk__in=world.private_ids).exists()
+    media_services.add_media(
+        world.public_ids[0],
+        mode=PrivacyMode.PRIVATE,
+        files=[upload(data=extra_image)],
+        private=False,
+    )
+    (media_dir / _MUTATION_FILE).write_bytes(b"synthetic mess")
+    world.private_ids.append(_MUTATION_ID)
+    world.private_names.append(_MUTATION_NAME)
+    world.probe_ids[_MUTATION_KEY] = [_MUTATION_ID]
+    world.feed_fetcher.answers[_MUTATION_URL] = FetchAnswer(200, b"")
+    world.feed_fetcher.calls.append((_MUTATION_URL, "", ""))
+    media_services._identities[_MUTATION_ID] = "synthetic-mutated-identity"
+    media_services._retry_key_after[(_MUTATION_ID, PrivacyMode.PUBLIC)] = SystemClock().now()
+    answers._jobs[_MUTATION_ID] = answers.AnswerJob(
+        id=_MUTATION_ID,
+        mode=PrivacyMode.PRIVATE,
+        question="synthetic mess",
+        scope=SearchScope.ALL,
+        page_id=None,
+        page_title=None,
+        created=SystemClock().now(),
+        cancel=Cancel(1),
+    )
+
+
+@pytest.mark.django_db
+def test_baseline_isolation_across_per_test_worlds(baseline: _Baseline, tmp_path: Path) -> None:
+    for run in ("first", "second"):
+        with transaction.atomic():
+            try:
+                with _test_world(baseline, tmp_path / run) as world:
+                    _assert_baseline_clean_then_mutate(world)
+            finally:
+                transaction.set_rollback(True)
 
 
 @pytest.mark.django_db
@@ -487,3 +713,94 @@ def test_public_trash_hides_its_images_and_purge_can_remove_them(
     assert owner.delete(f"/api/trash/{entry_id}").status_code == 204
     assert not Media.objects.filter(entry_id=entry_id).exists()
     assert _damaged(before, _private_rows(fixtures), purgeable=purgeable) is False
+
+
+@pytest.mark.django_db
+def test_delete_private_removes_every_private_row_and_canary_text(fixtures: Fixtures) -> None:
+    delete_private(fixtures)
+    forbidden_ids = set(fixtures.private_ids) | set(fixtures.secret_ids)
+    normalised_canary = normalize_name(CANARY)
+    leftover_pks: list[str] = []
+    leftover_text: list[str] = []
+    for model in django_apps.get_models():
+        leftover_pks.extend(
+            f"{model._meta.label}:{pk}"
+            for pk in model._default_manager.values_list("pk", flat=True)
+            if pk in forbidden_ids
+        )
+        text_fields = [
+            field
+            for field in model._meta.concrete_fields
+            if isinstance(field, (models.CharField, models.TextField, models.JSONField))
+        ]
+        if not text_fields:
+            continue
+        for row in model._default_manager.values("pk", *(field.name for field in text_fields)):
+            for field in text_fields:
+                value = row[field.name]
+                if value is None:
+                    continue
+                text = (
+                    json.dumps(value, ensure_ascii=False)
+                    if isinstance(field, models.JSONField)
+                    else str(value)
+                )
+                if (
+                    CANARY in text
+                    or CANARY.casefold() in text.casefold()
+                    or normalised_canary in text
+                    or normalised_canary in normalize_name(text)
+                ):
+                    leftover_text.append(f"{model._meta.label}.{field.name}:{row['pk']}")
+    assert (leftover_pks, leftover_text) == ([], [])
+
+
+@pytest.mark.django_db
+def test_sampled_ids_include_a_private_row_for_every_targeted_probe(fixtures: Fixtures) -> None:
+    targeted = [probe for probe in PROBES if probe.targets]
+    reader_probes = {
+        probe.endpoint: probe
+        for probe in targeted
+        if probe.endpoint
+        in {
+            ("GET", "/api/reader/pages/{page_id}"),
+            ("GET", "/api/assistant/pages/{page_id}/lookup"),
+        }
+    }
+    assert set(reader_probes) == {
+        ("GET", "/api/reader/pages/{page_id}"),
+        ("GET", "/api/assistant/pages/{page_id}/lookup"),
+    }
+    private_pages = set(
+        Page.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
+    )
+    assert private_pages
+    for endpoint, probe in reader_probes.items():
+        sent = {request.probe_id for request in sampled_requests(probe, fixtures)}
+        assert sent & private_pages, endpoint
+
+    missing: list[str] = []
+    for probe in targeted:
+        ids = set(sample_ids(fixtures, targets=probe.targets))
+        for model in probe.targets:
+            private_pks = set(
+                model._default_manager.filter(pk__in=fixtures.private_ids).values_list(
+                    "pk", flat=True
+                )
+            )
+            if private_pks and not (ids & private_pks):
+                missing.append(f"{probe.endpoint[0]} {probe.path} -> {model._meta.label}")
+    assert missing == []
+
+    # Probes that take no id skip id-list queries even when they declare `targets`.
+    no_id_probe = next(
+        probe
+        for probe in targeted
+        if probe.endpoint == ("POST", "/api/feed/fetch") and probe.body == '{"source_ids": []}'
+    )
+    fixtures.probe_ids.clear()
+    with CaptureQueriesContext(connection) as queries:
+        assert len(all_requests(no_id_probe, fixtures)) == 1
+        assert len(sampled_requests(no_id_probe, fixtures)) == 1
+    assert len(queries) == 0
+    assert fixtures.probe_ids == {}

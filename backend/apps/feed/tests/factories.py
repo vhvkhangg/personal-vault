@@ -32,6 +32,11 @@ def rss_item(
     )
 
 
+class OfflineFetcher:
+    def fetch(self, url: str, *, etag: str, last_modified: str) -> FetchAnswer:
+        raise AssertionError("Feed tests need a fake fetcher")
+
+
 @dataclass
 class FakeFetcher:
     answers: dict[str, FetchAnswer | FetchFailed] = field(default_factory=dict)

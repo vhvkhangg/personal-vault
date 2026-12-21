@@ -32,6 +32,7 @@ from apps.media.models import Media
 from apps.media.services import add_media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people.models import (
+    Credit,
     CreditRole,
     FollowStatus,
     Person,
@@ -864,11 +865,14 @@ def _ledger(fixtures: Fixtures) -> None:
 
 def delete_private(fixtures: Fixtures) -> None:
     """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
-    app, by cascade), then the PRIVATE-only tags and group."""
+    app, by cascade), then records that no PRIVATE entry owns (platforms, credits with a
+    trashed PUBLIC end, tags, groups, categories)."""
     Media.objects.filter(pk__in=fixtures.private_ids).delete()
     index_source("canary-private", [])
     Page.objects.filter(pk__in=fixtures.private_ids).delete()
+    Credit.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
+    Platform.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()
     categories = Category.objects.filter(pk__in=fixtures.private_ids)

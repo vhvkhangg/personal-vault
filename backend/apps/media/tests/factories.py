@@ -15,13 +15,19 @@ T0 = datetime(2026, 12, 14, 3, 5, tzinfo=UTC)
 TEST_PASSPHRASE = "synthetic same passphrase"
 
 
-def configure_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def bind_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Point `SYNC_DIR` and the fake sync adapters at `folder` without writing to the DB."""
     settings.SYNC_DIR = folder
     monkeypatch.setattr(adapters, "keys", FakeKeys())
     monkeypatch.setattr(adapters, "cipher", FakeCipher())
-    services.set_machine_name("laptop")
     services.set_passphrase(TEST_PASSPHRASE)
     return folder / "PV-Media"
+
+
+def configure_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    media_dir = bind_drive(settings, folder, monkeypatch)
+    services.set_machine_name("laptop")
+    return media_dir
 
 
 def picture_bytes(

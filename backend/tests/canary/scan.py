@@ -132,11 +132,11 @@ def all_ids(fixtures: Fixtures) -> list[UUID]:
     return [*fixtures.private_ids, *fixtures.public_ids, fixtures.missing_id]
 
 
-def sample_ids(fixtures: Fixtures) -> list[UUID]:
-    """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag, and a live
-    row of every entry type and child model, plus a finance category) and the
-    unknown id: enough for the states that differ only in how the middleware decides the
-    mode, and every id-taking probe gets an id it could find."""
+def _takes_id(probe: Probe) -> bool:
+    return ID in probe.path or (probe.body is not None and ID in probe.body)
+
+
+def _base_sample_ids(fixtures: Fixtures) -> list[UUID]:
     private = fixtures.private_ids
     picks = [
         Entry.objects.filter(pk__in=private, deleted_at__isnull=True)
@@ -160,6 +160,32 @@ def sample_ids(fixtures: Fixtures) -> list[UUID]:
         picks.append(rows.values_list("pk", flat=True).first())
     unique = dict.fromkeys(pick for pick in picks if pick is not None)
     return [*unique, fixtures.missing_id]
+
+
+def sample_ids(fixtures: Fixtures, *, targets: Sequence[type[models.Model]] = ()) -> list[UUID]:
+    """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag, a live row
+    of every entry type and child model, a finance category, and the first PRIVATE id of
+    each target model) plus the unknown id, cached on `fixtures.probe_ids`."""
+    if () not in fixtures.probe_ids:
+        fixtures.probe_ids[()] = _base_sample_ids(fixtures)
+    base = fixtures.probe_ids[()]
+    if not targets:
+        return base
+    key = ("sample", *sorted(model._meta.label for model in targets))
+    if key not in fixtures.probe_ids:
+        extras = [
+            pk
+            for model in targets
+            if (
+                pk := model._default_manager.filter(pk__in=fixtures.private_ids)
+                .order_by("pk")
+                .values_list("pk", flat=True)
+                .first()
+            )
+            is not None
+        ]
+        fixtures.probe_ids[key] = list(dict.fromkeys([*base[:-1], *extras, fixtures.missing_id]))
+    return fixtures.probe_ids[key]
 
 
 def requests(
@@ -193,11 +219,12 @@ def requests(
     if PUBLIC_COLLECTION in probe.path:
         assert public_collection is not None
         probe = replace(probe, path=probe.path.replace(PUBLIC_COLLECTION, str(public_collection)))
-    template = f"{probe.path} {probe.body}"
-    takes_id, takes_name = ID in template, probe.body is not None and NAME in probe.body
+    takes_id, takes_name = _takes_id(probe), probe.body is not None and NAME in probe.body
     if takes_id and takes_name:
         raise ValueError(f"probe {probe.endpoint} takes both an id and a name")
     if takes_id:
+        if not ids:
+            raise ValueError(f"probe {probe.endpoint} takes an id but got none")
         return [
             Request(
                 probe.path.replace(ID, str(i)),
@@ -207,6 +234,8 @@ def requests(
             for i in ids
         ]
     if takes_name:
+        if not names:
+            raise ValueError(f"probe {probe.endpoint} takes a name but got none")
         assert probe.body is not None
         # json.dumps escapes quotes and backslashes, so the body stays valid JSON.
         return [
@@ -235,11 +264,34 @@ def probe_ids(probe: Probe, fixtures: Fixtures) -> list[UUID]:
     return fixtures.probe_ids[key]
 
 
+def warm_probe_ids(probes: Iterable[Probe], fixtures: Fixtures) -> None:
+    """Work out `sample_ids()` and every target's id lists once while all fixtures exist."""
+    sample_ids(fixtures)
+    for probe in probes:
+        if not _takes_id(probe) or not probe.targets:
+            continue
+        probe_ids(probe, fixtures)
+        sample_ids(fixtures, targets=probe.targets)
+
+
 def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
     return requests(
         probe,
-        ids=probe_ids(probe, fixtures),
+        ids=probe_ids(probe, fixtures) if _takes_id(probe) else (),
         names=fixtures.private_names,
+        public_entry=fixtures.public_ids[0],
+        public_person=fixtures.public_person,
+        public_work=fixtures.public_work,
+        private_wallet=fixtures.private_wallet,
+        public_collection=fixtures.public_collection,
+    )
+
+
+def sampled_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
+    return requests(
+        probe,
+        ids=sample_ids(fixtures, targets=probe.targets) if _takes_id(probe) else (),
+        names=fixtures.private_names[:1],
         public_entry=fixtures.public_ids[0],
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
@@ -509,22 +561,10 @@ def scan_public(
     leaks: list[Leak] = []
     secrets = _secrets(fixtures)
     for state in states:
-        full = state == "public"
-        ids = None if full else sample_ids(fixtures)
-        names = fixtures.private_names if full else fixtures.private_names[:1]
+        build = all_requests if state == "public" else sampled_requests
         for probe in probes:
             answers: dict[UUID, tuple[int, bytes]] = {}
-            sampled = requests(
-                probe,
-                ids=probe_ids(probe, fixtures) if ids is None else ids,
-                names=names,
-                public_entry=fixtures.public_ids[0],
-                public_person=fixtures.public_person,
-                public_work=fixtures.public_work,
-                private_wallet=fixtures.private_wallet,
-                public_collection=fixtures.public_collection,
-            )
-            for request in sampled:
+            for request in build(probe, fixtures):
                 client = set_state(state, owner)
                 response, damaged = _send_watching(client, probe, request, fixtures)
                 if request.probe_id is not None:
