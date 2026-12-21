@@ -428,6 +428,33 @@ bundle is still checked before anything is written:
   conflict, or never received): a conflict ("thiếu bản ghi liên kết"), so no bundle
   half-applies. It is tried again when the record it needs arrives or is resolved.
 
+### A delete says what it took (C1 of `docs/plans/sync-safety.md`; owner, 2026-12-21)
+A delete takes other records with it (an entry's images, a person's relationships). One the
+deleting machine never saw must not vanish in silence.
+- A tombstone lists the records its delete took on its machine: ids and the revs known there,
+  never a value. The list is made before the delete, kept with the outbox row (and with
+  `sync.Tombstone` for a received delete), and travels with every tombstone (format version 3).
+- Before a received delete is applied, what it would delete **here** is compared. A record the list does
+  not hold at its rev here is new here (added or edited on this machine): the delete is held for the
+  owner ("máy kia đã xóa, máy này có thêm thứ gắn với nó"), nothing is deleted, and the entry or image is
+  hidden like any delete in a conflict.
+- It is compared after the bundle's other items (an image moved or deleted in the same bundle is not
+  new) and tried again after each apply, so it goes through once nothing new is left.
+- Our own bundles replayed after a restore came from this machine: only a record with a change that is
+  not sent yet, or was sent in a later bundle, is new.
+- The conflict page counts what only this machine has, by type ("Ảnh: 1"), before the owner chooses; if
+  that changed since, the page is stale.
+- A tombstone also closes, on the machine that receives it, a held conflict of a record its list names
+  ("thiếu bản ghi liên kết", "máy này chưa từng có").
+- **Links a delete only empties** (a tag, an account's holder, a film's source) never ask: losing the
+  link is what the delete means. A received record that names one deleted here is written without the
+  link, as the other machine will have it once the delete arrives; if the delete is undone there, that
+  machine sends those records again (Slice 5). In our own replayed bundles such a record waits as a
+  missing link instead. Deleting a tag does not change its entries' rev.
+- Known limits (review): undoing a tag's delete does not put the tag back on an entry edited
+  after the delete. When the delete itself was in a lost bundle and is then undone, an entry tagged
+  on the other machine meanwhile lacks the tag here until its next edit.
+
 ### Model (in `sync`, not synced)
 | Model | Fields | Notes |
 |:---|:---|:---|

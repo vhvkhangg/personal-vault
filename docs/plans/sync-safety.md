@@ -44,9 +44,8 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 - Kept as a known limit (slice 9): a given-up hide of an entry already PRIVATE by its module
   default does not pin it. Pinning would turn every such record of a lost bundle into a false
   conflict, for a case that also needs a lost bundle and a later change of role.
-- **C1** A tombstone lists its dependents (`entity`, `id`, `rev`, emptied links included); one
-  here that is not listed at its rev holds the delete for the owner. The conflict page's
-  delete uses the same list.
+- **C1** A tombstone lists the records it deleted with it (ids and revs); one here that is not
+  listed at its rev holds the delete for the owner. A link that is only emptied never asks (2026-12-22).
 - **C2** The receiver keeps each file's SHA-256. A received number with other content (or
   Drive's `… (1)` copy) asks the writer to send again from there (slices 8–9 rules).
 - **C4** Restore carries over what is more hidden, or purged, in the current database when it
