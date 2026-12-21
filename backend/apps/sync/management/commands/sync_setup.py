@@ -10,9 +10,15 @@ import sys
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import services
+
+_OTHER_MACHINE_PROMPT = "Đã có máy nào khác dùng Personal Vault này chưa? (c = có, k = chưa): "
+_NO_SYNC_DIR_NOTE = (
+    "Chưa đặt PV_SYNC_DIR nên chưa kiểm được passphrase với máy kia; app sẽ kiểm ở lần đồng bộ đầu."
+)
 
 
 class Command(BaseCommand):
@@ -23,7 +29,7 @@ class Command(BaseCommand):
             "--passphrase-only", action="store_true", help="Chỉ nhập lại passphrase."
         )
 
-    @sensitive_variables("secret")
+    @sensitive_variables("secret", "cleaned")
     def handle(self, *args: Any, **options: Any) -> None:
         if not sys.stdin.isatty():
             raise CommandError("Chạy lệnh này trong cửa sổ PowerShell hoặc cmd (để ẩn passphrase).")
@@ -34,10 +40,47 @@ class Command(BaseCommand):
         if getpass.getpass("Nhập lại passphrase: ") != secret:
             raise CommandError("Hai lần nhập passphrase không khớp; chưa lưu gì.")
         try:
-            services.check_passphrase(secret)
+            cleaned = services.check_passphrase(secret)
             if name is not None:
-                services.set_machine_name(name)
-            services.set_passphrase(secret)
+                services.check_machine_name(name)
         except services.SetupError as error:
             raise CommandError(type(error).public_message) from None
+
+        check = services.check_folder_passphrase(cleaned)
+        if check.status is services.IdentityCheckStatus.CANNOT_OPEN:
+            raise CommandError(
+                f"Passphrase này không mở được dữ liệu của máy “{check.machine}”. "
+                "Gõ lại đúng passphrase đã đặt ở máy đó; chưa lưu gì."
+            )
+        if check.status is services.IdentityCheckStatus.UNREADABLE:
+            if check.machine is not None:
+                raise CommandError(
+                    f"Chưa đọc được file của máy “{check.machine}” trong thư mục đồng bộ. "
+                    "Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
+                )
+            raise CommandError(
+                "Không đọc được thư mục đồng bộ. Đợi Google Drive tải xong rồi chạy lại; "
+                "chưa lưu gì."
+            )
+        if check.status is services.IdentityCheckStatus.NO_FILES and not services.has_machine():
+            while True:
+                answer = input(_OTHER_MACHINE_PROMPT).strip().casefold()
+                if answer == "c":
+                    raise CommandError(
+                        "Chưa thấy máy kia trong thư mục đồng bộ. "
+                        "Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
+                    )
+                if answer == "k":
+                    break
+
+        try:
+            with transaction.atomic():
+                if name is not None:
+                    services.set_machine_name(name)
+                services.set_passphrase(cleaned)
+        except services.SetupError as error:
+            raise CommandError(type(error).public_message) from None
+
         self.stdout.write("Đã lưu. Passphrase nằm trong Windows Credential Manager.")
+        if check.status is services.IdentityCheckStatus.NO_FOLDER:
+            self.stdout.write(_NO_SYNC_DIR_NOTE)

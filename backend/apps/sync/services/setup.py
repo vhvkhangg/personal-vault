@@ -36,21 +36,32 @@ class PassphraseTooShort(SetupError):
     public_message = "Passphrase cần ít nhất 12 ký tự."
 
 
-@transaction.atomic
-def set_machine_name(name: str) -> Machine:
+def has_machine() -> bool:
+    return Machine.objects.exists()
+
+
+def check_machine_name(name: str) -> str:
     if not MACHINE_NAME.fullmatch(name):
         raise InvalidMachineName
+    machine = Machine.objects.first()
+    if machine is not None and machine.name != name and machine.sequence > 0:
+        raise MachineNameLocked
+    return name
+
+
+@transaction.atomic
+def set_machine_name(name: str) -> Machine:
+    check_machine_name(name)
     machine = Machine.objects.first()
     if machine is None:
         return Machine.objects.create(name=name)
     if machine.name != name:
-        if machine.sequence > 0:
-            raise MachineNameLocked
         machine.name = name
         machine.save(update_fields=["name"])
     return machine
 
 
+@sensitive_variables("secret", "cleaned")
 def check_passphrase(secret: str) -> str:
     """The passphrase as kept (NFC), or PassphraseTooShort."""
     cleaned = adapters.normalized(secret)

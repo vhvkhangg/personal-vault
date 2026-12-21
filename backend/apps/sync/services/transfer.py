@@ -18,6 +18,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from uuid import UUID
 
 from django.db import transaction
@@ -62,6 +63,28 @@ class PassphraseChanged(SyncError):
     )
 
 
+class OtherMachinePassphrase(SyncError):
+    public_message = (
+        "Chưa mở được file nhận diện của máy kia. Google Drive đang tải thì đợi một lát rồi "
+        "thử lại; nếu không phải vậy thì nhập lại đúng passphrase bằng "
+        "sync_setup --passphrase-only."
+    )
+
+
+class IdentityCheckStatus(StrEnum):
+    NO_FOLDER = "no_folder"
+    NO_FILES = "no_files"
+    OK = "ok"
+    CANNOT_OPEN = "cannot_open"
+    UNREADABLE = "unreadable"
+
+
+@dataclass(frozen=True)
+class IdentityCheck:
+    status: IdentityCheckStatus
+    machine: str | None = None
+
+
 class SyncBusy(SyncError):
     public_message = "Đang đồng bộ; thử lại sau ít giây."
 
@@ -101,7 +124,7 @@ def _folder_errors() -> Iterator[None]:
 
 
 @sensitive_variables()
-def _open_session() -> _Session:
+def _open_session(*, now: datetime) -> _Session:
     """This machine, set up, with its name claimed in the folder."""
     machine = Machine.objects.first()
     secret = adapters.keys.get()
@@ -112,18 +135,88 @@ def _open_session() -> _Session:
         raise NoSyncFolder
     with _folder_errors():
         session = _Session(machine=machine, secret=secret, folder=folder, names=folder.names())
-        _claim_name(session)
+        _claim_name(session, now=now)
     return session
 
 
+@sensitive_variables("secret", "data")
+def check_folder_passphrase(
+    secret: str,
+    *,
+    folder: adapters.SyncFolder | None = None,
+    names: Iterable[str] | None = None,
+    exclude: str | None = None,
+) -> IdentityCheck:
+    """Check whether `secret` opens every identity file in the sync folder."""
+    if folder is None:
+        folder = adapters.sync_folder()
+    if folder is None:
+        return IdentityCheck(IdentityCheckStatus.NO_FOLDER)
+    if names is None:
+        try:
+            names = folder.names()
+        except OSError:
+            return IdentityCheck(IdentityCheckStatus.UNREADABLE)
+    identities = sorted(
+        (machine, name)
+        for name in names
+        if (machine := bundle.parse_machine_file_name(name)) is not None and machine != exclude
+    )
+    if not identities:
+        return IdentityCheck(IdentityCheckStatus.NO_FILES)
+    for machine, name in identities:
+        try:
+            data = folder.read(name)
+        except OSError:
+            return IdentityCheck(IdentityCheckStatus.UNREADABLE, machine=machine)
+        try:
+            found_machine, _ = bundle.read_machine_file(data, secret=secret)
+        except bundle.BundleError:
+            return IdentityCheck(IdentityCheckStatus.CANNOT_OPEN, machine=machine)
+        if found_machine != machine:
+            return IdentityCheck(IdentityCheckStatus.CANNOT_OPEN, machine=machine)
+    return IdentityCheck(IdentityCheckStatus.OK)
+
+
 @sensitive_variables()
-def _claim_name(session: _Session) -> None:
+def _check_peer_identities(
+    secret: str, *, folder: adapters.SyncFolder, names: list[str], own: str, now: datetime
+) -> None:
+    check = check_folder_passphrase(secret, folder=folder, names=names, exclude=own)
+    if check.status in (IdentityCheckStatus.CANNOT_OPEN, IdentityCheckStatus.UNREADABLE):
+        if check.machine is None:
+            raise SyncFolderFailed
+        _set_problem(check.machine, ProblemKind.OTHER_PASSPHRASE, sequence=None, now=now)
+        raise OtherMachinePassphrase
+
+
+@sensitive_variables()
+def check_sealing_passphrase(machine: Machine, *, secret: str) -> None:
+    """Verify this machine's own identity file (when present) or peer files before sealing."""
+    folder = adapters.sync_folder()
+    if folder is None:
+        return
+    with _folder_errors():
+        names = folder.names()
+        if bundle.machine_file_name(machine.name) in names:
+            _check_machine_claim(folder, machine.name, machine.machine_id, secret=secret)
+            return
+        _check_peer_identities(
+            secret, folder=folder, names=names, own=machine.name, now=vault.clock.now()
+        )
+
+
+@sensitive_variables()
+def _claim_name(session: _Session, *, now: datetime) -> None:
     """Leave this machine's sealed id in the folder, or check the one there is ours: the
     same name with another id is a second machine; a file that no longer opens was sealed
     with this machine's earlier passphrase (or, rarely, by a same-named machine)."""
     machine = session.machine
     name = bundle.machine_file_name(machine.name)
     if name not in session.names:
+        _check_peer_identities(
+            session.secret, folder=session.folder, names=session.names, own=machine.name, now=now
+        )
         data = bundle.make_machine_file(
             machine=machine.name, machine_id=machine.machine_id, secret=session.secret
         )
@@ -150,12 +243,14 @@ def _check_machine_claim(
 
 
 @sensitive_variables()
-def claim_backup_owner(machine: Machine, *, secret: str) -> None:
+def claim_backup_owner(machine: Machine, *, secret: str, now: datetime) -> None:
     folder = adapters.sync_folder()
     if folder is None:
         raise NoSyncFolder
     with _folder_errors():
-        _claim_name(_Session(machine=machine, secret=secret, folder=folder, names=folder.names()))
+        _claim_name(
+            _Session(machine=machine, secret=secret, folder=folder, names=folder.names()), now=now
+        )
 
 
 @sensitive_variables()
@@ -474,13 +569,17 @@ def _pull(session: _Session, *, now: datetime) -> int:
 @sensitive_variables()
 def push(*, now: datetime) -> int | None:
     """Seal the waiting changes into the next bundle; its number, or None."""
-    return _push(_open_session(), now=now)
+    return _push(_open_session(now=now), now=now)
 
 
 @sensitive_variables()
 def pull(*, now: datetime) -> int:
     """Receive the other machine's new bundles in order; how many."""
-    return _pull(_open_session(), now=now)
+    try:
+        session = _open_session(now=now)
+    except OtherMachinePassphrase:
+        return 0
+    return _pull(session, now=now)
 
 
 # One sync at a time in this process: the timer and the button would otherwise both
@@ -503,7 +602,7 @@ def sync_now(*, now: datetime) -> SyncResult:
 def _sync_now(*, now: datetime) -> SyncResult:
     machine = Machine.objects.first()
     try:
-        session = _open_session()
+        session = _open_session(now=now)
         own, complete = _receive_own_newer(session, now=now)
         pending_own = ReceivedBundle.objects.filter(
             machine=session.machine.name, applied_at__isnull=True

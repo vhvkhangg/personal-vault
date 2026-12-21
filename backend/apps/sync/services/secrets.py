@@ -6,7 +6,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync.models import Machine
-from apps.sync.services.transfer import NotSetUp, SyncError
+from apps.sync.services.transfer import NotSetUp, SyncError, check_sealing_passphrase
 
 
 class SecretCannotOpen(SyncError):
@@ -21,22 +21,25 @@ def machine_key_id() -> UUID:
 
 
 @sensitive_variables()
-def _passphrase() -> str:
-    machine_key_id()
+def _credentials() -> tuple[Machine, str]:
+    machine = Machine.objects.first()
     secret = adapters.keys.get()
-    if secret is None:
+    if machine is None or secret is None:
         raise NotSetUp
-    return secret
+    return machine, secret
 
 
 @sensitive_variables()
 def seal_secret(data: bytes) -> bytes:
-    return adapters.seal(data, _passphrase())
+    machine, secret = _credentials()
+    check_sealing_passphrase(machine, secret=secret)
+    return adapters.seal(data, secret)
 
 
 @sensitive_variables()
 def open_secret(data: bytes) -> bytes:
+    _, secret = _credentials()
     try:
-        return adapters.unseal(data, _passphrase())
+        return adapters.unseal(data, secret)
     except adapters.CannotOpen:
         raise SecretCannotOpen from None

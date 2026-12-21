@@ -140,7 +140,9 @@ def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
 
 
 @sensitive_variables()
-def _seal_copy(machine: Machine, folder: adapters.BackupFolder, name: str, *, secret: str) -> None:
+def _seal_copy(
+    machine: Machine, folder: adapters.BackupFolder, name: str, *, secret: str, now: datetime
+) -> None:
     with TemporaryDirectory(prefix=adapters.BACKUP_TEMP_PREFIX, dir=settings.DATA_DIR) as directory:
         path = Path(directory) / "copy.sqlite3"
         adapters.database_copy.copy_to(path)
@@ -149,7 +151,7 @@ def _seal_copy(machine: Machine, folder: adapters.BackupFolder, name: str, *, se
         if adapters.backup_owner(path) != (machine.name, machine.machine_id):
             raise _problem(BackupProblem.CHECK_FAILED)
         try:
-            claim_backup_owner(machine, secret=secret)
+            claim_backup_owner(machine, secret=secret, now=now)
         except SyncError as error:
             raise BackupError(error.public_message, problem=BackupProblem.FOLDER) from None
         data = path.read_bytes()
@@ -189,7 +191,7 @@ def _backup(machine: Machine, *, now: datetime) -> str:
         secret = _secret()
         folder = _folder(machine.name)
         name = backups.backup_name(machine.name, _local(now))
-        _seal_copy(machine, folder, name, secret=secret)
+        _seal_copy(machine, folder, name, secret=secret, now=now)
         Machine.objects.filter(pk=machine.pk).update(
             last_backup_at=now, last_backup_name=name, backup_problem="", backup_problem_at=None
         )
