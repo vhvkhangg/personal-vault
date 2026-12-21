@@ -763,14 +763,16 @@ and Codex never run it (the guard hook refuses it).
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the
 last file never seen again), and a number used twice is never read by the other machine.
-- So every restore ends by moving on: the next bundle is numbered 1000 above the highest own number
-  known, and declares the numbers between as given up (Slice 8). No push ever comes near 1000 bundles
-  ahead of its newest backup, since every push makes one.
-- The other machine closes that range as for any give-up, and sends back what it had applied from
-  it: what the restored machine no longer had comes back. Usually the range is empty and nothing
-  is sent.
-- In a later restore, own numbers covered by such a declaration are not lost: the bundle that
-  declares them carries again what they held.
+- So every restore moves on: the next bundle is numbered by the clock (minutes since 2026; higher than the
+  highest own number known in any case), and declares the numbers from that highest one up to it as given up
+  (Slice 8). The clock keeps two restores of one old copy apart. An own file that shows up before that
+  push is still received.
+- The other machine first applies what it can of that range, closes the rest as for any give-up, and sends
+  back what it had applied from it: what the restored machine no longer had comes back. Usually
+  the range is empty and nothing is sent.
+- In a later restore, missing own numbers covered by such a declaration are not lost.
+- Known limit: a bundle the restored machine lost and the other one could not receive in order (it waits for an
+  earlier one) is given up with it, as after any loss on both machines at once.
 
 ### Catching up after a restore
 Needed only when the newest backup is not the one restored, or never reached Drive: with the
@@ -1057,9 +1059,9 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
    below), each with its current state and whole history. Those changes get `bundle =
    B`, so a later give-up from B sends them again.
 5. **R's pull**, stuck at N: opens W's later files in order, skipping unreadable ones,
-   until one declares `gives_up` ≤ N. Found at B: every W number from N to B−1 not yet
-   applied is **given up** (`ReceivedBundle.given_up_at`; numbers never received get a
-   row), B is received, and the pull goes on after B. Not found: still stuck, shown as
+   until one declares `gives_up` ≤ N. Found at B: what can be applied
+   is applied, every other W number from N to B−1 received is **given up**
+   (`ReceivedBundle.given_up_at`), B is received, and the pull goes on after B. Not found: still stuck, shown as
    "đã nhờ W gửi lại từ gói N; chờ W đồng bộ".
 6. **R, on applying B** (or any bundle with `gives_up`): applies the items by the rule
    table; then records `GiveUp(machine=W, from=N, before=B)` to send back what it
