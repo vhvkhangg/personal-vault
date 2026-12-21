@@ -13,7 +13,11 @@ and the code the slice will touch (enough to name files and functions in the pla
    `docs/adding-a-module.md`, with "How the owner uses it": everyday walk-throughs with
    example values). While drafting, mark every point you cannot settle inline as
    `[NEEDS CLARIFICATION: …]` instead of guessing. Settle technical points yourself and
-   say why (`AGENTS.md` → Talking to the owner); turn the rest into questions for the
+   say why (`AGENTS.md` → Talking to the owner). For a feature that is unfamiliar or
+   complex (owner, 2026-12-21), first look at how 2–3 maintained open-source projects do
+   it: search with generic technical terms only, and note in the spec, in a few lines,
+   the approach chosen, why, and what was rejected. No copied code without a compatible
+   license and a credit; a new dependency is still ask-first. Turn the rest into questions for the
    owner: one message, ranked, at most ~5, each in plain words with an everyday example
    and a default. Stop until the owner approves. Record the decisions in the spec; no
    marker may remain.

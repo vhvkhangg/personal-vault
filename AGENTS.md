@@ -125,8 +125,8 @@ security, privacy filtering, accessibility, or anything the owner asked for.
 
 ## Versions
 Choose the newest stable release; stability comes first. Check versions from the official
-source (PyPI, npm, vendor site), never from memory; avoid releases younger than ~2 weeks
-when an older patch exists. Record version, reason and date in `docs/tech-stack.md`.
+source (PyPI, npm, vendor site), never from memory; avoid releases younger than 1 week
+(owner, 2026-12-21) when an older patch exists, except a security fix. Record version, reason and date in `docs/tech-stack.md`.
 
 ## Anti-bloat (lessons from the previous project)
 - No status banners, handoff documents, review-round counters or "FROZEN" labels.

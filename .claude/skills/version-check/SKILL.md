@@ -13,9 +13,9 @@ For **$ARGUMENTS**:
      upload times).
    - npm packages: `https://registry.npmjs.org/<name>` (`dist-tags.latest`, `time`).
    - Tools: the vendor's release page or GitHub Releases API.
-3. Pick the newest **stable** release (no alpha/beta/rc). If it is younger than ~2 weeks
+3. Pick the newest **stable** release (no alpha/beta/rc). If it is younger than 1 week
    and an older patch of the same line exists, pick that older patch. A security fix
-   overrides the 2-week rule.
+   overrides the 1-week rule.
 4. Check compatibility: Python 3.14 support (classifiers or `requires_python`), Django
    6.1 support for Django packages, and the package's maintenance (last release date).
 5. Pin exactly in `pyproject.toml` (`==`), run `uv lock`, then `/check`.

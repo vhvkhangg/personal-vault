@@ -8,7 +8,10 @@ session-start hook prints it every time.
 - **Phase 8 done** (2026-12-20), its phase review closed in 3 rounds. Next: **Phase 9
   (UI)**, step **spec (Claude)**: first 2–3 design directions for the owner to pick
   (`docs/roadmap.md` → Phase 9), in a fresh session.
-  The owner has additions to give before Phase 9 starts (2026-12-21).
+  Before it, in this order (owner, 2026-12-21): (1) GPT-6.3-Astra reviews everything,
+  read-only, Claude checks each finding, the owner decides; (2) the new workflow, Claude
+  calling Antigravity CLI to write code (`PROJECT-BRIEF.md` §11); (3) the accepted
+  findings and a faster gate, as its first trial. Codex writes no more code.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,

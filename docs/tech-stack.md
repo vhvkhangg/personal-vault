@@ -1,8 +1,8 @@
 # Tech stack
 
 Pinned versions, why each was chosen, and the date it was checked against the official
-source. Rule: newest stable release; skip a release younger than ~2 weeks when an older
-patch exists (`AGENTS.md` → Versions). Update through `/version-check`.
+source. Rule: newest stable release; skip a release younger than 1 week when an older
+patch exists (`AGENTS.md` → Versions; it was 2 weeks until 2026-12-21, as the notes below say). Update through `/version-check`.
 
 ## Developer tools
 

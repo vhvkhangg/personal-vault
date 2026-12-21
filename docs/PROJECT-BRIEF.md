@@ -265,7 +265,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 
 ## 10. Công nghệ
 
-Phiên bản thực tế đang dùng nằm ở `docs/tech-stack.md` (có thể khác bảng dưới vì quy tắc 2 tuần). Phiên bản kiểm ngày 2026-11-24 từ PyPI, npm, python.org, nodejs.org, GitHub Releases và docs chính thức [KC]. Nguyên tắc: chọn bản stable mới nhất, stable là ưu tiên số 1; tránh bản ra chưa tới ~2 tuần nếu có bản patch cũ hơn. Khi cài sẽ kiểm lại (`/version-check`) và ghi vào `docs/tech-stack.md`.
+Phiên bản thực tế đang dùng nằm ở `docs/tech-stack.md` (có thể khác bảng dưới vì quy tắc tuổi bản phát hành). Phiên bản kiểm ngày 2026-11-24 từ PyPI, npm, python.org, nodejs.org, GitHub Releases và docs chính thức [KC]. Nguyên tắc: chọn bản stable mới nhất, stable là ưu tiên số 1; tránh bản ra chưa tới 1 tuần nếu có bản patch cũ hơn, trừ bản vá bảo mật (2026-12-21, trước đó là 2 tuần). Khi cài sẽ kiểm lại (`/version-check`) và ghi vào `docs/tech-stack.md`.
 
 | Lớp | Lựa chọn | Trạng thái | Lý do hoặc ràng buộc |
 |:---|:---|:---:|:---|
@@ -333,6 +333,8 @@ Các quyết định khó đổi, ghi thành ADR ở Phase 1:
 | Mục | Nội dung |
 |:---|:---|
 | Phân vai (2026-12-08) | Claude Code viết spec, plan, review, giữ tài liệu và harness. Codex viết code (test, code, migration, chạy check, commit). Tôi duyệt và chuyển việc giữa hai bên. Chạy xong, mỗi bên báo bước tiếp theo: ai làm và gõ gì. Chi tiết: `docs/workflow.md` |
+| Đổi phân vai (2026-12-21, áp dụng khi workflow mới xong) | Antigravity CLI (Gemini, Claude tự chọn model và mức suy nghĩ) viết code thay Codex; Claude tự gọi, tôi không copy prompt nữa. Claude tự chạy vòng code → review → sửa, tối đa 3 vòng, vẫn dừng để tôi duyệt spec và các việc phải xin phép. Codex chỉ dùng GPT-6.3-Astra để review tới khi hết gói (27 và 29/12/2026), không viết code. Tiêu chí: token dùng hiệu quả, không phải ít nhất |
+| Công cụ đã xét (2026-12-21) | `webapp-testing` (anthropics/skills): xét ở Phase 9. TokenEconomizer: thử có đo sau khi workflow mới ổn định. fastsh: chưa (mới ra, hook bảo vệ chưa bao được). Không dùng: Headroom (đứng giữa Claude và máy chủ), claude-mem (ghi mọi phiên), Freehand (alpha, không cách ly), task-observer bản đầy đủ (chỉ lấy ý tưởng, `/review` bước 6) |
 | Các bước cho mỗi tính năng (slice) | Spec (`docs/modules/`) → tôi duyệt → plan (`docs/plans/`, ≤ 2 trang, viết cho Codex) → Codex viết test trước cho quy tắc nghiệp vụ và riêng tư → code → check → Claude review độc lập (`/review`) → Codex sửa → Claude cập nhật tài liệu bị ảnh hưởng. Mỗi slice kết thúc bằng một thứ tôi dùng được (ít nhất qua Django admin) |
 | Review độc lập | Agent `code-reviewer`; thêm `privacy-reviewer` khi diff chạm selectors, API, tìm kiếm, export, sync hoặc RAG. Dừng khi không còn finding mức blocker hay important; **tối đa 3 vòng** rồi hỏi tôi. Nit chỉ liệt kê một lần |
 | Reviewer được nhận | Diff, spec và plan của slice, AGENTS.md và rules, lệnh check. **Không nhận**: lý giải của người code, lịch sử chat, dữ liệu thật, secret. Reviewer chỉ có quyền đọc (Read, Grep, Glob) |

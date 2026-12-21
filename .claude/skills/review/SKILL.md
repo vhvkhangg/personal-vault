@@ -28,4 +28,6 @@ Review the slice whose plan is **$ARGUMENTS** (default: the slice in progress in
 6. **None left**: close the slice. Update the spec (the owner's decisions and anything
    the build settled), the affected docs and diagrams, delete the plan (git keeps it),
    mark the slice done in `docs/PROGRESS.md`, commit and push.
+   If the same mistake or owner correction has now come up twice, propose one short rule
+   or skill change that prevents it (owner approves; prefer replacing a rule to adding).
    Report in ≤ 10 lines (Vietnamese) with the next step.
