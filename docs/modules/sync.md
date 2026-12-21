@@ -640,7 +640,7 @@ PRIVATE, so a record brought back from a delete comes back PRIVATE on both machi
 ## Slice 6 — Backups and restore
 
 ### What the owner gets
-Each machine copies its whole database before every push and at least once a day, sealed with
+Each machine copies its whole database with every push and at least once a day, sealed with
 the passphrase, into
 `PV-Backup\` next to `PV-Sync\` in the Google Drive folder, and keeps 14 days and 12
 months of copies. Admin shows the last backup and any problem, with a "Sao lưu ngay"
@@ -660,15 +660,17 @@ minutes, estimate).
    file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
   included). Media files are not in it (no media yet; Phase 7).
-- **Before every push** (2026-12-21): a push with something to send first makes a backup, then
-  writes its bundle. So the newest backup already holds everything this machine ever sent, with
-  its open conflicts, choices and hides, and a restore from it replays nothing of its own: the
-  own bundles above its number are received and skipped (their changes are here, still unsent).
-  - The bundle and the copy must be the same state: when the copy's unsent changes are not
-    exactly the ones the push read (the owner saved something meanwhile), the push reads and copies
-    again, at most three times, then waits for the next sync.
-  - A copy that fails never stops the push (data that leaves the machine is safer): the backup
-    problem is shown as usual and catching up covers the gap.
+- **With every push** (2026-12-21): a push with something to send copies the database first, reads
+  what to send **from the copy**, records the push in the copy (changes sent, number N, asks and
+  send-backs), seals the copy as a backup, and only then writes bundle N and records the push in
+  the live database. So the newest backup is this machine exactly as it was after bundle N, with
+  its open conflicts, choices and hides; a restore from it replays nothing of its own.
+  - What the owner saves meanwhile is in neither: it stays unsent here and goes with the next push.
+  - Stopped between the backup and the bundle: here the push is simply made again under the same
+    number. Restored from that backup, the app sees that its last number is not in the folder and
+    declares it given up (slice 8), so the next push carries its records.
+  - A copy that fails never stops the push (data that leaves the machine is safer): the bundle is
+    made from the live database, the backup problem is shown, and catching up covers the gap.
   - Another backup running: the push waits for it, then makes its own.
   - Cost, measured with 10 000 synthetic records: 3–4 s in the background, 15 MB (gzip level 6:
     faster than 9 and no larger). Nothing to send: no copy.
