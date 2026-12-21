@@ -8,10 +8,12 @@ from django.test import Client
 
 from apps.fiction.models import Fiction
 from apps.fiction.tests.factories import make_fiction
-from apps.vault.models import Country
+from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NotFoundError
+from apps.vault.services import PublicModeCanOnlyHide
 from shared.ids import new_id
-from tests.helpers import make_owner_client
+from shared.privacy import Sensitivity
+from tests.helpers import make_owner_client, unlock
 
 
 @pytest.fixture
@@ -85,3 +87,34 @@ def test_a_trashed_story_answers_like_a_missing_one(client_public: Client) -> No
         == 404
     )
     assert client_public.get("/api/fiction").json()["count"] == 0
+
+
+@pytest.mark.django_db
+def test_create_accepts_sensitivity_override_and_refuses_unknown_keys(
+    client_public: Client,
+) -> None:
+    base = {"names": [{"text": "Truyện CANARY-PRIVATE", "language": "vi"}], "format": "text"}
+    pin = send(client_public, "post", "/api/fiction", {**base, "sensitivity_override": "PUBLIC"})
+    assert (pin.status_code, pin.json()) == (400, {"detail": PublicModeCanOnlyHide.public_message})
+    typo = send(client_public, "post", "/api/fiction", {**base, "sensitivity_overide": "PRIVATE"})
+    assert typo.status_code == 422
+    assert not Fiction.objects.exists()
+
+    unlock(client_public)
+    typo_priv = send(
+        client_public, "post", "/api/fiction", {**base, "sensitivity_overide": "PRIVATE"}
+    )
+    assert typo_priv.status_code == 422
+    assert not Fiction.objects.exists()
+
+    created = send(
+        client_public, "post", "/api/fiction", {**base, "sensitivity_override": "PRIVATE"}
+    )
+    assert created.status_code == 201
+    story_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    story = Fiction.objects.get(pk=story_id)
+    assert story.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=story.pk).count() == 2  # create + primary name only
+    assert client_public.post("/api/privacy/lock").status_code == 204
+    assert client_public.get(f"/api/fiction/{story_id}").status_code == 404

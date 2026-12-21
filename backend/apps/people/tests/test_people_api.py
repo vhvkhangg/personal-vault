@@ -8,10 +8,12 @@ from django.test import Client
 
 from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import link, make_person
-from apps.vault.models import Country
+from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NotFoundError
+from apps.vault.services import PublicModeCanOnlyHide
 from shared.ids import new_id
-from tests.helpers import make_owner_client
+from shared.privacy import Sensitivity
+from tests.helpers import make_owner_client, unlock
 
 NOT_FOUND = {"detail": NotFoundError.public_message}
 
@@ -113,3 +115,28 @@ def test_a_trashed_person_answers_like_a_missing_one(client_public: Client) -> N
     assert client_public.post(f"/api/entries/{person.pk}/trash").status_code == 200
     assert client_public.get(f"/api/people/{person.pk}").status_code == 404
     assert client_public.get("/api/people").json()["count"] == 0
+
+
+@pytest.mark.django_db
+def test_create_accepts_sensitivity_override_and_refuses_unknown_keys(
+    client_public: Client,
+) -> None:
+    base = {"names": [{"text": "Người CANARY-PRIVATE", "language": "vi"}], "role": "creator"}
+    pin = send(client_public, "post", "/api/people", {**base, "sensitivity_override": "PUBLIC"})
+    assert (pin.status_code, pin.json()) == (400, {"detail": PublicModeCanOnlyHide.public_message})
+    typo = send(client_public, "post", "/api/people", {**base, "sensitivity_overide": "PRIVATE"})
+    assert typo.status_code == 422
+    assert not Person.objects.exists()
+
+    unlock(client_public)
+    created = send(
+        client_public, "post", "/api/people", {**base, "sensitivity_override": "PRIVATE"}
+    )
+    assert created.status_code == 201
+    person_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    person = Person.objects.get(pk=person_id)
+    assert person.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=person.pk).count() == 2
+    assert client_public.post("/api/privacy/lock").status_code == 204
+    assert client_public.get(f"/api/people/{person_id}").status_code == 404

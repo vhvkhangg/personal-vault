@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from uuid import UUID
 
 from django.apps import apps
@@ -14,9 +15,11 @@ from apps.vault.selectors.visibility import (
     EntryNotFound,
     _with_entry_fields,
     entry_rows,
+    get_entry,
     in_trash,
 )
-from shared.privacy import PrivacyMode
+from apps.vault.sensitivity import annotated_sensitivity
+from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import vietnamese_sort_key
 
 
@@ -53,3 +56,23 @@ def get_trashed_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
     if entry is None:
         raise EntryNotFound
     return entry
+
+
+@dataclass(frozen=True)
+class SensitivitySettings:
+    nsfw: bool
+    override: Sensitivity | None
+    sensitivity: Sensitivity
+
+
+def sensitivity_settings(entry_id: UUID, *, mode: PrivacyMode) -> SensitivitySettings:
+    """An entry's stored sensitivity settings and effective sensitivity (PRIVATE mode only)."""
+    if mode is not PrivacyMode.PRIVATE:
+        raise EntryNotFound
+    entry = get_entry(entry_id, mode=mode)
+    override = Sensitivity(entry.sensitivity_override) if entry.sensitivity_override else None
+    return SensitivitySettings(
+        nsfw=entry.nsfw,
+        override=override,
+        sensitivity=annotated_sensitivity(entry),
+    )

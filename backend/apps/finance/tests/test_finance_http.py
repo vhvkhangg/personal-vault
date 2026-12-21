@@ -441,3 +441,15 @@ def test_wallet_admin_explains_a_cleared_start_date_and_names_the_currency_filte
     make_wallet(currency_id=currency_id("USD"))
     wallet_list = client.get("/admin/finance/wallet/").content.decode()
     assert ">VND · Đồng Việt Nam</a>" in wallet_list
+
+
+def test_create_wallet_refuses_unknown_keys() -> None:
+    client = make_owner_client()
+    unlock(client)
+    typo = client.post(
+        "/api/wallets",
+        {**_wallet_payload(), "sensitivity_overide": "PRIVATE"},
+        content_type=FORMAT,
+    )
+    assert typo.status_code == 422
+    assert not Wallet.objects.exists()

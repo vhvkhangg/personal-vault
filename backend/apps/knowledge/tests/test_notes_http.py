@@ -1,10 +1,11 @@
 import pytest
 from django.test import Client
 
+from apps.knowledge.models import Note
 from apps.vault import services as vault
-from apps.vault.models import Entry, NameLanguage, Tag
+from apps.vault.models import Entry, NameLanguage, SyncChange, Tag
 from shared.ids import new_id
-from shared.privacy import PrivacyMode
+from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 JSON = "application/json"
@@ -175,3 +176,26 @@ def test_export_has_the_requested_columns_and_only_public_rows(owner: Client) ->
     assert text.index("| Ánh sáng |") < text.index("| Bài thử |")
     assert "CANARY-PRIVATE" not in text
     assert "Điểm" not in text
+
+
+def test_create_note_refuses_unknown_keys_and_creates_private_in_one_step(owner: Client) -> None:
+    base = {"names": [{"text": "Ghi chú CANARY-PRIVATE", "language": "vi"}], "body": ""}
+    pin = owner.post(NOTES, {**base, "sensitivity_override": "PUBLIC"}, content_type=JSON)
+    assert (pin.status_code, pin.json()) == (
+        400,
+        {"detail": vault.PublicModeCanOnlyHide.public_message},
+    )
+    typo = owner.post(NOTES, {**base, "sensitivity_overide": "PRIVATE"}, content_type=JSON)
+    assert typo.status_code == 422
+    assert not Note.objects.exists()
+
+    unlock(owner)
+    created = owner.post(NOTES, {**base, "sensitivity_override": "PRIVATE"}, content_type=JSON)
+    assert created.status_code == 201
+    note_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    note = Note.objects.get(pk=note_id)
+    assert note.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=note.pk).count() == 2
+    assert owner.post("/api/privacy/lock").status_code == 204
+    assert owner.get(f"{NOTES}/{note_id}").status_code == 404

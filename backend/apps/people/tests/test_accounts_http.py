@@ -10,7 +10,9 @@ from django.test import Client
 from apps.people.exports import ACCOUNT_COLUMNS, account_rows
 from apps.people.models import Account, PersonRole
 from apps.people.tests.factories import make_account, make_person, tiktok
+from apps.vault.models import SyncChange
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, NotFoundError
+from apps.vault.services import PublicModeCanOnlyHide
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
@@ -154,3 +156,32 @@ def test_the_all_export_marks_a_row_that_names_a_private_person() -> None:
     make_account("Kênh riêng", handle="rieng")
     marks = {r.cells[0]: r.private for r in account_rows(mode=PrivacyMode.PRIVATE)}
     assert marks == {"Kênh của bạn": True, "Kênh riêng": False}
+
+
+@pytest.mark.django_db
+def test_create_account_accepts_sensitivity_override_and_refuses_unknown_keys(
+    client_public: Client,
+) -> None:
+    base = {
+        "names": [{"text": "Kênh CANARY-PRIVATE", "language": "vi"}],
+        "platform": str(tiktok().pk),
+        "handle": "kenh_rieng",
+    }
+    pin = send(client_public, "post", "/api/accounts", {**base, "sensitivity_override": "PUBLIC"})
+    assert (pin.status_code, pin.json()) == (400, {"detail": PublicModeCanOnlyHide.public_message})
+    typo = send(client_public, "post", "/api/accounts", {**base, "sensitivity_overide": "PRIVATE"})
+    assert typo.status_code == 422
+    assert not Account.objects.exists()
+
+    unlock(client_public)
+    created = send(
+        client_public, "post", "/api/accounts", {**base, "sensitivity_override": "PRIVATE"}
+    )
+    assert created.status_code == 201
+    account_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    account = Account.objects.get(pk=account_id)
+    assert account.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=account.pk).count() == 2
+    assert client_public.post("/api/privacy/lock").status_code == 204
+    assert client_public.get(f"/api/accounts/{account_id}").status_code == 404

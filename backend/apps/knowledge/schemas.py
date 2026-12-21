@@ -6,6 +6,8 @@ from shared.privacy import Sensitivity
 
 
 class NoteIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     body: str = ""
     nsfw: bool = False

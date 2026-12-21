@@ -50,6 +50,7 @@ def create_fiction(request: HttpRequest, payload: FictionIn) -> Status[Fiction]:
         format=payload.format,
         chapter_count=payload.chapter_count,
         nsfw=payload.nsfw,
+        sensitivity_override=payload.sensitivity_override,
         work=vault.work_data(payload.dict()),
     )
     return Status(201, story)

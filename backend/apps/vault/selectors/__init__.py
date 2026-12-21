@@ -6,11 +6,13 @@ selectors`), never from a submodule. Every function takes the privacy mode keywo
 """
 
 from apps.vault.selectors.entries import (
+    SensitivitySettings,
     get_trashed_entry,
     kind_label,
     list_entries,
     list_trash,
     picker_entries,
+    sensitivity_settings,
 )
 from apps.vault.selectors.names import (
     MAX_SIMILAR,
@@ -89,6 +91,7 @@ __all__ = [
     "ReferenceNotFound",
     "SearchGroup",
     "SearchPage",
+    "SensitivitySettings",
     "TagGroupView",
     "TagNotFound",
     "TagView",
@@ -119,6 +122,7 @@ __all__ = [
     "record_label",
     "search_global",
     "search_module",
+    "sensitivity_settings",
     "tags_by_entry",
     "visible",
     "visible_children",

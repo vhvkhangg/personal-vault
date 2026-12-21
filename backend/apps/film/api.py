@@ -66,6 +66,7 @@ def create_film(request: HttpRequest, payload: FilmIn) -> Status[Film]:
         style=payload.style,
         adapted_from=payload.adapted_from,
         nsfw=payload.nsfw,
+        sensitivity_override=payload.sensitivity_override,
         work=vault.work_data(payload.dict()),
     )
     return Status(201, film)

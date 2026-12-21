@@ -9,11 +9,12 @@ from django.test import Client
 from apps.film import services
 from apps.film.models import Episode, Film
 from apps.film.tests.factories import T0, make_film
-from apps.vault.models import Country
+from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NotFoundError
+from apps.vault.services import PublicModeCanOnlyHide
 from shared.ids import new_id
-from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client
+from shared.privacy import PrivacyMode, Sensitivity
+from tests.helpers import make_owner_client, unlock
 
 NOT_FOUND = {"detail": NotFoundError.public_message}
 
@@ -135,3 +136,30 @@ def test_a_trashed_film_answers_like_a_missing_one(client_public: Client) -> Non
     assert client_public.get(f"/api/film/{film.pk}").status_code == 404
     assert client_public.get(f"/api/film/{film.pk}/episodes").status_code == 404
     assert client_public.get("/api/film").json()["count"] == 0
+
+
+@pytest.mark.django_db
+def test_create_accepts_sensitivity_override_and_refuses_unknown_keys(
+    client_public: Client,
+) -> None:
+    base = {
+        "names": [{"text": "Phim CANARY-PRIVATE", "language": "vi"}],
+        "format": "movie",
+        "style": "other",
+    }
+    pin = send(client_public, "post", "/api/film", {**base, "sensitivity_override": "PUBLIC"})
+    assert (pin.status_code, pin.json()) == (400, {"detail": PublicModeCanOnlyHide.public_message})
+    typo = send(client_public, "post", "/api/film", {**base, "sensitivity_overide": "PRIVATE"})
+    assert typo.status_code == 422
+    assert not Film.objects.exists()
+
+    unlock(client_public)
+    created = send(client_public, "post", "/api/film", {**base, "sensitivity_override": "PRIVATE"})
+    assert created.status_code == 201
+    film_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    film = Film.objects.get(pk=film_id)
+    assert film.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=film.pk).count() == 2
+    assert client_public.post("/api/privacy/lock").status_code == 204
+    assert client_public.get(f"/api/film/{film_id}").status_code == 404

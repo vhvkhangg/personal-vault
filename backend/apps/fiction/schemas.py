@@ -1,18 +1,22 @@
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from apps.fiction.models import CHAPTERS_MAX, Fiction, FictionFormat
 from apps.vault.models import ProgressStatus, ReleaseStatus
 from apps.vault.schemas import EntryOut, NameIn
+from shared.privacy import Sensitivity
 
 
 class FictionIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     format: FictionFormat
     chapter_count: int | None = Field(None, ge=0, le=CHAPTERS_MAX)
     nsfw: bool = False
+    sensitivity_override: Sensitivity | None = None
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None

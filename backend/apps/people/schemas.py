@@ -2,7 +2,7 @@ from datetime import date
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from apps.people.models import (
     CHARACTER_MAX_LENGTH,
@@ -24,12 +24,16 @@ from apps.people.selectors import (
     Prefill,
 )
 from apps.vault.schemas import EntryOut, NameIn
+from shared.privacy import Sensitivity
 
 
 class PersonIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     role: PersonRole
     nsfw: bool = False
+    sensitivity_override: Sensitivity | None = None
     country: UUID | None = None
     gender: Gender | None = None
     birth_year: int | None = None
@@ -125,6 +129,8 @@ class CurrentDecisionOut(Schema):
 
 
 class AccountIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     platform: UUID
     handle: str = ""
@@ -133,6 +139,7 @@ class AccountIn(Schema):
     person: UUID | None = None
     note: str = ""
     nsfw: bool = False
+    sensitivity_override: Sensitivity | None = None
     decision: DecisionIn | None = None  # the first follow decision, in the same step
 
 

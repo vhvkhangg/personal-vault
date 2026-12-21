@@ -16,6 +16,8 @@ class EntryFilters(Schema):
 
 
 class _EntryIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     url: str
     nsfw: bool = False

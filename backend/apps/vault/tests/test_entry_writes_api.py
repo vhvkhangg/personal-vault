@@ -6,12 +6,17 @@ from typing import Any
 import pytest
 from django.test import Client
 
+from apps.people.models import PersonRole
+from apps.people.tests.factories import make_person
+from apps.vault import selectors as vault_selectors
+from apps.vault import services as vault_services
 from apps.vault.models import EntryName, Tag
-from apps.vault.selectors import NotFoundError
+from apps.vault.selectors import EntryNotFound, NotFoundError
 from apps.vault.services import PrivateRecordNeedsPrivateMode
 from apps.vault.tests.factories import CONDITIONAL_KIND, PRIVATE_KIND, make_entry
 from apps.vault.tests.search_helpers import named
 from shared.ids import new_id
+from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 
@@ -176,3 +181,109 @@ def test_more_hidden_ids_answer_like_missing_ones(client_public: Client) -> None
             (404, {"detail": NotFoundError.public_message})
         ] * 4
     assert hidden.names.count() == 2
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("nsfw", "override", "expected_sensitivity"),
+    [
+        (False, None, "PUBLIC"),
+        (False, Sensitivity.PUBLIC, "PUBLIC"),
+        (False, Sensitivity.PRIVATE, "PRIVATE"),
+        (True, None, "PRIVATE"),
+        (True, Sensitivity.PUBLIC, "PRIVATE"),
+        (True, Sensitivity.PRIVATE, "PRIVATE"),
+    ],
+)
+def test_get_sensitivity_returns_every_combination_in_private_mode(
+    client_public: Client,
+    nsfw: bool,
+    override: Sensitivity | None,
+    expected_sensitivity: str,
+) -> None:
+    entry = make_entry(nsfw=nsfw, override=override)
+    unlock(client_public)
+    response = client_public.get(f"/api/entries/{entry.pk}/sensitivity")
+    assert response.status_code == 200
+    assert response.json() == {
+        "nsfw": nsfw,
+        "override": override.value if override is not None else None,
+        "sensitivity": expected_sensitivity,
+    }
+
+
+@pytest.mark.django_db
+def test_get_sensitivity_reflects_module_default_and_round_trips_with_put(
+    client_public: Client,
+) -> None:
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    unlock(client_public)
+    initial = client_public.get(f"/api/entries/{friend.pk}/sensitivity")
+    assert (initial.status_code, initial.json()) == (
+        200,
+        {"nsfw": False, "override": None, "sensitivity": "PRIVATE"},
+    )
+
+    entry = make_entry(nsfw=False, override=Sensitivity.PRIVATE)
+    read = client_public.get(f"/api/entries/{entry.pk}/sensitivity").json()
+    assert read == {"nsfw": False, "override": "PRIVATE", "sensitivity": "PRIVATE"}
+
+    # Change only nsfw, sending back override as read -> override stays PRIVATE.
+    assert (
+        send(
+            client_public,
+            "put",
+            f"/api/entries/{entry.pk}/sensitivity",
+            {"nsfw": True, "override": read["override"]},
+        ).status_code
+        == 204
+    )
+    after_nsfw = client_public.get(f"/api/entries/{entry.pk}/sensitivity").json()
+    assert after_nsfw == {"nsfw": True, "override": "PRIVATE", "sensitivity": "PRIVATE"}
+
+    # Change only override, sending back nsfw as read -> nsfw stays True.
+    assert (
+        send(
+            client_public,
+            "put",
+            f"/api/entries/{entry.pk}/sensitivity",
+            {"nsfw": after_nsfw["nsfw"], "override": None},
+        ).status_code
+        == 204
+    )
+    assert client_public.get(f"/api/entries/{entry.pk}/sensitivity").json() == {
+        "nsfw": True,
+        "override": None,
+        "sensitivity": "PRIVATE",
+    }
+
+
+@pytest.mark.django_db
+def test_get_sensitivity_returns_404_in_public_mode_without_db_lookup(
+    client_public: Client,
+    django_assert_num_queries: Any,
+) -> None:
+    shown = make_entry()
+    hidden = make_entry(kind=PRIVATE_KIND)
+    trashed = make_entry()
+    vault_services.trash_entry(trashed.pk, mode=PrivacyMode.PRIVATE, now=vault_services.clock.now())
+    missing = new_id()
+
+    for bad_mode in (PrivacyMode.PUBLIC, None, "PRIVATE"):
+        with django_assert_num_queries(0), pytest.raises(EntryNotFound):
+            vault_selectors.sensitivity_settings(shown.pk, mode=bad_mode)  # type: ignore[arg-type]
+
+    for entry_id in (shown.pk, hidden.pk, trashed.pk, missing):
+        response = client_public.get(f"/api/entries/{entry_id}/sensitivity")
+        assert (response.status_code, response.json()) == (
+            404,
+            {"detail": NotFoundError.public_message},
+        )
+
+    unlock(client_public)
+    for entry_id in (trashed.pk, missing):
+        response = client_public.get(f"/api/entries/{entry_id}/sensitivity")
+        assert (response.status_code, response.json()) == (
+            404,
+            {"detail": NotFoundError.public_message},
+        )

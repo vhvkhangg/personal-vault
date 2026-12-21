@@ -2,20 +2,24 @@ from datetime import date
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from apps.film import selectors
 from apps.film.models import EPISODE_NUMBER_MAX, Film, FilmFormat, FilmStyle
 from apps.vault.models import ProgressStatus, ReleaseStatus
 from apps.vault.schemas import EntryOut, NameIn
+from shared.privacy import Sensitivity
 
 
 class FilmIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     format: FilmFormat
     style: FilmStyle
     adapted_from: UUID | None = None  # a story this mode sees
     nsfw: bool = False
+    sensitivity_override: Sensitivity | None = None
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None

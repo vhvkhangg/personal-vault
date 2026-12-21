@@ -6,7 +6,7 @@ from django.test import Client
 
 from apps.feed import adapters
 from apps.feed.adapters import FetchAnswer
-from apps.feed.models import Item
+from apps.feed.models import Article, Item, Source
 from apps.feed.tests.factories import (
     ARTICLE_URL,
     FEED_URL,
@@ -18,7 +18,7 @@ from apps.feed.tests.factories import (
     source,
 )
 from apps.vault import services as vault
-from apps.vault.models import Tag
+from apps.vault.models import SyncChange, Tag
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
 
@@ -232,3 +232,59 @@ def test_feed_exports_have_exact_columns_vietnamese_order_and_visible_saved_rows
     row = f"| Tiêu đề thử | example.test | {ARTICLE_URL} | 15/12/2026 | Cổ Trang |"
     assert f"{row} ★ | 15/12/2026 | Dòng một Dòng hai |" in articles
     assert "CANARY-PRIVATE" not in articles
+
+
+@pytest.mark.parametrize(
+    ("path", "model", "url"),
+    [(SOURCES, Source, FEED_URL), (ARTICLES, Article, ARTICLE_URL)],
+)
+def test_create_feed_entries_refuse_unknown_keys_and_create_private_in_one_step(
+    owner: Client, path: str, model: type[Source] | type[Article], url: str
+) -> None:
+    base = {"names": [{"text": "Mục CANARY-PRIVATE", "language": "vi"}], "url": url}
+    pin = owner.post(path, {**base, "sensitivity_override": "PUBLIC"}, content_type=JSON)
+    assert (pin.status_code, pin.json()) == (
+        400,
+        {"detail": vault.PublicModeCanOnlyHide.public_message},
+    )
+    typo = owner.post(path, {**base, "sensitivity_overide": "PRIVATE"}, content_type=JSON)
+    assert typo.status_code == 422
+    assert not model.objects.exists()
+
+    unlock(owner)
+    created = owner.post(path, {**base, "sensitivity_override": "PRIVATE"}, content_type=JSON)
+    assert created.status_code == 201
+    entry_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    record = model.objects.get(pk=entry_id)
+    assert record.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=record.pk).count() == 2
+    assert owner.post("/api/privacy/lock").status_code == 204
+    assert owner.get(f"{path}/{entry_id}").status_code == 404
+
+
+def test_http_hides_old_items_after_address_change_until_restored(
+    owner: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_url = FEED_URL
+    new_url = "https://moved.test/rss"
+    feed = source(url=old_url)
+    fake = FakeFetcher({old_url: FetchAnswer(200, rss(rss_item("old", title="Bài cũ")))})
+    monkeypatch.setattr(adapters, "feed_fetcher", lambda: fake)
+    assert owner.post(FETCH, {"source_ids": [str(feed.pk)]}, content_type=JSON).status_code == 200
+    old_item_id = str(Item.objects.get(source=feed, key="old").pk)
+
+    patched = owner.patch(f"{SOURCES}/{feed.pk}", {"url": new_url}, content_type=JSON)
+    assert patched.status_code == 200
+    assert patched.json()["item_count"] == 0
+    assert owner.get(f"{SOURCES}/{feed.pk}").json()["item_count"] == 0
+    assert owner.get(ITEMS).json() == {"items": [], "count": 0}
+    assert (
+        owner.post(f"{ITEMS}/save", {"item_ids": [old_item_id]}, content_type=JSON).status_code
+        == 404
+    )
+
+    restored = owner.patch(f"{SOURCES}/{feed.pk}", {"url": old_url}, content_type=JSON)
+    assert restored.status_code == 200
+    assert restored.json()["item_count"] == 1
+    assert [row["id"] for row in owner.get(ITEMS).json()["items"]] == [old_item_id]

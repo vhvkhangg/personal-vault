@@ -63,6 +63,7 @@ def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         role=payload.role,
         nsfw=payload.nsfw,
+        sensitivity_override=payload.sensitivity_override,
         details=services.PersonDetails(
             country_id=payload.country,
             gender=payload.gender or "",
@@ -188,6 +189,7 @@ def create_account(request: HttpRequest, payload: AccountIn) -> Status[Account]:
         person_id=payload.person,
         note=payload.note,
         nsfw=payload.nsfw,
+        sensitivity_override=payload.sensitivity_override,
         decision=None
         if payload.decision is None
         else services.DecisionData(**payload.decision.dict()),

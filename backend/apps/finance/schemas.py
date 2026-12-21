@@ -113,6 +113,8 @@ class ReportOut(Schema):
 
 
 class WalletIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     names: list[NameIn] = Field(max_length=20)
     wallet_type: WalletType
     currency: UUID

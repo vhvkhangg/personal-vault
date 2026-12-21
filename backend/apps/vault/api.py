@@ -36,6 +36,7 @@ from apps.vault.schemas import (
     ReferenceOut,
     SearchIn,
     SensitivityIn,
+    SensitivityOut,
     TagGroupOut,
     TagOut,
     TrashItemOut,
@@ -261,6 +262,15 @@ def set_favorite(request: HttpRequest, entry_id: UUID, payload: FavoriteIn) -> E
     return services.set_favorite(
         entry_id, mode=request_mode(request), favorite=payload.favorite, now=services.clock.now()
     )
+
+
+@router.get(
+    "/{entry_id}/sensitivity",
+    response={200: SensitivityOut, 404: ErrorOut},
+    summary="Read sensitivity settings (PRIVATE)",
+)
+def get_sensitivity(request: HttpRequest, entry_id: UUID) -> selectors.SensitivitySettings:
+    return selectors.sensitivity_settings(entry_id, mode=request_mode(request))
 
 
 @router.put(

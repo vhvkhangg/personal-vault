@@ -61,6 +61,12 @@ class SensitivityIn(Schema):
     override: Sensitivity | None = None  # null: the module's default
 
 
+class SensitivityOut(Schema):
+    nsfw: bool
+    override: Sensitivity | None
+    sensitivity: Sensitivity
+
+
 class NameOut(Schema):
     id: UUID
     text: str

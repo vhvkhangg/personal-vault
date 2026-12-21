@@ -639,6 +639,8 @@ def _people(fixtures: Fixtures) -> list[UUID]:
 # A fixed external id on a PRIVATE account: the clash probe sends it.
 PRIVATE_EXTERNAL_ID = f"{CANARY}-EXT"
 TRASHED_EXTERNAL_ID = f"{CANARY}-TRASHED-EXT"  # a hidden account in the trash
+# A digits-only id on a PRIVATE Facebook account: the quick-check profile.php?id= probe sends it.
+PRIVATE_FACEBOOK_ID = "1000999888777"
 # The same PRIVATE account's handle and link: the quick check probes paste them.
 PRIVATE_HANDLE = f"{CANARY}-handle"
 PRIVATE_LINK = f"https://example.com/@{CANARY}-link"
@@ -654,6 +656,7 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
     secret_platform = create_platform(mode=mode, name=f"Platform {CANARY}")
     fixtures.private_ids.append(secret_platform.pk)
     tiktok = Platform.objects.get(name="TikTok")
+    facebook = Platform.objects.get(name="Facebook")
     hidden_person = Person.objects.filter(
         pk__in=fixtures.private_ids, role=PersonRole.ACQUAINTANCE
     ).first()
@@ -665,18 +668,17 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
         (True, secret_platform, {"nsfw": True}, None, False),
         (True, tiktok, {"sensitivity_override": Sensitivity.PRIVATE}, fixtures.purgeable_person,
          False),
+        (True, facebook, {"sensitivity_override": Sensitivity.PRIVATE}, None, False),
         (True, tiktok, {"nsfw": True}, None, True),
     ):  # fmt: skip
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
         title = f"synthetic account {number}{marker}"
         clash = private and not to_trash and platform == tiktok and holder is not None
-        account = create_account(
-            mode=mode,
-            now=now,
-            names=[NewName(title, NameLanguage.VI)],
-            platform_id=platform.pk,
-            identity=AccountIdentity(
+        if platform == facebook:
+            identity = AccountIdentity(external_id=PRIVATE_FACEBOOK_ID)
+        else:
+            identity = AccountIdentity(
                 handle=PRIVATE_HANDLE if clash else f"synthetic_handle_{number}{marker}",
                 external_id=(
                     PRIVATE_EXTERNAL_ID
@@ -686,7 +688,13 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
                     else f"synthetic-id-{number}{marker}"
                 ),
                 url=PRIVATE_LINK if clash else f"https://example.com/{number}{marker}",
-            ),
+            )
+        account = create_account(
+            mode=mode,
+            now=now,
+            names=[NewName(title, NameLanguage.VI)],
+            platform_id=platform.pk,
+            identity=identity,
             person_id=holder,
             note=f"synthetic account note{marker}",
             **extra,

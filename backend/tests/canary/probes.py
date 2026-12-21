@@ -42,6 +42,7 @@ from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import (
     CANARY,
     PRIVATE_EXTERNAL_ID,
+    PRIVATE_FACEBOOK_ID,
     PRIVATE_HANDLE,
     PRIVATE_LINK,
     TRASHED_EXTERNAL_ID,
@@ -459,6 +460,12 @@ PROBES = [
         differential=True,
     ),
     Probe(
+        endpoint=("GET", "/api/entries/{entry_id}/sensitivity"),
+        path=f"/api/entries/{ID}/sensitivity",
+        returns_data=False,  # booleans and enum names only; 404 for every id in PUBLIC mode
+        differential=True,
+    ),
+    Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/sensitivity"),
         path=f"/api/entries/{ID}/sensitivity",
         body='{"nsfw": false, "override": "PUBLIC"}',  # would SHOW a PRIVATE entry if reached
@@ -517,13 +524,21 @@ PROBES = [
         returns_data=False,  # the new story is PUBLIC; its new id differs on every call
         mutates=True,
     ),
-    Probe(
-        endpoint=("POST", "/api/fiction"),
-        path="/api/fiction",
-        body='{"names": [{"text": "synthetic", "language": "vi"}], "format": "text", "nsfw": true}',
-        returns_data=False,  # refused in PUBLIC mode with a fixed message
-        mutates=True,
-        differential=True,
+    *(
+        Probe(
+            endpoint=("POST", "/api/fiction"),
+            path="/api/fiction",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new story {CANARY}", "language": "vi"}],
+                    "format": "text",
+                    **sensitivity,
+                }
+            ),
+            returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
+            mutates=True,
+        )
+        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
     ),
     Probe(
         endpoint=("POST", "/api/search/module"),
@@ -577,16 +592,22 @@ PROBES = [
         returns_data=False,  # the new film is PUBLIC; its new id differs on every call
         mutates=True,
     ),
-    Probe(
-        endpoint=("POST", "/api/film"),
-        path="/api/film",
-        body=(
-            '{"names": [{"text": "synthetic", "language": "vi"}], "format": "movie",'
-            ' "style": "other", "nsfw": true}'
-        ),
-        returns_data=False,  # refused in PUBLIC mode with a fixed message
-        mutates=True,
-        differential=True,
+    *(
+        Probe(
+            endpoint=("POST", "/api/film"),
+            path="/api/film",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new film {CANARY}", "language": "vi"}],
+                    "format": "movie",
+                    "style": "other",
+                    **sensitivity,
+                }
+            ),
+            returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
+            mutates=True,
+        )
+        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
     ),
     Probe(
         endpoint=("GET", "/api/film/{entry_id}/episodes"),
@@ -712,6 +733,22 @@ PROBES = [
         returns_data=False,  # refused in PUBLIC mode before "Chính tôi" is looked for
         mutates=True,
         differential=True,
+    ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/people"),
+            path="/api/people",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new person {CANARY}", "language": "vi"}],
+                    "role": "creator",
+                    **sensitivity,
+                }
+            ),
+            returns_data=True,
+            mutates=True,
+        )
+        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
     ),
     *(
         Probe(
@@ -887,6 +924,23 @@ PROBES = [
         returns_data=False,  # the new account is PUBLIC; its new id differs on every call
         mutates=True,
     ),
+    *(
+        Probe(
+            endpoint=("POST", "/api/accounts"),
+            path="/api/accounts",
+            body=json.dumps(
+                {
+                    "names": [{"text": f"Synthetic new account {CANARY}", "language": "vi"}],
+                    "platform": TIKTOK_ID,
+                    "handle": "synthetic_private",
+                    **sensitivity,
+                }
+            ),
+            returns_data=True,
+            mutates=True,
+        )
+        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    ),
     Probe(
         endpoint=("POST", "/api/accounts"),
         path="/api/accounts",
@@ -980,6 +1034,7 @@ PROBES = [
             '{"text": "' + NAME + '"}',
             json.dumps({"text": f"@{PRIVATE_HANDLE}"}),
             json.dumps({"text": PRIVATE_LINK}),
+            json.dumps({"text": f"https://www.facebook.com/profile.php?id={PRIVATE_FACEBOOK_ID}"}),
             json.dumps({"text": PRIVATE_EXTERNAL_ID}),
             json.dumps({"text": TRASHED_EXTERNAL_ID}),  # a hidden account in the trash
             json.dumps({"text": f"@{PRIVATE_HANDLE}", "platform": TIKTOK_ID}),  # on a platform

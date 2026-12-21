@@ -4,11 +4,13 @@ import pytest
 from django.test import Client
 
 from apps.collection import selectors, services
+from apps.collection.models import Collection
 from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, Tag
+from apps.vault.models import NameLanguage, SyncChange, Tag
 from shared.ids import new_id
+from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 COLLECTIONS = "/api/collections"
@@ -172,3 +174,30 @@ def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Cli
     )
     assert "| Bộ CANARY-PRIVATE |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  | ✓ |" in private
     assert "| Bộ công khai |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  |  |" in private
+
+
+def test_create_collection_refuses_unknown_keys_and_creates_private_in_one_step(
+    owner: Client,
+) -> None:
+    base = {"names": [{"text": "Bộ CANARY-PRIVATE", "language": "vi"}]}
+    pin = owner.post(COLLECTIONS, {**base, "sensitivity_override": "PUBLIC"}, content_type=JSON)
+    assert (pin.status_code, pin.json()) == (
+        400,
+        {"detail": vault.PublicModeCanOnlyHide.public_message},
+    )
+    typo = owner.post(COLLECTIONS, {**base, "sensitivity_overide": "PRIVATE"}, content_type=JSON)
+    assert typo.status_code == 422
+    assert not Collection.objects.exists()
+
+    unlock(owner)
+    created = owner.post(
+        COLLECTIONS, {**base, "sensitivity_override": "PRIVATE"}, content_type=JSON
+    )
+    assert created.status_code == 201
+    collection_id = created.json()["id"]
+    assert created.json()["sensitivity"] == "PRIVATE"
+    collection = Collection.objects.get(pk=collection_id)
+    assert collection.sensitivity_override == Sensitivity.PRIVATE
+    assert SyncChange.objects.filter(entity_id=collection.pk).count() == 2
+    assert owner.post("/api/privacy/lock").status_code == 204
+    assert owner.get(f"{COLLECTIONS}/{collection_id}").status_code == 404
