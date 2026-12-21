@@ -63,14 +63,16 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
         context=context,
         errors=errors,
     )
+    source = _source(cells, errors, mode=mode)
     values = FilmValues(
         common,
         FilmFormat(format_value or FilmFormat.OTHER),
         FilmStyle(style or FilmStyle.OTHER),
-        _source(cells, errors, mode=mode),
+        source,
         credits,
     )
-    return CheckedRow(values, errors, common.entry.names)
+    references = (source,) if source is not None else ()
+    return CheckedRow(values, errors, common.entry.names, references)
 
 
 def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportContext) -> UUID:

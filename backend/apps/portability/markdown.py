@@ -29,9 +29,14 @@ from apps.portability.parse import (
     heading_key,
     read_file,
 )
+from apps.portability.render import has_export_summary
 from shared.text import normalize_name, vietnamese_sort_key
 
 _NO_UTF8 = "File không phải UTF-8. Lưu lại file bằng UTF-8 rồi tải lên lại."
+_OWN_EXPORT = (
+    "File này do app xuất ra để đọc (nhiều mục trong một bảng) nên không nhập lại được. "
+    "Để thêm mục, dùng mỗi mục một file .md; để chuyển dữ liệu sang máy kia, dùng đồng bộ."
+)
 _NOT_CLOSED = "Frontmatter: thiếu dòng --- đóng phần đầu file."
 _NOT_MAPPING = "Frontmatter: mỗi dòng ghi “Cột: giá trị”."
 _YAML_SYNTAX = "Frontmatter: lỗi cú pháp ở dòng {line} của file. Mỗi dòng ghi “Cột: giá trị”."
@@ -159,6 +164,8 @@ def _row(
     try:
         content = file.data.decode("utf-8-sig")
         text, body = _split(normalize("NFC", content).replace("\r\n", "\n").replace("\r", "\n"))
+        if has_export_summary(body):
+            return RawRow(number, {}, file.name, reference, problems=(_OWN_EXPORT,))
         pairs = _pairs(text)
     except UnicodeDecodeError:
         return RawRow(number, {}, file.name, reference, problems=(_NO_UTF8,))

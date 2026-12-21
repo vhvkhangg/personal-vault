@@ -19,7 +19,10 @@ logger = logging.getLogger(__name__)
 
 
 class PreviewChanged(VaultError):
-    public_message = "Dữ liệu đã đổi từ lúc xem trước. Xem lại rồi bấm Nhập."
+    public_message = (
+        "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). "
+        "Xem lại rồi bấm Nhập."
+    )
 
     def __init__(self, preview: Preview) -> None:
         super().__init__(self.public_message)

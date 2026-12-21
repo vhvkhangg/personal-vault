@@ -157,7 +157,10 @@ def test_changed_data_renders_a_fresh_preview_and_requires_another_click(owner: 
     shown = upload(owner, "Tên\nSách\nPhim".encode(), "book.csv")
     make_fiction("Sách")
     changed = confirm(owner, shown, [2, 3])
-    assert "Dữ liệu đã đổi từ lúc xem trước. Xem lại rồi bấm Nhập." in changed.content.decode()
+    assert (
+        "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). "
+        "Xem lại rồi bấm Nhập." in changed.content.decode()
+    )
     assert not changed.context["preview"].rows[0].ticked
     assert Fiction.objects.count() == 1
     done = confirm(owner, changed, [3])
@@ -424,7 +427,10 @@ def test_markdown_changed_data_requires_confirming_the_fresh_preview(owner: Clie
     shown = upload_batch(owner, [("b.md", b"# Khac"), ("a.md", b"# Sach")])
     make_fiction("Sach")
     changed = confirm(owner, shown, [1, 2])
-    assert "Dữ liệu đã đổi từ lúc xem trước. Xem lại rồi bấm Nhập." in changed.content.decode()
+    assert (
+        "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). "
+        "Xem lại rồi bấm Nhập." in changed.content.decode()
+    )
     assert not changed.context["preview"].rows[0].ticked
     assert Fiction.objects.count() == 1
     assert "Đã nhập 1 truyện, bỏ qua 1 dòng." in confirm(owner, changed, [2]).content.decode()
@@ -506,5 +512,8 @@ def test_every_filename_and_file_content_is_bound_to_the_confirmed_preview(owner
     ):
         upload_batch(owner, changed)
         result = confirm(owner, shown, [1, 2])
-        assert "Dữ liệu đã đổi từ lúc xem trước." in result.content.decode()
+        assert (
+            "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới)."
+            in result.content.decode()
+        )
         assert not Fiction.objects.exists()

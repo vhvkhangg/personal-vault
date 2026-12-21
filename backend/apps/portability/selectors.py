@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
@@ -26,7 +27,7 @@ from apps.portability.parse import (
     heading_key,
     upload_digest,
 )
-from apps.portability.render import markdown_file
+from apps.portability.render import markdown_file, summary_line
 from apps.vault import selectors as vault
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
@@ -91,9 +92,8 @@ def export_module(
     if include_private:
         columns = (*columns, PRIVATE_COLUMN)
         cells = [(*row.cells, PRIVATE_MARK if row.private else "") for row in rows]
-    scope = "gồm cả mục riêng tư" if include_private else "chỉ mục công khai"
     stamp = timezone.localtime(now).strftime("%Y-%m-%d %H:%M")
-    summary = f"Xuất lúc {stamp} (giờ Việt Nam) · {len(rows)} mục · {scope}"
+    summary = summary_line(stamp=stamp, count=len(rows), include_private=include_private)
     logger.info("export module=%s include_private=%s", module, include_private)
     suffix = "-all" if include_private else ""
     return ExportFile(
@@ -242,16 +242,28 @@ def _matches(
     return RowStatus.NEW, []
 
 
-def _fingerprint(rows: list[PreviewRow], *, importer: Importer, upload: Upload) -> str:
+def _fingerprint(
+    rows: list[PreviewRow],
+    checked: list[CheckedRow],
+    people: Mapping[str, UUID | None],
+    *,
+    importer: Importer,
+    upload: Upload,
+) -> str:
     state = [
         (
             row.status,
             [(match.entry_id.hex, match.name, match.in_trash) for match in row.matches],
             [error.message for error in row.errors],
+            [ref.hex for ref in item.references],
         )
-        for row in rows
+        for row, item in zip(rows, checked, strict=True)
     ]
-    serial = json.dumps((importer.module, upload_digest(upload), state))
+    resolved_people = [
+        (name, person_id.hex if person_id is not None else None)
+        for name, person_id in sorted(people.items())
+    ]
+    serial = json.dumps((importer.module, upload_digest(upload), state, resolved_people))
     return sha256(serial.encode()).hexdigest()
 
 
@@ -313,7 +325,7 @@ def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview
     ]
     return Preview(
         rows,
-        _fingerprint(rows, importer=importer, upload=upload),
+        _fingerprint(rows, checked, context.people, importer=importer, upload=upload),
         upload.file_kind,
         checked,
         context.people,

@@ -34,6 +34,7 @@ class CheckedRow:
     values: object  # each importer owns the type it validates and writes
     errors: list[RowError]
     names: list[str]
+    references: tuple[UUID, ...] = ()
 
 
 @dataclass

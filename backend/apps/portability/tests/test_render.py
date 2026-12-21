@@ -2,7 +2,7 @@
 
 import unicodedata
 
-from apps.portability.render import cell, markdown_file
+from apps.portability.render import cell, has_export_summary, markdown_file, summary_line
 
 
 def test_a_cell_is_one_escaped_line() -> None:
@@ -25,3 +25,14 @@ def test_a_file_has_a_heading_a_summary_and_a_table() -> None:
 def test_a_file_without_rows_says_so() -> None:
     text = markdown_file(title="Phim", summary="0 mục", columns=("Tên",), rows=[])
     assert text == "# Phim\n\n0 mục\n\nKhông có mục nào.\n"
+
+
+def test_summary_line_round_trips_with_export_detection() -> None:
+    public = summary_line(stamp="2026-11-26 14:05", count=3, include_private=False)
+    private = summary_line(stamp="2026-11-26 14:05", count=0, include_private=True)
+    assert public == "Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục · chỉ mục công khai"
+    assert private == "Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 0 mục · gồm cả mục riêng tư"
+    assert has_export_summary(f"# Ghi chú\n\n{public}\n\n| Tên |\n")
+    assert has_export_summary(f"{private} \t\n")
+    assert not has_export_summary(f"Trong bài có nhắc {public} như một ví dụ.\n")
+    assert not has_export_summary("Xuất lúc sáng nay, ghi lại bảng:\n\n| A | B |\n|:---|:---|\n")

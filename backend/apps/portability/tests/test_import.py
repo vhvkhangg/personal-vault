@@ -17,11 +17,12 @@ from apps.fiction.imports import FictionValues
 from apps.fiction.models import Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.models import Film, FilmFormat, FilmStyle
+from apps.knowledge.tests.factories import make_note
 from apps.people import services as people
 from apps.people.models import Credit, Person, PersonRole
 from apps.portability import selectors as portability_reads
 from apps.portability import services as portability_services
-from apps.portability.importers import ImportContext, Registry
+from apps.portability.importers import IMPORTERS, ImportContext, Registry
 from apps.portability.parse import FileError, FileKind, Upload, UploadFile
 from apps.portability.selectors import ImportNeedsPrivateMode, Preview, RowStatus, preview_import
 from apps.portability.services import (
@@ -506,3 +507,170 @@ def test_a_late_service_error_rolls_back_works_people_and_outbox(
     assert not Fiction.objects.exists()
     assert not Person.objects.exists()
     assert SyncChange.objects.count() == before
+
+
+OWN_EXPORT_MESSAGE = (
+    "File này do app xuất ra để đọc (nhiều mục trong một bảng) nên không nhập lại được. "
+    "Để thêm mục, dùng mỗi mục một file .md; để chuyển dữ liệu sang máy kia, dùng đồng bộ."
+)
+
+
+@pytest.mark.parametrize("module", [importer.module for importer in IMPORTERS.all()])
+def test_own_markdown_exports_are_refused_for_every_importer(module: str) -> None:
+    empty_export = portability_reads.export_module(
+        "notes", mode=PRIVATE, include_private=False, now=T0, fetch_site=None
+    )
+    make_note("Ghi chú công khai", body="Bình thường")
+    make_note(
+        "Ghi chú CANARY-PRIVATE", body="Riêng tư CANARY-PRIVATE", override=Sensitivity.PRIVATE
+    )
+    public_export = portability_reads.export_module(
+        "notes", mode=PRIVATE, include_private=False, now=T0, fetch_site=None
+    )
+    all_export = portability_reads.export_module(
+        "notes", mode=PRIVATE, include_private=True, now=T0, fetch_site=None
+    )
+    variants = (
+        ("empty.md", empty_export.text.encode()),
+        ("public.md", public_export.text.encode()),
+        ("all.md", all_export.text.encode()),
+        (
+            "trailing.md",
+            all_export.text.replace("gồm cả mục riêng tư\n", "gồm cả mục riêng tư \t\n").encode(),
+        ),
+        ("frontmatter.md", f"---\nTên: Tên khác\n---\n{all_export.text}".encode()),
+        ("prefixed.md", f"Dòng thêm ở đầu\n\n{all_export.text}".encode()),
+    )
+    for name, payload in variants:
+        upload = Upload(
+            FileKind.MARKDOWN,
+            (
+                UploadFile(name, payload),
+                UploadFile("ok.md", "# Mục hợp lệ\n\nĐoạn văn.".encode()),
+            ),
+        )
+        shown = preview_import(module, mode=PRIVATE, upload=upload)
+        by_label = {row.label: row for row in shown.rows}
+        bad, good = by_label[name], by_label["ok.md"]
+        assert bad.status is RowStatus.ERROR
+        assert not bad.ticked
+        assert [error.message for error in bad.errors] == [OWN_EXPORT_MESSAGE]
+        assert good.status is RowStatus.NEW
+        assert good.ticked
+        assert good.name == "Mục hợp lệ"
+        with pytest.raises(ImportHasErrors):
+            run_import(
+                module,
+                mode=PRIVATE,
+                now=T0,
+                upload=upload,
+                chosen={good.number},
+                fingerprint=shown.fingerprint,
+            )
+
+
+PREVIEW_CHANGED_MESSAGE = (
+    "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). "
+    "Xem lại rồi bấm Nhập."
+)
+
+
+def test_confirm_refuses_when_film_source_story_swaps_between_preview_and_confirm() -> None:
+    first = make_fiction("Truyện nguồn")
+    other = make_fiction("Truyện khác")
+    data = json_file({"Tên": "Phim chuyển thể", "Chuyển thể từ": "Truyện nguồn"})
+    initial = preview(data, module="film")
+
+    vault.rename_entry(first.pk, mode=PRIVATE, now=T0, text="Truyện đã đổi")
+    vault.rename_entry(other.pk, mode=PRIVATE, now=T0, text="Truyện nguồn")
+
+    with pytest.raises(PreviewChanged) as caught:
+        write(data, chosen={1}, module="film", fingerprint=initial.fingerprint)
+    assert caught.value.public_message == PREVIEW_CHANGED_MESSAGE
+    assert not Film.objects.exists()
+
+    result = write(data, chosen={1}, module="film", fingerprint=caught.value.preview.fingerprint)
+    assert result.written == 1
+    assert Film.objects.get().adapted_from_id == other.pk
+
+
+def test_confirm_refuses_when_referenced_person_swaps_or_new_person_appears() -> None:
+    first = people.create_person(
+        mode=PRIVATE,
+        now=T0,
+        names=[vault.NewName("Lâm Vân", NameLanguage.OTHER)],
+        role=PersonRole.CREATOR,
+    )
+    second = people.create_person(
+        mode=PRIVATE,
+        now=T0,
+        names=[vault.NewName("Người khác", NameLanguage.OTHER)],
+        role=PersonRole.CREATOR,
+    )
+    data = json_file({"Tên": "Truyện A", "Tác giả": "Lâm Vân"})
+    initial = preview(data)
+
+    vault.rename_entry(first.pk, mode=PRIVATE, now=T0, text="Lâm Cũ")
+    vault.rename_entry(second.pk, mode=PRIVATE, now=T0, text="Lâm Vân")
+
+    with pytest.raises(PreviewChanged) as caught:
+        write(data, chosen={1}, fingerprint=initial.fingerprint)
+    assert caught.value.public_message == PREVIEW_CHANGED_MESSAGE
+    assert not Fiction.objects.exists()
+
+    result = write(data, chosen={1}, fingerprint=caught.value.preview.fingerprint)
+    assert result.written == 1
+    assert Credit.objects.get().person_id == second.pk
+
+    # A new person in the file who already exists by confirm time also refuses until re-confirmed.
+    new_author_data = json_file({"Tên": "Truyện B", "Tác giả": "Mộc Lan"})
+    initial_new = preview(new_author_data)
+    created_meanwhile = people.create_person(
+        mode=PRIVATE,
+        now=T0,
+        names=[vault.NewName("Mộc Lan", NameLanguage.OTHER)],
+        role=PersonRole.CREATOR,
+    )
+    with pytest.raises(PreviewChanged) as caught_new:
+        write(new_author_data, chosen={1}, fingerprint=initial_new.fingerprint)
+    assert Fiction.objects.count() == 1
+    assert Person.objects.count() == 3
+
+    write(new_author_data, chosen={1}, fingerprint=caught_new.value.preview.fingerprint)
+    assert Fiction.objects.count() == 2
+    assert Person.objects.count() == 3
+    assert Credit.objects.filter(person=created_meanwhile).count() == 1
+
+    # Reverse: an existing person removed before confirm would silently create a new one.
+    gone_data = json_file({"Tên": "Truyện C", "Tác giả": "Mộc Lan"})
+    initial_gone = preview(gone_data)
+    vault.trash_entry(created_meanwhile.pk, mode=PRIVATE, now=T0)
+    with pytest.raises(PreviewChanged):
+        write(gone_data, chosen={1}, fingerprint=initial_gone.fingerprint)
+    assert Fiction.objects.count() == 2
+
+
+def test_confirm_still_accepts_when_an_unrelated_story_or_person_changes() -> None:
+    source_story = make_fiction("Truyện gốc")
+    author = people.create_person(
+        mode=PRIVATE,
+        now=T0,
+        names=[vault.NewName("Lâm Vân", NameLanguage.OTHER)],
+        role=PersonRole.CREATOR,
+    )
+    data = json_file({"Tên": "Phim thử", "Đạo diễn": "Lâm Vân", "Chuyển thể từ": "Truyện gốc"})
+    initial = preview(data, module="film")
+
+    make_fiction("Truyện không liên quan")
+    people.create_person(
+        mode=PRIVATE,
+        now=T0,
+        names=[vault.NewName("Người không liên quan", NameLanguage.OTHER)],
+        role=PersonRole.CREATOR,
+    )
+
+    result = write(data, chosen={1}, module="film", fingerprint=initial.fingerprint)
+    assert result.written == 1
+    film = Film.objects.get()
+    assert film.adapted_from_id == source_story.pk
+    assert Credit.objects.get(work=film).person_id == author.pk

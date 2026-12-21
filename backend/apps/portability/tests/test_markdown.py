@@ -8,6 +8,10 @@ from apps.portability import parse
 from apps.portability.markdown import after_text, as_frontmatter, read_upload
 
 TOO_LARGE = "Các file quá lớn: tối đa 2 MB và 1.000 file mỗi lần. Chia thành nhiều lần."
+OWN_EXPORT = (
+    "File này do app xuất ra để đọc (nhiều mục trong một bảng) nên không nhập lại được. "
+    "Để thêm mục, dùng mỗi mục một file .md; để chuyển dữ liệu sang máy kia, dùng đồng bộ."
+)
 
 
 def read(*files: tuple[str, bytes], notes: bool = False) -> parse.RawFile:
@@ -208,3 +212,33 @@ def test_batch_limits_apply_before_reading_any_file(files: tuple[tuple[str, byte
     with pytest.raises(parse.FileError, match=r"tối đa 2 MB và 1\.000 file") as caught:
         read(*files)
     assert str(caught.value) == TOO_LARGE
+
+
+def test_normal_notes_with_a_table_or_inline_export_phrase_are_accepted() -> None:
+    with_table = "# Bảng ghi chép\n\n| Cột 1 | Cột 2 |\n|:---|:---|\n| A | B |\n"
+    inline_mention = (
+        "# Nhật ký\n\n"
+        "Trong ví dụ, dòng Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục · chỉ mục công khai "
+        "chỉ nằm trong một câu bình thường.\n"
+    )
+    rows = read(("a.md", with_table.encode()), ("b.md", inline_mention.encode()), notes=True).rows
+    assert [row.problems for row in rows] == [(), ()]
+    assert [row.cells["Tên"] for row in rows] == ["Bảng ghi chép", "Nhật ký"]
+
+
+def test_export_with_frontmatter_or_leading_line_is_refused_while_good_file_is_checked() -> None:
+    summary = "Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 0 mục · chỉ mục công khai"
+    with_frontmatter = f"---\nTag: Cổ Trang\n---\n# Ghi chú\n\n{summary}\n\nKhông có mục nào.\n"
+    with_prefix = f"Ghi chú đầu trang\n\n{summary}\n\nKhông có mục nào.\n"
+    rows = read(
+        ("a.md", with_frontmatter.encode()),
+        ("b.md", with_prefix.encode()),
+        ("c.md", "# Bài bình thường\n\nNội dung.".encode()),
+        notes=True,
+    ).rows
+    assert rows[0].problems == (OWN_EXPORT,)
+    assert rows[0].cells == {}
+    assert rows[1].problems == (OWN_EXPORT,)
+    assert rows[1].cells == {}
+    assert rows[2].problems == ()
+    assert rows[2].cells == {"Tên": "Bài bình thường", "Nội dung": "Nội dung."}
