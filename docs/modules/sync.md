@@ -801,6 +801,7 @@ sent; its changes are all here already and are skipped.
 | `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
 | `ReceivedBundle` | + `pending_hides` (entry UUID, or `<record type>:<id>` for an image → NSFW; ids only; saved at receipt since slice 7) |
 | `OutgoingBundle` | new (2026-12-21): `sequence`, `data` (the sealed bundle), `created_at`; at most one row, gone once delivered |
+| `SeenBundle` | new (2026-12-22): `machine`, `sequence`, `digest`, `gives_up`, `hides` → Slice 7, Hides read ahead |
 
 ### Code
 - `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);
@@ -933,6 +934,27 @@ machine survives a crash followed by a vanished bundle file.
   before earlier bundles of the same pull apply, so a trial write that clashes with a
   unique value an earlier bundle would free counts as a hide (fails closed); it stays
   only if that item then conflicts or is skipped.
+
+### Hides read ahead (owner, 2026-12-21: hide at once, even if sometimes too much)
+What a file of the other machine hides or deletes is hidden here as soon as that file can be read,
+even while it waits or a file before it is missing.
+- **A waiting delete hides**: a tombstone of an entry, or of a type with its own private flag
+  (images), counts as a PRIVATE hide in `verified_hides`. Only in the other machine's bundles: a
+  local hide for a delete in our own given-up files would clash with the peer's send-back.
+- **Files that cannot be received yet** (after a gap or an unreadable file; the other machine's
+  identity file does not open; our own push failed on the folder) are remembered in `SeenBundle`:
+  their hides, `gives_up` and SHA-256. It is never a receipt. The digest saves opening a file again
+  (~2 s each, verified); a file with other content is opened again and its hides are added, never
+  taken away.
+- These hides act as any waiting hide (enforced, and they guard an unhide). They end only with a
+  receipt: of that number (merged into the row's `pending_hides`), or of a bundle that gives it up
+  (inherited with the others).
+- A remembered file that vanished proves a bundle is missing: the problem line and its "nhờ gửi
+  lại" button stay.
+- Known limits: with the identity file or our folder failing, reading ahead stops at the first file
+  that does not open. A restored copy older than the reading, when the file has vanished too, does
+  not know the hide (C4 of `docs/plans/sync-safety.md`). A given-up delete that was sent again, then
+  undone by the other machine, comes back hidden (fails closed; the owner unhides it).
 
 ## Slice 8 — A bundle of the other machine lost for good
 

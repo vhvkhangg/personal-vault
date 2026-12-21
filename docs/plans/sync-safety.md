@@ -52,7 +52,8 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 - **C4** Restore carries over what is more hidden, or purged, in the current database when it
   can be read (WAL included); otherwise it asks the other machine to send again everything
   after the last bundle the backup knew, and says so until the answer comes. PUBLIC mode is
-  not locked meanwhile (owner).
+  not locked meanwhile (owner). Hides only read ahead (`SeenBundle`) are carried over too, also
+  those of a record that is not here yet.
 - **C9** Restore works with no readable database: the machine is chosen from the backups found.
   A locked file is not a damaged one: it stops.
 - **Restore from the app**: it prepares and checks the copy while running, then swaps it at the

@@ -3,53 +3,72 @@
 **Goal**: when a file of the other machine that can be read says a record is hidden or deleted,
 this machine hides it at once, even while that file waits or a file before it is missing.
 
-**Read**: `docs/modules/sync.md` → Slice 4 "One item: the rule" and "Held back", Slice 7 items 2–3,
-Slice 8 "Hides are never lost by giving up"; `docs/privacy.md`. **Approved**: the stricter hides
-(owner, 2026-12-21) and one additive migration. No bundle format change.
+**Read**: `docs/modules/sync.md` → Slice 7 "Hides read ahead" (the rules of this plan), "The four
+items" 2–3; Slice 4 "One item: the rule", "Held back"; Slice 8 "Lost on the way", "Hides are never
+lost by giving up"; `docs/privacy.md`. **Approved**: the stricter hides (owner, 2026-12-21) and one
+additive migration. No bundle format change.
 
-## 1. A waiting delete hides (`apps/sync/services/apply.py` → `verified_hides`)
-- A checked **tombstone** of an entry, or of a record type with its own private flag
-  (`record_hides.hide_for`: images), counts as a PRIVATE hide (`False` in the map; an NSFW hide of
-  the same record stays NSFW). Other record types: nothing, as today.
-- Only for the **other** machine's bundles. The own given-up files read during a restore keep
-  today's rule: a local hide there would turn the peer's send-back of the delete into a
-  conflict. Say it in the code (two small functions or a filter at the caller, no flag parameter).
-- Nothing else changes: when the delete applies the record goes; when it conflicts the record is
-  hidden already (slice 4); the unhide guard refuses meanwhile with its usual text.
+## 1. A waiting delete hides (`services/apply.py` → `verified_hides`)
+- A checked tombstone of `ENTRY_ENTITY`, or of a type `record_hides.hide_for` knows, adds a PRIVATE
+  hide (`False`; an NSFW hide of the same record stays NSFW). Other types: nothing, as today.
+- Only for the other machine's bundles. Both places that read our own files keep today's result: the
+  scan of waiting rows in `apply.py` and `restore_catchup_giving_up` in `transfer.py`. Two small
+  functions or a filter at the caller, no flag parameter; one comment with the reason.
 
-## 2. Hides after a gap (`apps/sync/services/transfer.py` → `_pull_machine`)
-- New local model `SeenHides` in `apps/sync/models.py`, "lệnh ẩn đọc trước": `machine`, `sequence`
-  (unique together), `hides` (JSON, as `ReceivedBundle.pending_hides`). Not synced (list it in
-  `test_outbox_complete.py` with the reason), not in admin menus. It is **never** a receipt:
-  `last_received_sequence` must not see it.
-- In the scan past a gap or an unreadable file, each later readable file of the other machine that is
-  not received (today: `continue`) saves its `verified_hides` in that table and enforces them, in one
-  transaction. A file already saved is not checked again (its content never changes).
-- They act as waiting hides everywhere those do: `enforce_pending_hides`,
-  `selectors.pending_record_hide`, `lost._has_provisional_hide`. Give these one shared way to read
-  "all waiting hides" instead of a second copy of the query.
-- They end in the same transaction as what replaces them: a receipt of that number merges them into
-  the row's `pending_hides`; `give_up_received` returns those of its range with the others (so
-  they move to the bundle that gives up). A file that vanishes afterwards changes nothing.
+## 2. The model (`models.py`, migration 0015)
+`SeenBundle`, "gói đọc trước": `machine`, `sequence` (unique together), `digest` (SHA-256 of the
+file's bytes, hex), `gives_up` (null), `hides` (JSON, like `pending_hides`). Not synced: list it in
+`NOT_SYNCED` and `test_outbox_complete.py` with the reason. No admin menu. `last_received_sequence`
+never sees it.
 
-## Tests first (use the test laptop and the helpers of `test_apply.py`, `test_lost.py`)
+## 3. Reading ahead (`services/transfer.py`)
+- One function saves what an opened file says, in one transaction that first checks the number has no
+  receipt (another process may have just received it): new digest and `gives_up`, hides **added** to
+  the saved ones (NSFW wins), then `enforce_pending_hides`. A row is kept even without hides.
+- `_pull_machine`, a number after the gap: read the bytes; when the saved digest is the same and the
+  saved `gives_up` does not close the gap, go on without opening it. Otherwise open it as today;
+  when it does not close the gap, save it. Unreadable: skipped, nothing saved. Own files: as today.
+- `_pull_machine`, `_passphrase_matches` false: keep today's problem and result, but first read ahead
+  this machine's unreceived files, in order, stopping at the first that does not open.
+- `services/push.py` `_sync_now`: when delivering or pushing raises one of the listed errors after
+  the session was opened, read ahead the same way for every other machine, then raise the same error
+  (an error while reading ahead never replaces it).
+- After the loop, not stuck, other machine: a `SeenBundle` at or after the next number means a bundle
+  is missing → problem GAP at the next number, not deleted.
+
+## 4. Their life
+- `_record_receipt`: a row of that number is merged into the new receipt's `pending_hides` and
+  deleted, in the same transaction.
+- `give_up_received`: rows of its range are merged into the hides it returns, and deleted.
+- `enforce_pending_hides`, `selectors.pending_record_hide` and `lost._has_provisional_hide` read both
+  tables through shared functions in `apps/sync/selectors.py` (one for a single record, one for all
+  waiting hides); no second copy of the query. Hides kept on an **applied** receipt for an absent
+  record keep their own path.
+
+## Tests first (test laptop, helpers of `test_apply.py`, `test_lost.py`)
 - A valid delete of a PUBLIC entry beside a refused item: hidden in PUBLIC mode while the bundle
-  waits; the same for an image (it also stops being the main one); a tag's delete hides nothing.
-- That bundle's file vanishes: still hidden. Given up and sent again: the delete applies, no
-  conflict, no hide left behind on a live record.
-- A clean delete in a bundle that applies at once: gone, no conflict, no leftover waiting hide.
-- Delete, then the same record restored on the other machine in the next bundle: it comes back with
+  waits; the same for an image (no longer the main one); a tag's delete hides nothing. The file
+  vanishes: still hidden. Then a conflict instead of a delete, resolved each way.
+- A clean delete: gone, no conflict, no waiting hide left. Delete in 2, the record back in 3: it has
   the other machine's own sensitivity.
-- Restore `--give-up` with a delete in a readable given-up own file: today's result, unchanged.
-- Bundle 2 missing, 3 hides a PUBLIC entry (PRIVATE; then NSFW; then a delete; then an image's flag):
-  hidden at that pull; the highest receipt stays 1; the problem line still says "gói số 2".
-- Then: 2 arrives → 2 and 3 apply, no conflict, `SeenHides` empty. Or: 3 vanishes, still hidden.
-  Or: given up and sent again → hidden until the resend applies, then the sender's version counts.
+- Restore `--give-up` with a delete in a readable given-up own file: today's result.
+- 2 missing, 3 hides a PUBLIC entry (PRIVATE, NSFW, a delete, an image's flag): hidden at that pull;
+  highest receipt still 1; the problem says "gói số 2". Its images, links and search result are gone
+  in PUBLIC mode too (one test).
+- Then: 2 arrives → both apply, no conflict, `SeenBundle` empty. Or 3 vanishes → still hidden; then 2
+  arrives → problem "gói số 3" with an ask, and the resend ends it. Or given up and sent again →
+  hidden until the resend applies, then the sender's version counts.
+- The record arrives (in 2) after its hide was seen (in 3): never visible in PUBLIC mode in between.
+- 3 replaced by another valid 3 that hides B instead of A: A and B are hidden.
+- Damaged 2 behaves as a missing one; a bad 3 is skipped without an error.
+- The second pull opens no file again (count the openings), and still finds a new file 4 whose
+  `gives_up` closes the gap.
+- Identity file damaged, bundle 2 hides: hidden, problem as today; with another passphrase only one
+  bundle is tried. The folder refuses writes: hidden, the same error raised.
+- A receipt that appears between reading and saving leaves no `SeenBundle` row.
 - An unhide here is refused while such a hide waits, and works after it ended.
-- An unreadable file 2 (damaged) behaves as a missing one. A bad file 3 is skipped without an error.
-- Two pulls in a row give the same rows; the second does not check file 3 again.
 - Migration forward and back. The canary stays green.
 
-**Checks**: `uv run pytest backend/apps/sync backend/apps/media/tests backend/tests/test_outbox_complete.py`,
+**Checks**: `uv run pytest -n 4 backend/apps/sync backend/apps/media/tests backend/tests/test_outbox_complete.py`,
 then `scripts/check.py --fast`. Known sandbox limit: `test_refused_restore_leaves_every_file_untouched` opens a local socket.
-**Done when** the tests pass and every place that reads waiting hides goes through one function.
+**Done when** the tests pass and every place that reads waiting hides uses the shared functions.
