@@ -9,7 +9,7 @@ session-start hook prints it every time.
   `docs/plans/pre9-review.md`): group 1, new workflow, is in use (`/implement`, Antigravity
   in a sandboxed copy, review before push); its first job made the gate faster. Now group 2
   (16 small fixes) in three jobs: `pre9-2-modules.md` is with Antigravity,
-  `pre9-3-guards.md` is planned, the third (A1, A2, C5) needs its plan. Local `main` fails
+  `pre9-3-guards.md` and `pre9-4-stale-hides.md` are planned. Local `main` fails
   the type check until `pre9-2` lands (django-stubs 6.1.3): do not push before that. Then
   **Phase 9 (UI)**, spec first: 2–3 design directions for the owner to pick.
   Group 3 (sync and restore) before the owner enters real data.

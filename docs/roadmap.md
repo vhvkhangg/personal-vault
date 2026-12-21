@@ -102,7 +102,9 @@ A Windows desktop app (owner, 2026-12-01): the React UI in a native window
 ([PROJECT-BRIEF.md §9](PROJECT-BRIEF.md)). First: 2–3 design directions for the owner to
 pick. React + Vite + TypeScript + Tailwind + shadcn/ui: window and privacy-mode control,
 sync status and the close-time reminder, poster cards and filters, quick dedup box,
-Reader, conflict screen, dashboard with charts, Playwright flows.
+Reader, conflict screen, dashboard with charts, Playwright flows. The first slice that
+writes adds the stale check to the API: an edit sends the `rev` it saw
+([vault.md](modules/vault.md) → A form opened before a change).
 
 ## Phase 10 — extensions
 `journal`, `music`, `shopping`, `software`, `vocabulary`.

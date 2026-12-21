@@ -211,10 +211,11 @@ hidden); not set up → 400 with the sync message.
 - Every picture byte goes through `get_media`; never a static file or a file URL.
 - An uploaded file's name is never stored or logged; only a file error echoes it, to
   the same request.
-- Known limit (Claude, 2026-12-14): a Riêng tư mark set on the other machine hides the
-  image here when its bundle applies (normally the next sync). While that bundle waits
-  behind a missing one, or its change waits in a conflict, the image stays as this
-  machine had it. The entry-level hide (NSFW, Riêng tư on the entry) still wins at once.
+- A Riêng tư mark set on the other machine hides the image here at once, also while its
+  change waits in a conflict or its received bundle waits (owner, 2026-12-21;
+  [sync.md](sync.md) → Slice 4). It then stops being the main image. Taking the mark off
+  while such a hide waits is refused: "Ảnh này đang chờ lệnh ẩn từ máy kia: đồng bộ xong
+  rồi thử lại." Known limit: a bundle behind a missing one is not read yet (as for entries).
 - Known limit (Claude, 2026-12-14): the original is checked against its `sha256` when
   opened; the small picture is not. Someone who can write to the Drive folder could put
   one sealed small picture in place of another sealed by the same machine key. That is

@@ -381,8 +381,11 @@ rev of its tombstone (kept, below); a record never seen has none.
   a hide wins at once (owner, 2026-12-01). When the incoming version of an entry is
   PRIVATE or NSFW and this machine's is not, this machine's entry takes that hide
   straight away (override PRIVATE, NSFW), with its rev unchanged so the conflict still
-  waits; keeping this machine's version later keeps the hide. The conflict keeps the
-  newest incoming version. An item that applies by the rule (the other machine
+  waits; keeping this machine's version later keeps the hide. The same holds for an
+  image's own Riêng tư mark (owner, 2026-12-21; it also stops being the main image), in a
+  conflict and in a received bundle that waits. A **delete** received as a conflict hides
+  the entry or image here at once too: its last sensitivity there is unknown (2026-12-21).
+  The conflict keeps the newest incoming version. An item that applies by the rule (the other machine
   resolved it) closes the open conflict on its record as "giải quyết ở máy kia".
 - Writing a record: an entry's row, its kind's module row, and its children made equal
   to the record (children not in it are deleted); another record: its row. Rows are
@@ -514,8 +517,8 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   a record deleted here whose delete has not been sent yet (that delete's cascade must
   reach the other machine first, so that bringing it back there sends the links again).
   After a take, records held back for a link to it are retried at once.
-- Never un-hide by resolving: the result is PRIVATE when either version is (the hide
-  wins, as in slice 4), and a version deleted on one machine counts as PRIVATE (its
+- Never un-hide by resolving, an entry or an image: the result is PRIVATE when either
+  version is (the hide wins, as in slice 4), and a version deleted on one machine counts as PRIVATE (its
   sensitivity is unknown: fail closed). "Giữ bản máy này" takes the other machine's hide
   again; "Lấy bản máy kia" keeps this machine's hide (NSFW stays NSFW, else the PRIVATE
   override); a record brought back from a delete gets the PRIVATE override; a stored
