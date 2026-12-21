@@ -284,3 +284,77 @@ def test_page_that_disappears_before_retrieval_yields_no_sources() -> None:
     )
     assert not result.sources
     assert not result.facts
+
+
+def test_lookup_facts_cover_possible_appearances_and_track_them_as_dependencies(
+    tmp_path: Path,
+) -> None:
+    from apps.assistant.retrieval import context_visible, gather_sources
+
+    scan(
+        tmp_path,
+        {
+            "CORE/North/Star.md": "North star bio",
+            "CORE/South/Star.md": "South star bio",
+            "CORE/Lonely.md": "Lonely bio",
+            "CORE/Cốt Truyện/Ch1.md": chapter(1, "[[Star]] arrives."),
+            "CORE/Cốt Truyện/Ch4.md": chapter(4, "# Peak\n[[North/Star|Northern]] speaks."),
+        },
+    )
+    north = Page.objects.get(path="CORE/North/Star.md")
+    south = Page.objects.get(path="CORE/South/Star.md")
+    lonely = Page.objects.get(path="CORE/Lonely.md")
+    ch1 = Page.objects.get(path="CORE/Cốt Truyện/Ch1.md")
+
+    north_gathered = gather_sources(
+        "Khi nào xuất hiện?",
+        mode=PUBLIC,
+        scope=SearchScope.ALL,
+        page_id=north.pk,
+        embedder=UnconfiguredEmbedder(),
+    )
+    assert north_gathered.facts == (
+        "Star xuất hiện lần đầu trong Cốt Truyện ở Chương 4, mục “Peak” [1].",
+        "Có trong 1 chương: Chương 4.",
+        "Có thể Star có trong 1 chương khác, chưa chắc vì tên này có ở nhiều trang: Chương 1.",
+        "Trang liên quan một bước: Ch1, Ch4.",
+    )
+    assert ch1.pk in north_gathered.fact_pages
+
+    south_gathered = gather_sources(
+        "Khi nào xuất hiện?",
+        mode=PUBLIC,
+        scope=SearchScope.ALL,
+        page_id=south.pk,
+        embedder=UnconfiguredEmbedder(),
+    )
+    assert south_gathered.facts == (
+        "Có thể Star có trong 1 chương khác, chưa chắc vì tên này có ở nhiều trang: Chương 1.",
+    )
+    assert ch1.pk in south_gathered.fact_pages
+
+    lonely_gathered = gather_sources(
+        "Khi nào xuất hiện?",
+        mode=PUBLIC,
+        scope=SearchScope.ALL,
+        page_id=lonely.pk,
+        embedder=UnconfiguredEmbedder(),
+    )
+    assert lonely_gathered.facts == ("Chưa thấy Lonely trong chương nào.",)
+
+    # Hiding a page that only appeared in `possible` must invalidate the answer in PUBLIC mode.
+    assert context_visible(
+        south_gathered.sources,
+        mode=PUBLIC,
+        page_ids=south_gathered.fact_pages,
+        tag_ids=south_gathered.tag_ids,
+        revisions=south_gathered.revisions,
+    )
+    Page.objects.filter(pk=ch1.pk).update(source="unknown-source")
+    assert not context_visible(
+        south_gathered.sources,
+        mode=PUBLIC,
+        page_ids=south_gathered.fact_pages,
+        tag_ids=south_gathered.tag_ids,
+        revisions=south_gathered.revisions,
+    )

@@ -13,7 +13,12 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.assistant import answers, selectors
 from apps.assistant.adapters import default_embedder
-from apps.assistant.lookups import DIRECTION_TEXTS, REASON_TEXTS, lookup_page
+from apps.assistant.lookups import (
+    DIRECTION_TEXTS,
+    POSSIBLE_REASON_TEXTS,
+    REASON_TEXTS,
+    lookup_page,
+)
 from apps.assistant.models import Chunk
 from apps.assistant.retrieval import Source
 from apps.assistant.vectors import NOT_CONFIGURED, start_vectors, vector_status
@@ -123,6 +128,10 @@ class ChunkAdmin(ChunkAdminBase):
             lookup=lookup,
             first=first,
             first_reason=REASON_TEXTS[first.reason].format(name=first.name) if first else "",
+            possible=[
+                (row, POSSIBLE_REASON_TEXTS[row.reason].format(name=row.name))
+                for row in lookup.possible
+            ],
             related=[(row, DIRECTION_TEXTS[row.direction]) for row in lookup.related],
         )
         return TemplateResponse(request, "assistant/lookup.html", context)

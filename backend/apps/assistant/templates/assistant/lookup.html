@@ -12,6 +12,8 @@
         {% if first.path %}<p class="reader-location">{{ first.path }}</p>{% endif %}
         <p>{{ first_reason }}</p>
         {% if first.excerpt %}<p>{{ first.excerpt }}</p>{% endif %}
+      {% elif lookup.has_chapters and possible %}
+        <p>Chưa chắc trang này có trong chương nào: xem các chương có thể ở dưới.</p>
       {% elif lookup.has_chapters %}
         <p>Chưa thấy trang này trong chương nào. Một chương được tính khi có liên kết tới trang này, hoặc nhắc tên trang hay một tên trong aliases của nó.</p>
       {% else %}
@@ -26,6 +28,17 @@
             <li><a href="{% url 'admin:reader_page_read' appearance.page_id %}{% if appearance.anchor %}#{{ appearance.anchor }}{% endif %}">Chương {{ appearance.chapter }} · {{ appearance.title }}</a></li>
           {% endfor %}
         </ul>
+      </section>
+    {% endif %}
+    {% if possible %}
+      <section>
+        <h2>Có thể có trong {{ possible|length }} chương khác</h2>
+        <ul>
+          {% for appearance, reason in possible %}
+            <li><a href="{% url 'admin:reader_page_read' appearance.page_id %}{% if appearance.anchor %}#{{ appearance.anchor }}{% endif %}">Chương {{ appearance.chapter }} · {{ appearance.title }}</a> · {{ reason }}</li>
+          {% endfor %}
+        </ul>
+        <p>Tên này có ở nhiều trang nên chưa rõ chương nói tới trang nào. Để chắc chắn, ghi link kèm thư mục, ví dụ [[Nhân Vật/Lam Phong]].</p>
       </section>
     {% endif %}
     <section>

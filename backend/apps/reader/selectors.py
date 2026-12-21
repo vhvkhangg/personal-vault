@@ -9,6 +9,7 @@ from uuid import UUID
 from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
 
 from apps.reader import sources
+from apps.reader.models import LinkStatus as LinkStatus
 from apps.reader.models import Page, PageHeading, PageLink
 from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import vietnamese_sort_key
@@ -59,6 +60,12 @@ class RelatedPage:
     title: str
     location: str
     direction: LinkDirection
+
+
+@dataclass(frozen=True)
+class LinkSection:
+    heading: int | None
+    status: LinkStatus
 
 
 @dataclass
@@ -169,7 +176,7 @@ def related_pages(page: Page, *, mode: PrivacyMode) -> list[RelatedPage]:
     ]
 
 
-def link_sections(page: Page, *, mode: PrivacyMode) -> dict[UUID, int | None]:
+def link_sections(page: Page, *, mode: PrivacyMode) -> dict[UUID, list[LinkSection]]:
     heading = (
         PageHeading.objects.filter(page_id=OuterRef("page_id"), line__lte=OuterRef("line"))
         .order_by("-line", "-order")
@@ -179,10 +186,15 @@ def link_sections(page: Page, *, mode: PrivacyMode) -> dict[UUID, int | None]:
         _visible_links(mode=mode)
         .filter(target_page_id=page.pk)
         .annotate(section=Subquery(heading))
-        .order_by("page_id", "line")
-        .values_list("page_id", "section")
+        .order_by("page_id", "line", "order")
+        .values_list("page_id", "section", "status")
     )
-    sections: dict[UUID, int | None] = {}
-    for origin, section in links:
-        sections.setdefault(origin, section)
+    sections: dict[UUID, list[LinkSection]] = {}
+    seen: set[tuple[UUID, LinkStatus]] = set()
+    for origin, section, raw_status in links:
+        status = LinkStatus(raw_status)
+        if (origin, status) in seen:
+            continue
+        seen.add((origin, status))
+        sections.setdefault(origin, []).append(LinkSection(section, status))
     return sections

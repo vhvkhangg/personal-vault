@@ -58,7 +58,35 @@ def test_link_sections_use_earliest_line_and_last_heading_at_or_before_it(page: 
     PageLink.objects.filter(page=both, order=1).update(line=4)
     PageLink.objects.filter(page=both, order=2).update(line=1)
 
-    assert selectors.link_sections(page, mode=PrivacyMode.PUBLIC) == {both.pk: 1, incoming.pk: None}
+    assert selectors.link_sections(page, mode=PrivacyMode.PUBLIC) == {
+        both.pk: [selectors.LinkSection(1, LinkStatus.OK)],
+        incoming.pk: [selectors.LinkSection(None, LinkStatus.OK)],
+    }
+
+
+def test_link_sections_keep_earliest_section_per_link_status(tmp_path: Path) -> None:
+    for path, text in {
+        "North/Star.md": "",
+        "South/Star.md": "",
+        "Chapter.md": (
+            "# One\n[[Star]]\n## Two\n[[Star#Gone]]\n"
+            "## Three\n[[North/Star]]\n## Four\n[[North/Star]]"
+        ),
+    }.items():
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+    scan_source(sources.Source("ideaverse", "Ideaverse", tmp_path, Sensitivity.PUBLIC), now=NOW)
+    north = Page.objects.get(path="North/Star.md")
+    chapter = Page.objects.get(path="Chapter.md")
+
+    assert selectors.link_sections(north, mode=PrivacyMode.PUBLIC) == {
+        chapter.pk: [
+            selectors.LinkSection(1, LinkStatus.AMBIGUOUS),
+            selectors.LinkSection(2, LinkStatus.MISSING_HEADING),
+            selectors.LinkSection(3, LinkStatus.OK),
+        ]
+    }
 
 
 @pytest.mark.parametrize("mode", list(PrivacyMode))
@@ -100,7 +128,9 @@ def test_link_selectors_require_visibility_of_both_ends(
             f"{label} / Folder / Nested",
             "both",
         )
-        assert selectors.link_sections(other, mode=mode) == {page.pk: None}
+        assert selectors.link_sections(other, mode=mode) == {
+            page.pk: [selectors.LinkSection(None, LinkStatus.OK)]
+        }
     else:
         assert related == []
         assert selectors.related_pages(other, mode=mode) == []

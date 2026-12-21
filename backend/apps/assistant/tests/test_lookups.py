@@ -218,7 +218,9 @@ def test_mention_excerpt_uses_the_cited_name_after_a_shared_word(tmp_path: Path)
 
 
 @pytest.mark.django_db
-def test_ambiguous_non_embed_counts_and_excerpt_falls_back_without_a_name(tmp_path: Path) -> None:
+def test_ambiguous_non_embed_is_possible_and_excerpt_falls_back_without_a_name(
+    tmp_path: Path,
+) -> None:
     opening = "A winding trail crosses the valley. " * 8
     pages = _scan(
         tmp_path,
@@ -233,7 +235,10 @@ def test_ambiguous_non_embed_counts_and_excerpt_falls_back_without_a_name(tmp_pa
     assert not link.embed
     assert link.target_page_id is not None
 
-    [appearance] = lookup_page(link.target_page_id, mode=PUBLIC).appearances
+    result = lookup_page(link.target_page_id, mode=PUBLIC)
+    assert result.first is None
+    assert result.appearances == []
+    [appearance] = result.possible
 
     assert appearance.reason == Reason.LINK
     assert appearance.name is None
@@ -331,7 +336,16 @@ def test_lookup_api_returns_appearances_related_and_skipped(walk_through: dict[s
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
     data = response.json()
-    assert set(data) == {"names", "first", "appearances", "has_chapters", "skipped", "related"}
+    assert set(data) == {
+        "names",
+        "first",
+        "appearances",
+        "possible",
+        "has_chapters",
+        "skipped",
+        "related",
+    }
+    assert data["possible"] == []
     assert data["names"] == ["Lam Phong", "Tiểu Phong"]
     assert data["has_chapters"] is True
     assert (
@@ -387,6 +401,7 @@ def test_lookup_openapi_uses_unique_components_and_reader_error() -> None:
     for field, component in (
         ("skipped", "PageRefOut"),
         ("appearances", "AppearanceOut"),
+        ("possible", "AppearanceOut"),
         ("related", "RelatedPageOut"),
     ):
         assert props[field]["items"] == {"$ref": f"#/components/schemas/{component}"}
@@ -507,3 +522,152 @@ def test_lookup_admin_get_only_requires_pin_and_shows_reader_text_for_gone_page(
         "Không có trang này nữa (có thể đã đổi tên hoặc xoá trong Obsidian). "
         "Chọn trang ở cây bên trái."
     ) in gone.content.decode()
+
+
+@pytest.mark.django_db
+def test_shared_title_separates_certain_and_possible_appearances_across_pages_api_and_admin(
+    tmp_path: Path, settings: Settings
+) -> None:
+    settings.IDEAVERSE_DIR = tmp_path
+    _scan(
+        tmp_path,
+        {
+            "North/Star.md": "",
+            "South/Star.md": "",
+            f"{FOLDER}/Ch1.md": _chapter("1", "[[Star]] arrives."),
+            f"{FOLDER}/Ch4.md": _chapter("4", "[[North/Star|Northern]] speaks."),
+        },
+    )
+    north = Page.objects.get(path="North/Star.md")
+    south = Page.objects.get(path="South/Star.md")
+    ch1 = Page.objects.get(path=f"{FOLDER}/Ch1.md")
+    ch4 = Page.objects.get(path=f"{FOLDER}/Ch4.md")
+
+    north_lookup = lookup_page(north.pk, mode=PUBLIC)
+    assert north_lookup.first is not None
+    assert (north_lookup.first.page_id, north_lookup.first.chapter, north_lookup.first.reason) == (
+        ch4.pk,
+        "4",
+        Reason.LINK,
+    )
+    assert [row.page_id for row in north_lookup.appearances] == [ch4.pk]
+    assert [(row.page_id, row.reason) for row in north_lookup.possible] == [(ch1.pk, Reason.LINK)]
+
+    south_lookup = lookup_page(south.pk, mode=PUBLIC)
+    assert south_lookup.first is None
+    assert south_lookup.appearances == []
+    assert [(row.page_id, row.reason, row.name) for row in south_lookup.possible] == [
+        (ch1.pk, Reason.NAME, "Star")
+    ]
+
+    client = make_owner_client()
+    north_api = client.get(_api(north.pk)).json()
+    assert north_api["first"]["chapter"] == "4"
+    assert [row["chapter"] for row in north_api["appearances"]] == ["4"]
+    assert [row["chapter"] for row in north_api["possible"]] == ["1"]
+
+    south_api = client.get(_api(south.pk)).json()
+    assert south_api["first"] is None
+    assert south_api["appearances"] == []
+    assert [row["chapter"] for row in south_api["possible"]] == ["1"]
+
+    unlock(client)
+    north_html = client.get(_admin(north.pk)).content.decode()
+    assert "Chương 4 · Ch4" in north_html
+    assert "Có trong 1 chương" in north_html
+    assert "Có thể có trong 1 chương khác" in north_html
+    assert "Có liên kết tới một tên mà nhiều trang cùng có" in north_html
+    assert (
+        "Tên này có ở nhiều trang nên chưa rõ chương nói tới trang nào. "
+        "Để chắc chắn, ghi link kèm thư mục, ví dụ [[Nhân Vật/Lam Phong]]."
+    ) in north_html
+
+    south_html = client.get(_admin(south.pk)).content.decode()
+    assert "Chưa chắc trang này có trong chương nào: xem các chương có thể ở dưới." in south_html
+    assert "Chưa thấy trang này trong chương nào." not in south_html
+    assert "Có trong " not in south_html
+    assert "Có thể có trong 1 chương khác" in south_html
+    assert "Nhắc tên “Star”, tên này nhiều trang cùng có" in south_html
+
+
+@pytest.mark.django_db
+def test_bare_folder_link_makes_target_certain_and_never_certain_for_namesake(
+    tmp_path: Path,
+) -> None:
+    _scan(
+        tmp_path,
+        {
+            "North/Star.md": "",
+            "South/Star.md": "",
+            f"{FOLDER}/Ch1.md": _chapter("1", "[[Star]] arrives."),
+            f"{FOLDER}/Ch4.md": _chapter("4", "[[North/Star]] speaks."),
+        },
+    )
+    north = Page.objects.get(path="North/Star.md")
+    south = Page.objects.get(path="South/Star.md")
+    ch1 = Page.objects.get(path=f"{FOLDER}/Ch1.md")
+    ch4 = Page.objects.get(path=f"{FOLDER}/Ch4.md")
+
+    north_lookup = lookup_page(north.pk, mode=PUBLIC)
+    assert north_lookup.first is not None
+    assert [row.page_id for row in north_lookup.appearances] == [ch4.pk]
+    assert [row.page_id for row in north_lookup.possible] == [ch1.pk]
+
+    # Bare [[North/Star]] renders as "North/Star" in chunk text, whose normalized text contains
+    # the shared word "star"; South still has no certain appearance.
+    south_lookup = lookup_page(south.pk, mode=PUBLIC)
+    assert south_lookup.first is None
+    assert south_lookup.appearances == []
+    assert [row.page_id for row in south_lookup.possible] == [ch1.pk, ch4.pk]
+
+
+@pytest.mark.django_db
+def test_shared_alias_certain_after_possible_ambiguous_missing_heading_and_hidden_namesake(
+    tmp_path: Path,
+) -> None:
+    _scan(
+        tmp_path / "public",
+        {
+            "North/Star.md": "---\naliases: [Bright, Beacon]\n---",
+            "South/Star.md": "---\naliases: [Bright]\n---",
+            "Unique.md": "",
+            f"{FOLDER}/AliasOnly.md": _chapter("1", "Bright shines here."),
+            f"{FOLDER}/PossibleThenCertain.md": _chapter(
+                "2", "# First\n[[Star|A figure]]\n# Second\nBeacon calls out."
+            ),
+            f"{FOLDER}/MissingHeading.md": _chapter("3", "[[Star#Gone|Figure]] [[Unique#Gone]]"),
+            f"{FOLDER}/CertainLinkAfterPossible.md": _chapter(
+                "4", "# One\n[[Star|Shadow]]\n# Two\n[[North/Star|Real]]"
+            ),
+            f"{FOLDER}/HiddenNamesakeChapter.md": _chapter("5", "Unique appears here."),
+        },
+    )
+    # A hidden source with a namesake must not mark Unique as shared in PUBLIC mode.
+    _scan(
+        tmp_path / "hidden",
+        {"Other/Unique.md": "---\naliases: [CANARY-PRIVATE]\n---"},
+        source="unknown-source",
+    )
+    north = Page.objects.get(path="North/Star.md")
+    unique = Page.objects.get(path="Unique.md")
+
+    north_lookup = lookup_page(north.pk, mode=PUBLIC)
+    assert [
+        (row.chapter, row.heading, row.reason, row.name) for row in north_lookup.appearances
+    ] == [
+        ("2", 2, Reason.NAME, "Beacon"),
+        ("4", 2, Reason.LINK, None),
+    ]
+    assert [(row.chapter, row.reason, row.name) for row in north_lookup.possible] == [
+        ("1", Reason.NAME, "Bright"),
+        ("3", Reason.LINK, None),
+    ]
+    missing_link = PageLink.objects.get(page__path=f"{FOLDER}/MissingHeading.md", target="Star")
+    assert missing_link.status == LinkStatus.MISSING_HEADING
+
+    unique_lookup = lookup_page(unique.pk, mode=PUBLIC)
+    assert [(row.chapter, row.reason) for row in unique_lookup.appearances] == [
+        ("3", Reason.LINK),
+        ("5", Reason.NAME),
+    ]
+    assert unique_lookup.possible == []

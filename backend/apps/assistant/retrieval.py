@@ -188,7 +188,8 @@ def _facts(
 ) -> tuple[tuple[str, ...], frozenset[UUID]]:
     first = lookup.first
     title = lookup.page.title
-    dependencies = {row.page_id for row in lookup.appearances}
+    dependencies = {row.page_id for row in (*lookup.appearances, *lookup.possible)}
+    lines: list[str] = []
     if first:
         path = f", mục “{first.path}”" if first.path else ""
         mark = (
@@ -197,18 +198,28 @@ def _facts(
             else ""
         )
         chapters = ", ".join(f"Chương {row.chapter}" for row in lookup.appearances)
-        lines = [
-            f"{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {first.chapter}{path}{mark}.",
-            f"Có trong {len(lookup.appearances)} chương: {chapters}.",
-        ]
-    elif lookup.has_chapters:
-        lines = [f"Chưa thấy {title} trong chương nào."]
-        if lookup.chapter_witness is not None:
-            dependencies.add(lookup.chapter_witness)
-    else:
-        lines = [
-            f"Cốt Truyện chưa có chương nào, nên chưa biết {title} xuất hiện lần đầu ở chương nào."
-        ]
+        lines.extend(
+            [
+                f"{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {first.chapter}{path}{mark}.",
+                f"Có trong {len(lookup.appearances)} chương: {chapters}.",
+            ]
+        )
+    if lookup.possible:
+        possible_chapters = ", ".join(f"Chương {row.chapter}" for row in lookup.possible)
+        lines.append(
+            f"Có thể {title} có trong {len(lookup.possible)} chương khác, "
+            f"chưa chắc vì tên này có ở nhiều trang: {possible_chapters}."
+        )
+    elif not first:
+        if lookup.has_chapters:
+            lines.append(f"Chưa thấy {title} trong chương nào.")
+            if lookup.chapter_witness is not None:
+                dependencies.add(lookup.chapter_witness)
+        else:
+            lines.append(
+                f"Cốt Truyện chưa có chương nào, nên chưa biết {title} "
+                "xuất hiện lần đầu ở chương nào."
+            )
     related = [row for row in lookup.related if row.page_id in pages]
     if related:
         lines.append(f"Trang liên quan một bước: {', '.join(row.title for row in related)}.")

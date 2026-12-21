@@ -61,6 +61,7 @@ class LookupOut(Schema):
     names: list[str]
     first: AppearanceOut | None
     appearances: list[AppearanceOut]
+    possible: list[AppearanceOut]
     has_chapters: bool
     skipped: list[PageRefOut]
     related: list[RelatedPageOut]
