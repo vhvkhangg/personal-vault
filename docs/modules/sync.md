@@ -801,7 +801,7 @@ sent; its changes are all here already and are skipped.
 | `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
 | `ReceivedBundle` | + `pending_hides` (entry UUID, or `<record type>:<id>` for an image → NSFW; ids only; saved at receipt since slice 7) |
 | `OutgoingBundle` | new (2026-12-21): `sequence`, `data` (the sealed bundle), `created_at`; at most one row, gone once delivered |
-| `SeenBundle` | new (2026-12-22): `machine`, `sequence`, `digest`, `gives_up`, `hides` → Slice 7, Hides read ahead |
+| `SeenBundle` | new (2026-12-22): `machine`, `sequence`, `digest`, `gives_up`, `hides`, `replaced` → Slice 7, Hides read ahead |
 
 ### Code
 - `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);
@@ -948,8 +948,8 @@ even while it waits or a file before it is missing.
   (~2 s each, verified); a file with other content is opened again and its hides are added, never
   taken away.
 - These hides act as any waiting hide (enforced, and they guard an unhide). They end only with a
-  receipt: of that number (merged into the row's `pending_hides`; a hide the received file no longer holds was read from
-  a file since replaced, and is inherited like a given-up one), or of a bundle that gives it up
+  receipt: of that number (merged into the row's `pending_hides`; when the file was replaced since, a hide it no
+  longer holds is inherited like a given-up one; the same bytes read again count as they are now), or of a bundle that gives it up
   (inherited with the others).
 - A remembered file that vanished proves a bundle is missing: the problem line and its "nhờ gửi
   lại" button stay.
