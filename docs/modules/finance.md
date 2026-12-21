@@ -696,7 +696,7 @@ balances (every flow, both sides of a transfer, a trashed other wallet, restore)
 closed-wallet, currency and start-date guards on wallets; category delete with entries
 and with children; update merges and `LedgerAmountNeeded`; list order and every filter;
 PUBLIC mode: empty, 404, writes refused before lookup; outbox (`finance.ledgerentry` a
-record, purge of a wallet cascades); export columns; the admin walk-throughs above
+record, trash and purge of a wallet with entries refused); export columns; the admin walk-throughs above
 through the services; the owner-text guard and the label map; canary; migrations
 forward and back to zero.
 

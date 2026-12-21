@@ -185,7 +185,8 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
     passphrase must open every one, else "Passphrase này không mở được dữ liệu của máy
     “{tên}”. Gõ lại đúng passphrase đã đặt ở máy đó; chưa lưu gì."; a file that cannot be
     read yet: "Chưa đọc được file của máy “{tên}” trong thư mục đồng bộ. Đợi Google Drive
-    tải xong rồi chạy lại; chưa lưu gì.";
+    tải xong rồi chạy lại; chưa lưu gì."; the folder itself cannot be read: "Không đọc
+    được thư mục đồng bộ. Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì.";
   - none, and this machine is new: it asks "Đã có máy nào khác dùng Personal Vault này
     chưa? (c = có, k = chưa): ". `c` → "Chưa thấy máy kia trong thư mục đồng bộ. Đợi Google
     Drive tải xong rồi chạy lại; chưa lưu gì."; `k` → saved; anything else asks again;
@@ -194,7 +195,11 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   The same rule guards the services: while this machine has no identity file in the folder,
   nothing sealed (identity, bundle, backup, image) is written there unless the passphrase
   opens every other machine's identity file; it is reported as the "other passphrase"
-  problem of that machine, and the next sync tries again.
+  problem of that machine, and the next sync tries again. The message where it happens:
+  "Chưa mở được file nhận diện của máy kia. Google Drive đang tải thì đợi một lát rồi thử
+  lại; nếu không phải vậy thì nhập lại đúng passphrase bằng sync_setup --passphrase-only."
+  Once its own file is there, that file must open before anything is sealed, the first
+  image key too (a wrong passphrase may have been stored while Drive was off).
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
   (format, version and schema checked; a wrong passphrase or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
