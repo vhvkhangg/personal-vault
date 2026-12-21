@@ -14,6 +14,29 @@ from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parents[2]
 SIGNING_KEY_FILENAME = "secret_key.txt"
+FOLDERS_OVERLAP_MESSAGE = (
+    "Thư mục đồng bộ (PV_SYNC_DIR) và thư mục dữ liệu (PV_DATA_DIR) không được trùng hay nằm "
+    "trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Sửa file .env rồi mở lại app."
+)
+
+
+def _folder_parts(path: Path) -> tuple[str, ...]:
+    resolved = path.resolve(strict=False)
+    return tuple(part.casefold() for part in resolved.parts)
+
+
+def check_folders_apart(data_dir: Path, sync_dir: Path | None) -> None:
+    """Refuse equal or nested data and sync folders (resolved, case ignored)."""
+    if sync_dir is None:
+        return
+    data_parts = _folder_parts(data_dir)
+    sync_parts = _folder_parts(sync_dir)
+    if (
+        data_parts == sync_parts
+        or data_parts[: len(sync_parts)] == sync_parts
+        or sync_parts[: len(data_parts)] == data_parts
+    ):
+        raise ValueError(FOLDERS_OVERLAP_MESSAGE)
 
 
 def read_dotenv(path: Path) -> dict[str, str]:

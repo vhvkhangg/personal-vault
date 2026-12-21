@@ -189,26 +189,44 @@ def test_a_second_machine_with_the_same_name_cannot_write_or_prune_backups(
 
 def test_backup_removes_crash_left_database_copies(target: Path, settings: Settings) -> None:
     data_dir = Path(settings.DATA_DIR)
-    leftover = data_dir / "pv-old-backup"
-    leftover.mkdir()
-    (leftover / "copy.sqlite3").write_bytes(b"stale test copy")
     old = (NOW - timedelta(hours=2)).timestamp()
-    os.utime(leftover, (old, old))
+    recent = (NOW - timedelta(minutes=15)).timestamp()
+
+    stale_dirs = [
+        data_dir / "pv-backup-old",
+        data_dir / "pv-restore-old",
+        data_dir / "pv-identity-old",
+    ]
+    for stale in stale_dirs:
+        stale.mkdir()
+        (stale / "copy.sqlite3").write_bytes(b"stale test copy")
+        os.utime(stale, (old, old))
+
+    kept_dirs = [
+        data_dir / "PV-Backup",
+        data_dir / "PV-backup-wrong-case",
+        data_dir / "pv-rescue",
+        data_dir / "unrelated",
+    ]
+    for folder in kept_dirs:
+        folder.mkdir()
+        os.utime(folder, (old, old))
+
     fresh = data_dir / "pv-backup-fresh"
     fresh.mkdir()
-    recent = (NOW - timedelta(minutes=15)).timestamp()
     os.utime(fresh, (recent, recent))
-    unrelated = data_dir / "unrelated"
-    unrelated.mkdir()
-    os.utime(unrelated, (old, old))
+
     ordinary_file = data_dir / "pv-backup-abcd1234"
     ordinary_file.write_bytes(b"a regular file")
+    os.utime(ordinary_file, (old, old))
 
     assert services.backup_now(now=NOW) == NAME
 
-    assert not leftover.exists()
+    for stale in stale_dirs:
+        assert not stale.exists()
+    for folder in kept_dirs:
+        assert folder.is_dir()
     assert fresh.is_dir()
-    assert unrelated.is_dir()
     assert ordinary_file.read_bytes() == b"a regular file"
 
 

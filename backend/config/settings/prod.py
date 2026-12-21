@@ -8,10 +8,14 @@ from config.settings.base import ANSWER_MODEL, EMBED_MODEL, sqlite_database
 
 DATA_DIR = env.prod_data_dir()
 REAL_DATA_DIR = DATA_DIR
+SYNC_DIR = env.prod_sync_dir()  # the real Drive folder, from the owner settings
+try:
+    env.check_folders_apart(DATA_DIR, SYNC_DIR)
+except ValueError as error:
+    raise SystemExit(str(error)) from None
 SECRET_KEY = env.load_or_create_secret_key(DATA_DIR)
 DATABASES = {"default": sqlite_database(DATA_DIR / "vault.sqlite3")}
 SYNC_KEY_SERVICE = "PersonalVault"  # the real passphrase
-SYNC_DIR = env.prod_sync_dir()  # the real Drive folder, from the owner settings
 SYNC_AUTOMATIC = True  # the real app syncs by itself
 IDEAVERSE_DIR = env.ideaverse_path()
 OLLAMA_URL = "http://127.0.0.1:11434"

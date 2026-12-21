@@ -166,6 +166,7 @@ def backup_folder(machine: str) -> BackupFolder | None:
 BACKUP_TEMP_PREFIX = "pv-backup-"
 RESTORE_TEMP_PREFIX = "pv-restore-"
 _IDENTITY_TEMP_PREFIX = "pv-identity-"
+_STAGING_PREFIXES = (BACKUP_TEMP_PREFIX, RESTORE_TEMP_PREFIX, _IDENTITY_TEMP_PREFIX)
 
 
 def clear_backup_staging(*, now: datetime) -> None:
@@ -174,7 +175,9 @@ def clear_backup_staging(*, now: datetime) -> None:
     if not data_dir.is_dir():
         return
     cutoff = (now - timedelta(hours=1)).timestamp()
-    for path in data_dir.glob("pv-*"):
+    for path in data_dir.iterdir():
+        if not path.name.startswith(_STAGING_PREFIXES):
+            continue
         try:
             entry = path.lstat()
             if stat.S_ISDIR(entry.st_mode) and entry.st_mtime <= cutoff:

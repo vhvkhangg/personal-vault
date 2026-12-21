@@ -70,3 +70,87 @@ def test_secret_key_from_environment_wins(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setenv("PV_SECRET_KEY", "from-env")
     assert env.load_or_create_secret_key(tmp_path) == "from-env"
     assert not (tmp_path / env.SIGNING_KEY_FILENAME).exists()
+
+
+@pytest.mark.parametrize(
+    ("data_rel", "sync_rel"),
+    [
+        ("PV", "PV"),  # equal
+        ("PV", "pv"),  # another letter case
+        ("PV", "PV/"),  # trailing slash
+        ("PV", "PV/sub/.."),  # parent-dir segment
+        ("PV/a/..", "PV"),  # parent-dir segment on data_dir
+        ("PV", "PV/Drive"),  # sync inside data
+        ("PV/Data", "PV"),  # data inside sync
+        ("PV/Data", "pv/"),  # nested with case difference and trailing slash
+    ],
+)
+def test_check_folders_apart_refuses_equal_or_nested_folders(
+    tmp_path: Path, data_rel: str, sync_rel: str
+) -> None:
+    import re
+
+    expected = (
+        "Thư mục đồng bộ (PV_SYNC_DIR) và thư mục dữ liệu (PV_DATA_DIR) không được trùng hay nằm "
+        "trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Sửa file .env rồi mở lại app."
+    )
+    with pytest.raises(ValueError, match=f"^{re.escape(expected)}$"):
+        env.check_folders_apart(Path(f"{tmp_path}/{data_rel}"), Path(f"{tmp_path}/{sync_rel}"))
+
+
+def test_check_folders_apart_accepts_siblings_and_missing_sync_folder(tmp_path: Path) -> None:
+    env.check_folders_apart(tmp_path / "PV", tmp_path / "PV-Drive")
+    env.check_folders_apart(tmp_path / "PV-Drive", tmp_path / "PV")
+    env.check_folders_apart(tmp_path / "PV", None)
+
+
+def test_env_uses_stdlib_only_and_prod_checks_folders_before_creating_secret_key() -> None:
+    import ast
+    import sys
+
+    config_dir = Path(__file__).resolve().parents[1] / "config"
+    env_tree = ast.parse((config_dir / "env.py").read_text(encoding="utf-8"))
+    for node in ast.walk(env_tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] in sys.stdlib_module_names
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert node.module.split(".")[0] in sys.stdlib_module_names
+
+    prod_tree = ast.parse((config_dir / "settings" / "prod.py").read_text(encoding="utf-8"))
+    check_line: int | None = None
+    secret_line: int | None = None
+    exits_without_traceback = False
+    for node in prod_tree.body:
+        for child in ast.walk(node):
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and child.func.attr == "check_folders_apart"
+            ):
+                check_line = child.lineno
+            if (
+                isinstance(child, ast.Call)
+                and isinstance(child.func, ast.Attribute)
+                and child.func.attr == "load_or_create_secret_key"
+            ):
+                secret_line = child.lineno
+        if isinstance(node, ast.Try) and any(
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Attribute)
+            and child.func.attr == "check_folders_apart"
+            for child in ast.walk(node)
+        ):
+            for handler in node.handlers:
+                for sub in ast.walk(handler):
+                    if (
+                        isinstance(sub, ast.Raise)
+                        and isinstance(sub.exc, ast.Call)
+                        and isinstance(sub.exc.func, ast.Name)
+                        and sub.exc.func.id == "SystemExit"
+                    ):
+                        exits_without_traceback = True
+    assert check_line is not None
+    assert secret_line is not None
+    assert check_line < secret_line
+    assert exits_without_traceback
