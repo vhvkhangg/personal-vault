@@ -39,16 +39,16 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 | markdown-it-py | 4.3.0 | Reader and RAG's shared parser (`docs/modules/reader.md` → Slice 1): CommonMark tokens with line maps, plugins for our Obsidian syntax. MIT, pure Python wheel, Python ≥3.10 with a 3.14 classifier, ships type hints. Released 2026-11-10, checked on PyPI 2026-12-15. Owner approved 2026-12-15 |
 | mdit-py-plugins | 0.7.0 | `front_matter` and `dollarmath` for the shared parser (it has no wikilink or comment plugin: ours). MIT, pure Python wheel, 3.14 classifier, needs markdown-it-py <5. Released 2026-11-10, checked on PyPI 2026-12-15. Owner approved 2026-12-15 |
 | nh3 | 0.3.8 | Allow-list HTML sanitiser for the Reader's rendered pages (Phase 8 slice 2). MIT, `abi3` Windows wheels. Released 2026-11-17, checked on PyPI 2026-12-16. Owner approved 2026-12-15 |
-| ruff (dev) | 0.17.4 | Format + lint incl. `S` and `T20`. 0.17.5/0.17.6 were < 2 weeks old |
+| ruff (dev) | 0.17.7 | Format + lint incl. `S` and `T20`. PyPI 2026-12-21; 0.17.8 was < 1 week old |
 | mypy (dev) | 2.4.1 | Strict type checking |
-| django-stubs (dev) | 6.1.2 | Django types for mypy |
-| import-linter (dev) | 2.16 | Layer contracts. 2.17 was < 2 weeks old |
+| django-stubs (dev) | 6.1.2 | Django types for mypy. 6.1.3 (2026-12-06) reports 3 new type errors in our selectors: upgrade together with their fix |
+| import-linter (dev) | 2.17 | Layer contracts. PyPI 2026-12-21; 2.18 was < 1 week old |
 | pip-audit (dev) | 2.10.1 | Audits `uv export` requirements with hashes |
 | pytest (dev) | 9.2.0 | Test runner |
 | pytest-django (dev) | 4.14.0 | Django integration |
 | pytest-cov (dev) | 7.1.0 | Branch coverage |
-| pytest-xdist (dev) | 3.8.0 | Parallel tests in the gate (`-n auto`), with `execnet` 2.1.2. MIT. Released 2025-07-01; PyPI lists Python ≥3.9 (no 3.14 classifier), tested on 3.14 with pytest-cov 2026-12-01. Owner approved 2026-12-01 |
-| hypothesis (dev) | 6.170.15 | Property tests. 6.170.16/17 were < 2 weeks old |
+| pytest-xdist (dev) | 3.9.0 | Parallel tests in the gate (`-n auto`), with `execnet` 2.1.2. MIT. Released 2026-12-12, checked on PyPI 2026-12-21. Owner approved 2026-12-01 |
+| hypothesis (dev) | 6.171.0 | Property tests. PyPI 2026-12-21; newer ones were < 1 week old |
 
 ## CI
 
@@ -64,5 +64,6 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 |:---|:---|:---|:---|:---|
 | Archify skill | v3.2.0 (MIT) | GitHub tags `tt-a1i/archify` | 2026-11-25 | Interactive diagrams. v3.3.x was < 2 weeks old. Copied from the tag's `archify/` folder into `.claude/skills/archify/` with `LICENSE` and `THIRD_PARTY_NOTICES.md`; the 15 rendered `examples/*.html` files (12 MB, not referenced) were dropped. Update check off via `ARCHIFY_UPDATE_CHECK_DISABLED=1` in `.claude/settings.json`. Needs Node ≥ 18 |
 | fast-uri (Archify, transitive via ajv) | 3.1.9 | GitHub advisory, npm | 2026-11-26 | Fixes 5 Dependabot alerts on 3.1.7 (owner approved 2026-11-26). Lockfile only: `npm update fast-uri --package-lock-only` |
+| Antigravity CLI (owner tool) | 1.6.1 | installed, `antigravity.google/docs` | 2026-12-21 | The implementer, run by `scripts/implement.py`. Its Windows sandbox needs Windows 11 24H2 or later. It updates itself; the script checks the barriers again after each update |
 | Serena MCP | 2.1.0 | PyPI `serena-agent` | 2026-12-21 | `.mcp.json` starts `serena`; on each machine: `uv tool install -p 3.13 serena-agent==2.1.0` (the README's command). Latest stable, released 2026-10-19 |
 | Context7 MCP | remote, unpinned | `upstash/context7` README | 2026-11-25 | `.mcp.json`, `https://mcp.context7.com/mcp`, no API key. Sends only library names and topics |

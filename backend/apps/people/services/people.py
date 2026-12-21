@@ -171,7 +171,7 @@ def create_person(
     now: datetime,
     names: Sequence[vault.NewName],
     role: PersonRole,
-    details: PersonDetails = PersonDetails(),  # noqa: B008 - frozen, never mutated
+    details: PersonDetails = PersonDetails(),  # frozen, never mutated
     nsfw: bool = False,
     sensitivity_override: Sensitivity | None = None,
 ) -> Person:
