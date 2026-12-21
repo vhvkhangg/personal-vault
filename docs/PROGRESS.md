@@ -8,14 +8,17 @@ session-start hook prints it every time.
 - **Before Phase 9** (owner approved the list and its order, 2026-12-21;
   `docs/plans/pre9-review.md`): group 1 (new workflow: `/implement`, Antigravity in a
   sandboxed copy, review before push) and group 2 (16 small fixes) are done (2026-12-21).
-  Next is **Phase 9 (UI)**, spec first: 2–3 design directions for the owner to pick.
-  **It starts only when the owner says so** (2026-12-21).
-  Group 3 (sync and restore) before the owner enters real data.
+  Order now (owner, 2026-12-21): **1. performance**, RAG first (measure, then fix) →
+  2. a hang alarm inside `scripts/implement.py` → 3. compare each module with well-known
+  open-source projects and give the owner the ideas worth taking, each with its reason (no
+  fixed number) → 4. group 3 (sync and restore), its design reviewed by Codex while the
+  plan lasts. **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: ~13 min on the desktop (6 cores, 2026-12-21; ~35 before the canary scan shared one
   synthetic vault per test process). `--fast` leaves the canary scan out.
-- CI has not run since 2026-12-13: GitHub refuses the job over the account's billing.
+- The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or
+  secret may ever reach a commit.
 
 ## Done
 | Phase | Slices (specs; old plans in git history) | Finished |
@@ -37,13 +40,12 @@ its embed call run on (up to 120 s); a feed's 20 s timeout is per read, not per
 fetch; answer probes in the canary scan use the canary question only.
 
 ## Next
-- Phase 9 (`docs/roadmap.md`): design directions first, then slice by slice; Phase 5 slice 10 (real run) when
+- Phase 9 (`docs/roadmap.md`), when the owner says so: design directions first, then slice by slice; Phase 5 slice 10 (real run) when
   both machines have `PV_SYNC_DIR`. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
 ## Owner actions
 - [ ] Desktop: create `.env` with `PV_ANSWER_MODEL=qwen3.5:9b` (owner guide → Hỏi trợ lý).
-- [ ] GitHub → Settings → Billing & plans: clear the payment problem so CI runs again.
 - [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`
       (a folder inside Google Drive for desktop) to `.env`; the laptop alone is enough
       for backups, both machines for slice 10.

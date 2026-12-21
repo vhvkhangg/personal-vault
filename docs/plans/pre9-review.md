@@ -11,7 +11,7 @@ Delete an item when it lands and the file when it is empty.
 The owner approved it all on 2026-12-21, with the decisions in `PROJECT-BRIEF.md` §11.
 
 ## 1. New workflow (first; everything else is built with it)
-- B8 — CI: billing (owner), then a timeout that fits the gate.
+- B8 — CI: the repo is public now (2026-12-21); a timeout that fits the gate.
 
 ## 3. Sync and restore, before real data
 Rare chains, but the loss is silent.

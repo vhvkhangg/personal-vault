@@ -73,8 +73,7 @@ rules apply. Findings are fixed before the next phase starts.
 
 ## Definition of Done
 
-- [ ] `/check` green and CI green (CI has been off since 2026-12-13 over billing; until it
-      is back, the local gate decides).
+- [ ] `/check` green and CI green.
 - [ ] Tests for the slice's business and privacy rules, including the canary scan when
       the slice touches data.
 - [ ] The owner's experience (owner, 2026-12-13): what the owner sees and types reads
