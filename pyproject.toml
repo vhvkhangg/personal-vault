@@ -95,6 +95,9 @@ pythonpath = ["backend", "."]
 testpaths = ["backend", ".claude/hooks/tests"]
 addopts = ["-q", "--strict-markers", "-p", "no:cacheprovider", "--ds=config.settings.test"]
 filterwarnings = ["error"]
+# A test stuck for 5 minutes prints where it waits and ends the run (one hung for 90, 2026-12-21).
+faulthandler_timeout = 300
+faulthandler_exit_on_timeout = true
 # A probe list that turns empty fails instead of silently skipping its canary test.
 empty_parameter_set_mark = "fail_at_collect"
 
