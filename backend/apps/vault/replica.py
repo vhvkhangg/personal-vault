@@ -25,7 +25,7 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
-from apps.vault import adapters, indexing, internal, record_checks, sensitivity
+from apps.vault import adapters, indexing, internal, record_checks, record_hides, sensitivity
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
 from apps.vault.models import Entry, EntryName, SyncChange, SyncOperation
 from shared.privacy import Sensitivity
@@ -330,33 +330,38 @@ def _sensitivity_there(prepared: Prepared) -> Sensitivity | None:
 @sensitive_variables()
 def hide_as_there(prepared: Prepared) -> bool:
     """A hide wins at once (owner, 2026-12-01): when the other machine's version of an
-    entry waiting in a conflict is PRIVATE and this machine's is PUBLIC, this machine's
-    entry takes the hide (NSFW as it came, else the PRIVATE override). Its rev stays, so
-    the conflict still waits, and nothing is ever made more visible here. Whether it hid."""
+    entry or registered record waiting in a conflict is private and this machine's is not,
+    this machine takes that hide straight away with its rev unchanged so the conflict
+    still waits. Nothing is ever made more visible here. Whether it hid."""
     nsfw = received_hide(prepared)
-    return nsfw is not None and apply_hide(prepared.entity_id, nsfw=nsfw)
+    return nsfw is not None and apply_hide(prepared.entity_id, nsfw=nsfw, entity=prepared.entity)
 
 
 def received_hide(prepared: Prepared) -> bool | None:
-    """NSFW flag for a received PRIVATE entry, failing closed on a trial-write error."""
+    """NSFW flag for a received private record, failing closed on an entry trial-write error."""
     row = prepared.rows[0]
-    if isinstance(row, Entry) and _sensitivity_there(prepared) != Sensitivity.PUBLIC:
-        return row.nsfw
-    return None
+    if isinstance(row, Entry):
+        return row.nsfw if _sensitivity_there(prepared) != Sensitivity.PUBLIC else None
+    spec = record_hides.hide_for(prepared.entity)
+    return False if spec is not None and spec.is_private(row) else None
 
 
 @sensitive_variables()
 def confirmed_received_hide(prepared: Prepared) -> bool | None:
     """A hide proven by the incoming fields or a successful trial write."""
     row = prepared.rows[0]
-    if not isinstance(row, Entry):
-        return None
-    if row.nsfw or row.sensitivity_override == Sensitivity.PRIVATE:
-        return row.nsfw
-    return False if _sensitivity_there(prepared) == Sensitivity.PRIVATE else None
+    if isinstance(row, Entry):
+        if row.nsfw or row.sensitivity_override == Sensitivity.PRIVATE:
+            return row.nsfw
+        return False if _sensitivity_there(prepared) == Sensitivity.PRIVATE else None
+    spec = record_hides.hide_for(prepared.entity)
+    return False if spec is not None and spec.is_private(row) else None
 
 
-def apply_hide(entity_id: UUID, *, nsfw: bool) -> bool:
+def apply_hide(entity_id: UUID, *, nsfw: bool, entity: str = ENTRY_ENTITY) -> bool:
+    if entity != ENTRY_ENTITY:
+        spec = record_hides.hide_for(entity)
+        return False if spec is None else spec.hide_here(entity_id)
     here = Entry._base_manager.filter(pk=entity_id).first()
     if here is None:
         return False
@@ -369,8 +374,13 @@ def apply_hide(entity_id: UUID, *, nsfw: bool) -> bool:
     return True
 
 
-def stamp_pending_hide(entity_id: UUID, *, nsfw: bool) -> None:
-    """Enforce a saved hide even if the entry is currently PRIVATE by module default."""
+def stamp_pending_hide(entity_id: UUID, *, nsfw: bool, entity: str = ENTRY_ENTITY) -> None:
+    """Enforce a saved hide even if an entry is currently PRIVATE by module default."""
+    if entity != ENTRY_ENTITY:
+        spec = record_hides.hide_for(entity)
+        if spec is not None:
+            spec.hide_here(entity_id)
+        return
     rows = Entry._base_manager.filter(pk=entity_id, nsfw=False)
     if nsfw:
         rows.update(nsfw=True)
@@ -387,32 +397,40 @@ def restamp(entity: str, entity_id: UUID, *, rev: UUID) -> None:
 
 
 @sensitive_variables()
-def write_chosen(prepared: Prepared, *, rev: UUID) -> None:
+def write_chosen(prepared: Prepared, *, rev: UUID, hidden_here: bool = False) -> None:
     """The other machine's version, chosen by the owner, written as received with a new
-    rev. Resolving never un-hides (owner, 2026-12-02): an entry hidden here stays hidden
-    (NSFW as it was here, else the PRIVATE override)."""
+    rev. Resolving never un-hides (owner, 2026-12-02): a record hidden here (or deleted
+    here, `hidden_here=True`) stays hidden. Flags on registered types are set before
+    writing so row constraints (such as `media_primary_not_private` and `media_one_primary`)
+    hold."""
     prepared.rows[0].rev = rev  # type: ignore[attr-defined]
-    here = None
     if prepared.entity == ENTRY_ENTITY:
         here = Entry._base_manager.filter(pk=prepared.entity_id).first()
-    hidden_here = (
-        here is not None and sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE
-    )
-    write_received(prepared)
-    if here is None:
+        private_here = (
+            here is not None and sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE
+        )
+        if here is not None and here.nsfw:
+            prepared.rows[0].nsfw = True  # type: ignore[attr-defined]
+        write_received(prepared)
+        if hidden_here or (private_here and not (here is not None and here.nsfw)):
+            hide_entry(ENTRY_ENTITY, prepared.entity_id)
         return
-    if here.nsfw:
-        Entry._base_manager.filter(pk=here.pk).update(nsfw=True)
-        indexing.index_entry(here.pk)
-    elif hidden_here:
-        hide_entry(ENTRY_ENTITY, here.pk)
+    spec = record_hides.hide_for(prepared.entity)
+    if spec is not None:
+        here_row = record_model(prepared.entity)._base_manager.filter(pk=prepared.entity_id).first()
+        if hidden_here or (here_row is not None and spec.is_private(here_row)):
+            spec.mark_row_private(prepared.rows[0])
+    write_received(prepared)
 
 
 def hide_entry(entity: str, entity_id: UUID) -> None:
-    """Fail closed: an entry not PRIVATE now gets the PRIVATE override (used when a
+    """Fail closed: an entry or registered record not private now is hidden (used when a
     version's sensitivity is unknown, as for a version deleted on one machine). Other
     records have no sensitivity of their own."""
     if entity != ENTRY_ENTITY:
+        spec = record_hides.hide_for(entity)
+        if spec is not None:
+            spec.hide_here(entity_id)
         return
     entry = Entry._base_manager.filter(pk=entity_id).first()
     if entry is not None and sensitivity.effective_sensitivity(entry) != Sensitivity.PRIVATE:

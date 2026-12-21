@@ -8,7 +8,21 @@ from django.db import models
 
 from apps.sync.backups import MACHINE_NAME_MAX_LENGTH
 from apps.sync.backups import MACHINE_NAME_PATTERN as MACHINE_NAME_PATTERN
+from apps.vault.selectors import ENTRY_ENTITY
 from shared.ids import new_id
+
+
+def hide_key(entity: str, entity_id: uuid.UUID) -> str:
+    """Local JSON key for pending/taken hides: bare id for entries, '<entity>:<id>' otherwise."""
+    return str(entity_id) if entity == ENTRY_ENTITY else f"{entity}:{entity_id}"
+
+
+def parse_hide_key(key: str) -> tuple[str, uuid.UUID]:
+    """Read a key from pending/taken hides; bare ids stored before this change are entries."""
+    if ":" in key:
+        entity, raw_id = key.split(":", 1)
+        return entity, uuid.UUID(raw_id)
+    return ENTRY_ENTITY, uuid.UUID(key)
 
 
 class BackupProblem(models.TextChoices):
@@ -60,7 +74,7 @@ class ReceivedBundle(models.Model):
     received_at = models.DateTimeField(verbose_name="lúc nhận")
     applied_at = models.DateTimeField(verbose_name="lúc áp dụng", null=True, blank=True)
     given_up_at = models.DateTimeField(verbose_name="lúc bỏ hẳn", null=True, blank=True)
-    # Entry UUID to NSFW flag. A hide can stay pending after apply if the entry is absent.
+    # Record hide key (`hide_key`) to NSFW flag. A hide can stay pending after apply if absent.
     pending_hides = models.JSONField(verbose_name="lệnh ẩn đang chờ", default=dict, blank=True)
     # The pending hides inherited from given-up bundles, until this bundle applies.
     taken_hides = models.JSONField(verbose_name="lệnh ẩn đã nhận", default=dict, blank=True)

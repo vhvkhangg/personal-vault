@@ -12,6 +12,10 @@ from uuid import UUID, uuid4
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.media import selectors as media_selectors
+from apps.media import services as media_services
+from apps.media.models import Media
+from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people import services as people
 from apps.people.models import Credit, CreditRole, Person, PersonRole, Relationship
 from apps.people.tests.factories import make_person
@@ -528,8 +532,12 @@ def test_resolving_never_unhides(desktop: Path, here: str, there: str, choice: s
     conflict = _conflict(story.pk)
     (_keep if choice == "keep" else _take)(conflict)
     result = Entry.objects.filter(pk=story.pk).first()
+    expect_missing = (here == "deleted" and choice == "keep") or (
+        there == "deleted" and choice == "take"
+    )
+    assert (result is None) == expect_missing
     if result is None:
-        return  # deleted on both machines: nothing to show
+        return  # kept or took the delete: nothing left to show
     shown = story.pk in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
     assert shown == (here == "public" and there == "public")
     if here == "nsfw":
@@ -726,3 +734,167 @@ def test_a_stored_version_this_app_no_longer_reads(desktop: Path) -> None:
         _take(conflict)
     _keep(conflict)
     assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+
+
+# --- image hides: full matrix and another image already main ------------------------------
+
+MEDIA_ENTITY = "media.media"
+
+
+def _laptop_media_edit(media_id: UUID, *, is_private: bool, is_primary: bool) -> dict[str, Any]:
+    record = record_now(MEDIA_ENTITY, media_id)
+    assert record is not None
+    base = record["row"]["rev"]
+    record["row"]["is_private"] = is_private
+    record["row"]["is_primary"] = is_primary
+    rev = new_id()
+    return item(MEDIA_ENTITY, media_id, base=base, rev=rev, record=with_rev(record, rev))
+
+
+def _laptop_media_delete(media_id: UUID, *, base: UUID) -> dict[str, Any]:
+    return item(MEDIA_ENTITY, media_id, base=base, rev=new_id(), record=None,
+                operation="tombstone")  # fmt: skip
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+@pytest.mark.parametrize("there", ["public", "private", "deleted"])
+@pytest.mark.parametrize("here", ["public", "public_main", "private", "deleted"])
+def test_resolving_never_unhides_an_image(
+    desktop: Path, here: str, there: str, choice: str
+) -> None:
+    if here == there == "deleted":
+        pytest.skip("deleted on both machines: no conflict")
+    story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
+    [first, photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=private_picture(color="blue"))],
+        private=False,
+    )
+    assert first.is_primary
+    assert not photo.is_primary
+    base = photo.rev
+    if there == "deleted":
+        incoming = _laptop_media_delete(photo.pk, base=base)
+    elif there == "private":
+        incoming = _laptop_media_edit(photo.pk, is_private=True, is_primary=False)
+    else:
+        incoming = _laptop_media_edit(photo.pk, is_private=False, is_primary=False)
+
+    if here == "deleted":
+        media_services.delete_media(photo.pk, mode=PRIVATE)
+        services.push(now=NOW)
+    elif here == "private":
+        media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+    elif here == "public_main":
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
+    else:
+        # Make a local edit that leaves photo public and non-main.
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
+
+    _arrive(desktop, incoming)
+    conflict = _conflict(photo.pk)
+    (_keep if choice == "keep" else _take)(conflict)
+
+    result = Media.objects.filter(pk=photo.pk).first()
+    expect_missing = (here == "deleted" and choice == "keep") or (
+        there == "deleted" and choice == "take"
+    )
+    assert (result is None) == expect_missing
+    if result is None:
+        return  # kept or took the delete: nothing left to show
+    both_public = here in {"public", "public_main"} and there == "public"
+    shown = [row.pk for row in media_selectors.list_media(story.pk, mode=PUBLIC)]
+    assert (photo.pk in shown) == both_public
+    if not both_public:
+        assert (result.is_private, result.is_primary) == (True, False)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("here_state", ["private", "deleted", "public"])
+def test_taking_a_main_image_from_the_other_machine_when_another_is_already_main(
+    desktop: Path, here_state: str
+) -> None:
+    story = make_fiction("Truyện có hai ảnh CANARY-PRIVATE")
+    [photo] = media_services.add_media(
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+    )
+    assert photo.is_primary
+    incoming = _laptop_media_edit(photo.pk, is_private=False, is_primary=True)
+
+    if here_state == "deleted":
+        media_services.delete_media(photo.pk, mode=PRIVATE)
+        [other] = media_services.add_media(
+            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+        )
+        services.push(now=NOW)
+    elif here_state == "private":
+        media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+        [other] = media_services.add_media(
+            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+        )
+    else:
+        [other] = media_services.add_media(
+            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+        )
+        media_services.set_primary(other.pk, mode=PRIVATE, primary=True)
+    other.refresh_from_db()
+    assert other.is_primary
+
+    _arrive(desktop, incoming)
+    conflict = _conflict(photo.pk)
+    if here_state == "public":
+        with pytest.raises(services.TakeClash):
+            _take(conflict)
+        return
+
+    _take(conflict)
+    saved = Media.objects.get(pk=photo.pk)
+    other.refresh_from_db()
+    assert (saved.is_private, saved.is_primary) == (True, False)
+    assert other.is_primary
+    assert photo.pk not in [row.pk for row in media_selectors.list_media(story.pk, mode=PUBLIC)]
+
+
+@pytest.mark.django_db
+def test_keeping_a_story_deleted_there_hides_and_resends_its_images(desktop: Path) -> None:
+    """When a public story with images is deleted there and edited here, keeping it
+    hides both images (their mark there is unknown) and resends them hidden and non-main."""
+    story = make_fiction("Truyện có ảnh xóa bên kia CANARY-PRIVATE")
+    [main_photo, other_photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture()), upload(data=picture_bytes(color="blue"))],
+        private=False,
+    )
+    assert (main_photo.is_private, main_photo.is_primary) == (False, True)
+    assert (other_photo.is_private, other_photo.is_primary) == (False, False)
+    assert services.push(now=NOW) == 1
+
+    gone = _laptop_delete(story.pk, base=Entry.objects.get(pk=story.pk).rev)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
+    _arrive(desktop, gone)
+    assert _conflict(story.pk).kind == ConflictKind.DELETED_THERE
+
+    _keep(_conflict(story.pk))
+
+    for photo in (main_photo, other_photo):
+        photo.refresh_from_db()
+        assert (photo.is_private, photo.is_primary) == (True, False)
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    with pytest.raises(vault_selectors.EntryNotFound):
+        media_selectors.list_media(story.pk, mode=PUBLIC)
+
+    sequence = services.push(now=NOW)
+    assert sequence is not None
+    sealed = (desktop / bundle.bundle_file_name("desktop", sequence)).read_bytes()
+    sent_by_id = {c["id"]: c for c in bundle.read_bundle(sealed, secret=SECRET).changes}
+    for photo in (main_photo, other_photo):
+        sent = sent_by_id[str(photo.pk)]
+        assert sent["entity"] == MEDIA_ENTITY
+        assert sent["operation"] == "upsert"
+        assert sent["base_rev"] is None
+        assert sent["record"]["row"]["is_private"] is True
+        assert sent["record"]["row"]["is_primary"] is False

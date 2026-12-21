@@ -10,6 +10,11 @@ from uuid import UUID
 import pytest
 
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.media import errors as media_errors
+from apps.media import selectors as media_selectors
+from apps.media import services as media_services
+from apps.media.models import Media
+from apps.media.tests.factories import private_picture, upload
 from apps.people.models import PersonRole
 from apps.people.tests.factories import make_person
 from apps.sync import bundle, selectors, services
@@ -943,3 +948,136 @@ def test_resend_includes_the_tombstone_of_a_missing_record(desktop: Path, delete
         None,
     )
     assert str(story.rev) in deleted["earlier_revs"]
+
+
+@pytest.mark.parametrize("present", [True, False], ids=["present", "absent"])
+@pytest.mark.parametrize("resend", ["omitted", "public", "hidden"])
+def test_a_given_up_waiting_image_hide_follows_the_resend(
+    desktop: Path, present: bool, resend: str
+) -> None:
+    media_entity = "media.media"
+    story = make_fiction("Truyện có ảnh chờ gửi lại CANARY-PRIVATE")
+    [photo] = media_services.add_media(
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+    )
+    original_rev = photo.rev
+    services.push(now=NOW)
+    deliver(desktop, [], [])
+
+    def media_edit(
+        base: UUID | None, *, earlier: tuple[UUID, ...] = (), is_private: bool, is_primary: bool
+    ) -> dict[str, Any]:
+        record = record_now(media_entity, photo.pk)
+        assert record is not None
+        record["row"]["is_private"] = is_private
+        record["row"]["is_primary"] = is_primary
+        rev = new_id()
+        return item(
+            media_entity,
+            photo.pk,
+            base=base,
+            rev=rev,
+            record=with_rev(record, rev),
+            earlier=earlier,
+        )
+
+    hide = media_edit(original_rev, is_private=True, is_primary=False)
+    resent = media_edit(
+        None,
+        earlier=(original_rev, hide["rev"]),
+        is_private=resend == "hidden",
+        is_primary=resend == "public",
+    )
+    late_arrival = media_edit(None, is_private=False, is_primary=True)
+    if not present:
+        Media.objects.filter(pk=photo.pk).delete()
+        SyncChange.objects.filter(entity_id=photo.pk).delete()
+
+    _peer_file(desktop, 3, {})
+    _peer_file(desktop, 4, hide)
+    _pull_apply()
+    key = f"{media_entity}:{photo.pk}"
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=4)
+    assert waiting.pending_hides == {key: False}
+    _ask()
+    items = [] if resend == "omitted" else [resent]
+    _peer_file(desktop, 6, *items, gives_up=3)
+
+    services.pull(now=NOW)
+    waiting.refresh_from_db()
+    assert (waiting.given_up_at, waiting.applied_at, waiting.pending_hides) == (NOW, NOW, {})
+    replacement = ReceivedBundle.objects.get(machine="laptop", sequence=6)
+    assert replacement.pending_hides == {key: False}
+    assert replacement.taken_hides == {key: False}
+    if present:
+        with pytest.raises(media_errors.MediaUnhideWaitsForHide):
+            media_services.set_private(photo.pk, mode=PRIVATE, private=False)
+
+    assert services.apply_received(now=NOW) == 1
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    pending = SyncChange.objects.filter(entity_id=photo.pk, sent_at__isnull=True)
+
+    if resend == "hidden":
+        saved = Media.objects.get(pk=photo.pk)
+        assert (saved.is_private, saved.is_primary, saved.rev) == (True, False, resent["rev"])
+        assert not pending.exists()
+    elif resend == "public":
+        saved = Media.objects.get(pk=photo.pk)
+        assert (saved.is_private, saved.is_primary) == (True, False)
+        change = pending.get()
+        assert (change.base_rev, change.rev) == (resent["rev"], saved.rev)
+        assert photo.pk not in [
+            row.pk for row in media_selectors.list_media(story.pk, mode=PrivacyMode.PUBLIC)
+        ]
+    elif not present:
+        assert not Media.objects.filter(pk=photo.pk).exists()
+        replacement.refresh_from_db()
+        assert replacement.pending_hides == {key: False}
+        # Once the absent image arrives later, the kept hide hides it and records a local change.
+        _peer_file(desktop, 7, late_arrival)
+        _pull_apply()
+        saved = Media.objects.get(pk=photo.pk)
+        assert (saved.is_private, saved.is_primary) == (True, False)
+        change = pending.get()
+        assert (change.base_rev, change.rev) == (late_arrival["rev"], saved.rev)
+        replacement.refresh_from_db()
+        assert replacement.pending_hides == {}
+    else:
+        saved = Media.objects.get(pk=photo.pk)
+        assert (saved.is_private, saved.is_primary) == (True, False)
+        assert saved.rev != original_rev
+        change = pending.get()
+        assert (change.base_rev, change.rev) == (original_rev, saved.rev)
+
+
+def test_legacy_bare_id_pending_and_taken_hides_still_read(desktop: Path) -> None:
+    story = make_fiction("Truyện cũ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    original_rev = story.rev
+    assert services.push(now=NOW) == 1
+    # Row stored before the <entity>:<id> format uses a bare UUID string for an entry.
+    wait = ReceivedBundle.objects.create(
+        machine="laptop",
+        sequence=1,
+        received_at=NOW,
+        pending_hides={str(story.pk): False},
+        taken_hides={str(story.pk): False},
+    )
+    assert services.apply_received(now=NOW) == 0
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    with pytest.raises(vault.UnhideWaitsForHide):
+        vault.set_sensitivity(
+            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
+        )
+    # When the waiting bundle applies without carrying the entry, the taken hide becomes local.
+    desktop.mkdir(parents=True, exist_ok=True)
+    _peer_file(desktop, 1)
+    assert services.apply_received(now=NOW) == 1
+    wait.refresh_from_db()
+    assert wait.pending_hides == {}
+    assert wait.taken_hides == {}
+    story.refresh_from_db()
+    assert story.rev != original_rev
+    assert story.sensitivity_override == Sensitivity.PRIVATE
+    change = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).get()
+    assert (change.base_rev, change.rev) == (original_rev, story.rev)
+    assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()

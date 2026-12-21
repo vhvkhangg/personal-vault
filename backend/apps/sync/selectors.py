@@ -28,6 +28,7 @@ from apps.sync.models import (
     ProblemKind,
     ReceivedBundle,
     SyncProblem,
+    hide_key,
 )
 from apps.sync.records import current_record as _current_record
 from apps.sync.records import entry_link, rows_of
@@ -54,11 +55,11 @@ class Problem:
     ask_sequence: int | None = None
 
 
-def pending_entry_hide(entry_id: UUID, *, mode: PrivacyMode) -> bool | None:
+def pending_record_hide(entity: str, record_id: UUID, *, mode: PrivacyMode) -> bool | None:
     """NSFW flag of a verified pending hide, restricted to PRIVATE writes."""
     if mode is not PrivacyMode.PRIVATE:
         return None
-    key = str(entry_id)
+    key = hide_key(entity, record_id)
     rows = ReceivedBundle.objects.filter(applied_at__isnull=True, pending_hides__has_key=key)
     flags = [hides[key] for hides in rows.values_list("pending_hides", flat=True)]
     return any(flags) if flags else None

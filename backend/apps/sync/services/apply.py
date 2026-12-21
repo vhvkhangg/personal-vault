@@ -39,6 +39,8 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
     Tombstone,
+    hide_key,
+    parse_hide_key,
 )
 from apps.sync.services.lost import (
     apply_taken_hides,
@@ -48,7 +50,6 @@ from apps.sync.services.lost import (
 )
 from apps.vault import services as vault
 from apps.vault.replica import (
-    ENTRY_ENTITY,
     Prepared,
     RefusedRecord,
     Shapes,
@@ -350,6 +351,8 @@ def _record_outcome(
             Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
         if item.prepared is not None:
             hide_as_there(item.prepared)  # a hide never waits for the owner
+        else:
+            hide_entry(item.entity, item.entity_id)  # deleted there: sensitivity unknown
         return
     if item.operation == TOMBSTONE and item.outcome == _Outcome.SKIP and item.local_rev:
         # Deleted on both machines: remember theirs too, so a restore based on it applies.
@@ -448,7 +451,7 @@ def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
         if item.prepared is not None:
             nsfw = received_hide(item.prepared)
             if nsfw is not None:
-                key = str(item.entity_id)
+                key = hide_key(item.entity, item.entity_id)
                 hides[key] = hides.get(key, False) or nsfw
     return hides
 
@@ -480,8 +483,8 @@ def _settle_bundle_hides(items: list[_Item], taken: dict[str, bool]) -> dict[str
         return {}
     honoured = set()
     for item in items:
-        identifier = str(item.entity_id)
-        if item.entity != ENTRY_ENTITY or item.prepared is None or identifier not in taken:
+        identifier = hide_key(item.entity, item.entity_id)
+        if item.prepared is None or identifier not in taken:
             continue
         nsfw = confirmed_received_hide(item.prepared)
         if nsfw is not None and (nsfw or not taken[identifier]):
@@ -528,6 +531,8 @@ def _apply_bundle_with(
                 # honor any hide without delaying the rest of the peer's stream.
                 if item.prepared is not None:
                     hide_as_there(item.prepared)
+                else:
+                    hide_entry(item.entity, item.entity_id)
                 continue
             _preserve_held_successor(item, machine=received.machine, own=own, shapes=shapes)
             _record_outcome(item, machine=received.machine, sequence=received.sequence,
@@ -580,6 +585,8 @@ def _preserve_held_successor(item: _Item, *, machine: str, own: str | None, shap
     else:
         if successor.prepared is not None:
             hide_as_there(successor.prepared)
+        else:
+            hide_entry(held.entity, held.entity_id)
 
 
 def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBundle]]]:
@@ -728,7 +735,8 @@ def enforce_pending_hides() -> None:
             row.pending_hides = remaining
             row.save(update_fields=["pending_hides"])
     for identifier, nsfw in waiting.items():
-        stamp_pending_hide(UUID(identifier), nsfw=nsfw)
+        entity, record_id = parse_hide_key(identifier)
+        stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
 
 
 def _try_retry_held(*, now: datetime) -> None:

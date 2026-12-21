@@ -71,3 +71,9 @@ class MediaCannotOpen(VaultError):
 
 class MediaNotFound(NotFoundError):
     """A missing or invisible image."""
+
+
+class MediaUnhideWaitsForHide(VaultError):
+    """Un-hiding would undo a verified hide waiting for sync."""
+
+    public_message = "Ảnh này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."

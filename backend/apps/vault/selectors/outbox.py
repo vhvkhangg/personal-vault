@@ -5,11 +5,12 @@ from __future__ import annotations
 
 from django.db.models import QuerySet
 
+from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
 from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
 
 RECORD_LABELS = {
-    "vault.entry": "Bản ghi chính", "vault.taggroup": "Nhóm tag", "vault.tag": "Tag",
+    ENTRY_ENTITY: "Bản ghi chính", "vault.taggroup": "Nhóm tag", "vault.tag": "Tag",
     "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
     "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
     "people.credit": "Người tham gia", "finance.category": "Danh mục",

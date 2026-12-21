@@ -27,7 +27,7 @@ from apps.vault.selectors.names import (
     list_names,
     other_names_by_entry,
 )
-from apps.vault.selectors.outbox import RECORD_LABELS, list_changes, record_label
+from apps.vault.selectors.outbox import ENTRY_ENTITY, RECORD_LABELS, list_changes, record_label
 from apps.vault.selectors.reference import (
     REFERENCE_MODELS,
     ReferenceCache,
@@ -73,6 +73,7 @@ from apps.vault.selectors.works import work_lines
 from apps.vault.sensitivity import annotated_sensitivity  # the row's flag, fail-closed
 
 __all__ = [
+    "ENTRY_ENTITY",
     "GLOBAL_SEARCH_MAX",
     "MAX_SIMILAR",
     "MODULE_SEARCH_MAX",

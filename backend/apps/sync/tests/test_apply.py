@@ -26,10 +26,15 @@ from apps.finance import services as finance
 from apps.finance.models import LedgerEntry, LedgerFlow
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
+from apps.media import errors as media_errors
+from apps.media import selectors as media_selectors
+from apps.media import services as media_services
+from apps.media.models import Media
+from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people import services as people
 from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import make_person
-from apps.sync import adapters, bundle, services
+from apps.sync import adapters, bundle, selectors, services
 from apps.sync.models import (
     Conflict,
     ConflictClosed,
@@ -46,6 +51,7 @@ from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
+from tests.helpers import change_token, make_owner_client, unlock
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 
@@ -820,3 +826,321 @@ def test_peer_ledger_applies_and_used_category_tombstone_is_held(desktop: Path) 
     assert conflict.entity == "finance.category"
     assert finance_reads.get_category(category.pk, mode=PRIVATE) == category
     assert finance_reads.get_ledger_entry(entry.pk, mode=PRIVATE) == saved
+
+
+# --- image hides on conflict, clash, missing link and waiting bundles (A2) ------------
+
+MEDIA_ENTITY = "media.media"
+
+
+def _laptop_media_hide(media_id: UUID, *, base: UUID | None = None) -> dict[str, Any]:
+    record = record_now(MEDIA_ENTITY, media_id)
+    assert record is not None
+    actual_base = record["row"]["rev"] if base is None else base
+    record["row"]["is_private"] = True
+    record["row"]["is_primary"] = False
+    rev = new_id()
+    return item(MEDIA_ENTITY, media_id, base=actual_base, rev=rev, record=with_rev(record, rev))
+
+
+def _assert_media_visible_in_public(client: Any, entry_id: UUID, media_id: UUID) -> None:
+    assert client.get(f"/api/media/{media_id}/file").status_code == 200
+    assert client.get(f"/api/media/{media_id}/small").status_code == 200
+    listed = client.get(f"/api/media?entry={entry_id}").json()
+    assert str(media_id) in [row["id"] for row in listed]
+
+
+def _assert_media_hidden_in_public(client: Any, entry_id: UUID, media_id: UUID) -> None:
+    assert client.get(f"/api/media/{media_id}/file").status_code == 404
+    assert client.get(f"/api/media/{media_id}/small").status_code == 404
+    listed = client.get(f"/api/media?entry={entry_id}").json()
+    assert str(media_id) not in [row["id"] for row in listed]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind", ["both_edited", "clash", "missing_link"])
+@pytest.mark.parametrize("was_main", [True, False])
+def test_image_hide_applies_on_receipt_of_conflict_clash_and_missing_link(
+    desktop: Path, kind: str, was_main: bool
+) -> None:
+    public_client = make_owner_client()
+    story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
+    [first, second] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture()), upload(data=picture_bytes(color="blue"))],
+        private=False,
+    )
+    target = first if was_main else second
+    other = second if was_main else first
+    hide = _laptop_media_hide(target.pk)
+    if kind == "both_edited":
+        media_services.set_primary(target.pk, mode=PRIVATE, primary=not was_main)
+        if was_main:
+            media_services.set_primary(target.pk, mode=PRIVATE, primary=True)
+    elif kind == "clash":
+        hide["record"]["row"]["sha256"] = other.sha256
+    else:
+        hide["record"]["row"]["entry_id"] = str(new_id())
+    target.refresh_from_db()
+    rev_before = target.rev
+    changes_before = SyncChange.objects.count()
+    _assert_media_visible_in_public(public_client, story.pk, target.pk)
+
+    deliver(desktop, [hide])
+    # Already hidden on receipt, even before apply_received runs.
+    target.refresh_from_db()
+    assert (target.is_private, target.is_primary, target.rev) == (True, False, rev_before)
+    _assert_media_hidden_in_public(public_client, story.pk, target.pk)
+
+    assert services.apply_received(now=NOW) == 1
+    target.refresh_from_db()
+    assert (target.is_private, target.is_primary, target.rev) == (True, False, rev_before)
+    expected_kind = {
+        "both_edited": ConflictKind.BOTH_EDITED,
+        "clash": ConflictKind.CLASH,
+        "missing_link": ConflictKind.MISSING_LINK,
+    }[kind]
+    assert _open_conflict(target.pk).kind == expected_kind
+    assert SyncChange.objects.count() == changes_before
+    _assert_media_hidden_in_public(public_client, story.pk, target.pk)
+
+
+@pytest.mark.django_db
+def test_waiting_bundle_image_hide_refuses_unhide_until_applied(desktop: Path) -> None:
+    client = make_owner_client()
+    story = make_fiction("Truyện có ảnh chờ ẩn CANARY-PRIVATE")
+    [photo] = media_services.add_media(
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+    )
+    assert photo.is_primary
+    assert not photo.is_private
+    hide = _laptop_media_hide(photo.pk)
+    rev_before = photo.rev
+    _assert_media_visible_in_public(client, story.pk, photo.pk)
+
+    # Bundle 1 cannot apply; bundle 2 hides the image.
+    deliver(desktop, [{}], [hide])
+    assert services.apply_received(now=NOW) == 0
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=2)
+    assert waiting.pending_hides == {f"{MEDIA_ENTITY}:{photo.pk}": False}
+    photo.refresh_from_db()
+    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, rev_before)
+    _assert_media_hidden_in_public(client, story.pk, photo.pk)
+
+    # Un-hiding is refused via service and admin while bundle 2 waits.
+    changes_before = SyncChange.objects.count()
+    with pytest.raises(media_errors.MediaUnhideWaitsForHide):
+        media_services.set_private(photo.pk, mode=PRIVATE, private=False)
+    unlock(client)
+    url = f"/admin/media/media/{photo.pk}/change/"
+    admin_reply = client.post(url, {**change_token(client, url)}, follow=True)
+    assert media_errors.MediaUnhideWaitsForHide.public_message in admin_reply.content.decode()
+    photo.refresh_from_db()
+    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, rev_before)
+    assert SyncChange.objects.count() == changes_before
+
+    # Once bundle 1 is repaired and both apply, un-hiding is allowed.
+    repaired = bundle.make_bundle([], machine="laptop", sequence=1, now=NOW, secret=SECRET)
+    (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(repaired)
+    assert services.apply_received(now=NOW) == 2
+    waiting.refresh_from_db()
+    assert waiting.applied_at == NOW
+    assert waiting.pending_hides == {}
+    shown = media_services.set_private(photo.pk, mode=PRIVATE, private=False)
+    assert not shown.is_private
+
+
+# --- a received delete conflict hides what was edited here (C5) -----------------------
+
+
+def _resolve_seen(conflict: Conflict) -> services.Seen:
+    detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
+    assert detail is not None
+    return services.Seen(here=detail.here_rev, there=detail.there_rev)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+def test_received_delete_conflict_hides_entry_at_once_and_resolves(
+    desktop: Path, choice: str
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE xóa bên kia")
+    base = story.rev
+    # Laptop hid, trashed and purged before pushing: desktop receives only the tombstone.
+    gone = item(ENTRY_ENTITY, story.pk, base=base, rev=new_id(), record=None, operation="tombstone")
+    # Desktop edited the public entry locally.
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
+    story.refresh_from_db()
+    edited_rev = story.rev
+    changes_before = SyncChange.objects.count()
+
+    deliver(desktop, [gone])
+    assert services.apply_received(now=NOW) == 1
+
+    story.refresh_from_db()
+    assert story.rev == edited_rev
+    assert story.sensitivity_override == Sensitivity.PRIVATE
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    conflict = _open_conflict(story.pk)
+    assert conflict.kind == ConflictKind.DELETED_THERE
+    assert SyncChange.objects.count() == changes_before
+
+    if choice == "keep":
+        services.keep_here(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
+        assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+        sent_seq = services.push(now=NOW)
+        assert sent_seq is not None
+        opened = bundle.read_bundle(
+            (desktop / bundle.bundle_file_name("desktop", sent_seq)).read_bytes(), secret=SECRET
+        )
+        [sent] = [c for c in opened.changes if c["id"] == str(story.pk)]
+        assert sent["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
+    else:
+        services.take_there(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
+        assert not Entry.objects.filter(pk=story.pk).exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+def test_received_delete_conflict_hides_image_at_once_and_resolves(
+    desktop: Path, choice: str
+) -> None:
+    public_client = make_owner_client()
+    story = make_fiction("Truyện có ảnh xóa bên kia CANARY-PRIVATE")
+    [first, photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=private_picture(color="green"))],
+        private=False,
+    )
+    base = photo.rev
+    gone = item(MEDIA_ENTITY, photo.pk, base=base, rev=new_id(), record=None, operation="tombstone")
+    # Desktop makes photo the main image locally.
+    media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
+    photo.refresh_from_db()
+    edited_rev = photo.rev
+    changes_before = SyncChange.objects.count()
+    _assert_media_visible_in_public(public_client, story.pk, photo.pk)
+
+    deliver(desktop, [gone])
+    assert services.apply_received(now=NOW) == 1
+
+    photo.refresh_from_db()
+    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, edited_rev)
+    _assert_media_hidden_in_public(public_client, story.pk, photo.pk)
+    conflict = _open_conflict(photo.pk)
+    assert conflict.kind == ConflictKind.DELETED_THERE
+    assert SyncChange.objects.count() == changes_before
+
+    if choice == "keep":
+        services.keep_here(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
+        photo.refresh_from_db()
+        assert (photo.is_private, photo.is_primary) == (True, False)
+        _assert_media_hidden_in_public(public_client, story.pk, photo.pk)
+        sent_seq = services.push(now=NOW)
+        assert sent_seq is not None
+        opened = bundle.read_bundle(
+            (desktop / bundle.bundle_file_name("desktop", sent_seq)).read_bytes(), secret=SECRET
+        )
+        [sent] = [c for c in opened.changes if c["id"] == str(photo.pk)]
+        assert (sent["record"]["row"]["is_private"], sent["record"]["row"]["is_primary"]) == (
+            True,
+            False,
+        )
+    else:
+        services.take_there(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
+        assert not Media.objects.filter(pk=photo.pk).exists()
+    first.refresh_from_db()
+    assert not first.is_private
+
+
+@pytest.mark.django_db
+def test_received_delete_conflict_leaves_other_record_types_untouched(desktop: Path) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm thử")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag gốc")
+    tag_base = tag.rev
+    vault.rename_tag(tag.pk, mode=PRIVATE, name="Tag sửa")
+    tag.refresh_from_db()
+
+    wallet, category = make_wallet(), make_category()
+    ledger = finance.create_ledger_entry(
+        mode=PRIVATE,
+        now=FINANCE_NOW,
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount="10000",
+        note="Ghi chú gốc",
+    )
+    ledger_base = ledger.rev
+    finance.update_ledger_entry(
+        ledger.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"note": "Ghi chú sửa"}
+    )
+    ledger.refresh_from_db()
+
+    deliver(
+        desktop,
+        [
+            item(
+                "vault.tag", tag.pk, base=tag_base, rev=new_id(), record=None, operation="tombstone"
+            ),
+            item(
+                "finance.ledgerentry",
+                ledger.pk,
+                base=ledger_base,
+                rev=new_id(),
+                record=None,
+                operation="tombstone",
+            ),
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    assert _open_conflict(tag.pk).kind == ConflictKind.DELETED_THERE
+    assert _open_conflict(ledger.pk).kind == ConflictKind.DELETED_THERE
+    assert Tag.objects.get(pk=tag.pk).name == "Tag Sửa"
+    assert LedgerEntry.objects.get(pk=ledger.pk).note == "Ghi chú sửa"
+
+
+@pytest.mark.django_db
+def test_clean_delete_applies_without_hiding_other_records(desktop: Path) -> None:
+    gone_story = make_fiction("Truyện xóa sạch")
+    kept_story = make_fiction("Truyện giữ nguyên")
+    [kept_photo, gone_photo] = media_services.add_media(
+        kept_story.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=picture_bytes(color="yellow"))],
+        private=False,
+    )
+    assert kept_photo.is_primary
+
+    deliver(
+        desktop,
+        [
+            item(
+                ENTRY_ENTITY,
+                gone_story.pk,
+                base=gone_story.rev,
+                rev=new_id(),
+                record=None,
+                operation="tombstone",
+            ),
+            item(
+                MEDIA_ENTITY,
+                gone_photo.pk,
+                base=gone_photo.rev,
+                rev=new_id(),
+                record=None,
+                operation="tombstone",
+            ),
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    assert not Entry.objects.filter(pk=gone_story.pk).exists()
+    assert not Media.objects.filter(pk=gone_photo.pk).exists()
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=kept_story.pk).exists()
+    kept_photo.refresh_from_db()
+    assert (kept_photo.is_private, kept_photo.is_primary) == (False, True)
+    assert [row.pk for row in media_selectors.list_media(kept_story.pk, mode=PUBLIC)] == [
+        kept_photo.pk
+    ]

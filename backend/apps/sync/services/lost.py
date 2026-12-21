@@ -19,9 +19,11 @@ from apps.sync.models import (
     Machine,
     ReceivedBundle,
     SyncProblem,
+    hide_key,
+    parse_hide_key,
 )
 from apps.vault import services as vault
-from apps.vault.replica import ENTRY_ENTITY, apply_hide, local_rev, restamp, stamp_pending_hide
+from apps.vault.replica import apply_hide, local_rev, restamp, stamp_pending_hide
 from shared.ids import new_id
 
 logger = logging.getLogger("sync.lost")
@@ -88,37 +90,37 @@ def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
         pending.save(update_fields=["from_sequence", "asked_at"])
 
 
-def _record_hide_change(entry_id: UUID, *, base: UUID | None) -> None:
+def _record_hide_change(entity: str, entity_id: UUID, *, base: UUID | None) -> None:
     revision = new_id()
-    restamp(ENTRY_ENTITY, entry_id, rev=revision)
-    vault.record_change(ENTRY_ENTITY, entry_id, base_rev=base, rev=revision)
+    restamp(entity, entity_id, rev=revision)
+    vault.record_change(entity, entity_id, base_rev=base, rev=revision)
 
 
 def apply_taken_hides(hides: dict[str, bool]) -> set[str]:
-    """Record changes and provisional hides, and return the ids still absent."""
+    """Record changes and provisional hides, and return the keys still absent."""
     absent = set()
     for identifier, nsfw in hides.items():
-        entry_id = UUID(identifier)
-        present, base = local_rev(ENTRY_ENTITY, entry_id)
+        entity, record_id = parse_hide_key(identifier)
+        present, base = local_rev(entity, record_id)
         if not present:
             absent.add(identifier)
             continue
-        if _has_provisional_hide(entry_id):
-            stamp_pending_hide(entry_id, nsfw=nsfw)
-        elif not apply_hide(entry_id, nsfw=nsfw):
+        if _has_provisional_hide(entity, record_id):
+            stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
+        elif not apply_hide(record_id, nsfw=nsfw, entity=entity):
             continue
-        _record_hide_change(entry_id, base=base)
+        _record_hide_change(entity, record_id, base=base)
     return absent
 
 
-def _has_provisional_hide(entry_id: UUID) -> bool:
-    # A waiting bundle or held version may have stamped the entry without a new rev.
+def _has_provisional_hide(entity: str, entity_id: UUID) -> bool:
+    # A waiting bundle or held version may have stamped the record without a new rev.
     return (
         ReceivedBundle.objects.filter(
-            applied_at__isnull=True, pending_hides__has_key=str(entry_id)
+            applied_at__isnull=True, pending_hides__has_key=hide_key(entity, entity_id)
         ).exists()
         or Conflict.objects.filter(
-            entity=ENTRY_ENTITY, entity_id=entry_id, closed_at__isnull=True
+            entity=entity, entity_id=entity_id, closed_at__isnull=True
         ).exists()
     )
 
@@ -160,13 +162,13 @@ def settle_taken_hides(hides: dict[str, bool], *, honoured: set[str]) -> dict[st
     """Preserve unsatisfied hides at apply, including ones already stamped at receipt."""
     absent: dict[str, bool] = {}
     for identifier, nsfw in hides.items():
-        entry_id = UUID(identifier)
-        present, base = local_rev(ENTRY_ENTITY, entry_id)
+        entity, record_id = parse_hide_key(identifier)
+        present, base = local_rev(entity, record_id)
         if not present:
             absent[identifier] = nsfw
         elif identifier not in honoured:
-            stamp_pending_hide(entry_id, nsfw=nsfw)
-            _record_hide_change(entry_id, base=base)
+            stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
+            _record_hide_change(entity, record_id, base=base)
     return absent
 
 

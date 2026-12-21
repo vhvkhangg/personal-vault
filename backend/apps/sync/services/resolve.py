@@ -270,8 +270,6 @@ def _write_there(found: _Open, *, rev: UUID) -> None:
         prepared = cut
     try:
         with transaction.atomic():
-            write_chosen(prepared, rev=rev)
+            write_chosen(prepared, rev=rev, hidden_here=found.deleted_here)
     except IntegrityError, ProtectedError, RestrictedError:
         raise TakeClash from None
-    if found.deleted_here:
-        hide_entry(conflict.entity, conflict.entity_id)  # this machine's version: unknown
