@@ -24,6 +24,8 @@ Below, W is the restored machine, R the other one.
 ## 2. The range is very long (`services/lost.py`, `services/transfer.py`)
 - `give_up_received` no longer writes a row for a number never received; `give_up_own` writes rows only for the own
   files it could read and for the last number.
+- A run can hold tens of millions of numbers: `_scan_own`, `_lost_ranges` and their callers keep runs (first, last), never
+  a list of numbers.
 - So a row no longer proves a number is closed: inside their transactions, `_save_seen` and, for the other machine's
   bundles, `_record_receipt` do nothing for a number at or below the last received one.
 
