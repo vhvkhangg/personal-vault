@@ -810,7 +810,8 @@ sent; its changes are all here already and are skipped.
 - `services/push.py`: the push, its delivery and `sync_now`; it alone calls both `backup` and
   `transfer`.
 - `services/transfer.py`: own newer bundles received in pull; apply orders them first. An own
-  bundle closes an open give-up of ours only if it carries every record that give-up owes.
+  bundle taken in never closes an open give-up of ours (it may be older than what is owed): the
+  next push declares it and sends once more, and the other machine skips what it has.
 - Admin status block and button; commands `backup_now`, `restore_backup`;
   `scripts\restore.cmd`; owner guide → 6 for the owner's rehearsal.
 
