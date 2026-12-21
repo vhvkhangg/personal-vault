@@ -444,13 +444,14 @@ deleting machine never saw must not vanish in silence.
   not sent yet, or was sent in a later bundle, is new.
 - The conflict page counts what only this machine has, by type ("Ảnh: 1"), before the owner chooses; if
   that changed since, the page is stale.
-- A tombstone also closes, on the machine that receives it, a held conflict of a record its list names
-  ("thiếu bản ghi liên kết", "máy này chưa từng có").
+- Once a delete is applied, skipped or taken on the conflict page, it also closes the open conflicts of
+  the records its list names, when they are absent here and the held version is one the list covers.
 - **Links a delete only empties** (a tag, an account's holder, a film's source) never ask: losing the
   link is what the delete means. A received record that names one deleted here is written without the
   link, as the other machine will have it once the delete arrives; if the delete is undone there, that
   machine sends those records again (Slice 5). In our own replayed bundles such a record waits as a
-  missing link instead. Deleting a tag does not change its entries' rev.
+  missing link instead. So it does while a version that brings its target back waits here:
+  it is written whole once that version is, or without the link once the owner keeps the delete. Deleting a tag does not change its entries' rev.
 - Known limits (review): undoing a tag's delete does not put the tag back on an entry edited
   after the delete. When the delete itself was in a lost bundle and is then undone, an entry tagged
   on the other machine meanwhile lacks the tag here until its next edit.
