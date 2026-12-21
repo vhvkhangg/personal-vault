@@ -51,5 +51,5 @@ Slice 8 "Hides are never lost by giving up"; `docs/privacy.md`. **Approved**: th
 - Migration forward and back. The canary stays green.
 
 **Checks**: `uv run pytest backend/apps/sync backend/apps/media/tests backend/tests/test_outbox_complete.py`,
-then `scripts/check.py --fast`. Known sandbox limit: as in `pre9-6`.
+then `scripts/check.py --fast`. Known sandbox limit: `test_refused_restore_leaves_every_file_untouched` opens a local socket.
 **Done when** the tests pass and every place that reads waiting hides goes through one function.
