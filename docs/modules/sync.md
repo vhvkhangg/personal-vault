@@ -459,8 +459,8 @@ deleting machine never saw must not vanish in silence.
 ### Model (in `sync`, not synced)
 | Model | Fields | Notes |
 |:---|:---|:---|
-| `Conflict` | `entity`, `entity_id`, `kind` (both edited, deleted here, deleted there, never here, clash, missing link), `machine`, `sequence`, `local_rev`, `incoming` (base, rev, operation, record as JSON), `detected_at`, `closed_at`, `closed_how` | One open per record (unique while open) |
-| `Tombstone` | `entity`, `entity_id`, `rev`, `deleted_at` | The latest per record |
+| `Conflict` | `entity`, `entity_id`, `kind` (both edited, deleted here, deleted there, deleted there with something new here, never here, clash, missing link), `machine`, `sequence`, `local_rev`, `incoming` (base, rev, operation, record as JSON), `detected_at`, `closed_at`, `closed_how` | One open per record (unique while open) |
+| `Tombstone` | `entity`, `entity_id`, `rev`, `deleted_at`, `took` (what went with it: ids and revs) | The latest per record |
 
 ### Automatic sync
 At app start and every 15 minutes while the app runs: one background
