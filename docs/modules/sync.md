@@ -660,20 +660,24 @@ minutes, estimate).
    file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
   included). Media files are not in it (no media yet; Phase 7).
-- **With every push** (2026-12-21): a push with something to send copies the database first, reads
-  what to send **from the copy**, records the push in the copy (changes sent, number N, asks and
-  send-backs), seals the copy as a backup, and only then writes bundle N and records the push in
-  the live database. So the newest backup is this machine exactly as it was after bundle N, with
-  its open conflicts, choices and hides; a restore from it replays nothing of its own.
-  - What the owner saves meanwhile is in neither: it stays unsent here and goes with the next push.
-  - Stopped between the backup and the bundle: here the push is simply made again under the same
-    number. Restored from that backup, the app sees that its last number is not in the folder and
-    declares it given up (slice 8), so the next push carries its records.
-  - A copy that fails never stops the push (data that leaves the machine is safer): the bundle is
-    made from the live database, the backup problem is shown, and catching up covers the gap.
+- **With every push** (2026-12-21; a transactional outbox): a push with something to send seals
+  bundle N, then records the push and keeps the sealed bundle in the database in one transaction
+  (`OutgoingBundle`), then makes a backup, then writes that bundle to `PV-Sync` and forgets it.
+  So the newest backup is this machine exactly as it was after bundle N, with its open conflicts,
+  choices and hides, and it holds the bundle itself; a restore from it replays nothing of its own.
+  - Stopped or refused by Drive anywhere after the record: the next sync delivers **the same bytes**
+    first (making its backup first); newer changes go with N+1. A number is never used for two
+    contents, so "bundle N is there" always means the restored state has it.
+  - `PV-Sync` holds number N with other bytes: another machine uses this name; the sync stops
+    with that message and keeps everything.
+  - What the owner saves meanwhile is in the backup as unsent and goes with the next push.
+  - A copy that fails never stops the push (data that leaves the machine is safer): the bundle goes
+    out, the backup problem is shown, and catching up covers the gap.
   - Another backup running: the push waits for it, then makes its own.
   - Cost, measured with 10 000 synthetic records: 3–4 s in the background, 15 MB (gzip level 6:
     faster than 9 and no larger). Nothing to send: no copy.
+- A restore while the database being replaced still holds a waiting bundle writes it to
+  `PV-Sync` first: that push was finished, only its delivery was due.
 - When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
   this machine has none dated today (local date); a failed sync does not stop it. Also
   "Sao lưu ngay" in admin (PRIVATE only) and `manage.py backup_now`. One backup at a
