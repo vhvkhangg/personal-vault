@@ -760,6 +760,18 @@ and Codex never run it (the guard hook refuses it).
 - A new computer: install, `sync_setup` with the same machine name and passphrase, then
   restore; the backup's machine id matches the machine file in `PV-Sync`.
 
+### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
+A restored machine may not know all the numbers it used (Google Drive still downloading, or the
+last file never seen again), and a number used twice is never read by the other machine.
+- So every restore ends by moving on: the next bundle is numbered 1000 above the highest own number
+  known, and declares the numbers between as given up (Slice 8). No push ever comes near 1000 bundles
+  ahead of its newest backup, since every push makes one.
+- The other machine closes that range as for any give-up, and sends back what it had applied from
+  it: what the restored machine no longer had comes back. Usually the range is empty and nothing
+  is sent.
+- In a later restore, own numbers covered by such a declaration are not lost: the bundle that
+  declares them carries again what they held.
+
 ### Catching up after a restore
 Needed only when the newest backup is not the one restored, or never reached Drive: with the
 newest one everything of this machine is already in it. Known limits of catching up (review,

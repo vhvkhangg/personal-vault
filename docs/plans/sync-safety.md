@@ -46,8 +46,9 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   conflict, for a case that also needs a lost bundle and a later change of role.
 - **C1** A tombstone lists the records it deleted with it (ids and revs); one here that is not
   listed at its rev holds the delete for the owner. A link that is only emptied never asks (2026-12-22).
-- **C2** The receiver keeps each file's SHA-256. A received number with other content (or
-  Drive's `… (1)` copy) asks the writer to send again from there (slices 8–9 rules).
+- **C2** Every restore moves on to fresh numbers and declares the ones between as given up, so no
+  number is used twice (2026-12-22; replaces comparing each received file again). The names the app
+  proposes in S5 must never be equal on two machines.
 - **C4** Restore carries over what is more hidden, or purged, in the current database when it
   can be read (WAL included); otherwise it asks the other machine to send again everything
   after the last bundle the backup knew, and says so until the answer comes. PUBLIC mode is
