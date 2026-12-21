@@ -68,18 +68,13 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   sync folder in separate processes; then the owner's rehearsal (Phase 5 slice 10).
 
 ## Slices (each ≤ ~400 changed lines; approved: bundle and backup formats, stricter hides)
-S1 C3, purged record, resend history (done) · S1b the order of a replay (below) · S2 C13, C6 · S3 C1 · S4 C2 · S5 the key, turning on from a
+S1 C3, purged record, resend history (done) · S1b a copy before every push (below) · S2 C13, C6 · S3 C1 · S4 C2 · S5 the key, turning on from a
 page, folder kept in the app · S6 image keys in backups, images only online · S7 C4, C9 · S8 restore
 from the app · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
 while its plan lasts, S1–S4 first.
 
-## Left by the S1 review (Astra, 2026-12-21; read from the code, not reproduced yet)
-All three come from one cause: after a restore the own files are replayed without knowing which of the
-other machine's files had been applied before each of them, so a version can meet its history out of order.
-1. The laptop makes R → edited here to S, sent → "send again" → deleted here (D) → restore from before R: S waits
-   for ever; nothing is lost and the record stays deleted.
-2. The same with S sent again instead of D (older than S1): R arrives after S, a false conflict stays open.
-3. The laptop deletes a story → "Giữ bản máy này" sends it and its images → restore: the images are replayed
-   before the story comes back and go with it (older than S1): **images lost here**.
-Proposed: each bundle says up to which number of the other machine it had applied (bundle version 3, with
-S3), and a replay follows that order. Reproduce the three first.
+## S1b: a copy before every push (decided 2026-12-21)
+Astra's S1 review found three sequences where replaying own bundles after a restore still goes wrong,
+one losing images. Rebuilding a state from its changes will always have such cases, so the state
+itself is kept: a sealed copy before every push (spec: `sync.md` → Slice 6 → A backup). The replay stays
+only as the way out when that copy is missing. Astra proposed it; measured first.

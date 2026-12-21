@@ -640,7 +640,8 @@ PRIVATE, so a record brought back from a delete comes back PRIVATE on both machi
 ## Slice 6 — Backups and restore
 
 ### What the owner gets
-Each machine copies its whole database once a day, sealed with the passphrase, into
+Each machine copies its whole database before every push and at least once a day, sealed with
+the passphrase, into
 `PV-Backup\` next to `PV-Sync\` in the Google Drive folder, and keeps 14 days and 12
 months of copies. Admin shows the last backup and any problem, with a "Sao lưu ngay"
 button. After a disk failure or a bad change, `scripts\restore.cmd` puts a chosen
@@ -659,7 +660,19 @@ minutes, estimate).
    file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
   included). Media files are not in it (no media yet; Phase 7).
-- When: the automatic timer (real app only), at each tick after `sync_now`, makes one if
+- **Before every push** (2026-12-21): a push with something to send first makes a backup, then
+  writes its bundle. So the newest backup already holds everything this machine ever sent, with
+  its open conflicts, choices and hides, and a restore from it replays nothing of its own: the
+  own bundles above its number are received and skipped (their changes are here, still unsent).
+  - The bundle and the copy must be the same state: when the copy's unsent changes are not
+    exactly the ones the push read (the owner saved something meanwhile), the push reads and copies
+    again, at most three times, then waits for the next sync.
+  - A copy that fails never stops the push (data that leaves the machine is safer): the backup
+    problem is shown as usual and catching up covers the gap.
+  - Another backup running: the push waits for it, then makes its own.
+  - Cost, measured with 10 000 synthetic records: 3–4 s in the background, 15 MB (gzip level 6:
+    faster than 9 and no larger). Nothing to send: no copy.
+- When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
   this machine has none dated today (local date); a failed sync does not stop it. Also
   "Sao lưu ngay" in admin (PRIVATE only) and `manage.py backup_now`. One backup at a
   time per process, like sync.
@@ -668,6 +681,7 @@ minutes, estimate).
 ### Keeping copies (pruning)
 Over this machine's own backup files only, by name alone (never opened; the other
 machine's are never touched), after a new backup is checked:
+- keep the 3 newest files, whatever their day;
 - keep the newest file of each of the 14 most recent **days that have a backup** (not
   calendar days: a laptop left off for a month still has 14 copies);
 - keep the newest file of each of the 12 most recent months that have a backup;
@@ -701,6 +715,12 @@ and Codex never run it (the guard hook refuses it).
   restore; the backup's machine id matches the machine file in `PV-Sync`.
 
 ### Catching up after a restore
+Needed only when the newest backup is not the one restored, or never reached Drive: with the
+newest one everything of this machine is already in it. Known limits of catching up (review,
+2026-12-21; from the code): an own change can wait for ever for a version it already
+includes, a false conflict can stay open, and the images of a story deleted there and kept here
+since that backup can be lost. Restoring the newest backup has none of them.
+
 `Machine.sequence` in a restored database is the last bundle it had sent; this
 machine's own bundles in `PV-Sync` numbered above it (and above any own bundle already
 received) hold the work done after the backup. Push sends every unsent change at once,
