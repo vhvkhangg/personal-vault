@@ -14,6 +14,8 @@ The owner approved it all on 2026-12-21, with the decisions in `PROJECT-BRIEF.md
 - B8 — CI: billing (owner), then a timeout that fits the gate.
 
 ## 2. Everyday bugs and privacy gaps (small, before Phase 9)
+Three jobs: `pre9-2-modules.md` (D1, D2, D4, D5, D6, D8, D9, django-stubs); then A3, A4, A6, C7,
+C8, C12; then A1, A2, C5.
 - D1 ✔ — importing the app's own `…-all.md` export as a note makes a PUBLIC note that
   holds every PRIVATE row.
 - D2 ✔ — the create APIs of story, film, person and account cannot say "Riêng tư".

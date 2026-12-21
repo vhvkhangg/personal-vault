@@ -147,7 +147,7 @@ adds `.md` files and Ghi chú.
    Trong Excel chọn Lưu thành “CSV UTF-8 (Comma delimited)” rồi tải lên lại."
 4. **Changed meanwhile.** Between "Xem trước" and "Nhập" the owner adds one of the stories
    by hand in another tab. "Nhập" writes nothing and shows the new preview (that row now
-   "Đã có", unticked) with "Dữ liệu đã đổi từ lúc xem trước. Xem lại rồi bấm Nhập."
+   "Đã có", unticked) with "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). Xem lại rồi bấm Nhập."
 
 ### Files
 - `.csv` or `.json`, by extension. At most 2 MB and 1,000 rows (estimate of what one
@@ -225,8 +225,9 @@ Every row is checked in full, in file order, before anything is shown. Status:
   entries (restore is in the trash API).
 - Table: Dòng (or Mục) · Tên · Tình trạng · Nhập · Chi tiết (errors or matches), in file
   order, then "Nhập" and "Hủy".
-- Pressing "Nhập" checks the file again; if any row's status, matches or errors changed,
-  nothing is written (walk-through 4).
+- Pressing "Nhập" checks the file again; if any row's status, matches or errors changed, or
+  a name in the file now means another story or person (or an existing one instead of a new
+  one, or the reverse; 2026-12-21), nothing is written (walk-through 4).
 
 ### Writing
 - One transaction for the whole file: ticked rows in file order, each through its
@@ -250,7 +251,7 @@ Phim rows.
 | Written | "Đã nhập {n} truyện, bỏ qua {m} dòng." ("phim"; ", bỏ qua …" left out when 0) |
 | Nothing ticked | "Chưa chọn dòng nào để nhập." |
 | Hủy | "Đã hủy, chưa ghi gì." |
-| Changed meanwhile | "Dữ liệu đã đổi từ lúc xem trước. Xem lại rồi bấm Nhập." |
+| Changed meanwhile | "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). Xem lại rồi bấm Nhập." |
 | Waiting file gone | "Hết thời gian chờ (30 phút) hoặc file đã được nhập. Tải file lên lại." |
 | PUBLIC mode (service) | "Mở khóa chế độ riêng tư (PIN) để nhập dữ liệu." |
 | Wrong extension | See "Texts (markdown)" (`.md` added) |
@@ -432,8 +433,12 @@ importers (owner, 2026-12-15), in every format (CSV, JSON and `.md`).
   it only labels the field, so it is left out.
 - The long text may come from the frontmatter key or the body, not both.
 - Unknown tags are row errors, as in CSV (tags are never created by an import).
-- A problem with one file (not UTF-8, frontmatter syntax, shape, repeated key) is an
-  error on that file's row; the other files are still checked.
+- **The app's own export** (every module, public or `-all`) is a table of many entries to
+  read, not one entry, and its "Riêng tư" column would be lost: a file whose body has the
+  export's summary line ("Xuất lúc … (giờ Việt Nam) · … mục · …", `render.py`) as a whole
+  line is an error on that file's row (2026-12-21). The file name does not matter.
+- A problem with one file (not UTF-8, frontmatter syntax, shape, repeated key, an export) is
+  an error on that file's row; the other files are still checked.
 
 ### Ghi chú columns (every format)
 | Column | Value | Example |
@@ -473,6 +478,7 @@ gets a "Nhập từ file" link on the Ghi chú row. Success: "Đã nhập {n} gh
 | Value shape | "{Cột}: cần chữ, số hoặc danh sách chữ." (as JSON) |
 | Long text in both places | "{Nhận xét / Nội dung}: ghi ở frontmatter hoặc phần thân file, không ghi cả hai." |
 | Same name as another file | "Tên: trùng với file “{file}”." |
+| The app's own export | "File này do app xuất ra để đọc (nhiều mục trong một bảng) nên không nhập lại được. Để thêm mục, dùng mỗi mục một file .md; để chuyển dữ liệu sang máy kia, dùng đồng bộ." |
 | Nội dung too long | "Nội dung: dài quá 200 000 ký tự. Hãy tách thành nhiều ghi chú." |
 
 The other row checks and messages are those of the CSV/JSON import. More than 1,000

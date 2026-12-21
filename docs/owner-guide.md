@@ -182,6 +182,8 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   được ở Bài đã lưu → Thêm.
 - Bài chưa lưu tự biến mất khoảng 30 ngày sau khi trang bỏ nó khỏi RSS. Bài đã lưu thì
   giữ mãi.
+- Đổi địa chỉ RSS của một nguồn thì bài chưa lưu của địa chỉ cũ ẩn ngay và mất ở lần lấy
+  bài sau: muốn giữ bài nào thì lưu trước khi đổi.
 - Cột **Kết quả** ở Nguồn tin cho biết lần lấy gần nhất. "Trang từ chối…" nghĩa là trang
   không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó. Nguồn đánh dấu NSFW
   hay Riêng tư thì bài của nó và bài lưu từ nó cũng riêng tư.

@@ -134,6 +134,11 @@ Vietnamese, one message per rule, the same text in the API.
   only added articles that survive this. A 304 answer counts as seeing every article of
   the latest feed (`in_latest_feed`). Saved articles are separate entries and never
   deleted by this.
+- **A changed address** (owner, 2026-12-21), edited here or received by sync: the unsaved
+  articles of the old address belong to another site, so they are hidden at once
+  everywhere (lists, counts, search, saving) while `FetchState.fetched_url` differs from
+  the source's address, and the next fetch, even a failed one, deletes them. Putting the
+  old address back before a fetch shows them again. Saved articles stay.
 - **Saving** (`save_items`): copies title (as the primary name, Vietnamese), link,
   summary and Ngày đăng into a new `Article`; `site` = the link's host without `www.`.
   An item without a link is skipped and counted. A live article this mode sees with
@@ -149,7 +154,7 @@ Vietnamese, one message per rule, the same text in the API.
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Source` (nguồn tin) | `Entry` | `url` ("địa chỉ RSS", ≤ 2 000) | Name = primary name; synced; never written by a fetch |
-| `FetchState` | — | `source` (one-to-one `Source`, CASCADE, pk), `checked_at`, `outcome` (`FetchOutcome`), `status_code` (null), `new_count`, `fetched_url` (the address the validators belong to), `etag`, `last_modified` (≤ 200 each) | Local to each machine, not synced; a changed address drops the old validators |
+| `FetchState` | — | `source` (one-to-one `Source`, CASCADE, pk), `checked_at`, `outcome` (`FetchOutcome`), `status_code` (null), `new_count`, `fetched_url` (the address the validators belong to), `etag`, `last_modified` (≤ 200 each) | Local to each machine, not synced; a changed address drops the old validators and hides the source's items |
 | `Item` (bài mới) | — | `id` (UUIDv7), `source` (FK `Source`, CASCADE), `key` (≤ 1 000), `url`, `title`, `summary`, `published_at` (null), `first_seen_at`, `last_seen_at`, `in_latest_feed` (in the source's last 200 answer), `sort_at` | Unique (`source`, `key`); index (`sort_at`); local, not synced |
 | `Article` (bài đã lưu) | `Entry` | `url` ("link", ≤ 2 000), `site` (≤ 255), `summary` ("tóm tắt", ≤ 600), `published_at` ("ngày đăng", null) | Title = primary name; synced |
 

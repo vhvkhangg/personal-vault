@@ -41,7 +41,7 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 | nh3 | 0.3.8 | Allow-list HTML sanitiser for the Reader's rendered pages (Phase 8 slice 2). MIT, `abi3` Windows wheels. Released 2026-11-17, checked on PyPI 2026-12-16. Owner approved 2026-12-15 |
 | ruff (dev) | 0.17.7 | Format + lint incl. `S` and `T20`. PyPI 2026-12-21; 0.17.8 was < 1 week old |
 | mypy (dev) | 2.4.1 | Strict type checking |
-| django-stubs (dev) | 6.1.2 | Django types for mypy. 6.1.3 (2026-12-06) reports 3 new type errors in our selectors: upgrade together with their fix |
+| django-stubs (dev) | 6.1.3 | Django types for mypy. Released 2026-12-06 |
 | import-linter (dev) | 2.17 | Layer contracts. PyPI 2026-12-21; 2.18 was < 1 week old |
 | pip-audit (dev) | 2.10.1 | Audits `uv export` requirements with hashes |
 | pytest (dev) | 9.2.0 | Test runner |

@@ -500,6 +500,8 @@ names (authors, cast) stay out of an entry's text.
     section, with the reason ("Có liên kết tới trang này" or "Nhắc tên “Tiểu Phong”") and
     a short excerpt;
   - **Có trong {n} chương**: every such chapter, in chapter order;
+  - **Có thể có trong {n} chương khác**: chapters whose only evidence could mean another
+    page of the same name (2026-12-21);
   - **Trang liên quan (một bước)**: the pages it links to and the pages that link to it.
 - The same answer through the API; slice 6 builds its answers on these two lookups
   (brief §8, sample questions 2 and 3: the LLM only rewrites them, with citations).
@@ -548,8 +550,16 @@ For each chapter, its **evidence** is the earliest of:
 - a **mention**: the first section (in heading order) that mentions any name, and the
   first name in names order found there.
 "Earliest" compares sections by heading order (`None` first); a link wins a tie. A
-chapter with neither is not an appearance. The first appearance is the first
-appearance in chapter order.
+chapter with neither is not an appearance.
+
+**Certain or possible** (2026-12-21). A name is **shared** when another visible Ideaverse
+page also has it among its names. Evidence is only *possible* when it could mean another
+page: an `ambiguous` link, a `missing_heading` link when the page's title is shared, or a
+mention of a shared name. Any other evidence is *certain*. In one chapter the earliest
+certain evidence is used, and possible evidence only when there is no certain one. A
+chapter with certain evidence is an **appearance**; one with possible evidence only is a
+**possible appearance**, listed apart and never counted as an appearance. The first
+appearance is the first (certain) appearance in chapter order.
 
 An `Appearance`: chapter page id, title, `chapter` (as written, trimmed), `heading`,
 `path` (that section's chunk path joined by ` › `, empty when `None` or no chunk),
@@ -584,14 +594,16 @@ are visible (the backlinks rule). Chapters are included like any page (owner,
   the middle), `<title>` "Đọc vault". The Reader page's right column gets the link "Tra
   cứu trang này" above Mục lục.
 - Middle: the location and "Tra cứu: {title}" (the title links back to the page), "Tên
-  dùng để tìm: …", then three sections:
+  dùng để tìm: …", then these sections:
   1. "Xuất hiện lần đầu trong Cốt Truyện": "Chương {chapter} · {title}" linking to the
      chapter's read view at `#h-{heading}` (no anchor when `None`), the path when not
      empty, the reason, the excerpt. No chapter in the vault → the no-chapter text; no
      appearance → the not-found text.
   2. "Có trong {n} chương": "Chương {chapter} · {title}" per appearance, each linking
      like the first; absent when none.
-  3. "Trang liên quan (một bước): {n} trang": per page, its title (link to its read
+  3. "Có thể có trong {n} chương khác": per possible appearance, linked the same way, with
+     its reason, then the hint; absent when none.
+  4. "Trang liên quan (một bước): {n} trang": per page, its title (link to its read
      view), its location, and the direction text; none → "Không có trang liên quan."
   Then the skipped pages when any: "{n} trang trong CORE/Cốt Truyện có chapter không phải
   số nên không được tính:" and their titles as links.
@@ -600,7 +612,7 @@ are visible (the backlinks rule). Chapters are included like any page (owner,
 ### API
 | Method | Path | Answer |
 |:-|:-|:-|
-| GET | `/api/assistant/pages/{page_id}/lookup` | `{names, first, appearances, has_chapters, skipped: [{id, title}], related: [{page_id, title, location, direction}]}`; `first` and each appearance `{page_id, title, chapter, heading, anchor, path, reason, name, excerpt}`; hidden or unknown page → 404 `{detail}` (the Reader's) |
+| GET | `/api/assistant/pages/{page_id}/lookup` | `{names, first, appearances, possible, has_chapters, skipped: [{id, title}], related: [{page_id, title, location, direction}]}`; `first`, each appearance and each of `possible` `{page_id, title, chapter, heading, anchor, path, reason, name, excerpt}`; hidden or unknown page → 404 `{detail}` (the Reader's) |
 
 Mode-aware (works in PUBLIC mode on visible pages only). Schemas `LookupOut`,
 `AppearanceOut`, `RelatedPageOut`, `PageRefOut` (OpenAPI names unique).
@@ -634,6 +646,9 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
 | No chapter | "Chưa có chương nào. Tạo trang trong CORE/Cốt Truyện có thuộc tính chapter là số (ví dụ chapter: 3), rồi bấm “Quét lại Ideaverse”." |
 | Not found | "Chưa thấy trang này trong chương nào. Một chương được tính khi có liên kết tới trang này, hoặc nhắc tên trang hay một tên trong aliases của nó." |
 | All | "Có trong {n} chương" |
+| Not found, some possible | "Chưa chắc trang này có trong chương nào: xem các chương có thể ở dưới." (instead of Not found) |
+| Possible | "Có thể có trong {n} chương khác"; hint "Tên này có ở nhiều trang nên chưa rõ chương nói tới trang nào. Để chắc chắn, ghi link kèm thư mục, ví dụ [[Nhân Vật/Lam Phong]]." |
+| Possible reasons | `link` "Có liên kết tới một tên mà nhiều trang cùng có"; `name` "Nhắc tên “{name}”, tên này nhiều trang cùng có" |
 | Related | "Trang liên quan (một bước): {n} trang"; `out` "trang này liên kết tới"; `in` "liên kết về trang này"; `both` "hai chiều"; none "Không có trang liên quan." |
 | Skipped | "{n} trang trong CORE/Cốt Truyện có chapter không phải số nên không được tính:" |
 
@@ -941,7 +956,7 @@ a fake writer.
 | Gone | "Không còn câu trả lời này. Câu trả lời chỉ được giữ đến khi tắt app, và ẩn đi khi một nguồn của nó thay đổi." |
 | No JS | "Tải lại trang để xem tiến độ." |
 | Button | "Dừng" |
-| Facts | "{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {chapter}, mục “{path}” [{n}]." (", mục “{path}”" absent when the path is empty); "Có trong {k} chương: Chương {a}, Chương {b}…"; "Chưa thấy {title} trong chương nào."; "Cốt Truyện chưa có chương nào, nên chưa biết {title} xuất hiện lần đầu ở chương nào." (slice 7b); "Trang liên quan một bước: {titles joined by ", "}." (absent when none) |
+| Facts | "{title} xuất hiện lần đầu trong Cốt Truyện ở Chương {chapter}, mục “{path}” [{n}]." (", mục “{path}”" absent when the path is empty); "Có trong {k} chương: Chương {a}, Chương {b}…"; "Chưa thấy {title} trong chương nào." (none possible either); "Có thể {title} có trong {k} chương khác, chưa chắc vì tên này có ở nhiều trang: Chương {a}, Chương {b}…." (after the first two, or alone; absent when none); "Cốt Truyện chưa có chương nào, nên chưa biết {title} xuất hiện lần đầu ở chương nào." (slice 7b); "Trang liên quan một bước: {titles joined by ", "}." (absent when none) |
 | System prompt | "Bạn là trợ lý đọc kho ghi chú cá nhân của tôi. Chỉ trả lời bằng thông tin trong các nguồn được đánh số và phần “Dữ kiện tra cứu” bên dưới; không dùng hiểu biết riêng, kể cả về Overlord hay về truyện, phim có thật. Sau mỗi ý, ghi số nguồn trong ngoặc vuông, ví dụ [2]. Nguồn ghi “chưa canon” là ý tưởng chưa chốt: nếu dùng thì nói rõ là chưa canon. Nếu các nguồn không đủ để trả lời, chỉ viết: Không tìm thấy trong nguồn. Trả lời bằng tiếng Việt, ngắn gọn, văn bản thường, không dùng markdown." |
 
 The words-only notes are slice 3's.

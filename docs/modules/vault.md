@@ -650,6 +650,11 @@ missing id answers the same 404.
 | PUT | `/api/entries/{id}/rating` | `rating` 1–10 or null |
 | PUT | `/api/entries/{id}/favorite` | `favorite` |
 | PUT | `/api/entries/{id}/sensitivity` | `nsfw`, `override`; answers a bare 204 |
+| GET | `/api/entries/{id}/sensitivity` | PRIVATE mode only: `{nsfw, override, sensitivity}`, the two settings and what they give, so an edit form can start from them; in PUBLIC mode 404 for every id, visible or not (2026-12-21) |
+
+Every create call takes `nsfw` and `sensitivity_override` (null: the module's default), so
+an entry can be PRIVATE from its first write (not wallets: always PRIVATE), and refuses an unknown key (422): a
+misspelt privacy key must not create a PUBLIC entry in silence (2026-12-21).
 
 Rules in PUBLIC mode (privacy.md → Writes in PUBLIC mode):
 - `sensitivity` may only **hide** (NSFW, or an override to PRIVATE; owner, 2026-11-26),
