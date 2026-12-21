@@ -685,6 +685,8 @@ minutes, estimate).
 - A restore of a copy whose waiting bundle N is not the N in `PV-Sync` (an older copy was
   restored in between and pushed its own N) is refused: later hides would come back PUBLIC. It
   says to choose a newer copy.
+- Known limit (inference): the other machine had applied N and edited it again before our file N
+  was damaged; the resent N then waits there as a conflict for the owner. Nothing is lost.
 - Known limit: a manual backup made after N was written but before Drive uploaded it, then the
   disk lost: N is missing for the other machine, which asks for it as for any gap.
 - When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
