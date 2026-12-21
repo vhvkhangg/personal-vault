@@ -1,15 +1,18 @@
 """What PUBLIC mode may see of tags (docs/modules/vault.md → Slice 5 → Privacy)."""
 
 import contextlib
+from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import pytest
+from django.db import connection
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from apps.vault import services
-from apps.vault.models import Entry, Tag
+from apps.vault.models import Entry, Tag, TagGroup
 from apps.vault.selectors import (
     EntryNotFound,
     TagNotFound,
@@ -98,6 +101,57 @@ def test_filter_by_a_private_only_tag_looks_like_an_unknown_tag(secret_tag: Tag)
     assert list(list_entries(mode=PUBLIC, tag_ids=[secret_tag.pk])) == []
     assert list(list_entries(mode=PUBLIC, tag_ids=[new_id()])) == []
     assert len(list_entries(mode=PRIVATE, tag_ids=[secret_tag.pk])) == 1
+
+
+@pytest.mark.django_db
+def test_list_entry_tags_returns_nothing_if_entry_is_hidden_after_first_query() -> None:
+    target = tagged(PUBLIC_KIND, "HE")
+    tagged(PUBLIC_KIND, "HE")  # another PUBLIC entry keeps "HE" in _visible_tags
+    hid = False
+
+    def hide_after_first(
+        execute: Callable[..., Any], sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal hid
+        result = execute(sql, params, many, context)
+        if not hid:
+            hid = True
+            Entry.objects.filter(pk=target).update(sensitivity_override=Sensitivity.PRIVATE)
+        return result
+
+    with connection.execute_wrapper(hide_after_first):
+        assert list_entry_tags(target, mode=PUBLIC) == []
+
+    assert hid
+    # Already hidden id still fails at the first read (404).
+    with pytest.raises(EntryNotFound):
+        list_entry_tags(target, mode=PUBLIC)
+
+
+@pytest.mark.django_db
+def test_list_tag_groups_drops_group_hidden_and_renamed_after_first_query() -> None:
+    target = tagged(PUBLIC_KIND, "HE")
+    group = Tag.objects.get(name="HE").group
+    renamed = "Nhóm bí mật CANARY-PRIVATE"
+    hid = False
+
+    def hide_and_rename_after_first(
+        execute: Callable[..., Any], sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal hid
+        result = execute(sql, params, many, context)
+        if not hid:
+            hid = True
+            Entry.objects.filter(pk=target).update(sensitivity_override=Sensitivity.PRIVATE)
+            TagGroup.objects.filter(pk=group.pk).update(name=renamed)
+        return result
+
+    with connection.execute_wrapper(hide_and_rename_after_first):
+        groups = list_tag_groups(mode=PUBLIC)
+
+    assert hid
+    assert group.pk not in {g.id for g in groups}
+    assert renamed not in {g.name for g in groups}
 
 
 # --- property: PUBLIC tag counts are the counts as if hidden entries did not exist ----

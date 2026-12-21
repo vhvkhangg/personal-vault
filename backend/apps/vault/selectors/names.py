@@ -124,7 +124,9 @@ def find_duplicates(
 
 def list_names(entry_id: UUID, *, mode: PrivacyMode) -> QuerySet[EntryName]:
     entry = get_entry(entry_id, mode=mode)
-    return EntryName.objects.filter(entry=entry).order_by("-is_primary", "id")
+    return visible_children(EntryName.objects.filter(entry=entry), mode=mode).order_by(
+        "-is_primary", "id"
+    )
 
 
 def find_live_entries(text: str, *, kind: str, mode: PrivacyMode) -> list[Entry]:

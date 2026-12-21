@@ -109,6 +109,36 @@ def test_page_selector_returns_a_tuple_of_ordered_headings(pages: tuple[Page, Pa
     assert [(heading.order, heading.text) for heading in headings] == [(1, "One"), (2, "Two")]
 
 
+def test_get_page_returns_no_headings_if_page_is_hidden_after_first_query(
+    pages: tuple[Page, Page],
+) -> None:
+    from collections.abc import Callable
+    from typing import Any
+
+    from django.db import connection
+
+    from apps.reader import selectors
+
+    main, _ = pages
+    hid = False
+
+    def hide_after_first(
+        execute: Callable[..., Any], sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal hid
+        result = execute(sql, params, many, context)
+        if not hid:
+            hid = True
+            Page.objects.filter(pk=main.pk).update(source="z-unknown")
+        return result
+
+    with connection.execute_wrapper(hide_after_first):
+        _, headings = selectors.get_page(main.pk, mode=PrivacyMode.PUBLIC)
+
+    assert hid
+    assert headings == ()
+
+
 def test_api_tree_orders_folders_pages_and_sources(pages: tuple[Page, Page]) -> None:
     client = make_owner_client()
     response = client.get("/api/reader/tree")

@@ -78,6 +78,33 @@ def test_a_match_carries_its_decision_badge_and_trash_mark() -> None:
 
 
 @pytest.mark.django_db
+def test_quick_check_drops_a_trashed_account_hidden_before_account_load() -> None:
+    from collections.abc import Callable
+
+    from django.db import connection
+
+    account = make_account(handle="kenh_bi_an")
+    vault.trash_entry(account.pk, mode=PRIVATE, now=T0)
+    hid = False
+
+    def hide_after_trash_query(
+        execute: Callable[..., Any], sql: str, params: Any, many: bool, context: Any
+    ) -> Any:
+        nonlocal hid
+        result = execute(sql, params, many, context)
+        if not hid and '"deleted_at" IS NOT NULL' in sql and "pv_primary_name" in sql:
+            hid = True
+            Entry.objects.filter(pk=account.pk).update(sensitivity_override=Sensitivity.PRIVATE)
+        return result
+
+    with connection.execute_wrapper(hide_after_trash_query):
+        result = check_account("@kenh_bi_an", mode=PUBLIC, platform_id=None)
+
+    assert hid
+    assert result.matches == []
+
+
+@pytest.mark.django_db
 def test_at_most_ten_results() -> None:
     for number in range(12):
         make_account(f"Kênh {number}", handle="cung_handle", platform=tiktok())

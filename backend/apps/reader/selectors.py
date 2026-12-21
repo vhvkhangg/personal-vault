@@ -108,7 +108,10 @@ def get_page(page_id: UUID, *, mode: PrivacyMode) -> tuple[Page, tuple[PageHeadi
         page = visible_pages(mode=mode).get(pk=page_id)
     except Page.DoesNotExist:
         raise PageNotFound from None
-    return page, tuple(page.headings.order_by("order"))
+    headings = page.headings.filter(page_id__in=visible_pages(mode=mode).values("pk")).order_by(
+        "order"
+    )
+    return page, tuple(headings)
 
 
 def page_tree(*, mode: PrivacyMode) -> list[SourceTree]:

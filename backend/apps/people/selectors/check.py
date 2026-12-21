@@ -87,15 +87,18 @@ def _matches(hits: dict[UUID, MatchedBy], *, mode: PrivacyMode) -> list[AccountM
     live = {a.pk: a for a in list_accounts(mode=mode).filter(pk__in=list(hits))}
     trashed_ids = [pk for pk in hits if pk not in live]
     trashed = {e.pk: e for e in vault.list_trash(mode=mode).filter(pk__in=trashed_ids)}
-    accounts = {
-        a.pk: a for a in Account.objects.select_related("platform").filter(pk__in=list(hits))
+    trashed_accounts = {
+        a.pk: a
+        for a in vault.in_trash(
+            Account.objects.select_related("platform").filter(pk__in=list(trashed)), mode=mode
+        )
     }
     found = []
     for pk, how in hits.items():
         row = live.get(pk) or trashed.get(pk)
-        if row is None:  # hidden: only the fixed flags tell about it
+        account = live.get(pk) or trashed_accounts.get(pk)
+        if row is None or account is None:  # hidden: only the fixed flags tell about it
             continue
-        account = accounts[pk]
         found.append(
             AccountMatch(
                 account_id=pk,

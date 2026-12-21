@@ -4,10 +4,10 @@ from uuid import UUID
 import pytest
 
 from apps.vault import services
-from apps.vault.models import EntryName, NameLanguage
+from apps.vault.models import Entry, EntryName, NameLanguage
 from apps.vault.selectors import EntryNotFound, list_names
 from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
-from shared.privacy import PrivacyMode
+from shared.privacy import PrivacyMode, Sensitivity
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 PUBLIC = PrivacyMode.PUBLIC
@@ -133,6 +133,27 @@ def test_public_entry_names_are_listed_in_public_mode() -> None:
     entry = make_entry(kind=PUBLIC_KIND)
     add(entry.pk, "Công khai")
     assert [n.text for n in list_names(entry.pk, mode=PUBLIC)] == ["Công khai"]
+
+
+@pytest.mark.django_db
+def test_list_names_filters_by_visibility_when_entry_is_hidden_before_evaluation() -> None:
+    entry = make_entry(kind=PUBLIC_KIND)
+    add(entry.pk, "Tên công khai")
+
+    names = list_names(entry.pk, mode=PUBLIC)
+    Entry.objects.filter(pk=entry.pk).update(sensitivity_override=Sensitivity.PRIVATE)
+    assert list(names) == []
+
+    # Already hidden id still fails at the first read (404).
+    with pytest.raises(EntryNotFound):
+        list_names(entry.pk, mode=PUBLIC)
+
+    # Trashing between the check and evaluation also yields no name.
+    live = make_entry(kind=PUBLIC_KIND)
+    add(live.pk, "Tên sắp vào thùng rác")
+    live_names = list_names(live.pk, mode=PUBLIC)
+    Entry.objects.filter(pk=live.pk).update(deleted_at=T0)
+    assert list(live_names) == []
 
 
 @pytest.mark.django_db

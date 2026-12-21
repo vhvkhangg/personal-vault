@@ -61,7 +61,7 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
         by_group.setdefault(tag.group_id, []).append(TagView(tag.id, tag.name, tag.visible_count))
     groups = TagGroup.objects.all()
     if mode is not PrivacyMode.PRIVATE:
-        groups = groups.filter(pk__in={tag.group_id for tag in tags})
+        groups = groups.filter(pk__in=_visible_tags(mode=mode).values("group_id"))
     ordered = sorted(groups, key=lambda g: (g.position, vietnamese_sort_key(g.name)))
     return [
         TagGroupView(group.id, group.name, group.single_choice, by_group.get(group.id, []))
@@ -72,7 +72,8 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
 def list_entry_tags(entry_id: UUID, *, mode: PrivacyMode) -> list[Tag]:
     """The entry's tags by group position, then in Vietnamese alphabet order."""
     entry = get_entry(entry_id, mode=mode)
-    tags = _visible_tags(mode=mode).filter(entry_tags__entry=entry).select_related("group")
+    live = visible(Entry.objects.filter(pk=entry.pk), mode=mode).values("pk")
+    tags = _visible_tags(mode=mode).filter(entry_tags__entry__in=live).select_related("group")
     return sorted(tags, key=lambda tag: (tag.group.position, vietnamese_sort_key(tag.name)))
 
 
