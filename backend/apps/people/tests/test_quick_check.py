@@ -289,6 +289,101 @@ def test_digits_read_from_a_link_fill_the_id_field() -> None:
 
 
 @pytest.mark.django_db
+def test_facebook_and_pixiv_profile_ids_distinguish_accounts_and_match_stored_ids() -> None:
+    facebook = Platform.objects.get(name="Facebook")
+    pixiv = Platform.objects.get(name="Pixiv")
+    weibo = Platform.objects.get(name="Weibo")
+
+    fb_by_link = make_account(
+        "FB 111", platform=facebook, handle="", url="https://www.facebook.com/profile.php?id=111"
+    )
+    fb_by_id = make_account("FB 222", platform=facebook, handle="", external_id="222")
+    pixiv_same_id = make_account("Pixiv 222", platform=pixiv, handle="", external_id="222")
+    weibo_by_id = make_account("Weibo ID", platform=weibo, handle="", external_id="987654")
+    weibo_by_handle = make_account("Weibo Handle", platform=weibo, handle="555444")
+
+    # ?id=111 and ?id=222 do not collide; query order/case/m.facebook.com all match.
+    for url in (
+        "https://www.facebook.com/profile.php?id=111&ref=x",
+        "https://www.facebook.com/profile.php?ref=x&ID=111",
+        "http://m.facebook.com/profile.php?id=111",
+    ):
+        found = check_account(url, mode=PRIVATE, platform_id=None)
+        assert [(m.account_id, m.matched_by) for m in found.matches] == [(fb_by_link.pk, "link")]
+
+    # Stored with only external_id is found from link; another platform's same id is not.
+    found_fb = check_account(
+        "https://www.facebook.com/profile.php?id=222", mode=PRIVATE, platform_id=None
+    )
+    assert [(m.account_id, m.matched_by) for m in found_fb.matches] == [(fb_by_id.pk, "id")]
+    found_pixiv = check_account(
+        "https://www.pixiv.net/member.php?id=222", mode=PRIVATE, platform_id=None
+    )
+    assert [(m.account_id, m.matched_by) for m in found_pixiv.matches] == [(pixiv_same_id.pk, "id")]
+
+    # Digits path on known platform finds both external_id-only and digits-as-handle accounts.
+    assert [
+        (m.account_id, m.matched_by)
+        for m in check_account("https://weibo.com/987654", mode=PRIVATE, platform_id=None).matches
+    ] == [(weibo_by_id.pk, "id")]
+    assert [
+        (m.account_id, m.matched_by)
+        for m in check_account("https://weibo.com/555444", mode=PRIVATE, platform_id=None).matches
+    ] == [(weibo_by_handle.pk, "handle")]
+
+    # Unknown site with digits in path gives no external_id and does not match an id-only account.
+    unknown = check_account("https://example.com/987654", mode=PRIVATE, platform_id=None)
+    assert unknown.matches == []
+    assert unknown.prefill is not None
+    assert (unknown.prefill.handle, unknown.prefill.external_id) == ("987654", None)
+
+    # New Facebook profile link prefills external_id (and no handle).
+    unmatched = check_account(
+        "https://www.facebook.com/profile.php?id=333&ref=x", mode=PUBLIC, platform_id=None
+    )
+    assert unmatched.matches == []
+    assert unmatched.prefill == selectors.Prefill(
+        platform_id=facebook.pk,
+        handle=None,
+        external_id="333",
+        url="https://www.facebook.com/profile.php?id=333&ref=x",
+        name=None,
+    )
+
+    # tiktok.com/@a?id=5 ignores the query.
+    tk = check_account("https://tiktok.com/@a?id=5", mode=PUBLIC, platform_id=None)
+    assert tk.prefill is not None
+    assert (tk.prefill.handle, tk.prefill.external_id) == ("a", None)
+
+
+@pytest.mark.django_db
+def test_hidden_profile_id_match_answers_only_the_fixed_text() -> None:
+    facebook = Platform.objects.get(name="Facebook")
+    make_account(
+        "FB CANARY-PRIVATE",
+        platform=facebook,
+        handle="",
+        external_id="777",
+        override=Sensitivity.PRIVATE,
+    )
+    hit = check_account(
+        "https://www.facebook.com/profile.php?id=777&ref=share", mode=PUBLIC, platform_id=None
+    )
+    assert (hit.matches, hit.private_exact, hit.message, hit.prefill) == (
+        [],
+        True,
+        PRIVATE_EXACT_MESSAGE,
+        None,
+    )
+    other = check_account(
+        "https://www.facebook.com/profile.php?id=888", mode=PUBLIC, platform_id=None
+    )
+    assert (other.matches, other.private_exact, other.message) == ([], False, None)
+    assert other.prefill is not None
+    assert other.prefill.external_id == "888"
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize(
     ("identity", "decision", "error"),
     [

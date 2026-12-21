@@ -7,10 +7,12 @@ import pytest
 from apps.people.links import clean_link, read
 
 TIKTOK = UUID("01a21afd-4d77-7357-b526-cc329088ca3b")
+FACEBOOK = UUID("01a21afd-4d77-7357-b526-cc33e81ba685")
 YOUTUBE = UUID("01a21afd-4d77-7357-b526-cc3817dc6d7e")
 X = UUID("01a21afd-4d77-7357-b526-cc39e29e637b")
 DOUYIN = UUID("01a21afd-4d77-7357-b526-cc311dbdfbc2")
 WEIBO = UUID("01a21afd-4d77-7357-b526-cc35fce8fcc5")
+PIXIV = UUID("01a21afd-4d77-7357-b526-cc3b9b7ef493")
 FANBOX = UUID("01a21afd-4d77-7357-b526-cc3c605b0305")
 
 
@@ -93,3 +95,39 @@ def test_the_domains_name_the_seeded_platforms() -> None:
 def test_an_unreadable_link_is_no_handle_or_id() -> None:
     odd = read("https://weibo.com\uff0fu\uff0fkenh")
     assert (odd.handle, odd.external_id) == (None, None)
+
+
+def test_account_query_keys_are_kept_and_other_queries_dropped() -> None:
+    fb_a = clean_link("https://www.facebook.com/profile.php?id=111")
+    fb_b = clean_link("https://www.facebook.com/profile.php?id=222")
+    assert fb_a != fb_b
+    assert fb_a == "facebook.com/profile.php?id=111"
+    assert clean_link("https://www.facebook.com/profile.php?id=111&ref=x") == fb_a
+    assert clean_link("https://www.facebook.com/profile.php?ref=x&ID=111") == fb_a
+    assert clean_link("http://m.facebook.com/PROFILE.PHP/?ref=x&id=111#top") == fb_a
+    assert (
+        clean_link("https://www.pixiv.net/member.php?lang=en&ID=42") == "pixiv.net/member.php?id=42"
+    )
+    assert clean_link("https://tiktok.com/@a?id=5") == "tiktok.com/@a"
+    assert clean_link("https://example.com/profile.php?id=111") == "example.com/profile.php"
+
+
+def test_read_extracts_external_id_only_on_known_platforms() -> None:
+    fb = read("https://www.facebook.com/profile.php?ref=x&id=111")
+    assert (fb.platform_id, fb.handle, fb.external_id) == (FACEBOOK, None, "111")
+
+    pixiv = read("https://www.pixiv.net/member.php?id=42")
+    assert (pixiv.platform_id, pixiv.handle, pixiv.external_id) == (PIXIV, None, "42")
+
+    weibo = read("https://weibo.com/1234567890")
+    assert (weibo.platform_id, weibo.handle, weibo.external_id) == (
+        WEIBO,
+        "1234567890",
+        "1234567890",
+    )
+
+    unknown = read("https://example.com/1234567890")
+    assert (unknown.platform_id, unknown.handle, unknown.external_id) == (None, "1234567890", None)
+
+    tiktok = read("https://tiktok.com/@a?id=5")
+    assert (tiktok.platform_id, tiktok.handle, tiktok.external_id) == (TIKTOK, "a", None)

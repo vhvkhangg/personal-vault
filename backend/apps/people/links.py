@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import unicodedata
 from dataclasses import dataclass
-from urllib.parse import SplitResult, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 from uuid import UUID
 
 URL_SCHEMES = ("http://", "https://")
@@ -39,10 +39,16 @@ NO_HANDLE_HOSTS = (
 # (`douyin.com/user/…`, `youtube.com/shorts/…`). A stop list is never complete: the
 # prefilled form is shown, so the owner sees and fixes what was read.
 NOT_HANDLES = frozenset(
-    {"user", "users", "u", "n", "i", "t", "profile", "profile.php", "people", "channel",
-     "c", "space", "watch", "video", "videos", "shorts", "live", "playlist", "posts", "post",
-     "status", "p", "reel", "reels", "stories", "share", "explore", "artworks", "en"}
+    {"user", "users", "u", "n", "i", "t", "profile", "profile.php", "member.php", "people",
+     "channel", "c", "space", "watch", "video", "videos", "shorts", "live", "playlist", "posts",
+     "post", "status", "p", "reel", "reels", "stories", "share", "explore", "artworks", "en"}
 )  # fmt: skip
+# (platform domain, normalised path) -> the query key that names the account on that page.
+ACCOUNT_QUERY_KEYS: dict[tuple[str, str], str] = {
+    ("facebook.com", "/profile.php"): "id",
+    ("fb.com", "/profile.php"): "id",
+    ("pixiv.net", "/member.php"): "id",
+}
 
 
 @dataclass(frozen=True)
@@ -74,14 +80,43 @@ def _host(parts: SplitResult) -> str:
     return host
 
 
+def _host_matches(host: str, domain: str) -> bool:
+    return host == domain or host.endswith(f".{domain}")
+
+
+def _account_query(parts: SplitResult) -> tuple[str, str] | None:
+    host = _host(parts)
+    path = unquote(parts.path).rstrip("/").lower()
+    key = next(
+        (
+            query_key
+            for (domain, expected_path), query_key in ACCOUNT_QUERY_KEYS.items()
+            if path == expected_path and _host_matches(host, domain)
+        ),
+        None,
+    )
+    if key is None or not parts.query:
+        return None
+    for query_key, value in parse_qsl(parts.query, keep_blank_values=False):
+        cleaned = unicodedata.normalize("NFC", value).strip()
+        if query_key.lower() == key and cleaned:
+            return key, cleaned
+    return None
+
+
 def clean_link(url: str) -> str:
-    """A link without scheme, `www.`/`m.`, query, fragment or trailing slash, decoded
-    and lower case, so two forms of the same profile link compare equal. "" when the
-    link cannot be read (it then matches nothing)."""
+    """A link without scheme, `www.`/`m.`, fragment or trailing slash, decoded and lower
+    case, keeping only the account-naming query key where a platform uses one. "" when
+    the link cannot be read (it then matches nothing)."""
     parts = _split(url)
     if parts is None or not _host(parts):
         return ""
-    return f"{_host(parts)}{unquote(parts.path).rstrip('/')}".lower()
+    base = f"{_host(parts)}{unquote(parts.path).rstrip('/')}"
+    account_query = _account_query(parts)
+    if account_query is not None:
+        key, value = account_query
+        return f"{base}?{key}={value}".lower()
+    return base.lower()
 
 
 def is_readable_link(url: str) -> bool:
@@ -91,7 +126,7 @@ def is_readable_link(url: str) -> bool:
 
 def _platform_for(host: str) -> UUID | None:
     for platform_id, domains in PLATFORM_DOMAINS.items():
-        if any(host == domain or host.endswith(f".{domain}") for domain in domains):
+        if any(_host_matches(host, domain) for domain in domains):
             return platform_id
     return None
 
@@ -102,7 +137,7 @@ def _handle_from(parts: SplitResult) -> str | None:
     if marked:  # an explicit "@handle" wins, even in a short link
         return marked[0].lstrip("@") or None
     host = _host(parts)
-    if any(host == short or host.endswith(f".{short}") for short in NO_HANDLE_HOSTS):
+    if any(_host_matches(host, short) for short in NO_HANDLE_HOSTS):
         return None
     first = segments[0] if segments else None
     return None if first is None or first.lower() in NOT_HANDLES else first
@@ -112,13 +147,22 @@ def read(text: str) -> Reading:
     cleaned = unicodedata.normalize("NFC", text).strip()
     parts = _split(cleaned) if cleaned.lower().startswith(URL_SCHEMES) else None
     if parts is not None and _host(parts):
+        platform_id = _platform_for(_host(parts))
+        handle = _handle_from(parts)
+        account_query = _account_query(parts)
+        external_id: str | None = None
+        if platform_id is not None:
+            if account_query is not None:
+                external_id = account_query[1]
+            elif looks_like_id(handle):
+                external_id = handle
         return Reading(
             link=clean_link(cleaned),
             url=cleaned,
-            handle=_handle_from(parts),
-            external_id=None,
+            handle=handle,
+            external_id=external_id,
             name=None,
-            platform_id=_platform_for(_host(parts)),
+            platform_id=platform_id,
         )
     token = cleaned.lstrip("@").strip()
     # An unreadable link is no handle or id (it would be the whole link); only a name.

@@ -173,14 +173,16 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
     # so: leaving the form out tells nothing more), or when nothing could be read.
     prefill = None
     if not (exact_visible or private_exact or nothing_read):
-        # Digits go to the id field, whether pasted or read from a link's path.
-        as_id = links.looks_like_id(
-            reading.external_id or (reading.handle if reading.link else None)
+        # An id from a known-platform link, or a plain digit token, fills the id field.
+        as_id = (
+            reading.external_id is not None
+            if reading.link is not None
+            else links.looks_like_id(reading.external_id)
         )
         prefill = Prefill(
             platform_id=platform,
-            handle=None if as_id else reading.handle,  # digits go to the id field
-            external_id=(reading.external_id or reading.handle) if as_id else None,
+            handle=None if as_id else reading.handle,
+            external_id=reading.external_id if as_id else None,
             url=reading.url,
             name=reading.name or reading.handle,
         )
