@@ -78,7 +78,7 @@ def _model_of(label: object) -> type[models.Model]:
         model = django_apps.get_model(label)
     except LookupError, ValueError:
         raise RefusedRecord from None
-    if model not in internal.synced_models():
+    if model._meta.label_lower != label or model not in internal.synced_models():
         raise RefusedRecord
     return model
 
@@ -105,7 +105,7 @@ def _instance(model: type[models.Model], row: object) -> models.Model:
         if column.attname in row:  # a column missing because the sender is older: default
             try:
                 values[column.attname] = column.to_python(row[column.attname])
-            except ValidationError:
+            except ValidationError, TypeError, ValueError:
                 raise RefusedRecord from None
     instance = model(**values)
     local = {f.name for f in model._meta.local_concrete_fields}
@@ -115,7 +115,7 @@ def _instance(model: type[models.Model], row: object) -> models.Model:
         for constraint in model._meta.constraints:  # the row's own checks (ranges…)
             if isinstance(constraint, models.CheckConstraint):
                 constraint.validate(model, instance, exclude=set(skip))
-    except ValidationError:
+    except ValidationError, TypeError, ValueError:
         raise RefusedRecord from None
     return instance
 
@@ -334,6 +334,11 @@ def hide_as_there(prepared: Prepared) -> bool:
     still waits. Nothing is ever made more visible here. Whether it hid."""
     nsfw = received_hide(prepared)
     return nsfw is not None and apply_hide(prepared.entity_id, nsfw=nsfw, entity=prepared.entity)
+
+
+def is_hideable(entity: str) -> bool:
+    """Whether a record type has its own visibility rule (an entry or registered private flag)."""
+    return entity == ENTRY_ENTITY or record_hides.hide_for(entity) is not None
 
 
 def received_hide(prepared: Prepared) -> bool | None:

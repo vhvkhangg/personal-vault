@@ -12,19 +12,34 @@ command. Errors are fixed texts, never a record value or the passphrase.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
+from hashlib import sha256
 from uuid import UUID
 
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, records
-from apps.sync.models import Machine, OutgoingBundle, ProblemKind, ReceivedBundle, SyncProblem
-from apps.sync.services.apply import apply_received, enforce_pending_hides, verified_hides
+from apps.sync.models import (
+    Machine,
+    OutgoingBundle,
+    ProblemKind,
+    ReceivedBundle,
+    SeenBundle,
+    SyncProblem,
+    merge_hides,
+)
+from apps.sync.services.apply import (
+    apply_received,
+    enforce_pending_hides,
+    verified_hides,
+    verified_own_hides,
+)
 from apps.sync.services.lost import (
     finish_own_give_up,
     give_up_own,
@@ -35,6 +50,8 @@ from apps.sync.services.lost import (
     note_ask,
 )
 from apps.vault import services as vault
+
+logger = logging.getLogger("sync.transfer")
 
 
 class SyncError(Exception):
@@ -287,7 +304,7 @@ _PROBLEM_OF = {
 
 
 def _other_machines(session: Session) -> dict[str, dict[int, str]]:
-    """Each other machine seen in the folder → its bundle files by number."""
+    """Each other machine seen in the folder or read-ahead table → its bundle files by number."""
     others: dict[str, dict[int, str]] = {}
     for name in session.names:
         machine = bundle.parse_machine_file_name(name)
@@ -296,6 +313,8 @@ def _other_machines(session: Session) -> dict[str, dict[int, str]]:
         parsed = bundle.parse_bundle_file_name(name)
         if parsed is not None:
             others.setdefault(parsed[0], {})[parsed[1]] = name
+    for machine in SeenBundle.objects.values_list("machine", flat=True).distinct():
+        others.setdefault(machine, {})
     others.pop(session.machine.name, None)
     return others
 
@@ -313,15 +332,121 @@ def _passphrase_matches(session: Session, machine: str) -> bool:
 
 
 @sensitive_variables()
-def _read_checked(session: Session, machine: str, sequence: int, name: str) -> bundle.Bundle:
-    opened = bundle.read_bundle(session.folder.read(name), secret=session.secret)
+def _open_checked(data: bytes, *, machine: str, sequence: int, secret: str) -> bundle.Bundle:
+    opened = bundle.read_bundle(data, secret=secret)
     if (opened.machine, opened.sequence) != (machine, sequence):
         raise bundle.UnknownBundleFormat
     return opened
 
 
 @sensitive_variables()
-def _record_receipt(session: Session, opened: bundle.Bundle, *, now: datetime) -> bool:
+def _read_checked(session: Session, machine: str, sequence: int, name: str) -> bundle.Bundle:
+    return _open_checked(
+        session.folder.read(name), machine=machine, sequence=sequence, secret=session.secret
+    )
+
+
+@sensitive_variables()
+def _save_seen(opened: bundle.Bundle, *, digest: str) -> None:
+    """Remember a readable peer bundle seen ahead of a gap, without receiving it."""
+    with transaction.atomic():
+        if ReceivedBundle.objects.filter(machine=opened.machine, sequence=opened.sequence).exists():
+            return
+        found = verified_hides(opened)
+        seen = SeenBundle.objects.filter(machine=opened.machine, sequence=opened.sequence).first()
+        if seen is None:
+            SeenBundle.objects.create(
+                machine=opened.machine,
+                sequence=opened.sequence,
+                digest=digest,
+                gives_up=opened.gives_up,
+                hides=found,
+            )
+        else:
+            if seen.digest != digest:
+                seen.replaced = True
+            seen.digest = digest
+            seen.gives_up = opened.gives_up
+            seen.hides = merge_hides(seen.hides, found)
+            seen.save(update_fields=["digest", "gives_up", "hides", "replaced"])
+        enforce_pending_hides()
+
+
+@sensitive_variables()
+def _read_ahead_or_close_gap(
+    session: Session, *, machine: str, number: int, name: str, gap: int
+) -> tuple[bundle.Bundle, str] | None:
+    """Read a peer file after a gap: return it with its digest when it closes `gap`, else save."""
+    try:
+        data = session.folder.read(name)
+    except OSError:
+        return None
+    digest = sha256(data).hexdigest()
+    seen = SeenBundle.objects.filter(machine=machine, sequence=number).first()
+    if (
+        seen is not None
+        and seen.digest == digest
+        and (seen.gives_up is None or seen.gives_up > gap)
+    ):
+        return None
+    try:
+        opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
+    except bundle.BundleError:
+        return None
+    if opened.gives_up is not None and opened.gives_up <= gap:
+        return opened, digest
+    _save_seen(opened, digest=digest)
+    return None
+
+
+@sensitive_variables()
+def _read_ahead_machine(session: Session, machine: str, files: dict[int, str]) -> None:
+    """Read a peer's unreceived files in order to save hides, stopping at the first failure."""
+    sequence = last_received_sequence(machine) + 1
+    for number, name in sorted(files.items()):
+        if number < sequence:
+            continue
+        try:
+            data = session.folder.read(name)
+        except OSError:
+            break
+        digest = sha256(data).hexdigest()
+        seen = SeenBundle.objects.filter(machine=machine, sequence=number).first()
+        if seen is not None and seen.digest == digest:
+            continue
+        try:
+            opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
+        except bundle.BundleError:
+            break
+        _save_seen(opened, digest=digest)
+
+
+@sensitive_variables()
+def read_ahead_others() -> None:
+    """Best-effort hide read-ahead for every peer when sync stops on a SyncError."""
+    try:
+        machine = Machine.objects.first()
+        secret = adapters.keys.get()
+        folder = adapters.sync_folder()
+        if machine is None or secret is None or folder is None:
+            return
+        names = folder.names()
+        session = Session(machine=machine, secret=secret, folder=folder, names=names)
+        others = _other_machines(session)
+    except OSError, DatabaseError:
+        logger.warning("read-ahead skipped: could not read sync state or folder")
+        return
+    for peer, files in sorted(others.items()):
+        try:
+            _read_ahead_machine(session, peer, files)
+        except DatabaseError:
+            logger.warning("read-ahead stopped for %s", peer)
+
+
+@sensitive_variables()
+def _record_receipt(
+    session: Session, opened: bundle.Bundle, *, digest: str | None = None, now: datetime
+) -> bool:
     machine, sequence = opened.machine, opened.sequence
     own = machine == session.machine.name
     with transaction.atomic():
@@ -347,9 +472,19 @@ def _record_receipt(session: Session, opened: bundle.Bundle, *, now: datetime) -
                     before=sequence,
                     now=now,
                 )
-            hides = verified_hides(opened)
-            for identifier, nsfw in taken_hides.items():
-                hides[identifier] = hides.get(identifier, False) or nsfw
+            seen = SeenBundle.objects.filter(machine=machine, sequence=sequence).first()
+            replaced = seen is not None and (seen.replaced or seen.digest != digest)
+            seen_hides = seen.hides if seen is not None and replaced else {}
+            if seen is not None:
+                seen.delete()
+            own_hides = verified_hides(opened)
+            dropped_seen = {
+                key: nsfw
+                for key, nsfw in seen_hides.items()
+                if key not in own_hides or (nsfw and not own_hides[key])
+            }
+            taken_hides = merge_hides(taken_hides, dropped_seen)
+            hides = merge_hides(own_hides, taken_hides)
             if hides:
                 received.pending_hides = hides
                 received.taken_hides = taken_hides
@@ -367,6 +502,7 @@ def _pull_machine(
 ) -> tuple[int, bool]:
     own = machine == session.machine.name
     if not own and not _passphrase_matches(session, machine):
+        _read_ahead_machine(session, machine, files)
         set_problem(machine, ProblemKind.OTHER_PASSPHRASE, sequence=None, now=now)
         return 0, False
     sequence = max(last_received_sequence(machine), session.machine.sequence if own else 0) + 1
@@ -380,20 +516,32 @@ def _pull_machine(
             stuck = True
             if own:
                 break
-        try:
-            opened = _read_checked(session, machine, number, name)
-        except (OSError, bundle.BundleError) as error:
-            if number == sequence:
+        if number > sequence:
+            found = _read_ahead_or_close_gap(
+                session, machine=machine, number=number, name=name, gap=sequence
+            )
+            if found is None:
+                continue
+            opened, digest = found
+        else:
+            try:
+                data = session.folder.read(name)
+                opened = _open_checked(
+                    data, machine=machine, sequence=number, secret=session.secret
+                )
+            except (OSError, bundle.BundleError) as error:
                 set_problem(machine, _opening_problem(error), sequence=sequence, now=now)
                 stuck = True
-            if own:
-                break
-            continue
-        if number > sequence and (opened.gives_up is None or opened.gives_up > sequence):
-            continue
-        received += _record_receipt(session, opened, now=now)
+                if own:
+                    break
+                continue
+            digest = sha256(data).hexdigest()
+        received += _record_receipt(session, opened, digest=digest, now=now)
         sequence, stuck = number + 1, False
     if stuck:
+        return received, False
+    if not own and SeenBundle.objects.filter(machine=machine, sequence__gte=sequence).exists():
+        set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
         return received, False
     # Apply may still need to retry one of the already received files.
     SyncProblem.objects.filter(
@@ -594,7 +742,7 @@ def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> Ca
     # A local hide must descend from the replayed revision, including entries created
     # by the intact prefix. The candidate stays offline throughout catch-up.
     # A clash with the backup can prevent the lost version's sensitivity being read.
-    hides = {number: verified_hides(row) for number, row in opened.items() if number >= first}
+    hides = {number: verified_own_hides(row) for number, row in opened.items() if number >= first}
     finish_own_give_up(first=first, hides=hides)
     return CatchUp(given_up=range(first, last + 1))
 
@@ -615,6 +763,7 @@ def pull(*, now: datetime) -> int:
     try:
         session = open_session(now=now)
     except OtherMachinePassphrase:
+        read_ahead_others()
         return 0
     return pull_others(session, now=now)
 

@@ -29,7 +29,7 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters, bundle
+from apps.sync import adapters, bundle, selectors
 from apps.sync.models import (
     Conflict,
     ConflictClosed,
@@ -40,6 +40,7 @@ from apps.sync.models import (
     SyncProblem,
     Tombstone,
     hide_key,
+    merge_hides,
     parse_hide_key,
 )
 from apps.sync.services.lost import (
@@ -59,6 +60,7 @@ from apps.vault.replica import (
     dependents,
     hide_as_there,
     hide_entry,
+    is_hideable,
     link_exists,
     local_rev,
     outbox_ancestors,
@@ -70,6 +72,7 @@ from apps.vault.replica import (
     write_received,
 )
 from shared.ids import new_id
+from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("sync.apply")
 
@@ -516,20 +519,42 @@ def _checked_items(opened: bundle.Bundle, *, shapes: Shapes) -> list[_Item]:
 
 
 @sensitive_variables()
-def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
-    """Read checked items' hides, failing closed when a trial write cannot assess them."""
+def _checked_changes(opened: bundle.Bundle) -> Iterator[_Item]:
     shapes = current_shapes()
-    hides: dict[str, bool] = {}
     for raw in opened.changes:
         try:
-            item = _check(raw, shapes)
+            yield _check(raw, shapes)
         except RefusedRecord, ValueError:
             continue  # The apply step will report the refused bundle.
+
+
+@sensitive_variables()
+def verified_own_hides(opened: bundle.Bundle) -> dict[str, bool]:
+    """Read checked upsert hides from this machine's own bundles.
+
+    Own tombstones are excluded: turning an own delete into a local hide during a
+    give-up would clash with the peer's send-back.
+    """
+    hides: dict[str, bool] = {}
+    for item in _checked_changes(opened):
         if item.prepared is not None:
             nsfw = received_hide(item.prepared)
             if nsfw is not None:
-                key = hide_key(item.entity, item.entity_id)
-                hides[key] = hides.get(key, False) or nsfw
+                hides = merge_hides(hides, {hide_key(item.entity, item.entity_id): nsfw})
+    return hides
+
+
+@sensitive_variables()
+def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
+    """Read checked hides from a peer bundle, including tombstones of hideable types."""
+    hides: dict[str, bool] = {}
+    for item in _checked_changes(opened):
+        if item.prepared is not None:
+            nsfw = received_hide(item.prepared)
+            if nsfw is not None:
+                hides = merge_hides(hides, {hide_key(item.entity, item.entity_id): nsfw})
+        elif is_hideable(item.entity):
+            hides = merge_hides(hides, {hide_key(item.entity, item.entity_id): False})
     return hides
 
 
@@ -749,7 +774,9 @@ def _apply_waiting(
                     defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
                               "seen_at": now},
                 )  # fmt: skip
-                _hide_from_waiting(waiting[index:], folder=folder, secret=secret, scanned=scanned)
+                _hide_from_waiting(
+                    waiting[index:], folder=folder, secret=secret, scanned=scanned, own=own
+                )
                 break
             if outcome == _BundleOutcome.APPLIED:
                 applied += 1
@@ -762,7 +789,7 @@ def _apply_waiting(
 @sensitive_variables()
 def _hide_from_waiting(
     waiting: list[ReceivedBundle], *, folder: adapters.SyncFolder, secret: str,
-    scanned: set[UUID],
+    scanned: set[UUID], own: str | None,
 ) -> None:  # fmt: skip
     unread = [received for received in waiting if received.pk not in scanned]
     if not unread:
@@ -773,7 +800,8 @@ def _hide_from_waiting(
     for received in unread:
         scanned.add(received.pk)
         try:
-            found = verified_hides(_read_bundle(received, folder=folder, secret=secret))
+            read_hides = verified_own_hides if received.machine == own else verified_hides
+            found = read_hides(_read_bundle(received, folder=folder, secret=secret))
             if not found:
                 continue
             with transaction.atomic():
@@ -781,7 +809,7 @@ def _hide_from_waiting(
                 saved = row.values_list("pending_hides", flat=True).first()
                 if saved is None:
                     continue
-                merged = saved | {key: saved.get(key, False) or nsfw for key, nsfw in found.items()}
+                merged = merge_hides(saved, found)
                 if merged != saved:
                     row.update(pending_hides=merged)
                     enforce_pending_hides()
@@ -791,24 +819,19 @@ def _hide_from_waiting(
 
 def enforce_pending_hides() -> None:
     """Keep waiting hides provisional and record taken hides once their entries arrive."""
-    waiting: dict[str, bool] = {}
     taken: dict[str, bool] = {}
-    applied = []
-    for row in ReceivedBundle.objects.exclude(pending_hides={}):
-        if row.applied_at is None:
-            hides = waiting
-        else:
-            hides = taken
-            applied.append(row)
-        for identifier, nsfw in row.pending_hides.items():
-            hides[identifier] = hides.get(identifier, False) or nsfw
+    applied = list(
+        ReceivedBundle.objects.filter(applied_at__isnull=False).exclude(pending_hides={})
+    )
+    for row in applied:
+        taken = merge_hides(taken, row.pending_hides)
     absent = apply_taken_hides(taken)
     for row in applied:
         remaining = {key: nsfw for key, nsfw in row.pending_hides.items() if key in absent}
         if remaining != row.pending_hides:
             row.pending_hides = remaining
             row.save(update_fields=["pending_hides"])
-    for identifier, nsfw in waiting.items():
+    for identifier, nsfw in selectors.waiting_hides(mode=PrivacyMode.PRIVATE).items():
         entity, record_id = parse_hide_key(identifier)
         stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
 

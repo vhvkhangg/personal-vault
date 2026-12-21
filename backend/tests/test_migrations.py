@@ -160,6 +160,38 @@ def test_sync_taken_hides_migrates_without_changing_existing_pending_hides() -> 
 
 
 @pytest.mark.django_db(transaction=True)
+def test_sync_seen_bundle_migrates_forward_and_backward() -> None:
+    from apps.sync.models import ReceivedBundle, SeenBundle
+
+    previous = ("sync", "0014_outgoing_bundle")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_receipt = old_apps.get_model("sync", "ReceivedBundle")
+    pk = old_receipt.objects.create(
+        machine="peer", sequence=1, received_at=datetime(2026, 12, 22, tzinfo=UTC),
+    ).pk  # fmt: skip
+    try:
+        call_command("migrate", "sync", verbosity=0)
+        assert "sync_seenbundle" in connection.introspection.table_names()
+        row = SeenBundle.objects.create(
+            machine="peer",
+            sequence=3,
+            digest="a" * 64,
+            gives_up=None,
+            hides={str(new_id()): False},
+        )
+        assert SeenBundle.objects.get(pk=row.pk).sequence == 3
+        assert SeenBundle.objects.get(pk=row.pk).replaced is False
+        assert ReceivedBundle.objects.filter(pk=pk).exists()
+        call_command("migrate", *previous, verbosity=0)
+        assert "sync_seenbundle" not in connection.introspection.table_names()
+        assert old_receipt.objects.filter(pk=pk).exists()
+    finally:
+        call_command("migrate", "sync", verbosity=0)
+    assert "sync_seenbundle" in connection.introspection.table_names()
+
+
+@pytest.mark.django_db(transaction=True)
 def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() -> None:
     # transaction=True tests start from flushed tables, so apply the seed here.
     call_command("migrate", "vault", "0006", verbosity=0)

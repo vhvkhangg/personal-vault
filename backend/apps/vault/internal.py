@@ -81,6 +81,7 @@ NOT_SYNCED = frozenset(
         "sync.machine",
         "sync.outgoingbundle",
         "sync.receivedbundle",
+        "sync.seenbundle",
         "sync.syncproblem",
         "sync.conflict",
         "sync.tombstone",

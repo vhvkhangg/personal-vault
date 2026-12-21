@@ -25,6 +25,14 @@ def parse_hide_key(key: str) -> tuple[str, uuid.UUID]:
     return ENTRY_ENTITY, uuid.UUID(key)
 
 
+def merge_hides(base: dict[str, bool], added: dict[str, bool]) -> dict[str, bool]:
+    """Combine hide maps so hides only grow and NSFW wins over plain PRIVATE."""
+    merged = dict(base)
+    for key, nsfw in added.items():
+        merged[key] = merged.get(key, False) or bool(nsfw)
+    return merged
+
+
 class BackupProblem(models.TextChoices):
     NOT_SET_UP = "not_set_up", "Máy này chưa thiết lập đồng bộ: chạy manage.py sync_setup."
     FOLDER = "folder", "Không đọc, ghi hoặc dọn được thư mục sao lưu (PV_SYNC_DIR)."
@@ -106,6 +114,37 @@ class ReceivedBundle(models.Model):
                 fields=["machine", "sequence"],
                 name="sync_received_once",
                 violation_error_message="Gói này đã nhận rồi.",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.machine}-{self.sequence}"
+
+
+class SeenBundle(models.Model):
+    """A readable peer bundle seen ahead of a gap, never a receipt.
+
+    Keeps the file's SHA-256 digest and `gives_up` so later pulls skip re-opening unchanged
+    files, and its verified hides so they stay enforced until receipt or give-up.
+    """
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    machine = models.CharField(verbose_name="máy gửi", max_length=MACHINE_NAME_MAX_LENGTH)
+    sequence = models.PositiveIntegerField(verbose_name="gói số")
+    digest = models.CharField(verbose_name="mã băm", max_length=64)
+    replaced = models.BooleanField(verbose_name="đã bị thay", default=False)
+    gives_up = models.PositiveIntegerField(verbose_name="bỏ từ gói", null=True, blank=True)
+    # Record hide key (`hide_key`) to NSFW flag, same shape as `ReceivedBundle.pending_hides`.
+    hides = models.JSONField(verbose_name="lệnh ẩn", default=dict, blank=True)
+
+    class Meta:
+        verbose_name = "gói đọc trước"
+        verbose_name_plural = "gói đọc trước"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["machine", "sequence"],
+                name="sync_seen_once",
+                violation_error_message="Gói này đã đọc trước rồi.",
             )
         ]
 

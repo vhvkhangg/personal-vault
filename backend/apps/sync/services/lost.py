@@ -11,6 +11,7 @@ from uuid import UUID
 
 from django.db import models, transaction
 
+from apps.sync import selectors
 from apps.sync.models import (
     ASKABLE,
     AppliedChange,
@@ -18,13 +19,15 @@ from apps.sync.models import (
     GiveUp,
     Machine,
     ReceivedBundle,
+    SeenBundle,
     SyncProblem,
-    hide_key,
+    merge_hides,
     parse_hide_key,
 )
 from apps.vault import services as vault
 from apps.vault.replica import apply_hide, local_rev, restamp, stamp_pending_hide
 from shared.ids import new_id
+from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("sync.lost")
 
@@ -116,9 +119,7 @@ def apply_taken_hides(hides: dict[str, bool]) -> set[str]:
 def _has_provisional_hide(entity: str, entity_id: UUID) -> bool:
     # A waiting bundle or held version may have stamped the record without a new rev.
     return (
-        ReceivedBundle.objects.filter(
-            applied_at__isnull=True, pending_hides__has_key=hide_key(entity, entity_id)
-        ).exists()
+        selectors.pending_record_hide(entity, entity_id, mode=PrivacyMode.PRIVATE) is not None
         or Conflict.objects.filter(
             entity=entity, entity_id=entity_id, closed_at__isnull=True
         ).exists()
@@ -142,8 +143,7 @@ def finish_own_give_up(*, first: int, hides: dict[int, dict[str, bool]]) -> None
     """After replay, preserve the readable hides and declare the loss."""
     strictest: dict[str, bool] = {}
     for saved in hides.values():
-        for identifier, nsfw in saved.items():
-            strictest[identifier] = strictest.get(identifier, False) or nsfw
+        strictest = merge_hides(strictest, saved)
     absent = apply_taken_hides(strictest)
     if absent:
         machine = Machine.objects.get().name
@@ -181,11 +181,14 @@ def give_up_received(machine: str, *, first: int, before: int, now: datetime) ->
         seen.add(row.sequence)
         if row.applied_at is not None:
             continue
-        for identifier, nsfw in row.pending_hides.items():
-            hides[identifier] = hides.get(identifier, False) or nsfw
+        hides = merge_hides(hides, row.pending_hides)
         row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
         row.taken_hides = {}
         row.save(update_fields=["given_up_at", "applied_at", "pending_hides", "taken_hides"])
+    seen_rows = SeenBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
+    for seen_hides in seen_rows.values_list("hides", flat=True):
+        hides = merge_hides(hides, seen_hides)
+    seen_rows.delete()
     missing = (number for number in range(first, before) if number not in seen)
     for numbers in batched(missing, 500, strict=False):
         ReceivedBundle.objects.bulk_create([

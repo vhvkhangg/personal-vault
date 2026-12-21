@@ -222,13 +222,11 @@ def _sync_now(*, now: datetime) -> SyncResult:
             received=received,
             applied=applied,
         )
-    except (
-        transfer.SameMachineName,
-        transfer.PassphraseChanged,
-        transfer.SyncFolderFailed,
-    ) as error:
-        if machine is not None:
-            transfer.set_problem(machine.name, _OWN_PROBLEMS[type(error)], sequence=None, now=now)
+    except transfer.SyncError as error:
+        problem = _OWN_PROBLEMS.get(type(error))
+        if machine is not None and problem is not None:
+            transfer.set_problem(machine.name, problem, sequence=None, now=now)
+        transfer.read_ahead_others()
         raise
     SyncProblem.objects.filter(kind__in=[*_OWN_PROBLEMS.values(), ProblemKind.UNEXPECTED]).delete()
     return result

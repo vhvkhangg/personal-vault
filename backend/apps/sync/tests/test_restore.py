@@ -495,20 +495,28 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
         assert {str(edited.rev), str(fourth_rev), str(tail_revs[edited.pk])} <= history
         assert set(returned_edit["earlier_revs"]) == history - {returned_edit["rev"]}
     else:
-        assert services.sync_now(now=NOW).sent is None
+        # Reading ahead bundle 5 inherited its hide of `already`; bundle 6 omitted `already`,
+        # so the peer sends only that fail-closed local hide, not a send-back of the missed tail.
+        assert services.sync_now(now=NOW).sent == 1
+        reply = bundle.read_bundle((drive / "laptop-000001.age").read_bytes(), secret=SECRET)
+        [only] = reply.changes
+        assert (only["id"], only["base_rev"]) == (str(already.pk), str(already.rev))
+        assert only["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
         reply_range = GiveUp.objects.get(machine="desktop")
         assert (reply_range.from_sequence, reply_range.before_sequence, reply_range.resent_in) == (
             4, 6, None,
         )  # fmt: skip
 
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).applied == int(peer_has_tail)
+    assert services.sync_now(now=NOW).applied == 1
     assert Entry.objects.get(pk=edited.pk).rev == (
         tail_revs[edited.pk] if peer_has_tail else edited.rev
     )
+    assert not Conflict.objects.filter(entity_id=already.pk, closed_at__isnull=True).exists()
     held = Conflict.objects.filter(entity_id=hidden.pk, closed_at__isnull=True)
     assert held.count() == int(peer_has_tail)
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=hidden.pk).exists()
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=already.pk).exists()
 
 
 def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
@@ -2566,3 +2574,28 @@ def test_peer_commit_does_not_expose_a_pending_private_replay(
     monkeypatch.setattr(adapters, "sync_folder", lambda: ObservedFolder(drive))
     assert services.sync_now(now=NOW).applied == 2
     assert visibility_at_peer_commit == [True]
+
+
+def test_own_give_up_does_not_hide_a_deleted_record_from_a_given_up_own_file(
+    restore_files: Path, drive: Path
+) -> None:
+    story = make_fiction("Truyện xóa trong gói bỏ hẳn", override=Sensitivity.PUBLIC)
+    other = make_fiction("Truyện sửa ở gói mất")
+    assert services.sync_now(now=NOW - timedelta(days=1)).sent == 1
+    name = services.backup_now(now=NOW - timedelta(days=1))
+    story_rev = story.rev
+
+    update_fiction(other.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 2})
+    assert services.sync_now(now=NOW).sent == 2
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+
+    (drive / "desktop-000002.age").unlink()
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=StringIO())
+    _load_test_db(restore_files)
+
+    assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    assert Entry.objects.get(pk=story.pk).rev == story_rev
+    assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()

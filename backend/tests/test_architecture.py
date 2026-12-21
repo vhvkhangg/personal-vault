@@ -100,6 +100,7 @@ ALLOWED_NAMES = {
         "current_shapes",
         "delete_received",
         "hide_as_there",
+        "is_hideable",
         "link_exists",
         "local_rev",
         "outbox_ancestors",

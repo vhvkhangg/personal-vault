@@ -102,6 +102,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
     "sync.outgoingbundle": (NOT_SYNCED, "sealed bundle of this machine waiting to reach PV-Sync"),
     "sync.receivedbundle": (NOT_SYNCED, "what this machine received; each keeps its own"),
+    "sync.seenbundle": (NOT_SYNCED, "readable peer bundles seen ahead of a gap; local hides only"),
     "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
     "sync.conflict": (NOT_SYNCED, "this machine's queue; resolving it writes a change"),
     "sync.tombstone": (NOT_SYNCED, "what this machine deleted on the other's word"),

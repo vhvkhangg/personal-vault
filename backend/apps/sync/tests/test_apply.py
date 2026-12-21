@@ -1226,3 +1226,212 @@ def test_clean_delete_applies_without_hiding_other_records(desktop: Path) -> Non
     assert [row.pk for row in media_selectors.list_media(kept_story.pk, mode=PUBLIC)] == [
         kept_photo.pk
     ]
+
+
+# --- waiting peer deletes hide at once (pre9-7) ---------------------------------------
+
+
+@pytest.mark.django_db
+def test_waiting_delete_beside_refused_item_hides_entry_and_image_but_not_tag(
+    desktop: Path,
+) -> None:
+    public_client = make_owner_client()
+    story = make_fiction("Truyện xóa chờ áp dụng CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    host = make_fiction("Truyện giữ ảnh", override=Sensitivity.PUBLIC)
+    [photo] = media_services.add_media(
+        host.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+    )
+    assert photo.is_primary
+    group = vault.create_group(mode=PRIVATE, name="Nhóm xóa")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag xóa")
+    story_rev, photo_rev = story.rev, photo.rev
+
+    deliver(
+        desktop,
+        [
+            item(ENTRY_ENTITY, story.pk, base=story_rev, rev=new_id(), record=None,
+                 operation="tombstone"),
+            item(MEDIA_ENTITY, photo.pk, base=photo_rev, rev=new_id(), record=None,
+                 operation="tombstone"),
+            item("vault.tag", tag.pk, base=tag.rev, rev=new_id(), record=None,
+                 operation="tombstone"),
+            {},
+        ],
+    )  # fmt: skip
+
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=1)
+    assert waiting.pending_hides == {str(story.pk): False, f"{MEDIA_ENTITY}:{photo.pk}": False}
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    story.refresh_from_db()
+    assert story.rev == story_rev
+    photo.refresh_from_db()
+    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, photo_rev)
+    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+    assert Tag.objects.filter(pk=tag.pk).exists()
+
+    assert services.apply_received(now=NOW) == 0
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+
+    # The bundle file vanishes: both stay hidden from the saved pending hides.
+    (desktop / bundle.bundle_file_name("laptop", 1)).unlink()
+    assert services.apply_received(now=NOW) == 0
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+
+
+@pytest.mark.django_db
+def test_waiting_delete_keeps_nsfw_hide_from_same_bundle(desktop: Path) -> None:
+    story = make_fiction("Truyện NSFW và xóa CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    _, nsfw_edit = _laptop_edit(story.pk, nsfw=True)
+    gone = item(
+        ENTRY_ENTITY, story.pk, base=nsfw_edit["rev"], rev=new_id(), record=None,
+        operation="tombstone",
+    )  # fmt: skip
+    deliver(desktop, [nsfw_edit, gone, {}])
+
+    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=1)
+    assert waiting.pending_hides == {str(story.pk): True}
+    assert Entry.objects.get(pk=story.pk).nsfw is True
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, choice: str) -> None:
+    public_client = make_owner_client()
+    story = make_fiction("Truyện xóa xung đột CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    host = make_fiction("Truyện chứa ảnh", override=Sensitivity.PUBLIC)
+    [first, photo] = media_services.add_media(
+        host.pk,
+        mode=PRIVATE,
+        files=[upload(), upload(data=private_picture(color="blue"))],
+        private=False,
+    )
+    story_base, photo_base = story.rev, photo.rev
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
+    media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
+    story.refresh_from_db()
+    photo.refresh_from_db()
+    story_edited, photo_edited = story.rev, photo.rev
+
+    tombstones = [
+        item(ENTRY_ENTITY, story.pk, base=story_base, rev=new_id(), record=None,
+             operation="tombstone"),
+        item(MEDIA_ENTITY, photo.pk, base=photo_base, rev=new_id(), record=None,
+             operation="tombstone"),
+    ]  # fmt: skip
+    deliver(desktop, [*tombstones, {}])
+    assert services.apply_received(now=NOW) == 0
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+
+    repaired = bundle.make_bundle(tombstones, machine="laptop", sequence=1, now=NOW, secret=SECRET)
+    (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(repaired)
+    assert services.apply_received(now=NOW) == 1
+
+    story_conflict = _open_conflict(story.pk)
+    photo_conflict = _open_conflict(photo.pk)
+    assert (story_conflict.kind, photo_conflict.kind) == (
+        ConflictKind.DELETED_THERE, ConflictKind.DELETED_THERE
+    )  # fmt: skip
+    assert Entry.objects.get(pk=story.pk).rev == story_edited
+    assert Media.objects.get(pk=photo.pk).rev == photo_edited
+
+    if choice == "keep":
+        services.keep_here(
+            story_conflict.pk, mode=PRIVATE, seen=_resolve_seen(story_conflict), now=NOW
+        )
+        services.keep_here(
+            photo_conflict.pk, mode=PRIVATE, seen=_resolve_seen(photo_conflict), now=NOW
+        )
+        assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+        photo.refresh_from_db()
+        assert (photo.is_private, photo.is_primary) == (True, False)
+        _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+    else:
+        services.take_there(
+            story_conflict.pk, mode=PRIVATE, seen=_resolve_seen(story_conflict), now=NOW
+        )
+        services.take_there(
+            photo_conflict.pk, mode=PRIVATE, seen=_resolve_seen(photo_conflict), now=NOW
+        )
+        assert not Entry.objects.filter(pk=story.pk).exists()
+        assert not Media.objects.filter(pk=photo.pk).exists()
+    first.refresh_from_db()
+    assert not first.is_private
+
+
+@pytest.mark.django_db
+def test_clean_delete_leaves_no_conflict_or_waiting_hide(desktop: Path) -> None:
+    story = make_fiction("Truyện xóa sạch không còn ẩn chờ", override=Sensitivity.PUBLIC)
+    host = make_fiction("Truyện giữ lại", override=Sensitivity.PUBLIC)
+    [photo] = media_services.add_media(
+        host.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+    )
+    deliver(
+        desktop,
+        [
+            item(ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None,
+                 operation="tombstone"),
+            item(MEDIA_ENTITY, photo.pk, base=photo.rev, rev=new_id(), record=None,
+                 operation="tombstone"),
+        ],
+    )  # fmt: skip
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert services.apply_received(now=NOW) == 1
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert not Media.objects.filter(pk=photo.pk).exists()
+    assert not Conflict.objects.exists()
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=1).pending_hides == {}
+    assert selectors.pending_record_hide(ENTRY_ENTITY, story.pk, mode=PRIVATE) is None
+    assert selectors.pending_record_hide(MEDIA_ENTITY, photo.pk, mode=PRIVATE) is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("peer_override", [Sensitivity.PUBLIC, Sensitivity.PRIVATE])
+def test_delete_in_two_then_record_back_in_three_keeps_peer_sensitivity(
+    desktop: Path, peer_override: Sensitivity
+) -> None:
+    story = make_fiction("Truyện xóa rồi quay lại CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    saved = record_now(ENTRY_ENTITY, story.pk)
+    assert saved is not None
+    saved["entry"]["sensitivity_override"] = peer_override
+    tombstone_rev = new_id()
+    back_rev = new_id()
+    gone = item(
+        ENTRY_ENTITY, story.pk, base=story.rev, rev=tombstone_rev, record=None,
+        operation="tombstone",
+    )  # fmt: skip
+    back = item(
+        ENTRY_ENTITY, story.pk, base=tombstone_rev, rev=back_rev,
+        record=with_rev(saved, back_rev),
+    )  # fmt: skip
+
+    deliver(desktop, [], [gone], [back])
+    assert services.apply_received(now=NOW) == 3
+
+    assert not Conflict.objects.exists()
+    assert Entry.objects.get(pk=story.pk).rev == back_rev
+    is_public = vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert is_public == (peer_override == Sensitivity.PUBLIC)
+    assert not ReceivedBundle.objects.exclude(pending_hides={}).exists()
+
+
+@pytest.mark.django_db
+def test_own_waiting_delete_does_not_hide_local_entry(desktop: Path) -> None:
+    story = make_fiction("Truyện xóa trong gói của chính máy này", override=Sensitivity.PUBLIC)
+    story_rev = story.rev
+    gone = item(
+        ENTRY_ENTITY, story.pk, base=story_rev, rev=new_id(), record=None, operation="tombstone"
+    )
+    desktop.mkdir(parents=True, exist_ok=True)
+    for sequence, items in ((1, [{}]), (2, [gone])):
+        data = bundle.make_bundle(
+            items, machine="desktop", sequence=sequence, now=NOW, secret=SECRET
+        )
+        (desktop / bundle.bundle_file_name("desktop", sequence)).write_bytes(data)
+        ReceivedBundle.objects.create(machine="desktop", sequence=sequence, received_at=NOW)
+
+    assert services.apply_received(now=NOW) == 0
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert ReceivedBundle.objects.get(machine="desktop", sequence=2).pending_hides == {}
