@@ -15,6 +15,9 @@ environment that is already in the folder:
 `.venv\Scripts\python.exe -m pytest <paths>`, `.venv\Scripts\python.exe scripts\check.py
 --only <step>` (`format`, `lint`, `types`, `imports`, `migrations`, `django`, `messages`),
 `.venv\Scripts\ruff.exe format <files>`.
+A test that starts an async event loop needs a local socket too and waits for ever here:
+leave it out (`-k "not async_login"`) and name it in the report. A focused run that is
+silent for 5 minutes hangs: stop it, find the test with `-v`, never just start it again.
 Windows refuses renames in the sandbox's temp folder, so give pytest
 `--basetemp=.agents\job\tmp` (that folder never reaches the patch).
 
