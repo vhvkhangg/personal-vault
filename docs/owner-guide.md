@@ -298,7 +298,9 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
 #### Hỏi trợ lý
 - Cần thêm model viết câu trả lời (một lần mỗi máy; laptop đã có): mở PowerShell chạy
   `ollama pull qwen3.5:4b` (tải khoảng 3,3 GB). Mọi thứ chạy trên máy, không gửi đi đâu.
-  Máy bàn tạm dùng model này; model riêng cho máy bàn chọn khi cài máy bàn.
+  Máy bàn có card đồ họa nên dùng model lớn hơn, `qwen3.5:9b` (6,6 GB, đã tải sẵn): thêm
+  dòng `PV_ANSWER_MODEL=qwen3.5:9b` vào tệp `.env` ở thư mục repo rồi mở lại app. Câu đầu
+  tiên chờ nạp model khoảng 2 phút, các câu sau thường dưới 10 giây.
 - Ở trang kết quả tìm, bấm **Hỏi trợ lý**; gõ câu hỏi (tối đa 500 ký tự), chọn **Hỏi về**
   (mặc định Tất cả) rồi bấm **Hỏi**. Trang hiện bước đang làm, thời gian đã chạy và chữ
   hiện dần. Trên laptop một câu có thể mất vài phút (lần đầu nạp model lâu hơn); tự

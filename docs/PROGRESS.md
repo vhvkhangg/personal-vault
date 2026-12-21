@@ -8,10 +8,14 @@ session-start hook prints it every time.
 - **Phase 8 done** (2026-12-20), its phase review closed in 3 rounds. Next: **Phase 9
   (UI)**, step **spec (Claude)**: first 2–3 design directions for the owner to pick
   (`docs/roadmap.md` → Phase 9), in a fresh session.
-  Phase 5 slice 10 (real run) waits for the desktop (owner, 2026-12-09).
+  The owner has additions to give before Phase 9 starts (2026-12-21).
+- The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
+  and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
 - Working rules: Claude writes specs and plans and reviews, Codex implements (owner,
   2026-12-08, `docs/workflow.md`); each slice starts in a fresh session with `/resume`.
-- Gate: ~5.5 min on the desktop (16 cores, `pytest -n auto`, measured 2026-12-01).
+- Gate: ~35 min on the desktop (6 cores; 3 723 tests, measured 2026-12-21 with downloads
+  running beside it). The canary scan is most of it: 950 tests at 5–9 s each.
+- CI has not run since 2026-12-13: GitHub refuses the job over the account's billing.
 
 ## Done
 | Phase | Slices (specs; old plans in git history) | Finished |
@@ -34,10 +38,14 @@ fetch; answer probes in the canary scan use the canary question only.
 
 ## Next
 - Phase 9 (`docs/roadmap.md`): design directions first, then slice by slice; Phase 5 slice 10 (real run) when
-  the owner sets up the desktop. After slice 10, revisit the kept limit on hides in
+  both machines have `PV_SYNC_DIR`. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
 ## Owner actions
+- [ ] Desktop: create `.env` with `PV_ANSWER_MODEL=qwen3.5:9b` (owner guide → Hỏi trợ lý).
+- [ ] Codex on the desktop: open this folder and trust the project, or its guard hook and
+      settings stay off.
+- [ ] GitHub → Settings → Billing & plans: clear the payment problem so CI runs again.
 - [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`
       (a folder inside Google Drive for desktop) to `.env`; the laptop alone is enough
       for backups, both machines for slice 10.

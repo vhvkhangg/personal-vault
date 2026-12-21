@@ -63,15 +63,15 @@ Chạy **native, không dùng Docker**. Lý do: dùng SQLite nên không có d�
 
 | | Máy bàn (đầy đủ) | Laptop |
 |:---|:---|:---|
-| Model | ? | ASUS Vivobook X1405VA [KC] |
-| Hệ điều hành | Windows 11 (bản cụ thể ?) | Windows 11 Home Single Language 26H2, build 26300, nhánh phát hành thường `ge_release`, **không phải Insider** [KC] |
-| CPU / RAM / GPU | GPU RTX 2070 8 GB; CPU/RAM ? (giả định 16 GB RAM) | i5-13500H, 15,6 GB RAM, **chỉ có Intel Iris Xe, không có GPU rời** [KC] |
-| Dung lượng ổ trống | ? (giả định > 100 GB) | ~155 GB [KC] |
+| Model | Máy ráp, mainboard Gigabyte Z390 GAMING X [KC] | ASUS Vivobook X1405VA [KC] |
+| Hệ điều hành | Windows 11 Pro, build 26300 [KC] | Windows 11 Home Single Language 26H2, build 26300, nhánh phát hành thường `ge_release`, **không phải Insider** [KC] |
+| CPU / RAM / GPU | i5-9600K (6 nhân), 16 GB RAM, RTX 2070 8 GB [KC] | i5-13500H, 15,6 GB RAM, **chỉ có Intel Iris Xe, không có GPU rời** [KC] |
+| Dung lượng ổ trống | ~80 GB (2026-12-21) [KC] | ~155 GB [KC] |
 | Có luôn bật không | Không | Không |
 | Cách chạy | Native: `uv` + Python, waitress; Ollama bản native | Như máy bàn |
 
 - Dùng ngoài nhà, offline: app chạy đầy đủ khi offline. Chỉ đồng bộ và media trên Drive cần mạng (Drive for desktop tự xếp hàng chờ).
-- Hiện tại phát triển trên laptop. Khi dùng Claude Code trên máy bàn thì cài Superpowers ở đó.
+- Phát triển chủ yếu trên máy bàn (từ 2026-12-21); trước đó trên laptop.
 - Dữ liệu app (DB, cache media, khóa) nằm ở `%LOCALAPPDATA%\PersonalVault`, ngoài repo.
 
 ---
@@ -450,7 +450,7 @@ Mỗi phase được chia thành slice trong `docs/roadmap.md`.
 
 | # | Câu hỏi hoặc rủi ro | Ảnh hưởng | Ai quyết / khi nào |
 |:---:|:---|:---|:---|
-| 1 | Cấu hình máy bàn (CPU, RAM, bản Windows, ổ trống) | Chọn model RAG | Tôi bổ sung khi dùng máy bàn |
+| 1 | Cấu hình máy bàn (CPU, RAM, bản Windows, ổ trống) | Chọn model RAG | Xong 2026-12-21 (mục 3) |
 | 2 | Nguồn RSS cụ thể | Feed | Tôi, ở phase 7 |
 | 3 | LLM local thay đổi nhanh; Ollama đã có các dòng model mới mà Claude chưa kiểm chứng | Chất lượng RAG | Chọn bằng bộ đánh giá ở phase 8 |
 | 4 | Chưa kiểm: `uuid.uuid7()` của Python 3.14, bản SQLite đi kèm, pyrage hỗ trợ passphrase, Archify chạy được offline, TypeScript 7 tương thích eslint | Chi tiết triển khai | Claude kiểm ở phase tương ứng |

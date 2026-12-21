@@ -74,7 +74,7 @@ Checklists any agent may follow: `.claude/skills/check/SKILL.md` (the gate),
 dependency audit). Prints only failures. `--fast` for quick loops, `--only <step>`.
 - Install / update the environment: `uv sync`
 - Run one test file: `uv run pytest backend/apps/vault/tests/test_entry.py`
-  (the canary scan is ~470 tests: `uv run pytest -n auto backend/tests/canary`)
+  (the canary scan is ~950 tests: `uv run pytest -n auto backend/tests/canary`)
 - Django commands (dev settings, dev data dir): `uv run python backend/manage.py <cmd>`
   (e.g. `makemigrations <app>`, `migrate`, `createsuperuser`, `shell`)
 - Run for real (owner): `scripts\start.cmd` → `http://127.0.0.1:8765/admin/`
