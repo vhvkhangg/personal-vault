@@ -41,8 +41,9 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   machine but not applied yet, hides the record here: in received bundles that wait and in
   readable files after a gap (kept in their own table by machine and number, never as a
   receipt: the highest receipt drives the pull). Same life as today's saved hides.
-- **Lost PRIVATE pin** (new): a saved hide of an entry PRIVATE only by its module default is
-  written as explicit PRIVATE.
+- Kept as a known limit (slice 9): a given-up hide of an entry already PRIVATE by its module
+  default does not pin it. Pinning would turn every such record of a lost bundle into a false
+  conflict, for a case that also needs a lost bundle and a later change of role.
 - **C1** A tombstone lists its dependents (`entity`, `id`, `rev`, emptied links included); one
   here that is not listed at its rev holds the delete for the owner. The conflict page's
   delete uses the same list.
@@ -67,7 +68,7 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   sync folder in separate processes; then the owner's rehearsal (Phase 5 slice 10).
 
 ## Slices (each ≤ ~400 changed lines; approved: bundle and backup formats, stricter hides)
-S1 C3, purged record, resend history · S2 C13, lost pin · S3 C6 · S4 C1 · S5 C2 · S6 the key,
-turning on from a page, folder kept in the app · S7 image keys in backups, images only online ·
-S8 C4, C9 · S9 restore from the app · S10 lấy lại bản cũ · S11 one status with the next step ·
-S12 A9, A8. Codex reviews each while its plan lasts, S1–S5 first.
+S1 C3, purged record, resend history · S2 C13, C6 · S3 C1 · S4 C2 · S5 the key, turning on from a
+page, folder kept in the app · S6 image keys in backups, images only online · S7 C4, C9 · S8 restore
+from the app · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
+while its plan lasts, S1–S4 first.

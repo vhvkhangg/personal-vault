@@ -14,7 +14,7 @@ session-start hook prints it every time.
   2. a hang alarm inside `scripts/implement.py` (done 2026-12-21) → 3. compare each
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
-  slices S1–S12, next: S1,
+  slices S1–S11, now S1,
   plan `docs/plans/pre9-6-restore-truth.md`), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.

@@ -460,7 +460,7 @@ Mỗi phase được chia thành slice trong `docs/roadmap.md`.
 | 3 | LLM local thay đổi nhanh; Ollama đã có các dòng model mới mà Claude chưa kiểm chứng | Chất lượng RAG | Chọn bằng bộ đánh giá ở phase 8 |
 | 4 | Chưa kiểm: `uuid.uuid7()` của Python 3.14, bản SQLite đi kèm, pyrage hỗ trợ passphrase, Archify chạy được offline, TypeScript 7 tương thích eslint | Chi tiết triển khai | Claude kiểm ở phase tương ứng |
 | 5 | Logic đồng bộ là nơi dễ sinh lỗi nhất | Mất hoặc ghi đè dữ liệu | Test kịch bản bắt buộc; slice sync làm cẩn thận |
-| 6 | Quên passphrase là mất bản sao lưu | Mất dữ liệu | Bỏ rủi ro này (2026-12-21): app tự giữ chìa khóa trên hai máy và trên Drive (`docs/plans/sync-safety.md`, S6) |
+| 6 | Quên passphrase là mất bản sao lưu | Mất dữ liệu | Bỏ rủi ro này (2026-12-21): app tự giữ chìa khóa trên hai máy và trên Drive (`docs/plans/sync-safety.md`) |
 | 7 | Model dễ bịa theo kiến thức Overlord có sẵn | Câu trả lời sai | Bắt buộc trích dẫn; chỉ trả lời từ nguồn |
 | 8 | Plugin được bật ở cấp tài khoản claude.ai, không tắt riêng cho từng project được bằng công cụ của Claude | Tốn ngữ cảnh mỗi lượt | Tôi tự tắt trong app |
 
