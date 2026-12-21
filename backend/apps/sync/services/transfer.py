@@ -17,7 +17,7 @@ import threading
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
@@ -282,13 +282,8 @@ def _push(session: _Session, *, now: datetime) -> int | None:
     sequence = (
         max(machine.sequence, _highest_own(session), last_received_sequence(machine.name)) + 1
     )
-    # The timer supplies the start time, which can predate an edit in this snapshot.
-    latest_ms = max(
-        (change_id.time for change_id in change_ids if change_id.version == 7), default=0
-    )
-    written = max(now, datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=latest_ms))
     data = bundle.make_bundle(
-        items, machine=machine.name, sequence=sequence, now=written, secret=session.secret,
+        items, machine=machine.name, sequence=sequence, now=now, secret=session.secret,
         gives_up=recovery.gives_up, asks={ask.machine: ask.from_sequence for ask in recovery.asks},
     )  # fmt: skip
     with _folder_errors():

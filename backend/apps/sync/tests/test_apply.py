@@ -553,6 +553,32 @@ def test_a_delete_of_a_record_never_here_is_skipped(desktop: Path) -> None:
 
 
 @pytest.mark.django_db
+def test_a_peer_delete_of_an_unsent_created_record_never_here_is_skipped(desktop: Path) -> None:
+    story_id = uuid4()
+    gone = item(
+        ENTRY_ENTITY,
+        story_id,
+        base=None,
+        rev=new_id(),
+        record=None,
+        operation="tombstone",
+        earlier=(new_id(), new_id()),
+    )
+    changes_before = SyncChange.objects.count()
+    deliver(desktop, [gone])
+    assert services.apply_received(now=NOW) == 1
+    assert not Entry.objects.filter(pk=story_id).exists()
+    assert not Tombstone.objects.filter(entity_id=story_id).exists()
+    assert not Conflict.objects.exists()
+    assert (
+        not django_apps.get_model("sync", "AppliedChange")
+        .objects.filter(entity_id=story_id)
+        .exists()
+    )
+    assert SyncChange.objects.count() == changes_before
+
+
+@pytest.mark.django_db
 def test_deleted_there_but_edited_here_is_a_conflict(desktop: Path) -> None:
     story = make_fiction()
     base = story.rev
@@ -1100,6 +1126,62 @@ def test_received_delete_conflict_leaves_other_record_types_untouched(desktop: P
     assert _open_conflict(ledger.pk).kind == ConflictKind.DELETED_THERE
     assert Tag.objects.get(pk=tag.pk).name == "Tag Sửa"
     assert LedgerEntry.objects.get(pk=ledger.pk).note == "Ghi chú sửa"
+
+
+@pytest.mark.django_db
+def test_a_stored_conflict_with_old_written_ms_is_retried(desktop: Path) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm Thử")
+    mine = vault.create_tag(group.pk, mode=PRIVATE, name="Thử Nghiệm")
+    theirs = Tag(id=uuid4(), group=group, name=mine.name, normalized=mine.normalized, rev=new_id())
+    row = {f.attname: getattr(theirs, f.attname) for f in Tag._meta.local_concrete_fields}
+    deliver(
+        desktop,
+        [
+            item(
+                "vault.tag",
+                theirs.pk,
+                base=None,
+                rev=theirs.rev,
+                record={"model": "vault.tag", "row": row},
+            )
+        ],
+    )
+    services.apply_received(now=NOW)
+    conflict = _open_conflict(theirs.pk)
+    with_legacy = dict(conflict.incoming_item(), _written_ms=1_700_000_000_000)
+    Conflict.objects.filter(pk=conflict.pk).update(incoming=json.dumps(with_legacy))
+
+    vault.rename_tag(mine.pk, mode=PRIVATE, name="Khác")
+    services.apply_received(now=NOW)
+
+    assert Tag.objects.get(pk=theirs.pk).rev == theirs.rev
+    conflict.refresh_from_db()
+    assert conflict.closed_how == ConflictClosed.APPLIED_AFTER_CLASH
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("choice", ["keep", "take"])
+def test_a_stored_conflict_with_old_written_ms_can_be_resolved(desktop: Path, choice: str) -> None:
+    story = make_fiction("Truyện có _written_ms CANARY-PRIVATE")
+    _, edit = _laptop_edit(story.pk, rating=5)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
+    deliver(desktop, [edit])
+    services.apply_received(now=NOW)
+    conflict = _open_conflict(story.pk)
+    with_legacy = dict(conflict.incoming_item(), _written_ms=1_700_000_000_000)
+    Conflict.objects.filter(pk=conflict.pk).update(incoming=json.dumps(with_legacy))
+
+    services.apply_received(now=NOW)
+    assert "_written_ms" in Conflict.objects.get(pk=conflict.pk).incoming_item()
+    seen = _resolve_seen(conflict)
+    if choice == "keep":
+        services.keep_here(conflict.pk, mode=PRIVATE, seen=seen, now=NOW)
+        assert Entry.objects.get(pk=story.pk).rating == 2
+        assert Conflict.objects.get(pk=conflict.pk).closed_how == ConflictClosed.KEPT_HERE
+    else:
+        services.take_there(conflict.pk, mode=PRIVATE, seen=seen, now=NOW)
+        assert Entry.objects.get(pk=story.pk).rating == 5
+        assert Conflict.objects.get(pk=conflict.pk).closed_how == ConflictClosed.TOOK_THERE
 
 
 @pytest.mark.django_db

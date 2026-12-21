@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import gzip
 import socket
 import sqlite3
@@ -7,7 +8,7 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.contrib.sessions.backends.db import SessionStore
@@ -19,6 +20,10 @@ from pytest_django.fixtures import Settings
 from apps.fiction.selectors import list_fiction
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import make_fiction
+from apps.media import selectors as media_selectors
+from apps.media import services as media_services
+from apps.media.models import Media
+from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.people.models import PersonRole
 from apps.people.selectors import get_person, list_people
 from apps.people.services import update_person
@@ -890,7 +895,6 @@ def test_backup_between_two_unsent_edits_replays_the_coalesced_change(
     update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
     name = services.backup_now(now=NOW)
     latest = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 4})
-    # The timer's supplied timestamp can predate edits captured by the push.
     assert services.sync_now(now=NOW).sent == 2
     _save_test_db(restore_files)
 
@@ -943,9 +947,13 @@ def test_restore_replays_its_resend_without_leaving_unsent_edits(
     assert services.sync_now(now=NOW).sent is None
 
 
+@pytest.mark.parametrize(
+    "bundle_offset_ms", [-60_000, 0, 60_000], ids=["local-later", "local-equal", "local-earlier"]
+)
 def test_older_own_bundle_cannot_overwrite_a_new_local_edit(
     restore_files: Path,
     drive: Path,
+    bundle_offset_ms: int,
 ) -> None:
     story = make_fiction("Truyện CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
@@ -953,14 +961,18 @@ def test_older_own_bundle_cannot_overwrite_a_new_local_edit(
     snapshot = restore_files.with_name("snapshot.sqlite3")
     _save_test_db(snapshot)
     older = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
-    stamp = SyncChange.objects.get(entity_id=story.pk, rev=older.rev).pk.time
-    written = datetime.fromtimestamp(stamp / 1000, UTC)
-    assert services.sync_now(now=written).sent == 2
+    _, older_items = records.unsent_items()
     _load_test_db(snapshot)
     local = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 4})
     local_change = SyncChange.objects.get(entity_id=story.pk, rev=local.rev)
-    assert local_change.pk.time > stamp
     assert local_change.base_rev == snapshot_edit.rev
+    written = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(
+        milliseconds=local_change.pk.time + bundle_offset_ms
+    )
+    data = bundle.make_bundle(
+        older_items, machine="desktop", sequence=2, now=written, secret=SECRET
+    )
+    (drive / bundle.bundle_file_name("desktop", 2)).write_bytes(data)
 
     result = services.sync_now(now=written + timedelta(seconds=1))
 
@@ -970,6 +982,1050 @@ def test_older_own_bundle_cannot_overwrite_a_new_local_edit(
     assert local_change.sent_at is not None
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
     assert conflict.incoming_item()["rev"] == str(older.rev)
+
+
+def test_restore_does_not_bring_back_a_record_created_and_purged_before_push(
+    restore_files: Path,
+) -> None:
+    story = make_fiction("Truyện tạo rồi xóa hẳn CANARY-PRIVATE")
+    update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 2})
+    name = services.backup_now(now=NOW)
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    pushed = services.sync_now(now=NOW).sent
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert services.sync_now(now=NOW).sent is None
+    assert pushed == 1
+
+
+def test_resend_after_restore_carries_replayed_record_with_its_earlier_revs(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    name = services.backup_now(now=NOW)
+    story = make_fiction("Truyện tạo sau sao lưu CANARY-PRIVATE")
+    edited = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 7})
+    revs = set(SyncChange.objects.filter(entity_id=story.pk).values_list("rev", flat=True))
+    assert len(revs) >= 3
+    assert services.sync_now(now=NOW).sent == 1
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    deliver(drive, [], asks={"desktop": 1})
+    sent = services.sync_now(now=NOW).sent
+    assert sent == 2
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == 1
+    [carried] = resent.changes
+    assert (carried["entity"], carried["id"], carried["operation"]) == (
+        ENTRY_ENTITY,
+        str(story.pk),
+        "upsert",
+    )
+    assert (carried["base_rev"], carried["rev"]) == (None, str(edited.rev))
+    assert set(carried["earlier_revs"]) == {str(rev) for rev in revs} - {str(edited.rev)}
+    assert carried["record"]["module"]["row"]["chapter_count"] == 7
+
+
+def test_resend_after_restore_carries_replayed_purge_as_a_tombstone(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện sẽ xóa sau sao lưu CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+    update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    revs = set(SyncChange.objects.filter(entity_id=story.pk).values_list("rev", flat=True))
+    tombstone_rev = SyncChange.objects.get(entity_id=story.pk, operation="tombstone").rev
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+    assert not Entry.objects.filter(pk=story.pk).exists()
+
+    deliver(drive, [], asks={"desktop": 2})
+    sent = services.sync_now(now=NOW).sent
+    assert sent == 3
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == 2
+    [carried] = resent.changes
+    assert (carried["entity"], carried["id"], carried["operation"]) == (
+        ENTRY_ENTITY,
+        str(story.pk),
+        "tombstone",
+    )
+    assert (carried["base_rev"], carried["rev"], carried["record"]) == (
+        None,
+        str(tombstone_rev),
+        None,
+    )
+    assert set(carried["earlier_revs"]) == {str(rev) for rev in revs} - {str(tombstone_rev)}
+
+
+def test_held_own_item_applied_on_retry_is_recorded_for_resend(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện chờ bản máy kia CANARY-PRIVATE")
+    initial_revs = set(SyncChange.objects.filter(entity_id=story.pk).values_list("rev", flat=True))
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+    peer_record = record_now(ENTRY_ENTITY, story.pk)
+    assert peer_record is not None
+    laptop_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story.rev,
+                rev=laptop_rev,
+                record=with_rev(peer_record, laptop_rev),
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    first_own = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 4})
+    second_own = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 5})
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert Entry.objects.get(pk=story.pk).rev == second_own.rev
+    assert Conflict.objects.get(entity_id=story.pk).closed_how == "applied"
+    recorded = SyncChange.objects.get(entity_id=story.pk, rev=second_own.rev)
+    assert (recorded.base_rev, recorded.operation, recorded.bundle) == (
+        laptop_rev,
+        "upsert",
+        2,
+    )
+    assert recorded.sent_at is not None
+    applied = AppliedChange.objects.get(machine="desktop", sequence=2, entity_id=story.pk)
+    assert set(applied.revs) == set(map(str, (laptop_rev, first_own.rev, second_own.rev)))
+
+    deliver(drive, [], asks={"desktop": 2})
+    sent = services.sync_now(now=NOW).sent
+    assert sent == 3
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == 2
+    [carried] = resent.changes
+    assert (carried["id"], carried["base_rev"], carried["rev"]) == (
+        str(story.pk),
+        None,
+        str(second_own.rev),
+    )
+    assert set(carried["earlier_revs"]) == {
+        *map(str, initial_revs),
+        str(laptop_rev),
+        str(first_own.rev),
+    }
+
+
+def test_resend_from_a_replayed_resend_bundle_carries_the_record_and_keeps_one_row(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    name = services.backup_now(now=NOW)
+    story = make_fiction("Truyện gửi lại hai lần CANARY-PRIVATE")
+    edited = update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 6})
+    revs = set(SyncChange.objects.filter(entity_id=story.pk).values_list("rev", flat=True))
+    assert services.sync_now(now=NOW).sent == 1
+    deliver(drive, [], asks={"desktop": 1})
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+    # The old ask is no longer readable; only the new ask from bundle 2 arrives later.
+    (drive / bundle.bundle_file_name("laptop", 1)).unlink()
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    rows = list(SyncChange.objects.filter(entity_id=story.pk, rev=edited.rev))
+    assert len(rows) == 1
+    assert rows[0].bundle == 2
+
+    deliver(drive, [], asks={"desktop": 2})
+    sent = services.sync_now(now=NOW).sent
+    assert sent == 3
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == 2
+    [carried] = resent.changes
+    assert (carried["entity"], carried["id"], carried["base_rev"], carried["rev"]) == (
+        ENTRY_ENTITY,
+        str(story.pk),
+        None,
+        str(edited.rev),
+    )
+    assert set(carried["earlier_revs"]) == {str(rev) for rev in revs} - {str(edited.rev)}
+
+
+def test_resend_after_restore_carries_a_delete_that_continued_a_held_creation(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    name = services.backup_now(now=NOW)
+    group = vault.create_group(mode=PRIVATE, name="Nhóm máy kia CANARY-PRIVATE")
+    group_item = item(
+        "vault.taggroup",
+        group.pk,
+        base=None,
+        rev=group.rev,
+        record=record_now("vault.taggroup", group.pk),
+    )
+    type(group).objects.filter(pk=group.pk).delete()
+    SyncChange.objects.filter(entity_id=group.pk).delete()
+    deliver(drive, [group_item])
+    assert services.apply_received(now=NOW) == 1
+
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag tạm CANARY-PRIVATE")
+    vault.rename_tag(tag.pk, mode=PRIVATE, name="Tag sửa CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    vault.delete_tag(tag.pk, mode=PRIVATE, now=NOW)
+    revs = set(SyncChange.objects.filter(entity_id=tag.pk).values_list("rev", flat=True))
+    tombstone_rev = SyncChange.objects.get(entity_id=tag.pk, operation="tombstone").rev
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert not Tag.objects.filter(pk=tag.pk).exists()
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    rows = list(SyncChange.objects.filter(entity_id=tag.pk, rev=tombstone_rev))
+    assert len(rows) == 1
+    assert rows[0].bundle == 2
+
+    deliver(drive, [], asks={"desktop": 2})
+    sent = services.sync_now(now=NOW).sent
+    assert sent == 3
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == 2
+    [carried] = resent.changes
+    assert (carried["entity"], carried["id"], carried["operation"]) == (
+        "vault.tag",
+        str(tag.pk),
+        "tombstone",
+    )
+    assert (carried["base_rev"], carried["rev"], carried["record"]) == (
+        None,
+        str(tombstone_rev),
+        None,
+    )
+    assert set(carried["earlier_revs"]) == {str(rev) for rev in revs} - {str(tombstone_rev)}
+
+
+def test_crash_bundle_of_an_image_is_stale_after_edit_and_keep_here_resend(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện có ảnh crash CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    _, crash_items = records.unsent_items()
+    media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+    photo.refresh_from_db()
+    edited_rev = photo.rev
+
+    story_base = Entry.objects.get(pk=story.pk).rev
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    local_story_rev = Entry.objects.get(pk=story.pk).rev
+    gone_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story_base,
+                rev=gone_rev,
+                record=None,
+                operation="tombstone",
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    services.keep_here(
+        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+    )
+    _write_own(drive, 2, *crash_items)
+
+    result = services.sync_now(now=NOW)
+
+    assert result.sent == 3
+    assert Media.objects.get(pk=photo.pk).rev == edited_rev
+    assert not Conflict.objects.filter(entity_id=photo.pk, closed_at__isnull=True).exists()
+
+
+def test_skipped_own_upsert_never_unhides_a_private_image(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện không tự bỏ ẩn CANARY-PRIVATE")
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    public_record = record_now("media.media", photo.pk)
+    assert public_record is not None
+    assert services.sync_now(now=NOW).sent == 1
+    Media.objects.filter(pk=photo.pk).update(is_private=True, is_primary=False)
+    _write_own(
+        drive,
+        2,
+        item("media.media", photo.pk, base=None, rev=photo.rev, record=public_record),
+    )
+
+    assert services.sync_now(now=NOW).applied == 1
+    photo.refresh_from_db()
+    assert (photo.is_private, photo.is_primary) == (True, False)
+
+
+def test_held_own_image_takes_later_private_record_on_same_rev(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    name = services.backup_now(now=NOW)
+    story = make_fiction("Truyện có ảnh chờ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_copy = record_now(ENTRY_ENTITY, story.pk)
+    assert story_copy is not None
+    forget(story.pk)
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=story_copy)])
+    assert services.apply_received(now=NOW) == 1
+
+    [_, photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=picture_bytes(color="blue")), upload(data=private_picture())],
+        private=False,
+    )
+    rev_a = photo.rev
+    photo_at_a = record_now("media.media", photo.pk)
+    assert photo_at_a is not None
+    assert services.sync_now(now=NOW).sent == 1
+
+    media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
+    photo.refresh_from_db()
+    rev_b = photo.rev
+    assert (photo.is_private, photo.is_primary) == (False, True)
+    assert services.sync_now(now=NOW).sent == 2
+
+    hide_rev = uuid4()
+    photo_at_a["row"]["is_private"] = True
+    photo_at_a["row"]["is_primary"] = False
+    deliver(
+        drive,
+        [
+            item(
+                "media.media",
+                photo.pk,
+                base=rev_a,
+                rev=hide_rev,
+                record=with_rev(photo_at_a, hide_rev),
+            )
+        ],
+        asks={"desktop": 2},
+    )
+    assert services.apply_received(now=NOW) == 1
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+    (drive / bundle.bundle_file_name("laptop", 2)).unlink()
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    photo.refresh_from_db()
+    assert (photo.rev, photo.is_private, photo.is_primary) == (rev_b, True, False)
+    assert photo.pk not in [
+        row.pk for row in media_selectors.list_media(story.pk, mode=PrivacyMode.PUBLIC)
+    ]
+
+
+def test_held_own_story_takes_later_private_record_on_same_rev(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    name = services.backup_now(now=NOW)
+    group = vault.create_group(mode=PRIVATE, name="Nhóm tag chờ CANARY-PRIVATE")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag chờ CANARY-PRIVATE")
+    group_item = item(
+        "vault.taggroup",
+        group.pk,
+        base=None,
+        rev=group.rev,
+        record=record_now("vault.taggroup", group.pk),
+    )
+    tag_item = item(
+        "vault.tag", tag.pk, base=None, rev=tag.rev, record=record_now("vault.tag", tag.pk)
+    )
+    Tag.objects.filter(pk=tag.pk).delete()
+    type(group).objects.filter(pk=group.pk).delete()
+    SyncChange.objects.filter(entity_id__in=[group.pk, tag.pk]).delete()
+    deliver(drive, [group_item, tag_item])
+    assert services.apply_received(now=NOW) == 1
+
+    story = make_fiction("Truyện chờ tag CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    early_rev = story.rev
+    early_record = record_now(ENTRY_ENTITY, story.pk)
+    assert early_record is not None
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
+    story.refresh_from_db()
+    tagged_rev = story.rev
+    assert services.sync_now(now=NOW).sent == 1
+
+    hide_rev = uuid4()
+    early_record["entry"]["sensitivity_override"] = Sensitivity.PRIVATE
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=early_rev,
+                rev=hide_rev,
+                record=with_rev(early_record, hide_rev),
+            )
+        ],
+        asks={"desktop": 1},
+    )
+    assert services.apply_received(now=NOW) == 1
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+    (drive / bundle.bundle_file_name("laptop", 2)).unlink()
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert Entry.objects.get(pk=story.pk).rev == tagged_rev
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+
+
+def test_keep_here_before_crash_bundle_receipt_still_pushes_hidden_image(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện có ảnh crash trước nhận CANARY-PRIVATE")
+    story_base = story.rev
+    assert services.sync_now(now=NOW).sent == 1
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    local_story_rev = Entry.objects.get(pk=story.pk).rev
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    _, crash_items = records.unsent_items()
+    _write_own(drive, 2, *crash_items)
+
+    gone_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story_base,
+                rev=gone_rev,
+                record=None,
+                operation="tombstone",
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    services.keep_here(
+        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+    )
+
+    result = services.sync_now(now=NOW)
+
+    assert result.sent == 3
+    sent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", 3)).read_bytes(), secret=SECRET
+    )
+    by_id = {row["id"]: row for row in sent.changes}
+    assert str(photo.pk) in by_id
+    assert by_id[str(photo.pk)]["record"]["row"]["is_private"] is True
+    assert by_id[str(photo.pk)]["record"]["row"]["is_primary"] is False
+
+
+def test_crash_bundle_ordinary_change_is_still_marked_sent_on_receipt(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện có ảnh crash bình thường CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    _, crash_items = records.unsent_items()
+    _write_own(drive, 2, *crash_items)
+
+    result = services.sync_now(now=NOW)
+
+    assert result.sent is None
+    assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    assert set(SyncChange.objects.filter(entity_id=photo.pk).values_list("bundle", flat=True)) == {
+        2
+    }
+
+
+def test_keep_here_between_crash_bundle_receipt_and_apply_still_pushes_hidden_image(
+    restore_files: Path,
+    drive: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    story = make_fiction("Truyện có ảnh crash giữa nhận và áp dụng CANARY-PRIVATE")
+    story_base = story.rev
+    assert services.sync_now(now=NOW).sent == 1
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    local_story_rev = Entry.objects.get(pk=story.pk).rev
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    _, crash_items = records.unsent_items()
+    _write_own(drive, 2, *crash_items)
+    crash_file = drive / bundle.bundle_file_name("desktop", 2)
+    crash_bytes = crash_file.read_bytes()
+
+    gone_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story_base,
+                rev=gone_rev,
+                record=None,
+                operation="tombstone",
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+
+    class DisappearingCrashFile(adapters.SyncFolder):
+        def read(self, filename: str) -> bytes:
+            data = super().read(filename)
+            if filename == crash_file.name:
+                crash_file.unlink()
+            return data
+
+    with monkeypatch.context() as mp:
+        mp.setattr(adapters, "sync_folder", lambda: DisappearingCrashFile(drive))
+        assert services.sync_now(now=NOW).sent is None
+    assert ReceivedBundle.objects.get(machine="desktop", sequence=2).applied_at is None
+
+    services.keep_here(
+        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+    )
+    crash_file.write_bytes(crash_bytes)
+
+    result = services.sync_now(now=NOW)
+
+    assert result.sent == 3
+    sent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", 3)).read_bytes(), secret=SECRET
+    )
+    by_id = {row["id"]: row for row in sent.changes}
+    assert str(photo.pk) in by_id
+    assert by_id[str(photo.pk)]["record"]["row"]["is_private"] is True
+    assert by_id[str(photo.pk)]["record"]["row"]["is_primary"] is False
+
+
+def test_local_purge_after_restore_closes_held_own_delete_conflict(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện xóa lại sau khôi phục CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+
+    peer_record = record_now(ENTRY_ENTITY, story.pk)
+    assert peer_record is not None
+    laptop_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story.rev,
+                rev=laptop_rev,
+                record=with_rev(peer_record, laptop_rev),
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+    (drive / bundle.bundle_file_name("laptop", 1)).unlink()
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+    assert Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+    vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
+    vault.purge_entry(story.pk, mode=PRIVATE)
+    for _ in range(3):
+        services.sync_now(now=NOW)
+
+    assert not Entry.objects.filter(pk=story.pk).exists()
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+
+def test_deleted_resent_image_conflict_closes_after_restore(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện xóa ảnh trước khi gửi CANARY-PRIVATE")
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    story_base = Entry.objects.get(pk=story.pk).rev
+    assert services.sync_now(now=NOW).sent == 1
+    name = services.backup_now(now=NOW)
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    local_story_rev = Entry.objects.get(pk=story.pk).rev
+    media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+    gone_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story_base,
+                rev=gone_rev,
+                record=None,
+                operation="tombstone",
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    services.keep_here(
+        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+    )
+    media_services.delete_media(photo.pk, mode=PRIVATE)
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert not Media.objects.filter(pk=photo.pk).exists()
+    assert not Conflict.objects.filter(entity_id=photo.pk, closed_at__isnull=True).exists()
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+
+
+def _assert_pushed_revs_match_records(drive: Path, sequence: int) -> bundle.Bundle:
+    opened = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", sequence)).read_bytes(), secret=SECRET
+    )
+    for row in opened.changes:
+        if row["record"] is not None:
+            assert row["rev"] == str(records.record_rev(row["record"]))
+    return opened
+
+
+def _prepare_story_with_unsent_image_resend(drive: Path) -> tuple[Entry, Media, UUID]:
+    """Push story + image rev R in bundle 1, then keep_here so an unsent resend of R waits."""
+    story = make_fiction("Truyện gửi lại ảnh CANARY-PRIVATE")
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    rev_r = photo.rev
+    story_base = Entry.objects.get(pk=story.pk).rev
+    assert services.sync_now(now=NOW).sent == 1
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    local_story_rev = Entry.objects.get(pk=story.pk).rev
+    gone_rev = uuid4()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=story_base,
+                rev=gone_rev,
+                record=None,
+                operation="tombstone",
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    services.keep_here(
+        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+    )
+    return story, photo, rev_r
+
+
+def test_restore_clears_unsent_resend_covered_by_later_edit_and_peer_accepts_next_push(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(peer_db)
+    story, photo, rev_r = _prepare_story_with_unsent_image_resend(drive)
+    name = services.backup_now(now=NOW)
+
+    media_services.set_private(photo.pk, mode=PRIVATE, private=False)
+    photo.refresh_from_db()
+    rev_s = photo.rev
+    assert services.sync_now(now=NOW).sent == 2
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID)
+    assert services.sync_now(now=NOW).applied == 3
+    assert Media.objects.get(pk=photo.pk).rev == rev_s
+    _save_test_db(peer_db)
+    _load_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert Media.objects.get(pk=photo.pk).rev == rev_s
+    assert not SyncChange.objects.filter(
+        entity_id=photo.pk, rev=rev_r, sent_at__isnull=True
+    ).exists()
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
+    assert services.sync_now(now=NOW).sent == 3
+    pushed = _assert_pushed_revs_match_records(drive, 3)
+    assert [row["id"] for row in pushed.changes] == [str(story.pk)]
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 1
+    assert not SyncProblem.objects.exists()
+    assert Entry.objects.get(pk=story.pk).rating == 5
+
+
+def test_crash_bundle_carrying_edit_s_clears_unsent_resend_r(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story, photo, rev_r = _prepare_story_with_unsent_image_resend(drive)
+    media_services.set_private(photo.pk, mode=PRIVATE, private=False)
+    photo.refresh_from_db()
+    rev_s = photo.rev
+    _, crash_items = records.unsent_items()
+    _write_own(drive, 2, *crash_items)
+
+    result = services.sync_now(now=NOW)
+
+    assert result.sent is None
+    assert Media.objects.get(pk=photo.pk).rev == rev_s
+    assert not SyncChange.objects.filter(
+        entity_id=photo.pk, rev=rev_r, sent_at__isnull=True
+    ).exists()
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
+    assert services.sync_now(now=NOW).sent == 3
+    _assert_pushed_revs_match_records(drive, 3)
+
+
+def test_restore_clears_unsent_resend_r_when_next_bundle_sends_s_based_on_r(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story, photo, rev_r = _prepare_story_with_unsent_image_resend(drive)
+    name = services.backup_now(now=NOW)
+
+    assert services.sync_now(now=NOW).sent == 2
+    media_services.set_private(photo.pk, mode=PRIVATE, private=False)
+    photo.refresh_from_db()
+    rev_s = photo.rev
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert Media.objects.get(pk=photo.pk).rev == rev_s
+    assert not SyncChange.objects.filter(
+        entity_id=photo.pk, rev=rev_r, sent_at__isnull=True
+    ).exists()
+    assert services.sync_now(now=NOW).sent is None
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
+    assert services.sync_now(now=NOW).sent == 4
+    _assert_pushed_revs_match_records(drive, 4)
+
+
+def test_restore_clears_unsent_resend_r_when_peer_edits_from_r_to_t(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story, photo, rev_r = _prepare_story_with_unsent_image_resend(drive)
+    name = services.backup_now(now=NOW)
+
+    assert services.sync_now(now=NOW).sent == 2
+    photo_record = record_now("media.media", photo.pk)
+    assert photo_record is not None
+    rev_t = uuid4()
+    photo_record["row"]["is_private"] = True
+    photo_record["row"]["is_primary"] = False
+    deliver(
+        drive,
+        [
+            item(
+                "media.media",
+                photo.pk,
+                base=rev_r,
+                rev=rev_t,
+                record=with_rev(photo_record, rev_t),
+            )
+        ],
+    )
+    assert services.apply_received(now=NOW) == 1
+    _save_test_db(restore_files)
+
+    assert services.restore_backup(name, now=NOW)
+    _load_test_db(restore_files)
+
+    assert Media.objects.get(pk=photo.pk).rev == rev_t
+    assert not SyncChange.objects.filter(
+        entity_id=photo.pk, rev=rev_r, sent_at__isnull=True
+    ).exists()
+    assert services.sync_now(now=NOW).sent is None
+
+    vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
+    assert services.sync_now(now=NOW).sent == 3
+    _assert_pushed_revs_match_records(drive, 3)
+
+
+def test_held_private_image_is_not_weakened_by_later_public_own_version_while_held(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction("Truyện giữ ẩn ảnh đang chờ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    rev_b = photo.rev
+    story_copy = record_now(ENTRY_ENTITY, story.pk)
+    public_photo = record_now("media.media", photo.pk)
+    assert story_copy is not None
+    assert public_photo is not None
+    private_photo = copy.deepcopy(public_photo)
+    private_photo["row"]["is_private"] = True
+    private_photo["row"]["is_primary"] = False
+    forget(story.pk)
+    SyncChange.objects.filter(entity_id=photo.pk).delete()
+
+    _write_own(drive, 1, item("media.media", photo.pk, base=None, rev=rev_b, record=private_photo))
+    _write_own(drive, 2, item("media.media", photo.pk, base=None, rev=rev_b, record=public_photo))
+    assert services.sync_now(now=NOW).applied == 2
+    assert not Media.objects.filter(pk=photo.pk).exists()
+
+    deliver(drive, [item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=story_copy)])
+    assert services.sync_now(now=NOW).applied == 1
+
+    assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    saved = Media.objects.get(pk=photo.pk)
+    assert (saved.rev, saved.is_private, saved.is_primary) == (rev_b, True, False)
+    assert photo.pk not in [
+        row.pk for row in media_selectors.list_media(story.pk, mode=PrivacyMode.PUBLIC)
+    ]
+
+
+def test_held_private_image_is_not_weakened_when_base_none_public_own_version_applies_at_once(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    story = make_fiction(
+        "Truyện áp dụng ngay ảnh giữ ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC
+    )
+    assert services.sync_now(now=NOW).sent == 1
+    [photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture())],
+        private=False,
+    )
+    rev_b = photo.rev
+    public_photo = record_now("media.media", photo.pk)
+    assert public_photo is not None
+    private_photo = copy.deepcopy(public_photo)
+    private_photo["row"]["is_private"] = True
+    private_photo["row"]["is_primary"] = False
+    Media.objects.filter(pk=photo.pk).delete()
+    SyncChange.objects.filter(entity_id=photo.pk).delete()
+
+    _write_own(
+        drive, 2, item("media.media", photo.pk, base=uuid4(), rev=rev_b, record=private_photo)
+    )
+    _write_own(drive, 3, item("media.media", photo.pk, base=None, rev=rev_b, record=public_photo))
+    assert services.sync_now(now=NOW).applied == 2
+
+    assert not Conflict.objects.filter(entity_id=photo.pk, closed_at__isnull=True).exists()
+    saved = Media.objects.get(pk=photo.pk)
+    assert (saved.rev, saved.is_private, saved.is_primary) == (rev_b, True, False)
+    assert photo.pk not in [
+        row.pk for row in media_selectors.list_media(story.pk, mode=PrivacyMode.PUBLIC)
+    ]
+
+
+@pytest.mark.parametrize("weaker", ["public", "private"])
+def test_held_nsfw_story_is_not_weakened_by_later_less_hidden_own_version(
+    restore_files: Path,
+    drive: Path,
+    weaker: str,
+) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm tag NSFW CANARY-PRIVATE")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag NSFW CANARY-PRIVATE")
+    story = make_fiction("Truyện NSFW chờ tag CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
+    story.refresh_from_db()
+    rev_s = story.rev
+    group_item = item(
+        "vault.taggroup",
+        group.pk,
+        base=None,
+        rev=group.rev,
+        record=record_now("vault.taggroup", group.pk),
+    )
+    tag_item = item(
+        "vault.tag", tag.pk, base=None, rev=tag.rev, record=record_now("vault.tag", tag.pk)
+    )
+    base_record = record_now(ENTRY_ENTITY, story.pk)
+    assert base_record is not None
+    nsfw_record = copy.deepcopy(base_record)
+    nsfw_record["entry"]["nsfw"] = True
+    weaker_record = copy.deepcopy(base_record)
+    weaker_record["entry"]["nsfw"] = False
+    weaker_record["entry"]["sensitivity_override"] = (
+        Sensitivity.PRIVATE if weaker == "private" else Sensitivity.PUBLIC
+    )
+    forget(story.pk)
+    Tag.objects.filter(pk=tag.pk).delete()
+    type(group).objects.filter(pk=group.pk).delete()
+    SyncChange.objects.filter(entity_id__in=[group.pk, tag.pk]).delete()
+
+    _write_own(drive, 1, item(ENTRY_ENTITY, story.pk, base=None, rev=rev_s, record=nsfw_record))
+    _write_own(drive, 2, item(ENTRY_ENTITY, story.pk, base=None, rev=rev_s, record=weaker_record))
+    assert services.sync_now(now=NOW).applied == 2
+
+    deliver(drive, [group_item, tag_item])
+    assert services.sync_now(now=NOW).applied == 1
+
+    saved = Entry.objects.get(pk=story.pk)
+    assert (saved.rev, saved.nsfw) == (rev_s, True)
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+
+
+def test_held_own_upsert_merges_held_base_when_same_rev_arrives_with_base_none(
+    restore_files: Path,
+    drive: Path,
+) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Nhóm gộp lịch sử CANARY-PRIVATE")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag gộp lịch sử CANARY-PRIVATE")
+    story = make_fiction("Truyện gộp lịch sử CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    rev_x = story.rev
+    record_at_x = record_now(ENTRY_ENTITY, story.pk)
+    vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
+    story.refresh_from_db()
+    rev_r = story.rev
+    record_at_r = record_now(ENTRY_ENTITY, story.pk)
+    group_item = item(
+        "vault.taggroup",
+        group.pk,
+        base=None,
+        rev=group.rev,
+        record=record_now("vault.taggroup", group.pk),
+    )
+    tag_item = item(
+        "vault.tag", tag.pk, base=None, rev=tag.rev, record=record_now("vault.tag", tag.pk)
+    )
+    assert record_at_x is not None
+    assert record_at_r is not None
+    forget(story.pk)
+    Tag.objects.filter(pk=tag.pk).delete()
+    type(group).objects.filter(pk=group.pk).delete()
+    SyncChange.objects.filter(entity_id__in=[group.pk, tag.pk]).delete()
+
+    _write_own(drive, 1, item(ENTRY_ENTITY, story.pk, base=rev_x, rev=rev_r, record=record_at_r))
+    _write_own(drive, 2, item(ENTRY_ENTITY, story.pk, base=None, rev=rev_r, record=record_at_r))
+    assert services.sync_now(now=NOW).applied == 2
+
+    held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True).incoming_item()
+    assert held["base_rev"] is None
+    assert str(rev_x) in held["earlier_revs"]
+
+    deliver(
+        drive,
+        [
+            item(ENTRY_ENTITY, story.pk, base=None, rev=rev_x, record=record_at_x),
+            group_item,
+            tag_item,
+        ],
+    )
+    assert services.sync_now(now=NOW).applied == 1
+
+    assert Entry.objects.get(pk=story.pk).rev == rev_r
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
 
 
 def test_push_sends_a_local_hide_even_with_an_open_own_conflict(
@@ -1105,6 +2161,7 @@ def test_own_gap_cannot_be_hidden_by_a_push_and_a_crash_copy_is_skipped(
 
 
 def _write_own(drive: Path, sequence: int, *rows: dict[str, object]) -> None:
+    drive.mkdir(parents=True, exist_ok=True)
     data = bundle.make_bundle(rows, machine="desktop", sequence=sequence, now=NOW, secret=SECRET)
     (drive / bundle.bundle_file_name("desktop", sequence)).write_bytes(data)
 
@@ -1458,7 +2515,10 @@ def test_replayed_purge_waits_for_a_record_created_by_the_peer(
     assert services.apply_received(now=NOW) == 1
     vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
     vault.purge_entry(story.pk, mode=PRIVATE)
+    tombstone_rev = SyncChange.objects.get(entity_id=story.pk, operation="tombstone").rev
     assert services.sync_now(now=NOW).sent == 1
+    deliver(drive, [], asks={"desktop": 1})
+    assert services.sync_now(now=NOW).sent == 2
     _save_test_db(restore_files)
 
     services.restore_backup(name, now=NOW)
@@ -1466,6 +2526,7 @@ def test_replayed_purge_waits_for_a_record_created_by_the_peer(
 
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert SyncChange.objects.get(entity_id=story.pk, rev=tombstone_rev).bundle == 2
 
 
 def test_peer_commit_does_not_expose_a_pending_private_replay(

@@ -76,10 +76,19 @@ def test_several_changes_to_a_record_travel_once_from_the_first_base() -> None:
 
 
 @pytest.mark.django_db
-def test_a_record_made_and_deleted_before_sending_travels_not_at_all() -> None:
+def test_a_record_made_and_deleted_before_sending_travels_as_a_delete() -> None:
     group = vault.create_group(mode=PRIVATE, name="Nhóm tạm")
+    vault.update_group(group.pk, mode=PRIVATE, name="Nhóm đổi", single_choice=False, position=9)
     vault.delete_group(group.pk, mode=PRIVATE)
-    assert records.pending_items(SyncChange.objects.filter(entity_id=group.pk)) == []
+    changes = list(SyncChange.objects.filter(entity_id=group.pk).order_by("id"))
+    [unsent_tombstone] = records.pending_items(SyncChange.objects.filter(entity_id=group.pk))
+    assert (
+        unsent_tombstone["operation"],
+        unsent_tombstone["base_rev"],
+        unsent_tombstone["rev"],
+        unsent_tombstone["record"],
+    ) == ("tombstone", None, str(changes[-1].rev), None)
+    assert unsent_tombstone["earlier_revs"] == sorted(str(c.rev) for c in changes[:-1])
     kept = vault.create_group(mode=PRIVATE, name="Nhóm giữ")
     SyncChange.objects.filter(entity_id=kept.pk).update(sent_at=T0)  # the other side has it
     vault.delete_group(kept.pk, mode=PRIVATE)
@@ -211,6 +220,20 @@ def test_a_link_gone_with_a_purged_person_does_not_travel() -> None:
     items = records.pending_items(SyncChange.objects.filter(sent_at__isnull=True))
     assert [(i["entity"], i["operation"]) for i in items] == [("vault.entry", "tombstone")]
     assert items[0]["id"] == str(person.pk)
+
+
+@pytest.mark.django_db
+def test_a_cascaded_child_created_and_gone_before_sending_does_not_travel() -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    SyncChange.objects.update(sent_at=T0)
+    person = make_person("Tạo rồi xóa CANARY-PRIVATE")
+    people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role="author")
+    vault.trash_entry(person.pk, mode=PRIVATE, now=T0)
+    vault.purge_entry(person.pk, mode=PRIVATE)  # its credit goes by cascade
+    items = records.pending_items(SyncChange.objects.filter(sent_at__isnull=True))
+    assert [(i["entity"], i["id"], i["operation"], i["base_rev"]) for i in items] == [
+        ("vault.entry", str(person.pk), "tombstone", None)
+    ]
 
 
 def test_a_chain_follows_its_revs_not_its_ids() -> None:

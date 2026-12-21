@@ -222,7 +222,7 @@ class Tombstone(models.Model):
 
 
 class AppliedChange(models.Model):
-    """Revision history from an applied peer item, without the record itself."""
+    """Revision history from an applied item (peer or replayed own), without the record itself."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     machine = models.CharField(verbose_name="máy gửi", max_length=MACHINE_NAME_MAX_LENGTH)

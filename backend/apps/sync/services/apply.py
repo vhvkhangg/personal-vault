@@ -4,9 +4,9 @@ Each machine's received bundles are applied in sequence order. Each bundle's tra
 records its outcome and enforces any verified hides from waiting bundles. Each item
 follows the rule table (docs/sync-backup.md → Pull and apply): applied
 when it is based on what this machine has, skipped when this machine already has it, and
-otherwise kept as a conflict. Outbox changes carry inherited hides the sender's version
-did not honour (slice 9), or recover dependents lost through a peer's earlier deletion
-(slice 5).
+otherwise kept as a conflict. Outbox changes record settled own items as sent (so a later
+resend carries them), carry inherited hides the sender's version did not honour (slice 9),
+or recover dependents lost through a peer's earlier deletion (slice 5).
 
 The bundles hold every record, PRIVATE ones too: the functions that hold them hide
 their locals from Django's error reports (honoured when DEBUG is off, as in real use).
@@ -19,7 +19,7 @@ import json
 import logging
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from enum import StrEnum
 from functools import partial
 from typing import Any
@@ -106,12 +106,10 @@ class _Item:
     earlier: frozenset[UUID]
     operation: str
     prepared: Prepared | None  # None for a tombstone
-    written_ms: int | None = None
     outcome: _Outcome = _Outcome.SKIP
     kind: ConflictKind | None = None
     local_rev: UUID | None = None
     conflict: Conflict | None = None  # the open conflict on its record, if any
-    covered_ids: tuple[UUID, ...] = ()  # own local edits covered by a coalesced replay
     continues_held: bool = False
 
 
@@ -125,7 +123,7 @@ def _uuid(value: object) -> UUID:
 
 
 @sensitive_variables()
-def _check(raw: object, shapes: Shapes, *, written_ms: int | None = None) -> _Item:
+def _check(raw: object, shapes: Shapes) -> _Item:
     """An item of a bundle, checked against this app, or RefusedRecord."""
     if not isinstance(raw, dict) or set(raw) != {
         "entity", "id", "base_rev", "rev", "earlier_revs", "operation", "record"
@@ -146,15 +144,15 @@ def _check(raw: object, shapes: Shapes, *, written_ms: int | None = None) -> _It
         prepared = None
     else:
         prepared = prepare_received(entity, entity_id, rev, raw["record"], shapes)
-    return _Item(raw, entity, entity_id, base, rev, earlier, operation, prepared, written_ms)
+    return _Item(raw, entity, entity_id, base, rev, earlier, operation, prepared)
 
 
 @sensitive_variables()
 def _check_held(conflict: Conflict, shapes: Shapes) -> _Item:
     raw = conflict.incoming_item()
-    written_ms = raw.pop("_written_ms", None)
+    raw.pop("_written_ms", None)  # rows stored before S1
     raw.setdefault("earlier_revs", [])  # rows stored before bundle format v2
-    return _check(raw, shapes, written_ms=written_ms)
+    return _check(raw, shapes)
 
 
 def _here(item: _Item) -> tuple[bool, UUID | None]:
@@ -169,7 +167,53 @@ def _here(item: _Item) -> tuple[bool, UUID | None]:
 
 
 @sensitive_variables()
-def _decide(item: _Item, *, machine: str, own: str | None) -> None:
+def _same_held_own(
+    conflict: Conflict | None,
+    item: _Item,
+    *,
+    machine: str,
+    own: str | None,
+    saved: dict[str, Any] | None = None,
+) -> bool:
+    if conflict is None or machine != own or conflict.machine != own:
+        return False
+    incoming = conflict.incoming_item() if saved is None else saved
+    return bool(str(item.rev) == incoming["rev"])
+
+
+def _hide_rank(prepared: Prepared) -> int:
+    nsfw = confirmed_received_hide(prepared)
+    return 0 if nsfw is None else 2 if nsfw else 1
+
+
+@sensitive_variables()
+def _merge_same_held_own(
+    item: _Item, conflict: Conflict, saved: dict[str, Any], shapes: Shapes
+) -> None:
+    if item.prepared is None:
+        return
+    try:
+        held = _check_held(conflict, shapes)
+    except RefusedRecord:
+        held = None
+    if (
+        held is not None
+        and held.prepared is not None
+        and _hide_rank(held.prepared) > _hide_rank(item.prepared)
+    ):
+        item.prepared = held.prepared
+        item.raw = dict(item.raw, record=held.raw["record"])
+    held_revs = {UUID(rev) for rev in saved.get("earlier_revs", [])}
+    if saved["base_rev"] is not None:
+        held_revs.add(UUID(saved["base_rev"]))
+    merged = (item.earlier | held_revs) - {item.base, item.rev}
+    if merged != item.earlier:
+        item.earlier = frozenset(merged)
+        item.raw = dict(item.raw, earlier_revs=sorted(map(str, item.earlier)))
+
+
+@sensitive_variables()
+def _decide(item: _Item, *, machine: str, own: str | None, shapes: Shapes) -> None:
     """The rule table, for one item."""
     item.conflict = Conflict.objects.filter(
         entity=item.entity, entity_id=item.entity_id, closed_at__isnull=True
@@ -184,6 +228,9 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
         item.base = None if stored is None else UUID(stored)
         item.raw = dict(item.raw, base_rev=stored, earlier_revs=sorted(map(str, item.earlier)))
         item.continues_held = True
+    same_held_own = _same_held_own(conflict, item, machine=machine, own=own, saved=saved)
+    if same_held_own and conflict is not None and saved is not None:
+        _merge_same_held_own(item, conflict, saved, shapes)
     present, here = _here(item)
     item.local_rev = here
     if item.rev == here:
@@ -192,17 +239,12 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
     ancestors = (
         outbox_ancestors(item.entity, item.entity_id, rev=here)
         if machine == own and here is not None and item.base != here
-        else {}
+        else set()
     )
     if item.rev in ancestors:
         item.outcome = _Outcome.STALE
         return
-    # An ancestor establishes that a revision is old, regardless of its timestamp.
-    # Only a prefix that existed by bundle time can authorize replacing the local rev.
-    item.covered_ids = _covered_prefix(ancestors, base=item.base, written_ms=item.written_ms)
-    based_here = (
-        item.base == here or bool(item.covered_ids) or (here is not None and here in item.earlier)
-    )
+    based_here = item.base == here or (here is not None and here in item.earlier)
     if item.operation == UPSERT and based_here:
         item.outcome = _Outcome.APPLY
     elif item.operation == UPSERT:
@@ -216,7 +258,15 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
                 else ConflictKind.NEVER_HERE
             ),
         )
-    elif not present and machine == own and item.base is not None and here is None:
+    elif (
+        not present
+        and here is None
+        and machine == own
+        and (
+            item.base is not None
+            or (same_held_own and saved is not None and saved["base_rev"] is not None)
+        )
+    ):
         _hold(item, ConflictKind.NEVER_HERE)  # even a delete may await a peer's creation
     elif not present:
         item.outcome = _Outcome.SKIP  # deleted on both machines, or never here
@@ -224,21 +274,6 @@ def _decide(item: _Item, *, machine: str, own: str | None) -> None:
         item.outcome = _Outcome.APPLY
     else:
         item.outcome, item.kind = _Outcome.CONFLICT, ConflictKind.DELETED_THERE
-
-
-def _covered_prefix(
-    ancestors: dict[UUID | None, UUID], *, base: UUID | None, written_ms: int | None
-) -> tuple[UUID, ...]:
-    if written_ms is None or base not in ancestors:
-        return ()
-    covered = []
-    for ancestor, change_id in ancestors.items():
-        if change_id.version != 7 or change_id.time > written_ms:
-            return ()
-        covered.append(change_id)
-        if ancestor == base:
-            break
-    return tuple(covered)
 
 
 def _hold(item: _Item, kind: ConflictKind) -> None:
@@ -329,31 +364,75 @@ def _record_outcome(
     item: _Item, *, machine: str, sequence: int, now: datetime, own: str | None,
     applied_as: ConflictClosed = ConflictClosed.RESOLVED_THERE,
 ) -> None:  # fmt: skip
-    if item.outcome == _Outcome.STALE:
-        return
-    if item.outcome == _Outcome.APPLY:
-        if machine != own:
-            record_applied_change(
-                machine=machine, sequence=sequence, entity=item.entity, entity_id=item.entity_id,
-                revisions=(item.base, *item.earlier, item.rev),
-            )  # fmt: skip
-        elif item.covered_ids:
-            vault.mark_sent(item.covered_ids, at=now, bundle=sequence)
     if item.outcome == _Outcome.CONFLICT and item.kind is not None:
-        raw = item.raw if item.written_ms is None else dict(item.raw, _written_ms=item.written_ms)
-        fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
-                  "local_rev": item.local_rev, "incoming": json.dumps(raw)}  # fmt: skip
-        if item.conflict is None:
-            Conflict.objects.create(
-                entity=item.entity, entity_id=item.entity_id, detected_at=now, **fields
+        if (
+            item.conflict is not None
+            and item.operation == TOMBSTONE
+            and _same_held_own(item.conflict, item, machine=machine, own=own)
+        ):
+            Conflict.objects.filter(pk=item.conflict.pk).update(
+                kind=item.kind,
+                local_rev=item.local_rev,
+                sequence=max(item.conflict.sequence, sequence),
             )
         else:
-            Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
+            fields = {"kind": item.kind, "machine": machine, "sequence": sequence,
+                      "local_rev": item.local_rev, "incoming": json.dumps(item.raw)}  # fmt: skip
+            if item.conflict is None:
+                Conflict.objects.create(
+                    entity=item.entity, entity_id=item.entity_id, detected_at=now, **fields
+                )
+            else:
+                Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
         if item.prepared is not None:
             hide_as_there(item.prepared)  # a hide never waits for the owner
         else:
             hide_entry(item.entity, item.entity_id)  # deleted there: sensitivity unknown
         return
+    predecessors = {
+        rev for rev in (item.base, *item.earlier) if rev is not None and rev != item.rev
+    }
+    vault.mark_revs_sent(
+        item.entity,
+        item.entity_id,
+        predecessors,
+        at=now,
+        bundle=sequence if machine == own else None,
+    )
+    if machine == own:
+        if vault.record_sent_change(
+            item.entity,
+            item.entity_id,
+            base_rev=item.base,
+            rev=item.rev,
+            operation=vault.SyncOperation(item.operation),
+            sent_at=now,
+            bundle=sequence,
+        ):
+            record_applied_change(
+                machine=machine,
+                sequence=sequence,
+                entity=item.entity,
+                entity_id=item.entity_id,
+                revisions=(item.base, *item.earlier, item.rev),
+            )
+    elif item.outcome == _Outcome.APPLY:
+        record_applied_change(
+            machine=machine,
+            sequence=sequence,
+            entity=item.entity,
+            entity_id=item.entity_id,
+            revisions=(item.base, *item.earlier, item.rev),
+        )
+    if item.outcome == _Outcome.STALE:
+        return
+    if (
+        machine == own
+        and item.outcome == _Outcome.SKIP
+        and item.prepared is not None
+        and item.rev == item.local_rev
+    ):
+        hide_as_there(item.prepared)  # a hide can travel with an unchanged rev
     if item.operation == TOMBSTONE and item.outcome == _Outcome.SKIP and item.local_rev:
         # Deleted on both machines: remember theirs too, so a restore based on it applies.
         Tombstone.objects.update_or_create(
@@ -418,22 +497,19 @@ def _read_items(
     return opened, _checked_items(opened, shapes=shapes)
 
 
-@sensitive_variables()
-def _written_ms(created_at: str) -> int:
+def _check_created_at(created_at: str) -> None:
     try:
-        created = datetime.fromisoformat(created_at)
-        if created.utcoffset() is None:
+        if datetime.fromisoformat(created_at).utcoffset() is None:
             raise CannotApply
-        return (created - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(milliseconds=1)
     except ValueError:
         raise CannotApply from None
 
 
 @sensitive_variables()
 def _checked_items(opened: bundle.Bundle, *, shapes: Shapes) -> list[_Item]:
-    written_ms = _written_ms(opened.created_at)
+    _check_created_at(opened.created_at)
     try:
-        return [_check(raw, shapes, written_ms=written_ms) for raw in opened.changes]
+        return [_check(raw, shapes) for raw in opened.changes]
     except RefusedRecord, ValueError:
         raise CannotApply from None
 
@@ -505,11 +581,8 @@ def _apply_bundle_with(
             return _BundleOutcome.SKIPPED
         shapes = current_shapes()
         opened, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
-        if received.machine != own:
-            for item in items:
-                item.written_ms = None
         for item in items:
-            _decide(item, machine=received.machine, own=own)
+            _decide(item, machine=received.machine, own=own, shapes=shapes)
         protected = [item for item in items if shares_slot(item)] if received.machine == own else []
         if protected:
             # Sibling revisions cannot both occupy the same conflict slot. Decide
@@ -772,7 +845,7 @@ def _retry_pass(*, shapes: Shapes, own: str | None, now: datetime) -> bool:
                 _, local = _here(item)
                 if item.base != local and local not in item.earlier:
                     continue
-            _decide(item, machine=conflict.machine, own=own)
+            _decide(item, machine=conflict.machine, own=own, shapes=shapes)
             items.append((conflict, item))
         _apply_items([item for _, item in items], now=now)
         for conflict, item in items:

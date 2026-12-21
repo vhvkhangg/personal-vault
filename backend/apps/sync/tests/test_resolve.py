@@ -5,11 +5,15 @@ record; the result is written here and sent based on the other machine's rev
 from __future__ import annotations
 
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from django.db import connection
+from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.media import selectors as media_selectors
@@ -858,10 +862,17 @@ def test_taking_a_main_image_from_the_other_machine_when_another_is_already_main
     assert photo.pk not in [row.pk for row in media_selectors.list_media(story.pk, mode=PUBLIC)]
 
 
-@pytest.mark.django_db
-def test_keeping_a_story_deleted_there_hides_and_resends_its_images(desktop: Path) -> None:
+@pytest.mark.django_db(transaction=True)
+def test_keeping_a_story_deleted_there_hides_and_resends_its_images(
+    desktop: Path, tmp_path: Path, settings: Settings
+) -> None:
     """When a public story with images is deleted there and edited here, keeping it
-    hides both images (their mark there is unknown) and resends them hidden and non-main."""
+    hides both images (their mark there is unknown) and resends them hidden and non-main,
+    and replaying that bundle after a restore keeps them hidden and non-main."""
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    settings.DATA_DIR = data_dir
+    settings.APP_PORT = 0
     story = make_fiction("Truyện có ảnh xóa bên kia CANARY-PRIVATE")
     [main_photo, other_photo] = media_services.add_media(
         story.pk,
@@ -875,6 +886,7 @@ def test_keeping_a_story_deleted_there_hides_and_resends_its_images(desktop: Pat
 
     gone = _laptop_delete(story.pk, base=Entry.objects.get(pk=story.pk).rev)
     vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
+    backup_name = services.backup_now(now=NOW)
     _arrive(desktop, gone)
     assert _conflict(story.pk).kind == ConflictKind.DELETED_THERE
 
@@ -898,3 +910,17 @@ def test_keeping_a_story_deleted_there_hides_and_resends_its_images(desktop: Pat
         assert sent["base_rev"] is None
         assert sent["record"]["row"]["is_private"] is True
         assert sent["record"]["row"]["is_primary"] is False
+
+    db_path = data_dir / "vault.sqlite3"
+    with closing(sqlite3.connect(db_path)) as out:
+        connection.ensure_connection()
+        connection.connection.backup(out)
+    assert services.restore_backup(backup_name, now=NOW)
+    with closing(sqlite3.connect(db_path)) as restored:
+        restored.backup(connection.connection)
+
+    for photo in (main_photo, other_photo):
+        photo.refresh_from_db()
+        assert (photo.is_private, photo.is_primary) == (True, False)
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
+    assert list(media_selectors.list_media(story.pk, mode=PUBLIC)) == []

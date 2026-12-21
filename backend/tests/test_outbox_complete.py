@@ -104,7 +104,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
     "sync.conflict": (NOT_SYNCED, "this machine's queue; resolving it writes a change"),
     "sync.tombstone": (NOT_SYNCED, "what this machine deleted on the other's word"),
-    "sync.appliedchange": (NOT_SYNCED, "the peer revision history known to this machine"),
+    "sync.appliedchange": (NOT_SYNCED, "the applied revision history known to this machine"),
     "sync.giveup": (NOT_SYNCED, "this machine's requests and response bookkeeping"),
 }  # fmt: skip
 # Apps whose services write nothing synced, with the reason.
@@ -142,9 +142,12 @@ NOT_WRITES = {
     "save_record": "the recorder itself", "delete_record": "the recorder itself",
     "record_change": "the recorder itself", "record_tombstone": "the recorder itself",
     "record_resolution": "the recorder itself (sync resolve: test_resolve checks it)",
+    "record_sent_change": "the recorder itself (replayed own bundle: test_restore checks it)",
+    "mark_revs_sent": "marks predecessor outbox rows sent when a newer revision settles",
     "mark_sent": "the push marks the outbox itself, never a synced record",
     "move_sent_changes": "a resend replaces delivery numbers in the outbox only",
     "records_carried_since": "a read of which records were carried by replaced bundles",
+    "recoverable_unsent_changes": "a read of unsent outbox rows that are not deliberate resends",
     "ask_resend": "records a local recovery request", "check_passphrase": "a check",
     "check_machine_name": "a check", "check_folder_passphrase": "a check",
     "has_machine": "a read",

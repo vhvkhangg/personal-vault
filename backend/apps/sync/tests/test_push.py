@@ -67,6 +67,15 @@ def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Pa
 
 
 @pytest.mark.django_db
+def test_push_uses_the_given_time_without_raising_it(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    make_fiction("Một CANARY-PRIVATE")
+    assert services.push(now=NOW) == 1
+    sent = bundle.read_bundle((drive / "desktop-000001.age").read_bytes(), secret=SECRET)
+    assert sent.created_at == NOW.isoformat()
+
+
+@pytest.mark.django_db
 def test_numbers_follow_on(keys: FakeKeys, drive: Path) -> None:
     _set_up(keys)
     make_fiction("Một")

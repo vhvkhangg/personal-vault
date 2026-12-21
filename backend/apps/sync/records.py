@@ -16,6 +16,7 @@ from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync.models import AppliedChange, Tombstone
+from apps.vault import services as vault
 from apps.vault.internal import (
     ENTRY_ENTITY,
     TOMBSTONE,
@@ -50,8 +51,9 @@ def _chain(changes: list[Any]) -> list[Any]:
 @transaction.atomic  # the changes and the records read as one consistent state
 def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]]:
     """One item per record from its unsent changes: the first change's base, the last
-    change's rev and operation, and the record's state now. A record made and deleted
-    before sending, or gone with another (a cascade), travels not at all.
+    change's rev and operation, and the record's state now. A purge always travels (even
+    when created and purged before a push); a record gone with another (a cascade) travels
+    not at all.
 
     `changes` is a query not run yet (`vault.internal.unsent_changes()`): it runs here,
     inside the same transaction as the record reads, so no write can slip between them
@@ -65,8 +67,6 @@ def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]
         chain = _chain(unordered)
         first, last = chain[0], chain[-1]
         tombstone = last.operation == TOMBSTONE
-        if tombstone and first.base_rev is None:
-            continue  # never seen by the other machine
         record = None if tombstone else record_of(entity, entity_id, shapes)
         if not tombstone and record is None:
             continue  # deleted with a tombstoned record: the other side does the same
@@ -149,10 +149,11 @@ def _resend_item(entity: str, entity_id: UUID, shapes: RecordShapes) -> dict[str
 @sensitive_variables()
 def recovered_ids(items: Iterable[object]) -> set[UUID]:
     """A crash can leave a written bundle followed by newer local edits. Only mark
-    the outbox revisions represented by the bundle, including their predecessors."""
+    the outbox revisions represented by the bundle, including their predecessors,
+    leaving deliberate resends untouched."""
     pending = {
         (change.entity, str(change.entity_id), str(change.rev)): change
-        for change in unsent_changes()
+        for change in vault.recoverable_unsent_changes()
     }
     recovered: set[UUID] = set()
     for item in items:

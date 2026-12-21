@@ -15,6 +15,7 @@ from typing import Any, ClassVar, Protocol
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q, QuerySet
 
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
 from shared.ids import new_id
@@ -44,6 +45,61 @@ def record_change(entity: str, entity_id: UUID, *, base_rev: UUID | None, rev: U
         rev=rev,
         operation=SyncOperation.UPSERT,
     )
+
+
+def _deliberate_resends() -> Q:
+    """Unsent rows whose record and rev already have a sent row: only a push claims them."""
+    has_sent = SyncChange.objects.filter(
+        entity=OuterRef("entity"),
+        entity_id=OuterRef("entity_id"),
+        rev=OuterRef("rev"),
+        sent_at__isnull=False,
+    )
+    return Q(Exists(has_sent), sent_at__isnull=True)
+
+
+def recoverable_unsent_changes() -> QuerySet[SyncChange]:
+    """Unsent outbox rows a received own bundle may claim (excluding deliberate resends)."""
+    return (
+        SyncChange.objects.filter(sent_at__isnull=True)
+        .exclude(_deliberate_resends())
+        .order_by("id")
+    )
+
+
+@transaction.atomic
+def record_sent_change(
+    entity: str,
+    entity_id: UUID,
+    *,
+    base_rev: UUID | None,
+    rev: UUID,
+    operation: SyncOperation,
+    sent_at: datetime,
+    bundle: int,
+) -> bool:
+    """Ensure one sent outbox row for this record and rev at the newest own bundle,
+    leaving any deliberate resend untouched.
+
+    Returns True when a missing row was created, False when an existing row was kept.
+    """
+    existing = SyncChange.objects.filter(entity=entity, entity_id=entity_id, rev=rev).exclude(
+        _deliberate_resends()
+    )
+    if existing.exists():
+        existing.filter(Q(bundle__isnull=True) | Q(bundle__lt=bundle)).update(bundle=bundle)
+        existing.filter(sent_at__isnull=True).update(sent_at=sent_at)
+        return False
+    SyncChange.objects.create(
+        entity=entity,
+        entity_id=entity_id,
+        base_rev=base_rev,
+        rev=rev,
+        operation=operation,
+        sent_at=sent_at,
+        bundle=bundle,
+    )
+    return True
 
 
 def record_tombstone(entity: str, entity_id: UUID, *, base_rev: UUID | None) -> None:
@@ -117,6 +173,27 @@ def mark_sent(change_ids: Iterable[UUID], *, at: datetime, bundle: int | None) -
         SyncChange.objects.filter(id__in=chunk, sent_at__isnull=True).update(
             sent_at=at, bundle=bundle
         )
+
+
+@transaction.atomic
+def mark_revs_sent(
+    entity: str,
+    entity_id: UUID,
+    revs: Iterable[UUID],
+    *,
+    at: datetime,
+    bundle: int | None,
+) -> None:
+    """Mark unsent rows of this record whose rev is in `revs` as sent."""
+    covered = list(revs)
+    for start in range(0, len(covered), MARK_SENT_CHUNK):
+        chunk = covered[start : start + MARK_SENT_CHUNK]
+        SyncChange.objects.filter(
+            entity=entity,
+            entity_id=entity_id,
+            rev__in=chunk,
+            sent_at__isnull=True,
+        ).update(sent_at=at, bundle=bundle)
 
 
 def move_sent_changes(*, first: int, bundle: int) -> None:

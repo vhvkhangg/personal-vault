@@ -5,7 +5,8 @@ Only the sync apply, resolve and lost-bundle services may import it (an import-l
 allow-list). The receiver checks the cross-record rules that modules register in
 `vault.record_checks`. A refusal is a clash. It saves rows as stored
 (`save_base(raw=True)`, as Django's `loaddata` does) and keeps the search index in step.
-Received writes skip the outbox.
+Received writes through this module skip the outbox; sync records outbox rows separately
+when required.
 
 Everything here works by the record table's rules (`vault.internal`): an entry is its
 `Entry` row, its kind's module row and its children; any other synced record is its own
@@ -230,21 +231,19 @@ def local_rev(entity: str, entity_id: UUID) -> tuple[bool, UUID | None]:
     return False, last
 
 
-def outbox_ancestors(entity: str, entity_id: UUID, *, rev: UUID) -> dict[UUID | None, UUID]:
-    """Follow this machine's revisions backwards, keeping the id of each outbox edge."""
-    parents = {
-        revision: (base, change_id)
-        for revision, base, change_id in SyncChange.objects.filter(
-            entity=entity, entity_id=entity_id
-        ).values_list("rev", "base_rev", "id")
-    }
-    ancestors: dict[UUID | None, UUID] = {}
-    current: UUID | None = rev
-    while current is not None and current in parents:
-        current, change_id = parents[current]
-        if current in ancestors:
-            break
-        ancestors[current] = change_id
+def outbox_ancestors(entity: str, entity_id: UUID, *, rev: UUID) -> set[UUID]:
+    """Follow this machine's revisions backwards from `rev`."""
+    parents: dict[UUID, UUID] = {}
+    for revision, base in SyncChange.objects.filter(entity=entity, entity_id=entity_id).values_list(
+        "rev", "base_rev"
+    ):
+        if base is not None:
+            parents[revision] = base
+    ancestors: set[UUID] = set()
+    current = rev
+    while (parent := parents.get(current)) is not None and parent not in ancestors:
+        ancestors.add(parent)
+        current = parent
     return ancestors
 
 
