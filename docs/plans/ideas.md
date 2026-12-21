@@ -2,8 +2,10 @@
 
 Codex compared the module specs with Yamtrack, Ryot, Monica, Karakeep, Actual, Firefly III,
 FreshRSS, Miniflux, Immich, Khoj and SilverBullet (2026-12-21); Claude checked what exists
-here against the specs. Ideas only, no code (several are GPL or AGPL). Not approved yet: the
-owner picks. An item leaves this file when it gets a spec, and the file goes when it is empty.
+here against the specs. Ideas only, no code (several are GPL or AGPL). Approved by the owner
+(2026-12-21): the first two groups after the sync and restore work (group 3 of
+`pre9-review.md`), each still with its own spec to approve; the rest where its heading says.
+An item leaves this file when it gets a spec, and the file goes when it is empty.
 
 ## Before real data (missing history cannot be filled in later)
 - **Unknown watch date** (`film`, S; Yamtrack): an episode can be watched with no date; today
