@@ -259,6 +259,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 - Cần có: thẻ poster, bộ lọc, ô kiểm trùng nhanh, dashboard có biểu đồ, Reader markdown (chỉ xem, không soạn), màn hình giải quyết xung đột, nút và phím tắt chế độ riêng tư.
 - **App Windows, không dùng trình duyệt** (chủ dự án, 2026-12-01): giao diện React hiển thị trong một cửa sổ app riêng (đề xuất pywebview, dùng WebView2 có sẵn trong Windows 11), lõi Python chạy trong cùng tiến trình; đóng cửa sổ là dừng app. Chạy thử pywebview trên phiên bản Python đang dùng rồi mới chốt, ghi ADR. Trước phase 9 vẫn mở Django admin bằng trình duyệt.
 - Trong app: trạng thái đồng bộ luôn hiện; khi đóng app, nếu còn thay đổi chưa gửi thì tự gửi rồi mới thoát, kèm nhắc xem Google Drive đã tải lên xong chưa trước khi tắt máy.
+- Font Monaspace, có ligature (chủ dự án, 2026-12-21; Claude chọn họ nào cho chỗ nào, ví dụ Xenon và Krypton). Cần bản ≥ 1.400, bản đầu tiên hỗ trợ tiếng Việt (GitHub Releases, 2026-03-28); giấy phép OFL-1.1; font nằm sẵn trong app, không tải từ mạng.
 - Đầu phase 9: dựng thử 2–3 hướng thiết kế (màu, kiểu chữ, bố cục thẻ poster) để chủ dự án chọn. Thêm thư viện hiệu ứng chuyển động và biểu đồ; phiên bản chốt lúc đó.
 
 ---
@@ -313,7 +314,7 @@ personal-vault/
 ├─ scripts/      check.py · start.cmd
 └─ docs/         PROJECT-BRIEF · PROGRESS · roadmap · glossary · architecture
                  · data-model · privacy · sync-backup · tech-stack · workflow
-                 · adding-a-module · modules/ · plans/ · adr/ · diagrams/
+                 · adding-a-module · modules/ · plans/ · adr/
 ```
 
 Các quyết định khó đổi, ghi thành ADR ở Phase 1:
@@ -336,6 +337,8 @@ Các quyết định khó đổi, ghi thành ADR ở Phase 1:
 | Sửa trước Phase 9 (2026-12-21) | Tôi duyệt danh sách `docs/plans/pre9-review.md`: quy trình mới → 16 lỗi nhỏ → Phase 9 → 10 việc đồng bộ và khôi phục (xong trước khi nhập dữ liệu thật). Quyết định: ví đã có giao dịch không xóa được, chỉ "Đóng ví" (thay quyết định 2026-12-13); loại tiền của ví khóa từ lúc tạo; mục hoặc ảnh máy kia đã đặt Riêng tư thì ẩn ngay, dù thay đổi còn chờ xung đột hoặc thiếu gói; đổi địa chỉ nguồn tin thì ẩn bài cũ chưa lưu, giữ bài đã lưu; khóa ảnh nằm trong bản sao lưu hằng ngày, thêm bản chép ảnh sang ổ khác nếu có |
 | Thứ tự mới (2026-12-21) | Tối ưu hiệu năng trước hết (có RAG nên tốn tài nguyên) → chuông báo treo → so các module với dự án mã nguồn mở nhiều sao, lấy mọi ý tốt có lý do, không giới hạn số lượng → 10 việc đồng bộ và khôi phục → Phase 9 chỉ khi tôi bảo bắt đầu. Không gấp: đây là project cá nhân. Repo để public để chạy GitHub Actions. |
 | Sao lưu, đồng bộ, khôi phục (2026-12-21) | Tôi giao Claude toàn quyền thiết kế, với hai nguyên tắc: (1) mất hay quên chìa khóa không bao giờ được làm mất dữ liệu, thà lộ còn hơn mất, không cần bảo mật nhiều lớp; (2) tôi hiểu cách dùng chỉ qua giao diện, không viết file hướng dẫn cho phần này (giao diện vẫn ở Phase 9, backend chuẩn bị trước). Vì vậy: app tự tạo chìa khóa và cất thêm một bản đọc được trên Google Drive của tôi, thay cho passphrase tự nhớ (mục 4.4). Tôi cũng duyệt: ẩn sớm khi thay đổi của máy kia còn chờ; không khóa PUBLIC sau khôi phục; đổi định dạng gói và bản sao lưu ngay; bản chép ảnh sang ổ khác để sau. Chi tiết: `docs/plans/sync-safety.md` |
+| Ưu tiên của tôi (2026-12-21) | Chất lượng và đúng yêu cầu trước hết; thời gian và token không thiếu, miễn dùng hiệu quả. Trải nghiệm tốt nhất: dễ hiểu, dễ dùng, không phải nhớ gì. Tôi không phải chuyên gia: chỗ nào chưa rõ thì cứ hỏi, thấy cách tốt hơn thì cứ gợi ý |
+| Kiểm tra cập nhật (2026-12-21) | Muốn có chức năng xem mọi công nghệ của project đã có bản mới chưa. Chỉ xem, không tự cập nhật (`docs/plans/ideas.md`) |
 | Công cụ đã xét (2026-12-21) | `webapp-testing` (anthropics/skills): xét ở Phase 9. TokenEconomizer: thử có đo sau khi workflow mới ổn định. fastsh: chưa (mới ra, hook bảo vệ chưa bao được). Không dùng: Headroom (đứng giữa Claude và máy chủ), claude-mem (ghi mọi phiên), Freehand (alpha, không cách ly), task-observer bản đầy đủ (chỉ lấy ý tưởng, `/review` bước 6) |
 | Các bước cho mỗi tính năng (slice) | Spec (`docs/modules/`) → tôi duyệt → plan (`docs/plans/`, ≤ 2 trang) → Antigravity viết test trước cho quy tắc nghiệp vụ và riêng tư, rồi code, trong bản sao cách ly → Claude review độc lập → Antigravity sửa → Claude chạy check, push → Claude cập nhật tài liệu bị ảnh hưởng. Mỗi slice kết thúc bằng một thứ tôi dùng được (ít nhất qua Django admin) |
 | Review độc lập | Agent `code-reviewer`; thêm `privacy-reviewer` khi diff chạm selectors, API, tìm kiếm, export, sync hoặc RAG. Dừng khi không còn finding mức blocker hay important; **tối đa 3 vòng** rồi hỏi tôi. Nit chỉ liệt kê một lần |
@@ -372,7 +375,7 @@ Các quyết định khó đổi, ghi thành ADR ở Phase 1:
 | Plugins | Bật: Superpowers (quy trình chính), skill-creator, claude-md-management, frontend-design (cho phase UI), Archify (cài ở Phase 1). Còn lại thì tắt |
 | MCP | Context7 (tài liệu thư viện mới nhất; chỉ gửi tên thư viện và chủ đề) |
 | Nguồn tham khảo | **Superpowers** (obra, MIT): quy trình, với 3 điểm ghi đè (gom câu hỏi một lần; làm trên `main`; plan ở `docs/plans/`). **Ponytail** (DietrichGebert, MIT): bậc thang "thay đổi tối thiểu nhưng đầy đủ". **ECC** (affaan-m, MIT): chuyển thể có chọn lọc `django-verification`, `django-security`, `django-reviewer`, `security-reviewer`, `python-testing`, `django-tdd`, `database-migrations`, `strategic-compact`; giữ `react-patterns`, `rules/web/design-quality`, `frontend-design-direction`, `e2e-testing` cho phase UI. Không lấy: các hook Node, continuous learning, memory, 99 command. **Archify** (tt-a1i; v3.2.0 dùng MIT): sơ đồ tương tác |
-| Sơ đồ | Archify cho khoảng 6 sơ đồ chính trong `docs/diagrams/` (bối cảnh hệ thống, phụ thuộc module, mô hình dữ liệu, luồng sync, chế độ riêng tư, pipeline RAG); Mermaid cho sơ đồ nhỏ trong spec. Chỉ tạo khi được yêu cầu, không xuất thêm PNG/SVG |
+| Sơ đồ | Chỉ dùng Mermaid nhỏ ngay trong tài liệu khi rõ hơn chữ. Bỏ thư mục `docs/diagrams/` (2026-12-21): tôi chưa từng mở |
 
 ### 11.2 Nguyên tắc code (nội dung của `.claude/rules/coding-principles.md`)
 

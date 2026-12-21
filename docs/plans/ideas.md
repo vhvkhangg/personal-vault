@@ -21,6 +21,12 @@ An item leaves this file when it gets a spec, and the file goes when it is empty
 - **Image check** (`media`, M; Immich): which images are missing, damaged or not downloaded
   yet on this machine; read-only.
 
+## Asked by the owner (2026-12-21)
+- **Update check**: every technology of the project (Python packages, Python, uv, Git, Ollama and
+  its models, CI actions, agent tools; the UI's packages and font later) with the version in use,
+  the newest one and whether it is worth taking. It only looks, it never updates. It sends public
+  package names to the official sources, nothing else. Needs its own spec.
+
 ## Small, any time
 - **Only canon** for a question (`assistant`, M; Khoj), before ranking and for facts too.
 - **Words a source must or must not have** (`assistant`, S; Khoj).

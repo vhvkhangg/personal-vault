@@ -27,6 +27,10 @@ Steps: `docs/workflow.md` → Slice steps. Superpowers applies with the override
 - Label claims: verified / inference / assumption / estimate. Say when unsure.
 - Push back when a request or decision has a problem; do not agree for the sake of it.
 - Explain technical terms briefly; the owner is not expected to read code.
+- **Quality before time and tokens (owner, 2026-12-21)**: the owner has plenty of both and is
+  strict only about quality and about getting what they asked for. They may not describe a wish
+  exactly: ask about anything unclear, and suggest something better when there is.
+  Easy to use, easy to understand, nothing to remember.
 - **Technical choices are the agents' (owner, 2026-12-13)**: pick the option judged best
   and record why; ask the owner only what they will see or do, in plain words with an
   everyday example.
@@ -46,7 +50,7 @@ Docs (what and why):
 - `docs/workflow.md` — slice steps, roles, review, git, Definition of Done, ask-first list.
 - `docs/adding-a-module.md` — recipe for a new module.
 - `docs/modules/<module>.md` — module spec · `docs/plans/` — one plan per slice.
-- `docs/adr/` — hard-to-reverse decisions only · `docs/diagrams/` — Archify diagrams.
+- `docs/adr/` — hard-to-reverse decisions only.
 
 Rules (how to code) live in `.claude/rules/`. Claude Code loads them automatically; other
 agents read the ones that apply **before editing**:

@@ -26,8 +26,7 @@ paths:
   for the implementer).
   A plan is deleted when its slice closes (git keeps it); decisions belong in the spec.
 - Module specs (`docs/modules/<module>.md`) follow `docs/adding-a-module.md`.
-- Diagrams: Archify for the ~6 key diagrams in `docs/diagrams/`; Mermaid for small inline
-  diagrams. Update a diagram only when the change it shows lands. No exported PNG/SVG
-  copies.
+- Diagrams: small inline Mermaid only, where it says more than text. Update one only when the
+  change it shows lands. No separate diagram files (owner, 2026-12-21).
 - Label claims that are not checked: verified / inference / assumption / estimate.
 - Never put real owner data (names, accounts, titles, amounts) in docs.

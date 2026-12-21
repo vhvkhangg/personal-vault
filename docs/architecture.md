@@ -1,8 +1,6 @@
 # Architecture
 
 Requirements: [PROJECT-BRIEF.md](PROJECT-BRIEF.md). Hard-to-reverse choices: [adr/](adr/).
-Diagrams: [system context](diagrams/system-context.html),
-[module dependencies](diagrams/module-dependencies.html).
 
 ## System context
 

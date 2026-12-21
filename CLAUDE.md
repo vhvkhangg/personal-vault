@@ -34,9 +34,3 @@ goal, the files and functions to add or change, the tests to write first (one li
 rule), the exact spec headings to read, the focused checks to run, the ask-first items
 already approved, and "done when". Settle every behaviour question in the spec or plan;
 the implementer is told to stop rather than guess.
-
-## Diagrams
-Use Archify for the few key interactive diagrams in `docs/diagrams/` (system context,
-module dependencies, data model, sync flow, privacy mode, RAG pipeline), and Mermaid for
-small inline diagrams in module specs. Create or update a diagram only when asked or when
-the change it depicts lands; never export duplicate PNG/SVG copies.
