@@ -5,6 +5,9 @@
 <p>Xung đột đã đóng: {{ conflict_detail.conflict.get_closed_how_display }}.</p>
 {% else %}
 <p>Bản ghi ở máy này vẫn giữ nguyên cho đến khi bạn chọn (nút ở cuối trang). Chỉ giải quyết ở một máy: máy kia tự đóng xung đột này khi đồng bộ.</p>
+{% if conflict_detail.new_here_summary %}
+<p>Xóa mục này sẽ xóa cả những thứ chỉ máy này có: {{ conflict_detail.new_here_summary }}.</p>
+{% endif %}
 {% endif %}
 <table>
   <thead><tr><th>Trường</th><th>Máy này</th><th>Máy {{ conflict_detail.conflict.machine }}</th></tr></thead>
@@ -25,6 +28,7 @@
 <form method="post" action="{% url 'admin:sync_conflict_'|add:choice.name conflict_detail.conflict.pk %}">{% csrf_token %}
 <input type="hidden" name="here_rev" value="{{ conflict_detail.here_rev|default_if_none:'' }}">
 <input type="hidden" name="there_rev" value="{{ conflict_detail.there_rev }}">
+<input type="hidden" name="new_here" value="{{ conflict_detail.new_here_digest }}">
 <input type="submit" value="{{ choice.label }}">{% if deletes %} (xóa hẳn ở cả hai máy){% endif %}
 </form>
 {% endfor %}

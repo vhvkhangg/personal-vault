@@ -1214,7 +1214,7 @@ def test_resend_after_restore_carries_a_delete_that_continued_a_held_creation(
     tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag tạm CANARY-PRIVATE")
     vault.rename_tag(tag.pk, mode=PRIVATE, name="Tag sửa CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
-    vault.delete_tag(tag.pk, mode=PRIVATE, now=NOW)
+    vault.delete_tag(tag.pk, mode=PRIVATE)
     revs = set(SyncChange.objects.filter(entity_id=tag.pk).values_list("rev", flat=True))
     tombstone_rev = SyncChange.objects.get(entity_id=tag.pk, operation="tombstone").rev
     assert services.sync_now(now=NOW).sent == 2
@@ -1286,8 +1286,13 @@ def test_crash_bundle_of_an_image_is_stale_after_edit_and_keep_here_resend(
     )
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert detail is not None
     services.keep_here(
-        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+        conflict.pk,
+        mode=PRIVATE,
+        seen=services.Seen(here=local_story_rev, there=gone_rev, new_here=detail.new_here_digest),
+        now=NOW,
     )
     _write_own(drive, 2, *crash_items)
 
@@ -1480,8 +1485,13 @@ def test_keep_here_before_crash_bundle_receipt_still_pushes_hidden_image(
     )
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert detail is not None
     services.keep_here(
-        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+        conflict.pk,
+        mode=PRIVATE,
+        seen=services.Seen(here=local_story_rev, there=gone_rev, new_here=detail.new_here_digest),
+        now=NOW,
     )
 
     result = services.sync_now(now=NOW)
@@ -1573,8 +1583,13 @@ def test_keep_here_between_crash_bundle_receipt_and_apply_still_pushes_hidden_im
         assert services.sync_now(now=NOW).sent is None
     assert ReceivedBundle.objects.get(machine="desktop", sequence=2).applied_at is None
 
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert detail is not None
     services.keep_here(
-        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+        conflict.pk,
+        mode=PRIVATE,
+        seen=services.Seen(here=local_story_rev, there=gone_rev, new_here=detail.new_here_digest),
+        now=NOW,
     )
     crash_file.write_bytes(crash_bytes)
 
@@ -1645,6 +1660,7 @@ def test_deleted_resent_image_conflict_closes_after_restore(
         private=False,
     )
     story_base = Entry.objects.get(pk=story.pk).rev
+    photo_base = photo.rev
     assert services.sync_now(now=NOW).sent == 1
     name = services.backup_now(now=NOW)
 
@@ -1662,13 +1678,19 @@ def test_deleted_resent_image_conflict_closes_after_restore(
                 rev=gone_rev,
                 record=None,
                 operation="tombstone",
+                took=[{"entity": "media.media", "id": str(photo.pk), "revs": [str(photo_base)]}],
             )
         ],
     )
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert detail is not None
     services.keep_here(
-        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+        conflict.pk,
+        mode=PRIVATE,
+        seen=services.Seen(here=local_story_rev, there=gone_rev, new_here=detail.new_here_digest),
+        now=NOW,
     )
     media_services.delete_media(photo.pk, mode=PRIVATE)
     assert services.sync_now(now=NOW).sent == 2
@@ -1723,8 +1745,13 @@ def _prepare_story_with_unsent_image_resend(drive: Path) -> tuple[Entry, Media, 
     )
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert detail is not None
     services.keep_here(
-        conflict.pk, mode=PRIVATE, seen=services.Seen(here=local_story_rev, there=gone_rev), now=NOW
+        conflict.pk,
+        mode=PRIVATE,
+        seen=services.Seen(here=local_story_rev, there=gone_rev, new_here=detail.new_here_digest),
+        now=NOW,
     )
     return story, photo, rev_r
 

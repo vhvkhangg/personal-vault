@@ -23,9 +23,26 @@ from django.db.models import ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import selectors
-from apps.sync.models import Conflict, ConflictClosed, Machine, Tombstone
-from apps.sync.services.apply import enforce_pending_hides, resend_dependents, retry_held
+from apps.sync.models import (
+    Conflict,
+    ConflictClosed,
+    Machine,
+    Tombstone,
+    merge_took_map,
+    new_here_digest,
+    outbox_took,
+    took_map,
+)
+from apps.sync.services.apply import (
+    close_took_conflicts,
+    deleted_here,
+    enforce_pending_hides,
+    open_upsert_conflicts,
+    resend_dependents,
+    retry_held,
+)
 from apps.sync.services.lost import record_applied_change
+from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
@@ -71,7 +88,8 @@ class CannotTake(ResolveError):
 class TakeMissingLink(CannotTake):
     public_message = (
         "Chưa lấy được bản máy kia: thiếu một bản ghi mà nó liên kết tới. "
-        "Chờ bản ghi đó đồng bộ về rồi chọn lại."
+        "Nếu bản ghi đó cũng đang chờ trong danh sách xung đột, hãy xử lý nó trước; "
+        "nếu không, chờ nó đồng bộ về rồi chọn lại."
     )
 
 
@@ -104,11 +122,13 @@ class IncomingRefused(ResolveError):
 
 @dataclass(frozen=True)
 class Seen:
-    """The revs the conflict page showed: this machine's (None: absent) and the incoming
-    one. A resolution goes ahead only while both are still current."""
+    """The revs and new-here digest the conflict page showed: this machine's (None: absent),
+    the incoming one, and the digest of new-here records a delete would remove. A resolution
+    goes ahead only while all three are still current."""
 
     here: UUID | None
     there: UUID
+    new_here: str = ""
 
 
 @dataclass(frozen=True)
@@ -118,14 +138,6 @@ class _Open:
     incoming_rev: UUID
     present: bool  # the record is here now
     deleted_here: bool  # absent, and this machine knows it deleted it
-
-
-def _deleted_here(entity: str, entity_id: UUID) -> bool:
-    """Absent here with a known deletion: its tombstone in the outbox, or one applied."""
-    present, rev = local_rev(entity, entity_id)
-    if present:
-        return False
-    return rev is not None or Tombstone.objects.filter(entity=entity, entity_id=entity_id).exists()
 
 
 @sensitive_variables()
@@ -139,10 +151,47 @@ def _open(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen) -> _Open:
     present, rev = local_rev(conflict.entity, conflict.entity_id)
     here = rev if present else None
     incoming_rev = UUID(incoming["rev"])
-    if conflict.closed_at is not None or (here, incoming_rev) != (seen.here, seen.there):
+    digest = (
+        new_here_digest(
+            (dep.entity, dep.entity_id, dep.rev)
+            for dep in selectors.new_here_for_conflict(conflict, mode=mode)
+        )
+        if present and incoming["record"] is None
+        else ""
+    )
+    if conflict.closed_at is not None or (here, incoming_rev, digest) != (
+        seen.here,
+        seen.there,
+        seen.new_here,
+    ):
         raise ConflictStale
-    deleted = not present and _deleted_here(conflict.entity, conflict.entity_id)
+    deleted = not present and deleted_here(conflict.entity, conflict.entity_id)
     return _Open(conflict, incoming, incoming_rev, present, deleted)
+
+
+def _absent_took(entity: str, entity_id: UUID) -> list[dict[str, str]]:
+    """Reuse the delete list of the tombstone that made this record absent here."""
+    applied = Tombstone.objects.filter(entity=entity, entity_id=entity_id).first()
+    _, outbox_rev = local_rev(entity, entity_id)
+    rev_here = applied.rev if applied is not None else outbox_rev
+    if rev_here is None:
+        return []
+    outbox = (
+        vault_selectors.list_changes(mode=PrivacyMode.PRIVATE)
+        .filter(
+            entity=entity,
+            entity_id=entity_id,
+            operation=SyncOperation.TOMBSTONE,
+            rev=rev_here,
+        )
+        .first()
+    )
+    return outbox_took(
+        merge_took_map(
+            outbox.took if outbox is not None else None,
+            applied.took if applied is not None else None,
+        )
+    )
 
 
 @sensitive_variables()
@@ -155,12 +204,26 @@ def _prepared(found: _Open) -> Prepared:
 
 
 @sensitive_variables()
-def _finish(found: _Open, *, rev: UUID, operation: SyncOperation, how: ConflictClosed,
-            now: datetime) -> None:  # fmt: skip
+def _finish(
+    found: _Open,
+    *,
+    rev: UUID,
+    operation: SyncOperation,
+    how: ConflictClosed,
+    now: datetime,
+    took: list[dict[str, str]] | None = None,
+) -> None:
     """Send the result based on the incoming rev, and close the conflict."""
     conflict = found.conflict
-    vault.record_resolution(conflict.entity, conflict.entity_id, base_rev=found.incoming_rev,
-                            rev=rev, operation=operation, now=now)  # fmt: skip
+    vault.record_resolution(
+        conflict.entity,
+        conflict.entity_id,
+        base_rev=found.incoming_rev,
+        rev=rev,
+        operation=operation,
+        now=now,
+        took=took,
+    )
     # The resolution's own outbox change now gives this machine's rev of the record.
     Tombstone.objects.filter(entity=conflict.entity, entity_id=conflict.entity_id).delete()
     Conflict.objects.filter(pk=conflict.pk).update(closed_at=now, closed_how=how)
@@ -174,8 +237,15 @@ def keep_here(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetime
         found = _open(conflict_id, mode=mode, seen=seen)
         conflict, rev = found.conflict, new_id()
         if not found.present:
-            _finish(found, rev=rev, operation=SyncOperation.TOMBSTONE,
-                    how=ConflictClosed.KEPT_HERE, now=now)  # fmt: skip
+            took = _absent_took(conflict.entity, conflict.entity_id)
+            _finish(
+                found,
+                rev=rev,
+                operation=SyncOperation.TOMBSTONE,
+                how=ConflictClosed.KEPT_HERE,
+                now=now,
+                took=took,
+            )
             return
         _keep_hidden(found)
         restamp(conflict.entity, conflict.entity_id, rev=rev)
@@ -207,13 +277,27 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
     with transaction.atomic():
         found = _open(conflict_id, mode=mode, seen=seen)
         rev = new_id()
+        took: list[dict[str, str]] | None = None
         if found.incoming["record"] is None:
+            took = vault_selectors.Dependent.as_took(
+                vault_selectors.deleted_dependents(
+                    found.conflict.entity, found.conflict.entity_id, mode=mode
+                )
+            )
             _delete_here(found)
+            close_took_conflicts(took_map(found.incoming.get("took")), now=now)
             operation = SyncOperation.TOMBSTONE
         else:
             _write_there(found, rev=rev)
             operation = SyncOperation.UPSERT
-        _finish(found, rev=rev, operation=operation, how=ConflictClosed.TOOK_THERE, now=now)
+        _finish(
+            found,
+            rev=rev,
+            operation=operation,
+            how=ConflictClosed.TOOK_THERE,
+            now=now,
+            took=took,
+        )
         if operation == SyncOperation.UPSERT:
             enforce_pending_hides()
         conflict, incoming = found.conflict, found.incoming
@@ -258,10 +342,15 @@ def _write_there(found: _Open, *, rev: UUID) -> None:
     except RefusedRecord:
         raise IncomingRefused from None
     missing = frozenset(link for link in prepared.links if not link_exists(link))
-    deleted = frozenset(link for link in missing if _deleted_here(link.entity, link.pk))
-    if missing - deleted:
-        raise TakeMissingLink
-    if deleted:
+    if missing:
+        waiting = open_upsert_conflicts()
+        deleted = frozenset(
+            link
+            for link in missing
+            if (link.entity, link.pk) not in waiting and deleted_here(link.entity, link.pk)
+        )
+        if missing - deleted:
+            raise TakeMissingLink
         # Deleted here: that delete reaches the other machine and cascades there, so the
         # version taken is the one that will remain.
         cut = without_links(prepared, deleted)

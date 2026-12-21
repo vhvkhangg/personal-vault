@@ -4,9 +4,12 @@ the conflict queue, whose records are shown in PRIVATE mode only (admin)."""
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from itertools import batched
 from typing import Any
 from uuid import UUID
 
@@ -31,6 +34,8 @@ from apps.sync.models import (
     SyncProblem,
     hide_key,
     merge_hides,
+    new_here_digest,
+    took_map,
 )
 from apps.sync.records import current_record as _current_record
 from apps.sync.records import entry_link, rows_of
@@ -39,6 +44,7 @@ from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.clock import local_text
 from shared.privacy import PrivacyMode
+from shared.text import vietnamese_sort_key
 
 
 @dataclass(frozen=True)
@@ -227,6 +233,79 @@ class ConflictDetail:
     there_rev: UUID
     keep_deletes: bool
     take_deletes: bool
+    new_here_summary: str = ""
+    new_here_digest: str = ""
+
+
+def new_here_dependents(
+    entity: str,
+    entity_id: UUID,
+    took: Mapping[tuple[str, UUID], Collection[UUID]],
+    *,
+    own_sequence: int | None,
+    mode: PrivacyMode,
+    dependents: Iterable[vault.Dependent] | None = None,
+) -> list[vault.Dependent]:
+    """Records deleting `(entity, entity_id)` would remove here that `took` does not cover."""
+    if mode is not PrivacyMode.PRIVATE:
+        return []
+    candidates = (
+        vault.deleted_dependents(entity, entity_id, mode=mode)
+        if dependents is None
+        else list(dependents)
+    )
+    uncovered = [
+        dep for dep in candidates if dep.rev not in took.get((dep.entity, dep.entity_id), ())
+    ]
+    if own_sequence is None or not uncovered:
+        return uncovered
+    # Own bundle replay: only a record with an unsent change or one sent in a later bundle is new.
+    by_entity: dict[str, list[UUID]] = {}
+    for dep in uncovered:
+        by_entity.setdefault(dep.entity, []).append(dep.entity_id)
+    newer_outbox: set[tuple[str, UUID, UUID]] = set()
+    changes = vault.list_changes(mode=mode)
+    for dep_entity, ids in by_entity.items():
+        for chunk in batched(ids, 500, strict=False):
+            rows = (
+                changes.filter(
+                    Q(sent_at__isnull=True) | Q(bundle__gt=own_sequence),
+                    entity=dep_entity,
+                    entity_id__in=chunk,
+                )
+                .order_by()
+                .values_list("entity_id", "rev")
+            )
+            for record_id, rev in rows:
+                newer_outbox.add((dep_entity, record_id, rev))
+    return [dep for dep in uncovered if (dep.entity, dep.entity_id, dep.rev) in newer_outbox]
+
+
+@sensitive_variables()
+def new_here_for_conflict(conflict: Conflict, *, mode: PrivacyMode) -> list[vault.Dependent]:
+    """New-here records that deleting `conflict`'s record here now would remove."""
+    if mode is not PrivacyMode.PRIVATE:
+        return []
+    incoming = conflict.incoming_item()
+    if incoming.get("record") is not None:
+        return []
+    own = Machine.objects.values_list("name", flat=True).first()
+    own_sequence = conflict.sequence if conflict.machine == own else None
+    return new_here_dependents(
+        conflict.entity,
+        conflict.entity_id,
+        took_map(incoming.get("took")),
+        own_sequence=own_sequence,
+        mode=mode,
+    )
+
+
+def _new_here_summary(items: list[vault.Dependent]) -> str:
+    if not items:
+        return ""
+    counts = Counter(vault.record_label(dep.entity) for dep in items)
+    ordered = sorted(counts.items(), key=lambda pair: vietnamese_sort_key(pair[0]))
+    return " · ".join(f"{label}: {count}" for label, count in ordered)
 
 
 def get_conflict(conflict_id: UUID, *, mode: PrivacyMode) -> Conflict | None:
@@ -406,9 +485,17 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
         )
         for key in sorted(set(here) | set(there))
     ]
+    take_deletes = here_record is not None and incoming["record"] is None
+    new_here = (
+        new_here_for_conflict(conflict, mode=mode)
+        if take_deletes and conflict.closed_at is None
+        else []
+    )
     return ConflictDetail(
         conflict, ConflictKind(conflict.kind).label, rows,
         here_rev=_record_rev(here_record), there_rev=UUID(incoming["rev"]),
         keep_deletes=here_record is None and incoming["record"] is not None,
-        take_deletes=here_record is not None and incoming["record"] is None,
+        take_deletes=take_deletes,
+        new_here_summary=_new_here_summary(new_here),
+        new_here_digest=new_here_digest((d.entity, d.entity_id, d.rev) for d in new_here),
     )  # fmt: skip

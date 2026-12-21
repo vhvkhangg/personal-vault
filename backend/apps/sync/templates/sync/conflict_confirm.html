@@ -1,9 +1,13 @@
 {% extends "admin/base_site.html" %}
 {% block content %}
 <p>Bản ghi {{ detail.conflict.entity_id }} ({{ detail.kind }}): "{{ choice.label }}" sẽ xóa hẳn bản ghi này ở cả hai máy, không khôi phục được.</p>
+{% if detail.new_here_summary %}
+<p>Xóa mục này sẽ xóa cả những thứ chỉ máy này có: {{ detail.new_here_summary }}.</p>
+{% endif %}
 <form method="post" action="{% url 'admin:sync_conflict_'|add:choice.name detail.conflict.pk %}">{% csrf_token %}
 <input type="hidden" name="here_rev" value="{{ seen.here|default_if_none:'' }}">
 <input type="hidden" name="there_rev" value="{{ seen.there }}">
+<input type="hidden" name="new_here" value="{{ seen.new_here }}">
 <input type="hidden" name="confirmed" value="1">
 <input type="submit" value="Xoá hẳn">
 <a href="{% url 'admin:sync_conflict_change' detail.conflict.pk %}">Quay lại</a>

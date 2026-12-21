@@ -27,7 +27,14 @@ from apps.vault.selectors.names import (
     list_names,
     other_names_by_entry,
 )
-from apps.vault.selectors.outbox import ENTRY_ENTITY, RECORD_LABELS, list_changes, record_label
+from apps.vault.selectors.outbox import (
+    ENTRY_ENTITY,
+    RECORD_LABELS,
+    Dependent,
+    deleted_dependents,
+    list_changes,
+    record_label,
+)
 from apps.vault.selectors.reference import (
     REFERENCE_MODELS,
     ReferenceCache,
@@ -82,6 +89,7 @@ __all__ = [
     "PRIVATE_SIMILAR_MESSAGE",
     "RECORD_LABELS",
     "REFERENCE_MODELS",
+    "Dependent",
     "Duplicates",
     "EntryNotFound",
     "GlobalResults",
@@ -99,6 +107,7 @@ __all__ = [
     "VaultError",
     "annotated_sensitivity",
     "dedup_primary_names",
+    "deleted_dependents",
     "entry_rows",
     "find_duplicates",
     "find_live_entries",

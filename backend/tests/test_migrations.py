@@ -192,6 +192,59 @@ def test_sync_seen_bundle_migrates_forward_and_backward() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+def test_delete_list_migrations_run_forward_and_backward() -> None:
+    from apps.sync.models import Tombstone
+    from apps.vault.models import SyncChange
+
+    prev_vault = ("vault", "0020_conflict_labels")
+    prev_sync = ("sync", "0015_seen_bundle")
+    call_command("migrate", *prev_sync, verbosity=0)
+    call_command("migrate", *prev_vault, verbosity=0)
+    old_vault = MigrationExecutor(connection).loader.project_state([prev_vault]).apps
+    old_sync = MigrationExecutor(connection).loader.project_state([prev_sync]).apps
+    change_id = (
+        old_vault.get_model("vault", "SyncChange")
+        .objects.create(
+            entity="vault.entry",
+            entity_id=new_id(),
+            base_rev=None,
+            rev=new_id(),
+            operation="tombstone",
+        )
+        .pk
+    )
+    tombstone_id = (
+        old_sync.get_model("sync", "Tombstone")
+        .objects.create(
+            entity="vault.entry",
+            entity_id=new_id(),
+            rev=new_id(),
+            deleted_at=datetime(2026, 12, 22, tzinfo=UTC),
+        )
+        .pk
+    )
+    try:
+        call_command("migrate", verbosity=0)
+        change = SyncChange.objects.get(pk=change_id)
+        assert change.took is None
+        change.took = [{"entity": "media.media", "id": str(new_id()), "rev": str(new_id())}]
+        change.save(update_fields=["took"])
+        tombstone = Tombstone.objects.get(pk=tombstone_id)
+        assert tombstone.took == []
+        tombstone.took = [{"entity": "media.media", "id": str(new_id()), "revs": [str(new_id())]}]
+        tombstone.save(update_fields=["took"])
+
+        call_command("migrate", *prev_sync, verbosity=0)
+        call_command("migrate", *prev_vault, verbosity=0)
+        assert old_vault.get_model("vault", "SyncChange").objects.filter(pk=change_id).exists()
+        assert old_sync.get_model("sync", "Tombstone").objects.filter(pk=tombstone_id).exists()
+    finally:
+        call_command("migrate", verbosity=0)
+    assert SyncChange.objects.get(pk=change_id).took is None
+    assert Tombstone.objects.get(pk=tombstone_id).took == []
+
+
+@pytest.mark.django_db(transaction=True)
 def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() -> None:
     # transaction=True tests start from flushed tables, so apply the seed here.
     call_command("migrate", "vault", "0006", verbosity=0)
@@ -214,7 +267,12 @@ def test_topic_group_seed_is_fixed_insert_only_and_reversible_if_empty() -> None
     previous = ("vault", "0018_review_vietnamese")
     topic_id = UUID("01a26fd4-862a-77e5-8384-771c8e18ad80")
     call_command("migrate", *previous, verbosity=0)
-    last = services.create_group(mode=PrivacyMode.PRIVATE, name="Nhóm thử", position=25)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_group = old_apps.get_model("vault", "TagGroup")
+    old_tag = old_apps.get_model("vault", "Tag")
+    last = old_group.objects.create(
+        name="Nhóm thử", normalized=normalize_name("Nhóm thử"), position=25
+    )
     try:
         call_command("migrate", verbosity=0)
         group = TagGroup.objects.get(pk=topic_id)
@@ -235,11 +293,11 @@ def test_topic_group_seed_is_fixed_insert_only_and_reversible_if_empty() -> None
         assert TagGroup.objects.filter(normalized=normalize_name("Chủ đề")).count() == 1
 
         call_command("migrate", *previous, verbosity=0)
-        assert not TagGroup.objects.filter(pk=topic_id).exists()
+        assert not old_group.objects.filter(pk=topic_id).exists()
         call_command("migrate", verbosity=0)
         tag = services.create_tag(topic_id, mode=PrivacyMode.PRIVATE, name="Ẩm thực")
         call_command("migrate", *previous, verbosity=0)
-        assert Tag.objects.filter(pk=tag.pk, group_id=topic_id).exists()
+        assert old_tag.objects.filter(pk=tag.pk, group_id=topic_id).exists()
         call_command("migrate", verbosity=0)
         assert TagGroup.objects.get(normalized=normalize_name("Chủ đề")).pk == topic_id
     finally:
@@ -250,8 +308,16 @@ def test_topic_group_seed_is_fixed_insert_only_and_reversible_if_empty() -> None
 def test_topic_seed_leaves_a_preexisting_group_with_its_own_id_and_settings() -> None:
     previous = ("vault", "0018_review_vietnamese")
     call_command("migrate", *previous, verbosity=0)
-    group = services.create_group(
-        mode=PrivacyMode.PRIVATE, name="Chủ đề", single_choice=True, position=2
+    old_group = (
+        MigrationExecutor(connection)
+        .loader.project_state([previous])
+        .apps.get_model("vault", "TagGroup")
+    )
+    group = old_group.objects.create(
+        name="Chủ đề",
+        normalized=normalize_name("Chủ đề"),
+        single_choice=True,
+        position=2,
     )
     try:
         call_command("migrate", verbosity=0)
@@ -263,7 +329,7 @@ def test_topic_seed_leaves_a_preexisting_group_with_its_own_id_and_settings() ->
             group.rev,
         )
         call_command("migrate", *previous, verbosity=0)
-        assert TagGroup.objects.filter(pk=group.pk).exists()
+        assert old_group.objects.filter(pk=group.pk).exists()
     finally:
         call_command("migrate", verbosity=0)
 
@@ -501,8 +567,7 @@ def test_first_changes_record_every_existing_record_but_seeded_rows() -> None:
 
 @pytest.mark.django_db(transaction=True)
 def test_finance_seeds_are_fixed_and_idempotent() -> None:
-    from apps.finance import services as finance
-    from apps.finance.models import Category, CategoryFlow
+    from apps.finance.models import Category
     from apps.vault.models import SyncChange
     from shared.ids import SEED_REV
 
@@ -535,11 +600,16 @@ def test_finance_seeds_are_fixed_and_idempotent() -> None:
     call_command("migrate", "finance", "zero", verbosity=0)
     assert {"finance_wallet", "finance_category"}.isdisjoint(connection.introspection.table_names())
     call_command("migrate", "finance", "0001", verbosity=0)
-    own = finance.create_category(
-        mode=PrivacyMode.PRIVATE, name="Đi lại", flow=CategoryFlow.EXPENSE
+    old_category = (
+        MigrationExecutor(connection)
+        .loader.project_state([("finance", "0001_initial")])
+        .apps.get_model("finance", "Category")
+    )
+    own = old_category.objects.create(
+        name="Đi lại", normalized=normalize_name("Đi lại"), flow="expense"
     )
     first_id = UUID("01a26cdb-d37f-7551-a269-f33a2b7be60b")
-    Category.objects.create(
+    old_category.objects.create(
         pk=first_id, name="Thử CANARY-PRIVATE", normalized="thử canary-private", flow="expense"
     )
     count = SyncChange.objects.count()

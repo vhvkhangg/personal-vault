@@ -8,7 +8,9 @@ PRIVATE-only conflict page. Backup seals a consistent database file copy.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import batched
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +18,18 @@ from django.apps import apps as django_apps
 from django.db import models
 from django.db.models import OuterRef, QuerySet, Subquery
 
+from apps.vault.dependents import (
+    NOT_SYNCED as NOT_SYNCED,
+)
+from apps.vault.dependents import (
+    entry_link as entry_link,
+)
+from apps.vault.dependents import (
+    has_rev as has_rev,
+)
+from apps.vault.dependents import (
+    synced_models as synced_models,
+)
 from apps.vault.models import (
     ENTRY_ENTITY as ENTRY_ENTITY,  # re-exported for sync.records
 )
@@ -65,52 +79,6 @@ def entry_ids_with_tag(tag_id: UUID) -> list[UUID]:
 # other model with a `rev` as its own record. Models are reached through Django's app
 # registry: `vault` imports no other app.
 
-# Models that never travel, with the reason in the record table (tests/test_outbox_complete).
-NOT_SYNCED = frozenset(
-    {
-        "assistant.chunk",
-        "feed.fetchstate",
-        "feed.item",
-        "location.province",
-        "location.ward",
-        "reader.page",
-        "reader.pageheading",
-        "reader.pagelink",
-        "users.user",
-        "vault.syncchange",
-        "sync.machine",
-        "sync.outgoingbundle",
-        "sync.receivedbundle",
-        "sync.seenbundle",
-        "sync.syncproblem",
-        "sync.conflict",
-        "sync.tombstone",
-        "sync.appliedchange",
-        "sync.giveup",
-    }
-)
-
-
-def has_rev(model: type[models.Model]) -> bool:
-    return any(field.name == "rev" for field in model._meta.concrete_fields)
-
-
-def entry_link(model: type[models.Model]) -> str | None:
-    """The column naming the entry a child row belongs to (its first link to an entry)."""
-    for field in model._meta.concrete_fields:
-        related = field.related_model
-        if field.many_to_one and isinstance(related, type) and issubclass(related, Entry):
-            return field.attname
-    return None
-
-
-def synced_models() -> list[type[models.Model]]:
-    return [
-        m
-        for m in django_apps.get_models()
-        if m.__module__.startswith("apps.") and m._meta.label_lower not in NOT_SYNCED
-    ]
-
 
 @dataclass(frozen=True)
 class RecordShapes:
@@ -144,6 +112,17 @@ def read_row(model: type[models.Model], pk: Any) -> dict[str, Any] | None:
     found: dict[str, Any] | None = (
         model._base_manager.filter(pk=pk).values(*sorted(columns(model))).first()
     )
+    return found
+
+
+def read_rows(model: type[models.Model], pks: Iterable[Any]) -> dict[Any, dict[str, Any]]:
+    """Batch-read rows of a non-entry synced model by primary key."""
+    found: dict[Any, dict[str, Any]] = {}
+    pk_name = model._meta.pk.attname
+    cols = sorted(columns(model))
+    for chunk in batched(pks, 500, strict=False):
+        for row in model._base_manager.filter(pk__in=chunk).order_by().values(*cols):
+            found[row[pk_name]] = row
     return found
 
 
@@ -184,6 +163,21 @@ def unsent_changes() -> QuerySet[SyncChange]:
 def outbox_history(entity: str, entity_id: UUID) -> QuerySet[SyncChange]:
     """Newest first, so a resend can identify the last local tombstone."""
     return SyncChange.objects.filter(entity=entity, entity_id=entity_id).order_by("-id")
+
+
+def outbox_revs_of(entity: str, entity_ids: Iterable[UUID]) -> dict[UUID, set[UUID]]:
+    """Every revision known in the outbox for each of `entity_ids`, read in batches."""
+    found: dict[UUID, set[UUID]] = {}
+    for chunk in batched(entity_ids, 500, strict=False):
+        rows = SyncChange.objects.filter(entity=entity, entity_id__in=chunk).values_list(
+            "entity_id", "base_rev", "rev"
+        )
+        for record_id, base_rev, rev in rows:
+            revs = found.setdefault(record_id, set())
+            revs.add(rev)
+            if base_rev is not None:
+                revs.add(base_rev)
+    return found
 
 
 TOMBSTONE = SyncOperation.TOMBSTONE

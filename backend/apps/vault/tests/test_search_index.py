@@ -60,7 +60,7 @@ def test_deleting_a_tag_drops_its_text() -> None:
         services.create_group(mode=PRIVATE, name="Nhóm thử").pk, mode=PRIVATE, name="Sủng"
     )
     services.tag_entry(entry.pk, tag.pk, mode=PRIVATE, now=T0)
-    services.delete_tag(tag.pk, mode=PRIVATE, now=T0)
+    services.delete_tag(tag.pk, mode=PRIVATE)
     assert index_rows(entry.pk) == [("truyện thử", "")]
 
 

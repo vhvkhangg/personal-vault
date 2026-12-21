@@ -468,7 +468,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx["story"].pk, ctx["tag"].pk, mode=PRIVATE, now=T0)),
         ("delete_tag", lambda: [
             vault.tag_entry(ctx["film"].pk, ctx["tag"].pk, mode=PRIVATE, now=T0),
-            vault.delete_tag(ctx["tag"].pk, mode=PRIVATE, now=T0)]),
+            vault.delete_tag(ctx["tag"].pk, mode=PRIVATE)]),
         ("delete_group", lambda: vault.delete_group(ctx["group"].pk, mode=PRIVATE)),
         ("rename_reference", lambda: vault.rename_reference(
             ReferenceList.COUNTRY, _vietnam(), mode=PRIVATE, name_vi="Việt Nam (đổi)",

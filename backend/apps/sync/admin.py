@@ -146,10 +146,13 @@ _TAKE = _Choice(name="take", label="Lấy bản máy kia", done="Đã lấy bả
 
 
 def _seen(request: HttpRequest) -> services.Seen:
-    """The revs the page showed, from the form; ValueError when they are not revs."""
+    """The revs and new-here digest the page showed, from the form; ValueError on bad revs."""
     here = request.POST.get("here_rev", "")
-    return services.Seen(here=UUID(here) if here else None,
-                         there=UUID(request.POST.get("there_rev", "")))  # fmt: skip
+    return services.Seen(
+        here=UUID(here) if here else None,
+        there=UUID(request.POST.get("there_rev", "")),
+        new_here=request.POST.get("new_here", ""),
+    )
 
 
 @admin.register(Conflict)

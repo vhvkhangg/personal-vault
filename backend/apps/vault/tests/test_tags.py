@@ -108,21 +108,21 @@ def test_group_with_tags_cannot_be_deleted() -> None:
     t = tag("Sủng", in_group=g)
     with pytest.raises(services.GroupNotEmpty):
         services.delete_group(g.pk, mode=PRIVATE)
-    services.delete_tag(t.pk, mode=PRIVATE, now=T0)
+    services.delete_tag(t.pk, mode=PRIVATE)
     services.delete_group(g.pk, mode=PRIVATE)
     assert not TagGroup.objects.filter(pk=g.pk).exists()
 
 
 @pytest.mark.django_db
-def test_deleting_a_tag_untags_entries_and_stamps_them() -> None:
+def test_deleting_a_tag_untags_entries_without_stamping_them() -> None:
     entry = make_entry()
     t = tag("Sủng")
     services.tag_entry(entry.pk, t.pk, mode=PRIVATE, now=T0)
     entry.refresh_from_db()
     rev_after_tagging = entry.rev
-    services.delete_tag(t.pk, mode=PRIVATE, now=T0)
+    services.delete_tag(t.pk, mode=PRIVATE)
     entry.refresh_from_db()
-    assert entry.rev != rev_after_tagging
+    assert entry.rev == rev_after_tagging
     assert not EntryTag.objects.filter(entry=entry).exists()
 
 
@@ -173,7 +173,7 @@ def test_group_and_tag_management_refuses_public_mode() -> None:
         lambda: services.delete_group(g.pk, mode=PUBLIC),
         lambda: services.create_tag(g.pk, mode=PUBLIC, name="X"),
         lambda: services.rename_tag(t.pk, mode=PUBLIC, name="X"),
-        lambda: services.delete_tag(t.pk, mode=PUBLIC, now=T0),
+        lambda: services.delete_tag(t.pk, mode=PUBLIC),
     ]
     for call in calls:
         with pytest.raises(services.PrivateModeRequired):

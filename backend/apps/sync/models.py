@@ -1,7 +1,9 @@
 """Local bookkeeping for sync, backup, conflicts and lost-bundle recovery."""
 
+import hashlib
 import json
 import uuid
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from django.db import models
@@ -31,6 +33,77 @@ def merge_hides(base: dict[str, bool], added: dict[str, bool]) -> dict[str, bool
     for key, nsfw in added.items():
         merged[key] = merged.get(key, False) or bool(nsfw)
     return merged
+
+
+TookInput = Mapping[tuple[str, uuid.UUID], Iterable[uuid.UUID]] | Iterable[Mapping[str, Any]] | None
+
+
+def took_map(raw: TookInput) -> dict[tuple[str, uuid.UUID], set[uuid.UUID]]:
+    """Parse a saved, received or mapped delete list (`{entity, id, rev}` or `revs`)."""
+    result: dict[tuple[str, uuid.UUID], set[uuid.UUID]] = {}
+    if not raw:
+        return result
+    if isinstance(raw, Mapping):
+        for key, revs in raw.items():
+            if revs:
+                result[key] = set(revs)
+        return result
+    for entry in raw:
+        key = (str(entry["entity"]), uuid.UUID(str(entry["id"])))
+        revs = result.setdefault(key, set())
+        if "revs" in entry:
+            revs.update(uuid.UUID(str(rev)) for rev in entry["revs"])
+        elif "rev" in entry:
+            revs.add(uuid.UUID(str(entry["rev"])))
+    return result
+
+
+def serialize_took(
+    entries: Mapping[tuple[str, uuid.UUID], Iterable[uuid.UUID]],
+) -> list[dict[str, Any]]:
+    """Format a delete list for bundles and `sync.Tombstone`: `[{entity, id, revs}]`."""
+    return [
+        {"entity": entity, "id": str(entity_id), "revs": sorted({str(rev) for rev in revs})}
+        for (entity, entity_id), revs in sorted(
+            entries.items(), key=lambda pair: (pair[0][0], str(pair[0][1]))
+        )
+        if revs
+    ]
+
+
+def outbox_took(
+    entries: Mapping[tuple[str, uuid.UUID], Iterable[uuid.UUID]],
+) -> list[dict[str, str]]:
+    """Format a delete list for `vault.SyncChange.took`: `[{entity, id, rev}]`."""
+    return [
+        {"entity": entity, "id": str(entity_id), "rev": rev}
+        for (entity, entity_id), revs in sorted(
+            entries.items(), key=lambda pair: (pair[0][0], str(pair[0][1]))
+        )
+        for rev in sorted({str(value) for value in revs})
+    ]
+
+
+def merge_took_map(
+    base: TookInput, added: TookInput
+) -> dict[tuple[str, uuid.UUID], set[uuid.UUID]]:
+    merged = took_map(base)
+    for key, revs in took_map(added).items():
+        merged.setdefault(key, set()).update(revs)
+    return merged
+
+
+def merge_took(base: TookInput, added: TookInput) -> list[dict[str, Any]]:
+    return serialize_took(merge_took_map(base, added))
+
+
+def new_here_digest(items: Iterable[tuple[str, uuid.UUID, uuid.UUID]]) -> str:
+    """Deterministic digest of the `(entity, id, rev)` set that a delete would remove here."""
+    entries = sorted({(entity, str(entity_id), str(rev)) for entity, entity_id, rev in items})
+    if not entries:
+        return ""
+    payload = json.dumps(entries, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 class BackupProblem(models.TextChoices):
@@ -197,6 +270,7 @@ class ConflictKind(models.TextChoices):
     BOTH_EDITED = "both_edited", "cả hai máy cùng sửa"
     DELETED_HERE = "deleted_here", "máy này đã xóa, máy kia sửa"
     DELETED_THERE = "deleted_there", "máy kia đã xóa, máy này sửa"
+    DELETED_WITH_NEW = "deleted_with_new", "máy kia đã xóa, máy này có thêm thứ gắn với nó"
     NEVER_HERE = "never_here", "máy này chưa từng có bản ghi này"
     CLASH = "clash", "trùng với một bản ghi ở máy này"
     MISSING_LINK = "missing_link", "thiếu bản ghi liên kết"
@@ -263,6 +337,7 @@ class Tombstone(models.Model):
     entity_id = models.UUIDField(verbose_name="ID bản ghi")
     rev = models.UUIDField(verbose_name="phiên bản")
     deleted_at = models.DateTimeField(verbose_name="lúc xóa")
+    took = models.JSONField(verbose_name="thứ bị xóa theo", default=list, blank=True)
 
     class Meta:
         verbose_name = "bản ghi đã xóa"

@@ -444,7 +444,7 @@ def test_resend_uses_revision_history(desktop: Path, state: str) -> None:
     _, resent = _laptop_edit(story.pk, rating=4)
     resent.update(base_rev=None, earlier_revs=[story.rev, new_id()])
     if state == "tombstone":
-        resent.update(record=None, operation="tombstone")
+        resent.update(record=None, operation="tombstone", took=[])
     elif state == "never here":
         forget(story.pk)
     elif state == "unrelated":
@@ -983,7 +983,9 @@ def test_waiting_bundle_image_hide_refuses_unhide_until_applied(desktop: Path) -
 def _resolve_seen(conflict: Conflict) -> services.Seen:
     detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
     assert detail is not None
-    return services.Seen(here=detail.here_rev, there=detail.there_rev)
+    return services.Seen(
+        here=detail.here_rev, there=detail.there_rev, new_here=detail.new_here_digest
+    )
 
 
 @pytest.mark.django_db

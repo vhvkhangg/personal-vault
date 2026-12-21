@@ -185,11 +185,11 @@ class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
         obj.pk, obj.name, obj.normalized = saved.pk, saved.name, saved.normalized
 
     def delete_model(self, request: HttpRequest, obj: Tag) -> None:
-        services.delete_tag(obj.pk, mode=request_mode(request), now=services.clock.now())
+        services.delete_tag(obj.pk, mode=request_mode(request))
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
         for tag in queryset:
-            services.delete_tag(tag.pk, mode=request_mode(request), now=services.clock.now())
+            services.delete_tag(tag.pk, mode=request_mode(request))
 
 
 # --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------

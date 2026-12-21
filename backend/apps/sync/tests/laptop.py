@@ -117,9 +117,18 @@ def item(
     record: dict[str, Any] | None,
     operation: str = "upsert",
     earlier: Sequence[UUID] = (),
+    took: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    return {"entity": entity, "id": entity_id, "base_rev": base, "rev": rev,
-            "operation": operation, "record": record, "earlier_revs": list(earlier)}  # fmt: skip
+    return {
+        "entity": entity,
+        "id": entity_id,
+        "base_rev": base,
+        "rev": rev,
+        "operation": operation,
+        "record": record,
+        "earlier_revs": list(earlier),
+        "took": list(took) if took is not None else ([] if operation == "tombstone" else None),
+    }
 
 
 def with_rev(record: dict[str, Any], rev: UUID) -> dict[str, Any]:

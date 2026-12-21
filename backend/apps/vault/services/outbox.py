@@ -17,6 +17,7 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
 
+from apps.vault.dependents import Dependent, deleted_dependents
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
 from shared.ids import new_id
 
@@ -67,6 +68,13 @@ def recoverable_unsent_changes() -> QuerySet[SyncChange]:
     )
 
 
+def _merge_took_entries(
+    first: list[dict[str, str]] | None, second: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    seen = {(entry["entity"], entry["id"], entry["rev"]) for entry in (*(first or ()), *second)}
+    return [{"entity": e, "id": i, "rev": r} for e, i, r in sorted(seen)]
+
+
 @transaction.atomic
 def record_sent_change(
     entity: str,
@@ -77,18 +85,27 @@ def record_sent_change(
     operation: SyncOperation,
     sent_at: datetime,
     bundle: int,
+    took: list[dict[str, str]] | None = None,
 ) -> bool:
     """Ensure one sent outbox row for this record and rev at the newest own bundle,
     leaving any deliberate resend untouched.
 
     Returns True when a missing row was created, False when an existing row was kept.
     """
+    if operation == SyncOperation.TOMBSTONE and took is None:
+        raise ValueError("tombstone change requires a took list")
+    saved_took = took if operation == SyncOperation.TOMBSTONE else None
     existing = SyncChange.objects.filter(entity=entity, entity_id=entity_id, rev=rev).exclude(
         _deliberate_resends()
     )
     if existing.exists():
         existing.filter(Q(bundle__isnull=True) | Q(bundle__lt=bundle)).update(bundle=bundle)
         existing.filter(sent_at__isnull=True).update(sent_at=sent_at)
+        if saved_took is not None:
+            for row in existing:
+                merged = _merge_took_entries(row.took, saved_took)
+                if row.took != merged:
+                    SyncChange.objects.filter(pk=row.pk).update(took=merged)
         return False
     SyncChange.objects.create(
         entity=entity,
@@ -98,6 +115,7 @@ def record_sent_change(
         operation=operation,
         sent_at=sent_at,
         bundle=bundle,
+        took=saved_took,
     )
     return True
 
@@ -110,6 +128,7 @@ def record_tombstone(entity: str, entity_id: UUID, *, base_rev: UUID | None) -> 
         base_rev=base_rev,
         rev=new_id(),
         operation=SyncOperation.TOMBSTONE,
+        took=Dependent.as_took(deleted_dependents(entity, entity_id)),
     )
 
 
@@ -146,17 +165,26 @@ def record_resolution(
     rev: UUID,
     operation: SyncOperation,
     now: datetime,
+    took: list[dict[str, str]] | None = None,
 ) -> None:
     """A change based on the other machine's rev of the record, not this machine's previous
     one (docs/modules/sync.md → Slice 5): a resolved conflict (base = the incoming rev), or
     a record sent again because the other machine's delete removed it (base = none), so
     the other machine applies it by the usual rule. It carries the record's whole state, so
     the record's changes not sent yet go with it (marked sent now)."""
+    if operation == SyncOperation.TOMBSTONE and took is None:
+        raise ValueError("tombstone resolution requires a took list")
+    saved_took = took if operation == SyncOperation.TOMBSTONE else None
     SyncChange.objects.filter(entity=entity, entity_id=entity_id, sent_at__isnull=True).update(
         sent_at=now
     )
     SyncChange.objects.create(
-        entity=entity, entity_id=entity_id, base_rev=base_rev, rev=rev, operation=operation
+        entity=entity,
+        entity_id=entity_id,
+        base_rev=base_rev,
+        rev=rev,
+        operation=operation,
+        took=saved_took,
     )
 
 

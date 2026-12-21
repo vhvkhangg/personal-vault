@@ -17,11 +17,12 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from functools import partial
+from itertools import batched
 from typing import Any
 from uuid import UUID
 
@@ -41,6 +42,8 @@ from apps.sync.models import (
     Tombstone,
     hide_key,
     merge_hides,
+    merge_took,
+    outbox_took,
     parse_hide_key,
 )
 from apps.sync.services.lost import (
@@ -49,6 +52,7 @@ from apps.sync.services.lost import (
     record_applied_change,
     settle_taken_hides,
 )
+from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.replica import (
     Prepared,
@@ -69,6 +73,7 @@ from apps.vault.replica import (
     record_model,
     restamp,
     stamp_pending_hide,
+    without_links,
     write_received,
 )
 from shared.ids import new_id
@@ -101,7 +106,7 @@ class _BundleOutcome(StrEnum):
 class _Item:
     """One incoming change, checked: what it is, its rows, and what to do with it."""
 
-    raw: dict[str, Any]  # as it arrived (the JSON kept in a conflict)
+    raw: dict[str, Any] = field(repr=False)  # as it arrived (the JSON kept in a conflict)
     entity: str
     entity_id: UUID
     base: UUID | None
@@ -109,6 +114,9 @@ class _Item:
     earlier: frozenset[UUID]
     operation: str
     prepared: Prepared | None  # None for a tombstone
+    took: dict[tuple[str, UUID], frozenset[UUID]] = field(default_factory=dict, repr=False)
+    to_write: Prepared | None = None
+    own_sequence: int | None = None
     outcome: _Outcome = _Outcome.SKIP
     kind: ConflictKind | None = None
     local_rev: UUID | None = None
@@ -126,10 +134,38 @@ def _uuid(value: object) -> UUID:
 
 
 @sensitive_variables()
+def _check_took(raw_took: object, *, operation: str) -> dict[tuple[str, UUID], frozenset[UUID]]:
+    if operation == UPSERT:
+        if raw_took is not None:
+            raise RefusedRecord
+        return {}
+    if not isinstance(raw_took, list):
+        raise RefusedRecord
+    parsed: dict[tuple[str, UUID], frozenset[UUID]] = {}
+    for entry in raw_took:
+        if not isinstance(entry, dict) or set(entry) != {"entity", "id", "revs"}:
+            raise RefusedRecord
+        dep_entity = entry["entity"]
+        if not isinstance(dep_entity, str):
+            raise RefusedRecord
+        record_model(dep_entity)  # exact synced record entity name
+        dep_id = _uuid(entry["id"])
+        raw_revs = entry["revs"]
+        if not isinstance(raw_revs, list) or not raw_revs:
+            raise RefusedRecord
+        revs = frozenset(_uuid(value) for value in raw_revs)
+        key = (dep_entity, dep_id)
+        if key in parsed:
+            raise RefusedRecord
+        parsed[key] = revs
+    return parsed
+
+
+@sensitive_variables()
 def _check(raw: object, shapes: Shapes) -> _Item:
     """An item of a bundle, checked against this app, or RefusedRecord."""
     if not isinstance(raw, dict) or set(raw) != {
-        "entity", "id", "base_rev", "rev", "earlier_revs", "operation", "record"
+        "entity", "id", "base_rev", "rev", "earlier_revs", "operation", "record", "took"
     }:  # fmt: skip
         raise RefusedRecord
     entity, operation = raw["entity"], raw["operation"]
@@ -141,13 +177,17 @@ def _check(raw: object, shapes: Shapes) -> _Item:
     if not isinstance(raw["earlier_revs"], list):
         raise RefusedRecord
     earlier = frozenset(_uuid(value) for value in raw["earlier_revs"])
+    took = _check_took(raw["took"], operation=operation)
     if operation == TOMBSTONE:
         if raw["record"] is not None:
             raise RefusedRecord
         prepared = None
     else:
         prepared = prepare_received(entity, entity_id, rev, raw["record"], shapes)
-    return _Item(raw, entity, entity_id, base, rev, earlier, operation, prepared)
+    return _Item(
+        raw, entity, entity_id, base, rev, earlier, operation, prepared,
+        took=took, to_write=prepared,
+    )  # fmt: skip
 
 
 @sensitive_variables()
@@ -155,7 +195,21 @@ def _check_held(conflict: Conflict, shapes: Shapes) -> _Item:
     raw = conflict.incoming_item()
     raw.pop("_written_ms", None)  # rows stored before S1
     raw.setdefault("earlier_revs", [])  # rows stored before bundle format v2
+    if "took" not in raw:  # rows stored before bundle format v3
+        raw["took"] = [] if raw.get("operation") == TOMBSTONE else None
     return _check(raw, shapes)
+
+
+def deleted_here(entity: str, entity_id: UUID) -> bool:
+    """Absent here with a known deletion: its tombstone in the outbox, or one applied.
+    A record type that never syncs (such as a reference ward) is not deleted here."""
+    try:
+        present, rev = local_rev(entity, entity_id)
+    except RefusedRecord:
+        return False
+    if present:
+        return False
+    return rev is not None or Tombstone.objects.filter(entity=entity, entity_id=entity_id).exists()
 
 
 def _here(item: _Item) -> tuple[bool, UUID | None]:
@@ -217,8 +271,9 @@ def _merge_same_held_own(
 
 
 @sensitive_variables()
-def _decide(item: _Item, *, machine: str, own: str | None, shapes: Shapes) -> None:
+def _decide(item: _Item, *, machine: str, sequence: int, own: str | None, shapes: Shapes) -> None:
     """The rule table, for one item."""
+    item.own_sequence = sequence if machine == own else None
     item.conflict = Conflict.objects.filter(
         entity=item.entity, entity_id=item.entity_id, closed_at__isnull=True
     ).first()
@@ -284,25 +339,62 @@ def _hold(item: _Item, kind: ConflictKind) -> None:
     item.outcome, item.kind = _Outcome.CONFLICT, kind
 
 
-def _hold_missing_links(items: list[_Item]) -> None:
+@sensitive_variables()
+def open_upsert_conflicts() -> frozenset[tuple[str, UUID]]:
+    """Records that currently have an open conflict holding an incoming upsert."""
+    return frozenset(
+        (conflict.entity, conflict.entity_id)
+        for conflict in Conflict.objects.filter(closed_at__isnull=True)
+        .only("entity", "entity_id", "incoming")
+        .iterator()
+        if conflict.incoming_item().get("operation") == UPSERT
+    )
+
+
+def _hold_missing_links(items: list[_Item], *, open_upserts: frozenset[tuple[str, UUID]]) -> None:
     """Hold back every item that points at a record this machine will not have after
-    the bundle (not here and not written by it, or deleted by it), until none is left."""
+    the bundle (not here and not written by it, or deleted by it), except peer records
+    whose missing links are all deleted here (with no incoming upsert waiting) and only
+    emptied by that delete."""
+    for item in items:
+        item.to_write = item.prepared
     changed = True
     while changed:
         changed = False
         applying = [i for i in items if i.outcome == _Outcome.APPLY]
         written = {(i.entity, i.entity_id) for i in applying if i.operation == UPSERT}
         deleted = {(i.entity, i.entity_id) for i in applying if i.operation == TOMBSTONE}
+        waiting_upserts = open_upserts | {
+            (i.entity, i.entity_id)
+            for i in items
+            if i.outcome == _Outcome.CONFLICT and i.operation == UPSERT
+        }
         for item in applying:
             if item.prepared is None:
                 continue
-            for link in item.prepared.links:
-                key = (link.entity, link.pk)
-                if key in written or (key not in deleted and link_exists(link)):
-                    continue
-                _hold(item, ConflictKind.MISSING_LINK)
-                changed = True
-                break
+            missing = frozenset(
+                link
+                for link in item.prepared.links
+                if (link.entity, link.pk) not in written
+                and ((link.entity, link.pk) in deleted or not link_exists(link))
+            )
+            if not missing:
+                item.to_write = item.prepared
+                continue
+            if (
+                item.own_sequence is None
+                and all(
+                    (link.entity, link.pk) not in deleted
+                    and (link.entity, link.pk) not in waiting_upserts
+                    and deleted_here(link.entity, link.pk)
+                    for link in missing
+                )
+                and (cut := without_links(item.prepared, missing)) is not None
+            ):
+                item.to_write = cut
+                continue
+            _hold(item, ConflictKind.MISSING_LINK)
+            changed = True
 
 
 # A record held back only until something here changes is retried after every apply;
@@ -314,27 +406,45 @@ _CLOSED_WHEN_APPLIED = {
 
 
 class _Clash(Exception):
-    def __init__(self, item: _Item) -> None:
+    def __init__(self, item: _Item, kind: ConflictKind = ConflictKind.CLASH) -> None:
         self.item = item
+        self.kind = kind
 
 
 @sensitive_variables()
 def _write_all(items: list[_Item], *, now: datetime) -> None:
     """Write the items to apply; the first one that breaks a rule enforced here (a
-    unique name, a protected link) raises _Clash after undoing its own savepoint."""
+    unique name, a protected link, or a delete with new-here records) raises _Clash
+    after undoing its own savepoint."""
     for item in items:
         if item.outcome != _Outcome.APPLY:
             continue
         try:
             with transaction.atomic():
-                if item.prepared is None:
+                if item.to_write is None:
+                    would_delete = vault_selectors.deleted_dependents(
+                        item.entity, item.entity_id, mode=PrivacyMode.PRIVATE
+                    )
+                    new_here = selectors.new_here_dependents(
+                        item.entity,
+                        item.entity_id,
+                        item.took,
+                        own_sequence=item.own_sequence,
+                        mode=PrivacyMode.PRIVATE,
+                        dependents=would_delete,
+                    )
+                    if new_here:
+                        raise _Clash(item, ConflictKind.DELETED_WITH_NEW)
+                    took_here = {(dep.entity, dep.entity_id): (dep.rev,) for dep in would_delete}
+                    merged_took = merge_took(took_here, item.took)
                     delete_received(item.entity, item.entity_id)
                     Tombstone.objects.update_or_create(
-                        entity=item.entity, entity_id=item.entity_id,
-                        defaults={"rev": item.rev, "deleted_at": now},
-                    )  # fmt: skip
+                        entity=item.entity,
+                        entity_id=item.entity_id,
+                        defaults={"rev": item.rev, "deleted_at": now, "took": merged_took},
+                    )
                 else:
-                    write_received(item.prepared)
+                    write_received(item.to_write)
                     Tombstone.objects.filter(entity=item.entity, entity_id=item.entity_id).delete()
         except IntegrityError, ProtectedError, RestrictedError:
             raise _Clash(item) from None
@@ -345,15 +455,23 @@ def _apply_items(items: list[_Item], *, now: datetime) -> None:
     """Write what applies; a clash is held back and the rest written again, so no item
     is left half-applied or pointing at a held one."""
     order, deferred = list(items), set()
+    open_upserts = (
+        open_upsert_conflicts()
+        if any(
+            item.outcome == _Outcome.APPLY and item.prepared is not None and item.prepared.links
+            for item in order
+        )
+        else frozenset()
+    )
     while True:
-        _hold_missing_links(order)
+        _hold_missing_links(order, open_upserts=open_upserts)
         try:
             with transaction.atomic():
                 _write_all(order, now=now)
             return
         except _Clash as clash:
             if id(clash.item) in deferred:
-                _hold(clash.item, ConflictKind.CLASH)
+                _hold(clash.item, clash.kind)
             else:
                 # Items come in the order of each record's first change, not of what
                 # depends on what (a rename that frees a name, a move off a platform
@@ -361,6 +479,68 @@ def _apply_items(items: list[_Item], *, now: datetime) -> None:
                 deferred.add(id(clash.item))
                 order.remove(clash.item)
                 order.append(clash.item)
+
+
+def _mark_took_revs_sent(took: dict[tuple[str, UUID], frozenset[UUID]], *, at: datetime) -> None:
+    by_entity: dict[str, list[UUID]] = {}
+    for dep_entity, dep_id in took:
+        by_entity.setdefault(dep_entity, []).append(dep_id)
+    matched: list[UUID] = []
+    unsent = vault_selectors.list_changes(mode=PrivacyMode.PRIVATE).filter(sent_at__isnull=True)
+    for dep_entity, ids in by_entity.items():
+        for chunk in batched(ids, 500, strict=False):
+            rows = (
+                unsent.filter(entity=dep_entity, entity_id__in=chunk)
+                .order_by()
+                .values_list("id", "entity_id", "rev")
+            )
+            for change_id, dep_id, rev in rows:
+                if rev in took[(dep_entity, dep_id)]:
+                    matched.append(change_id)
+    if matched:
+        vault.mark_sent(matched, at=at, bundle=None)
+
+
+@sensitive_variables()
+def close_took_conflicts(
+    took: Mapping[tuple[str, UUID], Collection[UUID]], *, now: datetime
+) -> None:
+    """Close every open conflict of a listed record that is absent here and whose held
+    rev is in its `revs`."""
+    by_entity: dict[str, list[UUID]] = {}
+    for dep_entity, dep_id in took:
+        by_entity.setdefault(dep_entity, []).append(dep_id)
+    to_close: list[UUID] = []
+    for dep_entity, ids in by_entity.items():
+        try:
+            model = record_model(dep_entity)
+        except RefusedRecord:
+            continue
+        for chunk in batched(ids, 500, strict=False):
+            conflicts = list(
+                Conflict.objects.filter(
+                    entity=dep_entity,
+                    entity_id__in=chunk,
+                    closed_at__isnull=True,
+                )
+            )
+            if not conflicts:
+                continue
+            present = set(
+                model._base_manager.filter(pk__in=[c.entity_id for c in conflicts])
+                .order_by()
+                .values_list("pk", flat=True)
+            )
+            for conflict in conflicts:
+                if conflict.entity_id in present:
+                    continue
+                held_rev = UUID(conflict.incoming_item()["rev"])
+                if held_rev in took[(dep_entity, conflict.entity_id)]:
+                    to_close.append(conflict.pk)
+    if to_close:
+        Conflict.objects.filter(pk__in=to_close).update(
+            closed_at=now, closed_how=ConflictClosed.RESOLVED_THERE
+        )
 
 
 @sensitive_variables()
@@ -412,6 +592,7 @@ def _record_outcome(
             operation=vault.SyncOperation(item.operation),
             sent_at=now,
             bundle=sequence,
+            took=outbox_took(item.took) if item.operation == TOMBSTONE else None,
         ):
             record_applied_change(
                 machine=machine,
@@ -430,6 +611,8 @@ def _record_outcome(
         )
     if item.outcome == _Outcome.STALE:
         return
+    if machine == own and item.operation == TOMBSTONE and item.took:
+        _mark_took_revs_sent(item.took, at=now)
     if (
         machine == own
         and item.outcome == _Outcome.SKIP
@@ -437,12 +620,26 @@ def _record_outcome(
         and item.rev == item.local_rev
     ):
         hide_as_there(item.prepared)  # a hide can travel with an unchanged rev
-    if item.operation == TOMBSTONE and item.outcome == _Outcome.SKIP and item.local_rev:
-        # Deleted on both machines: remember theirs too, so a restore based on it applies.
+    if (
+        item.operation == TOMBSTONE
+        and item.outcome == _Outcome.SKIP
+        and (item.local_rev is not None or item.conflict is not None)
+    ):
+        # Deleted on both machines, or closed an open conflict of its record: remember it
+        # so a restore based on it applies and links to the deleted record can be cut.
+        existing = Tombstone.objects.filter(entity=item.entity, entity_id=item.entity_id).first()
+        base_took = existing.took if existing is not None and existing.rev == item.rev else None
         Tombstone.objects.update_or_create(
-            entity=item.entity, entity_id=item.entity_id,
-            defaults={"rev": item.rev, "deleted_at": now},
-        )  # fmt: skip
+            entity=item.entity,
+            entity_id=item.entity_id,
+            defaults={
+                "rev": item.rev,
+                "deleted_at": now,
+                "took": merge_took(base_took, item.took),
+            },
+        )
+    if item.operation == TOMBSTONE and item.took:
+        close_took_conflicts(item.took, now=now)
     if item.conflict is not None:  # applied or already here: nothing waits any more
         kind = ConflictKind(item.conflict.kind)
         how = ConflictClosed.RESOLVED_THERE
@@ -450,7 +647,7 @@ def _record_outcome(
             how = _CLOSED_WHEN_APPLIED.get(kind, applied_as)  # the held version itself
         Conflict.objects.filter(pk=item.conflict.pk).update(closed_at=now, closed_how=how)
         if (
-            kind == ConflictKind.DELETED_THERE
+            kind in (ConflictKind.DELETED_THERE, ConflictKind.DELETED_WITH_NEW)
             and item.outcome == _Outcome.APPLY
             and item.operation == UPSERT
         ):
@@ -608,7 +805,8 @@ def _apply_bundle_with(
         shapes = current_shapes()
         opened, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
         for item in items:
-            _decide(item, machine=received.machine, own=own, shapes=shapes)
+            _decide(item, machine=received.machine, sequence=received.sequence,
+                    own=own, shapes=shapes)  # fmt: skip
         protected = [item for item in items if shares_slot(item)] if received.machine == own else []
         if protected:
             # Sibling revisions cannot both occupy the same conflict slot. Decide
@@ -866,10 +1064,15 @@ def _retry_pass(*, shapes: Shapes, own: str | None, now: datetime) -> bool:
             except RefusedRecord:
                 continue  # it was checked on arrival; a later app change: left waiting
             if conflict.machine != own and conflict.kind not in _CLOSED_WHEN_APPLIED:
-                _, local = _here(item)
-                if item.base != local and local not in item.earlier:
+                present, local = _here(item)
+                if (
+                    item.base != local
+                    and local not in item.earlier
+                    and not (item.operation == TOMBSTONE and not present)
+                ):
                     continue
-            _decide(item, machine=conflict.machine, own=own, shapes=shapes)
+            _decide(item, machine=conflict.machine, sequence=conflict.sequence,
+                    own=own, shapes=shapes)  # fmt: skip
             items.append((conflict, item))
         _apply_items([item for _, item in items], now=now)
         for conflict, item in items:
@@ -877,4 +1080,8 @@ def _retry_pass(*, shapes: Shapes, own: str | None, now: datetime) -> bool:
                 item, machine=conflict.machine, sequence=conflict.sequence, now=now, own=own,
                 applied_as=ConflictClosed.APPLIED,
             )  # fmt: skip
-        return any(item.outcome == _Outcome.APPLY for _, item in items)
+        return any(
+            item.outcome == _Outcome.APPLY
+            or (item.outcome == _Outcome.SKIP and item.conflict is not None)
+            for _, item in items
+        )

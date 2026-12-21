@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Count
 
 from apps.vault import indexing
-from apps.vault.models import TAG_NAME_MAX_LENGTH, Entry, EntryTag, Tag, TagGroup
+from apps.vault.models import TAG_NAME_MAX_LENGTH, EntryTag, Tag, TagGroup
 from apps.vault.selectors import NotFoundError, VaultError, get_entry, get_tag, list_entry_tags
 from apps.vault.services.core import ensure_still_visible, normalized_if_valid, save_with_stamp
 from apps.vault.services.outbox import delete_record, insert_record, save_record
@@ -207,15 +207,15 @@ def rename_tag(tag_id: UUID, *, mode: PrivacyMode, name: str) -> Tag:
 
 
 @transaction.atomic
-def delete_tag(tag_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
-    """Delete a tag; every entry that had it is untagged and stamped (sync)."""
+def delete_tag(tag_id: UUID, *, mode: PrivacyMode) -> None:
+    """Delete a tag; entries that had it lose the tag by cascade and reindex without a new rev."""
     _require_private(mode)
     entry_ids = list(EntryTag.objects.filter(tag_id=tag_id).values_list("entry_id", flat=True))
     tag = Tag.objects.filter(pk=tag_id).first()
     if tag is not None:
         delete_record(tag)  # its links go with it, on both machines
-    for entry in Entry.objects.filter(pk__in=entry_ids):
-        save_with_stamp(entry, now=now, fields=[])
+    for entry_id in entry_ids:
+        indexing.index_entry(entry_id)
 
 
 @transaction.atomic

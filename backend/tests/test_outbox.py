@@ -119,7 +119,7 @@ def test_a_change_holds_ids_and_revs_only() -> None:
     fields = {f.name for f in SyncChange._meta.concrete_fields}
     assert fields == {
         "id", "entity", "entity_id", "base_rev", "rev", "operation", "created_at", "sent_at",
-        "bundle",
+        "bundle", "took",
     }  # fmt: skip
 
 
@@ -135,7 +135,7 @@ def test_tag_groups_and_tags_record_their_own_changes() -> None:
     story = make_fiction()
     vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
     before = len(changes_of(story.pk))
-    vault.delete_tag(tag.pk, mode=PRIVATE, now=T0)
+    vault.delete_tag(tag.pk, mode=PRIVATE)
     vault.delete_group(group.pk, mode=PRIVATE)
     assert [(e, op) for e, _, _, op in changes_of(group.pk)] == [
         ("vault.taggroup", "upsert"), ("vault.taggroup", "upsert"),
@@ -144,7 +144,9 @@ def test_tag_groups_and_tags_record_their_own_changes() -> None:
     assert [op for *_, op in changes_of(tag.pk)] == ["upsert", "upsert", "tombstone"]
     assert_chain(group.pk)
     assert_chain(tag.pk)
-    assert len(changes_of(story.pk)) == before + 1  # the entry lost the tag: stamped
+    assert (
+        len(changes_of(story.pk)) == before
+    )  # the entry lost the tag by cascade without a new rev
 
 
 @pytest.mark.django_db

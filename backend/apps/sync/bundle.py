@@ -1,7 +1,7 @@
-"""The bundle file, format version 2 (docs/modules/sync.md → Slice 8): age passphrase
-encryption of gzip of UTF-8 JSON. Made and read in memory only: no plain file is ever
-written. Errors are fixed texts, never a value or the passphrase; the secret and the
-plain text are hidden from Django's error pages (`sensitive_variables`)."""
+"""The bundle file, format version 3 (docs/modules/sync.md → Slice 4, Slice 8): age
+passphrase encryption of gzip of UTF-8 JSON. Made and read in memory only: no plain file
+is ever written. Errors are fixed texts, never a value or the passphrase; the secret and
+the plain text are hidden from Django's error pages (`sensitive_variables`)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import adapters
 from apps.sync.models import MACHINE_NAME_PATTERN
 
-FORMAT, VERSION = "pv-sync", 2
+FORMAT, VERSION = "pv-sync", 3
 MACHINE_FORMAT, MACHINE_VERSION = "pv-sync-machine", 1
 
 # File names in the sync folder (slice 3): a bundle, `desktop-000042.age`; a machine

@@ -453,6 +453,7 @@ class SyncChange(models.Model):
     bundle = models.PositiveIntegerField(
         verbose_name="gói số", null=True, blank=True, db_index=True
     )
+    took = models.JSONField(verbose_name="thứ bị xóa theo", null=True, blank=True)
 
     class Meta:
         ordering = ["id"]

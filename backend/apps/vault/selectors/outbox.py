@@ -3,8 +3,12 @@ but those ids include PRIVATE ones, so only PRIVATE mode lists them (admin)."""
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from django.db.models import QuerySet
 
+from apps.vault.dependents import Dependent as Dependent
+from apps.vault.dependents import deleted_dependents as _deleted_dependents
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
 from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
@@ -29,3 +33,10 @@ def list_changes(*, mode: PrivacyMode) -> QuerySet[SyncChange]:
     if mode is not PrivacyMode.PRIVATE:
         return SyncChange.objects.none()
     return SyncChange.objects.order_by("-id")
+
+
+def deleted_dependents(entity: str, entity_id: UUID, *, mode: PrivacyMode) -> list[Dependent]:
+    """Records that deleting `(entity, entity_id)` would remove by cascade, PRIVATE only."""
+    if mode is not PrivacyMode.PRIVATE:
+        return []
+    return _deleted_dependents(entity, entity_id)

@@ -310,6 +310,10 @@ def test_restore_from_newest_push_backup_matches_live_database(
                     rev=del_rev,
                     record=None,
                     operation="tombstone",
+                    took=[
+                        {"entity": "media.media", "id": str(pk), "revs": [str(rev)]}
+                        for pk, rev in pic_revs.items()
+                    ],
                 )
             ],
         )

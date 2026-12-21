@@ -64,7 +64,8 @@ PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
         (
             services.TakeMissingLink,
             "Chưa lấy được bản máy kia: thiếu một bản ghi mà nó liên kết tới. "
-            "Chờ bản ghi đó đồng bộ về rồi chọn lại.",
+            "Nếu bản ghi đó cũng đang chờ trong danh sách xung đột, hãy xử lý nó trước; "
+            "nếu không, chờ nó đồng bộ về rồi chọn lại.",
         ),
         (
             services.TakeDeleteNotSent,
@@ -125,10 +126,12 @@ def _conflict(entity_id: UUID) -> Conflict:
 
 
 def _seen(conflict: Conflict) -> services.Seen:
-    """The revs the conflict page shows, as its form sends them back."""
+    """The revs and new-here digest the conflict page shows, as its form sends them back."""
     detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
     assert detail is not None
-    return services.Seen(here=detail.here_rev, there=detail.there_rev)
+    return services.Seen(
+        here=detail.here_rev, there=detail.there_rev, new_here=detail.new_here_digest
+    )
 
 
 def _keep(conflict: Conflict) -> None:

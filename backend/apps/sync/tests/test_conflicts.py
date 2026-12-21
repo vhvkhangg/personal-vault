@@ -183,7 +183,12 @@ def _form(conflict: Conflict, **extra: str) -> dict[str, str]:
     detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
     assert detail is not None
     here = "" if detail.here_rev is None else str(detail.here_rev)
-    return {"here_rev": here, "there_rev": str(detail.there_rev), **extra}
+    return {
+        "here_rev": here,
+        "there_rev": str(detail.there_rev),
+        "new_here": detail.new_here_digest,
+        **extra,
+    }
 
 
 def _url(conflict_id: UUID, choice: str) -> str:

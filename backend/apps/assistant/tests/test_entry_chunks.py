@@ -179,7 +179,7 @@ def test_hook_updates_names_and_tags_on_each_write() -> None:
     services.untag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
     assert "Tag:" not in chunks(story.pk)[0].body
     services.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
-    services.delete_tag(tag.pk, mode=PRIVATE, now=NOW)
+    services.delete_tag(tag.pk, mode=PRIVATE)
     assert "Tag:" not in chunks(story.pk)[0].body
 
 

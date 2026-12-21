@@ -247,6 +247,7 @@ vault.SyncChange|operation|thay đổi
 vault.SyncChange|created_at|lúc tạo
 vault.SyncChange|sent_at|lúc gửi
 vault.SyncChange|bundle|gói số
+vault.SyncChange|took|thứ bị xóa theo
 fiction.Fiction|format|định dạng
 fiction.Fiction|chapter_count|số chương|Ví dụ: 120. Để trống nếu chưa biết.
 film.Film|format|định dạng
@@ -316,6 +317,7 @@ sync.Tombstone|entity|loại bản ghi
 sync.Tombstone|entity_id|ID bản ghi
 sync.Tombstone|rev|phiên bản
 sync.Tombstone|deleted_at|lúc xóa
+sync.Tombstone|took|thứ bị xóa theo
 sync.AppliedChange|machine|máy gửi
 sync.AppliedChange|sequence|gói số
 sync.AppliedChange|entity|loại bản ghi

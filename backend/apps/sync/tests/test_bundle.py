@@ -129,11 +129,11 @@ def _sealed(payload: dict[str, Any]) -> bytes:
 
 @pytest.mark.django_db
 def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
-    good = {"format": "pv-sync", "version": 2, "machine": "laptop", "sequence": 3,
+    good = {"format": "pv-sync", "version": 3, "machine": "laptop", "sequence": 3,
             "created_at": "2026-12-01T00:00:00+00:00", "schema": bundle.local_schema(),
             "changes": [], "gives_up": None, "asks": {}}  # fmt: skip
     assert bundle.read_bundle(_sealed(good), secret=SECRET).sequence == 3
-    for wrong in ({"format": "other"}, {"version": 1}):
+    for wrong in ({"format": "other"}, {"version": 1}, {"version": 2}):
         with pytest.raises(bundle.UnknownBundleFormat):
             bundle.read_bundle(_sealed({**good, **wrong}), secret=SECRET)
     newer = {**good["schema"], "vault": "9999_from_the_future"}  # type: ignore[dict-item]
@@ -155,7 +155,7 @@ def test_values_travel_as_text_never_as_python_objects() -> None:
 
 @pytest.mark.django_db
 def test_a_bundle_of_the_wrong_shape_is_one_fixed_error() -> None:
-    good = {"format": "pv-sync", "version": 2, "machine": "laptop", "sequence": 3,
+    good = {"format": "pv-sync", "version": 3, "machine": "laptop", "sequence": 3,
             "created_at": "2026-12-01T00:00:00+00:00", "schema": bundle.local_schema(),
             "changes": [], "gives_up": None, "asks": {}}  # fmt: skip
     for broken in (
@@ -191,7 +191,7 @@ def test_bundle_round_trips_an_ask_and_a_give_up() -> None:
 )  # fmt: skip
 def test_malformed_recovery_headers_are_refused(invalid: dict[str, Any]) -> None:
     payload = {
-        "format": "pv-sync", "version": 2, "machine": "laptop", "sequence": 3,
+        "format": "pv-sync", "version": 3, "machine": "laptop", "sequence": 3,
         "created_at": T0.isoformat(), "schema": bundle.local_schema(), "changes": [],
         "gives_up": None, "asks": {},
     }  # fmt: skip

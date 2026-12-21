@@ -19,7 +19,7 @@ from apps.film.tests.factories import make_film
 from apps.media import services as media
 from apps.media.selectors import list_media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
-from apps.sync import records, services
+from apps.sync import records, selectors, services
 from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Machine
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, populate
@@ -354,21 +354,23 @@ def test_sync_holds_wallet_trash_or_delete_when_local_entry_exists_and_keep_here
 
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity="vault.entry", entity_id=wallet.pk)
-    assert conflict.kind == ConflictKind.CLASH
+    expected_kind = ConflictKind.DELETED_WITH_NEW if operation == "delete" else ConflictKind.CLASH
+    assert conflict.kind == expected_kind
     # Wallet, entry and both balances are untouched.
     assert finance_selectors.get_wallet(wallet.pk, mode=PrivacyMode.PRIVATE).balance == 1450000
     assert finance_selectors.get_wallet(other.pk, mode=PrivacyMode.PRIVATE).balance == 1550000
     assert LedgerEntry.objects.filter(pk=entry.pk).exists()
 
+    detail = selectors.conflict_detail(conflict.pk, mode=PrivacyMode.PRIVATE)
+    assert detail is not None
+    seen = Seen(here=old_rev, there=rev, new_here=detail.new_here_digest)
     with pytest.raises(TakeClash):
-        take_there(
-            conflict.pk, mode=PrivacyMode.PRIVATE, seen=Seen(here=old_rev, there=rev), now=NOW
-        )
+        take_there(conflict.pk, mode=PrivacyMode.PRIVATE, seen=seen, now=NOW)
     assert LedgerEntry.objects.filter(pk=entry.pk).exists()
 
     # Mark prior outbox rows sent so the assertion below proves keep_here queues a new resend.
     SyncChange.objects.filter(sent_at__isnull=True).update(sent_at=NOW)
-    keep_here(conflict.pk, mode=PrivacyMode.PRIVATE, seen=Seen(here=old_rev, there=rev), now=NOW)
+    keep_here(conflict.pk, mode=PrivacyMode.PRIVATE, seen=seen, now=NOW)
     conflict.refresh_from_db()
     assert conflict.closed_how == ConflictClosed.KEPT_HERE
     current = finance_selectors.get_wallet(wallet.pk, mode=PrivacyMode.PRIVATE)

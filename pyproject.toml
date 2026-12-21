@@ -121,7 +121,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection", "apps.media", "apps.location", "apps.feed"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(admin_kit) | (admin_filters) | (schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources) | (chunk_sources) | (index_hooks) | (hide_guards) | (record_hides) | (delete_guards)", "(internal)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
+layers = ["(urls)", "(api) | (admin) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(admin_kit) | (admin_filters) | (schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(sensitivity)", "(kinds)", "(record_checks)", "(search_sources) | (chunk_sources) | (index_hooks) | (hide_guards) | (record_hides) | (delete_guards)", "(internal)", "(dependents)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers (no models)"
@@ -154,6 +154,20 @@ ignore_imports = [
     "apps.sync.tests.** -> apps.vault.internal",
 ]
 # Direct imports only: services reach indexing, and indexing returns nothing.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Only vault internal, replica and outbox read through vault.dependents (every row, without a mode)"
+type = "forbidden"
+source_modules = ["apps.**", "config.**"]
+forbidden_modules = ["apps.vault.dependents"]
+# Allow-list: ids and revs of cascaded rows only, never exposed outside PRIVATE-only callers.
+ignore_imports = [
+    "apps.vault.internal -> apps.vault.dependents",
+    "apps.vault.replica -> apps.vault.dependents",
+    "apps.vault.selectors.outbox -> apps.vault.dependents",
+    "apps.vault.services.outbox -> apps.vault.dependents",
+]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]

@@ -86,6 +86,8 @@ ALLOWED_NAMES = {
         "RecordShapes",
         "entry_link",
         "outbox_history",
+        "outbox_revs_of",
+        "read_rows",
         "record_of",
         "unsent_changes",
     },

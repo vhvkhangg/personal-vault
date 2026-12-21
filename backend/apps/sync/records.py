@@ -8,20 +8,24 @@ selectors (the PRIVATE-only conflict page), and sync tests.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
+from itertools import batched
 from typing import Any
 from uuid import UUID
 
+from django.apps import apps as django_apps
 from django.db import transaction
 from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync.models import AppliedChange, Tombstone
+from apps.sync.models import AppliedChange, Tombstone, serialize_took, took_map
 from apps.vault import services as vault
 from apps.vault.internal import (
     ENTRY_ENTITY,
     TOMBSTONE,
     RecordShapes,
     outbox_history,
+    outbox_revs_of,
+    read_rows,
     record_of,
     unsent_changes,
 )
@@ -47,6 +51,31 @@ def _chain(changes: list[Any]) -> list[Any]:
     return chain if len(chain) == len(by_id) else by_id
 
 
+def _attach_took(
+    tombstones: list[tuple[dict[str, Any], dict[tuple[str, UUID], set[UUID]]]],
+) -> None:
+    """Fill `took` on each tombstone item using batched outbox and AppliedChange lookups."""
+    by_entity: dict[str, set[UUID]] = {}
+    for _, saved in tombstones:
+        for dep_entity, dep_id in saved:
+            by_entity.setdefault(dep_entity, set()).add(dep_id)
+    known: dict[tuple[str, UUID], set[UUID]] = {}
+    for dep_entity, ids in by_entity.items():
+        for record_id, revs in outbox_revs_of(dep_entity, ids).items():
+            known.setdefault((dep_entity, record_id), set()).update(revs)
+        for chunk in batched(ids, 500, strict=False):
+            rows = AppliedChange.objects.filter(entity=dep_entity, entity_id__in=chunk).values_list(
+                "entity_id", "revs"
+            )
+            for record_id, revs in rows:
+                known.setdefault((dep_entity, record_id), set()).update(
+                    UUID(str(rev)) for rev in revs
+                )
+    for item, saved in tombstones:
+        expanded = {key: saved_revs | known.get(key, set()) for key, saved_revs in saved.items()}
+        item["took"] = serialize_took(expanded)
+
+
 @sensitive_variables()  # plain records: never on an error page
 @transaction.atomic  # the changes and the records read as one consistent state
 def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]]:
@@ -61,33 +90,65 @@ def pending_items(changes: QuerySet[Any] | Iterable[Any]) -> list[dict[str, Any]
     by_record: dict[tuple[str, UUID], list[Any]] = {}
     for change in changes:
         by_record.setdefault((change.entity, change.entity_id), []).append(change)
+    chains = {key: _chain(unordered) for key, unordered in by_record.items()}
+    non_entry_pks: dict[str, list[UUID]] = {}
+    tombstone_pks: dict[str, list[UUID]] = {}
+    for (entity, entity_id), chain in chains.items():
+        if chain[-1].operation == TOMBSTONE:
+            tombstone_pks.setdefault(entity, []).append(entity_id)
+        elif entity != ENTRY_ENTITY:
+            non_entry_pks.setdefault(entity, []).append(entity_id)
+    non_entry_rows = {
+        entity: read_rows(django_apps.get_model(entity), pks)
+        for entity, pks in non_entry_pks.items()
+    }
+    applied_tombstones: dict[tuple[str, UUID], Tombstone] = {}
+    for entity, pks in tombstone_pks.items():
+        for chunk in batched(pks, 500, strict=False):
+            for applied_row in Tombstone.objects.filter(entity=entity, entity_id__in=chunk):
+                applied_tombstones[(entity, applied_row.entity_id)] = applied_row
+
     shapes = RecordShapes.now()
-    items = []
-    for (entity, entity_id), unordered in by_record.items():
-        chain = _chain(unordered)
+    items: list[dict[str, Any]] = []
+    tombstones: list[tuple[dict[str, Any], dict[tuple[str, UUID], set[UUID]]]] = []
+    for (entity, entity_id), chain in chains.items():
         first, last = chain[0], chain[-1]
         tombstone = last.operation == TOMBSTONE
-        record = None if tombstone else record_of(entity, entity_id, shapes)
+        if tombstone:
+            record = None
+        elif entity == ENTRY_ENTITY:
+            record = record_of(entity, entity_id, shapes)
+        else:
+            row = non_entry_rows[entity].get(entity_id)
+            record = None if row is None else {"model": entity, "row": row}
         if not tombstone and record is None:
             continue  # deleted with a tombstoned record: the other side does the same
-        items.append(
-            {
-                "entity": entity,
-                "id": str(entity_id),
-                "base_rev": None if first.base_rev is None else str(first.base_rev),
-                "rev": str(last.rev),
-                "earlier_revs": sorted(
-                    {
-                        str(revision)
-                        for change in chain
-                        for revision in {change.base_rev, change.rev}
-                        - {None, first.base_rev, last.rev}
-                    }
-                ),
-                "operation": last.operation,
-                "record": record,
-            }
-        )
+        item = {
+            "entity": entity,
+            "id": str(entity_id),
+            "base_rev": None if first.base_rev is None else str(first.base_rev),
+            "rev": str(last.rev),
+            "earlier_revs": sorted(
+                {
+                    str(revision)
+                    for change in chain
+                    for revision in {change.base_rev, change.rev} - {None, first.base_rev, last.rev}
+                }
+            ),
+            "operation": last.operation,
+            "record": record,
+            "took": None,
+        }
+        items.append(item)
+        if tombstone:
+            saved = took_map(last.took)
+            applied = applied_tombstones.get((entity, entity_id))
+            if applied is not None and applied.rev == last.rev:
+                for key, revs in took_map(applied.took).items():
+                    saved.setdefault(key, set()).update(revs)
+            tombstones.append((item, saved))
+    if tombstones:
+        _attach_took(tombstones)
     return items
 
 
@@ -103,39 +164,59 @@ def unsent_items(
     items = pending_items(c for c in changes if (c.entity, c.entity_id) not in resend)
     if resend:
         shapes = RecordShapes.now()
+        resend_tombstones: list[tuple[dict[str, Any], dict[tuple[str, UUID], set[UUID]]]] = []
         for entity, entity_id in sorted(resend):
-            item = _resend_item(entity, entity_id, shapes)
-            if item is not None:
-                items.append(item)
+            built = _resend_item(entity, entity_id, shapes)
+            if built is None:
+                continue
+            item, saved_took = built
+            items.append(item)
+            if saved_took is not None:
+                resend_tombstones.append((item, saved_took))
+        if resend_tombstones:
+            _attach_took(resend_tombstones)
     return [change.id for change in changes], items
 
 
 @sensitive_variables()
-def _resend_item(entity: str, entity_id: UUID, shapes: RecordShapes) -> dict[str, Any] | None:
+def _resend_item(
+    entity: str, entity_id: UUID, shapes: RecordShapes
+) -> tuple[dict[str, Any], dict[tuple[str, UUID], set[UUID]] | None] | None:
     record = record_of(entity, entity_id, shapes)
     history: set[str] = set()
-    tombstone = None
+    outbox_tombstone = None
+    outbox_tombstones_by_rev: dict[UUID, Any] = {}
     for change in outbox_history(entity, entity_id):
         history.add(str(change.rev))
         if change.base_rev is not None:
             history.add(str(change.base_rev))
-        if tombstone is None and change.operation == TOMBSTONE:
-            tombstone = change.rev
+        if change.operation == TOMBSTONE:
+            if outbox_tombstone is None:
+                outbox_tombstone = change
+            outbox_tombstones_by_rev.setdefault(change.rev, change)
     rev = record_rev(record)
+    saved_took: dict[tuple[str, UUID], set[UUID]] | None = None
     if rev is None:
-        rev = (
-            tombstone
-            or Tombstone.objects.filter(entity=entity, entity_id=entity_id)
-            .values_list("rev", flat=True)
-            .first()
-        )
-        if rev is None:
+        # `sync.Tombstone` takes precedence over outbox, matching `apply._here`.
+        applied = Tombstone.objects.filter(entity=entity, entity_id=entity_id).first()
+        if applied is not None:
+            rev = applied.rev
+            history.add(str(applied.rev))
+            saved_took = took_map(applied.took)
+            matching = outbox_tombstones_by_rev.get(applied.rev)
+            if matching is not None:
+                for key, revs in took_map(matching.took).items():
+                    saved_took.setdefault(key, set()).update(revs)
+        elif outbox_tombstone is not None:
+            rev = outbox_tombstone.rev
+            saved_took = took_map(outbox_tombstone.took)
+        else:
             return None  # deleted by a cascade that also travels through its owning record
     for revs in AppliedChange.objects.filter(entity=entity, entity_id=entity_id).values_list(
         "revs", flat=True
     ):
         history.update(revs)
-    return {
+    item = {
         "entity": entity,
         "id": str(entity_id),
         "base_rev": None,
@@ -143,7 +224,9 @@ def _resend_item(entity: str, entity_id: UUID, shapes: RecordShapes) -> dict[str
         "earlier_revs": sorted(history - {str(rev)}),
         "operation": TOMBSTONE if record is None else "upsert",
         "record": record,
+        "took": None,
     }
+    return item, saved_took
 
 
 @sensitive_variables()
