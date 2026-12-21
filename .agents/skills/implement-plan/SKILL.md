@@ -15,6 +15,8 @@ environment that is already in the folder:
 `.venv\Scripts\python.exe -m pytest <paths>`, `.venv\Scripts\python.exe scripts\check.py
 --only <step>` (`format`, `lint`, `types`, `imports`, `migrations`, `django`, `messages`),
 `.venv\Scripts\ruff.exe format <files>`.
+Windows refuses renames in the sandbox's temp folder, so give pytest
+`--basetemp=.agents\job\tmp` (that folder never reaches the patch).
 
 ## Steps
 1. **Read** the plan, the spec sections it links, and the rules for the files you will

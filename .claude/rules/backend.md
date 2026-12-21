@@ -38,9 +38,11 @@ Each app under `backend/apps/<app>/` has only the files it needs from:
 - One function per use case, keyword-only arguments, full type hints, returns the model.
 - Wrap multi-row writes in `transaction.atomic()`.
 - Validate business rules here and raise domain exceptions; never trust the caller.
-- Every write records a sync outbox row in the same transaction, through the vault
+- Every write to a synced record records a sync outbox row in the same transaction, through the vault
   helpers (`create_entry`, `save_with_stamp`, `insert_record`, `save_record`,
   `delete_record`); `backend/tests/test_outbox_complete.py` checks it.
+  Data that stays on one machine (search index, fetched articles, sync and set-up state)
+  records none; its spec says so and that test lists it with the reason.
 
 ## Selectors (reads)
 - Take `mode: PrivacyMode` explicitly and start from the shared visibility filter.

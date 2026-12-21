@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guard_paths
 
 WRITE_TOOLS = {"write_file", "edit_file"}
-HARMLESS_TOOLS = {"update_steps", "manage_task"}
+# `finish` hands in the structured report (`--json-schema`).
+HARMLESS_TOOLS = {"update_steps", "manage_task", "finish"}
 # The implementer writes product code and tests; Claude keeps the guide and the harness.
 CLAUDE_OWNED = (
     ".claude/", ".agents/", ".codex/", ".github/", ".git/", "docs/",

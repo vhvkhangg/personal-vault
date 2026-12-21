@@ -47,6 +47,7 @@ def workspace(tmp_path: Path) -> Path:
         ("write_file", {"Path": "backend/apps/film/services.py", "Content": ""}),
         ("edit_file", {"Path": "backend/apps/film/services.py", "Target": "a"}),
         ("update_steps", {"steps": []}),
+        ("finish", {"status": "done"}),
     ],
 )
 def test_ordinary_work_is_allowed(workspace: Path, tool: str, arguments: dict[str, object]) -> None:

@@ -286,6 +286,7 @@ def go_on(findings: Path, *, minutes: int) -> int:
     if state["round"] >= MAX_FIX_ROUNDS:
         raise JobError(f"{MAX_FIX_ROUNDS} review rounds are used; the owner decides")
     text = findings.read_text(encoding="utf-8")
+    check_barriers()  # the guard may have changed since the job started
     state["round"] += 1
     (job_dir(state) / f"findings-{state['round']}.md").write_text(text, encoding="utf-8")
     prompt = f"Use the fix-review skill (.agents/skills/fix-review) for these findings:\n\n{text}"

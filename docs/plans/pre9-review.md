@@ -11,17 +11,7 @@ Delete an item when it lands and the file when it is empty.
 The owner approved it all on 2026-12-21, with the decisions in `PROJECT-BRIEF.md` §11.
 
 ## 1. New workflow (first; everything else is built with it)
-- B3 — `--fast` becomes a really small selection (one full gate per candidate is done).
-- B4, D3 ✔, D7 — the canary builds the whole vault again for each of 950 tests: setup is
-  about two thirds of the time in a 5-test profile. Build once per worker, roll back per
-  test, keep every probe, state and assertion; compute the sampled ids once and include a
-  real hidden Reader page id in every session state.
-- B5 ✔ — `delete_private()` leaves the hidden platform, so the differential check cannot
-  see a leak that depends on it.
 - B8 — CI: billing (owner), then a timeout that fits the gate.
-- B11 — always-loaded rules that contradict approved code: local-only records need no outbox.
-- B12 — architecture checks must follow `api/` packages.
-(B3, B4, B5, B12: `pre9-1-gate.md`.)
 
 ## 2. Everyday bugs and privacy gaps (small, before Phase 9)
 - D1 ✔ — importing the app's own `…-all.md` export as a note makes a PUBLIC note that

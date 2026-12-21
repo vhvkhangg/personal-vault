@@ -6,15 +6,15 @@ session-start hook prints it every time.
 
 ## Now
 - **Before Phase 9** (owner approved the list and its order, 2026-12-21;
-  `docs/plans/pre9-review.md`): group 1, new workflow. Built: `/implement`, Antigravity in
-  a sandboxed copy, review before push. Next: its first real job, a faster gate
-  (`docs/plans/pre9-1-gate.md`); then group 2 (16 small fixes), then **Phase 9 (UI)**,
-  spec first: 2–3 design directions for the owner to pick. Group 3 (sync and restore)
-  before the owner enters real data.
+  `docs/plans/pre9-review.md`): group 1, new workflow, is in use (`/implement`, Antigravity
+  in a sandboxed copy, review before push); its first job made the gate faster. Next:
+  group 2 (16 small fixes), then **Phase 9 (UI)**, spec first:
+  2–3 design directions for the owner to pick. Group 3 (sync and restore) before the
+  owner enters real data.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
-- Gate: ~35 min on the desktop (6 cores; 3 723 tests, measured 2026-12-21 with downloads
-  running beside it). The canary scan is most of it: 950 tests at 5–9 s each.
+- Gate: ~13 min on the desktop (6 cores, 2026-12-21; ~35 before the canary scan shared one
+  synthetic vault per test process). `--fast` leaves the canary scan out.
 - CI has not run since 2026-12-13: GitHub refuses the job over the account's billing.
 
 ## Done

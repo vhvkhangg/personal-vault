@@ -160,6 +160,9 @@ The screen and the browser's memory are part of the threat model:
 ## How it is tested
 
 - **Canary scan** (`backend/tests/`, built in Phase 2 slice 3):
+  - The synthetic vault is built once per test process inside a transaction that always
+    rolls back; each probe then gets its own savepoint, drive folder and copies of the
+    in-memory state (2026-12-21, for speed; `test_canary.py` proves the isolation).
   - The test factory puts `CANARY-PRIVATE` into every record whose effective sensitivity
     is PRIVATE, covering every resolution path (NSFW, override, module default, child
     records, unattached media).
@@ -182,7 +185,8 @@ The screen and the browser's memory are part of the threat model:
     target sends every id (2026-11-27, so the scan grows per module, not per module
     squared). The other states, which differ only in how `users` decides the mode
     (test-enforced), run one PRIVATE id per role (live entry, trashed entry, name, tag,
-    every entry type and child model) plus the unknown id, and one name, per probe.
+    every entry type and child model, plus every model the probe's route reads) plus the
+    unknown id, and one name, per probe.
   - It looks for PRIVATE text in every form: the canary as written and normalised,
     PRIVATE aliases without the canary, JSON with and without `\uXXXX` escapes. Write
     probes run in a rolled-back savepoint, and any change to a row that belongs to a

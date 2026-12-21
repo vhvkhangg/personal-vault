@@ -75,7 +75,7 @@ Checklists any agent may follow: `.claude/skills/check/SKILL.md` (the gate),
 dependency audit). Prints only failures. `--fast` for quick loops, `--only <step>`.
 - Install / update the environment: `uv sync`
 - Run one test file: `uv run pytest backend/apps/vault/tests/test_entry.py`
-  (the canary scan is ~950 tests: `uv run pytest -n auto backend/tests/canary`)
+  (the canary scan, ~950 tests, which `--fast` skips: `uv run pytest -n auto backend/tests/canary`)
 - Django commands (dev settings, dev data dir): `uv run python backend/manage.py <cmd>`
   (e.g. `makemigrations <app>`, `migrate`, `createsuperuser`, `shell`)
 - Run for real (owner): `scripts\start.cmd` → `http://127.0.0.1:8765/admin/`
@@ -91,7 +91,7 @@ dependency audit). Prints only failures. `--fast` for quick loops, `--only <step
    with `config.settings.prod` (real use is the owner's, via `scripts\start.cmd`).
    Never put real owner data in tests, fixtures, docs or commits.
 4. IDs are UUIDv7. All writes go through the module's service functions (they record the
-   sync outbox); API handlers, admin actions and other modules never write models directly.
+   sync outbox for every synced record); API handlers, admin actions and other modules never write models directly.
 5. Never commit secrets (`.env`, passphrase, tokens, keys).
 6. Ask the owner first before: adding a dependency, changing privacy rules or the sync
    format, a destructive or data migration, deleting data, sending data to an external

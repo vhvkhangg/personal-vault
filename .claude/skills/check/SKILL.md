@@ -10,7 +10,7 @@ uv run python scripts/check.py
 ```
 
 The script prints only failures and ends with one summary line; exit code 0 means green.
-Useful flags: `--fast` (skips coverage and pip-audit, for quick loops while coding — the
+Useful flags: `--fast` (skips the canary scan, coverage and pip-audit, for quick loops while coding — the
 full run is still required before commit), `--only <step>` to rerun one step.
 
 When a step fails:
