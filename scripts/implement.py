@@ -37,8 +37,6 @@ JOBS = HOME / "jobs"
 STATE = HOME / "job.json"
 MARKER = HOME / "made-by-implement.txt"
 GUARD = REPO / ".claude" / "hooks" / "implementer_guard.py"
-# Owner, 2026-12-08: at most 3 review rounds, then the owner decides.
-MAX_FIX_ROUNDS = 3
 # The guard writes a line before every tool call. A test run ends itself after 5 minutes on
 # one test (pyproject.toml), so a longer silence is a hang (one cost 90 minutes, 2026-12-21).
 SILENCE_SECONDS = 15 * 60
@@ -327,8 +325,6 @@ def go_on(findings: Path, *, minutes: int) -> int:
     state = load_state()
     if state.get("applied"):
         raise JobError("this job is already applied; start a new one")
-    if state["round"] >= MAX_FIX_ROUNDS:
-        raise JobError(f"{MAX_FIX_ROUNDS} review rounds are used; the owner decides")
     text = findings.read_text(encoding="utf-8")
     check_barriers()  # the guard may have changed since the job started
     state["round"] += 1

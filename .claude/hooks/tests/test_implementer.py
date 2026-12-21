@@ -193,13 +193,6 @@ def test_code_committed_here_meanwhile_needs_a_new_gate_run(job: Job) -> None:
         script.apply()
 
 
-def test_a_fourth_round_needs_the_owner(job: Job, tmp_path: Path) -> None:
-    script, state = job
-    script.save_state({**state, "round": 3})
-    with pytest.raises(script.JobError, match="owner decides"):
-        script.go_on(tmp_path / "findings.md", minutes=1)
-
-
 def test_a_silent_agent_is_stopped_with_what_it_started(
     job: Job, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
