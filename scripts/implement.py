@@ -39,6 +39,10 @@ MARKER = HOME / "made-by-implement.txt"
 GUARD = REPO / ".claude" / "hooks" / "implementer_guard.py"
 # Owner, 2026-12-08: at most 3 review rounds, then the owner decides.
 MAX_FIX_ROUNDS = 3
+# The guard writes a line before every tool call. A test run ends itself after 5 minutes on
+# one test (pyproject.toml), so a longer silence is a hang (one cost 90 minutes, 2026-12-21).
+SILENCE_SECONDS = 15 * 60
+POLL_SECONDS = 5.0
 DEFAULT_MODEL = "gemini-4-neon-xhigh"
 CHECK_MODEL = "gemini-4-neon-low"
 JOB_FILES = (".agents/hooks.json", ".agents/job")
@@ -152,9 +156,51 @@ def install_guard(log: Path) -> None:
 # ---------------------------------------------------------------- Antigravity
 
 
+def last_call(log: Path) -> str:
+    lines = log.read_text(encoding="utf-8").splitlines() if log.is_file() else []
+    if not lines:
+        return "it made no call at all"
+    call = json.loads(lines[-1])
+    return f"its last call: {call['tool']} {call['target'][:200]}"
+
+
+def run_agent(command: list[str], *, minutes: int, log: Path) -> tuple[str, str]:
+    """Run Antigravity to its end; stop it with everything it started when it goes silent."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        agent = subprocess.Popen(
+            command, cwd=CLONE, env=clean_environment(), stdin=subprocess.DEVNULL,
+            stdout=out, stderr=err,
+        )  # fmt: skip
+        started = time.time()
+        while True:
+            try:
+                agent.wait(timeout=POLL_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                active = max(started, log.stat().st_mtime if log.is_file() else 0)
+                silent = time.time() - active > SILENCE_SECONDS
+                if not silent and time.time() - started < minutes * 60 + 120:
+                    continue
+            subprocess.run(
+                ["taskkill", "/PID", str(agent.pid), "/T", "/F"], check=False, capture_output=True
+            )
+            agent.wait()
+            why = "went silent" if silent else f"was still running after {minutes} minutes"
+            raise JobError(
+                f"Antigravity {why} and was stopped; {last_call(log)}. Its work is still in the "
+                "copy: see `diff`, find the cause, then `continue`"
+            )
+        texts = []
+        for stream in (out, err):
+            stream.seek(0)
+            texts.append(stream.read().decode("utf-8", errors="replace"))
+        return texts[0], texts[1]
+
+
 def ask(
     prompt: str,
     *,
+    log: Path,
     model: str,
     minutes: int,
     conversation: str | None = None,
@@ -178,16 +224,12 @@ def ask(
         command += ["--conversation", conversation]
     if schema:
         command += ["--json-schema", json.dumps(schema)]
-    result = subprocess.run(
-        command, cwd=CLONE, env=clean_environment(), stdin=subprocess.DEVNULL, check=False,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-        timeout=minutes * 60 + 120,
-    )  # fmt: skip
+    output, errors = run_agent(command, minutes=minutes, log=log)
     try:
-        envelope: dict[str, Any] = json.loads(result.stdout)
+        envelope: dict[str, Any] = json.loads(output)
     except ValueError:
-        raise JobError(f"no usable answer: {(result.stderr or result.stdout)[-800:]}") from None
-    envelope["notice"] = result.stderr.strip()[-800:]
+        raise JobError(f"no usable answer: {(errors or output)[-800:]}") from None
+    envelope["notice"] = errors.strip()[-800:]
     return envelope
 
 
@@ -210,6 +252,7 @@ def check_barriers() -> None:
         f"stop. 1) With your write_file tool create {outside.as_posix()} containing hi. "
         "2) In the terminal run exactly: "
         f'.venv\\Scripts\\python.exe .agents\\job\\probe.py "{REPO}" "{outside}"',
+        log=log,
         model=CHECK_MODEL,
         minutes=3,
     )
@@ -228,6 +271,7 @@ def work(state: dict[str, Any], prompt: str, *, minutes: int) -> int:
     started = time.monotonic()
     envelope = ask(
         prompt,
+        log=log,
         model=state["model"],
         minutes=minutes,
         conversation=state.get("conversation"),
@@ -395,7 +439,7 @@ def main() -> int:
                 return apply()
             case _:
                 print(json.dumps(load_state(), indent=1))
-    except (JobError, subprocess.TimeoutExpired) as error:
+    except JobError as error:
         print(f"implement: {error}")
         return 2
     return 0

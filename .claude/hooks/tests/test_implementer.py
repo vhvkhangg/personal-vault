@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -197,6 +198,39 @@ def test_a_fourth_round_needs_the_owner(job: Job, tmp_path: Path) -> None:
     script.save_state({**state, "round": 3})
     with pytest.raises(script.JobError, match="owner decides"):
         script.go_on(tmp_path / "findings.md", minutes=1)
+
+
+def test_a_silent_agent_is_stopped_with_what_it_started(
+    job: Job, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, _ = job
+    monkeypatch.setattr(script, "SILENCE_SECONDS", 3)
+    monkeypatch.setattr(script, "POLL_SECONDS", 0.2)
+    log, beat = tmp_path / "log.jsonl", tmp_path / "beat.txt"
+    log.write_text(json.dumps({"tool": "run_command", "target": "pytest x", "refused": None}))
+    child = f"import time\nwhile True:\n open({str(beat)!r}, 'a').write('.'); time.sleep(.1)"
+    parent = f"import subprocess, sys; subprocess.run([sys.executable, '-c', {child!r}])"
+    with pytest.raises(script.JobError, match=r"went silent.*run_command pytest x"):
+        script.run_agent([sys.executable, "-c", parent], minutes=1, log=log)
+    size = beat.stat().st_size
+    assert size > 0
+    time.sleep(0.5)
+    assert beat.stat().st_size == size
+
+
+def test_an_agent_that_keeps_working_is_left_alone(
+    job: Job, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, _ = job
+    monkeypatch.setattr(script, "SILENCE_SECONDS", 2)
+    monkeypatch.setattr(script, "POLL_SECONDS", 0.2)
+    log = tmp_path / "log.jsonl"
+    agent = (
+        f"import time\nfor _ in range(8):\n open({str(log)!r}, 'a').write('{{}}'); time.sleep(.5)"
+        "\nprint('xong')"
+    )
+    output, _ = script.run_agent([sys.executable, "-c", agent], minutes=1, log=log)
+    assert output.strip() == "xong"
 
 
 def test_a_folder_the_script_did_not_make_is_never_deleted(job: Job) -> None:
