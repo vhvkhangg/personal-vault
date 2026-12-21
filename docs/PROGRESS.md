@@ -8,9 +8,9 @@ session-start hook prints it every time.
 - **Before Phase 9** (owner approved the list and its order, 2026-12-21;
   `docs/plans/pre9-review.md`): group 1 (new workflow: `/implement`, Antigravity in a
   sandboxed copy, review before push) and group 2 (16 small fixes) are done (2026-12-21).
-  Order now (owner, 2026-12-21): **1. performance** (measured 2026-12-21: pages and API stay
-  under 0.11 s with 1 200 records of each kind, the app takes ~100 MB; the AI model is the
-  cost, plan `docs/plans/pre9-5-light-rag.md`, step: implementing) →
+  Order now (owner, 2026-12-21): **1. performance** (done 2026-12-21:
+  pages and API under 0.11 s with 1 200 records of each kind, ~100 MB of memory; the AI model
+  now fits the graphics card, `docs/modules/assistant.md` → Results) →
   2. a hang alarm inside `scripts/implement.py` (done 2026-12-21) → 3. compare each
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,

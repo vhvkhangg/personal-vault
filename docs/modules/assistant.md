@@ -1293,8 +1293,11 @@ Desktop: quality favours `qwen3.5:9b` (12 against 8). Speed measured on the desk
 file is on the laptop: median about 5 s, 9 s at most once loaded; the first answer after a cold load
 took 2 min 13 s (once, while the test suite had just ended). Well under the 1-minute
 median → **`qwen3.5:9b` for the desktop**, set by `PV_ANSWER_MODEL` in its `.env`; without
-it the desktop uses `qwen3.5:4b` (median 3 s). The 9B model and `bge-m3` together fill the
-8 GB of video memory (7.9 GB used), so about 12 % of the 9B model runs on the CPU.
+it the desktop uses `qwen3.5:4b` (median 3 s). After the smaller context and the question
+embedding on the CPU (same day, same questions): the 9B model runs wholly on the card beside
+`bge-m3` on the CPU, longest answer including the load 19 s (4B: 14 s), median 5 s (4B: 3 s),
+no prompt cut, 7 of 8 passed with either model (6 and 5 before; so small a set varies by
+chance).
 The first vector pass (913 chunks) took under 3 minutes.
 
 **Prompt**: v2 (asks for every related detail) passed 12 but lost p04 and made the 4B
