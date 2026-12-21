@@ -136,6 +136,11 @@ same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n
   index about 340 s against 18 s; the vectors are the same (similarity ≥ 0.9999). On the
   card, `bge-m3` and `qwen3.5:9b` push each other out of the 8 GB when other apps use some
   of it, which costs 3–4 s on each question.
+  Ollama answers a request without `num_gpu` with the copy already loaded, so an index run
+  just after a question would stay on the CPU (measured 2026-12-21: ~15 s instead of ~0.8 s
+  for 16 chunks). The background run therefore unloads the model first (`"input": []`,
+  `"keep_alive": 0`) when more than one batch of 16 waits. Known limit: a question asked
+  during a large run moves the rest of it to the CPU (slower, nothing is lost).
 - Settings: `OLLAMA_URL` (`None` in `base` and `test`; `"http://127.0.0.1:11434"` in
   `dev` and `prod`), `EMBED_MODEL = "bge-m3"` in `base` (the final model is chosen
   with the evaluation set, slice 7). `None` → `OllamaNotConfigured`; no test calls a
