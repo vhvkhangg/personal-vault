@@ -18,7 +18,7 @@ import unicodedata
 import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from shutil import copyfile, rmtree
@@ -226,6 +226,7 @@ type BackupOwner = tuple[str, uuid.UUID]
 class OfflineMachine:
     owner: BackupOwner
     sequence: int
+    outgoing: tuple[int, bytes] | None = field(default=None, repr=False)
 
 
 def offline_machine() -> OfflineMachine | None:
@@ -264,7 +265,23 @@ def _offline_machine(uri: str) -> OfflineMachine | None:
                     [owner[0]],
                 ).fetchone()[0]
             )
-        return OfflineMachine(owner, max(sent, received))
+        return OfflineMachine(owner, max(sent, received), _outgoing_row(db))
+
+
+def _outgoing_row(db: sqlite3.Connection) -> tuple[int, bytes] | None:
+    if db.execute("PRAGMA table_info(sync_outgoingbundle)").fetchone() is None:
+        return None
+    row = db.execute(
+        "SELECT sequence, data FROM sync_outgoingbundle ORDER BY sequence LIMIT 1"
+    ).fetchone()
+    return None if row is None else (int(row[0]), bytes(row[1]))
+
+
+def offline_outgoing(path: Path) -> tuple[int, bytes] | None:
+    """Read the single waiting OutgoingBundle row of an offline SQLite file, if any."""
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        return _outgoing_row(db)
 
 
 def _database_owner(db: sqlite3.Connection) -> BackupOwner | None:

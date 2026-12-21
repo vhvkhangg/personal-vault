@@ -181,6 +181,7 @@ def _same_held_own(
     return bool(str(item.rev) == incoming["rev"])
 
 
+@sensitive_variables()
 def _hide_rank(prepared: Prepared) -> int:
     nsfw = confirmed_received_hide(prepared)
     return 0 if nsfw is None else 2 if nsfw else 1

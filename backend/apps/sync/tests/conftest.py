@@ -7,14 +7,29 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from django.db import connection
 from pytest_django.fixtures import Settings
 
 from apps.sync import adapters
 from apps.sync.tests.fakes import FakeCipher, FakeKeys
 
-# The cipher the app ships with, taken before any test replaces it: `real_cipher` puts
-# this very object back, so a change to the default is tested, not a fresh AgeCipher.
+# The cipher and database copy the app ships with, taken before any test replaces them:
+# `real_cipher` puts this very object back, so a change to the default is tested.
 PRODUCTION_CIPHER = adapters.cipher
+PRODUCTION_DATABASE_COPY = adapters.database_copy
+
+
+class SerializeCopy:
+    """Fake `DatabaseCopy` for tests wrapped in a transaction (where `VACUUM INTO`
+    cannot run): `serialize()` sees the open transaction."""
+
+    def copy_to(self, path: Path) -> None:
+        connection.ensure_connection()
+        assert connection.connection is not None
+        path.write_bytes(connection.connection.serialize())
+
+    def is_intact(self, path: Path) -> bool:
+        return PRODUCTION_DATABASE_COPY.is_intact(path)
 
 
 @pytest.fixture
@@ -31,6 +46,21 @@ def fast_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(adapters, "cipher", FakeCipher())
 
 
+@pytest.fixture(autouse=True)
+def transaction_database_copy(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Use `serialize()` inside pytest-django's test transactions, where `VACUUM INTO`
+    cannot run; `transaction=True` tests keep the real `SqliteCopy`."""
+    marker = request.node.get_closest_marker("django_db")
+    in_transaction = (
+        (marker is not None and not marker.kwargs.get("transaction", False))
+        or "db" in request.fixturenames
+    ) and "transactional_db" not in request.fixturenames
+    if in_transaction:
+        monkeypatch.setattr(adapters, "database_copy", SerializeCopy())
+
+
 @pytest.fixture
 def real_cipher(fast_cipher: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """The app's own age cipher, for tests about the sealed file and the passphrase."""
@@ -41,5 +71,8 @@ def real_cipher(fast_cipher: None, monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def drive(tmp_path: Path, settings: Settings) -> Path:
     """A stand-in for the Drive folder; returns `PV-Sync` inside it."""
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    settings.DATA_DIR = staging
     settings.SYNC_DIR = tmp_path / "drive"
     return tmp_path / "drive" / adapters.FOLDER_NAME

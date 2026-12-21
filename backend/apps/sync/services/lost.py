@@ -232,10 +232,11 @@ class RecoveryPush:
 
 def recovery_push(machine: str) -> RecoveryPush:
     pending = GiveUp.objects.filter(before_sequence__isnull=True)
-    asks = list(
-        pending.exclude(machine=machine).filter(asked_at__isnull=False, asked_in__isnull=True)
-    )
     gives_up = pending.filter(machine=machine).values_list("from_sequence", flat=True).first()
+    asks_to_send = models.Q(asked_in__isnull=True)
+    if gives_up is not None:
+        asks_to_send |= models.Q(asked_in__gte=gives_up)
+    asks = list(pending.exclude(machine=machine).filter(asks_to_send, asked_at__isnull=False))
     to_send = models.Q(resent_in__isnull=True)
     if gives_up is not None:
         to_send |= models.Q(resent_in__gte=gives_up)
@@ -261,18 +262,37 @@ def mark_declared(machine: str, *, first: int, bundle: int) -> None:
     ).update(declared_in=bundle, before_sequence=bundle)  # fmt: skip
 
 
+def mark_replayed_declared(machine: str, *, first: int, bundle: int) -> None:
+    # An older own bundle may carry stale versions or unhidden images; never close our open give-up.
+    if GiveUp.objects.filter(machine=machine, before_sequence__isnull=True).exists():
+        return
+    mark_declared(machine, first=first, bundle=bundle)
+
+
+def mark_asked(asks: dict[str, int], *, bundle: int) -> None:
+    """Record that replayed own bundle `bundle` already carried these open asks."""
+    for target, first in asks.items():
+        GiveUp.objects.filter(
+            machine=target,
+            before_sequence__isnull=True,
+            asked_at__isnull=False,
+            asked_in__isnull=True,
+            from_sequence=first,
+        ).update(asked_in=bundle)
+
+
 def mark_pushed(machine: str, recovery: RecoveryPush, *, bundle: int) -> None:
     if recovery.gives_up is not None:
         mark_declared(machine, first=recovery.gives_up, bundle=bundle)
     for ask in recovery.asks:
-        # The owner can ask again while the file is being written.
+        # The owner can ask again while the bundle is being sealed.
         GiveUp.objects.filter(
-            pk=ask.pk, asked_in__isnull=True, before_sequence__isnull=True,
+            pk=ask.pk, asked_in=ask.asked_in, before_sequence__isnull=True,
             asked_at=ask.asked_at, from_sequence=ask.from_sequence,
         ).update(asked_in=bundle)  # fmt: skip
     for row in GiveUp.objects.filter(pk__in=recovery.send_backs):
         if row.before_sequence is not None:
             applied = _applied_in(row.machine, first=row.from_sequence, before=row.before_sequence)
-            # A conflict can apply after the push snapshot, while the file is written.
+            # A conflict can apply after the push snapshot, while the bundle is sealed.
             row.resent_in = bundle if applied.count() == recovery.send_backs[row.pk] else None
             row.save(update_fields=["resent_in"])

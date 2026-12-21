@@ -30,6 +30,10 @@ def test_malformed_backup_names_are_ignored(name: str) -> None:
 
 def test_retention_unions_fourteen_days_with_twelve_months_with_backups() -> None:
     newest = "desktop-20261228-090000.bak.age"
+    same_day_kept = [
+        "desktop-20261228-085959.bak.age",
+        "desktop-20261228-085958.bak.age",
+    ]
     within_fourteen_days = [
         *(f"desktop-202612{day:02d}-090000.bak.age" for day in range(21, 28)),
         *(f"desktop-202611{day:02d}-090000.bak.age" for day in range(20, 26)),
@@ -41,6 +45,20 @@ def test_retention_unions_fourteen_days_with_twelve_months_with_backups() -> Non
         "desktop-20261228-080000.bak.age",
     ]
     unrelated = ["laptop-20251212-090000.bak.age", "desktop-000001.age", "desktop.bak.age"]
-    names = [*obsolete, *unrelated, *within_fourteen_days, *monthly, newest]
+    names = [*obsolete, *unrelated, *within_fourteen_days, *monthly, *same_day_kept, newest]
     assert set(backups.to_delete(names, machine="desktop")) == set(obsolete)
     assert backups.to_delete([newest], machine="desktop") == []
+
+
+def test_retention_keeps_three_newest_files_today_besides_days_and_months() -> None:
+    today = [f"desktop-20261228-09000{second}.bak.age" for second in range(5)]
+    earlier_day = ["desktop-20261227-090000.bak.age", "desktop-20261227-080000.bak.age"]
+    earlier_month = ["desktop-20260110-090000.bak.age", "desktop-20260110-080000.bak.age"]
+    foreign = [f"laptop-20261228-09000{second}.bak.age" for second in range(5)]
+    names = [*today, *earlier_day, *earlier_month, *foreign]
+    assert set(backups.to_delete(names, machine="desktop")) == {
+        "desktop-20261228-090000.bak.age",
+        "desktop-20261228-090001.bak.age",
+        "desktop-20261227-080000.bak.age",
+        "desktop-20260110-080000.bak.age",
+    }

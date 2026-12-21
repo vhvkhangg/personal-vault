@@ -163,6 +163,8 @@ source_modules = ["apps.**", "config.**"]
 forbidden_modules = ["apps.sync.records", "apps.sync.bundle"]
 # Allow-list: the push and pull only; no admin page, endpoint or other app.
 ignore_imports = [
+    "apps.sync.services.push -> apps.sync.records",
+    "apps.sync.services.push -> apps.sync.bundle",
     "apps.sync.services.transfer -> apps.sync.records",
     "apps.sync.services.transfer -> apps.sync.bundle",
     "apps.sync.services.apply -> apps.sync.bundle",

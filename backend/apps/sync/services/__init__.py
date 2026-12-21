@@ -16,6 +16,7 @@ from apps.sync.services.backup import (
     restore_backup_giving_up,
 )
 from apps.sync.services.lost import AskRefused, ask_resend
+from apps.sync.services.push import SyncBusy, SyncResult, push, sync_now
 from apps.sync.services.resolve import (
     CannotTake,
     ConflictNotFound,
@@ -49,15 +50,11 @@ from apps.sync.services.transfer import (
     NotSetUp,
     PassphraseChanged,
     SameMachineName,
-    SyncBusy,
     SyncError,
     SyncFolderFailed,
-    SyncResult,
     check_folder_passphrase,
     note_unexpected_failure,
     pull,
-    push,
-    sync_now,
 )
 
 __all__ = [

@@ -49,8 +49,14 @@ def test_backup_seals_a_consistent_database_and_prunes_after_verification(
     entry = make_fiction("Truyện CANARY-PRIVATE")
     target.mkdir(parents=True)
     early = target / "desktop-20261208-000000.bak.age"
+    kept_same_day = [
+        target / "desktop-20261208-000001.bak.age",
+        target / "desktop-20261208-000002.bak.age",
+    ]
     foreign = target / "laptop-20261208-000000.bak.age"
     early.write_bytes(b"unreadable earlier backup")
+    for path in kept_same_day:
+        path.write_bytes(b"kept same-day backup")
     foreign.write_bytes(b"synthetic foreign backup")
     opened_names: list[str] = []
 
@@ -77,6 +83,7 @@ def test_backup_seals_a_consistent_database_and_prunes_after_verification(
         NOW, NAME, "",
     )  # fmt: skip
     assert not early.exists()
+    assert all(path.exists() for path in kept_same_day)
     assert foreign.read_bytes() == b"synthetic foreign backup"
     assert list(settings.DATA_DIR.iterdir()) == []
 
@@ -157,16 +164,32 @@ def test_automatic_backup_uses_local_days_and_manual_backup_can_repeat(target: P
     assert services.backup_if_due(now=NOW + timedelta(seconds=2)) == (
         "desktop-20261209-000000.bak.age"
     )
-    assert len(list(target.iterdir())) == 2
+    assert len(list(target.iterdir())) == 3
 
 
-def test_same_second_cannot_replace_a_verified_file(target: Path) -> None:
+def test_same_second_cannot_replace_a_verified_file(
+    target: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     services.backup_now(now=NOW)
     original = (target / NAME).read_bytes()
     make_fiction("Truyện CANARY-PRIVATE")
+    second = services.backup_now(now=NOW)
+    assert second == "desktop-20261208-235959.bak.age"
+    assert (target / NAME).read_bytes() == original
+    assert (target / second).is_file()
+
+    # A concurrent file written between picking the name and write_new is never replaced.
+    class RacingFolder(adapters.BackupFolder):
+        def write_new(self, name: str, data: bytes) -> None:
+            (self.path / name).write_bytes(b"written concurrently")
+            super().write_new(name, data)
+
+    monkeypatch.setattr(
+        adapters, "backup_folder", lambda machine: RacingFolder(target, machine=machine)
+    )
     with pytest.raises(services.BackupError, match="đã tồn tại"):
         services.backup_now(now=NOW)
-    assert (target / NAME).read_bytes() == original
+    assert (target / "desktop-20261209-000000.bak.age").read_bytes() == b"written concurrently"
 
 
 def test_a_second_machine_with_the_same_name_cannot_write_or_prune_backups(

@@ -29,6 +29,7 @@ def parse_backup_name(name: str) -> tuple[str, datetime] | None:
 def to_delete(names: list[str], *, machine: str) -> list[str]:
     days: set[date] = set()
     months: set[tuple[int, int]] = set()
+    kept = 0
     obsolete = []
     for name in sorted(names, reverse=True):
         parsed = parse_backup_name(name)
@@ -36,10 +37,12 @@ def to_delete(names: list[str], *, machine: str) -> list[str]:
             continue
         day = parsed[1].date()
         month = day.year, day.month
+        keep_newest = kept < 3
         keep_day = day not in days and len(days) < 14
         keep_month = month not in months and len(months) < 12
-        if not (keep_day or keep_month):
+        if not (keep_newest or keep_day or keep_month):
             obsolete.append(name)
+        kept += 1
         days.add(day)
         months.add(month)
     return obsolete

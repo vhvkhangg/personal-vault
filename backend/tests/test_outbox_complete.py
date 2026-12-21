@@ -100,6 +100,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
     "vault.syncchange": (NOT_SYNCED, "the outbox itself"),
     "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
+    "sync.outgoingbundle": (NOT_SYNCED, "sealed bundle of this machine waiting to reach PV-Sync"),
     "sync.receivedbundle": (NOT_SYNCED, "what this machine received; each keeps its own"),
     "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
     "sync.conflict": (NOT_SYNCED, "this machine's queue; resolving it writes a change"),

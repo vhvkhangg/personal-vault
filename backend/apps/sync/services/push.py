@@ -1,0 +1,234 @@
+"""Push through the OutgoingBundle transactional outbox, and full sync orchestration
+(docs/modules/sync.md → Slices 3 and 6).
+
+Pattern: transactional outbox (`OutgoingBundle`). A push commits its bookkeeping and
+sealed bundle bytes in one transaction, backs up the live database (so the backup holds
+the waiting bundle too), writes those exact bytes to PV-Sync, and then deletes the
+waiting row. A retry always delivers the exact same bytes for bundle N; new edits go in
+N+1.
+"""
+
+from __future__ import annotations
+
+import threading
+from contextlib import suppress
+from dataclasses import dataclass, replace
+from datetime import datetime
+from enum import StrEnum
+
+from django.db import transaction
+from django.views.decorators.debug import sensitive_variables
+
+from apps.sync import bundle, records
+from apps.sync.models import Machine, OutgoingBundle, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync.services import backup, transfer
+from apps.sync.services.apply import apply_received
+from apps.sync.services.lost import (
+    declare_give_up,
+    last_received_sequence,
+    mark_pushed,
+    recovery_push,
+)
+from apps.vault import services as vault
+
+
+class SyncBusy(transfer.SyncError):
+    public_message = "Đang đồng bộ; thử lại sau ít giây."
+
+
+@dataclass(frozen=True)
+class SyncResult:
+    sent: int | None  # the last bundle number delivered in this run, None when none
+    received: int
+    applied: int = 0  # received bundles applied (slice 4)
+
+
+class _Delivery(StrEnum):
+    WRITTEN = "written"
+    ALREADY_THERE = "already_there"
+    HEALED = "healed"
+
+
+# Problems with this machine itself, whatever name it had when they were recorded.
+_OWN_PROBLEMS = {
+    transfer.SameMachineName: ProblemKind.SAME_NAME,
+    transfer.PassphraseChanged: ProblemKind.OWN_PASSPHRASE,
+    transfer.SyncFolderFailed: ProblemKind.FOLDER,
+}
+
+
+def _heal_damaged_outgoing(sequence: int) -> None:
+    with transaction.atomic():
+        OutgoingBundle.objects.filter(pk=sequence).delete()
+        declare_give_up(sequence, asked_at=None)
+
+
+@sensitive_variables()
+def _refresh_session(session: transfer.Session) -> transfer.Session:
+    with transfer.folder_errors():
+        names = session.folder.names()
+    return replace(
+        session,
+        machine=Machine.objects.get(pk=session.machine.pk),
+        names=names,
+    )
+
+
+@sensitive_variables()
+def _resolve_existing_file(
+    session: transfer.Session, waiting: OutgoingBundle, data: bytes
+) -> _Delivery | None:
+    state = transfer.inspect_outgoing_file(
+        session.folder,
+        machine=session.machine.name,
+        sequence=waiting.sequence,
+        data=data,
+        secret=session.secret,
+    )
+    if state is transfer.OutgoingFileState.ABSENT:
+        return None
+    if state is transfer.OutgoingFileState.SAME:
+        OutgoingBundle.objects.filter(pk=waiting.sequence).delete()
+        return _Delivery.ALREADY_THERE
+    if state is transfer.OutgoingFileState.ANOTHER_BUNDLE:
+        raise transfer.SameMachineName
+    _heal_damaged_outgoing(waiting.sequence)
+    return _Delivery.HEALED
+
+
+@sensitive_variables()
+def _deliver(session: transfer.Session, waiting: OutgoingBundle, *, now: datetime) -> _Delivery:
+    """Back up the post-push state, write the waiting bundle's bytes to PV-Sync, and drop
+    the waiting row. Identical bytes already on disk simply clear the row; a damaged file
+    is healed by declaring give-up; another bundle of ours at the same number raises
+    SameMachineName."""
+    name = bundle.bundle_file_name(session.machine.name, waiting.sequence)
+    data = bytes(waiting.data)
+    existing = _resolve_existing_file(session, waiting, data)
+    if existing is not None:
+        return existing
+    # A failed backup never stops delivery; backup_for_push already kept its problem.
+    with suppress(backup.BackupError):
+        backup.backup_for_push(session.machine, now=now)
+    with transfer.folder_errors():
+        try:
+            session.folder.write_new(name, data)
+        except FileExistsError:
+            race = _resolve_existing_file(session, waiting, data)
+            if race is None:
+                raise transfer.SyncFolderFailed from None
+            return race
+    OutgoingBundle.objects.filter(pk=waiting.sequence).delete()
+    return _Delivery.WRITTEN
+
+
+@sensitive_variables()
+def _deliver_waiting(
+    session: transfer.Session, *, now: datetime
+) -> tuple[transfer.Session, int | None]:
+    waiting = OutgoingBundle.objects.order_by("sequence").first()
+    if waiting is None:
+        return session, None
+    outcome = _deliver(session, waiting, now=now)
+    delivered = waiting.sequence if outcome is _Delivery.WRITTEN else None
+    return _refresh_session(session), delivered
+
+
+@sensitive_variables()
+def _push(session: transfer.Session, *, now: datetime) -> int | None:
+    machine = session.machine
+    with transaction.atomic():
+        expected_sequence = Machine.objects.values_list("sequence", flat=True).get(pk=machine.pk)
+        recovery = recovery_push(machine.name)
+        change_ids, items = records.unsent_items(resend=recovery.resend)
+        last_received = last_received_sequence(machine.name)
+    if not items and not recovery.asks and recovery.gives_up is None and not recovery.send_backs:
+        vault.mark_sent(change_ids, at=now, bundle=None)
+        return None
+    # Past every file of ours too: a bundle written before a crash is never replaced.
+    sequence = max(expected_sequence, transfer.highest_own(session), last_received) + 1
+    # Seal outside any transaction so scrypt does not hold SQLite's write lock.
+    data = bundle.make_bundle(
+        items,
+        machine=machine.name,
+        sequence=sequence,
+        now=now,
+        secret=session.secret,
+        gives_up=recovery.gives_up,
+        asks={ask.machine: ask.from_sequence for ask in recovery.asks},
+    )
+    # Pattern: transactional outbox. Commit push bookkeeping and the sealed bundle together;
+    # another process may have pushed while this one sealed (`_running` is per-process).
+    with transaction.atomic():
+        if (
+            OutgoingBundle.objects.exists()
+            or Machine.objects.values_list("sequence", flat=True).get(pk=machine.pk)
+            != expected_sequence
+        ):
+            raise SyncBusy
+        vault.mark_sent(change_ids, at=now, bundle=sequence if items else None)
+        mark_pushed(machine.name, recovery, bundle=sequence)
+        Machine.objects.filter(pk=machine.pk).update(sequence=sequence, last_push_at=now)
+        waiting = OutgoingBundle.objects.create(sequence=sequence, data=data, created_at=now)
+    outcome = _deliver(session, waiting, now=now)
+    return sequence if outcome is _Delivery.WRITTEN else None
+
+
+@sensitive_variables()
+def push(*, now: datetime) -> int | None:
+    """Deliver any waiting bundle, then seal and deliver waiting changes."""
+    session = transfer.open_session(now=now)
+    session, delivered = _deliver_waiting(session, now=now)
+    sent = _push(session, now=now)
+    return sent if sent is not None else delivered
+
+
+# One sync at a time in this process (timer and button). Cross-process races (manage.py
+# sync_now) are caught by the Machine.sequence and OutgoingBundle check when committing.
+_running = threading.Lock()
+
+
+@sensitive_variables()
+def sync_now(*, now: datetime) -> SyncResult:
+    """Deliver any waiting bundle, receive own history, then push, pull and apply."""
+    if not _running.acquire(blocking=False):
+        raise SyncBusy
+    try:
+        return _sync_now(now=now)
+    finally:
+        _running.release()
+
+
+@sensitive_variables()
+def _sync_now(*, now: datetime) -> SyncResult:
+    machine = Machine.objects.first()
+    try:
+        session = transfer.open_session(now=now)
+        session, delivered = _deliver_waiting(session, now=now)
+        own, complete = transfer.receive_own_newer(session, now=now)
+        pending_own = ReceivedBundle.objects.filter(
+            machine=session.machine.name, applied_at__isnull=True
+        )
+        if pending_own.exists():
+            received = own + transfer.pull_others(session, now=now)
+            applied = apply_received(now=now)
+            sent = _push(session, now=now) if complete and not pending_own.exists() else None
+        else:
+            sent = _push(session, now=now) if complete else None
+            received = own + transfer.pull_others(session, now=now)
+            applied = apply_received(now=now)
+        result = SyncResult(
+            sent=sent if sent is not None else delivered,
+            received=received,
+            applied=applied,
+        )
+    except (
+        transfer.SameMachineName,
+        transfer.PassphraseChanged,
+        transfer.SyncFolderFailed,
+    ) as error:
+        if machine is not None:
+            transfer.set_problem(machine.name, _OWN_PROBLEMS[type(error)], sequence=None, now=now)
+        raise
+    SyncProblem.objects.filter(kind__in=[*_OWN_PROBLEMS.values(), ProblemKind.UNEXPECTED]).delete()
+    return result

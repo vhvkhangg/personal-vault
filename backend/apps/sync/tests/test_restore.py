@@ -233,11 +233,12 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     peer_db = restore_files.with_name("peer.sqlite3")
     _save_test_db(peer_db)
     story = make_fiction("Truyện CANARY-PRIVATE")
-    assert services.sync_now(now=NOW).sent == 1
+    earlier = NOW - timedelta(days=1)
+    assert services.sync_now(now=earlier).sent == 1
     make_fiction("Bản thứ hai CANARY-PRIVATE")
-    assert services.sync_now(now=NOW).sent == 2
+    assert services.sync_now(now=earlier).sent == 2
     unsent = make_fiction("Chưa gửi CANARY-PRIVATE")
-    name = services.backup_now(now=NOW)
+    name = services.backup_now(now=earlier)
     assert services.sync_now(now=NOW).sent == 3
 
     local = record_now(ENTRY_ENTITY, story.pk)
@@ -292,8 +293,9 @@ def test_restore_replays_two_keep_here_resolutions_on_one_record(
 ) -> None:
     story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     other = make_fiction("Bản khác CANARY-PRIVATE")
-    assert services.sync_now(now=NOW).sent == 1
-    name = services.backup_now(now=NOW)
+    earlier = NOW - timedelta(days=1)
+    assert services.sync_now(now=earlier).sent == 1
+    name = services.backup_now(now=earlier)
     shared = record_now(ENTRY_ENTITY, story.pk)
     assert shared is not None
 
@@ -396,7 +398,7 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
     hidden = make_fiction("CANARY-PRIVATE later hide", override=Sensitivity.PUBLIC)
     already = make_fiction("CANARY-PRIVATE already hidden", override=Sensitivity.PRIVATE)
     edited = make_fiction("CANARY-PRIVATE later edit")
-    name = services.backup_now(now=NOW)
+    name = services.backup_now(now=NOW - timedelta(days=1))
     assert services.sync_now(now=NOW).sent == 1
     early = make_fiction("CANARY-PRIVATE recovered from two")
     assert services.sync_now(now=NOW).sent == 2
@@ -515,7 +517,7 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
     peer_db = restore_files.with_name("peer.sqlite3")
     _save_test_db(peer_db)
     story = make_fiction("Story before the backup")
-    name = services.backup_now(now=NOW)
+    name = services.backup_now(now=NOW - timedelta(days=1))
     assert services.sync_now(now=NOW).sent == 1
     vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
     tail_rev = Entry.objects.get(pk=story.pk).rev
@@ -636,7 +638,7 @@ def test_held_change_reaches_the_writer_after_the_first_send_back_snapshot(
 def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(
     restore_files: Path, drive: Path
 ) -> None:
-    name = services.backup_now(now=NOW)
+    name = services.backup_now(now=NOW - timedelta(days=1))
     story = make_fiction("CANARY-PRIVATE absent at the backup", override=Sensitivity.PUBLIC)
     public_record = record_now(ENTRY_ENTITY, story.pk)
     assert public_record is not None
@@ -942,8 +944,10 @@ def test_restore_replays_its_resend_without_leaving_unsent_edits(
 
     assert record_now(ENTRY_ENTITY, story.pk) == expected
     assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
-    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {2}
+    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {1, 2}
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert services.sync_now(now=NOW).sent == 3
+    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {3}
     assert services.sync_now(now=NOW).sent is None
 
 
@@ -1316,7 +1320,7 @@ def test_held_own_image_takes_later_private_record_on_same_rev(
     restore_files: Path,
     drive: Path,
 ) -> None:
-    name = services.backup_now(now=NOW)
+    name = services.backup_now(now=NOW - timedelta(days=1))
     story = make_fiction("Truyện có ảnh chờ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     story_copy = record_now(ENTRY_ENTITY, story.pk)
     assert story_copy is not None

@@ -11,7 +11,7 @@ import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
@@ -39,6 +39,7 @@ from apps.sync.services.transfer import (
 logger = logging.getLogger("sync.backup")
 _running = threading.Lock()
 _BUSY_MESSAGE = "Đang sao lưu hoặc khôi phục; thử lại sau ít giây."
+_MAX_CLOCK_AHEAD = timedelta(hours=1)
 
 
 class BackupError(Exception):
@@ -139,6 +140,25 @@ def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
         raise BackupError("Không mở được bản sao lưu: passphrase sai hoặc file hỏng.") from None
 
 
+def _next_backup_slot(
+    folder: adapters.BackupFolder, machine: Machine, start: datetime
+) -> tuple[datetime, str]:
+    """Pick the backup time and filename after the lock is held. Use `last_backup_at`
+    only when it is at most one hour ahead of `start` (so rapid backups never recycle a
+    pruned second, while a far-future wrong clock reading does not poison later copies)."""
+    try:
+        existing = set(folder.names())
+    except OSError:
+        raise _problem(BackupProblem.FOLDER) from None
+    last = Machine.objects.values_list("last_backup_at", flat=True).get(pk=machine.pk)
+    at = last if last is not None and start < last <= start + _MAX_CLOCK_AHEAD else start
+    name = backups.backup_name(machine.name, _local(at))
+    while name in existing:
+        at += timedelta(seconds=1)
+        name = backups.backup_name(machine.name, _local(at))
+    return at, name
+
+
 @sensitive_variables()
 def _seal_copy(
     machine: Machine, folder: adapters.BackupFolder, name: str, *, secret: str, now: datetime
@@ -155,7 +175,7 @@ def _seal_copy(
         except SyncError as error:
             raise BackupError(error.public_message, problem=BackupProblem.FOLDER) from None
         data = path.read_bytes()
-        sealed = adapters.seal(gzip.compress(data), secret)
+        sealed = adapters.seal(gzip.compress(data, compresslevel=6), secret)
         try:
             folder.write_new(name, sealed)
         except FileExistsError:
@@ -190,10 +210,13 @@ def _backup(machine: Machine, *, now: datetime) -> str:
         _clear_staging(now=now)
         secret = _secret()
         folder = _folder(machine.name)
-        name = backups.backup_name(machine.name, _local(now))
+        backup_at, name = _next_backup_slot(folder, machine, now)
         _seal_copy(machine, folder, name, secret=secret, now=now)
         Machine.objects.filter(pk=machine.pk).update(
-            last_backup_at=now, last_backup_name=name, backup_problem="", backup_problem_at=None
+            last_backup_at=backup_at,
+            last_backup_name=name,
+            backup_problem="",
+            backup_problem_at=None,
         )
         try:
             for old in backups.to_delete(folder.names(), machine=machine.name):
@@ -211,6 +234,14 @@ def _backup(machine: Machine, *, now: datetime) -> str:
         _keep_problem(machine, BackupProblem.UNEXPECTED, now=now)
         raise _problem(BackupProblem.UNEXPECTED) from None
     return name
+
+
+def backup_for_push(machine: Machine, *, now: datetime) -> str:
+    """Make an ordinary backup for a push, waiting if another backup is running."""
+    # Lock order: sync lock (push.py) -> backup lock (here). A backup never takes the sync
+    # lock, so waiting here cannot deadlock.
+    with _running:
+        return _backup(machine, now=now)
 
 
 def backup_now(*, now: datetime) -> str:
@@ -238,7 +269,7 @@ def _require_stopped_app() -> None:
 
 
 @sensitive_variables()
-def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> tuple[bool, int]:
+def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> tuple[bool, bool]:
     if not adapters.database_copy.is_intact(path):
         raise _problem(BackupProblem.DAMAGED_COPY)
     try:
@@ -256,7 +287,7 @@ def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> 
     project_apps = {app.label for app in apps.get_app_configs() if app.name.startswith("apps.")}
     if any(key[0] in project_apps and key not in known for key in applied):
         raise BackupError("Bản sao lưu dùng phiên bản app mới hơn; hãy cập nhật app trước.")
-    return not known.keys() <= applied, live.sequence if machine_id == local_id else 0
+    return not known.keys() <= applied, machine_id == local_id
 
 
 @sensitive_variables()
@@ -320,7 +351,27 @@ def _restore(
             ) as directory:
                 candidate = Path(directory) / "copy.sqlite3"
                 candidate.write_bytes(data)
-                migrate, through = _check_schema(candidate, live=live, secret=secret)
+                migrate, same_machine = _check_schema(candidate, live=live, secret=secret)
+                through = live.sequence if same_machine else 0
+                if same_machine and live.outgoing is not None:
+                    copy_outgoing = adapters.offline_outgoing(candidate)
+                    if (
+                        copy_outgoing is not None
+                        and copy_outgoing[0] == live.outgoing[0]
+                        and copy_outgoing[1] != live.outgoing[1]
+                    ):
+                        raise BackupError(
+                            transfer.SupersededBackup(copy_outgoing[0]).public_message
+                        )
+                    try:
+                        transfer.deliver_offline_outgoing(
+                            live.owner[0],
+                            sequence=live.outgoing[0],
+                            data=live.outgoing[1],
+                            secret=secret,
+                        )
+                    except SyncError as error:
+                        raise BackupError(error.public_message) from None
                 result = _catch_up_candidate(
                     candidate,
                     secret=secret,

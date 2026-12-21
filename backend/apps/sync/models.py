@@ -62,6 +62,25 @@ class Machine(models.Model):
         return self.name  # a machine name, chosen by the owner: no record data
 
 
+class OutgoingBundle(models.Model):
+    """A sealed bundle committed on this machine and waiting to reach PV-Sync.
+
+    Pattern: transactional outbox — at most one row waits while a push is backed up and
+    written to PV-Sync, so a retry always delivers the exact same bytes.
+    """
+
+    sequence = models.PositiveIntegerField(verbose_name="gói số", primary_key=True)
+    data = models.BinaryField(verbose_name="dữ liệu")
+    created_at = models.DateTimeField(verbose_name="lúc tạo")
+
+    class Meta:
+        verbose_name = "gói chờ gửi"
+        verbose_name_plural = "gói chờ gửi"
+
+    def __str__(self) -> str:
+        return str(self.sequence)
+
+
 class ReceivedBundle(models.Model):
     """Receipt or give-up record for a peer bundle or this machine's own history.
 

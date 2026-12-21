@@ -79,6 +79,7 @@ NOT_SYNCED = frozenset(
         "users.user",
         "vault.syncchange",
         "sync.machine",
+        "sync.outgoingbundle",
         "sync.receivedbundle",
         "sync.syncproblem",
         "sync.conflict",
