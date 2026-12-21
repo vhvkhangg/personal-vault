@@ -21,8 +21,9 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.backends.base import SessionBase
 from django.db import transaction
 
+from apps.users import selectors
 from apps.users.models import User
-from apps.users.selectors import LAST_ACTION_KEY, UNLOCKED_AT_KEY, get_account
+from apps.users.selectors import LAST_ACTION_KEY, PROCESS_KEY, UNLOCKED_AT_KEY, get_account
 from shared.clock import Clock, SystemClock
 from shared.privacy import PrivacyMode
 
@@ -222,6 +223,7 @@ def unlock(session: Session, *, pin: str, now: datetime) -> None:
         raise PinRejected from None
     session[UNLOCKED_AT_KEY] = now.isoformat()
     session[LAST_ACTION_KEY] = now.isoformat()
+    session[PROCESS_KEY] = selectors.PROCESS_ID
     privacy_logger.info("privacy unlocked (account %s)", account.pk)
 
 
@@ -234,6 +236,7 @@ def lock(session: Session) -> None:
     """Back to PUBLIC: on login and when PRIVATE has expired."""
     removed = session.pop(UNLOCKED_AT_KEY, None)
     session.pop(LAST_ACTION_KEY, None)
+    session.pop(PROCESS_KEY, None)
     if removed is not None:
         privacy_logger.info("privacy locked")
 

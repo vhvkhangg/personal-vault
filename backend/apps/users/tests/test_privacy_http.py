@@ -124,10 +124,19 @@ def test_active_requests_extend_private(owner_client: Client, clock: FakeClock) 
 
 
 @pytest.mark.django_db
-def test_app_restart_ends_private(owner_client: Client, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_app_restart_ends_private_even_if_clock_moves_back(
+    owner_client: Client, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC
+
+    clock.current = datetime(2026, 6, 1, 10, 5, tzinfo=UTC)
     unlock(owner_client)
-    monkeypatch.setattr(selectors, "PROCESS_STARTED_AT", services.clock.now())
+    assert status(owner_client) == "PRIVATE"
+    # New process starts with clock moved back to 10:03; request arrives at 10:06.
+    monkeypatch.setattr(selectors, "PROCESS_ID", "new-process-after-restart")
+    clock.current = datetime(2026, 6, 1, 10, 6, tzinfo=UTC)
     assert status(owner_client) == "PUBLIC"
+    assert selectors.PROCESS_KEY not in owner_client.session
 
 
 @pytest.mark.django_db
@@ -155,6 +164,7 @@ def test_logout_ends_private(owner_client: Client) -> None:
     owner_client.post("/api/auth/logout")
     assert selectors.UNLOCKED_AT_KEY not in owner_client.session
     assert selectors.LAST_ACTION_KEY not in owner_client.session
+    assert selectors.PROCESS_KEY not in owner_client.session
 
 
 @pytest.mark.django_db

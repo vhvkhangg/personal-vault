@@ -106,17 +106,21 @@ def set_state(state: str, owner: Client) -> Client:
     if state == "garbage":
         session[user_selectors.UNLOCKED_AT_KEY] = "not a time"
         session[user_selectors.LAST_ACTION_KEY] = ["garbage"]
-    elif state == "restart":  # unlocked and active, but before the app process started
-        before_start = (user_selectors.PROCESS_STARTED_AT - timedelta(minutes=1)).isoformat()
-        session[user_selectors.UNLOCKED_AT_KEY] = before_start
-        session[user_selectors.LAST_ACTION_KEY] = user_services.clock.now().isoformat()
+        session[user_selectors.PROCESS_KEY] = 123
+    elif state == "restart":  # unlocked and active, but in another app process
+        now_iso = user_services.clock.now().isoformat()
+        session[user_selectors.UNLOCKED_AT_KEY] = now_iso
+        session[user_selectors.LAST_ACTION_KEY] = now_iso
+        session[user_selectors.PROCESS_KEY] = "previous-process-id"
     elif state == "expired":  # unlocked in this process, idle for 11 minutes
         idle = (user_services.clock.now() - timedelta(minutes=11)).isoformat()
         session[user_selectors.UNLOCKED_AT_KEY] = idle
         session[user_selectors.LAST_ACTION_KEY] = idle
+        session[user_selectors.PROCESS_KEY] = user_selectors.PROCESS_ID
     else:
         session.pop(user_selectors.UNLOCKED_AT_KEY, None)
         session.pop(user_selectors.LAST_ACTION_KEY, None)
+        session.pop(user_selectors.PROCESS_KEY, None)
     session.save()
     return owner
 

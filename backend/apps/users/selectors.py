@@ -6,18 +6,19 @@ data (docs/modules/users.md → Slice 2, carried over from slice 1).
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 
 from apps.users.models import User
-from shared.clock import SystemClock
 from shared.privacy import PrivacyMode
 
 UNLOCKED_AT_KEY = "privacy_unlocked_at"
 LAST_ACTION_KEY = "privacy_last_action"
+PROCESS_KEY = "privacy_process"
 IDLE_TIMEOUT = timedelta(minutes=10)
-# PRIVATE never survives an app restart: an unlock older than this process is ignored.
-PROCESS_STARTED_AT = SystemClock().now()
+# PRIVATE never survives an app restart, even if the system clock moves back.
+PROCESS_ID = secrets.token_hex(16)
 
 
 def get_account() -> User | None:
@@ -41,16 +42,20 @@ def _read_time(session: Mapping[str, object], key: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
-def privacy_mode(
-    session: Mapping[str, object], *, now: datetime, started_at: datetime | None = None
-) -> PrivacyMode:
+def privacy_mode(session: Mapping[str, object], *, now: datetime) -> PrivacyMode:
     """Decide PUBLIC or PRIVATE from the session. Anything unexpected gives PUBLIC."""
-    started = started_at if started_at is not None else PROCESS_STARTED_AT
+    process = session.get(PROCESS_KEY)
+    if (
+        not isinstance(process, str)
+        or not process.isascii()
+        or not secrets.compare_digest(process, PROCESS_ID)
+    ):
+        return PrivacyMode.PUBLIC
     unlocked_at = _read_time(session, UNLOCKED_AT_KEY)
     last_action = _read_time(session, LAST_ACTION_KEY)
     if unlocked_at is None or last_action is None:
         return PrivacyMode.PUBLIC
-    if not started < unlocked_at <= last_action <= now:
+    if not unlocked_at <= last_action <= now:
         return PrivacyMode.PUBLIC
     if now - last_action >= IDLE_TIMEOUT:
         return PrivacyMode.PUBLIC

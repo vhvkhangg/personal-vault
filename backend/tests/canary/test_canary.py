@@ -13,7 +13,7 @@ import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -41,8 +41,6 @@ from apps.media.tests.factories import bind_drive, configure_drive, picture_byte
 from apps.portability.exporters import EXPORTERS
 from apps.reader import sources as reader_sources
 from apps.reader.models import Page
-from apps.users import selectors as user_selectors
-from apps.users import services as user_services
 from apps.vault.models import Entry
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
 from shared.clock import SystemClock
@@ -102,11 +100,7 @@ def each(probes: list[Probe]) -> pytest.MarkDecorator:
 
 
 @pytest.fixture
-def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
-    # Pretend the app started an hour ago, so the "expired" state is a real idle
-    # timeout and not the app-restart rule.
-    started = user_services.clock.now() - timedelta(hours=1)
-    monkeypatch.setattr(user_selectors, "PROCESS_STARTED_AT", started)
+def owner() -> Client:
     return make_owner_client()
 
 

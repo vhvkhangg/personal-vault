@@ -14,11 +14,10 @@ from shared.privacy import PrivacyMode
 
 PIN = "271828"
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
-STARTED = T0 - timedelta(hours=1)
 
 
 def mode(session: dict[str, object], now: datetime = T0) -> PrivacyMode:
-    return selectors.privacy_mode(session, now=now, started_at=STARTED)
+    return selectors.privacy_mode(session, now=now)
 
 
 @pytest.fixture
@@ -132,8 +131,10 @@ def test_reset_pin_command_asks_for_confirmation(monkeypatch: pytest.MonkeyPatch
 def test_right_pin_unlocks_and_lock_ends_private() -> None:
     session: dict[str, object] = {}
     services.unlock(session, pin=PIN, now=T0)
+    assert session[selectors.PROCESS_KEY] == selectors.PROCESS_ID
     assert mode(session) is PrivacyMode.PRIVATE
     services.lock(session)
+    assert selectors.PROCESS_KEY not in session
     assert mode(session) is PrivacyMode.PUBLIC
 
 
