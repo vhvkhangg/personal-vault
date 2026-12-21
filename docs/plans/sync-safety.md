@@ -68,13 +68,7 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   sync folder in separate processes; then the owner's rehearsal (Phase 5 slice 10).
 
 ## Slices (each ≤ ~400 changed lines; approved: bundle and backup formats, stricter hides)
-S1 C3, purged record, resend history (done) · S1b a copy with every push (below) · S2 C13, C6 · S3 C1 · S4 C2 · S5 the key, turning on from a
+S1 C3, purged record, resend history (done) · S1b a copy with every push (done) · S2 C13, C6 · S3 C1 · S4 C2 · S5 the key, turning on from a
 page, folder kept in the app · S6 image keys in backups, images only online · S7 C4, C9 · S8 restore
 from the app · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
 while its plan lasts, S1–S4 first.
-
-## S1b: a copy with every push (decided 2026-12-21)
-Astra's S1 review found three sequences where replaying own bundles after a restore still goes wrong,
-one losing images. Rebuilding a state from its changes will always have such cases, so the state
-itself is kept: a sealed copy with every push (spec: `sync.md` → Slice 6 → A backup). The replay stays
-only as the way out when that copy is missing. Astra proposed it; measured first.
