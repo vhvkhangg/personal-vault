@@ -13,13 +13,6 @@ The owner approved it all on 2026-12-21, with the decisions in `PROJECT-BRIEF.md
 ## 1. New workflow (first; everything else is built with it)
 - B8 — CI: billing (owner), then a timeout that fits the gate.
 
-## 2. Everyday bugs and privacy gaps (small, before Phase 9)
-Three jobs; the first two are done (2026-12-21), the last is `pre9-4-stale-hides.md`:
-- A1 ✔ — saving an open form overwrites what sync or another tab changed meanwhile.
-- A2 ✔ — an image made Riêng tư on one machine can stay visible here during a conflict.
-- C5 ✔ — hide, then delete for good: the hide is lost while the other machine holds a
-  conflict.
-
 ## 3. Sync and restore, before real data
 Rare chains, but the loss is silent.
 - C1 ✔ — a received delete takes an image added in the seconds between push and apply.

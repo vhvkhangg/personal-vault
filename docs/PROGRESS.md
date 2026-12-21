@@ -6,12 +6,10 @@ session-start hook prints it every time.
 
 ## Now
 - **Before Phase 9** (owner approved the list and its order, 2026-12-21;
-  `docs/plans/pre9-review.md`): group 1, new workflow, is in use (`/implement`, Antigravity
-  in a sandboxed copy, review before push); its first job made the gate faster. Now group 2
-  (16 small fixes) in three jobs: the first two are done (2026-12-21),
-  `pre9-4-stale-hides.md` is with Antigravity. Then
-  **Phase 9 (UI)**, spec first: 2–3 design directions for the owner to pick.
-  **Stop after the third job; Phase 9 starts only when the owner says so** (2026-12-21).
+  `docs/plans/pre9-review.md`): group 1 (new workflow: `/implement`, Antigravity in a
+  sandboxed copy, review before push) and group 2 (16 small fixes) are done (2026-12-21).
+  Next is **Phase 9 (UI)**, spec first: 2–3 design directions for the owner to pick.
+  **It starts only when the owner says so** (2026-12-21).
   Group 3 (sync and restore) before the owner enters real data.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
