@@ -15,7 +15,8 @@ concurrency:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 20
+    # The gate takes ~13 min on 6 cores; the hosted runner has fewer.
+    timeout-minutes: 60
     steps:
       # Actions are pinned to commit SHAs (tags can be moved); versions in docs/tech-stack.md.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
