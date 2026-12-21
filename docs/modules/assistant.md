@@ -129,6 +129,13 @@ same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n
   Context7 2026-12-16). Errors: connection refused or timeout → `OllamaUnavailable`;
   HTTP 404 → `EmbedModelMissing`; any other non-200 → `OllamaFailed(status)`; a reply
   without one vector per text, or vectors of different lengths → `OllamaFailed(0)`.
+- **Where the embedding model runs** (2026-12-21): a question or search text is embedded on
+  the CPU (`query_embedder()`: the same request with `"options": {"num_gpu": 0}`), the
+  index on the graphics card when there is one (`default_embedder()`, Ollama's choice).
+  Measured on the desktop: one question 59 ms on the CPU against 31 ms, but the whole
+  index about 340 s against 18 s; the vectors are the same (similarity ≥ 0.9999). On the
+  card, `bge-m3` and `qwen3.5:9b` push each other out of the 8 GB when other apps use some
+  of it, which costs 3–4 s on each question.
 - Settings: `OLLAMA_URL` (`None` in `base` and `test`; `"http://127.0.0.1:11434"` in
   `dev` and `prod`), `EMBED_MODEL = "bge-m3"` in `base` (the final model is chosen
   with the evaluation set, slice 7). `None` → `OllamaNotConfigured`; no test calls a
@@ -261,7 +268,8 @@ Numbers use a space as the thousands separator (`1 024`), as the scan message.
   running scan's short write (timeout 20 s). Accepted: scans write for seconds, not
   minutes (estimate).
 - No new Python dependency: HTTP through `urllib`, dot products through `math.sumprod`.
-  numpy (brief §8) waits until a measured search is too slow (> 0.5 s).
+  numpy (brief §8) waits until a measured search is too slow (> 0.5 s). Measured on the
+  desktop, 2026-12-21: 57 ms for 913 chunks, so not before about 8 000 (estimate).
 - Owner tool: Ollama v0.40.20 or newer (GitHub releases, checked 2026-12-16: v0.40.21
   and v0.40.22 were < 2 weeks old) and the model `bge-m3` (1.2 GB); owner guide.
 
@@ -808,10 +816,14 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   Callable[[str], None], cancel: Cancel) -> WriteStats`. The real one checks the loopback
   rule of `OllamaEmbedder`, then POSTs `{OLLAMA_URL}/api/chat` with `{"model":
   ANSWER_MODEL, "messages": …, "stream": true, "think": false, "options":
-  {"temperature": 0.2, "num_ctx": 12288, "num_predict": 1024}}` (verified on Context7
+  {"temperature": 0.2, "num_ctx": 6144, "num_predict": 1024}}` (verified on Context7
   2026-12-16: `think` false turns thinking off; `num_ctx`, `num_predict`,
   `temperature` are request options) and reads one JSON object per line: each
   `message.content` goes to `on_text`; the last (`done: true`) gives the counts.
+- **Context size** (2026-12-21): 6144 tokens, down from 12288. Measured on the desktop
+  with `qwen3.5:9b`: the whole model then fits the graphics card (100 % against 88 %), 55
+  tokens a second against 40, a follow-up question 2.4 s against 4.8 s. The prompt is kept
+  within it (Prompt → Size), so nothing is cut silently.
 - Errors as the embedder: refused or timeout → `OllamaUnavailable`; HTTP 404 →
   `AnswerModelMissing`; other non-200 → `OllamaFailed(status)`; a line that is not JSON,
   or an object with `error` (Ollama reports errors mid-stream that way) →
@@ -828,6 +840,13 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   `Nguồn:\n\n[1] {title} › {path} — {location}{, chưa canon}\n{body}\n\n[2] …` (` › {path}`
   absent when the path is empty), then `\n\nDữ kiện tra cứu:\n- …` when `facts` is not
   empty, then `\n\nCâu hỏi: {question}`.
+- **Size** (2026-12-21): the user message weighs at most 12 500, where a character counts
+  1, or 3 from U+2E80 up (Chinese, Japanese and Korean text, about one token a character).
+  The 8 longest pieces of the vault weigh 11 945 and take 4 284 tokens, so this leaves
+  room for the system prompt and the 1024 tokens of the answer. Too heavy: the last
+  sources are left out one by one, but never the first; still too heavy: the last fact
+  lines too. A source left out is not shown or cited, as if it had not been chosen. A
+  first source too heavy by itself is kept whole (rare: a long piece all in Chinese).
 - `parse_answer(text, count) -> AnswerText`: removes every `<think>…</think>` block
   (some models write one even with thinking off); finds citation marks `[n]` and
   `[n, m, …]` (spaces optional); a number outside 1…`count` is dropped from its mark, a
@@ -1119,7 +1138,7 @@ Per question:
   `refused`, `cited` (when `expect` is not empty), `words` = 1, and for `not_canon` also
   `canon`.
 - **Times and size**: seconds to gather, to the first word, to the end; Ollama's
-  `prompt_tokens` and `answer_tokens`; `cut` = `prompt_tokens` ≥ `num_ctx` (12 288, the
+  `prompt_tokens` and `answer_tokens`; `cut` = `prompt_tokens` ≥ `num_ctx` (6144, the
   writer's `NUM_CTX`: the prompt was cut, sources were lost).
 
 Summary: passes / questions (and per kind); mean `found` (shown as a whole percent);

@@ -34,7 +34,8 @@ Rare chains, but the loss is silent.
 ## 4. Inside Phase 9
 - A10 — scope of React. A11 — lock, late responses, polling and closing as acceptance
   rules of the first window slice. A12 — exact results first, the written answer second.
-- D10, D11 ✔, D12 ✔ — exact titles in search, lighter vector search, note lists without bodies.
+- D10, D12 ✔ — exact titles in search, note lists without bodies. (D11, lighter vector search,
+  is not needed yet: 57 ms, 2026-12-21.)
 - C11 ✔ — sync decrypts while holding the write lock. B10 — shorten a spec when it is touched,
   `sync.md` and `assistant.md` first.
 
