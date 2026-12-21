@@ -14,29 +14,11 @@ The owner approved it all on 2026-12-21, with the decisions in `PROJECT-BRIEF.md
 - B8 — CI: billing (owner), then a timeout that fits the gate.
 
 ## 2. Everyday bugs and privacy gaps (small, before Phase 9)
-Three jobs: D1, D2, D4, D5, D6, D8, D9 and django-stubs (done 2026-12-21); then
-`pre9-3-guards.md` (A3, A4, A6, C7, C8, C12); then `pre9-4-stale-hides.md` (A1, A2, C5).
-- D1 ✔ — importing the app's own `…-all.md` export as a note makes a PUBLIC note that
-  holds every PRIVATE row.
-- D2 ✔ — the create APIs of story, film, person and account cannot say "Riêng tư".
-- D5 ✔ — `facebook.com/profile.php?id=1` and `?id=2` compare as the same account.
-- D6 ✔ — no way to read back why an entry is PRIVATE (NSFW, override or default).
-- D4 ✔ — articles cached from a feed's old address follow the feed's new visibility.
-- D8 ✔ — import confirmation does not notice that a linked story or person changed.
-- D9 ✔ — an ambiguous `[[link]]` is stated as the certain first appearance.
+Three jobs; the first two are done (2026-12-21), the last is `pre9-4-stale-hides.md`:
 - A1 ✔ — saving an open form overwrites what sync or another tab changed meanwhile.
 - A2 ✔ — an image made Riêng tư on one machine can stay visible here during a conflict.
-- A3 ✔ — a wallet's currency can change while the other machine adds its first entry.
-- A4 ✔ — trashing an old wallet changes the balance of the wallets it paid into.
-- A6 ✔ — a wrong passphrase on the second machine is noticed only after it has claimed
-  its name with it.
 - C5 ✔ — hide, then delete for good: the hide is lost while the other machine holds a
   conflict.
-- C7 ✔ — names and tags are read after the visibility check, not with it (tiny window).
-- C8 ✔ — backup cleanup deletes any old `pv-*` folder in the data dir; if the owner sets
-  the data dir and the Drive dir to the same folder, that can match `PV-Backup`.
-- C12 ✔ — PRIVATE can survive a restart if the clock moved back.
-- django-stubs 6.1.3 with the fix of the 3 type errors it finds (`film`, `people` selectors).
 
 ## 3. Sync and restore, before real data
 Rare chains, but the loss is silent.
