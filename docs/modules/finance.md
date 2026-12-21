@@ -44,10 +44,9 @@ to markdown. Ledger entries and balances that move come in slice 2.
   needs a date: an empty or null date on a change is refused ("Ngày bắt đầu phải từ
   01/01/1900 đến 31/12/2100."), never turned into today, because slice 2 computes
   balances from it. Negative balances are allowed (a credit card or a loan owes money).
-- **Currency** can change while the wallet has no entries (slice 2 adds that guard): the
-  opening balance keeps its value ("1500000" VND → "1500000.00" USD; "1500000.00" USD →
-  "1500000" VND, trailing zeros fit). It is refused, with a message that asks for the
-  opening balance again, only when real decimals would be lost ("12.34" USD → VND).
+- **Currency** is fixed from creation, entries or not (owner, 2026-12-21; the other machine
+  may be adding the first entry). A wallet with a wrong currency and no entries is deleted
+  and added again.
 - **Closed** (Đã đóng): an account the owner no longer uses. It stays with its history,
   sorts last, and slice 2 refuses new entries in it. Closing is not trashing.
 - **Categories** (`CategoryFlow`: Chi (expense), Thu (income)) are two levels at most:
@@ -68,7 +67,7 @@ id is resolved. Ids resolve through the mode-aware selectors.
   `vault.create_entry`.
 - `update_wallet(entry_id, *, mode, now, changes)`: only the keys given (`wallet_type`,
   `currency`, `opening_balance`, `opened_on`, `closed`, `note`); an empty change writes
-  nothing; currency and opening balance checked together (above); through
+  nothing; the currency may only be sent unchanged (`WalletCurrencyFixed`); through
   `vault.save_with_stamp`. Names, tags, trash and restore use the vault's shared
   endpoints and services.
 - `create_category(*, mode, name, flow, parent_id)`, `update_category(category_id, *,
@@ -522,15 +521,19 @@ step, nothing extra to sync). No entry is dated after today, so it is today's ba
 **Visible entries**: in PUBLIC mode none. In PRIVATE mode an entry is visible when every
 wallet it names is live (not in the trash), the link rule of `vault.visible_links`. A
 wallet in the trash takes its entries out of every list, balance and export, transfers
-too (the other wallet's balance changes until the wallet is restored); purging it
-deletes them (cascade; the other machine does the same). The "Đã đóng" help text
-steers the owner to close a wallet instead.
+too. Since a wallet with entries is not trashed any more (below), that state only comes
+from the other machine (an entry added there to a wallet trashed here) and ends when the
+wallet is restored.
 
 **Guards that span records** (all in services, checked in PRIVATE mode):
 - An entry that names a **closed wallet**, before or after the change, is not created,
   changed or deleted (`WalletClosed`). Closing a wallet is allowed whatever its balance.
-- A wallet's **currency** does not change once any entry names it, visible or not (its
-  amounts are in that currency) (`WalletCurrencyFixed`).
+- A wallet's **currency** never changes (`WalletCurrencyFixed`).
+- A wallet that any entry names, on either side of a transfer, is neither trashed nor
+  purged (`WalletHasEntries`; owner, 2026-12-21, replacing 2026-12-13: it changed the
+  balances of the other wallets). Close it, or delete its entries first. The vault asks
+  through a registry (`vault.delete_guards`, by kind) in `trash_entry` and `purge_entry`;
+  `empty_trash` leaves such a wallet in the trash and purges the rest.
 - A wallet's **`opened_on`** does not move after its earliest entry, visible or not
   (`WalletStartAfterEntries`). Its opening balance changes freely (the balance follows).
 - A **category** with children is not deleted (`CategoryInUse`, as now; checked first),
@@ -553,7 +556,7 @@ the mode-aware selectors (a trashed or missing wallet, category or entry is 404)
   writes nothing; through `save_record`.
 - `delete_ledger_entry(entry_id, *, mode)`: for good (records have no trash), through
   `delete_record`.
-- `update_wallet` gains the currency and start-date guards; `delete_category` the entry
+- `update_wallet` gains the start-date guard; `delete_category` the entry
   guard.
 
 ### Reads (selectors)
@@ -596,7 +599,8 @@ to_amount, to_currency (code or null), occurred_on, note`, amounts as decimal te
 | date range constraint | Ngày giao dịch phải từ 01/01/1900 đến 31/12/2100. |
 | `LedgerBeforeWalletStart` | Ngày giao dịch không được trước ngày bắt đầu của ví. Muốn ghi sớm hơn thì sửa ngày bắt đầu của ví. |
 | `WalletClosed` | Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví. |
-| `WalletCurrencyFixed` | Ví đã có giao dịch nên không đổi được tiền tệ. Hãy thêm ví mới với tiền tệ khác rồi chuyển tiền sang. |
+| `WalletCurrencyFixed` | Tiền tệ của ví không đổi được sau khi thêm ví. Hãy thêm ví mới với tiền tệ đúng; ví chưa có giao dịch thì xóa được. |
+| `WalletHasEntries` | Ví đã có giao dịch nên không xóa được, vì số dư các ví khác sẽ sai. Không dùng nữa thì đánh dấu "Đã đóng" ở ví. |
 | `WalletStartAfterEntries` | Ví có giao dịch trước ngày này: chọn ngày bắt đầu không sau giao dịch đầu tiên của ví. |
 | `CategoryHasEntries` | Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. Giao dịch của ví trong thùng rác chỉ hiện lại khi lấy ví ra khỏi thùng rác. |
 | admin, change form, emptied date | Cần ngày giao dịch. |
@@ -624,9 +628,12 @@ to_amount, to_currency (code or null), occurred_on, note`, amounts as decimal te
   200 ký tự.".
 - **Ví**: the list's balance column becomes "Số dư" (today's balance) and each row links
   "Giao dịch" to the ledger filtered on it; the change form shows a read-only "Số dư
-  hiện tại". "Đã đóng" gets the help text "Ví không dùng nữa thì chọn ô này thay vì xóa.
-  Ví đã đóng không nhận giao dịch mới. Xóa ví sẽ ẩn cả giao dịch của ví, kể cả tiền
-  chuyển qua lại với ví khác."
+  hiện tại". "Đã đóng" gets the help text "Ví không dùng nữa thì chọn ô này. Ví đã đóng
+  không nhận giao dịch mới. Ví đã có giao dịch thì chỉ đóng được, không xóa được."
+  "Tiền tệ" is read-only on the change form and has the help text "Chọn đúng ngay từ đầu:
+  thêm ví rồi thì không đổi được." on the add form. Deleting a wallet with entries (its
+  page or the list action) shows `WalletHasEntries` with a link to its entries, as a
+  used category does, and deletes nothing.
 - Labels: model "giao dịch" (both); fields "loại", "ví", "số tiền", "danh mục", "đến
   ví", "số tiền nhận", "ngày", "ghi chú"; choices Chi, Thu, Chuyển tiền; columns and
   read-only fields "số dư", "giao dịch" (the wallet row's link), "số dư hiện tại", "tỷ
@@ -666,14 +673,16 @@ tiền nhận · Tỷ giá · Ghi chú. Wallets by primary name. `wallets.md` ga
   this slice). Logs carry ids only; `LedgerEntry.__str__` returns the id.
 - Sync: `finance.ledgerentry` is a record with its own rev; rows apply as stored, with no
   record check: every rule above holds on each machine, and two machines' valid writes
-  combine into a valid state except the known limits below. A category deleted on one
-  machine while the other uses it offline: the existing PROTECT and missing-link paths
-  hold it as a conflict.
+  combine into a valid state except the known limits below. A received **wallet** is
+  checked (2026-12-21): one with another currency than here, or one trashed or deleted
+  there while entries here still name it, is held as a clash (retried after the rest of
+  the bundle, so a wallet whose entries are deleted in the same bundle goes through). A
+  category deleted on one machine while the other uses it offline: the existing PROTECT
+  and missing-link paths hold it as a conflict.
 - Known limits (both machines offline, each writing the same wallet): a wallet closed on
   one machine keeps an entry the other added; a start date moved later on one keeps an
-  earlier entry from the other; a currency changed on one (no entries there yet) while
-  the other adds that wallet's first entry reads its amount in the new currency, to be
-  fixed by hand. All need an edit of a wallet made minutes before on the other machine.
+  earlier entry from the other. Both need an edit of a wallet made while the other machine
+  was offline.
 - Canary: entries of each flow with the canary in the note, one in a closed wallet, one
   whose wallet is in the trash, one transfer across currencies; probes for every ledger
   endpoint and filter, writes included, with the positive control in PRIVATE mode.
@@ -705,9 +714,8 @@ forward and back to zero.
 
 Decisions (owner, 2026-12-13): "Giao dịch" on screen; across currencies the owner types
 both amounts and the app shows the rate; a category is required for Thu and Chi; no
-entry dated after today; a wallet in the trash takes its entries with it, "Đã đóng" is
-the way to retire one. Settled by Claude (technical): `LedgerEntry` a synced record
-with its own rev; positive amounts with the direction from the type; the rate and the
+entry dated after today; "Đã đóng" is the way to retire a wallet. Settled by Claude
+(technical): `LedgerEntry` a synced record with its own rev; positive amounts with the direction from the type; the rate and the
 balance derived, never stored; a fee is its own Chi entry; the guards and known limits
 above.
 Settled in review (Claude, 2026-12-13): on a same-currency transfer a `to_amount` not

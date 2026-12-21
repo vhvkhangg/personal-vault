@@ -7,10 +7,12 @@ session-start hook prints it every time.
 ## Now
 - **Before Phase 9** (owner approved the list and its order, 2026-12-21;
   `docs/plans/pre9-review.md`): group 1, new workflow, is in use (`/implement`, Antigravity
-  in a sandboxed copy, review before push); its first job made the gate faster. Next:
-  group 2 (16 small fixes), then **Phase 9 (UI)**, spec first:
-  2–3 design directions for the owner to pick. Group 3 (sync and restore) before the
-  owner enters real data.
+  in a sandboxed copy, review before push); its first job made the gate faster. Now group 2
+  (16 small fixes) in three jobs: `pre9-2-modules.md` is with Antigravity,
+  `pre9-3-guards.md` is planned, the third (A1, A2, C5) needs its plan. Local `main` fails
+  the type check until `pre9-2` lands (django-stubs 6.1.3): do not push before that. Then
+  **Phase 9 (UI)**, spec first: 2–3 design directions for the owner to pick.
+  Group 3 (sync and restore) before the owner enters real data.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: ~13 min on the desktop (6 cores, 2026-12-21; ~35 before the canary scan shared one

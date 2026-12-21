@@ -179,6 +179,22 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - `sync_setup` (command): the machine name (asked once; changing it later is refused
   once a bundle was sent, slice 3) and the passphrase, typed twice, at least 12
   characters (owner, 2026-12-01); `--passphrase-only` to type it again on this machine.
+  **Checked against the folder before anything is saved** (2026-12-21), since a wrong one
+  would seal this machine's identity, bundles, backups and images for good:
+  - the folder holds identity files (`*.machine.age`, this machine's own included): the
+    passphrase must open every one, else "Passphrase này không mở được dữ liệu của máy
+    “{tên}”. Gõ lại đúng passphrase đã đặt ở máy đó; chưa lưu gì."; a file that cannot be
+    read yet: "Chưa đọc được file của máy “{tên}” trong thư mục đồng bộ. Đợi Google Drive
+    tải xong rồi chạy lại; chưa lưu gì.";
+  - none, and this machine is new: it asks "Đã có máy nào khác dùng Personal Vault này
+    chưa? (c = có, k = chưa): ". `c` → "Chưa thấy máy kia trong thư mục đồng bộ. Đợi Google
+    Drive tải xong rồi chạy lại; chưa lưu gì."; `k` → saved; anything else asks again;
+  - no folder set (`PV_SYNC_DIR`): saved, plus "Chưa đặt PV_SYNC_DIR nên chưa kiểm được
+    passphrase với máy kia; app sẽ kiểm ở lần đồng bộ đầu."
+  The same rule guards the services: while this machine has no identity file in the folder,
+  nothing sealed (identity, bundle, backup, image) is written there unless the passphrase
+  opens every other machine's identity file; it is reported as the "other passphrase"
+  problem of that machine, and the next sync tries again.
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
   (format, version and schema checked; a wrong passphrase or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
@@ -292,6 +308,10 @@ For the other machine's files, in sequence order:
   (added by name to both import allow-lists) and carry `@sensitive_variables()`.
 - No record content is stored on receipt, logged or shown: admin shows machine names,
   numbers, times, counts and the fixed messages only.
+- The real app refuses to start, before it creates any file, when the sync folder and the
+  data dir are the same or one is inside the other (resolved, case ignored; 2026-12-21):
+  "Thư mục đồng bộ (PV_SYNC_DIR) và thư mục dữ liệu (PV_DATA_DIR) không được trùng hay nằm
+  trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Sửa file .env rồi mở lại app."
 - The folder paths come from `.env`/settings; Claude never reads or writes the real
   Drive folder (as for the real data dir); development and tests use their own.
 
@@ -663,9 +683,10 @@ and Codex never run it (the guard hook refuses it).
      never deleting them; a file Windows keeps open makes it stop before anything moves;
   2. writes the caught-up copy as `vault.sqlite3` (temporary name, then rename);
   3. clears its sessions (the owner signs in again).
-  Plain copies of the database exist only in temporary folders (`pv-*`) in the data
-  dir; each backup or restore first removes those not changed for an hour (left by a
-  crash; one in use is newer). No lock between processes.
+  Plain copies of the database exist only in temporary folders in the data dir, named by
+  the app's own three prefixes (`pv-backup-`, `pv-restore-`, `pv-identity-`, matched exactly;
+  nothing else is ever removed); each backup or restore first removes those not changed for
+  an hour (left by a crash; one in use is newer). No lock between processes.
   An older backup is migrated by `start.cmd` as usual.
 - A new computer: install, `sync_setup` with the same machine name and passphrase, then
   restore; the backup's machine id matches the machine file in `PV-Sync`.

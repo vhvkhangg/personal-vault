@@ -65,9 +65,9 @@ stateDiagram-v2
 
 - Stored in the Django session as `unlocked_at` plus the time of the last user action.
   No login profiles, no session epochs (lesson from the old repo's ADR-0029).
-- PRIVATE holds only if `unlocked_at` is later than the start time of the running process
-  (one module-level timestamp), so reopening the app always starts in PUBLIC even with
-  an old session cookie.
+- PRIVATE holds only if the session carries the id of the running process (random, made
+  once per start, stored at unlock), so reopening the app always starts in PUBLIC even with
+  an old session cookie or a clock that was moved back (2026-12-21).
 - Only user-initiated requests refresh the 10-minute timer. Polling endpoints (sync
   status, job progress) are marked passive and never refresh it.
 - A small helper turns the request into `PrivacyMode.PUBLIC | PrivacyMode.PRIVATE`.

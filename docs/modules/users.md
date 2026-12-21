@@ -122,15 +122,15 @@ PRIVATE-mode tool, browser-side rules). This section is how `users` builds them.
 | Where | Fields | Notes |
 |:---|:---|:---|
 | `User` (new fields) | `pin_hash` text, blank; `failed_pins` small int; `pin_locked_until` datetime, null | Argon2 hash via Django's `make_password`. Machine-local |
-| Session | `privacy_unlocked_at`, `privacy_last_action` (ISO UTC timestamps) | Nothing else; no profiles or epochs |
+| Session | `privacy_unlocked_at`, `privacy_last_action` (ISO UTC timestamps), `privacy_process` (random id of the app process that unlocked) | Nothing else; no profiles or epochs |
 
 `PrivacyMode` (`PUBLIC`, `PRIVATE`) lives in `shared/privacy.py`, so `vault` and every
 module can use it without importing `users`.
 
 ### How the mode is decided (one function)
 `users.selectors.privacy_mode(session, *, now)` returns PRIVATE only if all hold:
-both keys are present and parse; `unlocked_at` is later than the time this app process
-started; `now - last_action` is under 10 minutes. Anything else → PUBLIC.
+the keys are present and parse; `privacy_process` is this process's id (compared in
+constant time); `unlocked_at` ≤ `last_action` ≤ now; `now - last_action` is under 10 minutes. Anything else → PUBLIC.
 
 A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 - stores the result on the request; code reads it through `shared.privacy.request_mode`,

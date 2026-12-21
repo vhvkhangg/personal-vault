@@ -38,6 +38,8 @@ Làm một lần cho laptop, một lần cho máy bàn.
    nhập. Lần đầu app hỏi một **PIN 6 số** (khác mật khẩu đăng nhập).
 
 **Máy thứ hai**: làm lại 1–5 với **cùng thư mục Drive và cùng passphrase**, tên máy khác.
+App thử passphrase với file của máy thứ nhất: gõ sai thì báo ngay và chưa lưu gì. Nếu app
+báo chưa thấy máy kia, đợi Google Drive tải xong thư mục `PV-Sync` rồi chạy lại.
 Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu từ máy kia sang): ở lần đồng bộ
 đầu tiên, máy thứ hai tự nhận hết dữ liệu của máy thứ nhất.
 
@@ -79,9 +81,10 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   "1 USD = 25 400 VND".
 - Danh sách **Ví** hiện **Số dư** hôm nay (số dư đầu cộng các giao dịch). Bấm
   **Giao dịch** ở một ví để xem riêng giao dịch của ví đó; lọc theo tháng ở cột Ngày.
-- Ví không dùng nữa: đánh dấu **Đã đóng**, đừng xóa. Ví đã đóng không nhận, sửa hay xóa
-  giao dịch. Xóa ví (bỏ vào thùng rác) sẽ ẩn cả giao dịch của ví, kể cả tiền chuyển qua
-  ví khác, nên số dư ví kia cũng đổi cho tới khi lấy ví ra khỏi thùng rác.
+- Ví không dùng nữa: đánh dấu **Đã đóng**. Ví đã đóng không nhận, sửa hay xóa giao dịch.
+  Ví đã có giao dịch thì không xóa được (số dư các ví khác sẽ sai).
+- Tiền tệ của ví không đổi được sau khi thêm. Lỡ chọn sai: xóa ví (khi chưa có giao dịch)
+  rồi thêm lại.
 - Xóa một giao dịch là xóa hẳn, không vào thùng rác.
 
 ### Báo cáo tháng

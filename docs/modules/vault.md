@@ -355,6 +355,10 @@ Consequences:
 | `purge_entry(entry_id, *, mode)` | `get_trashed_entry` | Hard delete; children cascade, the FTS trigger cleans the name index |
 | `empty_trash(*, mode)` | `in_trash` | Purges every trashed entry this mode can see |
 
+A module may refuse trashing and purging its own entries (`vault/delete_guards.py`, a
+registry by kind, 2026-12-21; wallets with entries, `finance.md`): the service raises the
+module's error, and `empty_trash` skips the entry.
+
 Only a trashed entry can be purged; a live one gives 404. In PUBLIC mode a hidden
 entry, live or trashed, gives the same 404 as a missing one, and `empty_trash` leaves
 PRIVATE trashed entries untouched without saying they exist. A purge records a sync
