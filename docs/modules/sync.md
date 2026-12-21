@@ -717,10 +717,12 @@ so the first of them carried every change the backup still held as unsent.
   once (`ReceivedBundle` with this machine's name). Receiving the first one marks the
   restored database's unsent changes as sent: they are in it, and sending them again
   would arrive with an old base and make a false conflict on the other machine.
-- An own change applies when its base is here **or this machine's outbox holds a chain
-  of its own changes from that base to the rev here, each made before the bundle was
-  written** (a backup taken between two edits of a record before a push). A later
-  local edit in the chain makes it a normal conflict, never an overwrite. Changes
+- An own change applies by the normal rule: the rev here is its base or one of its
+  `earlier_revs` (a backup taken between two edits of a record before a push). A local edit
+  the bundle does not know makes it a normal conflict, never an overwrite; no clock is
+  asked (2026-12-21: comparing times could overwrite an edit when a clock was wrong). An own
+  change applied here is recorded as sent in that bundle, with its earlier revs, so a later
+  "send again" carries it. Changes
   already here are skipped: the same rev, or a rev anywhere in this machine's own
   history of the record (no time limit; a bundle left by a crash, then edited again).
 - Push never holds a change back: a local change to a record with an open own conflict

@@ -32,7 +32,7 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 
 ## Fixes (what each item means: `pre9-review.md`)
 - **C3** Drop the timestamp rule (`_covered_prefix`, `_written_ms`, the push's raised time): an
-  item's `earlier_revs` prove ancestry. A chain that does not connect is never ordered by id.
+  item's `earlier_revs` prove ancestry.
 - **Purged record comes back** (new): created, backed up unsent, purged, pushed: the push leaves
   the chain out and a restore sends the creation again. The tombstone always travels.
 - **Resend after a restore is incomplete** (new): applying an own bundle again records its
