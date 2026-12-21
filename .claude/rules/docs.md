@@ -11,7 +11,8 @@ paths:
 - English, plain and short. Vietnamese only for domain terms, with the English term from
   `docs/glossary.md`. One exception: `docs/owner-guide.md` is written for the owner in
   Vietnamese (owner, 2026-12-13) and is updated in the slice that changes how the owner
-  uses the app.
+  uses the app. Backup, sync and restore get no guide text: their screens explain
+  themselves (owner, 2026-12-21).
 - One fact in one place. Link to the source instead of copying (for example, link to
   `docs/tech-stack.md` instead of repeating versions).
 - Project state lives only in `docs/PROGRESS.md`; history lives in git. No status
