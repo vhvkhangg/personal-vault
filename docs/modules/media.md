@@ -214,8 +214,8 @@ hidden); not set up → 400 with the sync message.
 - A Riêng tư mark set on the other machine hides the image here at once, also while its
   change waits in a conflict or its received bundle waits (owner, 2026-12-21;
   [sync.md](sync.md) → Slice 4). It then stops being the main image. Taking the mark off
-  while such a hide waits is refused: "Ảnh này đang chờ lệnh ẩn từ máy kia: đồng bộ xong
-  rồi thử lại." Known limit: a bundle behind a missing one is not read yet (as for entries).
+  while such a bundle waits is refused: "Ảnh này đang chờ lệnh ẩn từ máy kia: đồng bộ xong
+  rồi thử lại." In an open conflict the owner may take it off, as for entries. Known limit: a bundle behind a missing one is not read yet (as for entries).
 - Known limit (Claude, 2026-12-14): the original is checked against its `sha256` when
   opened; the small picture is not. Someone who can write to the Drive folder could put
   one sealed small picture in place of another sealed by the same machine key. That is
@@ -242,8 +242,7 @@ walk-throughs 1–3 and 6–8 through the services; HTTP headers; canary; sync t
 and owner-text checks.
 
 ## Deferred
-Images on each entry's own page and poster cards (UI, Phase 9); hiding a received Riêng
-tư mark at once while its bundle waits (the known limit above); a collection cover chosen
+Images on each entry's own page and poster cards (UI, Phase 9); a collection cover chosen
 among its items' posters; captions; cleaning unused files in `PV-Media`; HEIC.
 
 Decisions (owner, 2026-12-14): every image encrypted; a per-image Riêng tư mark; the

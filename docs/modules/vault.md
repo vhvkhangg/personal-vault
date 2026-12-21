@@ -754,7 +754,8 @@ it with the record as it is now, inside the save's transaction. Different, missi
 malformed: nothing is saved, the page comes back with what was typed, and says "Mục này đã
 thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, nên chưa lưu gì. Mở
 lại mục này ở tab mới để xem bản mới nhất, chép phần vừa sửa sang đó rồi lưu." It covers
-every admin form that changes a synced record. The hide marks are in it because a hide from
+every admin form that changes a synced record. Known limit: when the record itself was
+deleted meanwhile, Django's "no longer there" page comes instead and the typed text is lost. The hide marks are in it because a hide from
 the other machine keeps the revision ([sync.md](sync.md) → Slice 4), and an old form would
 otherwise undo it. The API gets the same rule with its first real client (Phase 9): an edit
 sends the `rev` it saw.

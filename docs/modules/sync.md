@@ -537,7 +537,8 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   brought back (kept here, or taken there and applied here), this machine sends again,
   in the same transaction, every record its delete changed that way: one deleted with it
   as new (`base_rev` none: the other machine has neither it nor a tombstone for it, and
-  hidden if it is an entry: deleted there, its sensitivity there is unknown), one only
+  hidden if it is an entry or an image: deleted there, its sensitivity there is unknown;
+  the owner un-hides its images one by one and picks the main one again), one only
   changed with a new rev from the one both share. This is the one outbox write apply
   makes.
 - Stale page: the form carries the two revs it showed (here, incoming). If either has
@@ -754,7 +755,7 @@ sent; its changes are all here already and are skipped.
 | Model | Change |
 |:---|:---|
 | `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
-| `ReceivedBundle` | + `pending_hides` (entry UUID → NSFW; ids only; saved at receipt since slice 7) |
+| `ReceivedBundle` | + `pending_hides` (entry UUID, or `<record type>:<id>` for an image → NSFW; ids only; saved at receipt since slice 7) |
 
 ### Code
 - `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);

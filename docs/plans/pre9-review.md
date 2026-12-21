@@ -28,6 +28,8 @@ Rare chains, but the loss is silent.
 - C4 ✔ — restore compares only this machine's own bundles, so a hide received from the
   other machine can be undone if its file is gone.
 - C6 ✔ — hides in readable files after a gap wait (known limit, `sync.md` slice 8).
+- C13 (2026-12-21) — a delete inside a received bundle that waits hides nothing here until the
+  bundle applies; a hide in the same bundle does.
 - C9 ✔ — the restore command needs a readable local database.
 - A5 ✔ — restore replays later edits, so it cannot undo a mistake: add a read-only look
   into an old backup.
