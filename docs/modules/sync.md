@@ -721,8 +721,10 @@ so the first of them carried every change the backup still held as unsent.
   `earlier_revs` (a backup taken between two edits of a record before a push). A local edit
   the bundle does not know makes it a normal conflict, never an overwrite; no clock is
   asked (2026-12-21: comparing times could overwrite an edit when a clock was wrong). An own
-  change applied here is recorded as sent in that bundle, with its earlier revs, so a later
-  "send again" carries it. Changes
+  change settled here (applied, already here or skipped) is recorded once as sent, in the
+  newest own bundle that carried it, so a later "send again" carries it, deletes included. A
+  held own change is never closed by its own resend, and a hide in an own version whose rev is
+  already here is still taken (review, 2026-12-21). Changes
   already here are skipped: the same rev, or a rev anywhere in this machine's own
   history of the record (no time limit; a bundle left by a crash, then edited again).
 - Push never holds a change back: a local change to a record with an open own conflict
