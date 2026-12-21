@@ -22,11 +22,13 @@ Run the long commands in the background and wait for them.
 4. **Findings left**: write them to a file in the scratchpad (severity, `file:line`,
    problem, failure scenario, smallest fix) and
    `uv run python scripts/implement.py continue <file>`; then step 3 on what changed. It
-   keeps the same conversation, which knows the code. At most 3 rounds (the script counts).
+   keeps the same conversation, which knows the code. Go on until no
+   blocker or important finding is left (owner, 2026-12-21).
 5. **None left**: `uv run python scripts/implement.py check` runs the full gate on the
    copy, only now that the code has been read. Red: send the failure back with
    `continue`. Green: `apply`, commit (Conventional Commits, small and by topic), push,
    and close the slice (`/review` step 5).
 6. **Stop and tell the owner** when: an ask-first item is not approved, a behaviour is
-   open, 3 rounds are used, the same failure comes back unchanged, the barriers do not
+   open, the same failure comes back unchanged, rounds stop
+   converging (each fix opens new cases: look for the common cause and propose a redesign), the barriers do not
    hold, or a quota is used up (`agy usage`; a job goes on later with `continue`).

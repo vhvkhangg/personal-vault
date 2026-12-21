@@ -13,7 +13,7 @@ in `docs/plans/` and `docs/modules/`.
 | 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; local commit | Claude | (same run) |
 | 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Antigravity | `/implement` → `implement.py start` |
 | 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex for sync, privacy or money while it lasts | Claude | `/review` |
-| 5 | **Fix** the findings, same conversation; back to 4. At most 3 rounds, then the owner | Antigravity | `implement.py continue` |
+| 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Antigravity | `implement.py continue` |
 | 6 | **Gate** on the reviewed code, once; then apply, commit, push | Claude | `implement.py check`, `apply` |
 | 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of `/review`) |
 
@@ -49,8 +49,10 @@ can accept with "ok". Claims are labelled verified / inference / assumption / es
   secrets. Reviewers are read-only (Read, Grep, Glob).
 - Severity: **blocker** (wrong result, data loss, security or privacy hole),
   **important** (will cause bugs or breaks a project rule), **nit**.
-- Fix blockers and important findings, then re-review. Stop when none remain. After
-  3 rounds, ask the owner. Nits are listed once and never looped on.
+- Fix blockers and important findings, then re-review. Stop when none remain, however
+  many rounds that takes (owner, 2026-12-21). When the rounds stop converging, look for the common
+  cause and redesign instead of patching; ask the owner when stuck. Nits are listed once and never
+  looped on.
 
 ## Phase review (owner decision, 2026-11-25)
 
@@ -58,7 +60,7 @@ Slice reviews see one change at a time; a phase review looks at the whole code a
 stands, to catch problems that sit between slices. It runs at the end of **Phase 2**
 (privacy foundation) and then every three phases: after **Phase 5** (sync), **Phase 8**
 (Reader and RAG) and **Phase 10**. Both reviewers (`code-reviewer`, `privacy-reviewer`)
-get the whole backend, the specs and the check command; the same severity and 3-round
+get the whole backend, the specs and the check command; the same severity and review
 rules apply. Findings are fixed before the next phase starts.
 
 ## Git

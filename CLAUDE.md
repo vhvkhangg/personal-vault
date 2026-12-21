@@ -9,9 +9,9 @@ Claude writes it only when the owner asks for a specific change.
 
 ## The loop
 - After the owner approves a spec, `/slice` writes the plan and goes straight on to
-  `/implement` (code → review → fix, at most 3 rounds, gate, commit, push), without asking
-  in between. It stops only for an unapproved ask-first item, open behaviour, 3 used
-  rounds or a used-up quota.
+  `/implement` (code → review → fix until no blocker or important finding is left, gate,
+  commit, push), without asking in between. It stops only for an unapproved ask-first item,
+  open behaviour, a dead end or a used-up quota.
 - Model and effort of Antigravity and effort of Codex are Claude's choice: spend tokens
   where they improve the result. A new CLI session is fine whenever a fresh view is
   better; fix rounds keep the same conversation, which already knows the code.
