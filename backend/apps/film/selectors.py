@@ -18,6 +18,7 @@ from django.db.models import (
     Subquery,
     UUIDField,
 )
+from django.db.models.expressions import BaseExpression
 from django.db.models.functions import Coalesce
 
 from apps.film.models import Episode, Film
@@ -56,17 +57,16 @@ SOURCE_PUBLIC = "pv_source_public"
 def _with_source(films: QuerySet[Film], *, mode: PrivacyMode) -> QuerySet[Film]:
     # A link between two entries: the story shows only when visible and live (both ends).
     story = vault.entry_rows(Entry.objects.filter(pk=OuterRef("adapted_from")), mode=mode)
-    return films.annotate(
-        **{
-            SOURCE: Subquery(story.values("pk")[:1], output_field=UUIDField()),
-            SOURCE_NAME: Subquery(story.values(vault.PRIMARY_NAME)[:1]),
-            SOURCE_PUBLIC: Exists(
-                vault.visible(
-                    Entry.objects.filter(pk=OuterRef("adapted_from")), mode=PrivacyMode.PUBLIC
-                )
-            ),
-        }
-    )
+    annotations: dict[str, BaseExpression] = {
+        SOURCE: Subquery(story.values("pk")[:1], output_field=UUIDField()),
+        SOURCE_NAME: Subquery(story.values(vault.PRIMARY_NAME)[:1]),
+        SOURCE_PUBLIC: Exists(
+            vault.visible(
+                Entry.objects.filter(pk=OuterRef("adapted_from")), mode=PrivacyMode.PUBLIC
+            )
+        ),
+    }
+    return films.annotate(**annotations)
 
 
 def list_film(

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from django.db.models import DateField, Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
+from django.db.models.expressions import BaseExpression
 
 from apps.people.models import NEWEST_FIRST, Account, FollowDecision, Person, Platform
 from apps.people.selectors.people import get_person
@@ -51,15 +52,14 @@ def get_platform(platform_id: UUID, *, mode: PrivacyMode) -> Platform:
 def _with_holder(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[Account]:
     # A link between two entries: the person shows only when visible (both-ends rule).
     holder = vault.entry_rows(Person.objects.filter(pk=OuterRef("holder")), mode=mode)
-    return accounts.annotate(
-        **{
-            ACCOUNT_PERSON: Subquery(holder.values("pk")[:1], output_field=UUIDField()),
-            ACCOUNT_PERSON_NAME: Subquery(holder.values(vault.PRIMARY_NAME)[:1]),
-            ACCOUNT_PERSON_PUBLIC: Exists(
-                vault.visible(Person.objects.filter(pk=OuterRef("holder")), mode=PrivacyMode.PUBLIC)
-            ),
-        }
-    )
+    annotations: dict[str, BaseExpression] = {
+        ACCOUNT_PERSON: Subquery(holder.values("pk")[:1], output_field=UUIDField()),
+        ACCOUNT_PERSON_NAME: Subquery(holder.values(vault.PRIMARY_NAME)[:1]),
+        ACCOUNT_PERSON_PUBLIC: Exists(
+            vault.visible(Person.objects.filter(pk=OuterRef("holder")), mode=PrivacyMode.PUBLIC)
+        ),
+    }
+    return accounts.annotate(**annotations)
 
 
 # Annotations on account rows: the current (newest) follow decision.
@@ -71,13 +71,12 @@ def _with_decision(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySe
     # were not filtered first.
     decisions = FollowDecision.objects.filter(account=OuterRef("pk")).order_by(*NEWEST_FIRST)
     newest = vault.visible_children(decisions, mode=mode, owner="account")
-    return accounts.annotate(
-        **{
-            ACCOUNT_STATUS: Subquery(newest.values("status")[:1]),
-            ACCOUNT_DECIDED_ON: Subquery(newest.values("decided_on")[:1], output_field=DateField()),
-            ACCOUNT_REASON: Subquery(newest.values("reason")[:1]),
-        }
-    )
+    annotations: dict[str, BaseExpression] = {
+        ACCOUNT_STATUS: Subquery(newest.values("status")[:1]),
+        ACCOUNT_DECIDED_ON: Subquery(newest.values("decided_on")[:1], output_field=DateField()),
+        ACCOUNT_REASON: Subquery(newest.values("reason")[:1]),
+    }
+    return accounts.annotate(**annotations)
 
 
 def list_accounts(
