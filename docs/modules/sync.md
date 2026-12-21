@@ -270,17 +270,19 @@ uses another passphrase", "waiting for laptop's bundle 12"). Nothing is applied 
   and sync stops with that message.
 
 ### Push
-In one call (Pattern: Unit of Work around the database part):
+In one call (Pattern: transactional outbox, 2026-12-21; the backup in between: Slice 6):
+0. A bundle still waiting in the database (`OutgoingBundle`) is delivered first.
 1. Read the unsent changes and their records in one transaction (`sync.records`).
    Nothing waiting: nothing written.
 2. Number N = one more than the highest of this machine's sequence and its own files in
    the folder (a file written before a crash is never overwritten).
-3. Seal the bundle and write it as a temporary file in `PV-Sync\`, then rename it to
-   `<machine>-<N>.age`; the rename refuses an existing name, so Drive never uploads half
-   a file and no bundle is ever replaced.
-4. Mark those changes sent and store N, in one transaction. A crash between 3 and 4
-   leaves the changes unsent: the next push sends them again in N+1, and the other
-   machine skips what it already has (same rev, slice 4).
+3. Seal the bundle, then in one transaction mark those changes sent, store N and keep the
+   sealed bundle as `OutgoingBundle`. Another process that pushed meanwhile: nothing is
+   recorded ("Đang đồng bộ").
+4. Deliver: write it as a temporary file in `PV-Sync\`, then rename it to `<machine>-<N>.age`
+   (the rename refuses an existing name, so Drive never uploads half a file and no bundle is
+   ever replaced), then delete the row. Stopped before that: the next sync delivers the
+   same bytes.
 
 ### Pull
 For the other machine's files, in sequence order:
@@ -322,8 +324,8 @@ For the other machine's files, in sequence order:
 
 ### Tests (written first)
 - Push: nothing waiting writes nothing; numbers follow on; a leftover file from a crash
-  is not overwritten and the changes go again; changes marked sent only after the file
-  is in place; the file opens back to the same items.
+  is not overwritten; a stop at each step delivers the same bytes once; the file opens back
+  to the same items.
 - Pull: in order; a gap stops and is reported, then continues once the file appears; a
   duplicate or an already-received bundle is skipped; an unreadable file, another
   passphrase, a newer app and a stranger's file name each stop or are ignored with the
@@ -668,8 +670,10 @@ minutes, estimate).
   - Stopped or refused by Drive anywhere after the record: the next sync delivers **the same bytes**
     first (making its backup first); newer changes go with N+1. A number is never used for two
     contents, so "bundle N is there" always means the restored state has it.
-  - `PV-Sync` holds number N with other bytes: another machine uses this name; the sync stops
-    with that message and keeps everything.
+  - `PV-Sync` already holds number N: the same bytes, done; a file that does not open (damaged),
+    the app heals itself: it gives N up and sends its records again in N+1; a good bundle with
+    other bytes, another machine uses this name: the sync stops with that message and keeps
+    everything.
   - What the owner saves meanwhile is in the backup as unsent and goes with the next push.
   - A copy that fails never stops the push (data that leaves the machine is safer): the bundle goes
     out, the backup problem is shown, and catching up covers the gap.
@@ -678,6 +682,11 @@ minutes, estimate).
     faster than 9 and no larger). Nothing to send: no copy.
 - A restore while the database being replaced still holds a waiting bundle writes it to
   `PV-Sync` first: that push was finished, only its delivery was due.
+- A restore of a copy whose waiting bundle N is not the N in `PV-Sync` (an older copy was
+  restored in between and pushed its own N) is refused: later hides would come back PUBLIC. It
+  says to choose a newer copy.
+- Known limit: a manual backup made after N was written but before Drive uploaded it, then the
+  disk lost: N is missing for the other machine, which asks for it as for any gap.
 - When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
   this machine has none dated today (local date); a failed sync does not stop it. Also
   "Sao lưu ngay" in admin (PRIVATE only) and `manage.py backup_now`. One backup at a
