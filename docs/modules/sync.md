@@ -799,6 +799,7 @@ sent; its changes are all here already and are skipped.
 |:---|:---|
 | `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
 | `ReceivedBundle` | + `pending_hides` (entry UUID, or `<record type>:<id>` for an image → NSFW; ids only; saved at receipt since slice 7) |
+| `OutgoingBundle` | new (2026-12-21): `sequence`, `data` (the sealed bundle), `created_at`; at most one row, gone once delivered |
 
 ### Code
 - `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);
@@ -806,7 +807,10 @@ sent; its changes are all here already and are skipped.
 - `services/backup.py`: `backup_now(*, now)`, `backup_if_due(*, now)`, `prune(...)`
   (a pure function over file names and dates, so it is tested without files),
   `restore(...)` for the command.
-- `services/transfer.py`: own newer bundles received in pull; apply orders them first.
+- `services/push.py`: the push, its delivery and `sync_now`; it alone calls both `backup` and
+  `transfer`.
+- `services/transfer.py`: own newer bundles received in pull; apply orders them first. An own
+  bundle closes an open give-up of ours only if it carries every record that give-up owes.
 - Admin status block and button; commands `backup_now`, `restore_backup`;
   `scripts\restore.cmd`; owner guide → 6 for the owner's rehearsal.
 
