@@ -370,14 +370,9 @@ rev of its tombstone (kept, below); a record never seen has none.
 | tombstone | never seen | skip |
 | upsert or tombstone | anything else | conflict: local untouched |
 
-- A record with an open conflict stays untouched by later items too, with one exception:
-  a hide wins at once (owner, 2026-12-01). When the incoming version of an entry is
-  PRIVATE or NSFW and this machine's is not, this machine's entry takes that hide
-  straight away (override PRIVATE, NSFW), with its rev unchanged so the conflict still
-  waits; keeping this machine's version later keeps the hide. The same holds for an
-  image's own Riêng tư mark (owner, 2026-12-21; it also stops being the main image), in a
-  conflict and in a received bundle that waits. A **delete** received as a conflict hides
-  the entry or image here at once too: its last sensitivity there is unknown (2026-12-21).
+- A record with an open conflict stays untouched by later items too, whatever they carry: NSFW is a field like any
+  other (owner, 2026-12-22), so a mark made on the other machine shows here once its change applies or is chosen. Two
+  versions with the same rev are the same version: nothing here is ever changed without a new rev.
   The conflict keeps the newest incoming version. An item that applies by the rule (the other machine
   resolved it) closes the open conflict on its record as "giải quyết ở máy kia".
 - Writing a record: an entry's row, its kind's module row, and its children made equal
@@ -422,8 +417,7 @@ deleting machine never saw must not vanish in silence.
   `sync.Tombstone` for a received delete), and travels with every tombstone (format version 3).
 - Before a received delete is applied, what it would delete **here** is compared. A record the list does
   not hold at its rev here is new here (added or edited on this machine): the delete is held for the
-  owner ("máy kia đã xóa, máy này có thêm thứ gắn với nó"), nothing is deleted, and the entry or image is
-  hidden like any delete in a conflict.
+  owner ("máy kia đã xóa, máy này có thêm thứ gắn với nó") and nothing is deleted.
 - It is compared after the bundle's other items (an image moved or deleted in the same bundle is not
   new) and tried again after each apply, so it goes through once nothing new is left.
 - Our own bundles replayed after a restore came from this machine: only a record with a change that is
@@ -478,9 +472,7 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
   as a problem.
 
 ### Deferred
-- Resolving conflicts (slice 5): a hide kept here has this machine's rev unchanged, so
-  either choice must keep the hide-wins rule (never un-hide by resolving); backups
-  (slice 6); clearing old bundles
+- Resolving conflicts (slice 5); backups (slice 6); clearing old bundles
   and sent outbox rows (keeping each record's latest tombstone); changing the passphrase
   once bundles exist.
 - Known limits: one sync at a time per process (a second one does nothing); a sync
@@ -493,8 +485,7 @@ per field later if needed), backups slice 6, the real run slice 8; automatic syn
 and every 15 minutes in the real app process, never in development or tests; the queue
 keeps the other machine's version in the database until resolved; the second machine
 starts empty (records made separately on both before the first sync would become
-duplicates); a conflict is resolved on one machine only (admin says so); a hide made on
-the other machine applies at once even while its record waits in a conflict.
+duplicates); a conflict is resolved on one machine only (admin says so).
 
 ## Slice 5 — Resolving conflicts in admin
 
@@ -538,23 +529,15 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   a record deleted here whose delete has not been sent yet (that delete's cascade must
   reach the other machine first, so that bringing it back there sends the links again).
   After a take, records held back for a link to it are retried at once.
-- Never un-hide by resolving, an entry or an image: the result is PRIVATE when either
-  version is (the hide wins, as in slice 4), and a version deleted on one machine counts as PRIVATE (its
-  sensitivity is unknown: fail closed). "Giữ bản máy này" takes the other machine's hide
-  again; "Lấy bản máy kia" keeps this machine's hide (NSFW stays NSFW, else the PRIVATE
-  override); a record brought back from a delete gets the PRIVATE override; a stored
-  version this app no longer reads cannot be taken, and keeping hides the record. The
-  other machine receives the hidden result. The owner can un-hide afterwards with the
-  normal sensitivity edit.
+- The result is exactly the version chosen, its NSFW and Riêng tư marks included (owner, 2026-12-22). A stored version
+  this app no longer reads cannot be taken; this machine's can still be kept.
 - What a delete took with it travels again when the record comes back: a delete
   cascades on the machine that made it with no change of its own (credits and
   relationships deleted, an account's holder or a film's source set to null, an entry's
   child rows such as its tag links). So when a record deleted on the other machine is
   brought back (kept here, or taken there and applied here), this machine sends again,
   in the same transaction, every record its delete changed that way: one deleted with it
-  as new (`base_rev` none: the other machine has neither it nor a tombstone for it, and
-  hidden if it is an entry or an image: deleted there, its sensitivity there is unknown;
-  the owner un-hides its images one by one and picks the main one again), one only
+  as new (`base_rev` none: the other machine has neither it nor a tombstone for it), one only
   changed with a new rev from the one both share. This is the one outbox write apply
   makes.
 - Stale page: the form carries the two revs it showed (here, incoming). If either has
@@ -598,8 +581,7 @@ sync does not know currencies, and amounts in VND read as they are.
   `take_there(conflict_id, *, mode, seen, now)` (two functions, no flag); PRIVATE mode
   only (`ConflictNotFound` otherwise, like a hidden id); domain errors with fixed texts.
 - `vault.replica` gains the pieces it needs (a new rev on a record kept here, the other
-  version written with the hide kept, a hide when unknown, links cut to records deleted
-  here, the records a delete changed by its cascade) and the import-linter allow-list
+  version written, links cut to records deleted here, the records a delete changed by its cascade) and the import-linter allow-list
   adds `sync.services.resolve`.
 - `vault.services.outbox.record_resolution(entity, entity_id, *, base_rev, rev,
   operation, now)`: marks the record's unsent changes sent and records one change based
@@ -627,9 +609,7 @@ sync does not know currencies, and amounts in VND read as they are.
   incoming rev, the new rev, the result); the laptop's answer based on that rev applies
   here; the laptop resolving the same conflict too makes one new conflict.
 - "Lấy bản máy kia" refused for a missing link and a clash: nothing changes.
-- Never un-hide: every pair of states (PUBLIC, PRIVATE, NSFW, deleted) × each choice
-  (an exhaustive table, stronger than sampling this small space); a person hidden here
-  by its role stays hidden when its PUBLIC role is taken.
+- Either choice gives exactly that version on both machines: every pair of states (PUBLIC, PRIVATE, NSFW) × each choice.
 - A record brought back sends what its delete took (credit, relationship, account
   holder), both when kept here and when the other machine's resolution applies here; a
   tag link to a tag deleted here is cut on take; a credit whose person was deleted here
@@ -646,12 +626,9 @@ sync does not know currencies, and amounts in VND read as they are.
 - Closed conflicts keep the other machine's version until old bundles and sent outbox rows
   are cleared (a later slice), which clears both.
 
-Decisions (owner, 2026-12-02): the spec as written; resolving never un-hides (the result
-is PRIVATE when either version is); a choice that deletes is permanent on both machines
-after a confirmation page; a record held for a clash is retried by itself; no bulk
-resolution yet; closed conflicts keep the other machine's version until the cleanup
-slice. After review (owner, same day): a version deleted on one machine counts as
-PRIVATE, so a record brought back from a delete comes back PRIVATE on both machines.
+Decisions (owner, 2026-12-02): the spec as written; a choice that deletes is permanent on both machines after a
+confirmation page; a record held for a clash is retried by itself; no bulk resolution yet; closed conflicts keep the
+other machine's version until the cleanup slice. Resolving no longer keeps a hide (owner, 2026-12-22).
 
 ## Slice 6 — Backups and restore
 
@@ -682,7 +659,7 @@ minutes, estimate).
   bundle N, then records the push and keeps the sealed bundle in the database in one transaction
   (`OutgoingBundle`), then makes a backup, then writes that bundle to `PV-Sync` and forgets it.
   So the newest backup is this machine exactly as it was after bundle N, with its open conflicts,
-  choices and hides, and it holds the bundle itself; a restore from it replays nothing of its own.
+  and choices, and it holds the bundle itself; a restore from it replays nothing of its own.
   - Stopped or refused by Drive anywhere after the record: the next sync delivers **the same bytes**
     first (making its backup first); newer changes go with N+1. A number is never used for two
     contents, so "bundle N is there" always means the restored state has it.
@@ -699,12 +676,11 @@ minutes, estimate).
 - A restore while the database being replaced still holds a waiting bundle writes it to
   `PV-Sync` first: that push was finished, only its delivery was due.
 - A restore of a copy whose waiting bundle N is not the N in `PV-Sync` (an older copy was
-  restored in between and pushed its own N) is refused: later hides would come back PUBLIC. It
+  restored in between and pushed its own N) is refused: what came after it would be lost in silence. It
   says to choose a newer copy.
 - When the other machine had applied our bundle and edited a record of it since, and we send that
   bundle's records again, the edit there descends from the version sent: it is old there and
-  skipped, with no conflict, unless that version hides the record: then it waits as a conflict
-  for the owner (2026-12-22, see "Each record's history"). Nothing is lost.
+  skipped, with no conflict (see "Each record's history"). Nothing is lost.
 - Known limit: a manual backup made after N was written but before Drive uploaded it, then the
   disk lost: N is missing for the other machine, which asks for it as for any gap.
 - When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
@@ -756,11 +732,8 @@ last file never seen again), and a number used twice is never read by the other 
   highest own number known in any case), and declares every number above the last own one known at that push
   as given up (Slice 8). The clock keeps two restores of one old copy apart. An own file that shows up
   before that push is still received.
-- The other machine first takes the hides of that bundle and applies what it can of the range, closes the
-  rest as for any give-up, and sends back what it had applied from it: what the restored machine no longer
-  had comes back. Usually the range is empty and nothing is sent.
-- The other machine reads every later file of that machine before applying early, so a hide in any of them
-  counts first (as when it receives them in order).
+- The other machine first applies what it can of the range, closes the rest as for any give-up, and sends back what it
+  had applied from it: what the restored machine no longer had comes back. Usually the range is empty and nothing is sent.
 - In a later restore, missing own numbers right before the bundle that declares them are not lost; the own pull
   also goes on past them to that bundle, so pushing never stops at such a gap. A refused restore names the exact
   missing runs (`000005-000007, 000012`); only a run that reaches the last number known reads "từ … trở đi".
@@ -787,8 +760,7 @@ so the first of them carried every change the backup still held as unsent.
 - **The restore command catches up itself**, before the app can start: it first checks
   that every own bundle above the backup's number, up to the highest one in `PV-Sync`,
   is there and opens (otherwise it refuses with the missing numbers and changes
-  nothing); then it receives and applies them. So a record hidden after the backup is
-  hidden again before anything is shown. There is no way to restore past a missing or
+  nothing); then it receives and applies them. There is no way to restore past a missing or
   unreadable own bundle in this slice (owner, 2026-12-08): giving a bundle up needs
   both machines, so it is slice 7 (Deferred).
 - Receiving own bundles comes **before this machine pushes** (a push first would raise
@@ -802,36 +774,29 @@ so the first of them carried every change the backup still held as unsent.
   asked (2026-12-21: comparing times could overwrite an edit when a clock was wrong). An own
   change settled here (applied, already here or skipped) is recorded once as sent, in the
   newest own bundle that carried it, so a later "send again" carries it, deletes included. A
-  held own change is never closed by its own resend, and a hide in an own version whose rev is
-  already here is still taken (review, 2026-12-21). A resend made by "Giữ bản máy này" is
+  held own change is never closed by its own resend. A resend made by "Giữ bản máy này" is
   marked sent only by the push that seals it, never by an own bundle received later, until a
-  newer version built on it settles here. Two own versions of one rev keep the stricter hide. Changes
+  newer version built on it settles here. Changes
   already here are skipped: the same rev, or a rev anywhere in this machine's own
   history of the record (no time limit; a bundle left by a crash, then edited again).
 - Push never holds a change back: a local change to a record with an open own conflict
-  is sent as usual (the other machine gets an ordinary conflict, where a hide wins at
-  once).
+  is sent as usual (the other machine gets an ordinary conflict).
 - Own bundles apply before the other machine's. Some own changes were first made on top
   of the other machine's later bundles, so they are held until those apply.
 - **A held change whose base now matches the rev here applies by itself** and its
   conflict closes as "applied" (revs never repeat, so this only undoes an order
   problem); retried until a pass applies nothing.
-- Catching up never stops the other machine's bundles: they apply as before, and their
-  hides take effect at once (`docs/privacy.md`). A change from the other machine based
+- Catching up never stops the other machine's bundles: they apply as before. A change from the other machine based
   on the rev of a held own change was made on top of it, so it continues that held
   change (as a later change continues a held one). A change from the other machine that
   conflicts while the slot holds an own change it does not continue leaves the slot as
-  it is, applies its hide at once, and is skipped here (the other machine has both
+  it is and is skipped here (the other machine has both
   versions and settles them; its choice comes back as a continuation). A bundle of the
   other machine is never rolled back for this. So after a restore, a conflict resolved
   since the backup may come back to resolve again; nothing is lost. A bundle
   that still has to wait (its file became unreadable after it was received) is shown as
-  a problem with a fixed text, never silently; the hides it carried stay applied here
-  while it waits, even over a local unhide (fails closed).
+  a problem with a fixed text, never silently.
 - One bundle per transaction (slice 4); the push runs outside any apply transaction.
-- A local unhide cannot beat a hide that waits in a received bundle; `vault` asks
-  through a hook that `sync` registers at start-up (Registry), so `vault` imports no
-  other app.
 
 Without a restore the only such file is one written before a crash and never marked
 sent; its changes are all here already and are skipped.
@@ -840,9 +805,8 @@ sent; its changes are all here already and are skipped.
 | Model | Change |
 |:---|:---|
 | `Machine` | + `last_backup_at`, `last_backup_name`, `backup_problem` (TextChoices: not set up, folder, damaged copy, check failed, other), `backup_problem_at` |
-| `ReceivedBundle` | + `pending_hides` (entry UUID, or `<record type>:<id>` for an image → NSFW; ids only; saved at receipt since slice 7) |
 | `OutgoingBundle` | new (2026-12-21): `sequence`, `data` (the sealed bundle), `created_at`; at most one row, gone once delivered |
-| `SeenBundle` | new (2026-12-22): `machine`, `sequence`, `digest`, `gives_up`, `hides`, `replaced` → Slice 7, Hides read ahead |
+| `SeenBundle` | new (2026-12-22): `machine`, `sequence`, `digest`, `gives_up` → Slice 7, Files after a gap |
 
 ### Code
 - `adapters.py`: `BackupFolder` (list, read, write new, delete a file of this machine);
@@ -881,19 +845,16 @@ sent; its changes are all here already and are skipped.
   edited twice around the backup (unsent then, edited again before the push) catches up
   without a conflict; the restored unsent changes are not sent again, and the other
   machine, which edited that record since, gets no conflict; an own change made on top
-  of the other machine's later bundle applies after it; a hide made after the backup is
-  back before the app starts; a missing or unreadable own bundle makes the restore
+  of the other machine's later bundle applies after it; a missing or unreadable own bundle makes the restore
   refuse; a local edit made after a bundle was written turns its arrival into a
-  conflict, not an overwrite; a local edit (or hide) to a record with an open own
-  conflict is pushed and hides it on the other machine; a peer change on top of a held
+  conflict, not an overwrite; a local edit to a record with an open own
+  conflict is pushed; a peer change on top of a held
   own change applies and later peer bundles go on; a peer change that conflicts with a
   held own change it does not continue (a conflict resolved after the backup) is
-  skipped, its hide applied, and later peer bundles go on; a peer bundle that waits
-  shows a problem, and its hides apply at once; a crash-leftover own file, then an edit
+  skipped, and later peer bundles go on; a peer bundle that waits
+  shows a problem; a crash-leftover own file, then an edit
   of the same record, gives no conflict; own bundles are received once.
 - Architecture: `vault` imports no other app.
-- Every combination of the hide rule (`apply_hide`: here PUBLIC/PRIVATE × incoming
-  NSFW or not × record missing), and how several saved hides combine.
 - Admin button and status in PRIVATE mode only; the canary stays green.
 
 ### Deferred
@@ -917,87 +878,26 @@ restore past a missing own bundle (a lost bundle is slice 7, before the real run
 
 ### What the owner gets
 A restore no longer refuses when two conflicts on one record were resolved on this
-machine between the backup and the restore; unhiding an entry that waits for a hide from
-the other machine says why instead of doing nothing; a hide received from the other
-machine survives a crash followed by a vanished bundle file.
+machine between the backup and the restore.
 
-### The four items (owner, 2026-12-09)
-1. **Known bug** (`services/apply.py`, the own-bundle rollback for a shared conflict
-   slot). After a restore, an own bundle holds record X as an own conflict waiting for
-   the other machine's change it was based on (a "keep here" resolution); a later own
-   bundle (a second "keep here" of X) waits for the slot; the other machine's changes of
-   X conflict with the held own one and are skipped (slice 6 rule), so the later bundle
-   waits for ever and the restore refuses although every file is fine (traced by
-   reading, not run; the exact sequence is in the plan's test). Fix: once an apply pass
-   applies nothing, the lowest own bundle that waits **only** for the slot is applied
-   once without the slot protection: its newer own change takes the slot (the open
-   conflict keeps the newer version, this machine's record stays untouched); then the
-   normal passes resume. Result: the restore finishes, X has one open conflict holding
-   this machine's newest version, and nothing is lost.
-2. **A refused unhide**: when a hide waiting in a received bundle changes what the
-   owner asked (`set_sensitivity` in PRIVATE mode), nothing is written and a domain
-   error says "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại." Today it
-   silently writes something else or nothing.
-3. **Hides saved at receipt**: a peer bundle's verified hides are stored with its
-   `ReceivedBundle` row when it is received (not only once it has to wait), so a crash
-   before apply followed by a vanished file still keeps them. Applying the bundle clears
-   them, as today.
-4. **A missing test**: after a skipped peer change (it conflicts with a held own change
-   it does not continue), later peer bundles still apply.
+### Two own changes for one conflict slot (owner, 2026-12-09)
+After a restore, an own bundle holds record X as an own conflict waiting for
+the other machine's change it was based on (a "keep here" resolution); a later own
+bundle (a second "keep here" of X) waits for the slot; the other machine's changes of
+X conflict with the held own one and are skipped (slice 6 rule), so the later bundle
+would wait for ever. So once an apply pass applies nothing, the lowest own bundle that waits **only** for
+the slot is applied once without the slot protection: its newer own change takes the slot (the open
+conflict keeps the newer version, this machine's record stays untouched); then the
+normal passes resume. Only a slot held by an own change is taken; a slot holding the other machine's version
+keeps its protection, so a restore still refuses until the other machine's bundle that frees it arrives.
 
-### Privacy
-- Item 2 keeps the slice 6 rule (a local unhide cannot beat a waiting hide); only the
-  answer changes. Item 3 keeps hides longer, never shorter (fails closed).
-- The error text names no record; logs carry ids only.
-
-### Tests (written first)
-- Item 1 end to end through `restore_backup`, with the test laptop: the scenario above
-  refuses today; after the fix the restore finishes with the result above, and a
-  following sync from the laptop goes on.
-- Item 2: each way an unhide can be changed by a waiting hide (PUBLIC asked while a
-  PRIVATE hide waits; not NSFW asked while an NSFW hide waits) raises and writes nothing
-  (no new rev, no outbox change); a request the waiting hide does not change works.
-- Item 3: receive a peer bundle with a hide, stop before apply, delete the file: the next
-  sync keeps the entry hidden and shows the problem.
-- Item 4 as stated.
-
-### Settled in the build (review, 2026-12-09)
-- Only a slot held by an own change is taken; a slot holding the other machine's version
-  keeps its protection, so a restore still refuses (as in slice 6) until the other
-  machine's bundle that frees it arrives.
-- Hides saved at receipt are enforced in the receipt transaction. Like slice 6's waiting
-  hides, an entry already PRIVATE by its module default gets the PRIVATE override this
-  way, with no new rev and no outbox change; it stays when the item then conflicts or is
-  skipped (fails closed).
-- The unhide guard refuses even a request equal to the fields here, and is tested over
-  every combination (waiting hide × override × NSFW).
-- Known limit (inference): a hide is judged at receipt against this machine's state
-  before earlier bundles of the same pull apply, so a trial write that clashes with a
-  unique value an earlier bundle would free counts as a hide (fails closed); it stays
-  only if that item then conflicts or is skipped.
-
-### Hides read ahead (owner, 2026-12-21: hide at once, even if sometimes too much)
-What a file of the other machine hides or deletes is hidden here as soon as that file can be read,
-even while it waits or a file before it is missing.
-- **A waiting delete hides**: a tombstone of an entry, or of a type with its own private flag
-  (images), counts as a PRIVATE hide in `verified_hides`. Only in the other machine's bundles: a
-  local hide for a delete in our own given-up files would clash with the peer's send-back.
-- Moving to the trash is not a hide: a PUBLIC entry stays PUBLIC in the trash.
-- **Files that cannot be received yet** (after a gap or an unreadable file; an identity file, ours
-  or the other machine's, does not open; our own push failed on the folder) are remembered in `SeenBundle`:
-  their hides, `gives_up` and SHA-256. It is never a receipt. The digest saves opening a file again
-  (~2 s each, verified); a file with other content is opened again and its hides are added, never
-  taken away.
-- These hides act as any waiting hide (enforced, and they guard an unhide). They end only with a
-  receipt: of that number (merged into the row's `pending_hides`; when the file was replaced since, a hide it no
-  longer holds is inherited like a given-up one; the same bytes read again count as they are now), or of a bundle that gives it up
-  (inherited with the others).
+### Files after a gap
+- A bundle that waits (its file refused, or one before it missing) changes nothing here until it applies (owner,
+  2026-12-22). The files after a gap are opened only to find the bundle that gives the gap up.
+- Each one opened there is remembered in `SeenBundle` (SHA-256 and `gives_up`; never a receipt), so an unchanged file
+  is not opened again at every sync (1–2 s each). Receiving a bundle deletes that machine's rows up to its number.
 - A remembered file that vanished proves a bundle is missing: the problem line and its "nhờ gửi
   lại" button stay.
-- Known limits: with the identity file or our folder failing, reading ahead stops at the first file
-  that does not open. A restored copy older than the reading, when the file has vanished too, does
-  not know the hide (C4 of `docs/plans/sync-safety.md`). A given-up delete that was sent again, then
-  undone by the other machine, comes back hidden (fails closed; the owner unhides it).
 
 ## Slice 8 — A bundle of the other machine lost for good
 
@@ -1007,8 +907,7 @@ stops sync for ever. On the machine that waits, the problem line in admin gets a
 **"Gói N đã mất hẳn: nhờ máy kia gửi lại"**; the next syncs carry the request to the
 machine that wrote it, which sends again, as one bundle, the current state of every
 record its lost bundle and the ones after it held; the waiting machine then gives up the
-lost numbers and goes on. Nothing is overwritten without the rule table; a hide is never
-lost by giving up a bundle.
+lost numbers and goes on. Nothing is overwritten without the rule table.
 
 Two words used below: **W** is the machine whose bundles are lost (the writer), **R**
 the other one.
@@ -1035,9 +934,7 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   conflict as today (plan, 2026-12-09).
 - An incoming version that this machine's own later edits descend from (its outbox chain) is old and
   skipped (2026-12-22; it was own bundles only, which made a false conflict when a record was sent again
-  after the other machine had edited it). From the other machine only when it hides nothing here: a hide
-  was already put on the record at receipt, so such a version still waits as a conflict and the hide is
-  never undone or kept in silence.
+  after the other machine had edited it).
 - New header fields: `gives_up` (a number or null: "I give up my bundles from this
   number up to this one; this bundle carries again what they held") and `asks`
   (machine → number: "please give up your bundles from this number"). A bundle may now
@@ -1074,23 +971,6 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
    taken) clears its `resent_in`, so the next push sends the range again (Phase 5
    review).
 
-### Hides are never lost by giving up (`docs/privacy.md`)
-- A received bundle given up before it applied may hold saved hides (`pending_hides`):
-  each moves to the saved hides of the bundle that gives it up (B; NSFW wins when both
-  hold one), so it stays enforced, and guards an unhide, until B applies, as any waiting
-  hide. B brings the writer's current version, hide included, by the rule table. An
-  entry here that B does not carry (the writer lost it, slice 9) also gets the hide as a
-  local change (new rev, outbox change), so the other machine gets it too. A local change
-  for an entry B carries would only make a false conflict on both machines; a stamp alone
-  is undone by a held version applied later (review; owner, 2026-12-09). The owner can
-  unhide afterwards.
-- A refused bundle (cannot apply): the hides of its items that pass the checks are
-  saved and enforced too; a refused item is skipped and the others' hides still count
-  (`verified_hides`). The refused item's own hide is not taken (Known limit, slice 8).
-- A resend applies the sender's current version, sensitivity included, by the normal
-  rule; a hide made here after (a new local rev) makes it a conflict, where the hide
-  wins as before.
-
 ### Model
 | Model | Change |
 |:---|:---|
@@ -1115,33 +995,18 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   false conflict.
 - An ask above the writer's highest number is ignored; a second loss (the resend bundle
   itself lost) is recovered by asking again from it.
-- A given-up bundle's saved hides stay enforced until the resend applies; those the
-  resend does not carry become local hides sent to the other machine.
 - The canary stays green; admin in PRIVATE mode only.
 
 ### Deferred
 - Giving up automatically after some time (the owner asks, by the button).
 - Known limit: if both machines lose a bundle at once, an ask inside a bundle given up is
   lost; the owner asks again.
-- Settled in slice 9 (→ Slice 9 → Hides, Send-backs): a hide of an entry not here that
-  the resend does not carry ended when the resend applied, so a held version of it
-  applied later showed unhidden; a send-back bundle lost twice lost its content. Slice 9
-  also adds the tests of a held conflict after the resend applied and of a second
-  give-up of a waiting resend carrying moved hides.
+- Settled in slice 9 (→ Send-backs): a send-back bundle lost twice lost its content.
 
 ### Settled in the build (review, 2026-12-09)
-- Three review rounds. Round 1: a given-up hide made a local change for an entry the
-  resend carries, a false conflict on both machines. Round 2: a stamp alone was undone
-  by a held version applied later. Final rule: the hides move to the resend's saved
-  hides (Hides are never lost by giving up, above).
 - The ask is noted at receipt; the pull scan, stuck at S, receives only a later file
   whose `gives_up ≤ S`; an ask, a declaration or a send-back writes a bundle with no
   item. One open `GiveUp` per machine (a partial unique constraint).
-- Known limit (kept, owner 2026-12-09, Phase 5 review; revisit after slice 10, since
-  closing it is a privacy rule change): files the pull scan opens
-  and skips are given up without taking their hides, so a hide in one of them counts
-  only if the resend brings it (as before this slice: files after a gap were never
-  received). A refused item's own hide is not taken either.
 
 ## Slice 9 — Restoring past an own lost bundle
 
@@ -1157,8 +1022,7 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
    what the other machine has not received from them is lost; then "yes".
 2. It applies own bundles below the first lost one (as slice 6), marks every own number
    from it up to the last own number known (highest own file, or this machine's
-   number when its database survived) as given up, takes the hides of the readable
-   given-up files as local hides (Hides, below), records `GiveUp(machine=self, from=K)` to
+   number when its database survived) as given up, records `GiveUp(machine=self, from=K)` to
    declare, and finishes the restore. The next push (number B) carries `gives_up: K`.
 3. **R, on applying B**: gives up W's numbers in [K, B) not applied yet, then sends
    back, in its next push, one item per record it applied from W's bundles in [K, B)
@@ -1174,52 +1038,12 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   naming `--give-up` (giving up would not help). `--give-up` with nothing lost is a
   normal restore.
 
-### Hides
-- The hides in the readable given-up own files (read fail-closed: a version whose trial
-  write fails here counts as a hide, e.g. a "Chính tôi" moved inside them) are taken as
-  local hides (slice 8 rule),
-  only where they change something: an entry here not yet hidden as asked gets the hide
-  as a local change (new rev, outbox change); one already hidden is left alone; an
-  entry not here keeps the hide saved (next bullet) until it arrives. "Already hidden"
-  counts only a real state: not when a waiting bundle's saved hide or an open conflict
-  could explain it (those stamps are provisional and fail closed on a clash), which
-  then gets the local change too (review round 3).
-- **A saved hide of an entry not here outlives its bundle** (both machines; fixes slice
-  8's leftover): when a bundle applies, its saved hides of entries still absent stay on
-  its row; once such an entry is written (a held version retried, "Lấy bản máy kia", a
-  send-back), it gets the hide in the same transaction and the hide leaves the row. Hides
-  only grow (fails closed).
-- **A taken hide that is not honoured becomes a local change** (review, owner
-  2026-12-09): a hide moved to B from given-up bundles (slice 8) or kept for an absent
-  entry, when B applies a version without it or the entry arrives without it, is written
-  as a local change (new rev, outbox change), never a stamp alone: a stamp is undone by
-  the other machine's next edit, and a restored writer no longer has the hide. Honoured
-  means B carries an upsert of that entry whose own version holds the hide (NSFW for an
-  NSFW hide), whatever its outcome here (applied, skipped, conflict, held); a tombstone,
-  a version without it, or one whose sensitivity cannot be judged here (no explicit NSFW
-  or PRIVATE override, and its trial write fails) is not (review rounds 2 and 4: the
-  waiting stamp made every other outcome look honoured; not honoured only costs a local
-  change, so it fails closed). B's own hides are not affected. Cost: an unhide the writer
-  made inside the given-up bundles is undone once (the owner unhides again).
-- Known limit: a hide made after the backup and lost with the disk and the lost bundle
-  is back only when the other machine's resend arrives (as any unsent change lost
-  today).
-- Known limit (inference): when R had applied the given-up bundle holding the hide, W's
-  local hide meets R's later version: one conflict on each machine, the entry hidden on
-  both; the owner keeps either, nothing is lost. A stamp without a new rev would avoid
-  it, but then a hide R never received (R stuck before it) would never reach R.
+- What this machine changed after the backup and the other machine never received (an NSFW mark included) is as it was in
+  the backup; the owner does it again (owner, 2026-12-22).
 - Known limit (inference): if the first own bundle after the backup is the lost one and R
   had applied it and the record changed again since (R's edit, or W's in a later bundle R
   applied), the backup's unsent changes go again and make a conflict on R (R keeps its
   version; nothing is lost).
-- Known limit (review): a given-up own hide, or a kept hide whose entry arrives, of an
-  entry already PRIVATE by its module default makes no local change, so its PRIVATE pin
-  is not kept; a later change of the default (a Person's role) can show it. Waiting
-  hides still pin it (slice 7).
-- Known limit (review, fails closed): when a waiting B is itself given up, all its saved
-  hides move on as taken hides, its own trial-write false hides (slice 7) included, so
-  one of those can become a durable local hide. The same holds for a given-up own file
-  whose PUBLIC version clashes on its trial write here (the owner unhides it).
 
 ### Send-backs
 - A send-back is sent again when its bundle is given up: a declaration from N also
@@ -1237,27 +1061,14 @@ bundles (slice 8's resend, `GiveUp`, `AppliedChange`).
   for a missing link to it open; the owner keeps each one.
 
 ### Tests (written first)
-- Restore `--give-up`: own 4 missing, 5 readable → restored to 3, 4..5 given up, a hide
-  in 5 kept; the other machine, which had applied 4 and 5, sends them back and the
-  restored machine ends equal to it (except the hidden entry's conflict, above); one
-  that had not loses them, as announced.
+- Restore `--give-up`: own 4 missing, 5 readable → restored to 3, 4..5 given up; the other machine, which had applied
+  4 and 5, sends them back and the restored machine ends equal to it; one that had not loses them, as announced.
 - `--give-up` is part of `restore_backup`, run by the owner only (the guard hook).
-- A saved hide of an absent entry: held version written later shows hidden; a send-back
-  lost twice is sent again; slice 8's two leftover tests.
+- A send-back lost twice is sent again.
 
 ### Settled in the build (review, 2026-12-09)
-- Five review rounds, all on hides: (1) a kept hide was a stamp alone and a moved hide
-  was dropped when B brought an older version → `ReceivedBundle.taken_hides` (additive
-  migration, owner) and local changes; (2) the waiting stamp made every outcome look
-  honoured → "honoured" judged on B's own version; (3) a provisional stamp (waiting hide,
-  open conflict) faked "already hidden" → such an entry gets the local change; (4) the
-  given-up own files were read fail-open (a review instruction's error) → fail-closed
-  again, and a child-less trial write that only saved false conflicts was removed.
 - Order of the restore: the given-up rows K..L are written first (an ask from K pulled
-  during the restore is noted), own bundles below K replay, then the hides are taken
-  (their changes base on the replayed rev).
-- A moved hide of an entry B does not carry no longer becomes a local change at receipt
-  (slice 8): it waits with B and is settled by the one rule when B applies.
+  during the restore is noted), then own bundles below K replay.
 - The restore declaration has `asked_at` null (no admin line); an ask meeting it sets
   `asked_at`. `note_ask` compares with the highest own number known, received included.
 
@@ -1269,11 +1080,9 @@ bug first), slice 8 (a bundle of the other machine lost), slice 9 (restoring pas
 lost bundle), slice 10 the real run; the writer sends again rather than the receiver only
 skipping; bundle format version 2 (`earlier_revs`, `asks`, `gives_up`), version 1
 refused (no real sync has run); restoring past an own lost bundle
-gives up every own bundle after it too; a given-up bundle's waiting hides become local
-hides; never give up automatically, only by the owner's button. With the slice 9 plan:
-a saved hide of an absent entry outlives its bundle; given-up own hides become local
-changes only where they change something (accepting one conflict per machine when the
-other machine had them); a send-back is sent again when its bundle is given up.
+gives up every own bundle after it too; never give up automatically, only by the owner's
+button; a send-back is sent again when its bundle is given up. The rules that hid a record before its change
+applied are gone (owner, 2026-12-22: `docs/plans/nsfw-only.md`).
 
 ## The key and turning sync on (S5 of `docs/plans/sync-safety.md`, 2026-12-22)
 
@@ -1342,7 +1151,7 @@ page** (S5b).
   "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi thử lại trước khi bỏ hẳn." No owner text
   mentions a passphrase or `sync_setup`.
 - A folder or file that cannot be read is never taken for a missing one: sync, backup and turning on stop with
-  the folder error. Only the read-ahead of hides skips the one unreadable file and reads the rest.
+  the folder error.
 - `manage.py sync_setup` stays for tests and emergencies, without a passphrase: `--name` (optional; the
   proposed name otherwise). `--passphrase-only` is removed. Code names that say passphrase now mean the
   keys.

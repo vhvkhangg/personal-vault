@@ -118,14 +118,8 @@ Special cases handled in their own selector or service:
   PRIVATE-only selector); a backup copies the whole database file and leaves the
   machine only sealed. Sync apply writes through `vault.replica`, which only the apply may
   import. A conflict where either version is PRIVATE is hidden in PUBLIC mode, including
-  from counts. A hide wins at once (owner, 2026-12-01): when the other machine's version
-  of an entry waiting in a conflict is PRIVATE (or NSFW) and this machine's is PUBLIC,
-  this machine's entry becomes PRIVATE (and NSFW) straight away; the rest of the
-  conflict waits for the owner ([modules/sync.md](modules/sync.md) → Slice 4). The
-  hides of a received bundle apply as soon as it is received, before it is applied,
-  and a local unhide cannot undo them until it is applied: it is refused with a fixed
-  message (Slices 6–7). Giving up a bundle never drops its hides: they move to the
-  bundle that gives it up and stay enforced until that one applies (Slice 8).
+  from counts. A mark made on the other machine shows here once its change applies
+  (owner, 2026-12-22).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path. Decrypted PRIVATE thumbnails are not written to disk where
   Explorer, Photos or Windows Search can show them.

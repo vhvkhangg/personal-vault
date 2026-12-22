@@ -38,13 +38,6 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   the chain out and a restore sends the creation again. The tombstone always travels.
 - **Resend after a restore is incomplete** (new): applying an own bundle again records its
   changes as sent, so a later "send again" carries them.
-- **C13, C6** A hide, or the delete of an entry or image, readable in a file of the other
-  machine but not applied yet, hides the record here: in received bundles that wait and in
-  readable files after a gap (kept in their own table by machine and number, never as a
-  receipt: the highest receipt drives the pull). Same life as today's saved hides.
-- Kept as a known limit (slice 9): a given-up hide of an entry already PRIVATE by its module
-  default does not pin it. Pinning would turn every such record of a lost bundle into a false
-  conflict, for a case that also needs a lost bundle and a later change of role.
 - **C1** A tombstone lists the records it deleted with it (ids and revs); one here that is not
   listed at its rev holds the delete for the owner. A link that is only emptied never asks (2026-12-22).
 - **C2** Every restore moves on to fresh numbers and declares the ones between as given up, so no
@@ -66,7 +59,7 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   of the pictures (`media.md`; owner, 2026-12-22).
 - **A5** "Lấy lại bản cũ": open a backup in a temporary copy, compare it with now, show both
   versions as the conflict page does, and write the chosen one as a normal new change (it
-  syncs). Deleted records too. PRIVATE mode only; taking back never un-hides.
+  syncs). Deleted records too. PRIVATE mode only.
 - **A9, A8** Sample files of the final formats as tests; a test of two data folders and one
   sync folder in separate processes; then the owner's rehearsal (Phase 5 slice 10).
 

@@ -212,11 +212,7 @@ hidden); not set up → 400 with the sync message.
 - Every picture byte goes through `get_media`; never a static file or a file URL.
 - An uploaded file's name is never stored or logged; only a file error echoes it, to
   the same request.
-- A Riêng tư mark set on the other machine hides the image here at once, also while its
-  change waits in a conflict or its received bundle waits (owner, 2026-12-21;
-  [sync.md](sync.md) → Slice 4). It then stops being the main image. Taking the mark off
-  while such a bundle waits is refused: "Ảnh này đang chờ lệnh ẩn từ máy kia: đồng bộ xong
-  rồi thử lại." In an open conflict the owner may take it off, as for entries. Known limit: a bundle behind a missing one is not read yet (as for entries).
+- A Riêng tư mark set on the other machine arrives like any change ([sync.md](sync.md) → Slice 4).
 - Known limit (Claude, 2026-12-14): the original is checked against its `sha256` when
   opened; the small picture is not. Someone who can write to the Drive folder could put
   one sealed small picture in place of another sealed by the same machine key. That is
@@ -334,7 +330,7 @@ them. That cannot be built on Google Drive:
 
 ### Code
 `sync` may not import `media` (media already imports sync), so `media` registers what it does before a
-backup, after an automatic sync and for the page (Pattern: Registry, as `vault.hide_guards`). One that fails is
+backup, after an automatic sync and for the page (Pattern: Registry, as `vault.index_hooks`). One that fails is
 logged by its error type and stops nothing: the page opens without its lines.
 
 ### Privacy

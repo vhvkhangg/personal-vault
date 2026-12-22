@@ -7,9 +7,10 @@ section of its own behind the PIN. Replaces `docs/privacy.md` slice by slice; th
 ## The rule
 1. **An entry is hidden only when it is marked NSFW.** No other level, no default per module, no "Riêng tư" on a
    picture, no level per Reader folder. Finance, people in real life, "Chính tôi" and the journal show like the rest.
-2. **Only stories, films, people and accounts can be NSFW.** What belongs to one (pictures, history, chunks) goes with it.
+2. **Only stories, films, people and accounts can be NSFW.** What belongs to one (pictures, history) goes with it.
 3. **A normal page is the same whether the PIN was entered or not.** It never shows, counts, suggests, links to or answers from
-   an NSFW entry. NSFW entries have their own section with their own lists, search, trash, export and questions to the AI.
+   an NSFW entry. NSFW entries have their own section with their own lists, search, trash and export.
+   **The AI has no part in it** (owner, 2026-12-22): nothing NSFW is indexed for questions, and marking an entry drops its chunks.
    Inside it, links to normal entries work as usual.
 4. **The section opens with the PIN** and closes after 10 minutes without use, with the lock button and when the app
    restarts, as today.
@@ -45,15 +46,17 @@ bundles, the login password.
 - **N1 Sync without hides**: remove hide keys, `SeenBundle` hides, `pending_hides`, `taken_hides`, `record_hides`, and the checks that refuse an
   unhide. `SeenBundle` itself stays only if the gap notice needs it. Conflicts, delete lists, give-up and fresh numbers do not change.
 - **N2 One rule**: `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
-  Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN. A migration drops the columns.
-- **N3 The NSFW section**: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash, export and AI
-  follow it; the admin opens without the PIN. The leak scan stays, with NSFW as its only case, and gets much smaller.
+  Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN;
+  the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
+- **N3 The NSFW section**: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export
+  follow it (questions to the AI exist only on normal pages); the admin opens without the PIN. The leak scan stays, with NSFW as its only case, and gets much smaller.
 - **N4 Restore** (rest of S7): damaged or missing database, new computer, picture keys.
-- Then S8–S11 of `sync-safety.md`, unchanged but simpler.
+- Then S8–S11 of `sync-safety.md`, unchanged but simpler, and **choosing per field in a conflict** (owner, 2026-12-22): added beside
+  "Giữ bản máy này" and "Lấy bản máy kia", which stay.
 
 N1 comes first: nothing real is in the app yet, so hiding a little later in between harms nobody.
 
-## Ask-first items this design asks for
+## Ask-first items (approved by the owner with this design, 2026-12-22)
 - The privacy rules change as above (`docs/privacy.md`, `.claude/rules/privacy.md`, `AGENTS.md` hard rule 1).
 - The bundle format loses the two dropped fields; no real bundle or backup exists.
 - The migrations of N1 and N2 drop columns. Only development data exists: an entry marked Riêng tư there shows afterwards.

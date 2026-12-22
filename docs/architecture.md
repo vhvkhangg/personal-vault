@@ -73,7 +73,7 @@ flowchart BT
   The exceptions are named, each with its reason, in `ALLOWED_NAMES` of
   `backend/tests/test_architecture.py`: the shared base records and enums of
   `vault.models`, the shared schemas and admin kit, the registries (`vault.kinds`,
-  `vault.index_hooks`, `vault.record_checks`, `vault.hide_guards`,
+  `vault.index_hooks`, `vault.record_checks`,
   `assistant.entry_sources`, the portability exporters and importers) and
   `people.imports` (the credit columns of the CSV/JSON import,
   [modules/portability.md](modules/portability.md)).
@@ -85,9 +85,7 @@ flowchart BT
 - Cross-cutting apps never import feature apps. Feature apps register their handlers
   (exporter, RAG source) into the cross-cutting app's registry in `AppConfig.ready()`
   (Registry pattern). `sync` reads every synced model through `vault.internal` by the
-  record table's rules ([modules/sync.md](modules/sync.md) → Slice 2); its one hook is
-  `vault.hide_guards`, which tells `vault` that a waiting hide forbids an unhide
-  (Slice 6). An architecture test checks that `vault` imports no other app.
+  record table's rules ([modules/sync.md](modules/sync.md) → Slice 2). An architecture test checks that `vault` imports no other app.
 - `assistant` may import `reader` (`selectors`, `sources`, `scan_hooks`) and `vault`
   (`index_hooks`, `selectors`, `services`) and nothing else; `reader` learns of new
   scans' consumers only through its `scan_hooks` registry, `vault` of entry writes'

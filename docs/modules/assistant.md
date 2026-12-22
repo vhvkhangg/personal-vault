@@ -256,7 +256,7 @@ Numbers use a space as the thousands separator (`1 024`), as the scan message.
 ### Design
 - `shared/markdown/sections.py` (`page_sections`, `Section`), `frontmatter.py`
   (`frontmatter_text`, moved); the link-text rule shared with `render.py`.
-- `apps/reader/scan_hooks.py` (Registry pattern, like `vault.hide_guards`): `register`
+- `apps/reader/scan_hooks.py` (Registry pattern, like `vault.index_hooks`): `register`
   and the hooks list; `scan_source` calls each hook with the source key and the
   `ScannedText` list inside its transaction. `reader` still imports no other app.
 - `apps/assistant/`: `apps.py` (registers `indexing.index_source` as a scan hook),
@@ -362,17 +362,14 @@ searched, an exact title first.
   `vault.internal`, `api` or `admin`. Logs carry entry ids, kinds and counts only.
 
 ### Keeping the index in step
-- `vault/index_hooks.py` (Registry + Observer, like `vault.hide_guards`): `register(hook)`
+- `vault/index_hooks.py` (Registry + Observer): `register(hook)`
   and `hooks()`; `IndexedEntry(id, kind, live, sensitivity, title, other_names, tags)`.
   `vault.indexing.index_entry` builds it after the search document (primary name text,
   other names in order, tag names) and calls every hook, inside the caller's
   transaction. `vault` still imports no other app.
 - Every path that can change an entry's text, tags, sensitivity or trash state already
   calls `index_entry` (create, `save_with_stamp`, tag rename and delete, sync
-  `write_received`, `delete_received` of a tag), except three sync paths that update
-  `nsfw` or `sensitivity_override` directly: `replica.stamp_pending_hide`,
-  `replica.write_chosen` (re-hiding after the chosen version is written) and
-  `replica.hide_entry`. Each calls `indexing.index_entry(entity_id)` after its update.
+  `write_received`, `delete_received` of a tag).
 - `assistant.indexing.index_entry_chunks(entry)` (the hook): kind not registered in
   `entry_sources` → nothing; not live, or the module's source returns `None` → delete
   the entry's chunks; else build the sections, cut them, and save them through the same

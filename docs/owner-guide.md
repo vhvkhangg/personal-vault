@@ -341,8 +341,7 @@ hai máy kịp đồng bộ. App không tự chọn hộ anh.
 1. Admin → **Đồng bộ → Xung đột**: mở dòng đó, app hiện hai bản cạnh nhau.
 2. Bấm **Giữ bản máy này** hoặc **Lấy bản máy kia**. Lựa chọn có hiệu lực ngay ở máy
    này; lần đồng bộ tới, máy kia tự đóng xung đột của nó.
-   Trong lúc chờ anh chọn, mục hay ảnh mà máy kia đã đặt Riêng tư hoặc đã xóa sẽ tự ẩn ở
-   chế độ công khai trên máy này. Giữ bản máy này rồi thì mở lại công khai được.
+   Trong lúc chờ anh chọn, bản ở máy này giữ nguyên.
 3. Nếu lựa chọn đó xóa hẳn một bản ghi, app hỏi lại một lần, vì xóa là xóa trên cả hai
    máy.
 
