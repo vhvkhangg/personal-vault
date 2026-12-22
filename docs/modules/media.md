@@ -261,7 +261,7 @@ mode only) has one line that says so:
    sync with something to send, or the next backup, puts the file back.
 5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải hoặc thiếu
    chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
-6. No image at all: "Ảnh: chưa có ảnh nào." and no second line.
+6. No image at all: "Ảnh: chưa có ảnh nào." and no second line. Sync not turned on yet: neither line.
 
 ### Why the app keeps the pictures itself
 The approved design only counted the pictures that exist online alone and told the owner how to keep
@@ -300,17 +300,26 @@ them. That cannot be built on Google Drive:
 - **Kept when**:
   - an image is added: written to Drive as today, then here. If only the copy here fails, the image is
     added all the same and the copy is made later;
-  - a picture is opened that is not here: read from Drive, shown, kept;
-  - in the background, after each automatic sync (at start and every 15 minutes), newest first, for at
-    most 5 minutes a run. A file that cannot be read is skipped until the next run.
-- **Checked first**: a file is kept only if it opens, and an original only if it matches its `sha256`. A
-  copy here that no longer opens is replaced by a good one from Drive.
-- **Opening** a picture looks here first, then on Drive. So a kept picture opens with the folder gone or
-  Drive closed; adding still needs the folder. Sync must still be turned on for both.
-- **Room**: nothing is kept that would leave less than 5 GB free on the disk of the data dir, so
-  pictures never crowd out the database.
-- **The folder stays free**: the background run holds the sync folder for one file at a time, so "Đổi thư
-  mục" is refused for seconds at most.
+  - a picture is opened that is not here: read from Drive, shown, kept (in PUBLIC mode too: the copy is
+    sealed). If keeping it fails, it is shown all the same;
+  - in the background, after each automatic sync and its backup check (at start and every 15 minutes), also
+    when that sync failed: newest image first, its small picture before its original, no new file started
+    after 5 minutes. A file that cannot be read is skipped until the next run. Pictures whose key does not
+    open here are not read at all, so a missing key never downloads the same files again and again.
+- **Checked first**: a file read from Drive is kept only if it opens, and an original only if it matches its
+  `sha256`. A copy here that no longer opens, or does not match, is replaced by a good one from Drive when
+  the picture is opened.
+- **Opening** a picture looks here first, with the key kept in the database, and then touches nothing in the
+  sync folder. When that does not give the picture, it is read from Drive as before, and the answer is
+  Drive's. So a kept picture opens with the folder gone or Drive closed; adding still needs the folder. Sync
+  must still be turned on for both, which is asked first.
+- **Room**: nothing is kept while the disk of the data dir has less than 5 GB plus 31 MB (one largest picture,
+  sealed) free, so keeping never leaves less than 5 GB for the database. One rule for every way of keeping and
+  for the page's "tạm ngừng tải" (GB = 1024³ bytes).
+- **The folder stays free**: the background run only reads the sync folder and never holds it, so it never
+  makes "Đổi thư mục" refuse. Each file is read from the folder chosen at that moment, and the check
+  above refuses a wrong one. (Claude, 2026-12-22, plan: holding it file by file would have refused nearly
+  every click for the 5 minutes.)
 - **Counted**: every image row of this machine, those of trashed entries included. An image is here when
   both its files are.
 - Copies are never deleted, as on Drive: a restored backup finds its pictures. Deleting an image removes
@@ -324,7 +333,8 @@ them. That cannot be built on Google Drive:
 
 ### Code
 `sync` may not import `media` (media already imports sync), so `media` registers what it does before a
-backup, after an automatic sync and for the page (Pattern: Registry, as `vault.hide_guards`).
+backup, after an automatic sync and for the page (Pattern: Registry, as `vault.hide_guards`). One that fails is
+logged by its error type and stops nothing: the page opens without its lines.
 
 ### Privacy
 - Both lines are shown in PRIVATE mode only: they count PRIVATE images. PUBLIC mode has no such number.
@@ -336,11 +346,13 @@ backup, after an automatic sync and for the page (Pattern: Registry, as `vault.h
 - Keys: own key kept when made; the other machine's kept at a backup; one that does not open is not kept
   and is tried again; wrong names and big files ignored; a missing file put back with the same bytes; a
   different file or copy never replaced, and pictures of either key open; no new key while a copy exists;
-  a folder that fails does not fail the backup; PUBLIC answers the same with and without a kept copy.
+  a folder that fails does not fail the backup; PUBLIC answers the same with and without a kept copy; an
+  upload never replaces a different kept key.
 - Round trip: add an image, back up, empty `PV-Media/keys` and the key table, restore, open the image.
 - Pictures: kept on upload, on opening and in the background; upload succeeds when the copy fails; newest
-  first; the 5 minutes; 5 GB (just under, just over); an unreadable file skipped; a wrong `sha256` not
-  kept; a damaged copy replaced; opened with the folder gone; changing folder during a run; same sealed bytes.
+  first; the 5 minutes; the room (just under, just over); an unreadable file skipped; a key that does not open:
+  nothing read; a wrong `sha256` not kept; a damaged copy replaced; opened with the folder gone; changing
+  folder during a run; same sealed bytes.
 - Page: each text above with its numbers, trashed entries counted, nothing in PUBLIC mode; canary.
 
 ### Limits and deferred

@@ -15,9 +15,8 @@ session-start hook prints it every time.
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S5 done 2026-12-22; now S6 (`docs/modules/media.md`, approved 2026-12-22):
-  S6a, image keys in backups, done 2026-12-22; next S6b, pictures kept on each machine, spec
-  approved, step: write the plan (one test line to
-  add with it: an upload never replaces a different kept `MediaKey`) and implement), reviewed by Codex while its plan lasts → 5. the
+  S6a, image keys in backups, done 2026-12-22; next S6b, pictures kept on each machine,
+  step: implementing, `docs/plans/pre9-14-kept-pictures.md`), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;
