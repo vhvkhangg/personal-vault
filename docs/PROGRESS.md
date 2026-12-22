@@ -15,7 +15,7 @@ session-start hook prints it every time.
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S4
-  done 2026-12-22; next S5, its plan to write), reviewed by Codex while its plan lasts → 5. the
+  done 2026-12-22; now S5a the key, plan `docs/plans/pre9-11-key.md`, then S5b turning on from the page), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data

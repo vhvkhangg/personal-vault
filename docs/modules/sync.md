@@ -1286,3 +1286,100 @@ hides; never give up automatically, only by the owner's button. With the slice 9
 a saved hide of an absent entry outlives its bundle; given-up own hides become local
 changes only where they change something (accepting one conflict per machine when the
 other machine had them); a send-back is sent again when its bundle is given up.
+
+## The key and turning sync on (S5 of `docs/plans/sync-safety.md`, 2026-12-22)
+
+### What the owner gets
+Nothing to type or remember. On the sync page (admin now, Phase 9 later), before sync is on: the
+folder the app found and the name it proposes for this machine, and one button "Bật đồng bộ". On the
+second machine the same page says it will join the machine already in the folder; the same button.
+No passphrase, no `.env`, no command. Built in two slices: **the key** (S5a), then **turning on from the
+page** (S5b).
+
+### The key (S5a)
+- The app makes the key itself: `pv1-` + the UTC time (`yyyymmddhhmmss`) + `-` + 52 base32 characters
+  (32 random bytes, `secrets`), e.g. `pv1-20261222083000-K7QF…`. It is used exactly where the passphrase
+  was: sealing does not change (age passphrase), so bundles, identity files, backups and image keys keep
+  their format.
+- **Each key has its own file** in the sync base folder (the folder holding `PV-Sync`, `PV-Backup`,
+  `PV-Media`): `PV-Chia-khoa-<yyyymmdd of the key>-<its first 8 random characters>.txt` (when another key
+  holds that name, the whole random part), written once with the fixed text below and never rewritten,
+  replaced or removed by the app. A key file is the source; the ring in Windows Credential Manager (the
+  entry that held the passphrase, one key per line) is each machine's copy: written only with keys that
+  have a file, at most 15 (the oldest), repaired from the files at the next read when a write was lost
+  or failed (a failure is logged without the key, never an error).
+- **The keys known** are the union of that ring and every well-formed "Chìa khóa: pv1-…" line in every
+  readable `PV-Chia-khoa*.txt` (copies Drive renamed in a clash included; any other line is ignored). One
+  service reads them for every use (sync, backup, restore, apply, image keys) and writes back what is
+  missing: the ring gets the union; a generated key the ring has but no file holds gets its file (a ring
+  line that is not a generated key, such as an old passphrase, is never published). Repairs run only once
+  the machine is set up; turning on reads without writing until its checks pass, and the status page only
+  reads. A folder that cannot be read leaves the ring as it is; opening still works with the ring when a
+  file cannot be written, only sealing waits.
+- **Order**: by the time inside the key, then by text (a ring line that is not a generated key, such as a
+  test secret, comes first). Opening tries each in turn. **Sealing uses the oldest key that has a key file
+  in the folder** (read back after writing), so the other machine can always get it; if no key has a
+  file and none can be written, nothing is sealed (the folder error). Two keys appear only when both
+  machines turned on before Drive caught up; both are kept, and both machines end up sealing with the
+  older one.
+- **Turning on decides the key**: keys known → use them. None, and the folder holds no file in `PV-Sync`,
+  `PV-Backup` or `PV-Media` → make one (first machine). None, but the folder already holds data → nothing is
+  saved: "Thư mục đồng bộ đã có dữ liệu nhưng chưa thấy chìa khóa. Google Drive đang tải thì đợi một lát
+  rồi bấm lại; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục này." Order: the key file
+  (new key only, read back), then the machine in the database, then the ring; the identity file is claimed
+  at the first sync, as today. Turning on again on a machine already set up keeps its machine and name.
+  The rule that nothing is sealed before the keys open every other machine's identity file stays (slice 2).
+- The key file (UTF-8), fixed text, then the key:
+
+  ```
+  Đây là chìa khóa của Personal Vault. Nó mở các gói đồng bộ, bản sao lưu và ảnh trong thư mục này.
+  Đừng xóa hay sửa file này. Ai có file này thì đọc được dữ liệu của bạn.
+  Máy mới hoặc máy hỏng: cài Personal Vault, bật đồng bộ với thư mục này; app tự lấy chìa khóa ở đây.
+  Có thể có vài file chìa khóa (hai máy bật đồng bộ cùng lúc): giữ tất cả.
+  Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org), dùng chìa khóa làm
+  passphrase. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là SQLite. Ảnh trong PV-Media mở bằng
+  khóa ảnh trong PV-Media/keys (cũng mở bằng chìa khóa này).
+
+  Chìa khóa: pv1-…
+  ```
+- Messages (fixed): own identity file that no key opens: "Chưa mở được file nhận diện của máy này
+  bằng các chìa khóa đang có. Google Drive đang tải thì đợi một lát; nếu vẫn vậy, chép các file
+  PV-Chia-khoa từ máy kia vào thư mục đồng bộ." Another machine's identity file: "Chưa mở được dữ liệu
+  của máy kia bằng các chìa khóa đang có. Google Drive đang tải thì đợi một lát; nếu vẫn vậy, chép các
+  file PV-Chia-khoa từ máy kia vào thư mục đồng bộ." Not set up: "Máy này chưa bật đồng bộ: bấm “Bật
+  đồng bộ” ở trang Đồng bộ." A bundle no key opens: "gói số {sequence} không mở được (file hỏng, chưa tải
+  xong hoặc thiếu chìa khóa của máy kia)". A refused restore that lists own bundles it cannot open adds:
+  "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi thử lại trước khi bỏ hẳn." No owner text
+  mentions a passphrase or `sync_setup`.
+- `manage.py sync_setup` stays for tests and emergencies, without a passphrase: `--name` (optional; the
+  proposed name otherwise). `--passphrase-only` is removed. Code names that say passphrase now mean the
+  keys.
+- Privacy: the key is never logged, shown on a page or put in the database or a URL; it lives in
+  Credential Manager and the key files only (owner, 2026-12-21: a leak is the lesser harm than a lost key).
+  `sensitive_variables` covers it as it covered the passphrase.
+- Known limits: a key is lost only when its file and every machine holding it are lost. Credential
+  Manager holds about 15 keys; more are read from the files each time. Restoring onto a new machine from
+  the page is S8 (C9); the command needs turning on first, as today.
+
+### Turning on from the page (S5b)
+- **The folder is kept by the app**, not in `.env`: the chosen sync base folder is one line in
+  `sync-folder.txt` in the data dir (a property of this computer, so a restored database never brings
+  the other machine's path). Development and tests keep their fixed `SYNC_DIR`, which is then the only
+  folder offered; `PV_SYNC_DIR` is no longer read.
+- **Finding Google Drive**: the candidates are `<X>:\My Drive` and `<X>:\Drive của tôi` on each drive
+  letter, and the same two names in the user's home folder (mirror mode); a candidate that already holds
+  `PersonalVault` comes first. The proposal is `<candidate>\PersonalVault` (made at turn-on). None found:
+  "Chưa thấy Google Drive for desktop trên máy này. Cài và đăng nhập Google Drive rồi bấm “Tìm lại”, hoặc
+  dán đường dẫn một thư mục khác." with a path field. The data dir and the sync folder never hold each
+  other (the existing check).
+- **The name**: `laptop` when Windows reports a system battery, else `desktop`, then `-` and the first
+  6 hex characters of the machine id (`laptop-7f3a9c`), so two machines never propose the same name even
+  before Drive caught up (C2); a name already claimed in the folder takes 8, then 10 characters. It can be changed on the page until the first bundle is sent (the
+  existing rule).
+- **The page**: before turning on, the folder (or the field), the name, and what will happen ("Đây là
+  máy đầu tiên." or "Máy này sẽ nối với máy “laptop-7f3a9c” đã có trong thư mục."), one button. After: the
+  name, the folder, and whether the key is in both places ("Chìa khóa: có ở máy này và trong thư mục
+  đồng bộ."). Changing the folder later is allowed before the first bundle is sent, and afterwards only to
+  a folder holding this machine's identity file (Drive moved): else "Thư mục này không có dữ liệu đồng
+  bộ của máy này. Chọn đúng thư mục Google Drive đang dùng."
+- Every button is a POST in PRIVATE mode; the page shows no key and no record value.

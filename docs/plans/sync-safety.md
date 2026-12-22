@@ -20,7 +20,8 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 ## The key
 - The app makes the secret itself (random, long) and uses it where the passphrase was; sealing
   does not change. It is kept in three places: Windows on each machine, and a readable file
-  `PV-Chia-khoa.txt` in the owner's Drive folder. Each machine writes back a missing copy.
+  `PV-Chia-khoa-….txt` per key in the owner's Drive folder, written once and never rewritten (2026-12-22).
+  Each machine writes back a missing copy, and seals only with a key whose file is in the folder.
 - The file says in a few Vietnamese lines what it is and how to open a backup without this app
   (age, gzip, SQLite are open formats).
 - Cost, accepted by the owner: whoever gets into the Google account can read everything.
