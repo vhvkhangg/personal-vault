@@ -16,27 +16,18 @@ Làm một lần cho laptop, một lần cho máy bàn.
 
 1. Cài [uv](https://docs.astral.sh/uv/), Git và Google Drive for desktop. Trong thư mục
    repo chạy `uv sync`.
-2. Chọn một thư mục trong Google Drive mà cả hai máy cùng thấy, ví dụ
-   `G:\My Drive\PersonalVault`. Tạo tệp `.env` ở thư mục repo (chép từ `.env.example`)
-   và thêm dòng: `PV_SYNC_DIR=G:\My Drive\PersonalVault`. App tự tạo `PV-Sync` và
-   `PV-Backup` bên trong; `PV-Media` (ảnh) có từ lần thêm ảnh đầu tiên. Nên bấm chuột
-   phải vào thư mục đó trong Explorer → **Available offline** (Luôn giữ trên thiết bị)
-   để ảnh mở ngay, không phải chờ Drive tải.
-3. Tạo cơ sở dữ liệu và tài khoản đăng nhập (mật khẩu ít nhất 12 ký tự):
+2. Tạo cơ sở dữ liệu và tài khoản đăng nhập (mật khẩu ít nhất 12 ký tự):
    ```powershell
    $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py migrate; uv run python backend/manage.py createsuperuser
    ```
-4. Bật đồng bộ (app chưa chạy):
-   ```powershell
-   $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py sync_setup
-   ```
-   App tự đặt tên máy (ví dụ `laptop-7f3a9c`) và tự tạo chìa khóa, không hỏi gì.
-5. Mở app bằng `scripts\start.cmd`. Trình duyệt mở `http://127.0.0.1:8765/admin/`; đăng
+3. Mở app bằng `scripts\start.cmd`. Trình duyệt mở `http://127.0.0.1:8765/admin/`; đăng
    nhập. Lần đầu app hỏi một **PIN 6 số** (khác mật khẩu đăng nhập).
+4. Vào **Đồng bộ → Máy này**, bấm **Bật đồng bộ**. App đã tự tìm thấy Google Drive và chọn
+   sẵn thư mục, tên máy; không phải điền gì. Nên bấm chuột phải vào thư mục `PersonalVault`
+   trong Explorer → **Available offline** (Luôn giữ trên thiết bị) để ảnh mở ngay, không
+   phải chờ Drive tải.
 
-**Máy thứ hai**: đợi Google Drive tải xong thư mục đó, rồi làm lại 1–5 với **cùng thư mục
-Drive**. App tự lấy chìa khóa của máy thứ nhất. Nếu app báo chưa thấy chìa khóa hoặc chưa đọc
-được file, đợi Drive thêm một lát rồi chạy lại; chưa có gì bị lưu sai.
+**Máy thứ hai**: đợi Google Drive tải xong thư mục `PersonalVault`, rồi làm lại 1–4.
 Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu từ máy kia sang): ở lần đồng bộ
 đầu tiên, máy thứ hai tự nhận hết dữ liệu của máy thứ nhất.
 
@@ -301,7 +292,8 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
 - Cần thêm model viết câu trả lời (một lần mỗi máy; laptop đã có): mở PowerShell chạy
   `ollama pull qwen3.5:4b` (tải khoảng 3,3 GB). Mọi thứ chạy trên máy, không gửi đi đâu.
   Máy bàn có card đồ họa nên dùng model lớn hơn, `qwen3.5:9b` (6,6 GB, đã tải sẵn): thêm
-  dòng `PV_ANSWER_MODEL=qwen3.5:9b` vào tệp `.env` ở thư mục repo rồi mở lại app. Câu đầu
+  dòng `PV_ANSWER_MODEL=qwen3.5:9b` vào tệp `.env` ở thư mục repo (chưa có thì chép từ
+  `.env.example`) rồi mở lại app. Câu đầu
   tiên chờ nạp model khoảng 2 phút, các câu sau thường dưới 10 giây.
 - Ở trang kết quả tìm, bấm **Hỏi trợ lý**; gõ câu hỏi (tối đa 500 ký tự), chọn **Hỏi về**
   (mặc định Tất cả) rồi bấm **Hỏi**. Trang hiện bước đang làm, thời gian đã chạy và chữ

@@ -242,9 +242,9 @@ them), what this machine last sent, and any problem in plain words ("the other m
 uses another passphrase", "waiting for laptop's bundle 12"). Nothing is applied yet.
 
 ### The folder
-- `PV_SYNC_DIR` in `.env`: the folder inside Google Drive for desktop (for example
-  `G:\My Drive\PersonalVault`); the app uses `PV-Sync\` in it and creates it if missing.
-  Not set: the button says so and does nothing. Development uses its
+- The folder inside Google Drive for desktop the owner chose (S5b below, for example
+  `G:\My Drive\PersonalVault`); the app uses `PV-Sync\` in it and creates that if missing.
+  None chosen: the button says so and does nothing. Development uses its
   own folder under the dev data dir unless `PV_DEV_SYNC_DIR` is set; tests a temp dir.
   The app never deletes, renames or rewrites a bundle there.
 - Files the app reads: `<machine>-<6-digit sequence>.age` and `<machine>.machine.age`.
@@ -302,9 +302,10 @@ For the other machine's files, in sequence order:
   numbers, times, counts and the fixed messages only.
 - The real app refuses to start, before it creates any file, when the sync folder and the
   data dir are the same or one is inside the other (resolved, case ignored; 2026-12-21):
-  "Thư mục đồng bộ (PV_SYNC_DIR) và thư mục dữ liệu (PV_DATA_DIR) không được trùng hay nằm
-  trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Sửa file .env rồi mở lại app."
-- The folder paths come from `.env`/settings; Claude never reads or writes the real
+  "Thư mục đồng bộ (trong file sync-folder.txt) và thư mục dữ liệu (PV_DATA_DIR) không được
+  trùng hay nằm trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Xóa file sync-folder.txt
+  trong thư mục dữ liệu, hoặc sửa PV_DATA_DIR trong file .env, rồi mở lại app."
+- Claude never reads or writes the real
   Drive folder (as for the real data dir); development and tests use their own.
 
 ### Tests (written first)
@@ -328,8 +329,8 @@ For the other machine's files, in sequence order:
   that no longer opens and asks for the old passphrase); a temporary file left by a
   crash mid-write stays in the folder, sealed and ignored.
 
-Decisions (owner, 2026-12-01): the folder is `PV_SYNC_DIR` in `.env`, filled in by the
-owner for real use (slice 8), with `PV-Sync` inside; slice 3 syncs on the button and the
+Decisions (owner, 2026-12-01): the folder is chosen by the owner (since S5b on the page),
+with `PV-Sync` inside; slice 3 syncs on the button and the
 command, automatic sync comes with applying (slice 4); a `<machine>.machine.age` file
 proves the shared passphrase and refuses a second machine with the same name; the app
 never deletes or rewrites a bundle (clearing old ones later, with backups); a missing
@@ -1040,7 +1041,7 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   (machine → number: "please give up your bundles from this number"). A bundle may now
   hold no item when it carries a header field.
 - `version` becomes 2; version 1 is refused as "gói lạ" (no real bundle exists yet:
-  the owner has not set `PV_SYNC_DIR`, assumption to confirm).
+  assumption to confirm).
 
 ### Lost on the way: R asks, W sends again
 1. **R, the owner**: the problem line for W at number N (kinds gap, unreadable, unknown
@@ -1265,7 +1266,7 @@ Decisions (owner, 2026-12-09): split into slice 7 (the slice 6 review items, the
 bug first), slice 8 (a bundle of the other machine lost), slice 9 (restoring past an own
 lost bundle), slice 10 the real run; the writer sends again rather than the receiver only
 skipping; bundle format version 2 (`earlier_revs`, `asks`, `gives_up`), version 1
-refused (no real sync has run: `PV_SYNC_DIR` not set); restoring past an own lost bundle
+refused (no real sync has run); restoring past an own lost bundle
 gives up every own bundle after it too; a given-up bundle's waiting hides become local
 hides; never give up automatically, only by the owner's button. With the slice 9 plan:
 a saved hide of an absent entry outlives its bundle; given-up own hides become local
@@ -1376,6 +1377,8 @@ The sync page is admin → Đồng bộ → Máy này (Phase 9 moves it).
   thử dùng thư mục cố định, không đổi được."), and `sync-folder.txt` neither read nor written.
 - No file, or a line that is not a full path: no folder chosen ("Chưa chọn thư mục đồng bộ: mở trang Đồng bộ để
   chọn."). A file that cannot be read is the folder error, never "not chosen".
+- The kept folder is checked again at every use: inside the vault or overlapping the data dir (the vault moved,
+  the file was edited) it is the folder error, and the page still offers another folder.
 - **A chosen folder that is gone is never made again**: only turning on or changing the folder creates it. Later
   a missing folder is the folder error for sync, backup and pictures (nothing sealed, nothing written, the ring
   still opens), or a moved Drive would leave the app writing to a place nobody syncs.
@@ -1400,16 +1403,16 @@ The sync page is admin → Đồng bộ → Máy này (Phase 9 moves it).
 | Sync data or a key file, no identity file | "Thư mục đã có dữ liệu đồng bộ: máy này sẽ dùng chung." |
 | Cannot be read | "Chưa đọc được thư mục này. Đợi Google Drive tải xong rồi bấm “Tìm lại”." |
 | Changing folder: holds this machine's name | "Có dữ liệu đồng bộ của máy này." |
-| Changing folder, a bundle already sent, name absent | "Không có dữ liệu đồng bộ của máy này." |
+| Changing folder, the machine settled, name absent | "Không có dữ liệu đồng bộ của máy này." |
 
 The text is a preview; the button checks everything again (S5a "Turning on decides the key").
 
 #### Which path is accepted
 A pasted path is trimmed and loses the quotes around it. Refused, with nothing written:
 - empty: "Dán đường dẫn thư mục vào ô.";
-- not a full path, or with a control character: "Đường dẫn phải đầy đủ, bắt đầu bằng ổ đĩa. Ví dụ: G:\My
+- not a full path on a drive letter (a network share, `\\?\C:\…`), or with a control character: "Đường dẫn phải đầy đủ, bắt đầu bằng ổ đĩa. Ví dụ: G:\My
   Drive\PersonalVault.";
-- neither it nor its parent exists: "Không thấy thư mục này, cả thư mục chứa nó cũng không có. Kiểm tra lại đường
+- neither it nor its parent exists, or a character Windows forbids: "Không thấy thư mục này, cả thư mục chứa nó cũng không có. Kiểm tra lại đường
   dẫn." (only the last folder is ever created);
 - a file: "Đường dẫn này là một file, không phải thư mục.";
 - the same as, inside or around the data dir: "Thư mục đồng bộ và thư mục dữ liệu của app không được trùng hay nằm
@@ -1419,28 +1422,36 @@ A pasted path is trimmed and loses the quotes around it. Refused, with nothing w
 
 #### Turning on and the name
 - Order: every check, then the folder and the new key's file, `sync-folder.txt`, the machine, the ring. A stop
-  half-way is finished by pressing again: the key is taken from its file. Turning on or changing the folder never
-  runs beside a sync ("Đang đồng bộ; thử lại sau ít giây."). `sync-folder.txt` cannot be written: "Không lưu được
-  thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi bấm lại."
+  half-way is finished by pressing again: the key is taken from its file. Turning on, changing the folder and
+  renaming never run while a sync, a backup or a picture upload uses the folder ("Đang đồng bộ; thử lại sau ít
+  giây."); this holds inside the app, not for a sync started by hand from a command window. `sync-folder.txt`
+  cannot be written: "Không lưu được thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi bấm lại."
 - **The name**: proposed as in S5a: `laptop` when Windows reports a system battery, else `desktop`, then `-` and 6
   random hex characters (the first of the machine id when the app names the machine itself), so two machines
   never propose the same name even before Drive caught up (C2); a name already claimed in the folder takes 8, then 10
   characters. The owner may type another (trimmed, made lower case; empty → the proposed one). A name whose identity
   file another machine has in the folder: "Tên “desktop” đã có trong thư mục đồng bộ. Đặt tên khác, ví dụ
   laptop-7f3a9c."
-- Until the first bundle is sent the page has "Tên máy này" with "Đổi tên" ("Đã đổi tên máy thành “…”."), the
-  same rules; this is also the way out when both machines were given one name.
+- A machine is **settled** once it sent a bundle, received one of its own back, or left its identity file in the
+  folder (the first sync or backup). Until then the page has "Tên máy này" with "Đổi tên" ("Đã đổi tên máy thành
+  “…”."), the same rules; this is also the way out when both machines were given one name: another machine's file
+  settles nothing. After it: "Tên máy này đã nằm trong thư mục đồng bộ nên không đổi được nữa.", since a new name
+  would hide the backups made under the old one and leave a phantom machine. When the folder cannot tell
+  (unreadable, or a file under this name that no key opens), renaming is not offered; changing the folder is.
+- A page left open cannot change the folder by turning on again: "Máy này đã bật đồng bộ rồi. Muốn dùng thư mục
+  khác thì bấm “Đổi thư mục”."
 
 #### Changing the folder
 - Only through the same choice page ("Đổi thư mục"; "Chọn thư mục" when none is chosen, for example a database
   brought to a new computer), with the same path rules, key checks and new key files as turning on. The machine
   and its name stay; nothing is copied or removed. The folder already used is accepted and changes nothing.
-- **After the first bundle was sent**: only a folder holding this machine's identity file (same name and id):
+- **Once the machine is settled**: only a folder holding this machine's identity file (same name and id):
   else "Thư mục này không có dữ liệu đồng bộ của máy này. Chọn đúng thư mục Google Drive đang dùng; muốn chuyển
   chỗ thì chép cả thư mục đang dùng sang đó rồi chọn lại." One that no key opens: the S5a text.
-- **Before it**: any accepted folder, except while a picture was added here and the folder in use can still be
-  read, since its only copy is there: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm “Đồng bộ ngay” trước,
-  rồi chép cả thư mục sang chỗ mới và chọn lại."
+- **Before that**, or when the folder in use is gone and nothing else says so: any accepted folder.
+- **Before the first bundle**, settled or not: never while a picture added here is not in a bundle and the folder
+  in use can still be read, since its only copy is there: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm
+  “Đồng bộ ngay” trước, rồi chép cả thư mục sang chỗ mới và chọn lại."
 
 #### The page once sync is on
 Name, folder path, "Đổi thư mục" (not in development), the lines it has today, and "Chìa khóa: " with one of:
@@ -1455,5 +1466,6 @@ này" when the ring holds one, "trong thư mục" when every one the ring holds 
 - `sync_setup` gains `--folder`; without it: the folder in use, else the first one found.
 - The harness guard finds the real sync folder through `sync-folder.txt` (`config.env.prod_sync_dir`) and denies
   reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager (Claude's part, not the implementer's).
-- Known limit: a sync folder deleted for good, with no copy anywhere, has no button yet; restoring on a new or
+- Known limits: Windows installed again with the old folder still in Drive cannot take back its old name and
+  backups from the page yet; a sync folder deleted for good, with no copy anywhere, has no button yet; restoring on a new or
   empty folder is S7–S8.

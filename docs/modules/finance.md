@@ -214,7 +214,7 @@ English.
 - English words stay where they read better (owner, 2026-12-13: "not everything has
   to be Vietnamese"): the everyday terms the owner already uses (tag, link, handle,
   ID, follow / unfollow, PIN, NSFW, passphrase, Extra, HE / BE) and technical names
-  (PowerShell, `.env`, `PV_SYNC_DIR`, file and command names). A translation that reads
+  (PowerShell, `.env`, `PV_DATA_DIR`, file and command names). A translation that reads
   stiffer than the English word is a review finding too, not only an English leftover.
 - On screen PUBLIC/PRIVATE read "công khai" / "riêng tư", the mode "chế độ riêng tư
   (PIN)" (owner, 2026-12-13); code, logs and docs keep `PUBLIC`/`PRIVATE`.
@@ -401,8 +401,8 @@ English.
   gói đồng bộ mà app biết."; NewerSchema "Gói này do bản app mới hơn tạo: cập nhật app
   trên máy này trước."; setup's base error "Thiết lập đồng bộ không thành công.";
   machine name "Tên máy dài 1–20 ký tự, chỉ gồm a-z, 0-9 và dấu -, bắt đầu bằng chữ hoặc
-  số (ví dụ: desktop, laptop)."; name fixed "Máy này đã gửi gói dưới tên hiện tại nên
-  không đổi tên được nữa.";
+  số (ví dụ: desktop, laptop)."; name fixed "Tên máy này đã nằm trong thư mục
+  đồng bộ nên không đổi được nữa.";
   `sync_received_once` "Gói này đã nhận rồi."; `sync_one_open_conflict` "Bản ghi này
   đã có một xung đột đang mở."; `sync_one_tombstone` "Bản ghi này đã được ghi nhận là
   xóa hẳn."; `sync_one_open_give_up` "Máy này đã có một lần bỏ gói đang chờ."

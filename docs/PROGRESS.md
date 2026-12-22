@@ -14,14 +14,15 @@ session-start hook prints it every time.
   2. a hang alarm inside `scripts/implement.py` (done 2026-12-21) → 3. compare each
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
-  slices S1–S11, S1–S4 and S5a (the key)
-  done 2026-12-22; now S5b, turning on from the page, step: Claude Code
-  implementing `docs/plans/pre9-12-turn-on.md`), reviewed by Codex while its plan lasts → 5. the
+  slices S1–S11, S1–S5 done 2026-12-22; next S6, image keys in backups and images
+  only online, step: spec), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
+- Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;
+  `CLAUDE.md` → The loop).
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
-- Gate: ~13 min on the desktop (6 cores, 2026-12-21; ~35 before the canary scan shared one
+- Gate: 13–17 min on the desktop (6 cores, 2026-12-21; ~35 before the canary scan shared one
   synthetic vault per test process). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or
   secret may ever reach a commit.
@@ -47,14 +48,14 @@ fetch; answer probes in the canary scan use the canary question only.
 
 ## Next
 - Phase 9 (`docs/roadmap.md`), when the owner says so: design directions first, then slice by slice; Phase 5 slice 10 (real run) when
-  both machines have `PV_SYNC_DIR`. After slice 10, revisit the kept limit on hides in
+  sync is turned on on both machines. After slice 10, revisit the kept limit on hides in
   files skipped after a gap (sync.md slice 8 → Known limit).
 
 ## Owner actions
 - [ ] Desktop: create `.env` with `PV_ANSWER_MODEL=qwen3.5:9b` (owner guide → Hỏi trợ lý).
-- [ ] Before entering real data (backups need it) and for slice 10: add `PV_SYNC_DIR`
-      (a folder inside Google Drive for desktop) to `.env`; the laptop alone is enough
-      for backups, both machines for slice 10.
+- [ ] Before entering real data (backups need it) and for slice 10: press "Bật đồng bộ"
+      (admin → Đồng bộ → Máy này); the laptop alone is enough for backups, both machines
+      for slice 10.
 - [ ] After updating to slice 8.4 with real data: press "Cập nhật chỉ mục" once on the
       search page (owner guide → Tìm trong vault).
 - [ ] Optional now: first real run (owner guide → 1): create the
