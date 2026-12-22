@@ -32,6 +32,9 @@ class Guard:
         codex: bool = False,
         cwd: Path | None = None,
     ) -> str | None:
+        # The app keeps the chosen sync folder in this file of the data dir.
+        self.data.mkdir(parents=True, exist_ok=True)
+        (self.data / "sync-folder.txt").write_text(f"{self.sync}\n", encoding="utf-8")
         env = {
             **os.environ,
             "CLAUDE_PROJECT_DIR": str(PROJECT),
@@ -94,6 +97,31 @@ def test_a_sync_folder_with_a_space_is_guarded_in_git_bash_spelling(tmp_path: Pa
     assert guard("Bash", {"command": f"rm {escaped}/desktop-000001.age"}) == "deny"
     assert guard("Bash", {"command": f"ls {escaped}"}) == "ask"
     assert guard("Bash", {"command": f'ls "{bash_style(guard.sync)}"'}) == "ask"
+
+
+KEY_FILE = "PV-Chia-khoa-20261222-AAAAAAAA.txt"
+
+
+def test_a_real_key_file_is_never_read(guard: Guard) -> None:
+    key = guard.sync / KEY_FILE
+    assert guard("Read", {"file_path": str(key)}) == "deny"
+    assert guard("Grep", {"pattern": "pv1", "path": str(key)}) == "deny"
+    assert guard("Grep", {"pattern": "x", "path": str(guard.sync), "glob": "PV-Chia*"}) == "deny"
+    assert guard("Bash", {"command": f"cat {bash_style(key)}"}) == "deny"
+    assert guard("Bash", {"command": f"cat {bash_style(guard.sync)}/PV-Chia-khoa*"}) == "deny"
+
+
+@pytest.mark.parametrize("drive", ["My Drive", "Drive của tôi"])
+def test_a_key_file_in_google_drive_is_guarded_before_sync_is_on(guard: Guard, drive: str) -> None:
+    key = f"G:\\{drive}\\PersonalVault\\{KEY_FILE}"
+    assert guard("Read", {"file_path": key}) == "deny"
+    assert guard("PowerShell", {"command": f"Get-Content '{key}'"}) == "deny"
+
+
+def test_key_files_of_development_and_their_name_in_searches_are_allowed(guard: Guard) -> None:
+    dev = guard.local / "PersonalVault-dev" / "sync-folder" / KEY_FILE
+    assert guard("Read", {"file_path": str(dev)}) is None
+    assert guard("Bash", {"command": "grep -rn PV-Chia-khoa docs backend"}) is None
 
 
 @pytest.mark.parametrize(

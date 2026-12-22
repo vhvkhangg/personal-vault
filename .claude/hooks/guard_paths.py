@@ -103,6 +103,11 @@ KEY_STORE_TOOLS = re.compile(
     re.IGNORECASE,
 )
 REAL_KEY_ENTRY = re.compile(r"personalvault(?![\w-])", re.IGNORECASE)
+# The same keys lie as text files in the real sync folder; before sync is turned on that
+# folder is not known yet, so Google Drive's own folders count as real too.
+KEY_FILE = re.compile(r"pv-chia", re.IGNORECASE)
+GOOGLE_DRIVE = re.compile(r"/(my drive|drive của tôi)(?![\w-])", re.IGNORECASE)
+KEY_FILE_REASON = "Reading a real sync key file is the owner's job."
 HARNESS_FILES = (".claude/hooks/", ".claude/settings.json", ".claude/settings.local.json")
 HARNESS_EXACT = (".mcp.json",)
 # Codex `apply_patch`: one header per file the patch adds, changes, deletes or moves to.
@@ -115,8 +120,8 @@ Decision = tuple[str, str] | None
 
 def protected_dirs() -> tuple[str, tuple[str, ...]]:
     """Return (ideaverse, real dirs), resolved exactly as the app resolves them. The real
-    dirs are the real app data dir and, once the owner sets it, the real sync folder in
-    Google Drive: both hold the owner's data."""
+    dirs are the real app data dir and, once the owner turns sync on, the real sync folder
+    in Google Drive: both hold the owner's data."""
     sys.path.insert(0, str(PROJECT_DIR / "backend"))
     from config import env  # stdlib-only module shared with the app
 
@@ -188,6 +193,9 @@ def check_file_read(raw_path: str, base: Path = PROJECT_DIR) -> Decision:
     if ENV_FILE.search("/" + path.rsplit("/", 1)[-1]):
         return "deny", "`.env` files hold secrets and must not be read."
     _, real_dirs = protected_dirs()
+    in_real_place = is_under_any(path, real_dirs) or GOOGLE_DRIVE.search(path)
+    if in_real_place and KEY_FILE.search(path.rsplit("/", 1)[-1]):
+        return "deny", KEY_FILE_REASON
     if is_under_any(path, real_dirs):
         return "ask", "This reads the owner's real data, which would leave the machine."
     return None
@@ -196,6 +204,13 @@ def check_file_read(raw_path: str, base: Path = PROJECT_DIR) -> Decision:
 def check_search(tool_input: dict[str, object], *, pattern_is_path: bool) -> Decision:
     """Grep/Glob: also ask when the search root *contains* the real data dir."""
     root = str(tool_input.get("path") or "")
+    base = Path(absolute(root)) if root else PROJECT_DIR
+    # Key files first: naming one is refused, while the folder itself only asks.
+    for key in ("glob", "pattern") if pattern_is_path else ("glob",):
+        value = tool_input.get(key)
+        decision = check_file_read(absolute(str(value), base)) if value else None
+        if decision and decision[0] == "deny":
+            return decision
     if root:
         decision = check_file_read(root)
         if decision:
@@ -203,7 +218,6 @@ def check_search(tool_input: dict[str, object], *, pattern_is_path: bool) -> Dec
         _, real_dirs = protected_dirs()
         if any(is_under(real, normalise(root)) for real in real_dirs):
             return "ask", "This search covers a folder that contains the owner's real data."
-    base = Path(absolute(root)) if root else PROJECT_DIR
     for key in ("glob", "pattern") if pattern_is_path else ("glob",):
         value = tool_input.get(key)
         decision = check_file_read(absolute(str(value), base)) if value else None
@@ -310,6 +324,12 @@ def check_codex_command(command: str) -> Decision:
 def check_command(command: str) -> Decision:
     ideaverse, real_dirs = protected_dirs()
     segments = _segments(command)
+    # Whole command: the folder and the file may be named in two steps (`cd …; cat …`).
+    shell = _expand_shell_text("\n".join(s for s in segments if _first_word(s) != "git"))
+    if KEY_FILE.search(shell) and (
+        _mentions_real_dir(shell, real_dirs) or GOOGLE_DRIVE.search(shell)
+    ):
+        return "deny", KEY_FILE_REASON
     for segment in segments:
         decision = check_segment(segment, ideaverse, real_dirs)
         if decision:
