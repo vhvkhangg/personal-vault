@@ -50,9 +50,10 @@ with the UI (Phase 9).
      mục.";
    - no file: "Chọn ít nhất một ảnh."; more than 10 files or more than 200 MB in one go:
      "Mỗi lần thêm tối đa 10 ảnh và 200 MB; hãy chia thành nhiều lần."
-7. **Máy chưa thiết lập.** Without `PV_SYNC_DIR`: "Chưa đặt thư mục đồng bộ: thêm
-   PV_SYNC_DIR vào file .env."; with sync not turned on: "Máy này chưa bật đồng bộ:
-   bấm “Bật đồng bộ” ở trang Đồng bộ." (the sync messages), for adding and for viewing.
+7. **Máy chưa thiết lập.** With no sync folder chosen: "Chưa chọn thư mục đồng bộ:
+   mở trang Đồng bộ để chọn."; the chosen folder gone or unreadable: "Không đọc hoặc ghi được
+   thư mục đồng bộ."; sync not turned on: "Máy này chưa bật đồng bộ: bấm “Bật đồng bộ” ở
+   trang Đồng bộ." (the sync messages), for adding and for viewing.
 8. **Ảnh chưa về.** On the other machine, an image whose file Drive has not downloaded
    yet shows "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong." in place of the
    picture; it appears by itself once Drive has it.
@@ -118,7 +119,7 @@ with the UI (Phase 9).
   would break adding a poster to a PUBLIC film in PUBLIC mode.)
 
 ## Storage and encryption (Claude, 2026-12-14)
-- Folder `PV-Media/` beside `PV-Sync/` and `PV-Backup/` in `PV_SYNC_DIR`, one subfolder
+- Folder `PV-Media/` beside `PV-Sync/` and `PV-Backup/` in the sync folder, one subfolder
   per month of upload (UTC): `PV-Media/2026-12/<image id>.age` (the original, unchanged)
   and `PV-Media/2026-12/<image id>.small.age` (the small picture: longest side 480 px,
   WebP quality 80, turned upright from the photo's orientation, first frame of a GIF).

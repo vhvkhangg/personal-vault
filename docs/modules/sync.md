@@ -1298,9 +1298,9 @@ page** (S5b).
   service reads them for every use (sync, backup, restore, apply, image keys) and writes back what is
   missing: the ring gets the union; a generated key the ring has but no file holds gets its file (a ring
   line that is not a generated key, such as an old passphrase, is never published). Repairs run only once
-  the machine is set up; turning on reads without writing until its checks pass. The status page reads only
-  this machine's ring: "có ở máy này" means it holds a generated key. A folder that cannot be read leaves the ring as it is; opening still works with the ring when a
-  file cannot be written, only sealing waits.
+  the machine is set up; turning on reads without writing until its checks pass. The status page only
+  compares the ring with the key files (S5b). A folder that cannot be read leaves the ring as it is; opening
+  still works with the ring when a file cannot be written, only sealing waits.
 - **Order**: by the time inside the key, then by text (a ring line that is not a generated key, such as a
   test secret, comes first). Opening tries each in turn. **Sealing uses the oldest key that has a key file
   in the folder** (read back after writing), so the other machine can always get it; if no key has a
@@ -1350,26 +1350,110 @@ page** (S5b).
   the page is S8 (C9); the command needs turning on first, as today.
 
 ### Turning on from the page (S5b)
-- **The folder is kept by the app**, not in `.env`: the chosen sync base folder is one line in
-  `sync-folder.txt` in the data dir (a property of this computer, so a restored database never brings
-  the other machine's path). Development and tests keep their fixed `SYNC_DIR`, which is then the only
-  folder offered; `PV_SYNC_DIR` is no longer read.
-- **Finding Google Drive**: the candidates are `<X>:\My Drive` and `<X>:\Drive của tôi` on each drive
-  letter, and the same two names in the user's home folder (mirror mode); a candidate that already holds
-  `PersonalVault` comes first. The proposal is `<candidate>\PersonalVault` (made at turn-on). None found:
-  "Chưa thấy Google Drive for desktop trên máy này. Cài và đăng nhập Google Drive rồi bấm “Tìm lại”, hoặc
-  dán đường dẫn một thư mục khác." with a path field. The data dir and the sync folder never hold each
-  other (the existing check).
-- **The name**: `laptop` when Windows reports a system battery, else `desktop`, then `-` and the first
-  6 hex characters of the machine id (`laptop-7f3a9c`), so two machines never propose the same name even
-  before Drive caught up (C2); a name already claimed in the folder takes 8, then 10 characters. It can be changed on the page until the first bundle is sent (the
-  existing rule).
-- **The page**: before turning on, the folder (or the field), the name, and what will happen ("Đây là
-  máy đầu tiên." or "Máy này sẽ nối với máy “laptop-7f3a9c” đã có trong thư mục."), one button. After: the
-  name, the folder, and whether the key is in both places ("Chìa khóa: có ở máy này và trong thư mục
-  đồng bộ."). Changing the folder later is allowed before the first bundle is sent, and afterwards only to
-  a folder holding this machine's identity file (Drive moved): else "Thư mục này không có dữ liệu đồng
-  bộ của máy này. Chọn đúng thư mục Google Drive đang dùng."
-- Every button is a POST in PRIVATE mode; the page shows no key and no record value.
-- The harness guard (`.claude/hooks/guard_paths.py`) finds the real sync folder through `PV_SYNC_DIR`: it must
-  follow `sync-folder.txt` instead, and deny reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager.
+
+#### How the owner uses it
+The sync page is admin → Đồng bộ → Máy này (Phase 9 moves it).
+1. **First machine.** Google Drive is installed. The page shows "Bật đồng bộ", the folder
+   `G:\My Drive\PersonalVault` already chosen, under it "Đây là máy đầu tiên: app sẽ tạo thư mục và chìa khóa.",
+   the name `desktop-7f3a9c`, and one button "Bật đồng bộ". Pressed → "Đã bật đồng bộ cho máy
+   “desktop-7f3a9c”. Lần đồng bộ đầu tự chạy trong 15 phút tới; muốn chạy ngay thì bấm “Đồng bộ ngay”."
+2. **Second machine.** The same page; under the folder: "Máy này sẽ nối với máy “desktop-7f3a9c” đã có trong
+   thư mục." The same button.
+3. **Drive not installed.** "Chưa thấy Google Drive for desktop trên máy này. Cài và đăng nhập Google Drive rồi
+   bấm “Tìm lại”, hoặc dán đường dẫn một thư mục khác." The owner pastes `"E:\Dong bo\PersonalVault"` (the
+   quotes Explorer adds are dropped), presses "Xem thư mục này", sees the folder chosen with what will happen, then
+   presses "Bật đồng bộ".
+4. **Drive moved** from `G:` to `H:`. The page says "Không thấy thư mục đồng bộ “G:\My Drive\PersonalVault”. Mở
+   Google Drive rồi tải lại trang; nếu thư mục đã chuyển chỗ, bấm “Đổi thư mục”; nếu lỡ xóa, lấy lại từ thùng
+   rác của Google Drive." "Đổi thư mục" offers `H:\My Drive\PersonalVault` with "Có dữ liệu đồng bộ của máy
+   này.", one button "Dùng thư mục này" → "Đã đổi thư mục đồng bộ."
+
+#### The folder is kept by the app
+- The chosen sync base folder is one line (UTF-8) in `sync-folder.txt` in the data dir: a property of this
+  computer, so a restored database never brings the other machine's path. It is read at every use (no restart)
+  and replaced whole (temporary file, then rename). `PV_SYNC_DIR` is no longer read.
+- Development and tests keep their fixed `SYNC_DIR`: the only folder offered, no other path accepted ("Bản chạy
+  thử dùng thư mục cố định, không đổi được."), and `sync-folder.txt` neither read nor written.
+- No file, or a line that is not a full path: no folder chosen ("Chưa chọn thư mục đồng bộ: mở trang Đồng bộ để
+  chọn."). A file that cannot be read is the folder error, never "not chosen".
+- **A chosen folder that is gone is never made again**: only turning on or changing the folder creates it. Later
+  a missing folder is the folder error for sync, backup and pictures (nothing sealed, nothing written, the ring
+  still opens), or a moved Drive would leave the app writing to a place nobody syncs.
+- The app refuses to start when the data dir and the chosen folder hold each other, or when `sync-folder.txt`
+  cannot be read, each with a message that says which file to change.
+
+#### Finding Google Drive
+- Candidates: `<X>:\My Drive` and `<X>:\Drive của tôi` on each drive that is not a network or CD drive (a dead
+  network drive can hang for seconds), and the same two names in the user's home folder (mirror mode). Drive
+  shows itself as a fixed disk (verified on the desktop, 2026-12-22); the Vietnamese name follows Google's
+  localized folder names (inference; the path field covers any other name). One that already holds
+  `PersonalVault` comes first, then drive letter, then home. Each proposes `<candidate>\PersonalVault`.
+- Chosen: look for the folders by name. Rejected: Google's registry settings and its local database, which hold
+  the mount point only when set by hand or in an undocumented form.
+- Several found: all are listed, the first one chosen. "Tìm lại" loads the page again. Looking creates nothing.
+
+#### What the page says about a folder
+| The folder | Text under it |
+|:---|:---|
+| Not there, or no sync data | "Đây là máy đầu tiên: app sẽ tạo thư mục và chìa khóa." |
+| Identity files of other machines | "Máy này sẽ nối với máy “a” đã có trong thư mục." (several: "các máy “a”, “b”", by name) |
+| Sync data or a key file, no identity file | "Thư mục đã có dữ liệu đồng bộ: máy này sẽ dùng chung." |
+| Cannot be read | "Chưa đọc được thư mục này. Đợi Google Drive tải xong rồi bấm “Tìm lại”." |
+| Changing folder: holds this machine's name | "Có dữ liệu đồng bộ của máy này." |
+| Changing folder, a bundle already sent, name absent | "Không có dữ liệu đồng bộ của máy này." |
+
+The text is a preview; the button checks everything again (S5a "Turning on decides the key").
+
+#### Which path is accepted
+A pasted path is trimmed and loses the quotes around it. Refused, with nothing written:
+- empty: "Dán đường dẫn thư mục vào ô.";
+- not a full path, or with a control character: "Đường dẫn phải đầy đủ, bắt đầu bằng ổ đĩa. Ví dụ: G:\My
+  Drive\PersonalVault.";
+- neither it nor its parent exists: "Không thấy thư mục này, cả thư mục chứa nó cũng không có. Kiểm tra lại đường
+  dẫn." (only the last folder is ever created);
+- a file: "Đường dẫn này là một file, không phải thư mục.";
+- the same as, inside or around the data dir: "Thư mục đồng bộ và thư mục dữ liệu của app không được trùng hay nằm
+  trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Chọn thư mục khác.";
+- the same as or inside the Obsidian vault (hard rule 3): "Không dùng thư mục trong vault Obsidian: app chỉ đọc
+  vault, không ghi vào đó. Chọn thư mục khác."
+
+#### Turning on and the name
+- Order: every check, then the folder and the new key's file, `sync-folder.txt`, the machine, the ring. A stop
+  half-way is finished by pressing again: the key is taken from its file. Turning on or changing the folder never
+  runs beside a sync ("Đang đồng bộ; thử lại sau ít giây."). `sync-folder.txt` cannot be written: "Không lưu được
+  thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi bấm lại."
+- **The name**: proposed as in S5a: `laptop` when Windows reports a system battery, else `desktop`, then `-` and 6
+  random hex characters (the first of the machine id when the app names the machine itself), so two machines
+  never propose the same name even before Drive caught up (C2); a name already claimed in the folder takes 8, then 10
+  characters. The owner may type another (trimmed, made lower case; empty → the proposed one). A name whose identity
+  file another machine has in the folder: "Tên “desktop” đã có trong thư mục đồng bộ. Đặt tên khác, ví dụ
+  laptop-7f3a9c."
+- Until the first bundle is sent the page has "Tên máy này" with "Đổi tên" ("Đã đổi tên máy thành “…”."), the
+  same rules; this is also the way out when both machines were given one name.
+
+#### Changing the folder
+- Only through the same choice page ("Đổi thư mục"; "Chọn thư mục" when none is chosen, for example a database
+  brought to a new computer), with the same path rules, key checks and new key files as turning on. The machine
+  and its name stay; nothing is copied or removed. The folder already used is accepted and changes nothing.
+- **After the first bundle was sent**: only a folder holding this machine's identity file (same name and id):
+  else "Thư mục này không có dữ liệu đồng bộ của máy này. Chọn đúng thư mục Google Drive đang dùng; muốn chuyển
+  chỗ thì chép cả thư mục đang dùng sang đó rồi chọn lại." One that no key opens: the S5a text.
+- **Before it**: any accepted folder, except while a picture was added here and the folder in use can still be
+  read, since its only copy is there: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm “Đồng bộ ngay” trước,
+  rồi chép cả thư mục sang chỗ mới và chọn lại."
+
+#### The page once sync is on
+Name, folder path, "Đổi thư mục" (not in development), the lines it has today, and "Chìa khóa: " with one of:
+"có ở máy này và trong thư mục đồng bộ" · "có ở máy này, chưa có trong thư mục đồng bộ (app tự chép ở lần đồng bộ
+tới)" · "có trong thư mục đồng bộ, chưa có ở máy này (app tự lấy ở lần đồng bộ tới)" · "có ở máy này; chưa đọc
+được thư mục đồng bộ" · "chưa có". Only generated keys count: "có ở máy
+này" when the ring holds one, "trong thư mục" when every one the ring holds has its file. It writes nothing.
+
+#### Privacy and guards
+- Every button is a POST in PRIVATE mode; in PUBLIC mode the services' previews and the folder path are not
+  shown. The page shows no key and no record value; a path is never in a URL or a log.
+- `sync_setup` gains `--folder`; without it: the folder in use, else the first one found.
+- The harness guard finds the real sync folder through `sync-folder.txt` (`config.env.prod_sync_dir`) and denies
+  reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager (Claude's part, not the implementer's).
+- Known limit: a sync folder deleted for good, with no copy anywhere, has no button yet; restoring on a new or
+  empty folder is S7–S8.
