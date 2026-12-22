@@ -1472,3 +1472,146 @@ này" when the ring holds one, "trong thư mục" when every one the ring holds 
 - Known limits: Windows installed again with the old folder still in Drive cannot take back its old name and
   backups from the page yet; a sync folder deleted for good, with no copy anywhere, has no button yet; restoring on a new or
   empty folder is S7–S8.
+
+## Restoring keeps hides, and works without a readable database (S7 of `docs/plans/sync-safety.md`: C4, C9)
+
+### What the owner gets
+After a restore, nothing hidden or deleted for good since the backup shows again. A restore also works when the
+database is damaged or gone, or on a new computer; the app then asks the other machine by itself for what may be
+missing. Built in two slices: **S7a** the current database is readable, **S7b** it is not. S8 puts all of this on a
+page; until then it is the restore command, with the texts below.
+
+"Current database" is the one being replaced; "the copy" is the backup, opened aside and caught up.
+
+### How the owner uses it
+1. **After a bad change.** On 22 December the owner restores the backup of the 20th. On the 21st the laptop hid a
+   story, and its bundle file has since vanished from Drive. Before S7 the story came back PUBLIC; now it stays hidden.
+2. **A damaged file.** The disk spoiled the database and the app does not open. The list shows this machine's
+   backups (the app remembers its name); the owner picks the newest. The app says it could not read the current
+   data and that it asks the laptop to send again what may be missing.
+3. **A new computer.** Google Drive is signed in, nothing is set up. The list shows the backups of both machines; the
+   owner picks one of the dead desktop. The app warns that this machine must not be in use elsewhere, and goes on
+   after "yes".
+4. **Another program holds the file.** The restore stops and says so; nothing changed.
+
+### How others do it
+- Cassandra: restored rows stay deleted as long as the newer delete markers are kept. Chosen, for hides too: the
+  current database is where the newer hides and deletes are still known.
+- Syncthing: a peer that sees a database was reset sends its whole index again. Chosen in a smaller form: ask from
+  the last bundle known, not for everything.
+- Rejected: locking PUBLIC mode until the answer (owner, 2026-12-21); taking a record missing from the current
+  database for a deleted one (an empty new database would delete everything).
+
+### The state of the current database
+| State | When | What happens |
+|:---|:---|:---|
+| Readable | it opens (WAL included), passes the integrity check, can be brought to this app's version in a temporary copy, and holds this machine | carry over (S7a) |
+| In use | Windows refuses the file, or SQLite says it is locked; also any read error not known to mean damage | refused, nothing changed |
+| Damaged | not a database, the integrity check or the update fails, or Windows reports a damaged disk area or file | ask (S7b) |
+| None | no file, no machine in it, or a machine that never sent a bundle nor received one of its own back | ask (S7b) |
+
+- It is only read through a temporary copy, never opened in place; a restore still moves it aside, never deletes it.
+- A machine turned on that never sent anything counts as none, so turning sync on first on a new computer is no
+  dead end. In every other case another machine's backup stays refused, as today.
+- Readable, but the backup has another machine id under the same name: nothing is carried over, the app asks.
+
+### Carrying over (S7a)
+After the copy has caught up (own bundles, the other machine's files, `--give-up` included), in one transaction,
+before it replaces the current database. Hides only grow; nothing is ever made more visible.
+1. **What missing bundles of the other machine did.** Each bundle the current database received and the copy cannot
+   (its file is gone or unreadable) becomes a `SeenBundle` of the copy, holding a hide for every record it changed,
+   or left in an open conflict, that is hidden, or gone, in the current database; it is kept even with no hide. So the hide is enforced like any
+   hide read ahead, also for a record not here yet; the next sync shows the missing bundle with its "nhờ gửi
+   lại" button; the resend settles it without a false conflict. A bundle given up in the current database is
+   left out: the one that gave it up holds its hides.
+2. **Saved hides.** Every hide still saved in the current database (`SeenBundle`, `ReceivedBundle`) goes to the same
+   number in the copy, NSFW winning. Where the copy has already applied that bundle, only the hides it had
+   inherited, or kept for a record not here, go over.
+3. **Other hides** (made here and not sent, or in own bundles given up). A record less hidden in the copy than in the
+   current database (effective sensitivity, NSFW, an image's private flag) is hidden as a local change (new rev,
+   outbox change), so the other machine gets it too. A hide in the copy that only waits (a waiting bundle, an open
+   conflict) does not count as hidden when the one in the current database was final (Slice 9). Not when the copy's
+   version was made on top of the one in the current database: someone unhid it since. Records of rule 1 are left
+   to the resend, here and in rule 4.
+4. **Other deletes for good.** A record in the copy, gone from the current database, whose version in the copy the
+   current database knew, is deleted again as a local change with the same tombstone rev. Only when everything
+   that delete would remove is likewise known and gone there; otherwise, or when a rule protects it, the record is
+   kept and hidden (a type with no private flag just stays). The trash is not a delete: it is not carried over.
+5. **An open request** to the other machine is kept, from the lower number, and sent again.
+6. **Image keys** the current database holds and the copy does not are added; a different one is never replaced.
+   Modules do this through a hook in `sync/hooks.py`; its failure stops the restore with nothing changed.
+
+Decisions (owner, 2026-12-22): the spec, and rule 4: a restore does not bring back what was deleted for good; taking
+one record back is S9, "Lấy lại bản cũ".
+
+### Without a readable database (S7b)
+- **The machine**: the app keeps this machine's name in one line, `machine-name.txt`, in the data dir (written after
+  each backup, replaced whole as `sync-folder.txt` is). With it, only that machine's backups are listed and
+  accepted. Without it, or when it holds no valid name, those of every machine are, by machine name, newest first.
+- **The folder**: the one in use, else `--folder`, else the first Google Drive folder found that holds backups. It is
+  kept, with the keys in the ring, only once the restore is done. A folder already in use is never changed here.
+- The copy must match its machine's identity file in `PV-Sync`; every other check stays as today.
+- **Asking**: for each other machine of which a bundle is known (in the folder or in the copy), an open request from
+  the last bundle the caught-up copy received from it (at least 1). Asking from a bundle already here makes the
+  other machine always answer, even when nothing is missing, so the request always ends; the cost is one small
+  bundle each way. The first push carries it; the answer closes it (Slice 8). No other machine: no request.
+- Own bundles that no file shows are not known: fresh numbers and their declaration (above) cover them.
+
+### What the owner reads
+Before "yes", one line each, always the same words, never a count or a name of a record:
+- `Khôi phục bản ngày 2026-12-20 08:15:00 của máy “desktop-7f3a9c”.`
+- readable: `Mục đã ẩn sau bản này vẫn ẩn. Mục đã xóa hẳn vẫn bị xóa; mục nào app không chắc thì trở lại ở chế độ
+  riêng tư.`
+- damaged: `Không đọc được dữ liệu hiện tại của máy này. Thay đổi chưa kịp đồng bộ sẽ mất.`
+- damaged or none, with another machine: `App sẽ nhờ máy “laptop-52c1d8” gửi lại phần có thể thiếu. Cho đến lúc đó,
+  mục mới ẩn hay mới xóa gần đây có thể đang hiện.` (several: `các máy “a”, “b”`)
+- this computer does not know its machine: `Chỉ tiếp tục nếu máy “desktop-7f3a9c” không còn dùng ở máy tính khác:
+  hai máy cùng tên sẽ làm hỏng đồng bộ.`
+- a file is there: `Dữ liệu hiện tại được cất trong thư mục dữ liệu (tên có before-restore), không bị xóa.`
+- `Gõ yes để tiếp tục.`
+
+Refusals, nothing changed:
+- in use: `Dữ liệu của máy này đang bị chương trình khác giữ hoặc tạm thời không đọc được. Tắt Personal Vault, hoặc
+  khởi động lại máy, rồi thử lại.`
+- no backup: `Chưa thấy bản sao lưu nào trong thư mục đồng bộ. Đợi Google Drive tải xong rồi thử lại.`
+- no folder: `Chưa thấy thư mục đồng bộ. Mở Google Drive rồi thử lại, hoặc thêm --folder và đường dẫn thư mục.`
+- `--folder` names another folder than the one in use: `Máy này đang dùng thư mục đồng bộ khác. Bỏ --folder rồi thử
+  lại.`
+- no identity file: `Chưa thấy file nhận diện của máy này trong thư mục đồng bộ. Đợi Google Drive tải xong rồi thử lại.`
+- carrying over failed: `Chưa giữ lại được các mục đã ẩn hay đã xóa từ dữ liệu hiện tại nên chưa khôi phục. Thử lại;
+  nếu vẫn vậy, chọn bản sao lưu mới hơn.`
+
+On the sync page, for an open request with no problem line of its own: `đã nhờ laptop-52c1d8 gửi lại từ gói 41; chờ
+laptop-52c1d8 đồng bộ. Đến lúc đó, mục mới ẩn hay mới xóa ở máy đó có thể còn hiện ở đây.`
+
+### Privacy
+- The command prints no count, id or name of a record: the terminal knows no mode. The page lines are admin,
+  PRIVATE mode only. PUBLIC mode has no new read.
+- The current database is read through the internal scope. Its temporary copy lies in the data dir under a prefix
+  that is already cleaned up; logs carry machine names, numbers and error types.
+- `machine-name.txt` holds the machine name only.
+
+### Tests (written first)
+- States: each row of the table (WAL kept, garbage file, failed integrity check, older version updated in the copy,
+  locked file, unknown read error, no file, no machine, never sent, another machine); a refusal touches no file.
+- Rule 1: a hide, and a delete, of the other machine whose file vanished after it was applied: hidden after the
+  restore, also when the record is not in the copy; the page asks; after the resend both machines are equal, with
+  no conflict.
+- Rule 2: hides waiting, read ahead, inherited, and kept for an absent record; NSFW over PRIVATE.
+- Rule 3: every combination of here × there (PUBLIC, PRIVATE by default, PRIVATE, NSFW) for an entry, and an image:
+  never less hidden than either; an unsent hide reaches the other machine; an older hide does not undo a later unhide.
+- Rule 4: an unsent delete is deleted again and reaches the other machine; a child moved elsewhere since is not lost
+  (the record is kept, hidden); a version the current database never saw stays, hidden; an empty current database
+  deletes nothing; a trashed record comes back out of the trash.
+- Rules 5 and 6; a failing hook changes nothing.
+- S7b, end to end with the test laptop: damaged, none, a new computer. The first push carries the request; the
+  laptop's hide whose file is gone is back after its answer; the request closes, also when nothing was missing. No
+  other machine: no request. The name file: written, used, missing, invalid. The folder: in use, given, found,
+  refused, kept only after success.
+- Every text above; no record name or count in any output; the canary stays green.
+
+### Known limits
+- Damaged or none: a hide made here and never sent is lost with the data it was in (about 15 minutes, estimate).
+- A hide carried by rule 3 can meet a later version on the other machine: one conflict, hidden on both.
+- An entry already PRIVATE by its module default gets no pin from rule 3 (as in Slice 9).
+- Restoring when `PV-Sync` itself is gone for good has no way yet (S8).
