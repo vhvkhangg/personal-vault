@@ -31,5 +31,6 @@ Run the long commands in the background and wait for them.
 6. **Stop and tell the owner** when: an ask-first item is not approved, a behaviour is
    open, the same failure comes back unchanged, rounds stop
    converging (each fix opens new cases: look for the common cause and propose a redesign), the barriers do not
-   hold, or a weekly quota is used up
-   (`agy usage`). A used-up 5-hour quota: wait for its reset, then go on with `continue`.
+   hold, or every weekly quota is used up
+   (`agy usage`; the order: `CLAUDE.md` → The loop). A used-up 5-hour quota: wait for its
+   reset, then go on with `continue`.

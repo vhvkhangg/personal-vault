@@ -280,12 +280,17 @@ def work(state: dict[str, Any], prompt: str, *, minutes: int) -> int:
     (folder / f"answer-{state['round']}.json").write_text(
         json.dumps(envelope, indent=1, ensure_ascii=False), encoding="utf-8"
     )
-    report = envelope.get("structured_output")
+    # A turn that ended in an error (a used-up quota) still carries the previous turn's report.
+    failed = envelope.get("status") == "ERROR"
+    report = None if failed else envelope.get("structured_output")
     print(
         f"round {state['round']}: {envelope.get('status')}, {time.monotonic() - started:.0f}s, "
         f"{envelope.get('usage', {}).get('total_tokens')} tokens"
     )
-    print(json.dumps(report, indent=1, ensure_ascii=False) if report else envelope["notice"])
+    if report:
+        print(json.dumps(report, indent=1, ensure_ascii=False))
+    else:
+        print(envelope.get("error") or envelope["notice"])
     if not log.is_file():
         raise JobError("the guard never ran; do not use this work")
     for call in map(json.loads, log.read_text(encoding="utf-8").splitlines()):

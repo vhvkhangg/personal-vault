@@ -231,3 +231,24 @@ def test_a_folder_the_script_did_not_make_is_never_deleted(job: Job) -> None:
     with pytest.raises(script.JobError, match="not made by this script"):
         script.fresh_clone()
     assert (script.CLONE / "code.py").is_file()
+
+
+def test_a_failed_turn_never_shows_the_report_of_the_turn_before(
+    job: Job, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script, state = job
+    state["model"] = "any"
+
+    def quota_used_up(prompt: str, *, log: Path, **options: Any) -> dict[str, Any]:
+        log.write_text("")
+        old_report = {"status": "done", "summary": "the round before"}
+        return {"status": "ERROR", "error": "quota reached", "structured_output": old_report}
+
+    monkeypatch.setattr(script, "ask", quota_used_up)
+    monkeypatch.setattr(script, "install_guard", lambda log: None)
+
+    assert script.work(state, "go on", minutes=1) == 1
+
+    shown = capsys.readouterr().out
+    assert "quota reached" in shown
+    assert "the round before" not in shown
