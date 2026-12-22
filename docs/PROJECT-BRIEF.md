@@ -78,34 +78,20 @@ Chạy **native, không dùng Docker**. Lý do: dùng SQLite nên không có d�
 
 ## 4. Dữ liệu và quyền riêng tư
 
-### 4.0 Mô hình đe dọa
+### 4.0 Chỉ giấu NSFW (2026-12-22, thay cách chia PUBLIC/PRIVATE)
 
-PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đặt giả định laptop bị mất hay bị lấy dữ liệu. Vì vậy **cả hai máy đều giữ đầy đủ dữ liệu**, và riêng tư là một **chế độ hiển thị**.
+Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông tin của chính tôi và nhật ký. Chỉ **NSFW** được giấu, để người khác nhìn màn hình không thấy. Lý do đổi: ít khi dùng app ở nơi công cộng, còn cách cũ phức tạp và dễ sinh lỗi hiếm. **Cả hai máy đều giữ đầy đủ dữ liệu**. Thiết kế và các bước chuyển đổi: `docs/plans/nsfw-only.md`.
 
-### 4.1 Các mức nhạy cảm
+### 4.1 Quy tắc
 
-| Mức | Định nghĩa | Ví dụ |
-|:---|:---|:---|
-| PUBLIC | Mục được quy tắc ở 4.2 xếp là PUBLIC | Đánh giá của tôi cho một bộ truyện, Ideaverse |
-| PRIVATE | Thông tin cá nhân, tài chính, NSFW, và mọi mục chưa phân loại | Sổ thu chi, người quen ngoài đời |
-
-### 4.2 Quy tắc phân loại
-
-1. Mỗi module có **mức mặc định** (bảng ở mục 6.1).
-2. Từng bản ghi có thể đổi mức.
-3. Cờ **NSFW luôn ép thành PRIVATE**.
-4. Không có quy tắc nào xác định được thì là **PRIVATE** (fail-closed).
-5. Mục PUBLIC liên kết tới mục PRIVATE: ở chế độ PUBLIC, liên kết đó **bị ẩn hẳn**, không hiện tên, số lượng hay dấu vết.
-
-### 4.3 Chế độ riêng tư
-
-- Mở app luôn vào **chế độ PUBLIC**, trên cả hai máy.
-- Mở chế độ PRIVATE bằng **PIN 6 số** (khác mật khẩu đăng nhập). Tự khóa sau **10 phút** không thao tác. Có phím tắt khóa ngay.
-- Ở chế độ PUBLIC, dữ liệu PRIVATE không được xuất hiện ở bất kỳ đâu: danh sách, chi tiết (trả 404), tìm kiếm, gợi ý gõ, kiểm trùng, dashboard, số liệu tổng, thumbnail, export, câu trả lời RAG, liên kết.
-- Kiểm trùng ở chế độ PUBLIC mà trùng với mục PRIVATE thì chỉ hiện "Đã có trong mục riêng tư", không kèm chi tiết.
-- URL chỉ chứa UUID, không chứa tiêu đề, để lịch sử và gợi ý của trình duyệt không lộ tên.
-- Bộ lọc đặt ở **một chỗ duy nhất** (selectors). Không xác định được chế độ thì coi là PUBLIC.
-- Đây chỉ là một cờ trong session cộng mốc thời gian. **Không** làm "profile đăng nhập" với session epoch như ADR-0029 của repo cũ.
+- Đánh dấu NSFW được cho truyện, phim, người và tài khoản. Ảnh theo mục chứa nó.
+- Mục NSFW nằm trong **một phần riêng**, mở bằng **PIN 6 số** (khác mật khẩu đăng nhập). Tự khóa sau **10 phút** không thao tác. Có nút khóa ngay.
+- Trang thường không bao giờ hiện NSFW, dù đã nhập PIN: danh sách, chi tiết, tìm kiếm, gợi ý gõ, số đếm, thumbnail, export, câu trả lời AI, liên kết.
+- Chỉ thêm, đánh dấu hoặc bỏ dấu NSFW được khi đã nhập PIN.
+- Kiểm trùng ở trang thường mà trùng với mục NSFW thì chỉ hiện "Đã có trong mục NSFW".
+- NSFW đồng bộ như một thay đổi bình thường: máy kia có thể còn hiện mục đó đến lần đồng bộ tới.
+- URL chỉ chứa UUID, không chứa tiêu đề.
+- Bộ lọc đặt ở **một chỗ duy nhất** (selectors).
 
 ### 4.4 Mã hóa, sao lưu, khôi phục (đơn giản)
 
@@ -122,7 +108,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 
 | Mục | Nội dung |
 |:---|:---|
-| Hướng | Hai chiều, **đối xứng, đầy đủ dữ liệu**. Không lọc theo mức nhạy cảm |
+| Hướng | Hai chiều, **đối xứng, đầy đủ dữ liệu**. Không lọc NSFW |
 | Đơn vị đồng bộ | Gói thay đổi (change bundle). Mỗi thay đổi là toàn bộ bản ghi sau khi sửa, kèm `base_rev`. Snapshot đầy đủ chỉ dùng khi khởi tạo hoặc khôi phục một máy |
 | Nơi trung gian | Thư mục `PV-Sync/` trong Google Drive for desktop. File bất biến, tên `<máy>-<số thứ tự>.age`. **Không bao giờ** đồng bộ file SQLite đang mở |
 | Khi nào đẩy/kéo | Lúc mở app, khi bấm nút "Đồng bộ", và mỗi 15 phút khi app đang mở. Hai máy không cần bật cùng lúc |
@@ -140,28 +126,28 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 
 ### 6.1 Danh sách module
 
-| Module (app Django) | Gồm | Mức mặc định | Ưu tiên | Phase |
-|:---|:---|:---|:---:|:---:|
-| `users` | Đăng nhập, PIN, chế độ riêng tư | — | P0 | 2 |
-| `vault` (nền) | Entry gốc, mức nhạy cảm, tag, rating, favorite, thùng rác, tên + kiểm trùng, tìm kiếm FTS, dữ liệu tham chiếu (quốc gia, ngôn ngữ, tiền tệ). Gộp Vault + Search + Reference cũ | — | P0 | 2 |
-| `fiction` | Truyện chữ/tranh/manhua/manhwa/webtoon… | PUBLIC | P0 | 3 |
-| `film` | Phim lẻ/bộ/anime… | PUBLIC | P0 | 3 |
-| `portability` | Export markdown cho AI; import `.md` có cấu trúc, CSV, JSON | Theo bản ghi | P0 | 3 (export), 7 (import) |
-| `people` | Person, Account (sổ quyết định follow), Relationship. Gộp People + Account + phần quan hệ của Personal | Tài khoản mạng xã hội/KOL và người sáng tác: PUBLIC. Người quen ngoài đời: PRIVATE | P0 | 4 |
-| `sync` | Đồng bộ + sao lưu | — | P0 | 5 |
-| `finance` | Tài chính | PRIVATE | P0 | 6 |
-| `feed` | RSS/Atom | PUBLIC | P1 | 7 |
-| `location` | Địa điểm | PUBLIC | P1 | 7 |
-| `media` | Metadata ảnh và tệp | Theo bản ghi chủ; không gắn với bản ghi nào thì PRIVATE | P1 | 7 |
-| `knowledge` | Ghi chú markdown có tag | PUBLIC | P1 | 7 |
-| `collection` | Danh sách có thứ tự gồm nhiều loại mục | PUBLIC; mục PRIVATE bên trong bị ẩn ở chế độ PUBLIC | P1 | 7 |
-| `reader` | Biến vault Obsidian thành web đẹp | Theo thư mục; Ideaverse là PUBLIC | P1 | 8 |
-| `assistant` | RAG | Theo nguồn | P1 | 8 |
-| Dashboard | Thẻ và biểu đồ | — | — | 9 (UI) |
-| `journal` | Nhật ký. Không bắt buộc mỗi ngày một bài; một ngày có thể có nhiều bài | PRIVATE | P2 | 10 |
-| `music`, `shopping`, `software`, `vocabulary` | Như repo cũ, chốt chi tiết trong spec | Chốt trong spec | P2 | 10 |
+| Module (app Django) | Gồm | Ưu tiên | Phase |
+|:---|:---|:---:|:---:|
+| `users` | Đăng nhập, PIN, chế độ riêng tư | P0 | 2 |
+| `vault` (nền) | Entry gốc, mức nhạy cảm, tag, rating, favorite, thùng rác, tên + kiểm trùng, tìm kiếm FTS, dữ liệu tham chiếu (quốc gia, ngôn ngữ, tiền tệ). Gộp Vault + Search + Reference cũ | P0 | 2 |
+| `fiction` | Truyện chữ/tranh/manhua/manhwa/webtoon… | P0 | 3 |
+| `film` | Phim lẻ/bộ/anime… | P0 | 3 |
+| `portability` | Export markdown cho AI; import `.md` có cấu trúc, CSV, JSON | P0 | 3 (export), 7 (import) |
+| `people` | Person, Account (sổ quyết định follow), Relationship. Gộp People + Account + phần quan hệ của Personal | P0 | 4 |
+| `sync` | Đồng bộ + sao lưu | P0 | 5 |
+| `finance` | Tài chính | P0 | 6 |
+| `feed` | RSS/Atom | P1 | 7 |
+| `location` | Địa điểm | P1 | 7 |
+| `media` | Metadata ảnh và tệp | P1 | 7 |
+| `knowledge` | Ghi chú markdown có tag | P1 | 7 |
+| `collection` | Danh sách có thứ tự gồm nhiều loại mục | P1 | 7 |
+| `reader` | Biến vault Obsidian thành web đẹp | P1 | 8 |
+| `assistant` | RAG | P1 | 8 |
+| Dashboard | Thẻ và biểu đồ | — | 9 (UI) |
+| `journal` | Nhật ký. Không bắt buộc mỗi ngày một bài; một ngày có thể có nhiều bài | P2 | 10 |
+| `music`, `shopping`, `software`, `vocabulary` | Như repo cũ, chốt chi tiết trong spec | P2 | 10 |
 
-- "Thông tin cá nhân của tôi" (giấy tờ, sức khỏe…) là một Person được đánh dấu là chính tôi, ở mức PRIVATE.
+- "Thông tin cá nhân của tôi" (giấy tờ, sức khỏe…) là một Person được đánh dấu là chính tôi.
 - Tên app Django là **vĩnh viễn** (migration gắn với tên này). Đổi tên phải xin phép.
 
 ### 6.2 Chi tiết module (mặc định; chi tiết trường dữ liệu chốt trong `docs/modules/<module>.md` khi làm slice)
@@ -192,7 +178,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
 - **Location:** tên, địa chỉ, tọa độ, loại, ảnh, đánh giá.
 - **Knowledge:** ghi chú markdown có tag. **Collection:** danh sách có thứ tự, chứa được nhiều loại mục.
 - **Journal:** bài có ngày, một ngày nhiều bài được.
-- **Export markdown cho AI:** mỗi loại một file, dạng bảng gọn với các trường chính. Mặc định chỉ PUBLIC, có tùy chọn kèm PRIVATE.
+- **Export markdown cho AI:** mỗi loại một file, dạng bảng gọn với các trường chính. Không kèm NSFW; NSFW export từ phần riêng của nó.
 - **Import:** nhập tay; template CSV/JSON; file `.md` có cấu trúc (frontmatter + các mục). Luồng chung: preview → kiểm trùng → ghi. Giữ nguyên frontmatter lạ.
 - **Reader:**
   - Hiển thị: wikilink, callout, bảng, mermaid, KaTeX, mục lục, backlink, xem trước khi rê chuột, cây thư mục, tìm kiếm.
@@ -205,7 +191,7 @@ PRIVATE chỉ để **người khác nhìn màn hình không thấy**. Không đ
    - Thấy ID/tên ở một post → dán vào ô kiểm tra → app hiện quyết định cũ.
    - Nếu chưa có: tạo mới → chọn quyết định và lý do.
 2. **Thêm truyện:** nhập tên → app kiểm trùng ngay khi gõ → nhập các trường → lưu.
-3. **Chế độ riêng tư:** mở app ở PUBLIC → nhập PIN → xem PRIVATE → bấm phím tắt hoặc để yên 10 phút → quay về PUBLIC.
+3. **Phần NSFW:** bấm vào mục NSFW → nhập PIN → xem, thêm, sửa → bấm khóa hoặc để yên 10 phút → phần đó đóng lại.
 4. **Đồng bộ:** mở app → app tự đẩy và kéo gói → nếu có xung đột thì app hiện danh sách để tôi chọn.
 5. **Hỏi RAG:** gõ câu hỏi → job chạy nền có thanh tiến độ → câu trả lời kèm trích dẫn bấm được.
 6. **Đọc Ideaverse:** mở Reader → duyệt cây thư mục, bấm wikilink, xem backlink.

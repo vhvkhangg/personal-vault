@@ -43,7 +43,7 @@ An item leaves this file when it gets a spec, and the file goes when it is empty
   (S; Actual; most of the texts exist).
 
 ## With the journal (Phase 10)
-- One event shared by several people (M; Monica): PRIVATE by default, hidden when one is.
+- One event shared by several people (M; Monica).
 
 ## Not now
 - One payment split over categories (L; Firefly III): two entries do the same today.
