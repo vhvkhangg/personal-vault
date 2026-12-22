@@ -15,7 +15,7 @@ session-start hook prints it every time.
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S6 done 2026-12-22; next S7: C4 and C9, a restore that carries hides over and works
-  without a readable database; spec approved 2026-12-22; S7a: implementing, `docs/plans/pre9-15-restore-keeps-hides.md`; then S7b), reviewed by Codex while its plan lasts → 5. the
+  without a readable database; spec approved 2026-12-22; S7a: in review, round 3 (`docs/plans/pre9-15-restore-keeps-hides.md`; the job is open, its reports are in `review/` of the job folder), then the full gate; next S7b, `docs/plans/pre9-16-restore-without-database.md`), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;

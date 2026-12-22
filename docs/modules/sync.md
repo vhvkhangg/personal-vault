@@ -1507,8 +1507,8 @@ page; until then it is the restore command, with the texts below.
 |:---|:---|:---|
 | Readable | it opens (WAL included), passes the integrity check, can be brought to this app's version in a temporary copy, and holds this machine | carry over (S7a) |
 | In use | Windows refuses the file, or SQLite says it is locked; also any read error not known to mean damage | refused, nothing changed |
-| Damaged | not a database, the integrity check or the update fails, or Windows reports a damaged disk area or file | ask (S7b) |
-| None | no file, no machine in it, or a machine that never sent a bundle nor received one of its own back | ask (S7b) |
+| Damaged | empty or not a database, the integrity check or the update fails, or Windows reports a damaged disk area or file | ask (S7b) |
+| None | no file, no machine in it, or another machine than the backup's that never sent a bundle nor received one of its own back | ask (S7b) |
 
 - It is only read through a temporary copy, never opened in place; a restore still moves it aside, never deletes it.
 - A machine turned on that never sent anything counts as none, so turning sync on first on a new computer is no
@@ -1519,11 +1519,13 @@ page; until then it is the restore command, with the texts below.
 After the copy has caught up (own bundles, the other machine's files, `--give-up` included), in one transaction,
 before it replaces the current database. Hides only grow; nothing is ever made more visible.
 1. **What missing bundles of the other machine did.** Each bundle the current database received and the copy cannot
-   (its file is gone or unreadable) becomes a `SeenBundle` of the copy, holding a hide for every record it changed,
-   or left in an open conflict, that is hidden, or gone, in the current database; it is kept even with no hide. So the hide is enforced like any
-   hide read ahead, also for a record not here yet; the next sync shows the missing bundle with its "nhờ gửi
-   lại" button; the resend settles it without a false conflict. A bundle given up in the current database is
-   left out: the one that gave it up holds its hides.
+   (its file is gone or unreadable) becomes a `SeenBundle` of the copy; one the copy received but has not applied keeps
+   its waiting receipt. It holds a hide for every record it changed, or left in an open conflict, that is hidden, or
+   gone, in the current database; of several such bundles that touched one record, only the newest holds its hide, or
+   the older one, applied late, would clash with the newer. The row is kept even with no hide, over a next restore
+   too. So the hide is enforced like any hide read ahead, also for a record not here yet; the next sync shows the
+   missing bundle with its "nhờ gửi lại" button; the resend settles it without a false conflict. A bundle given up in
+   the current database is left out: the one that gave it up holds its hides.
 2. **Saved hides.** Every hide still saved in the current database (`SeenBundle`, `ReceivedBundle`) goes to the same
    number in the copy, NSFW winning. Where the copy has already applied that bundle, only the hides it had
    inherited, or kept for a record not here, go over.
@@ -1531,15 +1533,29 @@ before it replaces the current database. Hides only grow; nothing is ever made m
    current database (effective sensitivity, NSFW, an image's private flag) is hidden as a local change (new rev,
    outbox change), so the other machine gets it too. A hide in the copy that only waits (a waiting bundle, an open
    conflict) does not count as hidden when the one in the current database was final (Slice 9). Not when the copy's
-   version was made on top of the one in the current database: someone unhid it since. Records of rule 1 are left
-   to the resend, here and in rule 4.
+   version was made on top of the hidden one, and also of the version that hides in an open conflict of the current
+   database, when there is one: someone who saw every hide unhid it since. Records of rule 1 are left to the resend, here and in rule 4, except a delete of a type with no
+   private flag (a link between two people, a tag): no hide can cover it, so rule 4 deletes it again.
 4. **Other deletes for good.** A record in the copy, gone from the current database, whose version in the copy the
    current database knew, is deleted again as a local change with the same tombstone rev. Only when everything
    that delete would remove is likewise known and gone there; otherwise, or when a rule protects it, the record is
    kept and hidden (a type with no private flag just stays). The trash is not a delete: it is not carried over.
-5. **An open request** to the other machine is kept, from the lower number, and sent again.
+   What an own bundle still holds, at that very version, in an open conflict of the copy is not carried twice, here and in
+   rules 1 and 3: the conflict hides the record until it settles. Only when that held version itself hides as
+   much, or is the delete; and only for a type that can be hidden (rule 4 deletes the others again).
+5. **An open request** to the other machine is kept, from the lower number, and sent again, unless the copy already has
+   it open from the same or a lower number and sent.
 6. **Image keys** the current database holds and the copy does not are added; a different one is never replaced.
    Modules do this through a hook in `sync/hooks.py`; its failure stops the restore with nothing changed.
+7. **Records the copy does not have** may still arrive, as they were before their hide or delete: from a missing bundle, an
+   open conflict, or the other machine. So every record hidden, or known and gone, in the current database, and
+   every absent one that a version in an open conflict there hides or deletes, keeps a hide in the copy, unless the copy
+   knows it as gone too. It waits, whatever the reason the record is missing, with the first of: the newest bundle of rule 1 that
+   touched it; the bundle of its open conflict in the copy; the last own number given up; the newest bundle known of the other
+   machine. With no bundle of another machine at all, nobody can send it: nothing is kept. It acts when the record
+   arrives (as a saved hide of an entry not here, Slice 9). A type with no private flag cannot be hidden: when
+   it was deleted here, its delete goes into the copy instead, based on the newest version of it from the other
+   machine, so that version, arriving late, is already out of date.
 
 Decisions (owner, 2026-12-22): the spec, and rule 4: a restore does not bring back what was deleted for good; taking
 one record back is S9, "Lấy lại bản cũ".
@@ -1547,9 +1563,12 @@ one record back is S9, "Lấy lại bản cũ".
 ### Without a readable database (S7b)
 - **The machine**: the app keeps this machine's name in one line, `machine-name.txt`, in the data dir (written after
   each backup, replaced whole as `sync-folder.txt` is). With it, only that machine's backups are listed and
-  accepted. Without it, or when it holds no valid name, those of every machine are, by machine name, newest first.
-- **The folder**: the one in use, else `--folder`, else the first Google Drive folder found that holds backups. It is
-  kept, with the keys in the ring, only once the restore is done. A folder already in use is never changed here.
+  accepted. Without it, or when it holds no valid name, those of every machine are, by machine name, newest first; so
+  too when the current database is of a machine that never sent anything. A restore writes it as well.
+- **The folder**: the one in use, else `--folder`, else the first Google Drive folder found that holds backups (one in use
+  that is gone, a moved Drive letter, counts as none; one that cannot be read is the folder error). The rules for a
+  chosen folder hold (S5b). It is kept, with the keys in the ring, only after "yes". A folder in use and still there is
+  never changed here.
 - The copy must match its machine's identity file in `PV-Sync`; every other check stays as today.
 - **Asking**: for each other machine of which a bundle is known (in the folder or in the copy), an open request from
   the last bundle the caught-up copy received from it (at least 1). Asking from a bundle already here makes the
@@ -1573,6 +1592,7 @@ Before "yes", one line each, always the same words, never a count or a name of a
 Refusals, nothing changed:
 - in use: `Dữ liệu của máy này đang bị chương trình khác giữ hoặc tạm thời không đọc được. Tắt Personal Vault, hoặc
   khởi động lại máy, rồi thử lại.`
+- the disk is full: `Ổ đĩa không đủ chỗ để khôi phục. Dọn bớt ổ đĩa rồi thử lại.`
 - no backup: `Chưa thấy bản sao lưu nào trong thư mục đồng bộ. Đợi Google Drive tải xong rồi thử lại.`
 - no folder: `Chưa thấy thư mục đồng bộ. Mở Google Drive rồi thử lại, hoặc thêm --folder và đường dẫn thư mục.`
 - `--folder` names another folder than the one in use: `Máy này đang dùng thư mục đồng bộ khác. Bỏ --folder rồi thử
@@ -1585,7 +1605,8 @@ On the sync page, for an open request with no problem line of its own: `đã nh�
 laptop-52c1d8 đồng bộ. Đến lúc đó, mục mới ẩn hay mới xóa ở máy đó có thể còn hiện ở đây.`
 
 ### Privacy
-- The command prints no count, id or name of a record: the terminal knows no mode. The page lines are admin,
+- The command prints no count, id or name of a record, log lines included: the terminal knows no mode. Nothing in a
+  restore opens the current database in place, background work included. The page lines are admin,
   PRIVATE mode only. PUBLIC mode has no new read.
 - The current database is read through the internal scope. Its temporary copy lies in the data dir under a prefix
   that is already cleaned up; logs carry machine names, numbers and error types.
@@ -1612,6 +1633,13 @@ laptop-52c1d8 đồng bộ. Đến lúc đó, mục mới ẩn hay mới xóa �
 
 ### Known limits
 - Damaged or none: a hide made here and never sent is lost with the data it was in (about 15 minutes, estimate).
-- A hide carried by rule 3 can meet a later version on the other machine: one conflict, hidden on both.
+- A hide carried by rule 3 can meet a later version on the other machine: one conflict, hidden on both. So can a delete
+  made again of a type with no private flag; the record stays deleted here meanwhile.
+- A hide made here and never sent, of a record a missing bundle also touched, reaches the other machine only after that
+  bundle or its resend arrived; a delete made here then becomes a hide.
+- A version made here between a late bundle and a hide, or two restores with files coming back in between, can leave one
+  conflict or one hide too many; the record is hidden meanwhile.
+- A type with no private flag, deleted by the other machine in a missing bundle, shows again when only an older
+  bundle of it comes back, until the later one or the resend.
 - An entry already PRIVATE by its module default gets no pin from rule 3 (as in Slice 9).
 - Restoring when `PV-Sync` itself is gone for good has no way yet (S8).
