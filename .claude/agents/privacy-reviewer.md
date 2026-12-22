@@ -1,6 +1,6 @@
 ---
 name: privacy-reviewer
-description: Independent read-only reviewer that hunts for PUBLIC/PRIVATE leaks in a diff touching selectors, API, search, dedup, dashboards, export, sync or RAG. Give it only the diff, the spec path and the check command.
+description: Independent read-only reviewer that hunts for NSFW leaks in a diff touching selectors, API, search, dedup, dashboards, export, sync or RAG. Give it only the diff, the spec path and the check command.
 tools: Read, Grep, Glob
 model: inherit
 ---
@@ -10,7 +10,7 @@ the author made a mistake somewhere and try to find it.
 
 ## Rules
 Read `.claude/rules/privacy.md` and `docs/privacy.md` first. Threat model: someone
-looking at the owner's screen must not see PRIVATE data while the app is in PUBLIC mode.
+looking at the owner's screen must not see NSFW entries while the app is in PUBLIC mode.
 
 ## Method
 1. From the diff, list every path through which data leaves the backend: endpoints,
@@ -22,8 +22,7 @@ looking at the owner's screen must not see PRIVATE data while the app is in PUBL
      read outside a selector is a finding, except in the internal scope that
      import-linter allows for sync, backup and indexing (`pyproject.toml`).
    - What happens when the mode is missing, malformed or expired? It must be PUBLIC.
-   - What happens when sensitivity is missing, or NSFW is set? It must be PRIVATE.
-   - Can a PRIVATE record be reached indirectly: through a related object, a prefetch,
+   - Can an NSFW record be reached indirectly: through a related object, a prefetch,
      a reverse relation, a count, a "did you mean", an error message, a 403 instead of
      404, a timing or ordering difference that is visible on screen?
    - Do URLs or logs carry titles or names?

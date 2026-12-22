@@ -9,7 +9,7 @@ Add the module **$ARGUMENTS** by following `docs/adding-a-module.md` step by ste
 
 Before creating anything, confirm with the owner (one batched message with defaults):
 - the app label (it is permanent; renaming later needs the owner),
-- the default sensitivity (PUBLIC or PRIVATE; unclear means PRIVATE),
+- whether its records can be marked NSFW (default no),
 - which slice of `docs/roadmap.md` it belongs to.
 
 Then continue as a normal `/slice`: spec first, owner approval, plan, tests first.

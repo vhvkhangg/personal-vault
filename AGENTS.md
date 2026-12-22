@@ -56,7 +56,7 @@ Docs (what and why):
 Rules (how to code) live in `.claude/rules/`. Claude Code loads them automatically; other
 agents read the ones that apply **before editing**:
 - always: `coding-principles.md` (SOLID, KISS, DRY, YAGNI, Clean Code, Clean
-  Architecture, patterns) and `privacy.md` (PUBLIC/PRIVATE implementation rules);
+  Architecture, patterns) and `privacy.md` (what hides NSFW);
 - `backend.md` for `backend/**` · `testing.md` for tests · `docs.md` for docs;
 - `frontend.md` for `frontend/**` (added in the UI phase).
 
@@ -89,9 +89,9 @@ dependency audit). Prints only failures. `--fast` for quick loops, `--only <step
 ## Hard rules
 1. Privacy (`docs/privacy.md`, `.claude/rules/privacy.md`): every read goes through the
    module's selectors; if the privacy mode is unknown, treat it as PUBLIC. PUBLIC mode
-   never shows, counts, suggests, links to or returns PRIVATE data in any endpoint, search,
+   never shows, counts, suggests, links to or returns an NSFW entry in any endpoint, search,
    dedup check, dashboard, RAG answer or export. URLs carry UUIDs only, never titles.
-2. Never log titles or content of PRIVATE records; log IDs only.
+2. Never log titles or content of records; log IDs only.
 3. Never write to the Ideaverse vault. Never read or write the real app data dir or run
    with `config.settings.prod` (real use is the owner's, via `scripts\start.cmd`).
    Never put real owner data in tests, fixtures, docs or commits.

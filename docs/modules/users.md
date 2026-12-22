@@ -7,12 +7,7 @@ admin gating) is in [privacy.md](../privacy.md); this spec covers what `users` b
 Let the single owner sign in to their own vault on each machine, and keep the rest of
 the house out: a password login with a failed-attempt limit (slice 1), then the 6-digit
 PIN that switches the display to PRIVATE mode (slice 2).
-
-## Default sensitivity
-Not applicable: `users` stores no vault entries. Its tables are **machine-local** and
-are never synced (each machine has its own login and PIN).
-
----
+Its tables are **machine-local** and never synced (each machine has its own login and PIN).
 
 ## Slice 1 — Login
 

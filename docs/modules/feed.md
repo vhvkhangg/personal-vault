@@ -12,12 +12,8 @@ reads the newest articles (Bài mới) in one list, and keeps the ones worth kee
 and export, and can go into a collection. The app shows titles, short summaries and a
 link; the article itself opens on its site in the browser.
 
-## Default sensitivity
-Sources and saved articles: PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override
-as for every entry, PUBLIC or PRIVATE (no pin rule). New articles are not entries: they
-take their source's visibility (a link row's rule: visible only while the source is
-visible and not in the trash). An article saved from a PRIVATE source is saved PRIVATE
-(Rules → Saving).
+## NSFW
+Never: sources, new articles and saved articles always show. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
 The admin is a PRIVATE-mode tool; walk-through 7 shows PUBLIC mode through the API.

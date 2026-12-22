@@ -10,11 +10,8 @@ several currencies; what comes in and goes out, by category; and a monthly repor
 ledger (brief §6.2): a wallet's balance is its opening balance plus its posted entries.
 Budgets and recurring entries come later (brief §6.2).
 
-## Default sensitivity
-PRIVATE, always (brief §4.1: finance is private). The whole module is a PRIVATE-mode
-tool: in PUBLIC mode no wallet, category or amount shows, counts, searches or exports,
-and every write is refused. A wallet can never be pinned PUBLIC (a pin rule that matches
-nothing, as "Chính tôi" in [people.md](people.md)); NSFW changes nothing.
+## NSFW
+Never: the whole module shows and works without the PIN (owner, 2026-12-22). Rules: [privacy.md](../privacy.md).
 
 ## Slice 1 — Wallets and categories
 
@@ -321,8 +318,8 @@ English.
   lý do, seen_at nơi thấy ("Ví dụ: video gợi ý trên TikTok."). Credit: work tác phẩm,
   person người, role vai trò, character nhân vật, position thứ tự.
 - `sync` Machine: name tên máy. ReceivedBundle: machine máy gửi, sequence gói số,
-  received_at lúc nhận, applied_at lúc áp dụng, given_up_at lúc bỏ hẳn, pending_hides
-  lệnh ẩn đang chờ, taken_hides lệnh ẩn đã nhận. SyncProblem: machine máy, kind vấn đề,
+  received_at lúc nhận, applied_at lúc áp dụng, given_up_at lúc bỏ hẳn.
+  SyncProblem: machine máy, kind vấn đề,
   sequence gói số, seen_at lúc thấy. Conflict: entity loại bản ghi, entity_id ID bản
   ghi, kind loại xung đột, machine máy kia, sequence gói số, local_rev phiên bản máy
   này, incoming bản máy kia, detected_at lúc phát hiện, closed_at lúc đóng, closed_how
@@ -342,8 +339,7 @@ English.
   riêng tư."; PublicModeCanOnlyHide "Ở chế độ công khai chỉ ẩn được mục; mở khóa chế độ
   riêng tư (PIN) để hiện lại."; InvalidRating and `vault_entry_rating_range` "Điểm là
   số nguyên từ 1 đến 10, hoặc để trống."; PublicPinNotAllowed "Loại mục này không ghim
-  công khai được."; UnhideWaitsForHide (and the admin kit's text) "Mục này đang chờ lệnh
-  ẩn từ máy kia: đồng bộ xong rồi thử lại."; InvalidName "Tên cần có chữ hoặc số, tối
+  công khai được."; InvalidName "Tên cần có chữ hoặc số, tối
   đa 500 ký tự."; LastNameRequired "Mục cần giữ ít nhất một tên: thêm tên khác trước
   khi xóa tên này."; DuplicateName and `vault_entryname_unique_per_entry` "Mục này đã
   có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."; InvalidReferenceName

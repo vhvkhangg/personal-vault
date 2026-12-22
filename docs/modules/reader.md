@@ -16,13 +16,8 @@ to re-read the vault and to find links to fix in Obsidian.
 
 ## Slice 1 — shared parser and vault index
 
-### Default sensitivity
-Ideaverse is PUBLIC (brief §6.1). Each source (vault folder) has one configured
-sensitivity; a page takes its source's. A page whose source is not configured on this
-machine is PRIVATE ([privacy.md](../privacy.md) → fail-closed). Derived rows (headings,
-links) take their page's; a link is visible only if both of its pages are. Slice 1 has
-no PUBLIC-mode read: everything is in admin, a PRIVATE-mode tool. The visibility
-selectors come with the Reader (slice 2), which is their first PUBLIC-mode reader.
+### NSFW
+Never: every page shows ([privacy.md](../privacy.md)).
 
 ### Sources
 - One source in this slice: **Ideaverse**, key `ideaverse`, folder from `IDEAVERSE_PATH`

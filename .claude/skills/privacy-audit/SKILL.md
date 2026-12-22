@@ -1,6 +1,6 @@
 ---
 name: privacy-audit
-description: Audit a change for PUBLIC/PRIVATE leaks outside a slice review. Use when a diff touches selectors, API endpoints, search, dedup, dashboards, export, sync or RAG.
+description: Audit a change for NSFW leaks outside a slice review. Use when a diff touches selectors, API endpoints, search, dedup, dashboards, export, sync or RAG.
 ---
 
 `/review` already dispatches the same reviewer; use this alone only for a change that has

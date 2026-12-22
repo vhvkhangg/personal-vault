@@ -28,7 +28,7 @@ code only as far as needed to judge the diff.
 4. **Privacy smell**: any read that bypasses a selector or lacks the mode argument
    (flag it; the privacy-reviewer goes deeper).
 5. **Tests**: business and privacy rules covered, tests assert behaviour, synthetic data
-   only, PRIVATE records carry `CANARY-PRIVATE`, fakes instead of patching internals.
+   only, NSFW records carry `CANARY-PRIVATE`, fakes instead of patching internals.
 6. **Simplicity**: code nobody asked for, a new dependency, an abstraction with one use,
    duplicated rules, dead code, flag parameters, magic strings.
 7. **Migrations**: edited committed migration, destructive or data migration without

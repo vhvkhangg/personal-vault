@@ -9,7 +9,7 @@ spec (`docs/modules/<module>.md`); this file only holds what is common. Decision
 Every main record (a story, a film, an account, a wallet, a note…) **is** an `Entry`
 through Django multi-table inheritance: the child table's primary key is also a foreign
 key to `vault_entry`. Everything cross-cutting attaches to `Entry`, so it is written
-once: sensitivity, tags, names and dedup, rating, favourite, trash, search, collections,
+once: the NSFW mark, tags, names and dedup, rating, favourite, trash, search, collections,
 sync and Reader links. Records that only exist inside one entry (a follow-decision
 history row, an episode) are plain models with a `ForeignKey` to their owner.
 No `GenericForeignKey`.
@@ -60,9 +60,9 @@ erDiagram
 ## `vault.Entry`
 
 Fields and rules: [modules/vault.md](modules/vault.md) (slice 3). In short: `id`
-(UUIDv7), `kind`, `sensitivity_override`, `nsfw`, `rating` (1–10), `favorite`, `rev`
+(UUIDv7), `kind`, `nsfw`, `rating` (1–10), `favorite`, `rev`
 (UUIDv7 per write), `created_at`, `updated_at`, `deleted_at` (set while in the trash).
-Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
+The visibility filter: [privacy.md](privacy.md).
 
 ## Shared tables (Phase 2)
 

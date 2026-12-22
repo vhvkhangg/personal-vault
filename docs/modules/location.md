@@ -14,12 +14,8 @@ after a visit or when a friend recommends one, and finds it again by name, by a 
 its address, by its province or by its type. Suggestions in plain words ("một quán cà
 phê yên tĩnh ở Đà Lạt") come with RAG (Phase 8).
 
-## Default sensitivity
-PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry, PUBLIC or
-PRIVATE (no pin rule: any place may be pinned PUBLIC). A place the owner wants hidden
-(their home, a relative's house) is marked Riêng tư; its address and coordinates then
-leave every PUBLIC answer with it. Wards and provinces are a public official list, the
-same in both modes (like countries).
+## NSFW
+Never: places always show. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
 The admin is a PRIVATE-mode tool; walk-through 7 shows PUBLIC mode through the API.

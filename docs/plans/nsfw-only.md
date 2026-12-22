@@ -43,14 +43,16 @@ bundles, the login password.
 - No other machine is asked by itself after a restore. When a bundle is missing, the page says so with its button, as today.
 
 ## Slices (each with its own short spec part and plan)
-- **N1 Sync without hides**: remove hide keys, `SeenBundle` hides, `pending_hides`, `taken_hides`, `record_hides`, and the checks that refuse an
-  unhide. `SeenBundle` itself stays only if the gap notice needs it. Conflicts, delete lists, give-up and fresh numbers do not change.
-- **N2 One rule**: `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
+- **N1 Sync without hides**: done 2026-12-23.
+- **N2 One rule** (two plans: N2a entries, pictures, exports; N2b Reader and AI): `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
   Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN;
   the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
 - **N3 The NSFW section**: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export
   follow it (questions to the AI exist only on normal pages); the admin opens without the PIN. The leak scan stays, with NSFW as its only case, and gets much smaller.
 - **N4 Restore** (rest of S7): damaged or missing database, new computer, picture keys.
+  Also two rare cases Codex found in the N1 review, older than N1 (inference from the code, not reproduced): a notice "bundle refused" stays when the app stops
+  after applying that bundle and before clearing it (clear it in the transaction that sets `applied_at`); after a restore, a version held in a conflict
+  stays held although the other machine sends a later version made from it.
 - Then S8–S11 of `sync-safety.md`, unchanged but simpler, and **choosing per field in a conflict** (owner, 2026-12-22): added beside
   "Giữ bản máy này" and "Lấy bản máy kia", which stay.
 

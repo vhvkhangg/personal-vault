@@ -8,10 +8,8 @@ Give the owner a compact markdown file per module (stories, films, later people 
 rest) to paste into an AI chat or keep as a readable copy: one table, the main fields,
 one row per entry (brief §6 → Export markdown cho AI).
 
-## Default sensitivity
-None of its own: an export is derived data and shows only what the request may see
-([privacy.md](../privacy.md) → Derived data). PUBLIC entries only by default; PRIVATE ones
-only when asked for, and only in PRIVATE mode.
+## NSFW
+An export never holds an NSFW entry, with or without the PIN (an NSFW export of its own: slice N3). Rules: [privacy.md](../privacy.md).
 
 ## Models
 None. Nothing is stored: a file is built on each request.

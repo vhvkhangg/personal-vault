@@ -12,13 +12,9 @@ live in the Google Drive for desktop folder, so both machines get them through D
 database keeps one row per image (its entry, main or not, private or not, size) and that
 row travels in the sync bundles like any record.
 
-## Default sensitivity
-An image follows its entry (brief §6.1): it is visible exactly when its entry is visible
-and live (an entry in the trash hides its images). An image may also be marked **Riêng
-tư** (owner, 2026-12-14): then it is PRIVATE even when its entry is PUBLIC (the most
-restrictive wins). Every image belongs to an entry; an image row whose entry this machine
-does not have (a bundle ahead of its entry) is held by sync and never shown, which keeps
-the brief's rule "unattached media is PRIVATE".
+## NSFW
+A picture has no mark of its own: it shows when its entry does. An image whose entry this machine
+does not have yet (a bundle ahead of its entry) is held by sync and never shown. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
 The admin is a PRIVATE-mode tool; walk-throughs 4 and 5 show PUBLIC mode through the API.

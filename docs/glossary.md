@@ -4,10 +4,9 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 
 | Tiếng Việt | English (code) | Meaning |
 |:---|:---|:---|
-| Mục dữ liệu | Entry | A main record (story, film, account…) sharing id, tags, sensitivity, trash |
-| Mức nhạy cảm | Sensitivity (`PUBLIC` / `PRIVATE`) | Whether a record may be shown in PUBLIC mode |
-| Chế độ riêng tư | Privacy mode (`PrivacyMode`) | Display mode of the app; PRIVATE is unlocked by the PIN |
-| Mức mặc định | Default sensitivity | The module's sensitivity when a record has no override |
+| Mục dữ liệu | Entry | A main record (story, film, account…) sharing id, tags, NSFW mark, trash |
+| NSFW | `Entry.nsfw` | The only mark that hides an entry; seen only after the PIN |
+| Đã mở khóa | Privacy mode (`PrivacyMode`) | PUBLIC: normal, without NSFW; PRIVATE: the PIN was entered |
 | Thùng rác | Trash | Soft-deleted entries that can be restored |
 | Kiểm trùng | Dedup check | Checking whether a name or id already exists |
 | Bí danh | Alias | An extra name of an entry; stored as a name |
@@ -27,7 +26,7 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Người tham gia | Credit (`people.Credit`) | A person's part in a work: author, artist, director, screenwriter, actor |
 | Chuyển thể từ | Adapted from (`Film.adapted_from`) | The story a film was made from (what the owner calls live action) |
 | Loại người | Person role (`PersonRole`) | Người sáng tác, Người của công chúng, Người quen, Chính tôi |
-| Chính tôi | Me (`PersonRole.ME`) | The owner as a Person; always PRIVATE |
+| Chính tôi | Me (`PersonRole.ME`) | The owner as a Person |
 | Ví | Wallet | A finance account holding one currency |
 | Giao dịch | Ledger entry | One income (Thu), expense (Chi) or transfer (Chuyển tiền) in a wallet |
 | Danh mục | Category | Finance category |
@@ -63,9 +62,9 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Tìm trong module | Module search | Search within one module, paged |
 | Tìm trong vault | Reader search | Search over vault pages by words and meaning, opening the best heading |
 | Trợ lý | Assistant (`assistant`) | The chunk index, Reader search and (later) RAG answers |
-| Đoạn | Chunk (`assistant.Chunk`) | A piece of a page under one heading, with words, vector and sensitivity |
+| Đoạn | Chunk (`assistant.Chunk`) | A piece of a page under one heading, with words and vector |
 | Vector | Embedding | Numbers Ollama computes for a chunk's meaning |
-| Chuỗi đánh dấu | Canary (`CANARY-PRIVATE`) | Marker in PRIVATE test data to detect leaks |
+| Chuỗi đánh dấu | Canary (`CANARY-PRIVATE`) | Marker in NSFW test data to detect leaks |
 | Lát cắt | Slice | A small feature done end to end, spec to commit |
 | Trích dẫn | Citation | A link from a RAG answer to its source heading |
 | Chưa canon | Non-canon | Ideaverse notes from `IDEAS`/`SANDBOX` |

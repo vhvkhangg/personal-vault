@@ -8,8 +8,8 @@ Status of each slice: [PROGRESS.md](../PROGRESS.md). Built on the `Work` base
 The owner's list of films and series (movies, TV series, anime, documentaries): what each
 one is, how far the owner has watched, and what the owner thinks of it.
 
-## Default sensitivity
-PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry.
+## NSFW
+A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../privacy.md).
 
 ## Models
 | Model | Inherits | Fields | Notes |

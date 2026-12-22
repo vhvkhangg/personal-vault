@@ -12,11 +12,8 @@ description and items in the owner's order, each with an optional note; the same
 may sit in many collections. A collection is PUBLIC by default; an item the request may
 not see is left out, with no count, gap or placeholder (brief §6.1).
 
-## Default sensitivity
-PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry, PUBLIC or
-PRIVATE (no pin rule). A collection's own sensitivity never depends on its items: a
-PUBLIC collection holding a PRIVATE story stays PUBLIC, and the story is left out in
-PUBLIC mode.
+## NSFW
+Never: a collection shows, and leaves out the NSFW stories and films in it unless the PIN was entered. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
 The admin is a PRIVATE-mode tool (it asks for the PIN in PUBLIC mode); walk-through 4

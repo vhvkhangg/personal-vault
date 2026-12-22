@@ -26,14 +26,14 @@ Plumbing (settings, admin registration) needs no test-first.
 
 ## Data
 - Only synthetic data. Never real names, accounts, titles or amounts from the owner.
-- Every PRIVATE test record contains the string `CANARY-PRIVATE` in at least one text
+- Every NSFW test record contains the string `CANARY-PRIVATE` in at least one text
   field, so the canary test can detect leaks.
 
 ## Required kinds of tests
 - Privacy: canary scan over every registered endpoint in PUBLIC mode; hypothesis property
   test for visibility rules (or every combination of a small finite space, see
-  `privacy.md`); 404 (not 403) for PRIVATE detail in PUBLIC mode.
-- Sync (Phase 5): both-edited, delete-vs-edit, sensitivity change, out-of-order bundle,
+  `privacy.md`); 404 (not 403) for NSFW detail in PUBLIC mode.
+- Sync (Phase 5): both-edited, delete-vs-edit, NSFW mark, out-of-order bundle,
   duplicate bundle.
 - Migrations: forward and backward (`/migration-review`).
 - API contract: the generated OpenAPI schema is checked in a test.

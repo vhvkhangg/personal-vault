@@ -7,10 +7,7 @@ Privacy rules it implements: [privacy.md](../privacy.md).
 ## Purpose
 One `Entry` row behind every main record (story, film, account, wallet…), carrying what
 all modules share, plus the one visibility filter that decides what PUBLIC mode may see,
-and the canary test that proves no endpoint leaks PRIVATE data.
-
-## Default sensitivity
-Not a module of its own: each kind of entry has the default of its module (brief §6.1).
+and the canary test that proves no endpoint leaks an NSFW entry.
 
 ---
 
@@ -19,80 +16,62 @@ Not a module of its own: each kind of entry has the default of its module (brief
 ### What the owner gets
 Nothing new on screen yet: no module stores entries until Phase 3. What this slice
 delivers is the guarantee every later module relies on, tested before any real data
-exists: PRIVATE entries cannot appear in PUBLIC mode through any endpoint, and every new
+exists: NSFW entries cannot appear in PUBLIC mode through any endpoint, and every new
 endpoint is scanned automatically.
 
 ### Data — new fields on `Entry`
 | Field | Type | Notes |
 |:---|:---|:---|
 | `kind` | text, indexed | `"<app_label>.<model>"` of the child, set by the child's create service |
-| `sensitivity_override` | `PUBLIC` / `PRIVATE`, null | Set by the owner per record; null = use the module default |
-| `nsfw` | bool, default false | Always forces PRIVATE |
+| `nsfw` | bool, default false | The only mark that hides an entry ([privacy.md](../privacy.md)) |
 | `rating` | small int 1–10, null | Null = not rated. Database check constraint |
 | `favorite` | bool, default false | |
 | `rev` | UUID | UUIDv7, new on every write (sync revision, ADR-0003) |
 | `created_at`, `updated_at` | exist | From now on set by services through the clock adapter |
 
-`Sensitivity` (`PUBLIC`, `PRIVATE`) joins `PrivacyMode` in `shared/privacy.py`.
-
 ### Kinds registry (Registry pattern)
-`vault.kinds.register(kind, *, public_by_default)` is called by each module in its
-`AppConfig.ready()`. `public_by_default` is exactly `True`, `False`, or a database
-condition for modules whose default depends on a field (people: social accounts and
-creators PUBLIC, acquaintances PRIVATE). Anything else is refused. A condition must
-positively select the PUBLIC rows: negation (`~Q`) is refused, because it also matches
-NULL and missing child rows. Registering the same rule twice is harmless; a different
+`vault.kinds.register(kind, *, can_be_nsfw=False)` is called by each module in its
+`AppConfig.ready()`; true for stories, films, people and accounts. Registering the same rule twice is harmless; a different
 rule for the same kind is an error. Subclassing `apps.vault.models.Entry` and importing
 `apps.vault.kinds` are the two named exceptions to the cross-app import rule (ADR-0005).
 
-### Effective sensitivity (one place, two forms)
-Order: `nsfw` → PRIVATE; kind not registered on this machine → PRIVATE, even with an
-override (a newer machine may have rules this one does not know); override → that value;
-registered default → that value. Written once, in `vault/sensitivity.py`:
-- `effective_sensitivity(entry)` for one record (Python);
-- `with_sensitivity(queryset)` annotates each row in the same query, so lists show the
-  effective sensitivity without a query per row.
-- `vault.selectors.visible(queryset, *, mode)` for queries: PRIVATE mode returns the
-  queryset unchanged; PUBLIC mode keeps only rows that resolve to PUBLIC, written as one
-  database condition so counts and pagination are filtered too. Works on `Entry` and on
-  every child model. `visible_children(queryset, *, mode, owner="entry")` filters child
-  records through their owner.
-A hypothesis property test checks that both forms always agree.
+### The filter
+`vault.selectors.visible(queryset, *, mode)`: PRIVATE mode returns the queryset unchanged; PUBLIC mode keeps only rows
+with `nsfw=False`, so counts and pagination are filtered too. Works on `Entry` and on every child model.
+`visible_children(queryset, *, mode, owner="entry")` filters child records through their owner. An unregistered kind
+is not hidden by itself.
 
 ### Use cases (services)
 - `save_with_stamp(entry, *, now, fields)`: saves the changed fields plus `updated_at`
   and a new `rev`; every write service of every module saves through it, so no write can
   skip the sync revision or its outbox row ([sync.md](sync.md) → Slice 1).
-- `set_sensitivity(entry_id, *, mode, override, nsfw, now)`, `set_rating(...)`,
+- `set_nsfw(entry_id, *, mode, nsfw, now)` (PIN needed both ways; setting it only for the four kinds), `set_rating(...)`,
   `set_favorite(...)`: resolve the id through `visible(..., mode=mode)` first, so a
   hidden id raises `EntryNotFound` exactly like a missing one.
 
 ### API (read only in this slice)
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/entries` | Paginated list visible in the current mode: `id`, `kind`, `rating`, `favorite`, `sensitivity` (effective) |
+| GET | `/api/entries` | Paginated list visible in the current mode: `id`, `kind`, `rating`, `favorite`, `nsfw` |
 | GET | `/api/entries/{id}` | One entry; 404 if missing **or** hidden (one exception handler in `config/api.py` maps `EntryNotFound`) |
 
 Writes through the API arrived with the first module: see "Phase 3 — writes on any
 entry" below.
 
 ### Canary harness (`backend/tests/canary/`)
-- **Factory**: creates test-app notes (the test app has no services, so the factory
-  writes rows directly); every text field of a PRIVATE record and of its child records
-  gets `CANARY-PRIVATE`. Covers every resolution path: NSFW (also with override PUBLIC),
-  override, PRIVATE module default, condition not met or unknown, unregistered kind
-  (also with override PUBLIC), empty kind, child records.
+- **Factory**: creates one NSFW entry of each kind that can be, live and in the trash; every text field of it and of
+  its child records gets `CANARY-PRIVATE`. Everything else is a normal fixture.
 - **Probes**: one file lists, for every (method, path) — API operations from the OpenAPI
   schema, other pages from the URL resolver — how to call it: path with `{id}`, JSON body
-  with `{name}` (replaced by each PRIVATE name), and a required `returns_data`. An
+  with `{name}` (replaced by each NSFW name), and a required `returns_data`. An
   endpoint with no probe and no allow-list reason fails the test, so a new endpoint or a
   new method cannot be forgotten. Admin URLs are allow-listed: they are PRIVATE-only and
   their gate is tested in `users`; the admin gate redirect may carry a UUID.
 - **Checks in PUBLIC mode**, under four session states set before every request (none,
   garbage, idle-expired, logged-in PUBLIC): no header, cookie or body contains the canary
-  or a PRIVATE UUID; no log line contains the canary (ids are allowed, hard rule 2); a
-  PRIVATE detail answers exactly like an unknown id; data endpoints answer identically
-  with and without the PRIVATE fixtures (catches counts and totals).
+  or an NSFW UUID; no log line contains the canary (ids are allowed, hard rule 2); an
+  NSFW detail answers exactly like an unknown id; data endpoints answer identically
+  with and without the NSFW fixtures (catches counts and totals).
 - **Positive control**: in PRIVATE mode the same scan finds the canary on every data
   endpoint, so the test cannot pass by testing nothing.
 - **Self-test**: deliberately leaky endpoints, mounted only in test settings, must be
@@ -138,7 +117,7 @@ slice, internal read scope deferred, read-only API.
 | `is_primary` | bool | Exactly one primary name per entry that has names (DB constraint) |
 
 Unique per entry: the same normalized name cannot be added twice to one entry. Names
-follow their entry's sensitivity (they are child records), and a name change is an
+are hidden with their entry (they are child records), and a name change is an
 entry write (`save_with_stamp`: new `rev` for sync).
 
 ### Normalisation (`shared/text.py`, pure function)
@@ -162,7 +141,7 @@ stay (owner: no accent-free search). No simplified ↔ traditional Chinese conve
   - Candidates are filtered by kind and visibility **before** they are ranked or cut,
     and the rank uses only the query and the name (shared words, or containment for
     CJK, then length difference) — never statistics of other rows such as BM25 — so
-    PRIVATE names cannot change which visible names are shown or their order.
+    NSFW names cannot change which visible names are shown or their order.
   - A database trigger removes a name's index rows whenever the name row is deleted,
     including when its entry is deleted.
 - **Scope**: by default within the same kind (a story is checked against stories); the
@@ -173,10 +152,10 @@ stay (owner: no accent-free search). No simplified ↔ traditional Chinese conve
 ### Privacy (docs/privacy.md → Dedup)
 - Matches are filtered by the entry's visibility in the request's mode.
 - In PUBLIC mode, when a match exists only among hidden entries, the answer says only
-  `private_exact: true` with the fixed text "Đã có trong mục riêng tư", or
-  `private_similar: true` with "Có thể trùng với một mục riêng tư": no id, name, kind or
+  `nsfw_exact: true` with the fixed text "Đã có trong mục NSFW", or
+  `nsfw_similar: true` with "Có thể trùng với một mục NSFW": no id, name, kind or
   count. The flags are computed over every kind, so asking kind by kind cannot reveal
-  the hidden entry's kind. This reveals that *some* private entry has that name, which the brief accepts
+  the hidden entry's kind. This reveals that *some* NSFW entry has that name, which the brief accepts
   (§4.3) so the owner does not add a duplicate.
 - The term travels only in a POST body; it is never logged.
 
@@ -188,18 +167,18 @@ a hidden entry's names cannot be changed in PUBLIC mode. Write API comes with Ph
 ### Reads and API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| POST | `/api/dedup` | Body `{text, kind}` or `{text, all_kinds: true}` (exactly one) → `{exact: [...], similar: [...], private_exact, private_similar, message?}`; each match is `{entry_id, kind, name, language}` |
+| POST | `/api/dedup` | Body `{text, kind}` or `{text, all_kinds: true}` (exactly one) → `{exact: [...], similar: [...], nsfw_exact, nsfw_similar, message?}`; each match is `{entry_id, kind, name, language}` |
 | GET | `/api/entries/{id}/names` | The entry's names (404 if hidden or missing) |
 `EntryOut` gains `name` (the primary name, or empty).
 
 ### Canary
-- PRIVATE fixtures get names that contain the canary; the dedup probe posts every
-  PRIVATE name (`{name}` placeholder) and checks no canary or PRIVATE id comes back.
-- PRIVATE fixtures have distinct names plus Chinese aliases of 2 and 4 characters; the
+- NSFW fixtures get names that contain the canary; the dedup probe posts every
+  NSFW name (`{name}` placeholder) and checks no canary or NSFW id comes back.
+- NSFW fixtures have distinct names plus Chinese aliases of 2 and 4 characters; the
   dedup probes post each of them, once with `all_kinds` and once with a `kind`.
 - The differential check covers dedup with only the approved flags removed
-  (`private_exact`, `private_similar`, `message`); the match lists must be identical
-  with and without the PRIVATE fixtures. A hypothesis property test checks the same
+  (`nsfw_exact`, `nsfw_similar`, `message`); the match lists must be identical
+  with and without the NSFW fixtures. A hypothesis property test checks the same
   rule on random data.
 
 ### Tests (written first)
@@ -228,7 +207,7 @@ Phase 3; migration 0005 approved after the fact.
 - Tags arranged in groups, for example **Kết thúc** (HE, BE, OE), **Cặp đôi** (1v1),
   **Bối cảnh** (Cổ Trang, Hiện Đại), **Thể loại**. A question like "truyện HE, 1v1,
   cổ trang" becomes "entries that have all three tags".
-- Manage groups and tags in Django admin (PRIVATE mode): create, rename, delete.
+- Manage groups and tags in Django admin: create, rename, delete.
 - Filter the entry list by tags through the API; the UI comes in Phase 9, and modules
   tag their records when they create them (Phase 3).
 
@@ -247,23 +226,13 @@ Adding or removing a tag on an entry is an entry write (`save_with_stamp`). Sync
 for groups and tags come with Phase 5.
 
 ### Privacy
-Tags are the owner's own words and can say something private on their own (a trope
-used only on PRIVATE stories). So:
-- In PUBLIC mode a tag is listed only if at least one visible entry has it, and its
-  count counts visible entries only (derived-data rule in docs/privacy.md). A group is
-  listed only if it has such a tag, since its name can be private too. A group's name
-  still shows when any of its tags is on a visible entry, so the owner keeps PUBLIC
-  tags out of groups meant for PRIVATE entries. PRIVATE mode lists every group.
-- Filtering by a tag that only hidden entries use returns the same empty page as an
-  unknown tag id. Tag ids travel in the query string (UUIDs only, never names).
+A tag used only on NSFW stories can say something by its name (owner's rule: only NSFW is hidden, 2026-12-22). So in PUBLIC mode:
+- A tag is left out when it sits on an NSFW entry (live or in the trash) and on no visible one. A tag used nowhere shows with count 0, so a
+  new tag does not seem lost. Counts count visible entries only. A group is left out only when it has tags and all of them are.
+- A left-out tag or group answers like an unknown id everywhere (filter, tagging, management). Tag ids travel in the
+  query string (UUIDs only, never names).
 - An entry's tags are read through its entry (hidden entry → 404).
-- Tag ids given to services resolve through the mode: in PUBLIC mode a tag no visible
-  entry has answers like an unknown id. Consequence: in PUBLIC mode a record can only be
-  tagged with tags that some visible record already has; new or private-only tags are
-  used in PRIVATE mode.
-- Group and tag management (create, rename, delete, name checks) sees every row, so a
-  duplicate error could reveal a private-only tag: those services refuse to run outside
-  PRIVATE mode. Admin, the only caller, is PRIVATE-only and shows everything.
+- Groups and tags are managed without the PIN; a name already taken by a left-out one is refused with "Đã có trong mục NSFW", nothing else.
 
 ### Use cases (services)
 `create_group`, `update_group`, `delete_group` (refused while it has tags),
@@ -277,7 +246,7 @@ models directly.
 ### Reads and API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/tags` | Groups in order (PUBLIC: only those with a visible tag), each with its visible tags and counts |
+| GET | `/api/tags` | Groups in order (PUBLIC: without those left out), each with its visible tags and counts |
 | GET | `/api/entries?tags=<id>&tags=<id>` | Entries with **all** the given tags (AND), visible in this mode; ≤ 20 ids, else 422 |
 | GET | `/api/entries/{id}/tags` | The entry's tags (404 if hidden or missing) |
 
@@ -292,20 +261,20 @@ have fixed ids, so both machines create the same rows and sync sees one "HE", no
 shows names through its own labels.
 
 ### Canary
-PRIVATE fixtures get a tag used only by PRIVATE entries and named with the canary; the
-scan checks `/api/tags` never shows it or counts PRIVATE entries (differential), that
+NSFW fixtures get a tag used only by NSFW entries and named with the canary; the
+scan checks `/api/tags` never shows it or counts NSFW entries (differential), that
 filtering by it answers like an unknown id, and the entry-tags endpoint per id.
 
 ### Tests (written first)
 Normalised uniqueness; single-choice replacement; delete group refused with tags; delete
-tag untags entries; AND filter; PUBLIC listing hides private-only tags and counts only
+tag untags entries; AND filter; PUBLIC listing hides NSFW-only tags, shows unused ones and counts only
 visible entries; hidden entry's tags 404; admin goes through services; hypothesis
 property: the PUBLIC tag counts equal the counts after deleting hidden entries.
 
-Decisions (owner, 2026-11-25): private-only tags hidden in PUBLIC mode; seed data as
+Decisions (owner, 2026-11-25): tags only NSFW entries use are hidden in PUBLIC mode; seed data as
 above (no "NP"); Kết thúc single choice; AND filter; tags shared by every kind; delete
-rules as above; tag names in word capitals; groups with no visible tag hidden in PUBLIC
-mode; a tag no visible entry has is usable only in PRIVATE mode.
+rules as above; tag names in word capitals. Unused tags show and are usable without the PIN
+(2026-12-22, with the NSFW-only rule).
 
 ---
 
@@ -333,7 +302,7 @@ Additive nullable column: a plain schema migration, no data migration. Child rec
 `visible(qs, *, mode)` keeps its name and gains the rule "not in trash", so every existing
 selector (entries, names, dedup, tags, counts) drops trashed entries with no change of its
 own, and every later module gets it for free. A new `in_trash(qs, *, mode)` applies the
-same sensitivity filter to trashed entries only; it is the trash selectors' only source.
+same NSFW filter to trashed entries only; it is the trash selectors' only source.
 `visible_children` follows `visible`. Sync, backup and indexing keep reading every row
 through the internal scope (slice 7, docs/privacy.md).
 
@@ -344,7 +313,7 @@ Consequences:
 - Tag counts, the PUBLIC tag and group lists, and the tag filter ignore trashed entries.
 - Dedup is the one reader of both scopes: live matches as today, plus trashed matches
   visible in the mode, returned with `in_trash: true` (id and name, so the UI can offer
-  Restore). A trashed PRIVATE match in PUBLIC mode gives the existing fixed private
+  Restore). A trashed NSFW match in PUBLIC mode gives the existing fixed dedup
   message, exactly as a live one does.
 
 ### Use cases (services)
@@ -361,7 +330,7 @@ module's error, and `empty_trash` skips the entry.
 
 Only a trashed entry can be purged; a live one gives 404. In PUBLIC mode a hidden
 entry, live or trashed, gives the same 404 as a missing one, and `empty_trash` leaves
-PRIVATE trashed entries untouched without saying they exist. A purge records a sync
+NSFW trashed entries untouched without saying they exist. A purge records a sync
 tombstone in the outbox ([sync.md](sync.md) → Slice 1).
 
 ### Reads and API
@@ -379,27 +348,27 @@ every API call (config/api.py).
 ### Privacy
 - The trash list is filtered like every list: PUBLIC mode sees only PUBLIC trashed
   entries, and its count and pagination count only those.
-- Moving a PRIVATE entry to the trash never makes it visible anywhere, and restoring
-  it brings back exactly its old sensitivity (the field is untouched).
-- `empty_trash` answers 204 with no count, so PUBLIC mode cannot learn how many PRIVATE
+- Moving an NSFW entry to the trash never makes it visible anywhere, and restoring
+  it leaves its NSFW mark as it was.
+- `empty_trash` answers 204 with no count, so PUBLIC mode cannot learn how many NSFW
   entries are in the trash.
 
 ### Canary
-- The factory trashes one PUBLIC and one PRIVATE note (both with names and tags); the
-  scan checks `/api/trash` never shows the PRIVATE one, and the differential check
-  confirms trashed PRIVATE entries change no PUBLIC answer.
+- The factory trashes one PUBLIC and one NSFW story (both with names and tags); the
+  scan checks `/api/trash` never shows the NSFW one, and the differential check
+  confirms trashed NSFW entries change no PUBLIC answer.
 - Write probes (trash, restore, purge, empty) are new to the scan: each runs inside a
   savepoint that is rolled back, so the fixtures stay the same for the next probe. A
   hidden id must answer exactly like an unknown id.
 
 ### Tests (written first)
 Trash hides an entry from lists, detail, names and tag counts; dedup finds trashed
-matches marked `in_trash`, and a PRIVATE one only as the fixed message; restore brings it
-back with names, tags and sensitivity unchanged; a trashed entry cannot be edited;
+matches marked `in_trash`, and an NSFW one only as the fixed message; restore brings it
+back with names, tags and NSFW mark unchanged; a trashed entry cannot be edited;
 purge only from the trash, cascades children and clears the name index; empty trash in
-PUBLIC mode leaves PRIVATE trashed entries; hidden id → 404 for every service and
+PUBLIC mode leaves NSFW trashed entries; hidden id → 404 for every service and
 endpoint; migration forward and backward; hypothesis property: for any mix of live and
-trashed entries, `visible` ∪ `in_trash` in a mode equals the mode's sensitivity filter,
+trashed entries, `visible` ∪ `in_trash` in a mode equals the mode's NSFW filter,
 and the two never overlap.
 
 ### Deferred
@@ -436,8 +405,8 @@ Two FTS5 tables, `vault_search_words` (`unicode61`, diacritics kept) and
 normalized), `other` (tag names and module text, normalized) and `entry_id`
 (unindexed). A plain table maps each entry to the rowid of its FTS rows, so updates and
 deletes never scan the FTS tables.
-The rows hold no sensitivity: every search reads them only as candidate ids and filters
-those through `visible`, so a sensitivity change, a trash move or a restore needs no
+The rows hold no NSFW mark: every search reads them only as candidate ids and filters
+those through `visible`, so an NSFW mark, a trash move or a restore needs no
 re-flagging. A database trigger removes an entry's rows when the entry is purged, as for
 names (slice 4).
 
@@ -455,11 +424,11 @@ names (slice 4).
 ### Search sources (Registry pattern)
 `vault.search_sources.register(kind, source)`: a source takes an entry and returns its
 extra text, read only from that entry's own records, never from linked entries (the
-document has no sensitivity of its own; derived-data rule). The vault's own sources (names, tag names) apply to every kind. Adding a
+document is hidden only with its entry; derived-data rule). The vault's own sources (names, tag names) apply to every kind. Adding a
 module's text is one `register` call in its `AppConfig.ready()`.
 
 ### Internal read scope (privacy.md → Sync, backup and indexing)
-`vault.internal` holds the reads that must see every row (PRIVATE and trashed): the
+`vault.internal` holds the reads that must see every row (NSFW and trashed): the
 indexer and sync use it. An import-linter allow-list (`pyproject.toml`) lets only
 `vault.indexing`, `vault.replica` and `sync.records` import it directly; selectors,
 endpoints and every other module are refused, so nothing it reads can reach a PUBLIC
@@ -470,7 +439,7 @@ response (the conflict page reaches `sync.records` only through a PRIVATE-only s
   ("đấu ph" finds "Đấu Phá…"), for search as you type. CJK: substring, as in dedup.
 - Candidates are filtered by `visible` (mode, live only), module and tags **before** they
   are ranked or cut, and the score uses only the query and the entry's own text, never
-  FTS5 `bm25` or any statistic over other rows (the slice 4 lesson: PRIVATE rows must
+  FTS5 `bm25` or any statistic over other rows (the slice 4 lesson: NSFW rows must
   not change which PUBLIC results appear or their order).
 - Order: a name equal to the query, then all words in one name, then all words found
   only across names and other text; ties by most recently updated, then id.
@@ -498,17 +467,17 @@ punctuation-only query returns no results. `tags` are ids, at most 20, AND, with
 same rule as the entry list (a hidden tag answers like an unknown one).
 
 ### Privacy
-- PUBLIC mode finds only live PUBLIC entries; there is no "found in a private entry"
+- PUBLIC mode finds only live entries that are not NSFW; there is no "found in an NSFW entry"
   flag (dedup is the only place with one, by design).
-- A PRIVATE entry's words never change a PUBLIC answer: not its results, its count, its
+- An NSFW entry's words never change a PUBLIC answer: not its results, its count, its
   pages or its order (differential canary check).
 - Logs never carry the query text.
 
 ### Canary
-Search probes (global and module) send every PRIVATE name and the PRIVATE-only tag's
+Search probes (global and module) send every NSFW name and the NSFW-only tag's
 name as the query, with and without the tag filter; the differential check covers
 groups, counts, `more` and order.
-The positive control finds the PRIVATE notes in PRIVATE mode.
+The positive control finds the NSFW entries in PRIVATE mode.
 
 ### Tests (written first)
 Index follows every entry write, tag rename and purge; trashed entries are not found;
@@ -553,8 +522,8 @@ Owner OK (2026-11-25): an import-linter allow-list guards `vault.internal`.
 | `Language` | `id`, `code` (ISO 639-1, unique), `name_vi`, `name_en`, `common` | 183 rows |
 | `Currency` | `id`, `code` (ISO 4217, unique), `name_vi`, `name_en`, `symbol`, `minor_units`, `common` | ISO 4217 money codes (no fund codes), 155 rows |
 
-Plain models, not entries: they are public standards, not owner records, so they have no
-sensitivity and every mode sees them all. Codes are stored upper case for countries and
+Plain models, not entries: they are public standards, not owner records, so every
+mode sees them all. Codes are stored upper case for countries and
 currencies, lower case for languages, as the standards write them. Modules point at a
 row with a foreign key (`PROTECT`, so a used row cannot be deleted).
 
@@ -605,14 +574,12 @@ code-point order would put "Đức" after "Zimbabwe". No pagination: each list i
 hundred short rows, and the UI filters it as the owner types.
 
 ### Privacy
-- The lists are the same in both modes. The names and "thường dùng" marks the owner
-  edits are shown in PUBLIC mode too (owner, 2026-11-26); the admin form says so next to
-  each of those fields, so nothing private gets typed there.
+- The lists are the same in both modes.
 - Later, anything derived from them that touches entries (for example "countries with
   N stories") follows the derived-data rule in its own selector, not here.
-- The canary scan probes the three endpoints for the canary and PRIVATE ids in every
-  session state, and the differential check confirms PRIVATE entries change nothing (no
-  positive control: no PRIVATE data by design).
+- The canary scan probes the three endpoints for the canary and NSFW ids in every
+  session state, and the differential check confirms NSFW entries change nothing (no
+  positive control: no NSFW data by design).
 
 ### Tests (written first)
 Loader inserts every row once and is idempotent; it keeps an owner's renamed name and
@@ -624,8 +591,7 @@ table migration drops the rows; the data migration's reverse is a no-op).
 
 ### Deferred
 - Owner-added rows (a historical or fictional country, a crypto currency): with the
-  module that needs them (finance, Phase 6), since owner-added rows are owner data and
-  need a sensitivity rule. Their `__str__` must then return the id, like entries (the
+  module that needs them (finance, Phase 6), since owner-added rows are owner data. Their `__str__` must then return the id, like entries (the
   admin history stores it); the standard rows show their name.
 
 Decisions (owner, 2026-11-26): data generated once from CLDR with Babel 2.18.0 (not an
@@ -653,24 +619,14 @@ missing id answers the same 404.
 | PUT, DELETE | `/api/entries/{id}/tags/{tag_id}` | Put a tag on, take it off (204) |
 | PUT | `/api/entries/{id}/rating` | `rating` 1–10 or null |
 | PUT | `/api/entries/{id}/favorite` | `favorite` |
-| PUT | `/api/entries/{id}/sensitivity` | `nsfw`, `override`; answers a bare 204 |
-| GET | `/api/entries/{id}/sensitivity` | PRIVATE mode only: `{nsfw, override, sensitivity}`, the two settings and what they give, so an edit form can start from them; in PUBLIC mode 404 for every id, visible or not (2026-12-21) |
+| PUT | `/api/entries/{id}/nsfw` | `nsfw`; answers a bare 204 |
 
-Every create call takes `nsfw` and `sensitivity_override` (null: the module's default), so
-an entry can be PRIVATE from its first write (not wallets: always PRIVATE), and refuses an unknown key (422): a
-misspelt privacy key must not create a PUBLIC entry in silence (2026-12-21).
+Creating a story, film, person or account takes `nsfw`, so an entry can be hidden from its first write. Every create call refuses
+an unknown key (422): a misspelt `nsfw` must not create a visible entry in silence (2026-12-21).
 
-Rules in PUBLIC mode (privacy.md → Writes in PUBLIC mode):
-- `sensitivity` may only **hide** (NSFW, or an override to PRIVATE; owner, 2026-11-26),
-  and never sets a new PUBLIC override, not even together with NSFW; creating a work
-  pinned PUBLIC is refused too (`services.refuse_public_pin`, one rule),
-  so it can be used at once when someone looks at the screen. Showing or pinning an entry
-  PUBLIC needs PRIVATE mode: a PUBLIC override would outrank a module's rule (an
-  account's audience) and keep the entry visible after the owner makes it private.
-- Any other write that would leave its entry PRIVATE (a kind whose rule reads the field
-  just changed) is refused with a fixed 400 and rolled back
-  (`services.ensure_still_visible`): PUBLIC mode never keeps or answers with a PRIVATE
-  record. A tag must already be on some visible entry (slice 5).
+`nsfw` is set, cleared or given at creation only with the PIN (owner, 2026-12-22): "Nhập PIN để thêm, đánh dấu hoặc
+bỏ dấu NSFW." No other write changes whether an entry is hidden. Marking another kind: "Chỉ truyện, phim, người và tài khoản
+đánh dấu NSFW được."; clearing works for any kind.
 
 ---
 
@@ -695,23 +651,20 @@ other apps may import exactly `apps.vault.models.Work` (and its enums), as they 
 | `progress` | text ≤ 50 | Free text where the owner is: "15.5", "Extra 2", "S2E4" |
 | `review` | text | The owner's review (plain text; markdown rendering with the UI) |
 
-Names, tags, rating, favourite, NSFW, sensitivity and the trash come from `Entry` and
+Names, tags, rating, favourite, NSFW and the trash come from `Entry` and
 the vault services, unchanged. `ProgressStatus` labels read "đọc" for a story and "xem"
 for a film; the stored values are the same, so lists and reports treat both alike.
 
 ### Shared rules (Template Method)
-`vault.services.create_work(model, *, mode, now, names, work, nsfw, sensitivity_override,
-**own)` and `update_work(model, entry_id, *, mode, now, changes, own_fields)` hold the
+`vault.services.create_work(model, *, mode, now, names, work, nsfw, **own)` and `update_work(model, entry_id, *, mode, now, changes, own_fields)` hold the
 rules every work keeps:
 - at least one name, the first is primary (vault names, slice 4);
 - `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
   (an unknown id is "not found");
 - `year` in range; `progress` and `review` trimmed, NFC;
 - every write through `create_entry` / `save_with_stamp` (sync, search index);
-- in PUBLIC mode a work that would be PRIVATE is refused (`PrivateRecordNeedsPrivateMode`,
-  a fixed 400): PUBLIC mode never handles a PRIVATE record;
-- an update takes only the work's and the module's own fields; sensitivity has its own
-  service (`set_sensitivity`).
+- `nsfw=True` needs the PIN (`NsfwNeedsPin`);
+- an update takes only the work's and the module's own fields; the mark has its own service (`set_nsfw`).
 
 A module's own service first checks its own fields, then calls these with them,
 so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).
@@ -760,7 +713,6 @@ The API gets the same rule with its first real client (Phase 9): an edit
 sends the `rev` it saw.
 
 Creating a named entry (Phase 8 review): `create_named_entry(model, *, mode, now,
-names, nsfw, sensitivity_override, **fields)` refuses an empty name list and a PUBLIC
-pin, creates the entry, refuses a PUBLIC-mode create that would be hidden
-(`ensure_still_visible`) and adds the names, the first primary. Every module's create
+names, nsfw, **fields)` refuses an empty name list and an NSFW mark without the PIN or on
+a kind that cannot have it, creates the entry and adds the names, the first primary. Every module's create
 service calls it; `create_entry` is called only inside `vault` (architecture test).

@@ -16,8 +16,8 @@ session-start hook prints it every time.
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S6 done 2026-12-22;
   **now first: only NSFW is hidden** (owner, 2026-12-22), design `docs/plans/nsfw-only.md` approved;
-  N1 (sync without hides,
-  `docs/plans/nsfw-1-sync-without-hides.md`): implementing; then N2–N4, N4 being what is left of S7; the S7a code written for hides was dropped), reviewed by Codex while its plan lasts → 5. the
+  N1 (sync without hides) done 2026-12-23; now N2, one rule: N2a (`docs/plans/nsfw-2a-one-rule.md`): implementing, then
+  N2b (`docs/plans/nsfw-2b-reader-and-ai.md`); then N3 (the NSFW section), N4 (restore, what is left of S7)), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;

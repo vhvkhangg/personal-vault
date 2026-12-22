@@ -10,9 +10,8 @@ search. Quick ideas, how-tos, things learned. Diary entries are `journal` (Phase
 Obsidian vault is the Reader (Phase 8); a note here lives in the app's database and syncs
 like every entry.
 
-## Default sensitivity
-PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry, PUBLIC or
-PRIVATE (no pin rule: any note may be pinned PUBLIC).
+## NSFW
+Never: notes always show. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
 1. **Thêm ghi chú.** Ghi chú → Thêm. Tiêu đề `Cách pha cà phê phin`; Nội dung

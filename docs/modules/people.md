@@ -10,10 +10,8 @@ The people in the owner's life and media: the creators of stories and films, pub
 figures (KOL, idols), real-life acquaintances, and the owner ("Chính tôi"). Each person
 has names, a few facts and links to other people.
 
-## Default sensitivity
-By role (brief §6.1): creators and public figures PUBLIC; acquaintances PRIVATE; the
-owner always PRIVATE. NSFW → PRIVATE; a per-record override as for every entry, except
-that "Chính tôi" can never be made PUBLIC: a PUBLIC override on it resolves to PRIVATE.
+## NSFW
+People (every role) and accounts can be marked NSFW; nothing else hides them. Rules: [privacy.md](../privacy.md).
 
 ## Slice 1 — Person and Relationship
 

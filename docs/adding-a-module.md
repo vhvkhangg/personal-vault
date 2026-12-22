@@ -18,8 +18,8 @@ One paragraph: what the owner uses it for.
 Two to four everyday walk-throughs with real-looking example values (what the owner
 opens, types and sees, the messages included). Each one becomes a test.
 
-## Default sensitivity
-PUBLIC or PRIVATE, and which records may differ. NSFW → PRIVATE.
+## NSFW
+Whether its records can be marked NSFW (only stories, films, people and accounts can; default no).
 
 ## Models
 | Model | Inherits | Fields (name: type, constraint) | Notes |
@@ -66,9 +66,8 @@ external system. A file past ~400 lines becomes a package (`people` has
 - Add `"apps.<label>"` to `INSTALLED_APPS` in `config/settings/base.py`.
 - Mount the router in `config/api.py`.
 - Add the app to the import-linter layer contract in `pyproject.toml`.
-- In `AppConfig.ready()` register each entry kind with `vault.kinds.register` (its
-  default sensitivity and which records may be pinned PUBLIC; an unregistered kind is
-  PRIVATE), its search source and its exporter (`portability.exporters.register`).
+- In `AppConfig.ready()` register each entry kind with `vault.kinds.register` (`can_be_nsfw=True` only if
+  its records can be marked), its search source and its exporter (`portability.exporters.register`).
   `apps/people/apps.py` is the example.
 - Entry writes go through the vault services (`create_named_entry` for a new entry with
   its names, `save_with_stamp`, and the tag services); writes to the module's other
@@ -100,11 +99,11 @@ external system. A file past ~400 lines becomes a package (`people` has
   as `public_message` sentences); `backend/tests/test_owner_text.py` checks them.
 - Another app may import only this app's `services` and `selectors`; a dependency
   between feature apps runs one way only (`backend/tests/test_architecture.py`).
-- If the module adds endpoints, make sure its PRIVATE test data includes
+- If the module adds endpoints, make sure its NSFW test data includes
   `CANARY-PRIVATE` so the canary scan covers it.
 - If it registers a search source (`vault.search_sources`), the source reads only the
-  entry's own records, and a test shows that a PRIVATE linked record's name (a credit,
-  a relation) does not find the PUBLIC entry in PUBLIC mode.
+  entry's own records, and a test shows that an NSFW linked record's name (a credit,
+  a relation) does not find the normal entry in PUBLIC mode.
 
 ## 4. Continue as a normal slice
 

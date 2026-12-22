@@ -60,7 +60,7 @@ flowchart TD
 ```
 
 - Delete on one side and edit on the other is a conflict.
-- A sensitivity change is just a field change and follows the same rule.
+- An NSFW mark is just a field change and follows the same rule.
 - The conflict screen shows both versions field by field; the owner keeps this
   machine's version or takes the other's (whole record; per field later if needed),
   which becomes a new local write sent based on the other machine's rev
@@ -88,5 +88,5 @@ sync bundles, backups and media (every image is sealed with a per-machine key th
 
 ## Required tests
 
-Both edited, delete vs edit, sensitivity change, out-of-order bundles, duplicate
+Both edited, delete vs edit, NSFW mark, out-of-order bundles, duplicate
 bundle, backup → restore round trip.

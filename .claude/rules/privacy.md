@@ -1,25 +1,23 @@
 # Privacy implementation rules
 
-What PUBLIC/PRIVATE means, why, and the full design: `docs/privacy.md`. This file is the
+What is hidden, why, and the full design: `docs/privacy.md`. This file is the
 short checklist for writing code. Changing any rule here needs the owner's approval.
 
 ## The model
 - Two display modes per session: PUBLIC (default) and PRIVATE (6-digit PIN). PRIVATE
   ends after 10 minutes without a user action, on the lock shortcut, and when the app
   process restarts. Polling requests never refresh the timer.
-- Effective sensitivity: NSFW → PRIVATE; per-record override (a PUBLIC one only where
-  the kind's pin rule allows it: "Chính tôi" never); module default; otherwise
-  PRIVATE. Unknown entry kinds and unconfigured Reader sources are PRIVATE.
-- Derived data (search rows, chunks, exports, backlinks, counts) takes the most
-  restrictive sensitivity of every record it draws from; a link row is visible only if
-  both ends are.
-- **Unknown mode means PUBLIC.** Unknown sensitivity means PRIVATE.
+- **Only an entry marked `nsfw` is hidden** (owner, 2026-12-22): PUBLIC mode leaves it out, PRIVATE
+  shows all. Only stories, films, people and accounts can get the mark, and only with the PIN.
+- Derived data (search rows, exports, backlinks, counts) is hidden when any record it draws
+  from is; a link row is visible only if both ends are. The AI never reads an NSFW entry.
+- **Unknown mode means PUBLIC.**
 
 ## Where the filter lives
 - Only the module's `selectors.py`, built on the shared visibility filter in `vault`.
   Never filter in a view, schema, template, serializer or the frontend.
 - Selectors take `mode` as a keyword-only argument with no default (no global state, no
-  thread-locals). Prefetches use the filtered queryset.
+  thread-locals); Reader and assistant take none, they always answer as PUBLIC. Prefetches use the filtered queryset.
 - `api.py` and `schemas.py` never touch the ORM (`.objects`, `get_object_or_404`,
   raw SQL); an architecture test enforces it.
 - Services that take an id resolve it through a mode-aware selector (hidden id → 404).
@@ -27,13 +25,13 @@ short checklist for writing code. Changing any rule here needs the owner's appro
 - Django admin is a PRIVATE-mode tool: it redirects to the PIN screen in PUBLIC mode.
 
 ## What PUBLIC mode must never expose
-PRIVATE data must not appear in any list, detail, search, autocomplete, dedup result,
+NSFW data must not appear in any list, detail, search, autocomplete, dedup result,
 dashboard, aggregate count, thumbnail, export, RAG answer or citation, conflict, or link.
-- PRIVATE detail returns **404**, never 403.
-- Links to PRIVATE entries vanish: no name, count or placeholder.
-- Dedup: the fixed constants "Đã có trong mục riêng tư" (exact) and "Có thể trùng với
-  một mục riêng tư" (fuzzy), with no id, name or field.
-- `include_private`-style options work only in PRIVATE mode.
+- NSFW detail returns **404**, never 403.
+- Links to NSFW entries vanish: no name, count or placeholder.
+- Dedup: the fixed constants "Đã có trong mục NSFW" (exact) and "Có thể trùng với
+  một mục NSFW" (fuzzy), with no id, name or field.
+- An export never holds an NSFW entry, whatever the mode (its own export comes with N3).
 - Media is served only through a mode-aware view, never as a static file.
 - Caches are keyed by mode.
 
@@ -43,8 +41,8 @@ dashboard, aggregate count, thumbnail, export, RAG answer or citation, conflict,
   `autocomplete="off"`.
 - Model `__str__` returns the id only (Entry and child models).
 - Logs carry IDs only. Never log titles, names, content, PIN, passphrase or tokens.
-- Error messages never include PRIVATE field values; constraint errors on PRIVATE
-  records return the fixed private-entry message.
+- Error messages never include NSFW field values; constraint errors on NSFW
+  records return the fixed dedup message.
 
 ## Claude and external services
 - Never read or write the real data dir (`%LOCALAPPDATA%\PersonalVault` or

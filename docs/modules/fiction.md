@@ -8,8 +8,8 @@ The owner's list of stories (novels, web novels, light novels, comics, manhua, m
 webtoon): what each one is, where the owner is in it, and what the owner thinks of it.
 Answers like "truyện HE, 1v1, cổ trang mà mình đang đọc" come from tags and filters.
 
-## Default sensitivity
-PUBLIC (brief §6.1). NSFW → PRIVATE; a per-record override as for every entry.
+## NSFW
+A story can be marked NSFW. Rules: [privacy.md](../privacy.md).
 
 ## Models
 | Model | Inherits | Fields | Notes |

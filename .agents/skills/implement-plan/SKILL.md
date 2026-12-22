@@ -34,7 +34,7 @@ silent for 5 minutes hangs: stop it, find the test with `-v`, never just start i
    `.claude/rules/privacy.md`, plus `backend.md` for `backend/**` and `testing.md` for
    tests. Read surrounding code only as far as the change needs.
 2. **Tests first** for every rule the plan lists: write them, run them, see each fail for
-   the right reason. Synthetic data only; PRIVATE test records carry `CANARY-PRIVATE`.
+   the right reason. Synthetic data only; NSFW test records carry `CANARY-PRIVATE`.
 3. **Implement** the simplest complete change (`AGENTS.md` → Simplest complete change), in
    the layers the rules require. Touch only what the plan names or its change needs.
 4. **Check** with focused runs: the tests of the apps you touched, the canary probes of
