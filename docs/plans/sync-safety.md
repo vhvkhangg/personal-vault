@@ -60,9 +60,10 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 - **Restore from the app**: it prepares and checks the copy while running, then swaps it at the
   next start (`start.cmd` starts again by itself); a start with a damaged database opens the
   restore page instead of an error. What `--give-up` does today is a sentence on that page.
-- **A7** The daily backup also holds the sealed image keys (versioned format; a different
-  existing key is never replaced). No second disk (owner: later). The status counts images that
-  exist only online, since Drive may keep files in the cloud, and says how to keep them here.
+- **A7** The daily backup also holds the sealed image keys (kept in the database, so its format does
+  not change; a different existing key is never replaced). No second disk (owner: later). Google Drive
+  does not tell which files exist only online (verified 2026-12-22), so each machine keeps its own copy
+  of the pictures (`media.md`; owner, 2026-12-22).
 - **A5** "Lấy lại bản cũ": open a backup in a temporary copy, compare it with now, show both
   versions as the conflict page does, and write the chosen one as a normal new change (it
   syncs). Deleted records too. PRIVATE mode only; taking back never un-hides.
@@ -71,6 +72,6 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 
 ## Slices (each ≤ ~400 changed lines; approved: bundle and backup formats, stricter hides)
 S1 C3, purged record, resend history (done) · S1b a copy with every push (done) · S2 C13, C6 (done) · S3 C1 (done) · S4 C2 (done) · S5 the key, turning on from a
-page, folder kept in the app (done) · S6 image keys in backups, images only online · S7 C4, C9 · S8 restore
+page, folder kept in the app (done) · S6a image keys in backups · S6b pictures kept on each machine · S7 C4, C9 · S8 restore
 from the app · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
 while its plan lasts, S1–S4 first.

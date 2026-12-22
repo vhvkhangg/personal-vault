@@ -242,6 +242,116 @@ picture (size, upright, GIF first frame, WebP); no temporary upload file; admin
 walk-throughs 1–3 and 6–8 through the services; HTTP headers; canary; sync table, outbox
 and owner-text checks.
 
+## Keys in the backups, pictures kept on each machine (S6 of `docs/plans/sync-safety.md`, 2026-12-22)
+
+Approved by the owner (2026-12-22): both machines keep every picture. Two slices: **S6a** the image
+keys, **S6b** the pictures. Where this section differs from the ones
+above, it wins once its slice is built.
+
+### What the owner gets
+Nothing to press or remember. A picture still opens when its key file is gone from Google Drive, when
+Google Drive is not running, and with no internet. The sync page (admin → Đồng bộ → Máy này, PRIVATE
+mode only) has one line that says so:
+1. **Everything is here.** "Ảnh: 120 ảnh, đã giữ đủ trên máy này."
+2. **Second machine, first day.** "Ảnh: 120 ảnh, 95 ảnh chưa có trên máy này. App tự tải dần khi đang mở; cần
+   Google Drive đang chạy và có mạng." An hour later the number is smaller; the owner did nothing.
+3. **Disk almost full.** "Ảnh: 120 ảnh, 40 ảnh chưa có trên máy này. Ổ đĩa còn dưới 5 GB nên app tạm ngừng tải:
+   dọn bớt ổ đĩa, app sẽ tự tải tiếp." Uploading and viewing go on as usual.
+4. **The key file was deleted.** `PV-Media\keys` was emptied by mistake. The pictures still open, and the next
+   sync with something to send, or the next backup, puts the file back.
+5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải hoặc thiếu
+   chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+6. No image at all: "Ảnh: chưa có ảnh nào." and no second line.
+
+### Why the app keeps the pictures itself
+The approved design only counted the pictures that exist online alone and told the owner how to keep
+them. That cannot be built on Google Drive:
+- Windows marks online-only files with file attributes, and backup tools (Duplicati, Arq) skip files by
+  them. Google Drive for desktop sets none: 12 files not in its local cache all looked like ordinary
+  local files, full allocated size included (verified on the desktop, 2026-12-22, version 134).
+- Rejected: reading Drive's own database (undocumented, changes between versions); asking the owner to
+  click "Available offline" (one more thing to remember, and the app could not check it).
+- Chosen: each machine keeps its own copy of the sealed files in the data dir. The count is then exact,
+  and a picture has three homes: two machines and Drive.
+- Cost: disk space on each machine, as much as the pictures take (brief: < 20 GB, estimate).
+
+### S6a: the image keys
+- `MediaKey` keeps the bytes of a key file as they are (sealed with the sync key) in the database. The
+  daily backup is a copy of the database, so it holds them with **no change to the backup format**.
+- **Kept when**: this machine makes its key (before any picture is sealed with it); and at the start of
+  every backup, for each file `PV-Media/keys/<uuid>.age` whose id has no copy yet, so each machine keeps
+  the other's key too. A file is kept only if it opens and holds an image key; otherwise it is tried
+  again at the next backup. Other names and files above 10 KB are ignored.
+- **Put back when**: at the start of a backup, and when this machine needs its own key for an upload in
+  PRIVATE mode, a kept key whose file is missing is written again, byte for byte.
+- **Never replaced**: neither an existing key file nor a kept copy is ever overwritten, also when they
+  differ. To open a picture the app tries the key in the file, then the kept one; the picture fails only
+  when both do. A new picture is sealed with the key in the file, or with the kept one when the file does
+  not open.
+- A new key for this machine is made only when there is no file, no kept copy and no image row naming it.
+- Nothing about keys stops or fails a backup: a folder that cannot be listed or written is logged (ids
+  only) and the backup goes on.
+- PUBLIC mode is unchanged: a missing key file answers the one fixed "Máy này chưa có khóa ảnh…" for an
+  upload, kept copy or not, and nothing is put back by that request.
+
+### S6b: the pictures
+- Place: `<data dir>/media/<YYYY-MM>/`, the same names and the same sealed bytes as in `PV-Media`. No
+  decrypted picture is ever written to disk. Development and tests use their own data dir.
+- **Kept when**:
+  - an image is added: written to Drive as today, then here. If only the copy here fails, the image is
+    added all the same and the copy is made later;
+  - a picture is opened that is not here: read from Drive, shown, kept;
+  - in the background, after each automatic sync (at start and every 15 minutes), newest first, for at
+    most 5 minutes a run. A file that cannot be read is skipped until the next run.
+- **Checked first**: a file is kept only if it opens, and an original only if it matches its `sha256`. A
+  copy here that no longer opens is replaced by a good one from Drive.
+- **Opening** a picture looks here first, then on Drive. So a kept picture opens with the folder gone or
+  Drive closed; adding still needs the folder. Sync must still be turned on for both.
+- **Room**: nothing is kept that would leave less than 5 GB free on the disk of the data dir, so
+  pictures never crowd out the database.
+- **The folder stays free**: the background run holds the sync folder for one file at a time, so "Đổi thư
+  mục" is refused for seconds at most.
+- **Counted**: every image row of this machine, those of trashed entries included. An image is here when
+  both its files are.
+- Copies are never deleted, as on Drive: a restored backup finds its pictures. Deleting an image removes
+  its row only.
+- The owner guide loses its "Available offline" advice: it would only store everything twice.
+
+### Model (not synced)
+| Model | Fields | Notes |
+|:---|:---|:---|
+| `MediaKey` (khóa ảnh) | `key` (UUID, primary key, "khóa"), `sealed` (bytes, "nội dung đã khóa"), `kept_at` ("ngày giữ") | One machine's own copy, so no `rev` and no outbox row; not in admin, API, search, export or RAG |
+
+### Code
+`sync` may not import `media` (media already imports sync), so `media` registers what it does before a
+backup, after an automatic sync and for the page (Pattern: Registry, as `vault.hide_guards`).
+
+### Privacy
+- Both lines are shown in PRIVATE mode only: they count PRIVATE images. PUBLIC mode has no such number.
+- Every picture still goes through `get_media` first; where its bytes come from changes no answer for a
+  hidden id (the same 404).
+- Names here carry ids only; logs carry ids and error types, never a path or a key.
+
+### Tests (written first)
+- Keys: own key kept when made; the other machine's kept at a backup; one that does not open is not kept
+  and is tried again; wrong names and big files ignored; a missing file put back with the same bytes; a
+  different file or copy never replaced, and pictures of either key open; no new key while a copy exists;
+  a folder that fails does not fail the backup; PUBLIC answers the same with and without a kept copy.
+- Round trip: add an image, back up, empty `PV-Media/keys` and the key table, restore, open the image.
+- Pictures: kept on upload, on opening and in the background; upload succeeds when the copy fails; newest
+  first; the 5 minutes; 5 GB (just under, just over); an unreadable file skipped; a wrong `sha256` not
+  kept; a damaged copy replaced; opened with the folder gone; changing folder during a run; same sealed bytes.
+- Page: each text above with its numbers, trashed entries counted, nothing in PUBLIC mode; canary.
+
+### Limits and deferred
+- Until S7, restoring an older backup drops keys kept after it. They come back from their files at the
+  next backup, and the replaced database is moved aside, not deleted.
+- A picture whose file on Drive is damaged or gone, with no copy here, stays in the number not here yet; the
+  Ảnh list shows which one and why.
+- Deferred: writing a picture deleted from Drive back from a machine that keeps it (Drive's trash holds it
+  for 30 days, inference; for S8, with a sync folder lost for good); a copy on a second disk (owner:
+  later); clearing files no row uses.
+
 ## Deferred
 Images on each entry's own page and poster cards (UI, Phase 9); a collection cover chosen
 among its items' posters; captions; cleaning unused files in `PV-Media`; HEIC.

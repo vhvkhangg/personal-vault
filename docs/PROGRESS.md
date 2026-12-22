@@ -14,8 +14,9 @@ session-start hook prints it every time.
   2. a hang alarm inside `scripts/implement.py` (done 2026-12-21) → 3. compare each
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
-  slices S1–S11, S1–S5 done 2026-12-22; next S6, image keys in backups and images
-  only online, step: spec), reviewed by Codex while its plan lasts → 5. the
+  slices S1–S11, S1–S5 done 2026-12-22; now S6 (`docs/modules/media.md`, approved 2026-12-22):
+  S6a, image keys in backups, step: Claude Code implementing `docs/plans/pre9-13-image-keys.md`;
+  then S6b, pictures kept on each machine), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;
