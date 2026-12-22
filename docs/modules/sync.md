@@ -675,7 +675,9 @@ minutes, estimate).
    copy. Only then record it (`Machine.last_backup_at`, its file name) and prune. A
    file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
-  included). Media files are not in it (no media yet; Phase 7).
+  included). The sealed image keys are in it; the pictures are not ([media.md](media.md) → Keys in the
+  backups). A module that must save something first registers in `sync/hooks.py`; its failure never
+  stops a backup.
 - **With every push** (2026-12-21; a transactional outbox): a push with something to send seals
   bundle N, then records the push and keeps the sealed bundle in the database in one transaction
   (`OutgoingBundle`), then makes a backup, then writes that bundle to `PV-Sync` and forgets it.

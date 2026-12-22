@@ -278,7 +278,7 @@ them. That cannot be built on Google Drive:
 ### S6a: the image keys
 - `MediaKey` keeps the bytes of a key file as they are (sealed with the sync key) in the database. The
   daily backup is a copy of the database, so it holds them with **no change to the backup format**.
-- **Kept when**: this machine makes its key (before any picture is sealed with it); and at the start of
+- **Kept when**: this machine makes or uses its key (before any picture is sealed with it); and at the start of
   every backup, for each file `PV-Media/keys/<uuid>.age` whose id has no copy yet, so each machine keeps
   the other's key too. A file is kept only if it opens and holds an image key; otherwise it is tried
   again at the next backup. Other names and files above 10 KB are ignored.
@@ -346,6 +346,9 @@ backup, after an automatic sync and for the page (Pattern: Registry, as `vault.h
 ### Limits and deferred
 - Until S7, restoring an older backup drops keys kept after it. They come back from their files at the
   next backup, and the replaced database is moved aside, not deleted.
+- Two different valid keys under one id (one machine's database running on two computers): the file's key seals
+  new pictures and only the kept one is in the backups, so losing that file loses those pictures. The app itself
+  never makes a second key.
 - A picture whose file on Drive is damaged or gone, with no copy here, stays in the number not here yet; the
   Ảnh list shows which one and why.
 - Deferred: writing a picture deleted from Drive back from a machine that keeps it (Drive's trash holds it
