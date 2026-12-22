@@ -23,9 +23,7 @@ Làm một lần cho laptop, một lần cho máy bàn.
 3. Mở app bằng `scripts\start.cmd`. Trình duyệt mở `http://127.0.0.1:8765/admin/`; đăng
    nhập. Lần đầu app hỏi một **PIN 6 số** (khác mật khẩu đăng nhập).
 4. Vào **Đồng bộ → Máy này**, bấm **Bật đồng bộ**. App đã tự tìm thấy Google Drive và chọn
-   sẵn thư mục, tên máy; không phải điền gì. Nên bấm chuột phải vào thư mục `PersonalVault`
-   trong Explorer → **Available offline** (Luôn giữ trên thiết bị) để ảnh mở ngay, không
-   phải chờ Drive tải.
+   sẵn thư mục, tên máy; không phải điền gì.
 
 **Máy thứ hai**: đợi Google Drive tải xong thư mục `PersonalVault`, rồi làm lại 1–4.
 Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu từ máy kia sang): ở lần đồng bộ

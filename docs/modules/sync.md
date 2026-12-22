@@ -677,7 +677,7 @@ minutes, estimate).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
   included). The sealed image keys are in it; the pictures are not ([media.md](media.md) → Keys in the
   backups). A module that must save something first registers in `sync/hooks.py`; its failure never
-  stops a backup.
+  stops a backup. The timer also lets each registered module act after its sync and backup check.
 - **With every push** (2026-12-21; a transactional outbox): a push with something to send seals
   bundle N, then records the push and keeps the sealed bundle in the database in one transaction
   (`OutgoingBundle`), then makes a backup, then writes that bundle to `PV-Sync` and forgets it.
@@ -1298,8 +1298,9 @@ page** (S5b).
   or failed (a failure is logged without the key, never an error).
 - **The keys known** are the union of that ring and every well-formed "Chìa khóa: pv1-…" line in every
   readable `PV-Chia-khoa*.txt` (copies Drive renamed in a clash included; any other line is ignored). One
-  service reads them for every use (sync, backup, restore, apply, image keys) and writes back what is
-  missing: the ring gets the union; a generated key the ring has but no file holds gets its file (a ring
+  service reads them for every use (sync, backup, restore, apply, a new image key) and writes back what is
+  missing (opening an image key tries the ring first, reads the files only when that fails, and writes
+  nothing, so a stalled Drive never holds up a picture kept here; 2026-12-22): the ring gets the union; a generated key the ring has but no file holds gets its file (a ring
   line that is not a generated key, such as an old passphrase, is never published). Repairs run only once
   the machine is set up; turning on reads without writing until its checks pass. The status page only
   compares the ring with the key files (S5b). A folder that cannot be read leaves the ring as it is; opening

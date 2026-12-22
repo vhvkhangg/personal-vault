@@ -88,7 +88,7 @@ Effective sensitivity and the visibility filter: [privacy.md](privacy.md).
 - Deleting a main record moves it to trash (`deleted_at`); hard delete happens only from
   the trash and is recorded for sync as a tombstone.
 - Media files live in the Drive media folder (`PV-Media/`) at a path computed from the
-  image's id and upload month, never stored as an absolute path
+  image's id and upload month, never stored as an absolute path; each machine keeps its own sealed copy in the data dir
   ([modules/media.md](modules/media.md)).
 
 ## Sync records (Phase 5)

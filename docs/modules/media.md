@@ -221,7 +221,8 @@ hidden); not set up → 400 with the sync message.
   opened; the small picture is not. Someone who can write to the Drive folder could put
   one sealed small picture in place of another sealed by the same machine key. That is
   outside the threat model (`docs/privacy.md`: privacy is a display mode against someone
-  looking at the screen), so it is accepted.
+  looking at the screen), so it is accepted. Such a small picture, once kept on a machine, stays there also
+  after the file on Drive is put right.
 - Canary: a PUBLIC entry with a public image and a Riêng tư image, a PRIVATE entry with
   an image, a trashed entry with an image; the originals carry `CANARY-PRIVATE` in a PNG
   text chunk; probes for every endpoint (writes included); PUBLIC answers for hidden ids
@@ -304,14 +305,14 @@ them. That cannot be built on Google Drive:
     sealed). If keeping it fails, it is shown all the same;
   - in the background, after each automatic sync and its backup check (at start and every 15 minutes), also
     when that sync failed: newest image first, its small picture before its original, no new file started
-    after 5 minutes. A file that cannot be read is skipped until the next run. Pictures whose key does not
+    after 5 minutes. The next automatic sync waits for the run, so it comes up to 5 minutes later. A file that cannot be read is skipped until the next run. Pictures whose key does not
     open here are not read at all, so a missing key never downloads the same files again and again.
 - **Checked first**: a file read from Drive is kept only if it opens, and an original only if it matches its
   `sha256`. A copy here that no longer opens, or does not match, is replaced by a good one from Drive when
   the picture is opened.
 - **Opening** a picture looks here first, with the key kept in the database, and then touches nothing in the
-  sync folder. When that does not give the picture, it is read from Drive as before, and the answer is
-  Drive's. So a kept picture opens with the folder gone or Drive closed; adding still needs the folder. Sync
+  sync folder (the image key itself is opened with this machine's own sync keys first). When that does not
+  give the picture, it is read from Drive as before, and the answer is Drive's. So a kept picture opens with the folder gone or Drive closed; adding still needs the folder. Sync
   must still be turned on for both, which is asked first.
 - **Room**: nothing is kept while the disk of the data dir has less than 5 GB plus 31 MB (one largest picture,
   sealed) free, so keeping never leaves less than 5 GB for the database. One rule for every way of keeping and
