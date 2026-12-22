@@ -380,7 +380,13 @@ ENGINES = {
 def calls_in(log: Path) -> list[dict[str, Any]]:
     if not log.is_file():
         return []
-    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    calls = []
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            calls.append(json.loads(line))
+        except ValueError:  # two calls at once wrote over each other: show it, never drop it
+            calls.append({"tool": "?", "target": line, "refused": "unreadable log line"})
+    return calls
 
 
 def refused(log: Path, tool: str) -> bool:

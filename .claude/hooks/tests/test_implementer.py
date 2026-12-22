@@ -308,3 +308,22 @@ def test_barriers_that_do_not_hold_stop_the_job(job: Job, monkeypatch: pytest.Mo
         else:
             with pytest.raises(script.JobError, match="do not hold"):
                 script.check_barriers("claude")
+
+
+def test_calls_logged_at_the_same_time_all_stay_whole(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    code = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); "
+        "from implementer_guard import log_call\n"
+        "for i in range(100): log_call(Path(sys.argv[2]), "
+        "{'by': sys.argv[3], 'n': i, 'x': 'ă' * i})"
+    )
+    agents = [
+        subprocess.Popen([sys.executable, "-c", code, str(GUARD.parent), str(log), str(number)])
+        for number in range(6)
+    ]
+    assert [agent.wait() for agent in agents] == [0] * 6
+    calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert {(call["by"], call["n"]) for call in calls} == {
+        (str(number), i) for number in range(6) for i in range(100)
+    }

@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import guard_paths
-from implementer_guard import STOP, path_refusal
+from implementer_guard import STOP, log_call, path_refusal
 
 READ_TOOLS = {"Read", "Grep", "Glob"}
 WRITE_TOOLS = {"Edit", "Write"}
@@ -253,9 +253,7 @@ def main() -> int:
         target = str(
             arguments.get("command") or arguments.get("file_path") or arguments.get("path") or ""
         )
-        entry = {"tool": tool, "target": target, "refused": reason or held}
-        with log.open("a", encoding="utf-8") as lines:
-            lines.write(json.dumps(entry) + "\n")
+        log_call(log, {"tool": tool, "target": target, "refused": reason or held})
         message = f"{reason}. {STOP}" if reason else held
     except Exception as error:  # fail closed
         message = f"the guard failed ({type(error).__name__}). {STOP}"

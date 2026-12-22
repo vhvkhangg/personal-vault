@@ -14,6 +14,7 @@ is a "deny" here, and `scripts/implement.py` proves the hook works before trusti
 from __future__ import annotations
 
 import json
+import msvcrt
 import sys
 from pathlib import Path
 
@@ -64,6 +65,20 @@ def refusal(tool: str, arguments: dict[str, object], workspace: Path) -> str | N
     return f"the tool {tool!r} is not available here"
 
 
+def log_call(log: Path, entry: dict[str, object]) -> None:
+    """Add one line. The agent makes calls at the same time, and on Windows two appends can
+    write over each other, so writers take turns (the first byte of a lock file)."""
+    with log.with_suffix(".lock").open("ab") as turn:
+        turn.seek(0)
+        msvcrt.locking(turn.fileno(), msvcrt.LK_LOCK, 1)  # waits up to 10 s, then fails closed
+        try:
+            with log.open("a", encoding="utf-8") as lines:
+                lines.write(json.dumps(entry) + "\n")
+        finally:
+            turn.seek(0)
+            msvcrt.locking(turn.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def main() -> int:
     try:
         workspace, log = Path(sys.argv[1]), Path(sys.argv[2])
@@ -71,8 +86,7 @@ def main() -> int:
         tool, arguments = str(call["name"]), call.get("args") or {}
         reason = refusal(tool, arguments, workspace)
         target = str(arguments.get("CommandLine") or arguments.get("Path") or "")
-        with log.open("a", encoding="utf-8") as lines:
-            lines.write(json.dumps({"tool": tool, "target": target, "refused": reason}) + "\n")
+        log_call(log, {"tool": tool, "target": target, "refused": reason})
     except Exception as error:  # fail closed: a crash would let the call through
         reason = f"the guard failed ({type(error).__name__})"
     answer = {"decision": "deny", "reason": f"{reason}. {STOP}"} if reason else {}
