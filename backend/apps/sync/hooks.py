@@ -1,6 +1,6 @@
 """What a module does before each backup and after each automatic sync, and its lines on the
 sync page. `sync` may not import the modules, so they register here (Pattern: Registry, as
-`vault.hide_guards`)."""
+`vault.delete_guards`)."""
 
 from __future__ import annotations
 

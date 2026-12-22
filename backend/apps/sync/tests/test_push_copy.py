@@ -362,15 +362,19 @@ def test_restore_from_newest_push_backup_matches_live_database(
             conflict.pk, mode=PRIVATE, seen=services.Seen(here=edited.rev, there=del_rev), now=t
         )
         assert services.sync_now(now=t + timedelta(seconds=1)).sent == 2
-        # Images travelled with unchanged rev and fail-closed private flag.
+        # Images travelled as they are: the same rev and the same marks.
         sent_two = bundle.read_bundle((drive / "desktop-000002.age").read_bytes(), secret=SECRET)
         sent_pics = {
             row["id"]: row["rev"] for row in sent_two.changes if row["entity"] == "media.media"
         }
         assert sent_pics == {str(pk): str(rev) for pk, rev in pic_revs.items()}
-        for pic in Media.objects.filter(entry_id=story.pk):
-            assert pic.rev == pic_revs[pic.pk]
-            assert pic.is_private is True
+        for sent_pic in pics:
+            pic = Media.objects.get(pk=sent_pic.pk)
+            assert (pic.rev, pic.is_private, pic.is_primary) == (
+                sent_pic.rev,
+                False,
+                sent_pic.is_primary,
+            )
 
     elif scenario == "both_edited_open_conflict":
         story = make_fiction("Truyện xung đột CANARY-PRIVATE", override=Sensitivity.PUBLIC)
@@ -1269,7 +1273,7 @@ def test_five_pushes_in_one_second_keep_the_newest_three_in_order(
 
 
 @pytest.mark.parametrize("how", ["after_restore", "race_on_waiting", "race_on_push"])
-def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_hide(
+def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_bundle(
     restore_files: Path, drive: Path, monkeypatch: pytest.MonkeyPatch, how: str
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
@@ -1356,7 +1360,6 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_hide(
         if how == "race_on_push":
             assert result.sent is None
             assert not OutgoingBundle.objects.exists()
-            assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=peer_story.pk).exists()
             result = services.sync_now(now=NOW)
 
         # Verify laptop gets stuck at damaged 2 before receiving 3.
@@ -1375,8 +1378,9 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_hide(
     assert result.sent == expected_healed
     assert not OutgoingBundle.objects.exists()
     assert (drive / "desktop-000002.age").read_bytes() == damaged_bytes
-    assert ReceivedBundle.objects.filter(machine="laptop", sequence=3).exists()
-    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=peer_story.pk).exists()
+    # The peer's mark waits behind its refused bundle 2 and changes nothing here yet.
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=3).applied_at is None
+    assert Entry.objects.get(pk=peer_story.pk).nsfw is False
     healed = bundle.read_bundle(
         (drive / bundle.bundle_file_name("desktop", expected_healed)).read_bytes(), secret=SECRET
     )

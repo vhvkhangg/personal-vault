@@ -19,7 +19,6 @@ from apps.media.services import copies, keys
 from apps.sync import services as sync
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.hide_guards import pending_hide
 from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("media.pictures")
@@ -163,12 +162,6 @@ def change_media(
     desired_private = row.is_private if private is None else private
     desired_primary = (row.is_primary and not desired_private) if primary is None else primary
     check_primary_and_private(primary=desired_primary, private=desired_private)
-    if (
-        mode is PrivacyMode.PRIVATE
-        and not desired_private
-        and pending_hide(row.pk, entity=Media._meta.label_lower) is not None
-    ):
-        raise errors.MediaUnhideWaitsForHide
     if (row.is_primary, row.is_private) == (desired_primary, desired_private):
         return row
     if desired_primary and not row.is_primary:

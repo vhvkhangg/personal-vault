@@ -33,10 +33,7 @@ from apps.sync.models import (
     Machine,
     ProblemKind,
     ReceivedBundle,
-    SeenBundle,
     SyncProblem,
-    hide_key,
-    merge_hides,
     new_here_digest,
     took_map,
 )
@@ -64,35 +61,6 @@ class Problem:
     message: str
     seen_at: datetime
     ask_sequence: int | None = None
-
-
-def pending_record_hide(entity: str, record_id: UUID, *, mode: PrivacyMode) -> bool | None:
-    """NSFW flag of a verified waiting hide (received or read ahead), restricted to PRIVATE."""
-    if mode is not PrivacyMode.PRIVATE:
-        return None
-    key = hide_key(entity, record_id)
-    received = ReceivedBundle.objects.filter(
-        applied_at__isnull=True, pending_hides__has_key=key
-    ).values_list("pending_hides", flat=True)
-    seen = SeenBundle.objects.filter(hides__has_key=key).values_list("hides", flat=True)
-    flags = [bool(hides[key]) for hides in (*received, *seen)]
-    return any(flags) if flags else None
-
-
-def waiting_hides(*, mode: PrivacyMode) -> dict[str, bool]:
-    """All verified waiting hides (received and read ahead), strictest flag per record."""
-    if mode is not PrivacyMode.PRIVATE:
-        return {}
-    hides: dict[str, bool] = {}
-    received = (
-        ReceivedBundle.objects.filter(applied_at__isnull=True)
-        .exclude(pending_hides={})
-        .values_list("pending_hides", flat=True)
-    )
-    seen = SeenBundle.objects.exclude(hides={}).values_list("hides", flat=True)
-    for saved in (*received, *seen):
-        hides = merge_hides(hides, saved)
-    return hides
 
 
 class FolderState(StrEnum):

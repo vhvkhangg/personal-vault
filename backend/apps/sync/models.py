@@ -10,30 +10,7 @@ from django.db import models
 
 from apps.sync.backups import MACHINE_NAME_MAX_LENGTH
 from apps.sync.backups import MACHINE_NAME_PATTERN as MACHINE_NAME_PATTERN
-from apps.vault.selectors import ENTRY_ENTITY
 from shared.ids import new_id
-
-
-def hide_key(entity: str, entity_id: uuid.UUID) -> str:
-    """Local JSON key for pending/taken hides: bare id for entries, '<entity>:<id>' otherwise."""
-    return str(entity_id) if entity == ENTRY_ENTITY else f"{entity}:{entity_id}"
-
-
-def parse_hide_key(key: str) -> tuple[str, uuid.UUID]:
-    """Read a key from pending/taken hides; bare ids stored before this change are entries."""
-    if ":" in key:
-        entity, raw_id = key.split(":", 1)
-        return entity, uuid.UUID(raw_id)
-    return ENTRY_ENTITY, uuid.UUID(key)
-
-
-def merge_hides(base: dict[str, bool], added: dict[str, bool]) -> dict[str, bool]:
-    """Combine hide maps so hides only grow and NSFW wins over plain PRIVATE."""
-    merged = dict(base)
-    for key, nsfw in added.items():
-        merged[key] = merged.get(key, False) or bool(nsfw)
-    return merged
-
 
 TookInput = Mapping[tuple[str, uuid.UUID], Iterable[uuid.UUID]] | Iterable[Mapping[str, Any]] | None
 
@@ -177,10 +154,6 @@ class ReceivedBundle(models.Model):
     received_at = models.DateTimeField(verbose_name="lúc nhận")
     applied_at = models.DateTimeField(verbose_name="lúc áp dụng", null=True, blank=True)
     given_up_at = models.DateTimeField(verbose_name="lúc bỏ hẳn", null=True, blank=True)
-    # Record hide key (`hide_key`) to NSFW flag. A hide can stay pending after apply if absent.
-    pending_hides = models.JSONField(verbose_name="lệnh ẩn đang chờ", default=dict, blank=True)
-    # The pending hides inherited from given-up bundles, until this bundle applies.
-    taken_hides = models.JSONField(verbose_name="lệnh ẩn đã nhận", default=dict, blank=True)
 
     class Meta:
         verbose_name = "gói đã nhận"
@@ -198,20 +171,18 @@ class ReceivedBundle(models.Model):
 
 
 class SeenBundle(models.Model):
-    """A readable peer bundle seen ahead of a gap, never a receipt.
+    """A readable peer bundle seen past a gap while looking for the one that gives the gap
+    up, never a receipt.
 
     Keeps the file's SHA-256 digest and `gives_up` so later pulls skip re-opening unchanged
-    files, and its verified hides so they stay enforced until receipt or give-up.
+    files, and still know of the gap when the file is gone.
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     machine = models.CharField(verbose_name="máy gửi", max_length=MACHINE_NAME_MAX_LENGTH)
     sequence = models.PositiveIntegerField(verbose_name="gói số")
     digest = models.CharField(verbose_name="mã băm", max_length=64)
-    replaced = models.BooleanField(verbose_name="đã bị thay", default=False)
     gives_up = models.PositiveIntegerField(verbose_name="bỏ từ gói", null=True, blank=True)
-    # Record hide key (`hide_key`) to NSFW flag, same shape as `ReceivedBundle.pending_hides`.
-    hides = models.JSONField(verbose_name="lệnh ẩn", default=dict, blank=True)
 
     class Meta:
         verbose_name = "gói đọc trước"

@@ -28,7 +28,6 @@ from apps.knowledge import services as knowledge_services
 from apps.knowledge.models import Note
 from apps.knowledge.tests.factories import make_note
 from apps.media import services as media_services
-from apps.media.models import Media
 from apps.media.tests.factories import configure_drive, private_picture, upload
 from apps.people import services as people_services
 from apps.people.models import (
@@ -48,7 +47,6 @@ from apps.vault.models import (
     ENTRY_ENTITY,
     Country,
     Currency,
-    Entry,
     Language,
     SyncChange,
     Tag,
@@ -56,7 +54,7 @@ from apps.vault.models import (
 )
 from apps.vault.selectors import ReferenceList
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -427,11 +425,16 @@ def test_stale_people_record_forms_save_nothing(owner: Client) -> None:
     assert FollowDecision.objects.get(pk=decision.pk).reason == "Lý do tab khác"
 
 
-# --- sync apply and hides stamped without a new rev -----------------------------------
+# --- sync apply -----------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("there", [{"body": "Nội dung từ máy kia"}, {"nsfw": True}])
 def test_sync_apply_between_opening_and_saving_makes_form_stale(
-    owner: Client, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    owner: Client,
+    settings: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    there: dict[str, Any],
 ) -> None:
     from apps.sync import adapters as sync_adapters
 
@@ -443,7 +446,7 @@ def test_sync_apply_between_opening_and_saving_makes_form_stale(
     monkeypatch.setattr(sync_adapters, "cipher", FakeCipher())
     sync_services.set_machine_name("desktop")
 
-    note = make_note("Ghi chú đồng bộ", body="Bản ban đầu")
+    note = make_note("Ghi chú đồng bộ CANARY-PRIVATE", body="Bản ban đầu")
     url = f"/admin/knowledge/note/{note.pk}/change/"
     token = change_token(owner, url)
     old_value = token[_token_name()]
@@ -451,7 +454,8 @@ def test_sync_apply_between_opening_and_saving_makes_form_stale(
     record = record_now(ENTRY_ENTITY, note.pk)
     assert record is not None
     rev = new_id()
-    record["module"]["row"]["body"] = "Nội dung từ máy kia"
+    changed = record["entry"] if "nsfw" in there else record["module"]["row"]
+    changed.update(there)
     deliver(
         sync_dir / sync_adapters.FOLDER_NAME,
         [item(ENTRY_ENTITY, note.pk, base=note.rev, rev=rev, record=with_rev(record, rev))],
@@ -459,87 +463,20 @@ def test_sync_apply_between_opening_and_saving_makes_form_stale(
     assert sync_services.apply_received(now=NOW) == 1
     before = SyncChange.objects.count()
 
-    response = owner.post(url, {**token, "name": "Ghi chú đồng bộ", "body": "Bản gõ trên tab cũ"})
+    response = owner.post(
+        url,
+        {**token, "name": "Ghi chú đồng bộ CANARY-PRIVATE", "body": "Bản gõ trên tab cũ"},
+    )
 
     _assert_stale_refusal(
         response, typed_text="Bản gõ trên tab cũ", old_token=old_value, changes_before=before
     )
-    assert Note.objects.get(pk=note.pk).body == "Nội dung từ máy kia"
-
-
-@pytest.mark.parametrize(
-    "stamp",
-    [
-        {"nsfw": True},
-        {"sensitivity_override": Sensitivity.PRIVATE},
-    ],
-)
-def test_hide_stamped_without_new_rev_makes_entry_form_stale_and_hide_stays(
-    owner: Client, stamp: dict[str, Any]
-) -> None:
-    note = make_note("Ghi chú CANARY-PRIVATE", body="Ban đầu")
-    url = f"/admin/knowledge/note/{note.pk}/change/"
-    token = change_token(owner, url)
-    old_value = token[_token_name()]
-    original_rev = note.rev
-
-    # Simulate a provisional hide stamped by sync without changing rev.
-    Entry.objects.filter(pk=note.pk).update(**stamp)
-    before = SyncChange.objects.count()
-
-    response = owner.post(
-        url,
-        {
-            **token,
-            "name": "Ghi chú CANARY-PRIVATE",
-            "body": "Nội dung gõ trước khi bị ẩn",
-            "nsfw": "",
-            "sensitivity_override": "",
-        },
+    here = Note.objects.get(pk=note.pk)
+    assert (here.rev, here.body, here.nsfw) == (
+        rev,
+        there.get("body", "Bản ban đầu"),
+        there.get("nsfw", False),
     )
-
-    _assert_stale_refusal(
-        response,
-        typed_text="Nội dung gõ trước khi bị ẩn",
-        old_token=old_value,
-        changes_before=before,
-    )
-    note.refresh_from_db()
-    assert note.rev == original_rev
-    assert note.body == "Ban đầu"
-    for field, expected in stamp.items():
-        assert getattr(note, field) == expected
-
-
-def test_hide_stamped_without_new_rev_makes_media_form_stale_and_hide_stays(
-    owner: Client, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    configure_drive(settings, tmp_path / "drive", monkeypatch)
-    story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
-    )
-    assert photo.is_primary
-    assert not photo.is_private
-    url = f"/admin/media/media/{photo.pk}/change/"
-    token = change_token(owner, url)
-    old_value = token[_token_name()]
-    original_rev = photo.rev
-
-    # Simulate a provisional hide stamped by sync without changing rev.
-    Media.objects.filter(pk=photo.pk).update(is_private=True, is_primary=False)
-    before = SyncChange.objects.count()
-
-    response = owner.post(url, {**token, "is_primary": "on"})
-
-    _assert_stale_refusal(
-        response,
-        typed_fields={"is_primary": True, "is_private": False},
-        old_token=old_value,
-        changes_before=before,
-    )
-    photo.refresh_from_db()
-    assert (photo.rev, photo.is_private, photo.is_primary) == (original_rev, True, False)
 
 
 # --- name, tag and favourite changes count --------------------------------------------

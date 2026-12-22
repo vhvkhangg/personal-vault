@@ -120,14 +120,17 @@ def test_removing_restore_through_keeps_machine_sequence_and_pending_hides() -> 
     old = old_apps.get_model("sync", "Machine")
     machine_id = old.objects.create(name="test-machine", sequence=8, restore_through=12).pk
     hides = {str(new_id()): True}
-    old_apps.get_model("sync", "ReceivedBundle").objects.create(
+    old_receipt = old_apps.get_model("sync", "ReceivedBundle")
+    old_receipt.objects.create(
         machine="peer", sequence=9, received_at=datetime(2026, 12, 8, tzinfo=UTC),
         pending_hides=hides,
     )  # fmt: skip
     try:
+        call_command("migrate", "sync", "0008", verbosity=0)
+        assert old_receipt.objects.get(machine="peer").pending_hides == hides
         call_command("migrate", "sync", verbosity=0)
         assert Machine.objects.get(pk=machine_id).sequence == 8
-        assert ReceivedBundle.objects.get(machine="peer").pending_hides == hides
+        assert ReceivedBundle.objects.get(machine="peer").sequence == 9
         call_command("migrate", *previous, verbosity=0)
         assert old.objects.get(pk=machine_id).restore_through == 0
     finally:
@@ -136,9 +139,7 @@ def test_removing_restore_through_keeps_machine_sequence_and_pending_hides() -> 
 
 @pytest.mark.django_db(transaction=True)
 def test_sync_taken_hides_migrates_without_changing_existing_pending_hides() -> None:
-    from apps.sync.models import ReceivedBundle
-
-    previous = ("sync", "0010_give_up")
+    previous, added = ("sync", "0010_give_up"), ("sync", "0011_taken_hides")
     call_command("migrate", *previous, verbosity=0)
     old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
     old = old_apps.get_model("sync", "ReceivedBundle")
@@ -148,8 +149,9 @@ def test_sync_taken_hides_migrates_without_changing_existing_pending_hides() -> 
         pending_hides=hides,
     ).pk  # fmt: skip
     try:
-        call_command("migrate", "sync", verbosity=0)
-        receipt = ReceivedBundle.objects.get(pk=pk)
+        call_command("migrate", *added, verbosity=0)
+        new_apps = MigrationExecutor(connection).loader.project_state([added]).apps
+        receipt = new_apps.get_model("sync", "ReceivedBundle").objects.get(pk=pk)
         assert receipt.pending_hides == hides
         assert receipt.taken_hides == {}
         receipt.taken_hides = hides
@@ -179,10 +181,8 @@ def test_sync_seen_bundle_migrates_forward_and_backward() -> None:
             sequence=3,
             digest="a" * 64,
             gives_up=None,
-            hides={str(new_id()): False},
         )
         assert SeenBundle.objects.get(pk=row.pk).sequence == 3
-        assert SeenBundle.objects.get(pk=row.pk).replaced is False
         assert ReceivedBundle.objects.filter(pk=pk).exists()
         call_command("migrate", *previous, verbosity=0)
         assert "sync_seenbundle" not in connection.introspection.table_names()
@@ -190,6 +190,39 @@ def test_sync_seen_bundle_migrates_forward_and_backward() -> None:
     finally:
         call_command("migrate", "sync", verbosity=0)
     assert "sync_seenbundle" in connection.introspection.table_names()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dropping_the_early_hides_keeps_receipts_and_seen_bundles() -> None:
+    from apps.sync.models import ReceivedBundle, SeenBundle
+
+    previous = ("sync", "0019_folder_label")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_receipt = old_apps.get_model("sync", "ReceivedBundle")
+    old_seen = old_apps.get_model("sync", "SeenBundle")
+    received_at, hides = datetime(2026, 12, 22, tzinfo=UTC), {str(new_id()): True}
+    receipt_id = old_receipt.objects.create(
+        machine="peer", sequence=4, received_at=received_at, pending_hides=hides, taken_hides=hides
+    ).pk
+    seen_id = old_seen.objects.create(
+        machine="peer", sequence=6, digest="a" * 64, gives_up=5, hides=hides, replaced=True
+    ).pk
+    try:
+        call_command("migrate", "sync", verbosity=0)
+        receipt = ReceivedBundle.objects.get(pk=receipt_id)
+        assert (receipt.machine, receipt.sequence, receipt.received_at) == ("peer", 4, received_at)
+        assert (receipt.applied_at, receipt.given_up_at) == (None, None)
+        seen = SeenBundle.objects.get(pk=seen_id)
+        assert (seen.machine, seen.sequence, seen.digest, seen.gives_up) == ("peer", 6, "a" * 64, 5)
+
+        call_command("migrate", *previous, verbosity=0)
+        back = old_receipt.objects.get(pk=receipt_id)
+        assert (back.sequence, back.pending_hides, back.taken_hides) == (4, {}, {})
+        seen_back = old_seen.objects.get(pk=seen_id)
+        assert (seen_back.gives_up, seen_back.hides, seen_back.replaced) == (5, {}, False)
+    finally:
+        call_command("migrate", "sync", verbosity=0)
 
 
 @pytest.mark.django_db(transaction=True)

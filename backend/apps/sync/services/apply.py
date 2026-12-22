@@ -1,12 +1,11 @@
 """Apply received bundles (docs/modules/sync.md → Slice 4).
 
-Each machine's received bundles are applied in sequence order. Each bundle's transaction
-records its outcome and enforces any verified hides from waiting bundles. Each item
-follows the rule table (docs/sync-backup.md → Pull and apply): applied
-when it is based on what this machine has, skipped when this machine already has it, and
-otherwise kept as a conflict. Outbox changes record settled own items as sent (so a later
-resend carries them), carry inherited hides the sender's version did not honour (slice 9),
-or recover dependents lost through a peer's earlier deletion (slice 5).
+Each machine's received bundles are applied in sequence order, each in one transaction
+with its outcome. Each item follows the rule table (docs/sync-backup.md → Pull and
+apply): applied when it is based on what this machine has, skipped when this machine
+already has it, and otherwise kept as a conflict, with the record here left as it is.
+Outbox changes record settled own items as sent (so a later resend carries them), or
+recover dependents lost through a peer's earlier deletion (slice 5).
 
 The bundles hold every record, PRIVATE ones too: the functions that hold them hide
 their locals from Django's error reports (honoured when DEBUG is off, as in real use).
@@ -40,18 +39,10 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
     Tombstone,
-    hide_key,
-    merge_hides,
     merge_took,
     outbox_took,
-    parse_hide_key,
 )
-from apps.sync.services.lost import (
-    apply_taken_hides,
-    note_send_back,
-    record_applied_change,
-    settle_taken_hides,
-)
+from apps.sync.services.lost import note_send_back, record_applied_change
 from apps.sync.services.secrets import folder_errors, load_keys
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
@@ -59,21 +50,15 @@ from apps.vault.replica import (
     Prepared,
     RefusedRecord,
     Shapes,
-    confirmed_received_hide,
     current_shapes,
     delete_received,
     dependents,
-    hide_as_there,
-    hide_entry,
-    is_hideable,
     link_exists,
     local_rev,
     outbox_ancestors,
     prepare_received,
-    received_hide,
     record_model,
     restamp,
-    stamp_pending_hide,
     without_links,
     write_received,
 )
@@ -240,28 +225,10 @@ def _same_held_own(
 
 
 @sensitive_variables()
-def _hide_rank(prepared: Prepared) -> int:
-    nsfw = confirmed_received_hide(prepared)
-    return 0 if nsfw is None else 2 if nsfw else 1
-
-
-@sensitive_variables()
-def _merge_same_held_own(
-    item: _Item, conflict: Conflict, saved: dict[str, Any], shapes: Shapes
-) -> None:
+def _merge_same_held_own(item: _Item, saved: dict[str, Any]) -> None:
+    """The same own version again: it keeps the history the held copy brought."""
     if item.prepared is None:
         return
-    try:
-        held = _check_held(conflict, shapes)
-    except RefusedRecord:
-        held = None
-    if (
-        held is not None
-        and held.prepared is not None
-        and _hide_rank(held.prepared) > _hide_rank(item.prepared)
-    ):
-        item.prepared = held.prepared
-        item.raw = dict(item.raw, record=held.raw["record"])
     held_revs = {UUID(rev) for rev in saved.get("earlier_revs", [])}
     if saved["base_rev"] is not None:
         held_revs.add(UUID(saved["base_rev"]))
@@ -272,15 +239,7 @@ def _merge_same_held_own(
 
 
 @sensitive_variables()
-def _decide(
-    item: _Item,
-    *,
-    machine: str,
-    sequence: int,
-    own: str | None,
-    shapes: Shapes,
-    bundle_hides: Collection[str] = (),
-) -> None:
+def _decide(item: _Item, *, machine: str, sequence: int, own: str | None) -> None:
     """The rule table, for one item."""
     item.own_sequence = sequence if machine == own else None
     item.conflict = Conflict.objects.filter(
@@ -297,20 +256,16 @@ def _decide(
         item.raw = dict(item.raw, base_rev=stored, earlier_revs=sorted(map(str, item.earlier)))
         item.continues_held = True
     same_held_own = _same_held_own(conflict, item, machine=machine, own=own, saved=saved)
-    if same_held_own and conflict is not None and saved is not None:
-        _merge_same_held_own(item, conflict, saved, shapes)
+    if same_held_own and saved is not None:
+        _merge_same_held_own(item, saved)
     present, here = _here(item)
     item.local_rev = here
     if item.rev == here:
         item.outcome = _Outcome.SKIP
         return
-    peer_hides_item = machine != own and (
-        hide_key(item.entity, item.entity_id) in bundle_hides
-        or (item.prepared is not None and confirmed_received_hide(item.prepared) is not None)
-    )
     ancestors = (
         outbox_ancestors(item.entity, item.entity_id, rev=here)
-        if not peer_hides_item and here is not None and item.base != here
+        if here is not None and item.base != here
         else set()
     )
     if item.rev in ancestors:
@@ -581,10 +536,6 @@ def _record_outcome(
                 )
             else:
                 Conflict.objects.filter(pk=item.conflict.pk).update(**fields)
-        if item.prepared is not None:
-            hide_as_there(item.prepared)  # a hide never waits for the owner
-        else:
-            hide_entry(item.entity, item.entity_id)  # deleted there: sensitivity unknown
         return
     predecessors = {
         rev for rev in (item.base, *item.earlier) if rev is not None and rev != item.rev
@@ -626,13 +577,6 @@ def _record_outcome(
         return
     if machine == own and item.operation == TOMBSTONE and item.took:
         _mark_took_revs_sent(item.took, at=now)
-    if (
-        machine == own
-        and item.outcome == _Outcome.SKIP
-        and item.prepared is not None
-        and item.rev == item.local_rev
-    ):
-        hide_as_there(item.prepared)  # a hide can travel with an unchanged rev
     if (
         item.operation == TOMBSTONE
         and item.outcome == _Outcome.SKIP
@@ -677,8 +621,6 @@ def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
     new rev from the one both machines share."""
     for dependent in dependents(entity, entity_id):
         if dependent.gone_there:
-            # Deleted on the other machine: its sensitivity there is unknown (fail closed).
-            hide_entry(dependent.entity, dependent.entity_id)
             vault.record_resolution(dependent.entity, dependent.entity_id, base_rev=None,
                                     rev=dependent.rev, operation=vault.SyncOperation.UPSERT,
                                     now=now)  # fmt: skip
@@ -690,9 +632,9 @@ def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
 
 
 @sensitive_variables()
-def _read_bundle(
+def _read_items(
     received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str
-) -> bundle.Bundle:
+) -> tuple[bundle.Bundle, list[_Item]]:
     name = bundle.bundle_file_name(received.machine, received.sequence)
     try:
         opened = bundle.read_bundle(folder.read(name), secret=secret)
@@ -700,15 +642,7 @@ def _read_bundle(
             raise CannotApply
     except OSError, bundle.BundleError:
         raise CannotApply from None
-    return opened
-
-
-@sensitive_variables()
-def _read_items(
-    received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str, shapes: Shapes
-) -> tuple[bundle.Bundle, list[_Item]]:
-    opened = _read_bundle(received, folder=folder, secret=secret)
-    return opened, _checked_items(opened, shapes=shapes)
+    return opened, _checked_items(opened, shapes=current_shapes())
 
 
 def _check_created_at(created_at: str) -> None:
@@ -726,46 +660,6 @@ def _checked_items(opened: bundle.Bundle, *, shapes: Shapes) -> list[_Item]:
         return [_check(raw, shapes) for raw in opened.changes]
     except RefusedRecord, ValueError:
         raise CannotApply from None
-
-
-@sensitive_variables()
-def _checked_changes(opened: bundle.Bundle) -> Iterator[_Item]:
-    shapes = current_shapes()
-    for raw in opened.changes:
-        try:
-            yield _check(raw, shapes)
-        except RefusedRecord, ValueError:
-            continue  # The apply step will report the refused bundle.
-
-
-@sensitive_variables()
-def verified_own_hides(opened: bundle.Bundle) -> dict[str, bool]:
-    """Read checked upsert hides from this machine's own bundles.
-
-    Own tombstones are excluded: turning an own delete into a local hide during a
-    give-up would clash with the peer's send-back.
-    """
-    hides: dict[str, bool] = {}
-    for item in _checked_changes(opened):
-        if item.prepared is not None:
-            nsfw = received_hide(item.prepared)
-            if nsfw is not None:
-                hides = merge_hides(hides, {hide_key(item.entity, item.entity_id): nsfw})
-    return hides
-
-
-@sensitive_variables()
-def verified_hides(opened: bundle.Bundle) -> dict[str, bool]:
-    """Read checked hides from a peer bundle, including tombstones of hideable types."""
-    hides: dict[str, bool] = {}
-    for item in _checked_changes(opened):
-        if item.prepared is not None:
-            nsfw = received_hide(item.prepared)
-            if nsfw is not None:
-                hides = merge_hides(hides, {hide_key(item.entity, item.entity_id): nsfw})
-        elif is_hideable(item.entity):
-            hides = merge_hides(hides, {hide_key(item.entity, item.entity_id): False})
-    return hides
 
 
 @sensitive_variables()
@@ -790,21 +684,6 @@ def _apply_bundle_taking_slot(
 
 
 @sensitive_variables()
-def _settle_bundle_hides(items: list[_Item], taken: dict[str, bool]) -> dict[str, bool]:
-    if not taken:
-        return {}
-    honoured = set()
-    for item in items:
-        identifier = hide_key(item.entity, item.entity_id)
-        if item.prepared is None or identifier not in taken:
-            continue
-        nsfw = confirmed_received_hide(item.prepared)
-        if nsfw is not None and (nsfw or not taken[identifier]):
-            honoured.add(identifier)
-    return settle_taken_hides(taken, honoured=honoured)
-
-
-@sensitive_variables()
 def _apply_bundle_with(
     received: ReceivedBundle, shares_slot: Callable[[_Item], bool], *,
     folder: adapters.SyncFolder, secret: str, now: datetime, own: str | None,
@@ -815,17 +694,9 @@ def _apply_bundle_with(
         received = ReceivedBundle.objects.get(pk=received.pk)
         if received.applied_at is not None:
             return _BundleOutcome.SKIPPED
-        shapes = current_shapes()
-        opened, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
+        opened, items = _read_items(received, folder=folder, secret=secret)
         for item in items:
-            _decide(
-                item,
-                machine=received.machine,
-                sequence=received.sequence,
-                own=own,
-                shapes=shapes,
-                bundle_hides=received.pending_hides,
-            )
+            _decide(item, machine=received.machine, sequence=received.sequence, own=own)
         protected = [item for item in items if shares_slot(item)] if received.machine == own else []
         if protected:
             # Sibling revisions cannot both occupy the same conflict slot. Decide
@@ -843,23 +714,16 @@ def _apply_bundle_with(
                 and item.conflict is not None and item.conflict.machine == own
                 and _shares_replay_conflict(item)
             ):  # fmt: skip
-                # The peer can resolve both revisions. Keep the own slot here and
-                # honor any hide without delaying the rest of the peer's stream.
-                if item.prepared is not None:
-                    hide_as_there(item.prepared)
-                else:
-                    hide_entry(item.entity, item.entity_id)
+                # The peer can resolve both revisions. Keep the own slot here without
+                # delaying the rest of the peer's stream.
                 continue
-            _preserve_held_successor(item, machine=received.machine, own=own, shapes=shapes)
+            _preserve_held_successor(item, machine=received.machine, own=own)
             _record_outcome(item, machine=received.machine, sequence=received.sequence,
                             now=now, own=own)  # fmt: skip
         if received.machine != own and opened.gives_up is not None:
             note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
         received.applied_at = now
-        received.pending_hides = _settle_bundle_hides(items, received.taken_hides)
-        received.taken_hides = {}
-        received.save(update_fields=["applied_at", "pending_hides", "taken_hides"])
-        enforce_pending_hides()
+        received.save(update_fields=["applied_at"])
     return _BundleOutcome.APPLIED
 
 
@@ -881,7 +745,7 @@ def _shares_peer_replay_conflict(item: _Item, *, own: str | None) -> bool:
 
 
 @sensitive_variables()
-def _preserve_held_successor(item: _Item, *, machine: str, own: str | None, shapes: Shapes) -> None:
+def _preserve_held_successor(item: _Item, *, machine: str, own: str | None) -> None:
     held = item.conflict
     if held is None or item.continues_held or item.outcome not in (_Outcome.APPLY, _Outcome.SKIP):
         return
@@ -891,18 +755,6 @@ def _preserve_held_successor(item: _Item, *, machine: str, own: str | None, shap
     if saved["base_rev"] != str(item.rev) and own not in (machine, held.machine):
         return
     item.conflict = None  # this revision does not replace the held revision
-    if item.outcome != _Outcome.APPLY:
-        return
-    # Keep the held revision's hide in the transaction that writes its older base.
-    try:
-        successor = _check_held(held, shapes)
-    except RefusedRecord:
-        hide_entry(held.entity, held.entity_id)
-    else:
-        if successor.prepared is not None:
-            hide_as_there(successor.prepared)
-        else:
-            hide_entry(held.entity, held.entity_id)
 
 
 def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBundle]]]:
@@ -926,14 +778,12 @@ def apply_received(*, now: datetime) -> int:
     secret = loaded.ring
     own = Machine.objects.values_list("name", flat=True).first()
     applied = 0
-    scanned: set[UUID] = set()
     tried_taking_slot: set[UUID] = set()
     _try_retry_held(now=now)
     while True:
         count, replay_waiting, held_for_slot = _apply_waiting(
-            _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now,
-            scanned=scanned,
-        )  # fmt: skip
+            _waiting_by_machine(own), folder=folder, secret=secret, own=own, now=now
+        )
         applied += count
         if not replay_waiting:
             break
@@ -972,13 +822,12 @@ def _apply_waiting(
     secret: str,
     own: str | None,
     now: datetime,
-    scanned: set[UUID],
 ) -> tuple[int, bool, ReceivedBundle | None]:
     applied = 0
     replay_waiting = False
     held_for_slot = None
     for machine, waiting in batches:
-        for index, received in enumerate(waiting):
+        for received in waiting:
             try:
                 outcome = _apply_bundle(received, folder=folder, secret=secret, now=now, own=own)
             except CannotApply, DatabaseError:
@@ -993,9 +842,6 @@ def _apply_waiting(
                     defaults={"kind": ProblemKind.CANNOT_APPLY, "sequence": received.sequence,
                               "seen_at": now},
                 )  # fmt: skip
-                _hide_from_waiting(
-                    waiting[index:], folder=folder, secret=secret, scanned=scanned, own=own
-                )
                 break
             if outcome == _BundleOutcome.APPLIED:
                 applied += 1
@@ -1003,56 +849,6 @@ def _apply_waiting(
         else:
             SyncProblem.objects.filter(machine=machine, kind=ProblemKind.CANNOT_APPLY).delete()
     return applied, replay_waiting, held_for_slot
-
-
-@sensitive_variables()
-def _hide_from_waiting(
-    waiting: list[ReceivedBundle], *, folder: adapters.SyncFolder, secret: str,
-    scanned: set[UUID], own: str | None,
-) -> None:  # fmt: skip
-    unread = [received for received in waiting if received.pk not in scanned]
-    if not unread:
-        return
-    # Receipt already saved peer hides. Enforce them before opening later files.
-    with transaction.atomic():
-        enforce_pending_hides()
-    for received in unread:
-        scanned.add(received.pk)
-        try:
-            read_hides = verified_own_hides if received.machine == own else verified_hides
-            found = read_hides(_read_bundle(received, folder=folder, secret=secret))
-            if not found:
-                continue
-            with transaction.atomic():
-                row = ReceivedBundle.objects.filter(pk=received.pk, applied_at__isnull=True)
-                saved = row.values_list("pending_hides", flat=True).first()
-                if saved is None:
-                    continue
-                merged = merge_hides(saved, found)
-                if merged != saved:
-                    row.update(pending_hides=merged)
-                    enforce_pending_hides()
-        except CannotApply, DatabaseError:
-            continue  # The first waiting bundle is already shown in sync status.
-
-
-def enforce_pending_hides() -> None:
-    """Keep waiting hides provisional and record taken hides once their entries arrive."""
-    taken: dict[str, bool] = {}
-    applied = list(
-        ReceivedBundle.objects.filter(applied_at__isnull=False).exclude(pending_hides={})
-    )
-    for row in applied:
-        taken = merge_hides(taken, row.pending_hides)
-    absent = apply_taken_hides(taken)
-    for row in applied:
-        remaining = {key: nsfw for key, nsfw in row.pending_hides.items() if key in absent}
-        if remaining != row.pending_hides:
-            row.pending_hides = remaining
-            row.save(update_fields=["pending_hides"])
-    for identifier, nsfw in selectors.waiting_hides(mode=PrivacyMode.PRIVATE).items():
-        entity, record_id = parse_hide_key(identifier)
-        stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
 
 
 def _try_retry_held(*, now: datetime) -> None:
@@ -1072,7 +868,6 @@ def retry_held(*, now: datetime) -> None:
     shapes = current_shapes()
     while _retry_pass(shapes=shapes, own=own, now=now):
         pass
-    enforce_pending_hides()
 
 
 @sensitive_variables()
@@ -1092,8 +887,7 @@ def _retry_pass(*, shapes: Shapes, own: str | None, now: datetime) -> bool:
                     and not (item.operation == TOMBSTONE and not present)
                 ):
                     continue
-            _decide(item, machine=conflict.machine, sequence=conflict.sequence,
-                    own=own, shapes=shapes)  # fmt: skip
+            _decide(item, machine=conflict.machine, sequence=conflict.sequence, own=own)
             items.append((conflict, item))
         _apply_items([item for _, item in items], now=now)
         for conflict, item in items:

@@ -13,7 +13,6 @@ from uuid import UUID
 from django.db import transaction
 
 from apps.vault import delete_guards
-from apps.vault.hide_guards import pending_hide
 from apps.vault.kinds import NO_PUBLIC_PIN, PUBLIC_PIN_RULES
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
@@ -37,12 +36,6 @@ class PublicPinNotAllowed(VaultError):
     public_message = "Loại mục này không ghim công khai được."
 
 
-class UnhideWaitsForHide(VaultError):
-    """The requested sensitivity would undo a verified hide waiting for sync."""
-
-    public_message = "Mục này đang chờ lệnh ẩn từ máy kia: đồng bộ xong rồi thử lại."
-
-
 @transaction.atomic
 def set_sensitivity(
     entry_id: UUID,
@@ -54,17 +47,11 @@ def set_sensitivity(
 ) -> Entry:
     """Change NSFW and the override. In PUBLIC mode only toward hiding (owner,
     2026-11-26): an override to PUBLIC would outrank a module's rule (an account's
-    audience) and keep the entry PUBLIC after the owner makes it private there.
-    Raise UnhideWaitsForHide when a pending hide would change the requested fields.
-    """
+    audience) and keep the entry PUBLIC after the owner makes it private there."""
     entry = get_entry(entry_id, mode=mode)
     if override == Sensitivity.PUBLIC and PUBLIC_PIN_RULES.get(entry.kind) == NO_PUBLIC_PIN:
         raise PublicPinNotAllowed
     hides = nsfw or override == Sensitivity.PRIVATE
-    if mode is PrivacyMode.PRIVATE and not nsfw:
-        pending = pending_hide(entry_id)
-        if pending is True or (pending is False and not hides):
-            raise UnhideWaitsForHide
     if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
         return entry  # nothing to change: no write, no sync churn
     if mode is not PrivacyMode.PRIVATE and not hides:

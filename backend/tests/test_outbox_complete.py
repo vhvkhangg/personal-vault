@@ -103,7 +103,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "sync.machine": (NOT_SYNCED, "this machine's own name and bundle count"),
     "sync.outgoingbundle": (NOT_SYNCED, "sealed bundle of this machine waiting to reach PV-Sync"),
     "sync.receivedbundle": (NOT_SYNCED, "what this machine received; each keeps its own"),
-    "sync.seenbundle": (NOT_SYNCED, "readable peer bundles seen ahead of a gap; local hides only"),
+    "sync.seenbundle": (NOT_SYNCED, "readable peer bundles seen past a gap; numbers and digest"),
     "sync.syncproblem": (NOT_SYNCED, "this machine's view of the folder"),
     "sync.conflict": (NOT_SYNCED, "this machine's queue; resolving it writes a change"),
     "sync.tombstone": (NOT_SYNCED, "what this machine deleted on the other's word"),
@@ -174,7 +174,7 @@ NOT_WRITES = {
 # Their dedicated tests distinguish changes that travel again from ones applied locally.
 SYNC_TESTED_ELSEWHERE = {
     "apply_received": "test_apply and test_lost",
-    "pull": "test_apply checks receipt-time provisional hides",
+    "pull": "test_nsfw_sync checks that receiving changes no record here",
     "keep_here": "test_resolve checks the outgoing resolution",
     "take_there": "test_resolve checks the outgoing resolution",
     "restore_backup": "test_restore checks replay and the outbox",

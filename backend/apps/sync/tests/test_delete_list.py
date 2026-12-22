@@ -196,19 +196,17 @@ def test_peer_story_delete_with_new_or_edited_image_is_held_and_resolves(
         assert _open_conflict(photo.pk).kind == expected_laptop_kind
         _switch(laptop_db, desktop_db)
 
-    # Desktop pulls and applies laptop's delete: held, nothing deleted, hidden in PUBLIC.
+    # Desktop pulls and applies laptop's delete: held, and both records stay as they are.
     assert services.pull(now=NOW) == 1
     assert services.apply_received(now=NOW) == 1
     conflict = _open_conflict(story.pk)
     assert conflict.kind == ConflictKind.DELETED_WITH_NEW
     assert Entry.objects.filter(pk=story.pk).exists()
     assert Media.objects.filter(pk=photo.pk).exists()
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    with pytest.raises(vault_selectors.EntryNotFound):
-        media_selectors.list_media(story.pk, mode=PUBLIC)
-    assert make_owner_client().get(f"/api/media/{photo.pk}/file").status_code == 404
-    found_public = vault_selectors.search_global("Truyện có ảnh mới", mode=PUBLIC, tag_ids=())
-    assert story.pk not in [e.pk for group in found_public.groups for e in group.items]
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    made_private_here = case == "edited_both_knew"
+    shown = [shown.pk for shown in media_selectors.list_media(story.pk, mode=PUBLIC)]
+    assert shown == ([] if made_private_here else [photo.pk])
 
     if resolution == "keep":
         services.keep_here(conflict.pk, mode=PRIVATE, seen=_seen(conflict), now=NOW)
@@ -1019,14 +1017,10 @@ def test_restore_holds_waiting_own_delete_when_image_added_after_restore(
     assert Media.objects.filter(pk=new_photo.pk).exists()
     held = _open_conflict(story.pk)
     assert held.kind == ConflictKind.DELETED_WITH_NEW
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    with pytest.raises(vault_selectors.EntryNotFound):
-        media_selectors.list_media(story.pk, mode=PUBLIC)
-    assert make_owner_client().get(f"/api/media/{new_photo.pk}/file").status_code == 404
-    found_public = vault_selectors.search_global(
-        "Truyện xóa chờ sau khôi phục", mode=PUBLIC, tag_ids=()
-    )
-    assert story.pk not in [e.pk for group in found_public.groups for e in group.items]
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert [shown.pk for shown in media_selectors.list_media(story.pk, mode=PUBLIC)] == [
+        new_photo.pk
+    ]
 
 
 # --- 8. Conflict page & confirmation page + stale digest -----------------------------

@@ -215,16 +215,13 @@ def test_nothing_is_sealed_but_the_ring_still_opens(
 
 @losses
 @pytest.mark.django_db
-def test_applying_received_bundles_and_reading_ahead_stop_quietly_or_with_the_error(
+def test_applying_received_bundles_stops_with_the_error(
     on: Path, settings: Settings, lose: Loss
 ) -> None:
-    from apps.sync.services.transfer import read_ahead_others
-
     lose(on, Path(settings.DATA_DIR))
     before = _files(on)
     with pytest.raises(services.SyncFolderFailed):
         services.apply_received(now=NOW)
-    read_ahead_others()  # best effort: it only logs
     assert services.check_folder_passphrase("x").status is services.IdentityCheckStatus.UNREADABLE
     assert _files(on) == before
 

@@ -5,7 +5,6 @@ import pytest
 from django.db import IntegrityError, transaction
 
 from apps.fiction.tests.factories import make_fiction
-from apps.sync.models import ReceivedBundle
 from apps.vault import services
 from apps.vault.models import Entry, SyncChange
 from apps.vault.selectors import EntryNotFound, get_entry
@@ -99,61 +98,15 @@ def test_returned_entry_reports_its_new_sensitivity() -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("pending_nsfw", "allowed_without_nsfw"),
-    [
-        pytest.param(None, (None, Sensitivity.PUBLIC, Sensitivity.PRIVATE), id="no-hide"),
-        pytest.param(False, (Sensitivity.PRIVATE,), id="private-hide"),
-        pytest.param(True, (), id="nsfw-hide"),
-    ],
-)
 @pytest.mark.parametrize("override", [None, Sensitivity.PUBLIC, Sensitivity.PRIVATE])
 @pytest.mark.parametrize("nsfw", [False, True])
-def test_sensitivity_edit_agrees_with_the_waiting_hide(
-    pending_nsfw: bool | None,
-    allowed_without_nsfw: tuple[Sensitivity | None, ...],
-    override: Sensitivity | None,
-    nsfw: bool,
+def test_private_mode_sets_any_sensitivity_with_a_new_rev(
+    override: Sensitivity | None, nsfw: bool
 ) -> None:
-    """A request is allowed when enforcing the pending hide would leave its fields as asked."""
     entry = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE, nsfw=not nsfw)
-    if pending_nsfw is not None:
-        ReceivedBundle.objects.create(
-            machine="laptop",
-            sequence=1,
-            received_at=T0,
-            pending_hides={str(entry.pk): pending_nsfw},
-        )
-
     rev = entry.rev
-    changes = SyncChange.objects.filter(entity_id=entry.pk).order_by("pk")
-    outbox = list(changes.values())
-    if not nsfw and override not in allowed_without_nsfw:
-        with pytest.raises(services.UnhideWaitsForHide):
-            services.set_sensitivity(entry.pk, mode=PRIVATE, override=override, nsfw=nsfw, now=T0)
-        entry.refresh_from_db()
-        assert (entry.rev, entry.sensitivity_override, entry.nsfw) == (
-            rev,
-            Sensitivity.PRIVATE,
-            not nsfw,
-        )
-        assert list(changes.values()) == outbox
-    else:
-        services.set_sensitivity(entry.pk, mode=PRIVATE, override=override, nsfw=nsfw, now=T0)
-        entry.refresh_from_db()
-        assert (entry.sensitivity_override, entry.nsfw) == (override, nsfw)
-        assert entry.rev != rev
-        assert changes.filter(base_rev=rev, rev=entry.rev).exists()
-
-
-@pytest.mark.django_db
-def test_waiting_hide_refuses_an_unhide_even_if_fields_already_match() -> None:
-    entry = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    ReceivedBundle.objects.create(
-        machine="laptop", sequence=1, received_at=T0, pending_hides={str(entry.pk): False}
-    )
-
-    with pytest.raises(services.UnhideWaitsForHide):
-        services.set_sensitivity(
-            entry.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0
-        )
+    services.set_sensitivity(entry.pk, mode=PRIVATE, override=override, nsfw=nsfw, now=T0)
+    entry.refresh_from_db()
+    assert (entry.sensitivity_override, entry.nsfw) == (override, nsfw)
+    assert entry.rev != rev
+    assert SyncChange.objects.filter(entity_id=entry.pk, base_rev=rev, rev=entry.rev).exists()

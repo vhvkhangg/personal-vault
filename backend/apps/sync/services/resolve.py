@@ -4,7 +4,8 @@ version or takes the other machine's, for the whole record.
 Either choice is one transaction: the record here becomes the chosen version with a new
 rev (absent stays absent), and one outbox change based on the **incoming rev** carries it
 to the other machine, which is at that rev and so applies it by the slice 4 rule (and
-closes its own conflict on the record, if it has one). Resolving never un-hides.
+closes its own conflict on the record, if it has one). The result is exactly the version
+chosen, its sensitivity included.
 
 The conflict holds the other machine's record, PRIVATE ones too: these functions hide
 their locals from Django's error reports. Logs and errors carry ids and fixed texts only.
@@ -36,7 +37,6 @@ from apps.sync.models import (
 from apps.sync.services.apply import (
     close_took_conflicts,
     deleted_here,
-    enforce_pending_hides,
     open_upsert_conflicts,
     resend_dependents,
     retry_held,
@@ -50,8 +50,6 @@ from apps.vault.replica import (
     current_shapes,
     delete_not_sent,
     delete_received,
-    hide_as_there,
-    hide_entry,
     link_exists,
     local_rev,
     prepare_received,
@@ -247,28 +245,12 @@ def keep_here(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetime
                 took=took,
             )
             return
-        _keep_hidden(found)
         restamp(conflict.entity, conflict.entity_id, rev=rev)
         _finish(found, rev=rev, operation=SyncOperation.UPSERT, how=ConflictClosed.KEPT_HERE,
                 now=now)  # fmt: skip
         if found.incoming["record"] is None:
             # Brought back on the other machine: what its delete took with it goes too.
             resend_dependents(conflict.entity, conflict.entity_id, now=now)
-
-
-@sensitive_variables()
-def _keep_hidden(found: _Open) -> None:
-    """Never un-hide: the other machine's hide again (the owner may have shown the record
-    here since); a version deleted there, or one this app no longer reads, has an
-    unknown sensitivity: PRIVATE (fail closed)."""
-    conflict = found.conflict
-    if found.incoming["record"] is None:
-        hide_entry(conflict.entity, conflict.entity_id)
-        return
-    try:
-        hide_as_there(_prepared(found))
-    except RefusedRecord:
-        hide_entry(conflict.entity, conflict.entity_id)
 
 
 @sensitive_variables()
@@ -298,8 +280,6 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
             now=now,
             took=took,
         )
-        if operation == SyncOperation.UPSERT:
-            enforce_pending_hides()
         conflict, incoming = found.conflict, found.incoming
         if not Machine.objects.filter(name=conflict.machine).exists():
             record_applied_change(
@@ -359,6 +339,6 @@ def _write_there(found: _Open, *, rev: UUID) -> None:
         prepared = cut
     try:
         with transaction.atomic():
-            write_chosen(prepared, rev=rev, hidden_here=found.deleted_here)
+            write_chosen(prepared, rev=rev)
     except IntegrityError, ProtectedError, RestrictedError:
         raise TakeClash from None

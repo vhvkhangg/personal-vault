@@ -43,11 +43,8 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 - **C2** Every restore moves on to fresh numbers and declares the ones between as given up, so no
   number is used twice (2026-12-22; replaces comparing each received file again). The names the app
   proposes in S5 must never be equal on two machines.
-- **C4** Restore carries over what is more hidden, or purged, in the current database when it
-  can be read (WAL included); otherwise it asks the other machine to send again everything
-  after the last bundle the backup knew, and says so until the answer comes. PUBLIC mode is
-  not locked meanwhile (owner). Hides only read ahead (`SeenBundle`) are carried over too, also
-  those of a record that is not here yet.
+- **C4** A restore gives back the backup plus everything already synced, nothing more (owner,
+  2026-12-22, [nsfw-only.md](nsfw-only.md) → Sync, backup, restore; replaces carrying hides over).
 - **C9** Restore works with no readable database: the machine is chosen from the backups found.
   A locked file is not a damaged one: it stops.
 - **Restore from the app**: it prepares and checks the copy while running, then swaps it at the

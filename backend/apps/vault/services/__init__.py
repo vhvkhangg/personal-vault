@@ -18,7 +18,6 @@ from apps.vault.services.core import (
 )
 from apps.vault.services.entries import (
     InvalidRating,
-    UnhideWaitsForHide,
     empty_trash,
     purge_entry,
     restore_entry,
@@ -110,7 +109,6 @@ __all__ = [
     "PrivateRecordNeedsPrivateMode",
     "PublicModeCanOnlyHide",
     "SyncOperation",
-    "UnhideWaitsForHide",
     "WorkData",
     "add_name",
     "add_names",

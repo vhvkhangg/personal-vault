@@ -19,7 +19,7 @@ from apps.assistant.tests.ollama import ollama_stub
 from apps.reader import sources
 from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
-from apps.vault import replica
+from apps.vault import services as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
@@ -407,7 +407,7 @@ def test_hide_during_embedding_recomputes_rank_and_vector_status(public_vector: 
 
     class HideDuringEmbedding:
         def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-            assert replica.apply_hide(hidden.pk, nsfw=True)
+            vault.set_sensitivity(hidden.pk, mode=PRIVATE, override=None, nsfw=True, now=NOW)
             return [[1.0, 0.0]]
 
     result = search("unmatchedquery", mode=PUBLIC, embedder=HideDuringEmbedding())

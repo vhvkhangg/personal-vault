@@ -181,20 +181,6 @@ class MediaAdmin(StaleFormMixin, AdminBase):
         request.current_app = self.admin_site.name
         return TemplateResponse(request, "media/add.html", context)
 
-    def change_view(
-        self,
-        request: HttpRequest,
-        object_id: str,
-        form_url: str = "",
-        extra_context: dict[str, Any] | None = None,
-    ) -> HttpResponse:
-        try:
-            return super().change_view(request, object_id, form_url, extra_context)
-        except errors.MediaUnhideWaitsForHide:
-            # The admin's save transaction has rolled back the entire edit.
-            messages.error(request, errors.MediaUnhideWaitsForHide.public_message)
-            return HttpResponseRedirect(request.path)
-
     def save_model(
         self, request: HttpRequest, obj: Media, form: forms.ModelForm[Media], change: bool
     ) -> None:

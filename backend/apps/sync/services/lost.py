@@ -11,24 +11,16 @@ from uuid import UUID
 
 from django.db import models, transaction
 
-from apps.sync import selectors
 from apps.sync.models import (
     ASKABLE,
     AppliedChange,
-    Conflict,
     GiveUp,
     Machine,
     OutgoingBundle,
     ReceivedBundle,
-    SeenBundle,
     SyncProblem,
-    merge_hides,
-    parse_hide_key,
 )
 from apps.vault import services as vault
-from apps.vault.replica import apply_hide, local_rev, restamp, stamp_pending_hide
-from shared.ids import new_id
-from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("sync.lost")
 
@@ -97,39 +89,6 @@ def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
         pending.save(update_fields=["from_sequence", "asked_at"])
 
 
-def _record_hide_change(entity: str, entity_id: UUID, *, base: UUID | None) -> None:
-    revision = new_id()
-    restamp(entity, entity_id, rev=revision)
-    vault.record_change(entity, entity_id, base_rev=base, rev=revision)
-
-
-def apply_taken_hides(hides: dict[str, bool]) -> set[str]:
-    """Record changes and provisional hides, and return the keys still absent."""
-    absent = set()
-    for identifier, nsfw in hides.items():
-        entity, record_id = parse_hide_key(identifier)
-        present, base = local_rev(entity, record_id)
-        if not present:
-            absent.add(identifier)
-            continue
-        if _has_provisional_hide(entity, record_id):
-            stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
-        elif not apply_hide(record_id, nsfw=nsfw, entity=entity):
-            continue
-        _record_hide_change(entity, record_id, base=base)
-    return absent
-
-
-def _has_provisional_hide(entity: str, entity_id: UUID) -> bool:
-    # A waiting bundle or held version may have stamped the record without a new rev.
-    return (
-        selectors.pending_record_hide(entity, entity_id, mode=PrivacyMode.PRIVATE) is not None
-        or Conflict.objects.filter(
-            entity=entity, entity_id=entity_id, closed_at__isnull=True
-        ).exists()
-    )
-
-
 @transaction.atomic
 def give_up_own(*, readable: Iterable[int], last: int, now: datetime) -> None:
     """Close the lost range before processing asks received during restore."""
@@ -143,60 +102,15 @@ def give_up_own(*, readable: Iterable[int], last: int, now: datetime) -> None:
         ])  # fmt: skip
 
 
-@transaction.atomic
-def finish_own_give_up(*, first: int, hides: dict[int, dict[str, bool]]) -> None:
-    """After replay, preserve the readable hides and declare the loss."""
-    strictest: dict[str, bool] = {}
-    for saved in hides.values():
-        strictest = merge_hides(strictest, saved)
-    absent = apply_taken_hides(strictest)
-    if absent:
-        machine = Machine.objects.get().name
-        for sequence, saved in hides.items():
-            pending = {
-                identifier: nsfw for identifier, nsfw in saved.items() if identifier in absent
-            }
-            if pending:
-                ReceivedBundle.objects.filter(machine=machine, sequence=sequence).update(
-                    pending_hides=pending
-                )
-    declare_give_up(first, asked_at=None)
-
-
-def settle_taken_hides(hides: dict[str, bool], *, honoured: set[str]) -> dict[str, bool]:
-    """Preserve unsatisfied hides at apply, including ones already stamped at receipt."""
-    absent: dict[str, bool] = {}
-    for identifier, nsfw in hides.items():
-        entity, record_id = parse_hide_key(identifier)
-        present, base = local_rev(entity, record_id)
-        if not present:
-            absent[identifier] = nsfw
-        elif identifier not in honoured:
-            stamp_pending_hide(record_id, nsfw=nsfw, entity=entity)
-            _record_hide_change(entity, record_id, base=base)
-    return absent
-
-
-def give_up_received(machine: str, *, first: int, before: int, now: datetime) -> dict[str, bool]:
-    """Close the range and return its verified hides for the replacement's receipt."""
-    rows = ReceivedBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
-    hides: dict[str, bool] = {}
-    for row in rows.iterator():
-        if row.applied_at is not None:
-            continue
-        hides = merge_hides(hides, row.pending_hides)
-        row.given_up_at, row.applied_at, row.pending_hides = now, now, {}
-        row.taken_hides = {}
-        row.save(update_fields=["given_up_at", "applied_at", "pending_hides", "taken_hides"])
-    seen_rows = SeenBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
-    for seen_hides in seen_rows.values_list("hides", flat=True):
-        hides = merge_hides(hides, seen_hides)
-    seen_rows.delete()
+def give_up_received(machine: str, *, first: int, before: int, now: datetime) -> None:
+    """Close the range: what the sender still has of it comes with the replacement."""
+    ReceivedBundle.objects.filter(
+        machine=machine, sequence__gte=first, sequence__lt=before, applied_at__isnull=True
+    ).update(given_up_at=now, applied_at=now)
     GiveUp.objects.filter(
         machine=machine, before_sequence__isnull=True, asked_at__isnull=False,
         from_sequence__gte=first,
     ).update(before_sequence=before)  # fmt: skip
-    return hides
 
 
 def _applied_in(machine: str, *, first: int, before: int) -> models.QuerySet[AppliedChange]:
@@ -283,7 +197,7 @@ def mark_replayed_declared(machine: str, *, first: int, bundle: int) -> None:
             machine=machine, from_sequence=first, before_sequence=bundle, declared_in=bundle
         )
     drop_superseded_outgoing(machine, first=first, before=bundle)
-    # An older own bundle may carry stale versions or unhidden images; never close our open give-up.
+    # An older own bundle may carry stale versions; never close our open give-up.
     if GiveUp.objects.filter(machine=machine, before_sequence__isnull=True).exists():
         return
     mark_declared(machine, first=first, bundle=bundle)

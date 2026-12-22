@@ -1,17 +1,22 @@
 """Test helpers for sync: a populated database, and "laptop", the other machine, played
 in the same test database by writing its bundles into the temporary folder.
 
-Two databases are out of reach in one process, so a laptop change is built from a
-record of this database (`record_now`) and delivered as a sealed bundle (`deliver`).
+Two databases are out of reach at the same time in one process, so a laptop change is
+built from a record of this database (`record_now`) and delivered as a sealed bundle
+(`deliver`). `TwoMachines` plays both for real, one after the other.
 """
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
+
+from django.db import connection
 
 from apps.collection.services import add_item
 from apps.collection.tests.factories import make_collection
@@ -33,6 +38,7 @@ from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
 from apps.sync import bundle, services
+from apps.sync.models import Machine
 from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import Country, Entry, NameLanguage, SyncChange
@@ -44,6 +50,52 @@ SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 LAPTOP_ID = uuid4()
+
+
+class TwoMachines:
+    """Two databases that take turns in the one test database; both use the same folder."""
+
+    def __init__(self, data_dir: Path) -> None:
+        self.live = data_dir / "vault.sqlite3"
+        self.files = {"desktop": self.live, "laptop": data_dir.with_name("laptop.sqlite3")}
+        self.playing = "desktop"
+        services.set_machine_name("desktop")
+        self._save(self.files["desktop"])
+        services.set_machine_name("laptop")
+        Machine.objects.update(machine_id=LAPTOP_ID)
+        self._save(self.files["laptop"])
+        self._load(self.files["desktop"])
+
+    @staticmethod
+    def _save(path: Path) -> None:
+        connection.ensure_connection()
+        with closing(sqlite3.connect(path)) as out:
+            connection.connection.backup(out)
+
+    @staticmethod
+    def _load(path: Path) -> None:
+        with closing(sqlite3.connect(path)) as saved:
+            saved.backup(connection.connection)
+
+    def on(self, name: str) -> None:
+        self._save(self.files[self.playing])
+        self._load(self.files[name])
+        self.playing = name
+
+    def sync_both(self) -> None:
+        """This machine sends, then the other receives (and answers when it has to)."""
+        services.sync_now(now=NOW)
+        self.on("laptop" if self.playing == "desktop" else "desktop")
+        services.sync_now(now=NOW)
+
+    def restore_desktop(self, name: str, *, give_up: bool = False) -> None:
+        assert self.playing == "desktop"
+        self._save(self.live)
+        if give_up:
+            assert services.restore_backup_giving_up(name, now=NOW)
+        else:
+            assert services.restore_backup(name, now=NOW)
+        self._load(self.live)
 
 
 def fresh_from(now: datetime, *, known: int = 0) -> int:

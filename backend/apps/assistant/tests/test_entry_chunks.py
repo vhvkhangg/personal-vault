@@ -249,10 +249,7 @@ def test_entry_chunks_follow_vault_visibility(
         )
 
 
-@pytest.mark.parametrize(
-    "method",
-    ["nsfw", "override", "received", "apply", "pending", "chosen", "chosen_override", "hide"],
-)
+@pytest.mark.parametrize("method", ["nsfw", "override", "received", "chosen"])
 def test_hide_paths_remove_public_words_immediately(method: str) -> None:
     row = entry(STORY, "CANARY-PRIVATE Sample", review="Hidden review")
     assert word_rows("public")
@@ -267,16 +264,8 @@ def test_hide_paths_remove_public_words_immediately(method: str) -> None:
         )
     elif method == "received":
         replica.write_received(received(row, override=Sensitivity.PRIVATE))
-    elif method == "apply":
-        assert replica.apply_hide(row.pk, nsfw=False)
-    elif method == "pending":
-        replica.stamp_pending_hide(row.pk, nsfw=True)
-    elif method in {"chosen", "chosen_override"}:
-        incoming = received(row)
-        replica.stamp_pending_hide(row.pk, nsfw=method == "chosen")
-        replica.write_chosen(incoming, rev=new_id())
     else:
-        replica.hide_entry(ENTRY_ENTITY, row.pk)
+        replica.write_chosen(received(row, override=Sensitivity.PRIVATE), rev=new_id())
     assert not word_rows("public")
     assert len(word_rows("all")) == len(chunks(row.pk)) == 2
     assert not visible_chunks(mode=PUBLIC).filter(page_id=row.pk).exists()

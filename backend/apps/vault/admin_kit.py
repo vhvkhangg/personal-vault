@@ -43,20 +43,11 @@ STALE_FORM_MESSAGE = (
     "nên chưa lưu gì. Mở lại mục này ở tab mới để xem bản mới nhất, chép phần vừa sửa "
     "sang đó rồi lưu."
 )
-_TOKEN_HIDE_FIELDS = ("nsfw", "sensitivity_override", "is_private")
 
 
 def record_token(rows: Iterable[Model]) -> str:
-    """Hash the id, revision and own hide marks of the rows a change form shows."""
-    parts: list[list[object]] = []
-    for row in rows:
-        field_names = {field.name for field in row._meta.concrete_fields}
-        entry: list[object] = [str(row.pk), str(getattr(row, "rev", ""))]
-        for name in _TOKEN_HIDE_FIELDS:
-            if name in field_names:
-                value = getattr(row, name)
-                entry.append(None if value is None else str(value))
-        parts.append(entry)
+    """Hash the id and revision of the rows a change form shows."""
+    parts = [[str(row.pk), str(getattr(row, "rev", ""))] for row in rows]
     return sha256(json.dumps(parts, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -304,17 +295,6 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     @admin.display(description="tên")
     def primary_name(self, obj: Entry) -> str:
         return getattr(obj, PRIMARY_NAME, None) or "—"
-
-    def change_view(
-        self, request: HttpRequest, object_id: str, form_url: str = "",
-        extra_context: dict[str, Any] | None = None,
-    ) -> HttpResponse:  # fmt: skip
-        try:
-            return super().change_view(request, object_id, form_url, extra_context)
-        except services.UnhideWaitsForHide:
-            # The admin's save transaction has rolled back the entire edit.
-            messages.error(request, services.UnhideWaitsForHide.public_message)
-            return HttpResponseRedirect(request.path)
 
     def save_sensitivity(self, request: HttpRequest, obj: Entry, form: Any) -> None:
         """After an edit: NSFW and the override change only through the vault service."""

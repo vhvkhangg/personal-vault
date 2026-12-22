@@ -415,21 +415,6 @@ class SyncFolder:
         error surfaces, so a folder Drive cannot read for a moment never looks empty."""
         return sorted(entry.name for entry in self._entries() if _is_regular(entry))
 
-    def readable_names(self) -> list[str]:
-        """The regular files here whose metadata can be read, skipping the others; a
-        folder that cannot be listed still raises. Only for the best-effort read-ahead of
-        hides when sync stops: one file Drive cannot read for a moment must not keep
-        every other machine's hides from applying. Everything else uses the strict
-        `names()`."""
-        found: list[str] = []
-        for entry in self._entries():
-            try:
-                if _is_regular(entry):
-                    found.append(entry.name)
-            except OSError:
-                continue
-        return sorted(found)
-
     def _entries(self) -> list[Path]:
         try:
             return list(self.path.iterdir())

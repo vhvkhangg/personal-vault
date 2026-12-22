@@ -299,8 +299,6 @@ sync.ReceivedBundle|sequence|gói số
 sync.ReceivedBundle|received_at|lúc nhận
 sync.ReceivedBundle|applied_at|lúc áp dụng
 sync.ReceivedBundle|given_up_at|lúc bỏ hẳn
-sync.ReceivedBundle|pending_hides|lệnh ẩn đang chờ
-sync.ReceivedBundle|taken_hides|lệnh ẩn đã nhận
 sync.SyncProblem|machine|máy
 sync.SyncProblem|kind|vấn đề
 sync.SyncProblem|sequence|gói số

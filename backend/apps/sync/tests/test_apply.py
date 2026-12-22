@@ -13,7 +13,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from django.apps import apps as django_apps
-from django.db import connection
 
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
@@ -21,18 +20,19 @@ from apps.feed.adapters import FetchAnswer
 from apps.feed.models import Item as FeedItem
 from apps.feed.tests.factories import FakeFetcher, rss, rss_item, source
 from apps.fiction.tests.factories import T0, make_fiction
+from apps.film.tests.factories import make_film
 from apps.finance import selectors as finance_reads
 from apps.finance import services as finance
 from apps.finance.models import LedgerEntry, LedgerFlow
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import make_category, make_wallet
-from apps.media import errors as media_errors
 from apps.media import selectors as media_selectors
 from apps.media import services as media_services
 from apps.media.models import Media
 from apps.media.tests.factories import picture_bytes, private_picture, upload
+from apps.people import selectors as people_reads
 from apps.people import services as people
-from apps.people.models import Person, PersonRole
+from apps.people.models import CreditRole, PersonRole
 from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync.models import (
@@ -51,160 +51,10 @@ from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
-from tests.helpers import change_token, make_owner_client, unlock
+from tests.helpers import make_owner_client
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("exists", [False, True])
-@pytest.mark.parametrize("here", [Sensitivity.PUBLIC, Sensitivity.PRIVATE, None])
-@pytest.mark.parametrize("incoming_nsfw", [False, True])
-def test_apply_hide_visibility_combinations(
-    desktop: Path, exists: bool, here: Sensitivity | None, incoming_nsfw: bool
-) -> None:
-    story: Entry = (
-        make_person("Người quen CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
-        if here is None
-        else make_fiction("Truyện CANARY-PRIVATE", override=here)
-    )
-    _, hide = _laptop_edit(story.pk, nsfw=incoming_nsfw, sensitivity_override=Sensitivity.PRIVATE)
-    hide["base_rev"] = uuid4()
-    if not exists:
-        forget(story.pk)
-
-    deliver(desktop, [hide])
-    if exists and here is None and not incoming_nsfw:
-        # Persist the hide at receipt even when the module default is already PRIVATE.
-        assert Entry.objects.get(pk=story.pk).sensitivity_override == Sensitivity.PRIVATE
-    assert services.apply_received(now=NOW) == 1
-
-    if exists:
-        updated = Entry.objects.get(pk=story.pk)
-        assert updated.nsfw == incoming_nsfw
-        if here is None and not incoming_nsfw:
-            assert updated.sensitivity_override == Sensitivity.PRIVATE
-        assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    else:
-        assert not Entry.objects.filter(pk=story.pk).exists()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("hides", [(False, False), (False, True), (True, False), (True, True)])
-def test_saved_hides_keep_the_most_restrictive_flag(
-    desktop: Path, hides: tuple[bool, bool]
-) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    for sequence, nsfw in enumerate(hides, 1):
-        ReceivedBundle.objects.create(
-            machine="laptop", sequence=sequence, received_at=NOW,
-            pending_hides={str(story.pk): nsfw},
-        )  # fmt: skip
-
-    assert services.apply_received(now=NOW) == 0
-
-    assert Entry.objects.get(pk=story.pk).nsfw == any(hides)
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-
-
-@pytest.mark.django_db
-def test_a_rescan_can_only_add_or_strengthen_saved_hides(desktop: Path) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    other = make_fiction("Truyện khác CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    _, hiding = _laptop_edit(story.pk, nsfw=False, sensitivity_override=Sensitivity.PRIVATE)
-    deliver(desktop, [], [hiding])
-    (desktop / "laptop-000001.age").unlink()
-    saved = {str(story.pk): True, str(other.pk): False}
-    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=2)
-    ReceivedBundle.objects.filter(pk=waiting.pk).update(pending_hides=saved)
-
-    services.apply_received(now=NOW)
-
-    waiting.refresh_from_db()
-    assert waiting.pending_hides == saved
-    assert Entry.objects.get(pk=story.pk).nsfw
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=other.pk).exists()
-
-
-@pytest.mark.django_db
-def test_a_saved_hide_applies_to_a_record_created_by_a_peer_bundle(desktop: Path) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    saved = record_now(ENTRY_ENTITY, story.pk)
-    assert saved is not None
-    forget(story.pk)
-    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=story.rev, record=saved)], [])
-    (desktop / "laptop-000002.age").unlink()
-    ReceivedBundle.objects.filter(machine="laptop", sequence=2).update(
-        pending_hides={str(story.pk): True}
-    )
-
-    assert services.apply_received(now=NOW) == 1
-
-    assert Entry.objects.get(pk=story.pk).nsfw
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("pending_nsfw", [False, True])
-def test_local_edit_cannot_unhide_while_a_verified_hide_waits(
-    desktop: Path, pending_nsfw: bool
-) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    wait = ReceivedBundle.objects.create(
-        machine="laptop", sequence=1, received_at=NOW, pending_hides={str(story.pk): pending_nsfw}
-    )
-    assert services.apply_received(now=NOW) == 0
-
-    with pytest.raises(vault.UnhideWaitsForHide):
-        vault.set_sensitivity(
-            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
-        )
-
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    assert Entry.objects.get(pk=story.pk).nsfw == pending_nsfw
-    ReceivedBundle.objects.filter(pk=wait.pk).update(applied_at=NOW, pending_hides={})
-    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW)
-    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_waiting_hide_applies_before_the_next_bundle_is_read(
-    desktop: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    _, hiding = _laptop_edit(story.pk, nsfw=True)
-    deliver(desktop, [], [hiding], [])
-    (desktop / "laptop-000001.age").unlink()
-
-    class ObserveVisibility(adapters.SyncFolder):
-        def read(self, name: str) -> bytes:
-            if name in {"laptop-000002.age", "laptop-000003.age"}:
-                assert not connection.in_atomic_block
-            if name == "laptop-000003.age":
-                assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-            return super().read(name)
-
-    monkeypatch.setattr(adapters, "sync_folder", lambda: ObserveVisibility(desktop))
-
-    assert services.apply_received(now=NOW) == 0
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("pending_nsfw", [False, True])
-def test_saved_hide_survives_a_local_change_to_a_public_role(
-    desktop: Path, pending_nsfw: bool
-) -> None:
-    person = make_person("Người quen CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
-    ReceivedBundle.objects.create(
-        machine="laptop", sequence=1, received_at=NOW, pending_hides={str(person.pk): pending_nsfw}
-    )
-    assert services.apply_received(now=NOW) == 0
-
-    people.update_person(person.pk, mode=PRIVATE, now=NOW, changes={"role": PersonRole.CREATOR})
-
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=person.pk).exists()
-    assert Entry.objects.get(pk=person.pk).nsfw == pending_nsfw
+MEDIA_ENTITY = "media.media"
 
 
 @pytest.fixture
@@ -361,80 +211,6 @@ def test_a_peer_upsert_that_is_an_ancestor_of_the_local_rev_is_stale(desktop: Pa
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("how", ["private", "nsfw"])
-def test_a_peer_ancestor_upsert_carrying_a_hide_is_a_conflict(desktop: Path, how: str) -> None:
-    story = make_fiction(
-        "Truyện cũ mang ẩn CANARY-PRIVATE",
-        override=Sensitivity.PRIVATE if how == "private" else Sensitivity.PUBLIC,
-        nsfw=how == "nsfw",
-    )
-    r1 = story.rev
-    record_r1 = record_now(ENTRY_ENTITY, story.pk)
-    assert record_r1 is not None
-
-    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0)
-    story.refresh_from_db()
-    r2 = story.rev
-    assert story.pk in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
-
-    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=r1, record=record_r1)])
-    assert services.apply_received(now=NOW) == 1
-
-    conflict = _open_conflict(story.pk)
-    assert (conflict.kind, conflict.local_rev) == (ConflictKind.BOTH_EDITED, r2)
-    assert conflict.incoming_item()["rev"] == str(r1)
-    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
-    here = Entry.objects.get(pk=story.pk)
-    assert here.rev == r2
-    assert here.nsfw is (how == "nsfw")
-    if how == "private":
-        assert here.sensitivity_override == Sensitivity.PRIVATE
-    assert _applied() == [1]
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("hide", [{"sensitivity_override": Sensitivity.PRIVATE}, {"nsfw": True}])
-def test_a_hide_from_the_other_machine_wins_at_once_in_a_conflict(
-    desktop: Path, hide: dict[str, Any]
-) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE")
-    _, edit = _laptop_edit(story.pk, rating=5, **hide)
-    vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
-    story.refresh_from_db()
-    changes_before = SyncChange.objects.count()
-    deliver(desktop, [edit])
-    services.apply_received(now=NOW)
-    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
-    here = Entry.objects.get(pk=story.pk)
-    assert (here.rating, here.rev) == (2, story.rev)  # the rest still waits
-    assert _open_conflict(story.pk).kind == ConflictKind.BOTH_EDITED
-    assert SyncChange.objects.count() == changes_before
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("override", "role_there"),
-    [(None, PersonRole.ACQUAINTANCE), (Sensitivity.PUBLIC, PersonRole.ME)],
-)
-def test_a_person_hidden_by_a_role_change_there_is_hidden_here(
-    desktop: Path, override: Sensitivity | None, role_there: PersonRole
-) -> None:
-    """A person's visibility follows its role (in the module row), not only the entry row:
-    the other machine's version is judged on its own rows."""
-    person = make_person("Người CANARY-PRIVATE", role=PersonRole.CREATOR, override=override)
-    record = record_now(ENTRY_ENTITY, person.pk) or {}
-    base, rev = record["entry"]["rev"], new_id()
-    record["module"]["row"]["role"] = role_there
-    edit = item(ENTRY_ENTITY, person.pk, base=base, rev=rev, record=with_rev(record, rev))
-    vault.set_rating(person.pk, mode=PRIVATE, rating=2, now=T0)  # edited here too
-    deliver(desktop, [edit])
-    services.apply_received(now=NOW)
-    assert _open_conflict(person.pk).kind == ConflictKind.BOTH_EDITED
-    assert person.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
-    assert Person.objects.get(pk=person.pk).role == PersonRole.CREATOR  # the rest waits
-
-
-@pytest.mark.django_db
 def test_a_conflict_without_a_hide_changes_nothing_here(desktop: Path) -> None:
     story = make_fiction()
     _, edit = _laptop_edit(story.pk, rating=5, sensitivity_override=Sensitivity.PUBLIC)
@@ -542,29 +318,16 @@ def test_held_peer_edit_retries_at_a_revision_in_its_history(desktop: Path) -> N
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
-def test_a_refused_item_does_not_drop_a_valid_items_hide(desktop: Path, nsfw: bool) -> None:
-    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    override = Sensitivity.PUBLIC if nsfw else Sensitivity.PRIVATE
-    _, hide = _laptop_edit(story.pk, nsfw=nsfw, sensitivity_override=override)
-    deliver(desktop, [hide, {}])
-    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): nsfw}
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    assert services.apply_received(now=NOW) == 0
-
-
-@pytest.mark.django_db
 @pytest.mark.parametrize("created_at", ["bad timestamp", "2026-12-01T00:00:00"])
-@pytest.mark.parametrize("nsfw", [True, False], ids=["nsfw", "private-override"])
-def test_a_bad_bundle_timestamp_does_not_drop_a_valid_hide(
-    desktop: Path, created_at: str, nsfw: bool
+def test_a_bundle_with_a_bad_timestamp_is_refused_and_changes_nothing(
+    desktop: Path, created_at: str
 ) -> None:
-    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    override = Sensitivity.PUBLIC if nsfw else Sensitivity.PRIVATE
-    _, hide = _laptop_edit(story.pk, nsfw=nsfw, sensitivity_override=override)
+    story = make_fiction()
+    before = record_now(ENTRY_ENTITY, story.pk)
+    _, edit = _laptop_edit(story.pk, rating=5)
     payload = {
         "format": bundle.FORMAT, "version": bundle.VERSION, "machine": "laptop", "sequence": 1,
-        "created_at": created_at, "schema": bundle.local_schema(), "changes": [hide],
+        "created_at": created_at, "schema": bundle.local_schema(), "changes": [edit],
         "gives_up": None, "asks": {},
     }  # fmt: skip
     sealed = adapters.seal(
@@ -574,10 +337,9 @@ def test_a_bad_bundle_timestamp_does_not_drop_a_valid_hide(
     (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(sealed)
 
     assert services.pull(now=NOW) == 1
-    assert ReceivedBundle.objects.get(machine="laptop").pending_hides == {str(story.pk): nsfw}
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert services.apply_received(now=NOW) == 0
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
+    assert record_now(ENTRY_ENTITY, story.pk) == before
 
 
 @pytest.mark.django_db
@@ -669,13 +431,47 @@ def test_an_edit_of_a_record_never_here_is_a_conflict(desktop: Path) -> None:
 
 
 @pytest.mark.django_db
-def test_a_sensitivity_change_applies_and_hides_the_record_in_public_mode(desktop: Path) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE")
-    _, edit = _laptop_edit(story.pk, sensitivity_override=Sensitivity.PRIVATE)
+@pytest.mark.parametrize(
+    "mark",
+    [{"nsfw": True}, {"sensitivity_override": Sensitivity.PRIVATE}],
+    ids=["nsfw", "private-override"],
+)
+def test_a_sensitivity_change_applies_and_hides_the_record_everywhere_in_public_mode(
+    desktop: Path, mark: dict[str, Any]
+) -> None:
+    client = make_owner_client()
+    person = make_person("Nghệ sĩ Thử CANARY-PRIVATE", role=PersonRole.CREATOR)
+    friend = make_person("Bạn Công Khai", role=PersonRole.CREATOR)
+    movie = make_film("Phim Công Khai")
+    [photo] = media_services.add_media(
+        person.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+    )
+    people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
+    people.add_credit(movie.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.ACTOR)
+
+    def shown() -> dict[str, bool]:
+        found = vault_selectors.search_global("Nghệ sĩ Thử", mode=PUBLIC, tag_ids=())
+        return {
+            "list": vault_selectors.list_entries(mode=PUBLIC).filter(pk=person.pk).exists(),
+            "search": person.pk in [e.pk for group in found.groups for e in group.items],
+            "relationship": bool(people_reads.list_relationships(friend.pk, mode=PUBLIC)),
+            "credit": bool(people_reads.list_credits(movie.pk, mode=PUBLIC)),
+        }
+
+    def image_answers() -> list[int]:
+        urls = (f"/api/media/{photo.pk}/{size}" for size in ("file", "small"))
+        return [client.get(url).status_code for url in urls]
+
+    assert all(shown().values())
+    assert image_answers() == [200, 200]
+
+    _, edit = _laptop_edit(person.pk, **mark)
     deliver(desktop, [edit])
-    services.apply_received(now=NOW)
-    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
-    assert story.pk in [e.pk for e in vault_selectors.list_entries(mode=PRIVATE)]
+    assert services.apply_received(now=NOW) == 1
+
+    assert not any(shown().values())
+    assert image_answers() == [404, 404]
+    assert vault_selectors.list_entries(mode=PRIVATE).filter(pk=person.pk).exists()
 
 
 # --- order and units --------------------------------------------------------------
@@ -706,6 +502,8 @@ def test_bundles_apply_in_order_and_once(desktop: Path) -> None:
         lambda i: i.update(earlier_revs=["not-a-rev"]),
         lambda i: i.update(earlier_revs=str(new_id())),
         lambda i: i.update(entity="vault.nothing"),
+        lambda i: i.update(entity="Vault.Entry"),  # the known name in another case
+        lambda i: i["record"]["entry"].update(created_at=[]),  # a container, not a time
         lambda i: i["record"]["entry"].update(colour="red"),  # a column this app lacks
         lambda i: i["record"]["entry"].update(rating="năm"),  # not a number
         lambda i: i["record"]["entry"].update(kind="x" * 300),  # too long
@@ -867,6 +665,42 @@ def test_links_inside_one_bundle_apply_in_any_order(desktop: Path) -> None:
     assert not Conflict.objects.exists()
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "kind", [ConflictKind.BOTH_EDITED, ConflictKind.CLASH, ConflictKind.MISSING_LINK]
+)
+def test_an_image_edited_there_that_cannot_apply_waits_and_changes_nothing_here(
+    desktop: Path, kind: ConflictKind
+) -> None:
+    story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
+    [main, photo] = media_services.add_media(
+        story.pk,
+        mode=PRIVATE,
+        files=[upload(data=private_picture()), upload(data=picture_bytes(color="blue"))],
+        private=False,
+    )
+    record = record_now(MEDIA_ENTITY, photo.pk)
+    assert record is not None
+    rev = new_id()
+    record["row"]["is_private"] = True
+    edit = item(MEDIA_ENTITY, photo.pk, base=photo.rev, rev=rev, record=with_rev(record, rev))
+    if kind == ConflictKind.BOTH_EDITED:
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
+    elif kind == ConflictKind.CLASH:
+        record["row"]["sha256"] = main.sha256
+    else:
+        record["row"]["entry_id"] = new_id()
+    before = record_now(MEDIA_ENTITY, photo.pk)
+    changes_before = SyncChange.objects.count()
+
+    deliver(desktop, [edit])
+    assert services.apply_received(now=NOW) == 1
+
+    assert _open_conflict(photo.pk).kind == kind
+    assert record_now(MEDIA_ENTITY, photo.pk) == before
+    assert SyncChange.objects.count() == changes_before
+
+
 # --- sync_now and status -----------------------------------------------------------
 
 
@@ -908,130 +742,7 @@ def test_peer_ledger_applies_and_used_category_tombstone_is_held(desktop: Path) 
     assert finance_reads.get_ledger_entry(entry.pk, mode=PRIVATE) == saved
 
 
-# --- image hides on conflict, clash, missing link and waiting bundles (A2) ------------
-
-MEDIA_ENTITY = "media.media"
-
-
-def _laptop_media_hide(media_id: UUID, *, base: UUID | None = None) -> dict[str, Any]:
-    record = record_now(MEDIA_ENTITY, media_id)
-    assert record is not None
-    actual_base = record["row"]["rev"] if base is None else base
-    record["row"]["is_private"] = True
-    record["row"]["is_primary"] = False
-    rev = new_id()
-    return item(MEDIA_ENTITY, media_id, base=actual_base, rev=rev, record=with_rev(record, rev))
-
-
-def _assert_media_visible_in_public(client: Any, entry_id: UUID, media_id: UUID) -> None:
-    assert client.get(f"/api/media/{media_id}/file").status_code == 200
-    assert client.get(f"/api/media/{media_id}/small").status_code == 200
-    listed = client.get(f"/api/media?entry={entry_id}").json()
-    assert str(media_id) in [row["id"] for row in listed]
-
-
-def _assert_media_hidden_in_public(client: Any, entry_id: UUID, media_id: UUID) -> None:
-    assert client.get(f"/api/media/{media_id}/file").status_code == 404
-    assert client.get(f"/api/media/{media_id}/small").status_code == 404
-    listed = client.get(f"/api/media?entry={entry_id}").json()
-    assert str(media_id) not in [row["id"] for row in listed]
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("kind", ["both_edited", "clash", "missing_link"])
-@pytest.mark.parametrize("was_main", [True, False])
-def test_image_hide_applies_on_receipt_of_conflict_clash_and_missing_link(
-    desktop: Path, kind: str, was_main: bool
-) -> None:
-    public_client = make_owner_client()
-    story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
-    [first, second] = media_services.add_media(
-        story.pk,
-        mode=PRIVATE,
-        files=[upload(data=private_picture()), upload(data=picture_bytes(color="blue"))],
-        private=False,
-    )
-    target = first if was_main else second
-    other = second if was_main else first
-    hide = _laptop_media_hide(target.pk)
-    if kind == "both_edited":
-        media_services.set_primary(target.pk, mode=PRIVATE, primary=not was_main)
-        if was_main:
-            media_services.set_primary(target.pk, mode=PRIVATE, primary=True)
-    elif kind == "clash":
-        hide["record"]["row"]["sha256"] = other.sha256
-    else:
-        hide["record"]["row"]["entry_id"] = str(new_id())
-    target.refresh_from_db()
-    rev_before = target.rev
-    changes_before = SyncChange.objects.count()
-    _assert_media_visible_in_public(public_client, story.pk, target.pk)
-
-    deliver(desktop, [hide])
-    # Already hidden on receipt, even before apply_received runs.
-    target.refresh_from_db()
-    assert (target.is_private, target.is_primary, target.rev) == (True, False, rev_before)
-    _assert_media_hidden_in_public(public_client, story.pk, target.pk)
-
-    assert services.apply_received(now=NOW) == 1
-    target.refresh_from_db()
-    assert (target.is_private, target.is_primary, target.rev) == (True, False, rev_before)
-    expected_kind = {
-        "both_edited": ConflictKind.BOTH_EDITED,
-        "clash": ConflictKind.CLASH,
-        "missing_link": ConflictKind.MISSING_LINK,
-    }[kind]
-    assert _open_conflict(target.pk).kind == expected_kind
-    assert SyncChange.objects.count() == changes_before
-    _assert_media_hidden_in_public(public_client, story.pk, target.pk)
-
-
-@pytest.mark.django_db
-def test_waiting_bundle_image_hide_refuses_unhide_until_applied(desktop: Path) -> None:
-    client = make_owner_client()
-    story = make_fiction("Truyện có ảnh chờ ẩn CANARY-PRIVATE")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
-    )
-    assert photo.is_primary
-    assert not photo.is_private
-    hide = _laptop_media_hide(photo.pk)
-    rev_before = photo.rev
-    _assert_media_visible_in_public(client, story.pk, photo.pk)
-
-    # Bundle 1 cannot apply; bundle 2 hides the image.
-    deliver(desktop, [{}], [hide])
-    assert services.apply_received(now=NOW) == 0
-    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=2)
-    assert waiting.pending_hides == {f"{MEDIA_ENTITY}:{photo.pk}": False}
-    photo.refresh_from_db()
-    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, rev_before)
-    _assert_media_hidden_in_public(client, story.pk, photo.pk)
-
-    # Un-hiding is refused via service and admin while bundle 2 waits.
-    changes_before = SyncChange.objects.count()
-    with pytest.raises(media_errors.MediaUnhideWaitsForHide):
-        media_services.set_private(photo.pk, mode=PRIVATE, private=False)
-    unlock(client)
-    url = f"/admin/media/media/{photo.pk}/change/"
-    admin_reply = client.post(url, {**change_token(client, url)}, follow=True)
-    assert media_errors.MediaUnhideWaitsForHide.public_message in admin_reply.content.decode()
-    photo.refresh_from_db()
-    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, rev_before)
-    assert SyncChange.objects.count() == changes_before
-
-    # Once bundle 1 is repaired and both apply, un-hiding is allowed.
-    repaired = bundle.make_bundle([], machine="laptop", sequence=1, now=NOW, secret=SECRET)
-    (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(repaired)
-    assert services.apply_received(now=NOW) == 2
-    waiting.refresh_from_db()
-    assert waiting.applied_at == NOW
-    assert waiting.pending_hides == {}
-    shown = media_services.set_private(photo.pk, mode=PRIVATE, private=False)
-    assert not shown.is_private
-
-
-# --- a received delete conflict hides what was edited here (C5) -----------------------
+# --- a received delete of what was edited here ----------------------------------------
 
 
 def _resolve_seen(conflict: Conflict) -> services.Seen:
@@ -1040,101 +751,6 @@ def _resolve_seen(conflict: Conflict) -> services.Seen:
     return services.Seen(
         here=detail.here_rev, there=detail.there_rev, new_here=detail.new_here_digest
     )
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("choice", ["keep", "take"])
-def test_received_delete_conflict_hides_entry_at_once_and_resolves(
-    desktop: Path, choice: str
-) -> None:
-    story = make_fiction("Truyện CANARY-PRIVATE xóa bên kia")
-    base = story.rev
-    # Laptop hid, trashed and purged before pushing: desktop receives only the tombstone.
-    gone = item(ENTRY_ENTITY, story.pk, base=base, rev=new_id(), record=None, operation="tombstone")
-    # Desktop edited the public entry locally.
-    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
-    story.refresh_from_db()
-    edited_rev = story.rev
-    changes_before = SyncChange.objects.count()
-
-    deliver(desktop, [gone])
-    assert services.apply_received(now=NOW) == 1
-
-    story.refresh_from_db()
-    assert story.rev == edited_rev
-    assert story.sensitivity_override == Sensitivity.PRIVATE
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    conflict = _open_conflict(story.pk)
-    assert conflict.kind == ConflictKind.DELETED_THERE
-    assert SyncChange.objects.count() == changes_before
-
-    if choice == "keep":
-        services.keep_here(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
-        assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-        sent_seq = services.push(now=NOW)
-        assert sent_seq is not None
-        opened = bundle.read_bundle(
-            (desktop / bundle.bundle_file_name("desktop", sent_seq)).read_bytes(), secret=SECRET
-        )
-        [sent] = [c for c in opened.changes if c["id"] == str(story.pk)]
-        assert sent["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
-    else:
-        services.take_there(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
-        assert not Entry.objects.filter(pk=story.pk).exists()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("choice", ["keep", "take"])
-def test_received_delete_conflict_hides_image_at_once_and_resolves(
-    desktop: Path, choice: str
-) -> None:
-    public_client = make_owner_client()
-    story = make_fiction("Truyện có ảnh xóa bên kia CANARY-PRIVATE")
-    [first, photo] = media_services.add_media(
-        story.pk,
-        mode=PRIVATE,
-        files=[upload(), upload(data=private_picture(color="green"))],
-        private=False,
-    )
-    base = photo.rev
-    gone = item(MEDIA_ENTITY, photo.pk, base=base, rev=new_id(), record=None, operation="tombstone")
-    # Desktop makes photo the main image locally.
-    media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
-    photo.refresh_from_db()
-    edited_rev = photo.rev
-    changes_before = SyncChange.objects.count()
-    _assert_media_visible_in_public(public_client, story.pk, photo.pk)
-
-    deliver(desktop, [gone])
-    assert services.apply_received(now=NOW) == 1
-
-    photo.refresh_from_db()
-    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, edited_rev)
-    _assert_media_hidden_in_public(public_client, story.pk, photo.pk)
-    conflict = _open_conflict(photo.pk)
-    assert conflict.kind == ConflictKind.DELETED_THERE
-    assert SyncChange.objects.count() == changes_before
-
-    if choice == "keep":
-        services.keep_here(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
-        photo.refresh_from_db()
-        assert (photo.is_private, photo.is_primary) == (True, False)
-        _assert_media_hidden_in_public(public_client, story.pk, photo.pk)
-        sent_seq = services.push(now=NOW)
-        assert sent_seq is not None
-        opened = bundle.read_bundle(
-            (desktop / bundle.bundle_file_name("desktop", sent_seq)).read_bytes(), secret=SECRET
-        )
-        [sent] = [c for c in opened.changes if c["id"] == str(photo.pk)]
-        assert (sent["record"]["row"]["is_private"], sent["record"]["row"]["is_primary"]) == (
-            True,
-            False,
-        )
-    else:
-        services.take_there(conflict.id, mode=PRIVATE, seen=_resolve_seen(conflict), now=NOW)
-        assert not Media.objects.filter(pk=photo.pk).exists()
-    first.refresh_from_db()
-    assert not first.is_private
 
 
 @pytest.mark.django_db
@@ -1284,77 +900,12 @@ def test_clean_delete_applies_without_hiding_other_records(desktop: Path) -> Non
     ]
 
 
-# --- waiting peer deletes hide at once (pre9-7) ---------------------------------------
-
-
-@pytest.mark.django_db
-def test_waiting_delete_beside_refused_item_hides_entry_and_image_but_not_tag(
-    desktop: Path,
-) -> None:
-    public_client = make_owner_client()
-    story = make_fiction("Truyện xóa chờ áp dụng CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    host = make_fiction("Truyện giữ ảnh", override=Sensitivity.PUBLIC)
-    [photo] = media_services.add_media(
-        host.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
-    )
-    assert photo.is_primary
-    group = vault.create_group(mode=PRIVATE, name="Nhóm xóa")
-    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag xóa")
-    story_rev, photo_rev = story.rev, photo.rev
-
-    deliver(
-        desktop,
-        [
-            item(ENTRY_ENTITY, story.pk, base=story_rev, rev=new_id(), record=None,
-                 operation="tombstone"),
-            item(MEDIA_ENTITY, photo.pk, base=photo_rev, rev=new_id(), record=None,
-                 operation="tombstone"),
-            item("vault.tag", tag.pk, base=tag.rev, rev=new_id(), record=None,
-                 operation="tombstone"),
-            {},
-        ],
-    )  # fmt: skip
-
-    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=1)
-    assert waiting.pending_hides == {str(story.pk): False, f"{MEDIA_ENTITY}:{photo.pk}": False}
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    story.refresh_from_db()
-    assert story.rev == story_rev
-    photo.refresh_from_db()
-    assert (photo.is_private, photo.is_primary, photo.rev) == (True, False, photo_rev)
-    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
-    assert Tag.objects.filter(pk=tag.pk).exists()
-
-    assert services.apply_received(now=NOW) == 0
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
-
-    # The bundle file vanishes: both stay hidden from the saved pending hides.
-    (desktop / bundle.bundle_file_name("laptop", 1)).unlink()
-    assert services.apply_received(now=NOW) == 0
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
-
-
-@pytest.mark.django_db
-def test_waiting_delete_keeps_nsfw_hide_from_same_bundle(desktop: Path) -> None:
-    story = make_fiction("Truyện NSFW và xóa CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    _, nsfw_edit = _laptop_edit(story.pk, nsfw=True)
-    gone = item(
-        ENTRY_ENTITY, story.pk, base=nsfw_edit["rev"], rev=new_id(), record=None,
-        operation="tombstone",
-    )  # fmt: skip
-    deliver(desktop, [nsfw_edit, gone, {}])
-
-    waiting = ReceivedBundle.objects.get(machine="laptop", sequence=1)
-    assert waiting.pending_hides == {str(story.pk): True}
-    assert Entry.objects.get(pk=story.pk).nsfw is True
+# --- waiting peer deletes -------------------------------------------------------------
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("choice", ["keep", "take"])
 def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, choice: str) -> None:
-    public_client = make_owner_client()
     story = make_fiction("Truyện xóa xung đột CANARY-PRIVATE", override=Sensitivity.PUBLIC)
     host = make_fiction("Truyện chứa ảnh", override=Sensitivity.PUBLIC)
     [first, photo] = media_services.add_media(
@@ -1368,7 +919,7 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
     media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
     story.refresh_from_db()
     photo.refresh_from_db()
-    story_edited, photo_edited = story.rev, photo.rev
+    here = record_now(ENTRY_ENTITY, story.pk), record_now(MEDIA_ENTITY, photo.pk)
 
     tombstones = [
         item(ENTRY_ENTITY, story.pk, base=story_base, rev=new_id(), record=None,
@@ -1378,8 +929,7 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
     ]  # fmt: skip
     deliver(desktop, [*tombstones, {}])
     assert services.apply_received(now=NOW) == 0
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+    assert here == (record_now(ENTRY_ENTITY, story.pk), record_now(MEDIA_ENTITY, photo.pk))
 
     repaired = bundle.make_bundle(tombstones, machine="laptop", sequence=1, now=NOW, secret=SECRET)
     (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(repaired)
@@ -1390,8 +940,7 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
     assert (story_conflict.kind, photo_conflict.kind) == (
         ConflictKind.DELETED_THERE, ConflictKind.DELETED_THERE
     )  # fmt: skip
-    assert Entry.objects.get(pk=story.pk).rev == story_edited
-    assert Media.objects.get(pk=photo.pk).rev == photo_edited
+    assert here == (record_now(ENTRY_ENTITY, story.pk), record_now(MEDIA_ENTITY, photo.pk))
 
     if choice == "keep":
         services.keep_here(
@@ -1400,10 +949,10 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
         services.keep_here(
             photo_conflict.pk, mode=PRIVATE, seen=_resolve_seen(photo_conflict), now=NOW
         )
-        assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+        story.refresh_from_db()
+        assert (story.rating, story.sensitivity_override) == (4, Sensitivity.PUBLIC)
         photo.refresh_from_db()
-        assert (photo.is_private, photo.is_primary) == (True, False)
-        _assert_media_hidden_in_public(public_client, host.pk, photo.pk)
+        assert (photo.is_private, photo.is_primary) == (False, True)
     else:
         services.take_there(
             story_conflict.pk, mode=PRIVATE, seen=_resolve_seen(story_conflict), now=NOW
@@ -1418,8 +967,8 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
 
 
 @pytest.mark.django_db
-def test_clean_delete_leaves_no_conflict_or_waiting_hide(desktop: Path) -> None:
-    story = make_fiction("Truyện xóa sạch không còn ẩn chờ", override=Sensitivity.PUBLIC)
+def test_clean_delete_changes_nothing_until_it_applies_without_a_conflict(desktop: Path) -> None:
+    story = make_fiction("Truyện xóa sạch", override=Sensitivity.PUBLIC)
     host = make_fiction("Truyện giữ lại", override=Sensitivity.PUBLIC)
     [photo] = media_services.add_media(
         host.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
@@ -1433,14 +982,11 @@ def test_clean_delete_leaves_no_conflict_or_waiting_hide(desktop: Path) -> None:
                  operation="tombstone"),
         ],
     )  # fmt: skip
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert services.apply_received(now=NOW) == 1
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not Media.objects.filter(pk=photo.pk).exists()
     assert not Conflict.objects.exists()
-    assert ReceivedBundle.objects.get(machine="laptop", sequence=1).pending_hides == {}
-    assert selectors.pending_record_hide(ENTRY_ENTITY, story.pk, mode=PRIVATE) is None
-    assert selectors.pending_record_hide(MEDIA_ENTITY, photo.pk, mode=PRIVATE) is None
 
 
 @pytest.mark.django_db
@@ -1470,24 +1016,3 @@ def test_delete_in_two_then_record_back_in_three_keeps_peer_sensitivity(
     assert Entry.objects.get(pk=story.pk).rev == back_rev
     is_public = vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
     assert is_public == (peer_override == Sensitivity.PUBLIC)
-    assert not ReceivedBundle.objects.exclude(pending_hides={}).exists()
-
-
-@pytest.mark.django_db
-def test_own_waiting_delete_does_not_hide_local_entry(desktop: Path) -> None:
-    story = make_fiction("Truyện xóa trong gói của chính máy này", override=Sensitivity.PUBLIC)
-    story_rev = story.rev
-    gone = item(
-        ENTRY_ENTITY, story.pk, base=story_rev, rev=new_id(), record=None, operation="tombstone"
-    )
-    desktop.mkdir(parents=True, exist_ok=True)
-    for sequence, items in ((1, [{}]), (2, [gone])):
-        data = bundle.make_bundle(
-            items, machine="desktop", sequence=sequence, now=NOW, secret=SECRET
-        )
-        (desktop / bundle.bundle_file_name("desktop", sequence)).write_bytes(data)
-        ReceivedBundle.objects.create(machine="desktop", sequence=sequence, received_at=NOW)
-
-    assert services.apply_received(now=NOW) == 0
-    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    assert ReceivedBundle.objects.get(machine="desktop", sequence=2).pending_hides == {}

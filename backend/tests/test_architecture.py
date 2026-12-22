@@ -69,13 +69,6 @@ ALLOWED_NAMES = {
     "apps.vault.record_checks": {"register", "register_delete"},  # enforce cross-record sync rules
     "apps.vault.delete_guards": {"register"},  # a module guards its entries against deletion
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
-    "apps.vault.hide_guards": {
-        "pending_hide",
-        "register",
-    },  # cross-cutting app supplies its privacy constraint
-    "apps.vault.record_hides": {
-        "register"
-    },  # a module registers its record type's own private flag
     "apps.sync.hooks": {"register"},  # a module acts around backup and sync, adds page lines
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
@@ -92,30 +85,23 @@ ALLOWED_NAMES = {
         "record_of",
         "unsent_changes",
     },
-    # The sync write side: import-linter limits it to the apply, resolve, and lost services.
+    # The sync write side: import-linter limits it to the apply and resolve services.
     "apps.vault.replica": {
         "ENTRY_ENTITY",
         "Prepared",
         "RefusedRecord",
         "Shapes",
-        "apply_hide",
-        "confirmed_received_hide",
         "current_shapes",
         "delete_received",
-        "hide_as_there",
-        "is_hideable",
         "link_exists",
         "local_rev",
         "outbox_ancestors",
         "prepare_received",
-        "received_hide",
         "Link",
         "delete_not_sent",
         "dependents",
-        "hide_entry",
         "record_model",
         "restamp",
-        "stamp_pending_hide",
         "without_links",
         "write_chosen",
         "write_received",

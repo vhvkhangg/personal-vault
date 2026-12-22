@@ -1,8 +1,8 @@
 """The write side of the sync scope (docs/modules/sync.md → Slice 4): a record received
 from the other machine is checked against this app's models and written as stored.
 
-Only the sync apply, resolve and lost-bundle services may import it (an import-linter
-allow-list). The receiver checks the cross-record rules that modules register in
+Only the sync apply and resolve services may import it (an import-linter allow-list).
+The receiver checks the cross-record rules that modules register in
 `vault.record_checks`. A refusal is a clash. It saves rows as stored
 (`save_base(raw=True)`, as Django's `loaddata` does) and keeps the search index in step.
 Received writes through this module skip the outbox; sync records outbox rows separately
@@ -23,11 +23,10 @@ from uuid import UUID
 
 from django.apps import apps as django_apps
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, models, transaction
-from django.db.models import ProtectedError, RestrictedError
+from django.db import models
 from django.views.decorators.debug import sensitive_variables
 
-from apps.vault import adapters, indexing, internal, record_checks, record_hides, sensitivity
+from apps.vault import adapters, indexing, internal, record_checks
 from apps.vault.dependents import (
     Dependent as Dependent,
 )
@@ -39,7 +38,6 @@ from apps.vault.dependents import (
 )
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
 from apps.vault.models import Entry, EntryName, SyncChange, SyncOperation
-from shared.privacy import Sensitivity
 
 TAG_ENTITY = "vault.tag"
 
@@ -309,143 +307,17 @@ def write_received(prepared: Prepared) -> None:
         indexing.reindex_tag(prepared.entity_id)
 
 
-class _TrialDone(Exception):
-    """Ends a trial write: its savepoint is rolled back."""
-
-    def __init__(self, result: Sensitivity) -> None:
-        self.result = result
-
-
-@sensitive_variables()
-def _sensitivity_there(prepared: Prepared) -> Sensitivity | None:
-    """The other machine's version's effective sensitivity, judged on its own rows (a
-    person's role is in its module row): written for a moment, read, then undone.
-    None means the trial write failed."""
-    try:
-        with transaction.atomic():
-            write_received(prepared)
-            trial = Entry._base_manager.get(pk=prepared.entity_id)
-            raise _TrialDone(sensitivity.effective_sensitivity(trial))
-    except _TrialDone as done:
-        return done.result
-    except IntegrityError, ProtectedError, RestrictedError:
-        return None
-
-
-@sensitive_variables()
-def hide_as_there(prepared: Prepared) -> bool:
-    """A hide wins at once (owner, 2026-12-01): when the other machine's version of an
-    entry or registered record waiting in a conflict is private and this machine's is not,
-    this machine takes that hide straight away with its rev unchanged so the conflict
-    still waits. Nothing is ever made more visible here. Whether it hid."""
-    nsfw = received_hide(prepared)
-    return nsfw is not None and apply_hide(prepared.entity_id, nsfw=nsfw, entity=prepared.entity)
-
-
-def is_hideable(entity: str) -> bool:
-    """Whether a record type has its own visibility rule (an entry or registered private flag)."""
-    return entity == ENTRY_ENTITY or record_hides.hide_for(entity) is not None
-
-
-def received_hide(prepared: Prepared) -> bool | None:
-    """NSFW flag for a received private record, failing closed on an entry trial-write error."""
-    row = prepared.rows[0]
-    if isinstance(row, Entry):
-        return row.nsfw if _sensitivity_there(prepared) != Sensitivity.PUBLIC else None
-    spec = record_hides.hide_for(prepared.entity)
-    return False if spec is not None and spec.is_private(row) else None
-
-
-@sensitive_variables()
-def confirmed_received_hide(prepared: Prepared) -> bool | None:
-    """A hide proven by the incoming fields or a successful trial write."""
-    row = prepared.rows[0]
-    if isinstance(row, Entry):
-        if row.nsfw or row.sensitivity_override == Sensitivity.PRIVATE:
-            return row.nsfw
-        return False if _sensitivity_there(prepared) == Sensitivity.PRIVATE else None
-    spec = record_hides.hide_for(prepared.entity)
-    return False if spec is not None and spec.is_private(row) else None
-
-
-def apply_hide(entity_id: UUID, *, nsfw: bool, entity: str = ENTRY_ENTITY) -> bool:
-    if entity != ENTRY_ENTITY:
-        spec = record_hides.hide_for(entity)
-        return False if spec is None else spec.hide_here(entity_id)
-    here = Entry._base_manager.filter(pk=entity_id).first()
-    if here is None:
-        return False
-    already_hidden = here.nsfw or (
-        not nsfw and sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE
-    )
-    if already_hidden:
-        return False  # already hidden here
-    stamp_pending_hide(here.pk, nsfw=nsfw)
-    return True
-
-
-def stamp_pending_hide(entity_id: UUID, *, nsfw: bool, entity: str = ENTRY_ENTITY) -> None:
-    """Enforce a saved hide even if an entry is currently PRIVATE by module default."""
-    if entity != ENTRY_ENTITY:
-        spec = record_hides.hide_for(entity)
-        if spec is not None:
-            spec.hide_here(entity_id)
-        return
-    rows = Entry._base_manager.filter(pk=entity_id, nsfw=False)
-    if nsfw:
-        rows.update(nsfw=True)
-    else:
-        rows.exclude(sensitivity_override=Sensitivity.PRIVATE).update(
-            sensitivity_override=Sensitivity.PRIVATE
-        )
-    indexing.index_entry(entity_id)
-
-
 def restamp(entity: str, entity_id: UUID, *, rev: UUID) -> None:
     """A new rev on a record kept as it is here (a conflict resolved by keeping it)."""
     record_model(entity)._base_manager.filter(pk=entity_id).update(rev=rev)
 
 
 @sensitive_variables()
-def write_chosen(prepared: Prepared, *, rev: UUID, hidden_here: bool = False) -> None:
+def write_chosen(prepared: Prepared, *, rev: UUID) -> None:
     """The other machine's version, chosen by the owner, written as received with a new
-    rev. Resolving never un-hides (owner, 2026-12-02): a record hidden here (or deleted
-    here, `hidden_here=True`) stays hidden. Flags on registered types are set before
-    writing so row constraints (such as `media_primary_not_private` and `media_one_primary`)
-    hold."""
+    rev."""
     prepared.rows[0].rev = rev  # type: ignore[attr-defined]
-    if prepared.entity == ENTRY_ENTITY:
-        here = Entry._base_manager.filter(pk=prepared.entity_id).first()
-        private_here = (
-            here is not None and sensitivity.effective_sensitivity(here) == Sensitivity.PRIVATE
-        )
-        if here is not None and here.nsfw:
-            prepared.rows[0].nsfw = True  # type: ignore[attr-defined]
-        write_received(prepared)
-        if hidden_here or (private_here and not (here is not None and here.nsfw)):
-            hide_entry(ENTRY_ENTITY, prepared.entity_id)
-        return
-    spec = record_hides.hide_for(prepared.entity)
-    if spec is not None:
-        here_row = record_model(prepared.entity)._base_manager.filter(pk=prepared.entity_id).first()
-        if hidden_here or (here_row is not None and spec.is_private(here_row)):
-            spec.mark_row_private(prepared.rows[0])
     write_received(prepared)
-
-
-def hide_entry(entity: str, entity_id: UUID) -> None:
-    """Fail closed: an entry or registered record not private now is hidden (used when a
-    version's sensitivity is unknown, as for a version deleted on one machine). Other
-    records have no sensitivity of their own."""
-    if entity != ENTRY_ENTITY:
-        spec = record_hides.hide_for(entity)
-        if spec is not None:
-            spec.hide_here(entity_id)
-        return
-    entry = Entry._base_manager.filter(pk=entity_id).first()
-    if entry is not None and sensitivity.effective_sensitivity(entry) != Sensitivity.PRIVATE:
-        Entry._base_manager.filter(pk=entity_id).update(sensitivity_override=Sensitivity.PRIVATE)
-        indexing.index_entry(entity_id)
 
 
 def _columns_naming(instance: models.Model, gone: frozenset[Link]) -> list[Any]:

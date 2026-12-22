@@ -9,11 +9,11 @@ from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from django.core.management import call_command
-from django.db import connection, transaction
+from django.db import connection
 from pytest_django.fixtures import Settings
 
 from apps.fiction.selectors import list_fiction
@@ -266,106 +266,6 @@ def test_laptop_gives_up_unapplicable_five_when_fresh_bundle_arrives_in_one_pull
     assert ReceivedBundle.objects.get(machine="laptop", sequence=fresh_seq).applied_at == NOW
     assert not SyncProblem.objects.exists()
     assert services.sync_now(now=NOW).sent is None
-
-
-@pytest.mark.parametrize("origin", ["created", "unhidden"])
-@pytest.mark.parametrize("hide_in", ["fresh", "later"])
-@pytest.mark.parametrize("how", ["nsfw", "private", "delete"])
-def test_entry_public_in_five_and_hidden_in_fresh_or_later_bundle_is_never_visible_in_public(
-    restore_files: Path,
-    drive: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    origin: str,
-    hide_in: str,
-    how: str,
-) -> None:
-    story = make_fiction(
-        "Truyện ẩn khi nhận cùng lượt CANARY-PRIVATE",
-        override=Sensitivity.PRIVATE if origin == "unhidden" else Sensitivity.PUBLIC,
-    )
-    if origin == "unhidden":
-        base_rev = story.rev
-        assert services.push(now=NOW) == 1
-        public_record = record_now(ENTRY_ENTITY, story.pk)
-        assert public_record is not None
-        public_record["entry"]["sensitivity_override"] = Sensitivity.PUBLIC
-        five_rev = new_id()
-        five_item = item(
-            ENTRY_ENTITY,
-            story.pk,
-            base=base_rev,
-            rev=five_rev,
-            record=with_rev(public_record, five_rev),
-        )
-        hide_base = base_rev if hide_in == "later" else five_rev
-    else:
-        public_record = record_now(ENTRY_ENTITY, story.pk)
-        assert public_record is not None
-        five_rev = story.rev
-        five_item = item(ENTRY_ENTITY, story.pk, base=None, rev=five_rev, record=public_record)
-        hide_base = five_rev
-        forget(story.pk)
-
-    if how == "delete":
-        hide_item = item(
-            ENTRY_ENTITY,
-            story.pk,
-            base=hide_base,
-            rev=new_id(),
-            record=None,
-            operation="tombstone",
-        )
-    else:
-        hidden_record = (
-            record_now(ENTRY_ENTITY, story.pk) if origin == "unhidden" else public_record
-        )
-        assert hidden_record is not None
-        hidden_copy = dict(hidden_record, entry=dict(hidden_record["entry"]))
-        if how == "nsfw":
-            hidden_copy["entry"]["nsfw"] = True
-        else:
-            hidden_copy["entry"]["sensitivity_override"] = Sensitivity.PRIVATE
-        hide_rev = new_id()
-        hide_item = item(
-            ENTRY_ENTITY,
-            story.pk,
-            base=hide_base,
-            rev=hide_rev,
-            record=with_rev(hidden_copy, hide_rev),
-        )
-
-    deliver(drive, [], [], [], [])
-    assert services.apply_received(now=NOW) == 4
-    fresh_seq = fresh_sequence(NOW, known=4)
-    _write_bundle(drive, "laptop", 5, five_item)
-    if hide_in == "fresh":
-        _write_bundle(drive, "laptop", fresh_seq, hide_item, gives_up=5)
-    else:
-        _write_bundle(drive, "laptop", fresh_seq, gives_up=5)
-        _write_bundle(drive, "laptop", fresh_seq + 1, hide_item)
-
-    visible_on_commit: list[bool] = []
-
-    class ObserveCommit(adapters.SyncFolder):
-        def read(self, name: str) -> bytes:
-            if name == "laptop-000005.age" and connection.in_atomic_block:
-                transaction.on_commit(
-                    lambda: visible_on_commit.append(
-                        vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-                    )
-                )
-            return super().read(name)
-
-    monkeypatch.setattr(adapters, "sync_folder", lambda: ObserveCommit(drive))
-    services.sync_now(now=NOW)
-
-    assert visible_on_commit == [False]
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    assert not SyncProblem.objects.exists()
-    if how == "delete" and origin == "created":
-        assert not Entry.objects.filter(pk=story.pk).exists()
-    elif how != "delete":
-        assert Entry.objects.filter(pk=story.pk).exists()
 
 
 def test_file_five_showing_up_before_push_is_received_and_after_push_is_ignored(
@@ -889,9 +789,8 @@ def test_late_pull_does_not_bring_a_closed_number_back(
         .values_list("sequence", flat=True)
     ) == [1, 2, 10]
     assert not SeenBundle.objects.filter(machine="laptop", sequence=target_seq).exists()
-    # Bundle 10 is synthetic with no resend, so this checks that the ignored late file did not
-    # enforce its own hide.
-    assert list_fiction(mode=PUBLIC).filter(pk=story.pk).exists()
+    here = Entry.objects.get(pk=story.pk)
+    assert (here.rev, here.nsfw) == (story.rev, False)
 
 
 def test_restore_copy_whose_sequence_was_given_up_resends_records_to_laptop(
@@ -1192,62 +1091,30 @@ def test_scan_own_formats_exact_runs_and_only_trailing_through_uses_tro_di(
     assert "máy này: từ 000005 trở đi." in str(exc_info.value)
 
 
-@pytest.mark.parametrize("how", ["nsfw", "private", "delete"])
-def test_duplicate_receipt_still_reads_ahead_peer_hides_before_apply(
+def test_duplicate_receipt_applies_once_and_the_next_sync_brings_the_rest(
     restore_files: Path,
     drive: Path,
     monkeypatch: pytest.MonkeyPatch,
-    how: str,
 ) -> None:
-    story = make_fiction("Truyện ẩn khi kéo trùng CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    story = make_fiction("Truyện khi kéo trùng CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
-    assert not list_fiction(mode=PUBLIC).filter(pk=story.pk).exists()
-    base_rev = story.rev
-    base_record = record_now(ENTRY_ENTITY, story.pk)
-    assert base_record is not None
 
-    # Laptop bundle 5 makes story PUBLIC; bundle 6 hides or deletes it.
-    unhidden_rev = new_id()
-    unhidden_record = dict(base_record, entry=dict(base_record["entry"]))
-    unhidden_record["entry"]["sensitivity_override"] = Sensitivity.PUBLIC
-    unhidden_record["entry"]["nsfw"] = False
-    item_five = item(
-        ENTRY_ENTITY,
-        story.pk,
-        base=base_rev,
-        rev=unhidden_rev,
-        record=with_rev(unhidden_record, unhidden_rev),
-    )
-    hidden_rev = new_id()
-    if how == "delete":
-        hidden_item = item(
-            ENTRY_ENTITY,
-            story.pk,
-            base=unhidden_rev,
-            rev=hidden_rev,
-            record=None,
-            operation="tombstone",
-        )
-    else:
-        hidden_record = dict(unhidden_record, entry=dict(unhidden_record["entry"]))
-        if how == "nsfw":
-            hidden_record["entry"]["nsfw"] = True
-        else:
-            hidden_record["entry"]["sensitivity_override"] = Sensitivity.PRIVATE
-        hidden_item = item(
-            ENTRY_ENTITY,
-            story.pk,
-            base=unhidden_rev,
-            rev=hidden_rev,
-            record=with_rev(hidden_record, hidden_rev),
-        )
+    def rated(base: UUID, rating: int) -> dict[str, Any]:
+        record = record_now(ENTRY_ENTITY, story.pk)
+        assert record is not None
+        record["entry"]["rating"] = rating
+        rev = new_id()
+        return item(ENTRY_ENTITY, story.pk, base=base, rev=rev, record=with_rev(record, rev))
+
+    item_five = rated(story.rev, 4)
+    later_item = rated(item_five["rev"], 5)
 
     deliver(drive, [], [], [], [])  # bundles 1..4
     assert services.apply_received(now=NOW) == 4
     fresh_seq = fresh_sequence(NOW, known=5)
     _write_bundle(drive, "laptop", 5, item_five)
     _write_bundle(drive, "laptop", fresh_seq, gives_up=6)
-    _write_bundle(drive, "laptop", fresh_seq + 1, hidden_item)
+    _write_bundle(drive, "laptop", fresh_seq + 1, later_item)
 
     five_name = bundle.bundle_file_name("laptop", 5)
     later_names = {
@@ -1255,7 +1122,6 @@ def test_duplicate_receipt_still_reads_ahead_peer_hides_before_apply(
         bundle.bundle_file_name("laptop", fresh_seq + 1),
     }
     raced = False
-    public_when_five_committed: list[bool] = []
 
     class PeerPullOnlyFive(adapters.SyncFolder):
         def names(self) -> list[str]:
@@ -1264,12 +1130,6 @@ def test_duplicate_receipt_still_reads_ahead_peer_hides_before_apply(
     class PullARacesPullBOnFive(adapters.SyncFolder):
         def read(self, name: str) -> bytes:
             nonlocal raced
-            if name == five_name and connection.in_atomic_block:
-                transaction.on_commit(
-                    lambda: public_when_five_committed.append(
-                        vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-                    )
-                )
             data = super().read(name)
             if name == five_name and not raced:
                 raced = True
@@ -1282,10 +1142,14 @@ def test_duplicate_receipt_still_reads_ahead_peer_hides_before_apply(
     monkeypatch.setattr(adapters, "sync_folder", lambda: PullARacesPullBOnFive(drive))
     services.sync_now(now=NOW)
     assert raced
-    assert public_when_five_committed == [False]
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    assert SeenBundle.objects.filter(machine="laptop", sequence=fresh_seq + 1).exists()
     assert ReceivedBundle.objects.get(machine="laptop", sequence=5).applied_at == NOW
+    assert Entry.objects.get(pk=story.pk).rev == item_five["rev"]
+
+    services.sync_now(now=NOW)
+    assert Entry.objects.get(pk=story.pk).rev == later_item["rev"]
+    assert not SeenBundle.objects.exists()
+    assert not Conflict.objects.exists()
+    assert not SyncProblem.objects.exists()
 
 
 def test_replayed_own_bundle_inside_replayed_give_up_is_resent_to_laptop(
@@ -1586,7 +1450,7 @@ def test_restore_newest_backup_with_absent_n_causes_no_conflict_when_laptop_edit
 
 
 @pytest.mark.parametrize("how", ["private", "nsfw"])
-def test_send_back_of_hidden_ancestor_after_local_unhide_opens_conflict_and_stays_hidden(
+def test_send_back_of_a_hidden_ancestor_after_a_local_unhide_is_skipped(
     restore_files: Path, drive: Path, how: str
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
@@ -1640,15 +1504,15 @@ def test_send_back_of_hidden_ancestor_after_local_unhide_opens_conflict_and_stay
     assert services.push(now=t2) == fresh_seq + 1
     assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story_x.pk).exists()
 
-    # Desktop pulls and applies the send-back: conflict opens and X stays hidden in PUBLIC mode.
+    # Desktop's r2 was made on r1, so the send-back is skipped, and r2 reaches the laptop.
     assert services.sync_now(now=t2).applied == 1
-    conflict = Conflict.objects.get(entity_id=story_x.pk, closed_at__isnull=True)
-    assert (conflict.kind, conflict.local_rev) == ("both_edited", r2)
-    assert conflict.incoming_item()["rev"] == str(r1)
-    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story_x.pk).exists()
-    here = Entry.objects.get(pk=story_x.pk)
-    assert here.rev == r2
-    assert here.nsfw is (how == "nsfw")
-    if how == "private":
-        assert here.sensitivity_override == Sensitivity.PRIVATE
-    assert not SyncProblem.objects.exists()
+    _save_db(restore_files)
+    _load_db(peer_db)
+    assert services.sync_now(now=t2).applied == 1
+    _save_db(peer_db)
+    for database in (restore_files, peer_db):
+        _load_db(database)
+        here = Entry.objects.get(pk=story_x.pk)
+        assert (here.rev, here.sensitivity_override, here.nsfw) == (r2, Sensitivity.PUBLIC, False)
+        assert not Conflict.objects.exists()
+        assert not SyncProblem.objects.exists()
