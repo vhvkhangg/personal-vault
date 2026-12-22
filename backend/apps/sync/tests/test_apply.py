@@ -339,6 +339,60 @@ def test_both_edited_waits_as_a_conflict_and_keeps_this_machines_version(desktop
 
 
 @pytest.mark.django_db
+def test_a_peer_upsert_that_is_an_ancestor_of_the_local_rev_is_stale(desktop: Path) -> None:
+    story = make_fiction("Truyện cũ hơn bản cục bộ CANARY-PRIVATE")
+    r1 = story.rev
+    record_r1 = record_now(ENTRY_ENTITY, story.pk)
+    assert record_r1 is not None
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
+    vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=T0)
+    story.refresh_from_db()
+    r3 = story.rev
+    changes_before = SyncChange.objects.count()
+
+    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=r1, record=record_r1)])
+    assert services.apply_received(now=NOW) == 1
+
+    here = Entry.objects.get(pk=story.pk)
+    assert (here.rating, here.rev) == (5, r3)
+    assert not Conflict.objects.exists()
+    assert SyncChange.objects.count() == changes_before
+    assert _applied() == [1]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("how", ["private", "nsfw"])
+def test_a_peer_ancestor_upsert_carrying_a_hide_is_a_conflict(desktop: Path, how: str) -> None:
+    story = make_fiction(
+        "Truyện cũ mang ẩn CANARY-PRIVATE",
+        override=Sensitivity.PRIVATE if how == "private" else Sensitivity.PUBLIC,
+        nsfw=how == "nsfw",
+    )
+    r1 = story.rev
+    record_r1 = record_now(ENTRY_ENTITY, story.pk)
+    assert record_r1 is not None
+
+    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=T0)
+    story.refresh_from_db()
+    r2 = story.rev
+    assert story.pk in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+
+    deliver(desktop, [item(ENTRY_ENTITY, story.pk, base=None, rev=r1, record=record_r1)])
+    assert services.apply_received(now=NOW) == 1
+
+    conflict = _open_conflict(story.pk)
+    assert (conflict.kind, conflict.local_rev) == (ConflictKind.BOTH_EDITED, r2)
+    assert conflict.incoming_item()["rev"] == str(r1)
+    assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
+    here = Entry.objects.get(pk=story.pk)
+    assert here.rev == r2
+    assert here.nsfw is (how == "nsfw")
+    if how == "private":
+        assert here.sensitivity_override == Sensitivity.PRIVATE
+    assert _applied() == [1]
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("hide", [{"sensitivity_override": Sensitivity.PRIVATE}, {"nsfw": True}])
 def test_a_hide_from_the_other_machine_wins_at_once_in_a_conflict(
     desktop: Path, hide: dict[str, Any]

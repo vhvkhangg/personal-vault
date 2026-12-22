@@ -7,7 +7,7 @@ import gzip
 import sqlite3
 import threading
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -44,6 +44,7 @@ from apps.sync.tests.laptop import (
     SECRET,
     deliver,
     forget,
+    fresh_sequence,
     item,
     record_now,
     with_rev,
@@ -55,6 +56,11 @@ from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange
 from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def _unpack_backup(drive: Path, backup_name: str, dest: Path) -> None:
+    sealed = (_backup_dir(drive) / backup_name).read_bytes()
+    dest.write_bytes(gzip.decompress(adapters.unseal(sealed, SECRET)))
 
 
 class _ProcessKill(BaseException):
@@ -133,8 +139,38 @@ def _snapshot_state() -> dict[str, Any]:
         "give_ups": give_ups,
         "open_conflicts": open_conflicts,
         "sequence": machine.sequence,
+        "fresh_from": machine.fresh_from,
         "last_push_at": machine.last_push_at,
     }
+
+
+def _assert_matches_after_fresh_push(
+    expected: dict[str, Any], *, fresh_seq: int, push_at: datetime
+) -> None:
+    after = _snapshot_state()
+    fresh_give_ups = [
+        row
+        for row in after["give_ups"]
+        if row["machine"] == "desktop"
+        and row["from_sequence"] == expected["sequence"] + 1
+        and row["before_sequence"] == fresh_seq
+        and row["declared_in"] == fresh_seq
+        and row["asked_at"] is None
+        and row["asked_in"] is None
+        and row["resent_in"] is None
+    ]
+    assert len(fresh_give_ups) == 1
+    normalized = {
+        **after,
+        "give_ups": [row for row in after["give_ups"] if row != fresh_give_ups[0]],
+        "sequence": expected["sequence"],
+        "fresh_from": expected["fresh_from"],
+        "last_push_at": expected["last_push_at"],
+    }
+    assert after["sequence"] == fresh_seq
+    assert after["fresh_from"] == fresh_seq - 1
+    assert after["last_push_at"] == push_at
+    assert normalized == expected
 
 
 def _close_thread_connections() -> None:
@@ -408,14 +444,24 @@ def test_restore_from_newest_push_backup_matches_live_database(
     waiting = OutgoingBundle.objects.get()
     assert waiting.sequence == expected["sequence"]
     assert str(waiting) == str(expected["sequence"])
-    assert _snapshot_state() == expected
+    restored = _snapshot_state()
+    fresh_seq = fresh_sequence(t + timedelta(minutes=1), known=expected["sequence"])
+    assert restored["fresh_from"] == fresh_seq - 1
+    assert {**restored, "fresh_from": expected["fresh_from"]} == expected
     assert not ReceivedBundle.objects.filter(machine="desktop").exists()
 
     result = services.sync_now(now=t + timedelta(minutes=1))
     assert not OutgoingBundle.objects.exists()
-    assert result.sent is None
+    assert result.sent == fresh_seq
     assert (result.received, result.applied) == (0, 0)
-    assert _snapshot_state() == expected
+    fresh_bundle = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
+    assert (fresh_bundle.gives_up, fresh_bundle.changes) == (expected["sequence"] + 1, [])
+    _assert_matches_after_fresh_push(
+        expected, fresh_seq=fresh_seq, push_at=t + timedelta(minutes=1)
+    )
+    assert services.sync_now(now=t + timedelta(minutes=1)).sent is None
 
 
 @pytest.mark.parametrize("later_backups_fail", [False, True], ids=["all-backups", "later-fail"])
@@ -487,12 +533,25 @@ def test_blocker_refused_bundle_then_hide_keeps_every_backup_consistent(
         assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story_y.pk).exists()
         result = services.sync_now(now=NOW)
         assert not OutgoingBundle.objects.exists()
-        assert result.sent is None
+        assert result.sent is not None
         assert (result.received, result.applied) == (0, 0)
+        fresh = bundle.read_bundle(
+            (drive / bundle.bundle_file_name("desktop", result.sent)).read_bytes(), secret=SECRET
+        )
+        assert fresh.changes == []
+        assert services.sync_now(now=NOW).sent is None
         assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story_y.pk).exists()
         assert _synced_snapshot() == live_synced
         assert not Conflict.objects.filter(closed_at__isnull=True).exists()
-        assert not GiveUp.objects.exists()
+        assert not GiveUp.objects.filter(before_sequence__isnull=True).exists()
+        assert not GiveUp.objects.exclude(machine="desktop").exists()
+        assert all(
+            row.declared_in == row.before_sequence
+            and row.asked_at is None
+            and row.asked_in is None
+            and row.resent_in is None
+            for row in GiveUp.objects.all()
+        )
         assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
         restored_revs = {
             (row["entity"], row["entity_id"], row["rev"]): row["bundle"]
@@ -610,19 +669,24 @@ def test_disk_lost_after_backup_before_file_restore_delivers_bundle_n(
             services.push(now=NOW)
 
     assert not (drive / crashed_name).exists()
-    committed_bytes = bytes(OutgoingBundle.objects.get(sequence=crashed_seq).data)
     expected_revs = dict(Entry.objects.values_list("pk", "rev"))
+    expected_synced = _synced_snapshot()
     newest = services.list_backups()[0].name
     _lose_live_db(restore_files, empty_db)
 
     assert services.restore_backup(newest, now=NOW)
     _load_test_db(restore_files)
-    assert OutgoingBundle.objects.get().sequence == crashed_seq
-
-    result = services.sync_now(now=NOW)
-    assert result.sent == crashed_seq
     assert not OutgoingBundle.objects.exists()
-    assert (drive / crashed_name).read_bytes() == committed_bytes
+
+    fresh_seq = fresh_sequence(NOW, known=crashed_seq)
+    result = services.sync_now(now=NOW)
+    assert result.sent == fresh_seq
+    assert not OutgoingBundle.objects.exists()
+    assert not (drive / crashed_name).exists()
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == crashed_seq
 
     _load_test_db(peer_db)
     if first_bundle:
@@ -630,7 +694,9 @@ def test_disk_lost_after_backup_before_file_restore_delivers_bundle_n(
         Machine.objects.update(machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 1
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncProblem.objects.exists()
     assert dict(Entry.objects.values_list("pk", "rev")) == expected_revs
+    assert _synced_snapshot() == expected_synced
 
 
 def test_disk_lost_after_backup_before_ask_only_bundle_delivers_ask_on_sync(
@@ -662,12 +728,24 @@ def test_disk_lost_after_backup_before_ask_only_bundle_delivers_ask_on_sync(
 
     assert services.restore_backup(newest, now=NOW)
     _load_test_db(restore_files)
-    assert OutgoingBundle.objects.get().sequence == 1
-
-    assert services.sync_now(now=NOW).sent == 1
     assert not OutgoingBundle.objects.exists()
-    sent = bundle.read_bundle((drive / "desktop-000001.age").read_bytes(), secret=SECRET)
-    assert (sent.asks, sent.changes) == ({"laptop": 2}, [])
+
+    fresh_seq = fresh_sequence(NOW, known=1)
+    assert services.sync_now(now=NOW).sent == fresh_seq
+    assert not OutgoingBundle.objects.exists()
+    assert not (drive / "desktop-000001.age").exists()
+    sent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
+    assert (sent.gives_up, sent.asks, sent.changes) == (1, {"laptop": 2}, [])
+
+    _load_test_db(empty_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID, sequence=3)
+    assert services.sync_now(now=NOW).applied == 1
+    assert GiveUp.objects.get(machine="laptop", before_sequence__isnull=True).from_sequence == 2
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncProblem.objects.exists()
 
 
 @pytest.mark.parametrize("other_process", ["sequence_moved", "outgoing_waiting"])
@@ -818,6 +896,14 @@ def test_restore_older_backup_while_live_db_has_waiting_row(
     assert (drive / "desktop-000002.age").read_bytes() == waiting_bytes
     _load_test_db(restore_files)
     assert set(Entry.objects.values_list("pk", flat=True)) == {first.pk, later.pk}
+    fresh_seq = fresh_sequence(NOW, known=2)
+    assert services.sync_now(now=NOW).sent == fresh_seq
+    assert (
+        bundle.read_bundle(
+            (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+        ).changes
+        == []
+    )
     assert services.sync_now(now=NOW).sent is None
     assert not OutgoingBundle.objects.exists()
 
@@ -1064,23 +1150,26 @@ def test_manual_backup_while_push_delivers_newest_restores_to_live_state(
     _lose_live_db(restore_files, empty_db)
     assert services.restore_backup(newest_push, now=NOW)
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).sent is None
+    fresh_one = fresh_sequence(NOW, known=1)
+    assert services.sync_now(now=NOW).sent == fresh_one
     assert not OutgoingBundle.objects.exists()
-    assert _snapshot_state() == expected_push_newest
+    _assert_matches_after_fresh_push(expected_push_newest, fresh_seq=fresh_one, push_at=NOW)
+    assert services.sync_now(now=NOW).sent is None
 
     # Second order: manual backup runs during bundle write, so manual backup is newest.
     make_fiction("Truyện hai CANARY-PRIVATE")
     manual_after_push_backup: list[str] = []
+    expected_second = bundle.bundle_file_name("desktop", fresh_one + 1)
 
     class ManualDuringBundleWrite(adapters.SyncFolder):
         def write_new(self, name: str, data: bytes) -> None:
-            if name == "desktop-000002.age":
+            if name == expected_second:
                 manual_after_push_backup.append(services.backup_now(now=NOW))
             super().write_new(name, data)
 
     with monkeypatch.context() as patch:
         patch.setattr(adapters, "sync_folder", lambda: ManualDuringBundleWrite(drive))
-        assert services.push(now=NOW) == 2
+        assert services.push(now=NOW) == fresh_one + 1
     assert len(manual_after_push_backup) == 1
 
     expected_manual_newest = _snapshot_state()
@@ -1089,9 +1178,11 @@ def test_manual_backup_while_push_delivers_newest_restores_to_live_state(
     _lose_live_db(restore_files, empty_db)
     assert services.restore_backup(newest_manual, now=NOW + timedelta(seconds=1))
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).sent is None
+    fresh_two = fresh_sequence(NOW + timedelta(seconds=1), known=fresh_one + 1)
+    assert services.sync_now(now=NOW).sent == fresh_two
     assert not OutgoingBundle.objects.exists()
-    assert _snapshot_state() == expected_manual_newest
+    _assert_matches_after_fresh_push(expected_manual_newest, fresh_seq=fresh_two, push_at=NOW)
+    assert services.sync_now(now=NOW).sent is None
 
 
 @pytest.mark.parametrize("give_up_from", [1, 2], ids=["k-less-than-n", "k-equals-n"])
@@ -1281,12 +1372,15 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_hide(
         third.write_bytes(third_bytes)
         _load_test_db(restore_files)
 
-    assert result.sent == 3
+    expected_healed = fresh_sequence(NOW, known=2) if how == "after_restore" else 3
+    assert result.sent == expected_healed
     assert not OutgoingBundle.objects.exists()
     assert (drive / "desktop-000002.age").read_bytes() == damaged_bytes
     assert ReceivedBundle.objects.filter(machine="laptop", sequence=3).exists()
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=peer_story.pk).exists()
-    healed = bundle.read_bundle((drive / "desktop-000003.age").read_bytes(), secret=SECRET)
+    healed = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", expected_healed)).read_bytes(), secret=SECRET
+    )
     assert healed.gives_up == 2
     assert healed.asks == {"laptop": 2}
     assert str(story.pk) in {row["id"] for row in healed.changes}
@@ -1295,6 +1389,91 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_hide(
     assert services.sync_now(now=NOW).applied == 1
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
     assert Entry.objects.get(pk=story.pk).rev == expected_rev
+
+
+@pytest.mark.parametrize("giving_up_mode", [False, True], ids=["normal-restore", "give-up-restore"])
+def test_restore_k1_after_k0_restore_gave_up_two_resends_x_to_laptop(
+    restore_files: Path,
+    drive: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    giving_up_mode: bool,
+) -> None:
+    empty_db = restore_files.with_name("empty.sqlite3")
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(empty_db)
+    _save_test_db(peer_db)
+    _load_test_db(peer_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID)
+    _save_test_db(peer_db)
+    _load_test_db(empty_db)
+
+    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    earlier = NOW - timedelta(days=1)
+    assert services.sync_now(now=earlier).sent == 1
+    k0 = services.list_backups()[0].name
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=earlier).applied == 1
+    _save_test_db(peer_db)
+
+    _load_test_db(restore_files)
+    edited_x = update_fiction(story_x.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
+
+    class RefuseTwo(adapters.SyncFolder):
+        def write_new(self, name: str, data: bytes) -> None:
+            if name == "desktop-000002.age":
+                raise OSError("never reached Drive")
+            super().write_new(name, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(adapters, "sync_folder", lambda: RefuseTwo(drive))
+        with pytest.raises(services.SyncFolderFailed):
+            services.push(now=NOW)
+    k1 = services.list_backups()[0].name
+
+    # Disk dies -> real restore_backup(k0) -> hide Y -> push fresh s+1 declaring gives_up=2.
+    _lose_live_db(restore_files, empty_db)
+    assert services.restore_backup(k0, now=NOW)
+    _load_test_db(restore_files)
+    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    fresh_one = fresh_sequence(NOW, known=1)
+    assert services.sync_now(now=NOW).sent == fresh_one
+    _save_test_db(restore_files)
+
+    # Laptop receives s+1 and closes [2, s+1).
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 1
+    _save_test_db(peer_db)
+
+    # Restore k1 (holds waiting OutgoingBundle 2): drops waiting 2, keeps Y hidden, resends X.
+    t2 = NOW + timedelta(seconds=5)
+    restore_fn = services.restore_backup_giving_up if giving_up_mode else services.restore_backup
+    assert restore_fn(k1, now=t2)
+    _load_test_db(restore_files)
+    assert not OutgoingBundle.objects.exists()
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story_y.pk).exists()
+    fresh_two = fresh_sequence(t2, known=fresh_one)
+    assert services.sync_now(now=t2).sent == fresh_two
+    assert not (drive / "desktop-000002.age").exists()
+    resent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_two)).read_bytes(), secret=SECRET
+    )
+    assert resent.gives_up == 2
+    assert str(story_x.pk) in {row["id"] for row in resent.changes}
+    expected_synced = _synced_snapshot()
+    _save_test_db(restore_files)
+
+    # Laptop applies fresh_two -> X reaches laptop, both machines equal, nothing open.
+    _load_test_db(peer_db)
+    assert services.sync_now(now=t2).applied == 1
+    assert Entry.objects.get(pk=story_x.pk).rev == edited_x.rev
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story_y.pk).exists()
+    assert _synced_snapshot() == expected_synced
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncProblem.objects.exists()
 
 
 @pytest.mark.parametrize("giving_up_mode", [False, True], ids=["normal-restore", "give-up-restore"])
@@ -1326,9 +1505,8 @@ def test_superseded_copy_refuses_restore_in_both_modes_and_keeps_live_hide(
             services.push(now=NOW)
     k1 = services.list_backups()[0].name
 
-    # Disk dies -> restore older k0 -> hide Y -> push a new bundle 2.
-    _lose_live_db(restore_files, empty_db)
-    assert services.restore_backup(k0, now=NOW)
+    # Simulate an older copy put back manually (or before pre9-10) pushing another bundle 2.
+    _unpack_backup(drive, k0, restore_files)
     _load_test_db(restore_files)
     vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
     assert services.sync_now(now=NOW).sent == 2
@@ -1372,7 +1550,7 @@ def test_copy_with_waiting_n_restores_when_pv_sync_file_is_absent_or_damaged(
             services.push(now=NOW)
 
     k1 = services.list_backups()[0].name
-    waiting_bytes = bytes(OutgoingBundle.objects.get(sequence=1).data)
+    expected_synced = _synced_snapshot()
     if pv_state == "damaged":
         (drive / "desktop-000001.age").write_bytes(b"damaged bundle 1")
 
@@ -1380,18 +1558,30 @@ def test_copy_with_waiting_n_restores_when_pv_sync_file_is_absent_or_damaged(
     restore_fn = services.restore_backup_giving_up if giving_up_mode else services.restore_backup
     assert restore_fn(k1, now=NOW)
     _load_test_db(restore_files)
-    assert OutgoingBundle.objects.get().sequence == 1
+    if pv_state == "absent":
+        assert not OutgoingBundle.objects.exists()
+    else:
+        assert OutgoingBundle.objects.get().sequence == 1
 
     result = services.sync_now(now=NOW)
+    fresh_seq = fresh_sequence(NOW, known=1)
     assert not OutgoingBundle.objects.exists()
+    assert result.sent == fresh_seq
     if pv_state == "absent":
-        assert result.sent == 1
-        assert (drive / "desktop-000001.age").read_bytes() == waiting_bytes
-    else:
-        assert result.sent == 2
-        healed = bundle.read_bundle((drive / "desktop-000002.age").read_bytes(), secret=SECRET)
-        assert healed.gives_up == 1
-        assert {row["id"] for row in healed.changes} == {str(story.pk)}
+        assert not (drive / "desktop-000001.age").exists()
+    fresh = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
+    assert fresh.gives_up == 1
+    assert {row["id"] for row in fresh.changes} == {str(story.pk)}
+
+    _load_test_db(empty_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID)
+    assert services.sync_now(now=NOW).applied == 1
+    assert _synced_snapshot() == expected_synced
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncProblem.objects.exists()
 
 
 def test_replayed_own_bundle_marks_open_ask_sent(restore_files: Path, drive: Path) -> None:
@@ -1408,6 +1598,12 @@ def test_replayed_own_bundle_marks_open_ask_sent(restore_files: Path, drive: Pat
     assert services.restore_backup(before_push, now=NOW)
     _load_test_db(restore_files)
     assert GiveUp.objects.get(machine="laptop", before_sequence__isnull=True).asked_in == 1
+    fresh_seq = fresh_sequence(NOW, known=1)
+    assert services.sync_now(now=NOW).sent == fresh_seq
+    sent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
+    assert (sent.gives_up, sent.asks, sent.changes) == (2, {}, [])
     assert services.sync_now(now=NOW).sent is None
     assert not (drive / "desktop-000002.age").exists()
 
@@ -1542,6 +1738,91 @@ def test_waiting_bundle_delivered_with_nothing_new_makes_one_backup_and_returns_
 
 @pytest.mark.parametrize("giving_up_mode", [False, True], ids=["normal-restore", "give-up-restore"])
 @pytest.mark.parametrize("pv_state", ["damaged", "absent"])
+def test_restore_k1_delivers_live_waiting_fresh_bundle_and_resends_x_to_laptop(
+    restore_files: Path,
+    drive: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    giving_up_mode: bool,
+    pv_state: str,
+) -> None:
+    empty_db = restore_files.with_name("empty.sqlite3")
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(empty_db)
+    _save_test_db(peer_db)
+    _load_test_db(peer_db)
+    services.set_machine_name("laptop")
+    Machine.objects.update(machine_id=LAPTOP_ID)
+    _save_test_db(peer_db)
+    _load_test_db(empty_db)
+
+    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    earlier = NOW - timedelta(days=1)
+    assert services.sync_now(now=earlier).sent == 1
+    k0 = services.list_backups()[0].name
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=earlier).applied == 1
+    _save_test_db(peer_db)
+
+    _load_test_db(restore_files)
+    fresh_one = fresh_sequence(NOW, known=1)
+    fresh_one_name = bundle.bundle_file_name("desktop", fresh_one)
+
+    class RefuseOutgoing(adapters.SyncFolder):
+        def write_new(self, name: str, data: bytes) -> None:
+            if name in {"desktop-000002.age", fresh_one_name}:
+                raise OSError("never reached Drive")
+            super().write_new(name, data)
+
+    edited_x = update_fiction(story_x.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 3})
+    with monkeypatch.context() as patch:
+        patch.setattr(adapters, "sync_folder", lambda: RefuseOutgoing(drive))
+        with pytest.raises(services.SyncFolderFailed):
+            services.push(now=NOW)
+    k1 = services.list_backups()[0].name
+
+    # Disk dies -> real restore_backup(k0) -> hide Y -> fresh push fails (live OutgoingBundle).
+    _lose_live_db(restore_files, empty_db)
+    assert services.restore_backup(k0, now=NOW)
+    _load_test_db(restore_files)
+    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(adapters, "sync_folder", lambda: RefuseOutgoing(drive))
+        with pytest.raises(services.SyncFolderFailed):
+            services.push(now=NOW)
+    assert OutgoingBundle.objects.get().sequence == fresh_one
+    if pv_state == "damaged":
+        (drive / "desktop-000002.age").write_bytes(b"damaged bundle 2")
+    _save_test_db(restore_files)
+
+    # Restore k1: delivers live fresh_one to PV-Sync, replays it, drops OutgoingBundle(2),
+    # keeps Y hidden, and next push resends X so both machines equal with nothing open.
+    t2 = NOW + timedelta(seconds=5)
+    restore_fn = services.restore_backup_giving_up if giving_up_mode else services.restore_backup
+    assert restore_fn(k1, now=t2)
+    _load_test_db(restore_files)
+    assert not OutgoingBundle.objects.exists()
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story_y.pk).exists()
+    fresh_two = fresh_sequence(t2, known=fresh_one)
+    assert services.sync_now(now=t2).sent == fresh_two
+    if pv_state == "absent":
+        assert not (drive / "desktop-000002.age").exists()
+    expected_synced = _synced_snapshot()
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=t2).applied == 2
+    assert Entry.objects.get(pk=story_x.pk).rev == edited_x.rev
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story_y.pk).exists()
+    assert _synced_snapshot() == expected_synced
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert not SyncProblem.objects.exists()
+
+
+@pytest.mark.parametrize("giving_up_mode", [False, True], ids=["normal-restore", "give-up-restore"])
+@pytest.mark.parametrize("pv_state", ["damaged", "absent"])
 def test_restore_refuses_when_live_and_copy_hold_different_waiting_rows_with_same_n(
     restore_files: Path,
     drive: Path,
@@ -1569,9 +1850,8 @@ def test_restore_refuses_when_live_and_copy_hold_different_waiting_rows_with_sam
             services.push(now=NOW)
     k1 = services.list_backups()[0].name
 
-    # Disk dies -> restore k0 -> hide Y -> push 2 also fails, leaving another waiting row 2.
-    _lose_live_db(restore_files, empty_db)
-    assert services.restore_backup(k0, now=NOW)
+    # Simulate an older copy put back manually (or before pre9-10) failing to push another 2.
+    _unpack_backup(drive, k0, restore_files)
     _load_test_db(restore_files)
     vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
     with monkeypatch.context() as patch:
@@ -1629,9 +1909,12 @@ def test_restore_accepts_when_live_and_copy_hold_same_waiting_row_with_damaged_p
     assert OutgoingBundle.objects.get().sequence == 1
 
     result = services.sync_now(now=NOW)
-    assert result.sent == 2
+    fresh_seq = fresh_sequence(NOW, known=1)
+    assert result.sent == fresh_seq
     assert not OutgoingBundle.objects.exists()
-    healed = bundle.read_bundle((drive / "desktop-000002.age").read_bytes(), secret=SECRET)
+    healed = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
     assert healed.gives_up == 1
     assert {row["id"] for row in healed.changes} == {str(story.pk)}
 
@@ -1784,8 +2067,11 @@ def test_ordinary_replay_of_own_give_up_bundle_keeps_give_up_open_until_next_syn
     assert still_open.from_sequence == 2
 
     redeclared = services.sync_now(now=NOW)
-    assert redeclared.sent == 5
-    fifth = bundle.read_bundle((drive / "desktop-000005.age").read_bytes(), secret=SECRET)
+    fresh_seq = fresh_sequence(NOW, known=4)
+    assert redeclared.sent == fresh_seq
+    fifth = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
     assert fifth.gives_up == 2
     assert services.sync_now(now=NOW).sent is None
     assert not (drive / "desktop-000006.age").exists()

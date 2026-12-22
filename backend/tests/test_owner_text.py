@@ -292,6 +292,7 @@ people.Credit|role|vai trò
 people.Credit|character|nhân vật
 people.Credit|position|thứ tự
 sync.Machine|name|tên máy
+sync.Machine|fresh_from|số gói sau khôi phục
 sync.ReceivedBundle|machine|máy gửi
 sync.ReceivedBundle|sequence|gói số
 sync.ReceivedBundle|received_at|lúc nhận

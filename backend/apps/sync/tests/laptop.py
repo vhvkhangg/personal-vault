@@ -8,7 +8,7 @@ record of this database (`record_now`) and delivered as a sealed bundle (`delive
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -41,8 +41,20 @@ from shared.privacy import PrivacyMode, Sensitivity
 
 PRIVATE = PrivacyMode.PRIVATE
 SECRET = "một câu thật dài để thử"
+EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 LAPTOP_ID = uuid4()
+
+
+def fresh_from(now: datetime, *, known: int = 0) -> int:
+    """Fresh-number base after a restore at `now` with highest known own number `known`."""
+    seconds = (now.astimezone(UTC) - EPOCH) // timedelta(seconds=1)
+    return max(seconds, known + 1)
+
+
+def fresh_sequence(now: datetime, *, known: int = 0) -> int:
+    """First bundle sequence written after a restore at `now`."""
+    return fresh_from(now, known=known) + 1
 
 
 def populate() -> UUID:

@@ -150,8 +150,12 @@ def test_give_up_names_a_missing_tail_above_the_highest_file(live_db: Path, driv
         receipt = ReceivedBundle.objects.get(machine="desktop", sequence=6)
         assert receipt.applied_at == receipt.given_up_at == receipt.received_at
         assert GiveUp.objects.get(machine="desktop").from_sequence == 6
-        assert services.sync_now(now=NOW).sent == 7
-    sent = bundle.read_bundle((drive / "desktop-000007.age").read_bytes(), secret=SECRET)
+        pushed = services.sync_now(now=NOW).sent
+        assert pushed is not None
+        assert pushed > 6
+    sent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", pushed)).read_bytes(), secret=SECRET
+    )
     assert sent.gives_up == 6
     assert [change["id"] for change in sent.changes] == [str(unsent.pk)]
 

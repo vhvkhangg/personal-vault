@@ -13,10 +13,10 @@ command. Errors are fixed texts, never a record value or the passphrase.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
 from uuid import UUID
@@ -41,6 +41,8 @@ from apps.sync.services.apply import (
     verified_own_hides,
 )
 from apps.sync.services.lost import (
+    declare_give_up,
+    drop_superseded_outgoing,
     finish_own_give_up,
     give_up_own,
     give_up_received,
@@ -52,6 +54,7 @@ from apps.sync.services.lost import (
 from apps.vault import services as vault
 
 logger = logging.getLogger("sync.transfer")
+_FRESH_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class SyncError(Exception):
@@ -350,7 +353,7 @@ def _read_checked(session: Session, machine: str, sequence: int, name: str) -> b
 def _save_seen(opened: bundle.Bundle, *, digest: str) -> None:
     """Remember a readable peer bundle seen ahead of a gap, without receiving it."""
     with transaction.atomic():
-        if ReceivedBundle.objects.filter(machine=opened.machine, sequence=opened.sequence).exists():
+        if opened.sequence <= last_received_sequence(opened.machine):
             return
         found = verified_hides(opened)
         seen = SeenBundle.objects.filter(machine=opened.machine, sequence=opened.sequence).first()
@@ -373,30 +376,39 @@ def _save_seen(opened: bundle.Bundle, *, digest: str) -> None:
 
 
 @sensitive_variables()
-def _read_ahead_or_close_gap(
-    session: Session, *, machine: str, number: int, name: str, gap: int
-) -> tuple[bundle.Bundle, str] | None:
-    """Read a peer file after a gap: return it with its digest when it closes `gap`, else save."""
+def _read_ahead_one(
+    session: Session,
+    *,
+    machine: str,
+    number: int,
+    name: str,
+    gap: int | None = None,
+) -> tuple[bool, tuple[bundle.Bundle, str] | None]:
+    """Read, digest, open and save one peer file.
+
+    Returns `(ok, closed)` where `ok` is False when the file could not be opened and
+    `closed` is `(opened, digest)` when `gap` was given and this file closes it.
+    """
     try:
         data = session.folder.read(name)
     except OSError:
-        return None
+        return False, None
     digest = sha256(data).hexdigest()
     seen = SeenBundle.objects.filter(machine=machine, sequence=number).first()
     if (
         seen is not None
         and seen.digest == digest
-        and (seen.gives_up is None or seen.gives_up > gap)
+        and (gap is None or seen.gives_up is None or seen.gives_up > gap)
     ):
-        return None
+        return True, None
     try:
         opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
     except bundle.BundleError:
-        return None
-    if opened.gives_up is not None and opened.gives_up <= gap:
-        return opened, digest
+        return False, None
+    if gap is not None and opened.gives_up is not None and opened.gives_up <= gap:
+        return True, (opened, digest)
     _save_seen(opened, digest=digest)
-    return None
+    return True, None
 
 
 @sensitive_variables()
@@ -406,19 +418,9 @@ def _read_ahead_machine(session: Session, machine: str, files: dict[int, str]) -
     for number, name in sorted(files.items()):
         if number < sequence:
             continue
-        try:
-            data = session.folder.read(name)
-        except OSError:
+        ok, _ = _read_ahead_one(session, machine=machine, number=number, name=name)
+        if not ok:
             break
-        digest = sha256(data).hexdigest()
-        seen = SeenBundle.objects.filter(machine=machine, sequence=number).first()
-        if seen is not None and seen.digest == digest:
-            continue
-        try:
-            opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
-        except bundle.BundleError:
-            break
-        _save_seen(opened, digest=digest)
 
 
 @sensitive_variables()
@@ -443,13 +445,57 @@ def read_ahead_others() -> None:
             logger.warning("read-ahead stopped for %s", peer)
 
 
+def _waiting_in_range(machine: str, *, first: int, before: int) -> set[int]:
+    return set(
+        ReceivedBundle.objects.filter(
+            machine=machine,
+            sequence__gte=first,
+            sequence__lt=before,
+            applied_at__isnull=True,
+        ).values_list("sequence", flat=True)
+    )
+
+
+@sensitive_variables()
+def _read_ahead_after(session: Session, machine: str, files: dict[int, str], *, after: int) -> None:
+    """Save hides from readable peer files above `after` before an early apply runs."""
+    for number, name in sorted(files.items()):
+        if number <= after:
+            continue
+        _read_ahead_one(session, machine=machine, number=number, name=name)
+
+
+@sensitive_variables()
+def _open_bundle_file(
+    session: Session, *, machine: str, number: int, name: str
+) -> tuple[bundle.Bundle, str]:
+    """Read, check and digest one bundle file."""
+    data = session.folder.read(name)
+    opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
+    return opened, sha256(data).hexdigest()
+
+
 @sensitive_variables()
 def _record_receipt(
-    session: Session, opened: bundle.Bundle, *, digest: str | None = None, now: datetime
+    session: Session,
+    opened: bundle.Bundle,
+    *,
+    digest: str | None = None,
+    now: datetime,
+    tried_waiting: Collection[int] = (),
 ) -> bool:
     machine, sequence = opened.machine, opened.sequence
     own = machine == session.machine.name
     with transaction.atomic():
+        if not own:
+            if sequence <= last_received_sequence(machine):
+                return False
+            if opened.gives_up is not None:
+                still_waiting = _waiting_in_range(machine, first=opened.gives_up, before=sequence)
+                if not still_waiting <= set(tried_waiting):
+                    if digest is not None:
+                        _save_seen(opened, digest=digest)
+                    return False
         received, created = ReceivedBundle.objects.get_or_create(
             machine=machine, sequence=sequence, defaults={"received_at": now}
         )
@@ -499,14 +545,15 @@ def _record_receipt(
 @sensitive_variables()
 def _pull_machine(
     session: Session, machine: str, files: dict[int, str], *, now: datetime
-) -> tuple[int, bool]:
+) -> tuple[int, int, bool]:
     own = machine == session.machine.name
     if not own and not _passphrase_matches(session, machine):
         _read_ahead_machine(session, machine, files)
         set_problem(machine, ProblemKind.OTHER_PASSPHRASE, sequence=None, now=now)
-        return 0, False
+        return 0, 0, False
     sequence = max(last_received_sequence(machine), session.machine.sequence if own else 0) + 1
     received = 0
+    applied = 0
     stuck = False
     for number, name in sorted(files.items()):
         if number < sequence:
@@ -514,41 +561,59 @@ def _pull_machine(
         if number > sequence and not stuck:
             set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
             stuck = True
-            if own:
-                break
         if number > sequence:
-            found = _read_ahead_or_close_gap(
-                session, machine=machine, number=number, name=name, gap=sequence
-            )
-            if found is None:
-                continue
-            opened, digest = found
+            if own:
+                try:
+                    opened, digest = _open_bundle_file(
+                        session, machine=machine, number=number, name=name
+                    )
+                except OSError, bundle.BundleError:
+                    continue
+                if opened.gives_up is None or opened.gives_up > sequence:
+                    break
+            else:
+                _, found = _read_ahead_one(
+                    session, machine=machine, number=number, name=name, gap=sequence
+                )
+                if found is None:
+                    continue
+                opened, digest = found
         else:
             try:
-                data = session.folder.read(name)
-                opened = _open_checked(
-                    data, machine=machine, sequence=number, secret=session.secret
+                opened, digest = _open_bundle_file(
+                    session, machine=machine, number=number, name=name
                 )
             except (OSError, bundle.BundleError) as error:
                 set_problem(machine, _opening_problem(error), sequence=sequence, now=now)
                 stuck = True
-                if own:
-                    break
                 continue
-            digest = sha256(data).hexdigest()
-        received += _record_receipt(session, opened, digest=digest, now=now)
+        tried: set[int] = set()
+        if not own and opened.gives_up is not None and number > last_received_sequence(machine):
+            waiting = _waiting_in_range(machine, first=opened.gives_up, before=number)
+            if waiting:
+                _save_seen(opened, digest=digest)
+                _read_ahead_after(session, machine, files, after=number)
+                # apply_received applies every machine's waiting bundles; only two machines
+                # are expected, so only this peer's later files need reading first.
+                applied += apply_received(now=now)
+                tried = waiting
+        if not _record_receipt(session, opened, digest=digest, now=now, tried_waiting=tried):
+            if not own:
+                _read_ahead_after(session, machine, files, after=number)
+            return received, applied, False
+        received += 1
         sequence, stuck = number + 1, False
     if stuck:
-        return received, False
+        return received, applied, False
     if not own and SeenBundle.objects.filter(machine=machine, sequence__gte=sequence).exists():
         set_problem(machine, ProblemKind.GAP, sequence=sequence, now=now)
-        return received, False
+        return received, applied, False
     # Apply may still need to retry one of the already received files.
     SyncProblem.objects.filter(
         machine=machine,
         kind__in=[ProblemKind.GAP, ProblemKind.OTHER_PASSPHRASE, *_PROBLEM_OF.values()],
     ).delete()
-    return received, True
+    return received, applied, True
 
 
 def _opening_problem(error: OSError | bundle.BundleError) -> ProblemKind:
@@ -571,44 +636,87 @@ def _own_files(session: Session) -> dict[int, str]:
 
 def receive_own_newer(session: Session, *, now: datetime) -> tuple[int, bool]:
     with folder_errors():
-        return _pull_machine(session, session.machine.name, _own_files(session), now=now)
+        received, _, complete = _pull_machine(
+            session, session.machine.name, _own_files(session), now=now
+        )
+        return received, complete
 
 
-def _bundle_numbers(first: int, last: int) -> str:
-    return f"{first:06d}" if first == last else f"{first:06d}-{last:06d}"
-
-
-def _lost_ranges(lost: list[int]) -> tuple[str, ...]:
-    first = last = lost[0]
-    groups = []
-    for number in lost[1:]:
-        if number != last + 1:
-            groups.append(_bundle_numbers(first, last))
-            first = number
-        last = number
-    groups.append(_bundle_numbers(first, last))
+def _lost_ranges(
+    lost: Sequence[tuple[int, int]], *, through: int, highest_opened: int
+) -> tuple[str, ...]:
+    groups: list[str] = []
+    for index, (first, last) in enumerate(lost):
+        if first == last:
+            groups.append(f"{first:06d}")
+        elif index == len(lost) - 1 and last == through and last > highest_opened:
+            groups.append(f"từ {first:06d} trở đi")
+        else:
+            groups.append(f"{first:06d}-{last:06d}")
     return tuple(groups)
 
 
 @sensitive_variables()
-def _scan_own(session: Session, *, through: int) -> tuple[dict[int, bundle.Bundle], list[int]]:
+def _scan_own(
+    session: Session, *, through: int
+) -> tuple[dict[int, bundle.Bundle], list[tuple[int, int]]]:
     """Check every known own number above the backup without recording receipts."""
     files = _own_files(session)
     first = max(session.machine.sequence, last_received_sequence(session.machine.name)) + 1
     expected = first
-    opened = {}
-    lost: list[int] = []
+    opened: dict[int, bundle.Bundle] = {}
+    lost: list[tuple[int, int]] = []
+    run_start: int | None = None
     for sequence in sorted(number for number in files if number >= first):
-        lost.extend(range(expected, sequence))
+        if sequence > expected and run_start is None:
+            run_start = expected
         try:
-            opened[sequence] = _read_checked(
-                session, session.machine.name, sequence, files[sequence]
-            )
+            row = _read_checked(session, session.machine.name, sequence, files[sequence])
         except OSError, bundle.BundleError:
-            lost.append(sequence)
+            if run_start is None:
+                run_start = sequence
+        else:
+            if run_start is not None and (row.gives_up is None or row.gives_up > run_start):
+                declared_from = sequence if row.gives_up is None else min(sequence, row.gives_up)
+                lost.append((run_start, declared_from - 1))
+            run_start = None
+            opened[sequence] = row
         expected = sequence + 1
-    lost.extend(range(expected, through + 1))
+    if expected <= through:
+        lost.append((expected if run_start is None else run_start, through))
+    elif run_start is not None:
+        lost.append((run_start, expected - 1))
     return opened, lost
+
+
+def _set_fresh_from(session: Session, *, now: datetime, through: int) -> None:
+    machine = Machine.objects.get(pk=session.machine.pk)
+    known = max(
+        machine.sequence,
+        last_received_sequence(machine.name),
+        highest_own(session),
+        through,
+    )
+    seconds = (now.astimezone(UTC) - _FRESH_EPOCH) // timedelta(seconds=1)
+    Machine.objects.filter(pk=machine.pk).update(fresh_from=max(seconds, known + 1))
+
+
+@sensitive_variables()
+def _finish_restore(session: Session, *, now: datetime, through: int) -> None:
+    waiting = OutgoingBundle.objects.order_by("sequence").first()
+    if waiting is not None:
+        state = inspect_outgoing_file(
+            session.folder,
+            machine=session.machine.name,
+            sequence=waiting.sequence,
+            data=bytes(waiting.data),
+            secret=session.secret,
+        )
+        if state is OutgoingFileState.ABSENT:
+            with transaction.atomic():
+                OutgoingBundle.objects.filter(pk=waiting.sequence).delete()
+                declare_give_up(waiting.sequence, asked_at=None)
+    _set_fresh_from(session, now=now, through=through)
 
 
 @sensitive_variables()
@@ -634,7 +742,7 @@ def _replay_restore(
     still_waiting = ReceivedBundle.objects.filter(
         machine=session.machine.name, applied_at__isnull=True
     ).order_by("sequence").values_list("sequence", flat=True)  # fmt: skip
-    return tuple(_bundle_numbers(number, number) for number in still_waiting)
+    return tuple(f"{number:06d}" for number in still_waiting)
 
 
 @sensitive_variables("secret", "data", "existing", "opened")
@@ -720,8 +828,14 @@ def restore_catchup(*, secret: str, now: datetime, through: int) -> CatchUp:
     _check_copy_outgoing(session)
     opened, lost = _scan_own(session, through=through)
     if lost:
-        return CatchUp(lost=_lost_ranges(lost))
-    return CatchUp(waiting=_replay_restore(session, opened.values(), now=now))
+        return CatchUp(
+            lost=_lost_ranges(lost, through=through, highest_opened=max(opened, default=0))
+        )
+    waiting = _replay_restore(session, opened.values(), now=now)
+    if waiting:
+        return CatchUp(waiting=waiting)
+    _finish_restore(session, now=now, through=through)
+    return CatchUp()
 
 
 @sensitive_variables()
@@ -731,9 +845,15 @@ def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> Ca
     _check_copy_outgoing(session)
     opened, lost = _scan_own(session, through=through)
     if not lost:
-        return CatchUp(waiting=_replay_restore(session, opened.values(), now=now))
-    first, last = lost[0], max(lost[-1], max(opened, default=0))
-    give_up_own(first=first, last=last, now=now)
+        waiting = _replay_restore(session, opened.values(), now=now)
+        if waiting:
+            return CatchUp(waiting=waiting)
+        _finish_restore(session, now=now, through=through)
+        return CatchUp()
+    first = lost[0][0]
+    last = max(lost[-1][1], max(opened, default=0))
+    readable = [number for number in opened if number >= first]
+    give_up_own(readable=readable, last=last, now=now)
     waiting = _replay_restore(
         session, (row for number, row in opened.items() if number < first), now=now
     )
@@ -744,17 +864,23 @@ def restore_catchup_giving_up(*, secret: str, now: datetime, through: int) -> Ca
     # A clash with the backup can prevent the lost version's sensitivity being read.
     hides = {number: verified_own_hides(row) for number, row in opened.items() if number >= first}
     finish_own_give_up(first=first, hides=hides)
+    for number, row in opened.items():
+        if number >= first and row.gives_up is not None:
+            drop_superseded_outgoing(session.machine.name, first=row.gives_up, before=number)
+    _finish_restore(session, now=now, through=through)
     return CatchUp(given_up=range(first, last + 1))
 
 
 @sensitive_variables()
-def pull_others(session: Session, *, now: datetime) -> int:
+def pull_others(session: Session, *, now: datetime) -> tuple[int, int]:
     received = 0
+    applied = 0
     with folder_errors():
         for machine, files in sorted(_other_machines(session).items()):
-            count, _ = _pull_machine(session, machine, files, now=now)
+            count, pre_applied, _ = _pull_machine(session, machine, files, now=now)
             received += count
-    return received
+            applied += pre_applied
+    return received, applied
 
 
 @sensitive_variables()
@@ -765,7 +891,8 @@ def pull(*, now: datetime) -> int:
     except OtherMachinePassphrase:
         read_ahead_others()
         return 0
-    return pull_others(session, now=now)
+    received, _ = pull_others(session, now=now)
+    return received
 
 
 def note_unexpected_failure(*, now: datetime) -> None:

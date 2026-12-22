@@ -941,13 +941,20 @@ def test_restore_between_unsent_image_and_story_delete_goes_through_and_sends_no
     assert services.sync_now(now=NOW).sent == 2
     _save_db(desktop_db)
 
-    # Restore backup: must replay story delete cleanly and send nothing again.
+    # Restore backup: must replay story delete cleanly and send only the empty fresh bundle.
     assert services.restore_backup(backup_name, now=NOW)
     _load_db(desktop_db)
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not Media.objects.filter(pk=photo.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
     assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    fresh = services.sync_now(now=NOW).sent
+    assert fresh is not None
+    assert fresh > 2
+    sent_fresh = bundle.read_bundle(
+        (two_machines[0] / bundle.bundle_file_name("desktop", fresh)).read_bytes(), secret=SECRET
+    )
+    assert (sent_fresh.gives_up, sent_fresh.changes) == (3, [])
     assert services.sync_now(now=NOW).sent is None
 
 
@@ -999,7 +1006,9 @@ def test_restore_holds_waiting_own_delete_when_image_added_after_restore(
         story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
     )
     if send_new_image:
-        assert services.push(now=NOW) == 3
+        pushed = services.push(now=NOW)
+        assert pushed is not None
+        assert pushed > 2
 
     # Now laptop-1 arrives and brings story to laptop_rev, unlocking desktop-2's retry: must hold!
     laptop_bundle_path.write_bytes(laptop_bundle_bytes)

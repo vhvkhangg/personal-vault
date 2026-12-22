@@ -127,6 +127,9 @@ class Machine(models.Model):
     )
     machine_id = models.UUIDField(default=uuid.uuid4, editable=False)
     sequence = models.PositiveIntegerField(default=0, editable=False)
+    fresh_from = models.PositiveIntegerField(
+        verbose_name="số gói sau khôi phục", default=0, editable=False
+    )
     last_push_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_backup_at = models.DateTimeField(null=True, blank=True, editable=False)
     last_backup_name = models.CharField(max_length=44, blank=True, editable=False)

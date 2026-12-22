@@ -271,7 +271,15 @@ def _merge_same_held_own(
 
 
 @sensitive_variables()
-def _decide(item: _Item, *, machine: str, sequence: int, own: str | None, shapes: Shapes) -> None:
+def _decide(
+    item: _Item,
+    *,
+    machine: str,
+    sequence: int,
+    own: str | None,
+    shapes: Shapes,
+    bundle_hides: Collection[str] = (),
+) -> None:
     """The rule table, for one item."""
     item.own_sequence = sequence if machine == own else None
     item.conflict = Conflict.objects.filter(
@@ -295,9 +303,13 @@ def _decide(item: _Item, *, machine: str, sequence: int, own: str | None, shapes
     if item.rev == here:
         item.outcome = _Outcome.SKIP
         return
+    peer_hides_item = machine != own and (
+        hide_key(item.entity, item.entity_id) in bundle_hides
+        or (item.prepared is not None and confirmed_received_hide(item.prepared) is not None)
+    )
     ancestors = (
         outbox_ancestors(item.entity, item.entity_id, rev=here)
-        if machine == own and here is not None and item.base != here
+        if not peer_hides_item and here is not None and item.base != here
         else set()
     )
     if item.rev in ancestors:
@@ -805,8 +817,14 @@ def _apply_bundle_with(
         shapes = current_shapes()
         opened, items = _read_items(received, folder=folder, secret=secret, shapes=shapes)
         for item in items:
-            _decide(item, machine=received.machine, sequence=received.sequence,
-                    own=own, shapes=shapes)  # fmt: skip
+            _decide(
+                item,
+                machine=received.machine,
+                sequence=received.sequence,
+                own=own,
+                shapes=shapes,
+                bundle_hides=received.pending_hides,
+            )
         protected = [item for item in items if shares_slot(item)] if received.machine == own else []
         if protected:
             # Sibling revisions cannot both occupy the same conflict slot. Decide

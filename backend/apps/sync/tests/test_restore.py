@@ -46,6 +46,7 @@ from apps.sync.tests.laptop import (
     SECRET,
     deliver,
     forget,
+    fresh_sequence,
     item,
     record_now,
     with_rev,
@@ -55,6 +56,7 @@ from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange, Tag
 from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db(transaction=True)
+FRESH_NOW = fresh_sequence(NOW)
 
 
 @pytest.fixture
@@ -267,8 +269,12 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     _load_test_db(restore_files)
     result = services.sync_now(now=NOW)
 
-    assert result.sent is None
+    assert result.sent == FRESH_NOW
     assert (result.received, result.applied) == (0, 0)
+    fresh_bundle = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", FRESH_NOW)).read_bytes(), secret=SECRET
+    )
+    assert (fresh_bundle.gives_up, fresh_bundle.changes) == (6, [])
     assert dict(Entry.objects.exclude(pk=unsent.pk).values_list("pk", "rev")) == {
         pk: rev for pk, rev in expected.items() if pk != unsent.pk
     }
@@ -277,14 +283,15 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     assert Conflict.objects.get(entity_id=story.pk).closed_how == "applied"
     assert not SyncChange.objects.filter(entity_id=unsent.pk, sent_at__isnull=True).exists()
     assert not (drive / "desktop-000006.age").exists()
-    assert services.sync_now(now=NOW).received == 0
+    later = services.sync_now(now=NOW)
+    assert (later.sent, later.received) == (None, 0)
     assert list(
         ReceivedBundle.objects.filter(machine="desktop")
         .order_by("sequence")
         .values_list("sequence", flat=True)
     ) == [3, 4, 5]
     _load_test_db(peer_db)
-    assert services.sync_now(now=NOW).applied == 0
+    assert services.sync_now(now=NOW).applied == 1
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
 
 
@@ -439,14 +446,14 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
         call_command("restore_backup", name, "--yes", stdout=StringIO())
     output = StringIO()
     call_command("restore_backup", name, "--give-up", "--yes", stdout=output)
-    assert "Bỏ hẳn các gói 000004\u2013000005 của máy này" in output.getvalue()
+    assert "Bỏ hẳn các gói từ 000004 trở đi của máy này" in output.getvalue()
     assert "sẽ mất" in output.getvalue()
     _load_test_db(restore_files)
 
     receipts = ReceivedBundle.objects.filter(machine="desktop").order_by("sequence")
-    assert list(receipts.values_list("sequence", flat=True)) == [1, 2, 3, 4, 5]
+    assert list(receipts.values_list("sequence", flat=True)) == [1, 2, 3, 5]
     given_up = receipts.filter(given_up_at__isnull=False)
-    assert list(given_up.values_list("sequence", flat=True)) == [4, 5]
+    assert list(given_up.values_list("sequence", flat=True)) == [5]
     for row in given_up:
         assert row.received_at == row.applied_at == row.given_up_at
     assert not receipts.filter(applied_at__isnull=True).exists()
@@ -465,8 +472,12 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
     assert change.rev == here.rev != prefix_rev
     _save_test_db(restore_files)
 
-    assert services.sync_now(now=NOW).sent == 6
-    announced = bundle.read_bundle((drive / "desktop-000006.age").read_bytes(), secret=SECRET)
+    fresh_seq = Machine.objects.get().fresh_from + 1
+    assert fresh_seq > 5
+    assert services.sync_now(now=NOW).sent == fresh_seq
+    announced = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
     assert announced.gives_up == 4
     [sent] = announced.changes
     assert (sent["id"], sent["rev"]) == (str(hidden.pk), str(change.rev))
@@ -495,7 +506,7 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
         assert {str(edited.rev), str(fourth_rev), str(tail_revs[edited.pk])} <= history
         assert set(returned_edit["earlier_revs"]) == history - {returned_edit["rev"]}
     else:
-        # Reading ahead bundle 5 inherited its hide of `already`; bundle 6 omitted `already`,
+        # Reading ahead bundle 5 inherited its hide of `already`; fresh bundle omitted `already`,
         # so the peer sends only that fail-closed local hide, not a send-back of the missed tail.
         assert services.sync_now(now=NOW).sent == 1
         reply = bundle.read_bundle((drive / "laptop-000001.age").read_bytes(), secret=SECRET)
@@ -504,7 +515,7 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
         assert only["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
         reply_range = GiveUp.objects.get(machine="desktop")
         assert (reply_range.from_sequence, reply_range.before_sequence, reply_range.resent_in) == (
-            4, 6, None,
+            4, fresh_seq, None,
         )  # fmt: skip
 
     _load_test_db(restore_files)
@@ -545,10 +556,12 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
     _load_test_db(restore_files)
     assert Entry.objects.get(pk=story.pk).rev == story.rev
     assert not Entry.objects.filter(pk=later.pk).exists()
-    assert services.sync_now(now=NOW).sent == 4
-    (drive / "desktop-000004.age").unlink()
+    fresh_seq = Machine.objects.get().fresh_from + 1
+    assert fresh_seq > 3
+    assert services.sync_now(now=NOW).sent == fresh_seq
+    (drive / bundle.bundle_file_name("desktop", fresh_seq)).unlink()
     make_fiction("Story after the restore")
-    assert services.sync_now(now=NOW).sent == 5
+    assert services.sync_now(now=NOW).sent == fresh_seq + 1
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
@@ -559,8 +572,10 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
 
     _load_test_db(restore_files)
     assert services.sync_now(now=NOW).applied == 1
-    assert services.sync_now(now=NOW).sent == 6
-    declaration = bundle.read_bundle((drive / "desktop-000006.age").read_bytes(), secret=SECRET)
+    assert services.sync_now(now=NOW).sent == fresh_seq + 2
+    declaration = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq + 2)).read_bytes(), secret=SECRET
+    )
     assert declaration.gives_up == 2
     _save_test_db(restore_files)
 
@@ -665,7 +680,7 @@ def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(
     strict = ReceivedBundle.objects.get(machine="desktop", sequence=3)
     assert weak.pending_hides == {str(story.pk): False}
     assert strict.pending_hides == {str(story.pk): True}
-    assert services.sync_now(now=NOW).sent == 4
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
     peer_rev = uuid4()
     send_back = item(
         ENTRY_ENTITY, story.pk, base=None, rev=peer_rev,
@@ -695,8 +710,10 @@ def test_a_send_back_creating_an_absent_entry_applies_the_saved_own_hide(
     assert here.rev != peer_rev
     [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
     assert (hide.base_rev, hide.rev) == (peer_rev, here.rev)
-    assert services.push(now=NOW) == 5
-    [sent] = bundle.read_bundle((drive / "desktop-000005.age").read_bytes(), secret=SECRET).changes
+    assert services.push(now=NOW) == FRESH_NOW + 1
+    [sent] = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", FRESH_NOW + 1)).read_bytes(), secret=SECRET
+    ).changes
     assert sent["rev"] == str(hide.rev)
     assert sent["record"]["entry"]["nsfw"] is True
 
@@ -740,8 +757,10 @@ def test_own_restore_public_edit_cannot_drop_a_waiting_hide_on_the_peer(
     _load_test_db(restore_files)
     assert services.restore_backup_giving_up(name, now=NOW)
     _load_test_db(restore_files)
-    assert services.sync_now(now=NOW).sent == 5
-    replacement = bundle.read_bundle((drive / "laptop-000005.age").read_bytes(), secret=SECRET)
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    replacement = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("laptop", FRESH_NOW)).read_bytes(), secret=SECRET
+    )
     assert replacement.gives_up == 4
     [public_edit] = replacement.changes
     assert public_edit["rev"] == str(backup_rev)
@@ -749,7 +768,8 @@ def test_own_restore_public_edit_cannot_drop_a_waiting_hide_on_the_peer(
 
     _load_test_db(desktop_db)
     assert services.pull(now=NOW) == 1
-    assert services.apply_received(now=NOW) == 2
+    assert ReceivedBundle.objects.get(machine="laptop", sequence=3).applied_at == NOW
+    assert services.apply_received(now=NOW) == 1
 
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     here = Entry.objects.get(pk=story.pk)
@@ -794,8 +814,12 @@ def test_own_restore_records_a_hide_despite_a_provisional_conflict_stamp(
     assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     [hide] = SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True)
     assert (hide.base_rev, hide.rev) == (story.rev, Entry.objects.get(pk=story.pk).rev)
-    assert services.push(now=NOW) == 4
-    sent = bundle.read_bundle((drive / "desktop-000004.age").read_bytes(), secret=SECRET)
+    fresh_seq = Machine.objects.get().fresh_from + 1
+    assert fresh_seq > 3
+    assert services.push(now=NOW) == fresh_seq
+    sent = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq)).read_bytes(), secret=SECRET
+    )
     [sent_hide] = [row for row in sent.changes if row["id"] == str(story.pk)]
     assert sent_hide["record"]["entry"]["sensitivity_override"] == Sensitivity.PRIVATE
 
@@ -954,8 +978,8 @@ def test_restore_replays_its_resend_without_leaving_unsent_edits(
     assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
     assert set(SyncChange.objects.values_list("bundle", flat=True)) == {1, 2}
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
-    assert services.sync_now(now=NOW).sent == 3
-    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {3}
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    assert set(SyncChange.objects.values_list("bundle", flat=True)) == {FRESH_NOW}
     assert services.sync_now(now=NOW).sent is None
 
 
@@ -998,6 +1022,7 @@ def test_older_own_bundle_cannot_overwrite_a_new_local_edit(
 
 def test_restore_does_not_bring_back_a_record_created_and_purged_before_push(
     restore_files: Path,
+    drive: Path,
 ) -> None:
     story = make_fiction("Truyện tạo rồi xóa hẳn CANARY-PRIVATE")
     update_fiction(story.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 2})
@@ -1013,6 +1038,11 @@ def test_restore_does_not_bring_back_a_record_created_and_purged_before_push(
     assert not Entry.objects.filter(pk=story.pk).exists()
     assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    sent_fresh = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", FRESH_NOW)).read_bytes(), secret=SECRET
+    )
+    assert (sent_fresh.gives_up, sent_fresh.changes) == (2, [])
     assert services.sync_now(now=NOW).sent is None
     assert pushed == 1
 
@@ -1034,7 +1064,7 @@ def test_resend_after_restore_carries_replayed_record_with_its_earlier_revs(
 
     deliver(drive, [], asks={"desktop": 1})
     sent = services.sync_now(now=NOW).sent
-    assert sent == 2
+    assert sent == FRESH_NOW
     resent = bundle.read_bundle(
         (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
     )
@@ -1071,7 +1101,7 @@ def test_resend_after_restore_carries_replayed_purge_as_a_tombstone(
 
     deliver(drive, [], asks={"desktop": 2})
     sent = services.sync_now(now=NOW).sent
-    assert sent == 3
+    assert sent == FRESH_NOW
     resent = bundle.read_bundle(
         (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
     )
@@ -1136,7 +1166,7 @@ def test_held_own_item_applied_on_retry_is_recorded_for_resend(
 
     deliver(drive, [], asks={"desktop": 2})
     sent = services.sync_now(now=NOW).sent
-    assert sent == 3
+    assert sent == FRESH_NOW
     resent = bundle.read_bundle(
         (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
     )
@@ -1178,11 +1208,11 @@ def test_resend_from_a_replayed_resend_bundle_carries_the_record_and_keeps_one_r
 
     deliver(drive, [], asks={"desktop": 2})
     sent = services.sync_now(now=NOW).sent
-    assert sent == 3
+    assert sent == FRESH_NOW
     resent = bundle.read_bundle(
         (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
     )
-    assert resent.gives_up == 2
+    assert resent.gives_up == 1
     [carried] = resent.changes
     assert (carried["entity"], carried["id"], carried["base_rev"], carried["rev"]) == (
         ENTRY_ENTITY,
@@ -1231,7 +1261,7 @@ def test_resend_after_restore_carries_a_delete_that_continued_a_held_creation(
 
     deliver(drive, [], asks={"desktop": 2})
     sent = services.sync_now(now=NOW).sent
-    assert sent == 3
+    assert sent == FRESH_NOW
     resent = bundle.read_bundle(
         (drive / bundle.bundle_file_name("desktop", sent)).read_bytes(), secret=SECRET
     )
@@ -1788,8 +1818,8 @@ def test_restore_clears_unsent_resend_covered_by_later_edit_and_peer_accepts_nex
     ).exists()
 
     vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
-    assert services.sync_now(now=NOW).sent == 3
-    pushed = _assert_pushed_revs_match_records(drive, 3)
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    pushed = _assert_pushed_revs_match_records(drive, FRESH_NOW)
     assert [row["id"] for row in pushed.changes] == [str(story.pk)]
 
     _load_test_db(peer_db)
@@ -1843,11 +1873,13 @@ def test_restore_clears_unsent_resend_r_when_next_bundle_sends_s_based_on_r(
     assert not SyncChange.objects.filter(
         entity_id=photo.pk, rev=rev_r, sent_at__isnull=True
     ).exists()
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    assert _assert_pushed_revs_match_records(drive, FRESH_NOW).changes == []
     assert services.sync_now(now=NOW).sent is None
 
     vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
-    assert services.sync_now(now=NOW).sent == 4
-    _assert_pushed_revs_match_records(drive, 4)
+    assert services.sync_now(now=NOW).sent == FRESH_NOW + 1
+    _assert_pushed_revs_match_records(drive, FRESH_NOW + 1)
 
 
 def test_restore_clears_unsent_resend_r_when_peer_edits_from_r_to_t(
@@ -1885,11 +1917,13 @@ def test_restore_clears_unsent_resend_r_when_peer_edits_from_r_to_t(
     assert not SyncChange.objects.filter(
         entity_id=photo.pk, rev=rev_r, sent_at__isnull=True
     ).exists()
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    assert _assert_pushed_revs_match_records(drive, FRESH_NOW).changes == []
     assert services.sync_now(now=NOW).sent is None
 
     vault.set_rating(story.pk, mode=PRIVATE, rating=5, now=NOW)
-    assert services.sync_now(now=NOW).sent == 3
-    _assert_pushed_revs_match_records(drive, 3)
+    assert services.sync_now(now=NOW).sent == FRESH_NOW + 1
+    _assert_pushed_revs_match_records(drive, FRESH_NOW + 1)
 
 
 def test_held_private_image_is_not_weakened_by_later_public_own_version_while_held(
@@ -2151,8 +2185,10 @@ def test_restore_keeps_a_hide_that_wasnt_in_the_interrupted_push(
     assert services.restore_backup(name, now=NOW)
     _load_test_db(restore_files)
     assert SyncChange.objects.filter(entity_id=public.pk, sent_at__isnull=True).exists()
-    assert services.sync_now(now=NOW).sent == 3
-    resend = bundle.read_bundle((drive / "desktop-000003.age").read_bytes(), secret=SECRET)
+    assert services.sync_now(now=NOW).sent == FRESH_NOW
+    resend = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", FRESH_NOW)).read_bytes(), secret=SECRET
+    )
     assert [row["id"] for row in resend.changes] == [str(public.pk)]
     assert resend.changes[0]["record"]["entry"]["nsfw"]
 

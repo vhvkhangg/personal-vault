@@ -131,7 +131,10 @@ def test_recovery_gives_up_the_gap_and_ignores_the_late_file(desktop: Path, faul
     _peer_file(desktop, 6, resent, gives_up=3)
     assert services.sync_now(now=NOW).applied == 1
     given_up = ReceivedBundle.objects.filter(machine="laptop", given_up_at=NOW, applied_at=NOW)
-    assert set(given_up.values_list("sequence", flat=True)) == {3, 4, 5}
+    assert set(given_up.values_list("sequence", flat=True)) == (
+        {3, 4, 5} if fault == "refused" else set()
+    )
+    assert ReceivedBundle.objects.filter(machine="laptop", sequence=6, applied_at=NOW).exists()
     assert not SyncProblem.objects.exists()
     assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
     assert not Conflict.objects.exists()
@@ -632,7 +635,8 @@ def test_a_slow_hide_arriving_with_the_resend_does_not_make_a_conflict(desktop: 
     _peer_file(desktop, 3, late)
     _peer_file(desktop, 6, resent, gives_up=3)
     _pull_apply()
-    assert ReceivedBundle.objects.get(machine="laptop", sequence=3).given_up_at == NOW
+    bundle_three = ReceivedBundle.objects.get(machine="laptop", sequence=3)
+    assert (bundle_three.applied_at, bundle_three.given_up_at) == (NOW, None)
     assert record_now(ENTRY_ENTITY, story.pk) == resent["record"]
     assert not vault_selectors.list_entries(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()

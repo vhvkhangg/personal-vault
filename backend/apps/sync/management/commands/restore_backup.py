@@ -25,9 +25,7 @@ class Command(BaseCommand):
     def _announce(self, choice: services.RestoreChoice) -> bool:
         if choice.given_up:
             first, last = choice.given_up[0], choice.given_up[-1]
-            numbers = (
-                f"gói {first:06d}" if first == last else f"các gói {first:06d}\u2013{last:06d}"
-            )
+            numbers = f"gói {first:06d}" if first == last else f"các gói từ {first:06d} trở đi"
             self.stdout.write(
                 f"Bỏ hẳn {numbers} của máy này. Những gì máy kia chưa nhận từ các gói này "
                 "sẽ mất; những gì nó đã nhận sẽ được gửi lại ở lần đồng bộ tới."

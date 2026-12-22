@@ -245,6 +245,28 @@ def test_delete_list_migrations_run_forward_and_backward() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+def test_sync_machine_fresh_from_migrates_forward_and_backward() -> None:
+    from apps.sync.models import Machine
+
+    previous = ("sync", "0016_delete_list")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_machine = old_apps.get_model("sync", "Machine")
+    machine_id = old_machine.objects.create(name="test-machine", sequence=4).pk
+    try:
+        call_command("migrate", "sync", verbosity=0)
+        machine = Machine.objects.get(pk=machine_id)
+        assert (machine.sequence, machine.fresh_from) == (4, 0)
+        machine.fresh_from = 28_890_000
+        machine.save(update_fields=["fresh_from"])
+        call_command("migrate", *previous, verbosity=0)
+        assert old_machine.objects.get(pk=machine_id).sequence == 4
+    finally:
+        call_command("migrate", "sync", verbosity=0)
+    assert Machine.objects.get(pk=machine_id).fresh_from == 0
+
+
+@pytest.mark.django_db(transaction=True)
 def test_tag_seed_reverse_keeps_used_tags_and_forward_restores_the_same_ids() -> None:
     # transaction=True tests start from flushed tables, so apply the seed here.
     call_command("migrate", "vault", "0006", verbosity=0)

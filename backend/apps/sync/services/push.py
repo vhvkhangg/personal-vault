@@ -138,15 +138,19 @@ def _deliver_waiting(
 def _push(session: transfer.Session, *, now: datetime) -> int | None:
     machine = session.machine
     with transaction.atomic():
-        expected_sequence = Machine.objects.values_list("sequence", flat=True).get(pk=machine.pk)
-        recovery = recovery_push(machine.name)
-        change_ids, items = records.unsent_items(resend=recovery.resend)
+        expected_sequence, fresh_from = Machine.objects.values_list("sequence", "fresh_from").get(
+            pk=machine.pk
+        )
         last_received = last_received_sequence(machine.name)
+        known = max(expected_sequence, transfer.highest_own(session), last_received)
+        fresh = fresh_from > known
+        recovery = recovery_push(machine.name, declare_from=known + 1 if fresh else None)
+        change_ids, items = records.unsent_items(resend=recovery.resend)
     if not items and not recovery.asks and recovery.gives_up is None and not recovery.send_backs:
         vault.mark_sent(change_ids, at=now, bundle=None)
         return None
     # Past every file of ours too: a bundle written before a crash is never replaced.
-    sequence = max(expected_sequence, transfer.highest_own(session), last_received) + 1
+    sequence = (fresh_from if fresh else known) + 1
     # Seal outside any transaction so scrypt does not hold SQLite's write lock.
     data = bundle.make_bundle(
         items,
@@ -164,8 +168,11 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
             OutgoingBundle.objects.exists()
             or Machine.objects.values_list("sequence", flat=True).get(pk=machine.pk)
             != expected_sequence
+            or last_received_sequence(machine.name) != last_received
         ):
             raise SyncBusy
+        if fresh:
+            declare_give_up(known + 1, asked_at=None)
         vault.mark_sent(change_ids, at=now, bundle=sequence if items else None)
         mark_pushed(machine.name, recovery, bundle=sequence)
         Machine.objects.filter(pk=machine.pk).update(sequence=sequence, last_push_at=now)
@@ -210,13 +217,15 @@ def _sync_now(*, now: datetime) -> SyncResult:
             machine=session.machine.name, applied_at__isnull=True
         )
         if pending_own.exists():
-            received = own + transfer.pull_others(session, now=now)
-            applied = apply_received(now=now)
+            other_received, pre_applied = transfer.pull_others(session, now=now)
+            received = own + other_received
+            applied = pre_applied + apply_received(now=now)
             sent = _push(session, now=now) if complete and not pending_own.exists() else None
         else:
             sent = _push(session, now=now) if complete else None
-            received = own + transfer.pull_others(session, now=now)
-            applied = apply_received(now=now)
+            other_received, pre_applied = transfer.pull_others(session, now=now)
+            received = own + other_received
+            applied = pre_applied + apply_received(now=now)
         result = SyncResult(
             sent=sent if sent is not None else delivered,
             received=received,

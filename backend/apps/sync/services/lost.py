@@ -18,6 +18,7 @@ from apps.sync.models import (
     Conflict,
     GiveUp,
     Machine,
+    OutgoingBundle,
     ReceivedBundle,
     SeenBundle,
     SyncProblem,
@@ -71,18 +72,21 @@ def note_ask(number: int, *, now: datetime) -> None:
     declare_give_up(number, asked_at=now)
 
 
-def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
-    own = Machine.objects.get().name
+def _earliest_declared(machine: str, number: int) -> int:
     # A peer may have missed a declaration in the range we are about to replace.
     # Repeat its earliest loss so the peer can still send back that applied history.
     earlier = (
-        GiveUp.objects.filter(machine=own, declared_in__gte=number)
+        GiveUp.objects.filter(machine=machine, declared_in__gte=number)
         .order_by("from_sequence")
         .values_list("from_sequence", flat=True)
         .first()
     )
-    if earlier is not None:
-        number = min(number, earlier)
+    return number if earlier is None else min(number, earlier)
+
+
+def declare_give_up(number: int, *, asked_at: datetime | None) -> None:
+    own = Machine.objects.get().name
+    number = _earliest_declared(own, number)
     pending, created = GiveUp.objects.get_or_create(
         machine=own, before_sequence=None,
         defaults={"from_sequence": number, "asked_at": asked_at},
@@ -127,14 +131,15 @@ def _has_provisional_hide(entity: str, entity_id: UUID) -> bool:
 
 
 @transaction.atomic
-def give_up_own(*, first: int, last: int, now: datetime) -> None:
+def give_up_own(*, readable: Iterable[int], last: int, now: datetime) -> None:
     """Close the lost range before processing asks received during restore."""
     machine = Machine.objects.get().name
-    for numbers in batched(range(first, last + 1), 500, strict=False):
+    numbers = sorted({*readable, last})
+    for chunk in batched(numbers, 500, strict=False):
         ReceivedBundle.objects.bulk_create([
             ReceivedBundle(machine=machine, sequence=number, received_at=now, applied_at=now,
                            given_up_at=now)
-            for number in numbers
+            for number in chunk
         ])  # fmt: skip
 
 
@@ -175,10 +180,8 @@ def settle_taken_hides(hides: dict[str, bool], *, honoured: set[str]) -> dict[st
 def give_up_received(machine: str, *, first: int, before: int, now: datetime) -> dict[str, bool]:
     """Close the range and return its verified hides for the replacement's receipt."""
     rows = ReceivedBundle.objects.filter(machine=machine, sequence__gte=first, sequence__lt=before)
-    seen = set()
     hides: dict[str, bool] = {}
     for row in rows.iterator():
-        seen.add(row.sequence)
         if row.applied_at is not None:
             continue
         hides = merge_hides(hides, row.pending_hides)
@@ -189,13 +192,6 @@ def give_up_received(machine: str, *, first: int, before: int, now: datetime) ->
     for seen_hides in seen_rows.values_list("hides", flat=True):
         hides = merge_hides(hides, seen_hides)
     seen_rows.delete()
-    missing = (number for number in range(first, before) if number not in seen)
-    for numbers in batched(missing, 500, strict=False):
-        ReceivedBundle.objects.bulk_create([
-            ReceivedBundle(machine=machine, sequence=number, received_at=now, applied_at=now,
-                           given_up_at=now)
-            for number in numbers
-        ])  # fmt: skip
     GiveUp.objects.filter(
         machine=machine, before_sequence__isnull=True, asked_at__isnull=False,
         from_sequence__gte=first,
@@ -233,9 +229,12 @@ class RecoveryPush:
     resend: set[tuple[str, UUID]]
 
 
-def recovery_push(machine: str) -> RecoveryPush:
+def recovery_push(machine: str, *, declare_from: int | None = None) -> RecoveryPush:
     pending = GiveUp.objects.filter(before_sequence__isnull=True)
     gives_up = pending.filter(machine=machine).values_list("from_sequence", flat=True).first()
+    if declare_from is not None:
+        target = _earliest_declared(machine, declare_from)
+        gives_up = target if gives_up is None else min(gives_up, target)
     asks_to_send = models.Q(asked_in__isnull=True)
     if gives_up is not None:
         asks_to_send |= models.Q(asked_in__gte=gives_up)
@@ -265,7 +264,25 @@ def mark_declared(machine: str, *, first: int, bundle: int) -> None:
     ).update(declared_in=bundle, before_sequence=bundle)  # fmt: skip
 
 
+def drop_superseded_outgoing(machine: str, *, first: int, before: int) -> None:
+    """Drop any waiting own bundle covered by `first` and schedule a resend when needed."""
+    OutgoingBundle.objects.filter(sequence__gte=first).delete()
+    own_sequence = Machine.objects.values_list("sequence", flat=True).get()
+    replayed_in_range = ReceivedBundle.objects.filter(
+        machine=machine, sequence__gte=first, sequence__lt=before, given_up_at__isnull=True
+    ).exists()
+    if first <= own_sequence or replayed_in_range:
+        declare_give_up(first, asked_at=None)
+
+
 def mark_replayed_declared(machine: str, *, first: int, bundle: int) -> None:
+    if not GiveUp.objects.filter(
+        machine=machine, declared_in=bundle, before_sequence=bundle
+    ).exists():
+        GiveUp.objects.create(
+            machine=machine, from_sequence=first, before_sequence=bundle, declared_in=bundle
+        )
+    drop_superseded_outgoing(machine, first=first, before=bundle)
     # An older own bundle may carry stale versions or unhidden images; never close our open give-up.
     if GiveUp.objects.filter(machine=machine, before_sequence__isnull=True).exists():
         return
