@@ -6,10 +6,9 @@ trong **PowerShell**, mở ở thư mục repo (`personal-vault`).
 
 Hai chữ hay gặp:
 - **Gói thay đổi**: mỗi lần đồng bộ, máy này gói những gì anh vừa sửa thành một tệp
-  khóa bằng passphrase, bỏ vào thư mục `PV-Sync` trên Google Drive; máy kia đọc tệp đó.
-- **Passphrase**: một câu mật khẩu dài (ít nhất 12 ký tự), **giống nhau trên hai máy**,
-  dùng để khóa gói đồng bộ và bản sao lưu. Quên nó là **mất luôn các bản sao lưu**: cất
-  nó trong trình quản lý mật khẩu và chép ra giấy.
+  khóa bằng chìa khóa của app, bỏ vào thư mục `PV-Sync` trên Google Drive; máy kia đọc tệp đó.
+- **Chìa khóa**: app tự tạo và tự giữ, dùng để khóa gói đồng bộ, bản sao lưu và ảnh. Anh
+  không phải nhớ hay gõ gì; chỉ đừng xóa các file `PV-Chia-khoa…` trong thư mục đồng bộ.
 
 ## 1. Lần đầu trên một máy
 
@@ -27,19 +26,17 @@ Làm một lần cho laptop, một lần cho máy bàn.
    ```powershell
    $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py migrate; uv run python backend/manage.py createsuperuser
    ```
-4. Đặt tên máy và passphrase (app chưa chạy):
+4. Bật đồng bộ (app chưa chạy):
    ```powershell
    $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py sync_setup
    ```
-   Ví dụ: tên `laptop` (máy bàn đặt `desktop`), rồi gõ passphrase hai lần (không hiện
-   chữ khi gõ, đó là bình thường). Passphrase được cất trong Windows Credential Manager,
-   lần sau không phải gõ lại.
+   App tự đặt tên máy (ví dụ `laptop-7f3a9c`) và tự tạo chìa khóa, không hỏi gì.
 5. Mở app bằng `scripts\start.cmd`. Trình duyệt mở `http://127.0.0.1:8765/admin/`; đăng
    nhập. Lần đầu app hỏi một **PIN 6 số** (khác mật khẩu đăng nhập).
 
-**Máy thứ hai**: làm lại 1–5 với **cùng thư mục Drive và cùng passphrase**, tên máy khác.
-App thử passphrase với file của máy thứ nhất: gõ sai thì báo ngay và chưa lưu gì. Nếu app
-báo chưa thấy máy kia, đợi Google Drive tải xong thư mục `PV-Sync` rồi chạy lại.
+**Máy thứ hai**: đợi Google Drive tải xong thư mục đó, rồi làm lại 1–5 với **cùng thư mục
+Drive**. App tự lấy chìa khóa của máy thứ nhất. Nếu app báo chưa thấy chìa khóa hoặc chưa đọc
+được file, đợi Drive thêm một lát rồi chạy lại; chưa có gì bị lưu sai.
 Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu từ máy kia sang): ở lần đồng bộ
 đầu tiên, máy thứ hai tự nhận hết dữ liệu của máy thứ nhất.
 
@@ -142,8 +139,8 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Tick **Riêng tư** để ẩn một ảnh ở chế độ công khai dù mục là công khai; ảnh riêng tư
   không làm ảnh chính được. Mục bị ẩn (NSFW, Riêng tư) hay vào thùng rác thì mọi ảnh của
   nó cũng ẩn theo.
-- Mọi ảnh được khóa bằng passphrase trong `PV-Media` trên Drive: mở bằng Explorer hay
-  Drive web chỉ thấy tệp `.age`. **Quên passphrase là mất cả ảnh.** Xóa ảnh trong app
+- Mọi ảnh được khóa trong `PV-Media` trên Drive: mở bằng Explorer hay
+  Drive web chỉ thấy tệp `.age`. Xóa ảnh trong app
   chỉ bỏ nó khỏi app; tệp trên Drive vẫn còn.
 - "Ảnh chưa tải về máy này…" ở máy kia: chờ Google Drive tải xong, ảnh tự hiện.
 
@@ -364,9 +361,8 @@ hai máy kịp đồng bộ. App không tự chọn hộ anh.
 | App báo | Nghĩa là | Anh làm gì |
 |:---|:---|:---|
 | thiếu gói (kèm số gói) | Drive chưa tải tệp đó về | Đợi Drive xong, bấm **Đồng bộ ngay** |
-| passphrase khác | Hai máy gõ passphrase khác nhau | Chạy `sync_setup --passphrase-only` (như mục 1.4) ở máy gõ sai |
+| thiếu chìa khóa | Drive chưa tải file `PV-Chia-khoa…` về | Đợi Drive xong; nếu vẫn vậy, chép các file `PV-Chia-khoa…` từ máy kia vào thư mục đồng bộ |
 | app mới hơn | Máy kia chạy bản app mới hơn | Cập nhật máy này (`git pull`, `uv sync`), mở lại app |
-| trùng tên máy | Hai máy đặt cùng tên | Chạy lại `sync_setup` ở một máy với tên khác |
 | Nút **"Gói N đã mất hẳn: nhờ máy kia gửi lại"** | Tệp đó bị xóa hay hỏng trên Drive | Chỉ bấm khi chắc chắn Drive không còn tệp đó. Máy kia gửi lại ở lần đồng bộ tới |
 
 ## 6. Khôi phục từ bản sao lưu
@@ -396,7 +392,7 @@ Khi nào: ổ cứng hỏng, cài lại Windows, hoặc lỡ tay làm hỏng d�
 
 **Diễn tập** mỗi phase lớn một lần: **Sao lưu ngay**, rồi làm 1–4 với bản vừa tạo.
 
-## 7. Quên mật khẩu, PIN, passphrase
+## 7. Quên mật khẩu, PIN
 
 - **Quên PIN**: tắt app, chạy lệnh dưới (gõ `RESET` khi lệnh hỏi "Gõ RESET để quên PIN
   hiện tại"), mở app và đặt PIN mới bằng mật khẩu đăng nhập.
@@ -407,5 +403,3 @@ Khi nào: ổ cứng hỏng, cài lại Windows, hoặc lỡ tay làm hỏng d�
   ```powershell
   $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py changepassword <tên-đăng-nhập>
   ```
-- **Quên passphrase**: không có cách lấy lại. Các bản sao lưu cũ không mở được nữa. Cách
-  phòng: cất passphrase trong trình quản lý mật khẩu và một bản trên giấy.

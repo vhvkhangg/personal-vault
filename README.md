@@ -11,6 +11,6 @@ Ollama). Runs natively on Windows 11 and binds to `127.0.0.1` only.
 ## Using it (owner)
 
 Everything the owner does (first run on each machine, daily use, the two machines,
-conflicts, backups, restore, a forgotten PIN or passphrase) is in the Vietnamese
+conflicts, backups, restore, a forgotten PIN or password) is in the Vietnamese
 [owner guide](docs/owner-guide.md). Real data lives in `%LOCALAPPDATA%\PersonalVault`,
 outside the repo.

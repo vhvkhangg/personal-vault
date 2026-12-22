@@ -397,12 +397,12 @@ English.
   cả mục riêng tư."; CrossSiteExportRefused "Mở trang xuất từ chính app này để xuất cả
   mục riêng tư."
 - `sync`: BundleError "Không dùng được gói này."; UnreadableBundle "Không mở được gói
-  này: passphrase khác, hoặc file bị hỏng."; UnknownBundleFormat "File này không phải
+  này: file hỏng, chưa tải xong hoặc thiếu chìa khóa."; UnknownBundleFormat "File này không phải
   gói đồng bộ mà app biết."; NewerSchema "Gói này do bản app mới hơn tạo: cập nhật app
   trên máy này trước."; setup's base error "Thiết lập đồng bộ không thành công.";
   machine name "Tên máy dài 1–20 ký tự, chỉ gồm a-z, 0-9 và dấu -, bắt đầu bằng chữ hoặc
   số (ví dụ: desktop, laptop)."; name fixed "Máy này đã gửi gói dưới tên hiện tại nên
-  không đổi tên được nữa."; short passphrase "Passphrase cần ít nhất 12 ký tự.";
+  không đổi tên được nữa.";
   `sync_received_once` "Gói này đã nhận rồi."; `sync_one_open_conflict` "Bản ghi này
   đã có một xung đột đang mở."; `sync_one_tombstone` "Bản ghi này đã được ghi nhận là
   xóa hẳn."; `sync_one_open_give_up` "Máy này đã có một lần bỏ gói đang chờ."
@@ -426,8 +426,8 @@ English.
   `--yes` "Không hỏi xác nhận."; `--give-up` "Khôi phục và bỏ hẳn các gói của máy này
   mà bản sao lưu không có (xem hướng dẫn)."
 - `sync_now`: "Gửi các thay đổi đang chờ của máy này và nhận gói của máy kia."
-- `sync_setup`: "Đặt tên máy này và passphrase đồng bộ dùng chung.";
-  `--passphrase-only` "Chỉ nhập lại passphrase."
+- `sync_setup`: "Bật đồng bộ cho máy này và tạo hoặc lấy chìa khóa trong thư mục đồng bộ.";
+  `--name` "Tên máy này (để trống để app tự đặt)."
 
 ### Tests (written first)
 A guard test over every app in `apps.*` (finance included) for rules 1, 3, 4 and 6:

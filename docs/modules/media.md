@@ -2,7 +2,7 @@
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 7 slice 3
 ([roadmap.md](../roadmap.md) → Phase 7). Built on the vault core (entries, visibility,
-records with their own `rev`: [vault.md](vault.md)) and the sync passphrase and folder
+records with their own `rev`: [vault.md](vault.md)) and the sync key and folder
 ([sync.md](sync.md) → Slices 2–3).
 
 ## Purpose
@@ -51,8 +51,8 @@ with the UI (Phase 9).
    - no file: "Chọn ít nhất một ảnh."; more than 10 files or more than 200 MB in one go:
      "Mỗi lần thêm tối đa 10 ảnh và 200 MB; hãy chia thành nhiều lần."
 7. **Máy chưa thiết lập.** Without `PV_SYNC_DIR`: "Chưa đặt thư mục đồng bộ: thêm
-   PV_SYNC_DIR vào file .env."; without `sync_setup`: "Máy này chưa thiết lập đồng bộ:
-   chạy manage.py sync_setup." (the sync messages), for adding and for viewing.
+   PV_SYNC_DIR vào file .env."; with sync not turned on: "Máy này chưa bật đồng bộ:
+   bấm “Bật đồng bộ” ở trang Đồng bộ." (the sync messages), for adding and for viewing.
 8. **Ảnh chưa về.** On the other machine, an image whose file Drive has not downloaded
    yet shows "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong." in place of the
    picture; it appears by itself once Drive has it.
@@ -126,15 +126,15 @@ with the UI (Phase 9).
   no record can point outside the folder; file names carry ids only.
 - **Every image is encrypted**, PUBLIC ones too (owner, 2026-12-14): hiding an entry
   hides its images at once with no file to move, and Explorer and Drive web never show
-  a picture. Consequence: losing the passphrase loses the images as well as the backups.
-- Encryption uses an age X25519 key per machine, not the passphrase itself: a passphrase
+  a picture. Consequence: losing the sync key loses the images as well as the backups.
+- Encryption uses an age X25519 key per machine, not the sync key itself: a sync key
   (scrypt) open takes about 2 s on the laptop, an X25519 open of a 3 MB picture about
   10 ms (verified 2026-12-14). Each machine's key is the file `PV-Media/keys/<key id>.age`
-  (`key id` = the machine's sync `machine_id`), sealed with the passphrase, created on the
+  (`key id` = the machine's sync `machine_id`), sealed with the sync key, created on the
   machine's first upload; each image row names the key that sealed it. Per-machine keys
   mean two machines never race to create one shared key. A key is opened once per app
   process (about 2 s for the first picture after a start) and kept in memory only; a
-  failed open (wrong passphrase) is remembered for 60 s, so a list of images tries each
+  failed open (key missing) is remembered for 60 s, so a list of images tries each
   key at most once a minute. A machine never makes a new key while any image row names
   its key id (after a restore, Drive may not have downloaded `keys/` yet): it answers
   "Ảnh chưa tải về máy này…" instead, so no second key can replace the one those
@@ -176,8 +176,8 @@ with the UI (Phase 9).
 - `read_picture(media_id, *, mode, small) -> Picture` (bytes and content type): through
   `get_media`; `MediaFileMissing` ("Ảnh chưa tải về máy này. Hãy chờ Google Drive tải
   xong.") when the file or the key file is not on this machine yet; `MediaCannotOpen`
-  ("Không mở được ảnh: tệp bị hỏng hoặc passphrase của máy này khác passphrase đã khóa
-  ảnh; nhập lại passphrase bằng sync_setup --passphrase-only.") for a wrong passphrase
+  ("Không mở được ảnh: tệp bị hỏng hoặc thiếu chìa khóa đã khóa ảnh. Google Drive đang
+  tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ.") for a missing key
   or a damaged file. The admin list shows these texts (or the not-set-up message) in
   place of the small picture.
 
@@ -236,7 +236,7 @@ visibility (entry hidden, trashed, restored, purged; Riêng tư) with a test ove
 combination of entry sensitivity × trashed × Riêng tư × mode; storage (paths from id
 and month, sealed files differ from the original, open round trip, key file created once
 per machine and reused, a second machine's key opens its images, missing file and
-missing key file → `MediaFileMissing`, wrong passphrase → `MediaCannotOpen`); the small
+missing key file → `MediaFileMissing`, missing key → `MediaCannotOpen`); the small
 picture (size, upright, GIF first frame, WebP); no temporary upload file; admin
 walk-throughs 1–3 and 6–8 through the services; HTTP headers; canary; sync table, outbox
 and owner-text checks.

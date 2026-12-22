@@ -116,10 +116,10 @@ lists the changes read-only.
 ## Slice 2 — The bundle format and the keys
 
 ### What the owner gets
-On each machine, once: `manage.py sync_setup` asks for the machine's name and the shared
-passphrase (typed twice, never shown), and keeps the passphrase in Windows Credential
-Manager. Admin shows this machine's name, whether the passphrase is set, and how many
-changes wait. Nothing is sent yet (slice 3); this slice makes the file that will be.
+On each machine, once: turning sync on gives the machine its name and the shared key, kept in Windows
+Credential Manager ("The key and turning sync on" below; until 2026-12-22 a typed passphrase). Admin
+shows this machine's name, whether it holds the key, and how many changes wait. Nothing is sent yet
+(slice 3); this slice makes the file that will be.
 
 ### The `sync` app
 - A new app with the label `sync` (approved in ADR-0001). A cross-cutting app: it imports
@@ -128,7 +128,7 @@ changes wait. Nothing is sent yet (slice 3); this slice makes the file that will
 - `Machine` (not synced): one row, this machine's `name` (`[a-z0-9-]`, 1–20, e.g.
   `desktop`, `laptop`) and the last bundle `sequence` (slice 3). The two machines must
   have different names (slice 3 checks the folder).
-- The passphrase is never in the database, `.env`, settings or a log: only in Windows
+- The key is never in the database, `.env`, settings or a log: only in the key files and in Windows
   Credential Manager (`keyring`, entry "sync-passphrase" under `SYNC_KEY_SERVICE`:
   "PersonalVault" only in `prod`, "PersonalVault-dev" for development and a harmless
   default elsewhere, so development
@@ -176,30 +176,18 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   them.
 
 ### Use cases
-- `sync_setup` (command): the machine name (asked once; changing it later is refused
-  once a bundle was sent, slice 3) and the passphrase, typed twice, at least 12
-  characters (owner, 2026-12-01); `--passphrase-only` to type it again on this machine.
-  **Checked against the folder before anything is saved** (2026-12-21), since a wrong one
-  would seal this machine's identity, bundles, backups and images for good:
-  - the folder holds identity files (`*.machine.age`, this machine's own included): the
-    passphrase must open every one, else "Passphrase này không mở được dữ liệu của máy
-    “{tên}”. Gõ lại đúng passphrase đã đặt ở máy đó; chưa lưu gì."; a file that cannot be
-    read yet: "Chưa đọc được file của máy “{tên}” trong thư mục đồng bộ. Đợi Google Drive
-    tải xong rồi chạy lại; chưa lưu gì."; the folder itself cannot be read: "Không đọc
-    được thư mục đồng bộ. Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì.";
-  - none, and this machine is new: it asks "Đã có máy nào khác dùng Personal Vault này
-    chưa? (c = có, k = chưa): ". `c` → "Chưa thấy máy kia trong thư mục đồng bộ. Đợi Google
-    Drive tải xong rồi chạy lại; chưa lưu gì."; `k` → saved; anything else asks again;
-  - no folder set (`PV_SYNC_DIR`): saved, plus "Chưa đặt PV_SYNC_DIR nên chưa kiểm được
-    passphrase với máy kia; app sẽ kiểm ở lần đồng bộ đầu."
+- `turn_on` (command `sync_setup`): the machine name (changing it later is refused once a bundle was
+  sent, slice 3) and the key ("The key (S5a)" below). **Checked against the folder before anything is
+  saved** (2026-12-21), since a wrong key would seal this machine's identity, bundles, backups and
+  images for good: the keys known must open every identity file (`*.machine.age`, this machine's own
+  included); a file that cannot be read yet: "Chưa đọc được file của máy “{tên}” trong thư mục đồng bộ.
+  Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."; the folder itself: "Không đọc được thư mục
+  đồng bộ. Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
   The same rule guards the services: while this machine has no identity file in the folder,
-  nothing sealed (identity, bundle, backup, image) is written there unless the passphrase
-  opens every other machine's identity file; it is reported as the "other passphrase"
-  problem of that machine, and the next sync tries again. The message where it happens:
-  "Chưa mở được file nhận diện của máy kia. Google Drive đang tải thì đợi một lát rồi thử
-  lại; nếu không phải vậy thì nhập lại đúng passphrase bằng sync_setup --passphrase-only."
-  Once its own file is there, that file must open before anything is sealed, the first
-  image key too (a wrong passphrase may have been stored while Drive was off).
+  nothing sealed (identity, bundle, backup, image) is written there unless the keys open every other
+  machine's identity file; it is reported as the "other passphrase" problem of that machine, and the
+  next sync tries again. Once its own file is there, that file must open before anything is sealed,
+  the first image key too.
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
   (format, version and schema checked; a wrong passphrase or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
@@ -208,9 +196,7 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - A bundle holds every record, PRIVATE ones and the trash included (full two-way sync,
   brief §5): it is only ever written encrypted, and only into the sync folder.
 - The file name carries the machine name and a number, nothing else.
-- The passphrase is typed with `getpass` (no echo, not in the shell history), kept only
-  in Credential Manager, and never logged or shown; errors never contain it or any
-  record value.
+- The key is never logged or shown; errors never contain it or any record value.
 - Records are read through `vault.internal` (every row), never through `api`, `admin`
   or the PUBLIC/PRIVATE selectors; only `sync.records` may read it, and only the modules
   in the allow-list above may read `sync.records`; `sync` exposes no endpoint. The secret and the plain
@@ -229,8 +215,7 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   purpose, so most sync tests use a fast fake with the same contract (a wrong passphrase
   or a damaged file does not open). The file, wrong-passphrase, accent and whole-database
   round-trip tests keep the real age cipher.
-- `sync_setup`: name rules, passphrase typed twice and at least 12 characters, stored
-  through the `KeyStore` fake, never printed.
+- Name rules; the key goes through the `KeyStore` fake and is never printed.
 - Architecture: `sync` imports no feature app; only `sync` and indexing read
   `vault.internal`.
 
@@ -758,7 +743,7 @@ and Codex never run it (the guard hook refuses it).
   nothing else is ever removed); each backup or restore first removes those not changed for
   an hour (left by a crash; one in use is newer). No lock between processes.
   An older backup is migrated by `start.cmd` as usual.
-- A new computer: install, `sync_setup` with the same machine name and passphrase, then
+- A new computer: install, `sync_setup --name <the same machine name>` (the key comes from its file), then
   restore; the backup's machine id matches the machine file in `PV-Sync`.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
@@ -1305,16 +1290,16 @@ page** (S5b).
   `PV-Media`): `PV-Chia-khoa-<yyyymmdd of the key>-<its first 8 random characters>.txt` (when another key
   holds that name, the whole random part), written once with the fixed text below and never rewritten,
   replaced or removed by the app. A key file is the source; the ring in Windows Credential Manager (the
-  entry that held the passphrase, one key per line) is each machine's copy: written only with keys that
-  have a file, at most 15 (the oldest), repaired from the files at the next read when a write was lost
+  entry that held the passphrase, one key per line) is each machine's copy: at most 15 keys (the
+  oldest that have a file; a line with no file yet is always kept, so none is lost), repaired from the files at the next read when a write was lost
   or failed (a failure is logged without the key, never an error).
 - **The keys known** are the union of that ring and every well-formed "Chìa khóa: pv1-…" line in every
   readable `PV-Chia-khoa*.txt` (copies Drive renamed in a clash included; any other line is ignored). One
   service reads them for every use (sync, backup, restore, apply, image keys) and writes back what is
   missing: the ring gets the union; a generated key the ring has but no file holds gets its file (a ring
   line that is not a generated key, such as an old passphrase, is never published). Repairs run only once
-  the machine is set up; turning on reads without writing until its checks pass, and the status page only
-  reads. A folder that cannot be read leaves the ring as it is; opening still works with the ring when a
+  the machine is set up; turning on reads without writing until its checks pass. The status page reads only
+  this machine's ring: "có ở máy này" means it holds a generated key. A folder that cannot be read leaves the ring as it is; opening still works with the ring when a
   file cannot be written, only sealing waits.
 - **Order**: by the time inside the key, then by text (a ring line that is not a generated key, such as a
   test secret, comes first). Opening tries each in turn. **Sealing uses the oldest key that has a key file
@@ -1322,9 +1307,10 @@ page** (S5b).
   file and none can be written, nothing is sealed (the folder error). Two keys appear only when both
   machines turned on before Drive caught up; both are kept, and both machines end up sealing with the
   older one.
-- **Turning on decides the key**: keys known → use them. None, and the folder holds no file in `PV-Sync`,
-  `PV-Backup` or `PV-Media` → make one (first machine). None, but the folder already holds data → nothing is
-  saved: "Thư mục đồng bộ đã có dữ liệu nhưng chưa thấy chìa khóa. Google Drive đang tải thì đợi một lát
+- **Turning on decides the key**, counting generated keys only (an old passphrase alone could never seal): keys
+  known → use them. None, and the folder holds no file in `PV-Sync`, `PV-Backup` or `PV-Media` and no
+  `PV-Chia-khoa*.txt` → make one (first machine). None, but the folder already holds data, or a key file
+  that gives no key yet → nothing is saved: "Thư mục đồng bộ đã có dữ liệu nhưng chưa thấy chìa khóa. Google Drive đang tải thì đợi một lát
   rồi bấm lại; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục này." Order: the key file
   (new key only, read back), then the machine in the database, then the ring; the identity file is claimed
   at the first sync, as today. Turning on again on a machine already set up keeps its machine and name.
@@ -1351,6 +1337,8 @@ page** (S5b).
   xong hoặc thiếu chìa khóa của máy kia)". A refused restore that lists own bundles it cannot open adds:
   "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi thử lại trước khi bỏ hẳn." No owner text
   mentions a passphrase or `sync_setup`.
+- A folder or file that cannot be read is never taken for a missing one: sync, backup and turning on stop with
+  the folder error. Only the read-ahead of hides skips the one unreadable file and reads the rest.
 - `manage.py sync_setup` stays for tests and emergencies, without a passphrase: `--name` (optional; the
   proposed name otherwise). `--passphrase-only` is removed. Code names that say passphrase now mean the
   keys.
@@ -1383,3 +1371,5 @@ page** (S5b).
   a folder holding this machine's identity file (Drive moved): else "Thư mục này không có dữ liệu đồng
   bộ của máy này. Chọn đúng thư mục Google Drive đang dùng."
 - Every button is a POST in PRIVATE mode; the page shows no key and no record value.
+- The harness guard (`.claude/hooks/guard_paths.py`) finds the real sync folder through `PV_SYNC_DIR`: it must
+  follow `sync-folder.txt` instead, and deny reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager.

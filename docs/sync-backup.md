@@ -42,7 +42,7 @@ On app start, on the "Sync" button and every 15 minutes while the app runs:
 collect unsent outbox rows → for each, the **full record after the change** (an entry
 with its child rows: names, tag links, episodes; child rows have no `rev` of their own
 and a child write stamps its entry) plus its
-`base_rev` → serialise → encrypt with age (passphrase) → write
+`base_rev` → serialise → encrypt with age (the shared key) → write
 `PV-Sync/<machine>-<sequence>.age` (immutable, never rewritten) → mark rows sent.
 
 ## Pull and apply
@@ -68,7 +68,7 @@ flowchart TD
 
 ## Backup and restore
 
-- Daily `VACUUM INTO` a temporary file → encrypt with the same passphrase →
+- Daily `VACUUM INTO` a temporary file → encrypt with the same key →
   `PV-Backup/` in the Drive folder, by each machine. Keep 14 days with a backup and 12
   months ([modules/sync.md](modules/sync.md) → Slice 6).
 - A restore command decrypts a chosen backup into the app data dir after moving the
@@ -81,10 +81,10 @@ flowchart TD
 
 ## Keys
 
-One passphrase typed by the owner, stored once per machine in Windows Credential
-Manager through `keyring`. Used for sync bundles, backups and media (every image is
-sealed with a per-machine key that the passphrase seals: [modules/media.md](modules/media.md)).
-Losing it means losing the backups and the images; the owner keeps copies in a password manager and on paper.
+The app makes the key; the owner types nothing. Each key is a file in the sync base folder, with a copy in
+Windows Credential Manager on each machine ([modules/sync.md](modules/sync.md) → The key (S5a)). Used for
+sync bundles, backups and media (every image is sealed with a per-machine key that this key seals:
+[modules/media.md](modules/media.md)). It is lost only when its file and every machine holding it are lost.
 
 ## Required tests
 
