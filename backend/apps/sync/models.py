@@ -108,7 +108,7 @@ def new_here_digest(items: Iterable[tuple[str, uuid.UUID, uuid.UUID]]) -> str:
 
 class BackupProblem(models.TextChoices):
     NOT_SET_UP = "not_set_up", "Máy này chưa bật đồng bộ: bấm “Bật đồng bộ” ở trang Đồng bộ."
-    FOLDER = "folder", "Không đọc, ghi hoặc dọn được thư mục sao lưu (PV_SYNC_DIR)."
+    FOLDER = "folder", "Không đọc, ghi hoặc dọn được thư mục sao lưu trong thư mục đồng bộ."
     DAMAGED_COPY = "damaged_copy", "Bản sao cơ sở dữ liệu không toàn vẹn."
     CHECK_FAILED = "check_failed", "Không xác minh được bản sao lưu vừa ghi."
     UNEXPECTED = "unexpected", "Lần sao lưu gặp lỗi không lường trước; thử lại bằng nút."

@@ -2,8 +2,9 @@
 Slices 2 and 3, The key (S5a)): the key store (Windows Credential Manager through
 `keyring`) holding the key ring, the cipher (age passphrase encryption through `pyrage`,
 with a key as the passphrase), the key files and the sync folders in Google Drive for
-desktop, and the power status that proposes a machine name. Tests pass a fake key store,
-a fake cipher, a fake power status and a temporary folder.
+desktop, the finder of Google Drive's folder (Turning on from the page (S5b)), and the
+power status that proposes a machine name. Tests pass a fake key store, a fake cipher, a
+fake finder, a fake power status and a temporary folder.
 
 The ring holds one key per line: the keys the app made and, on a machine set up before
 S5a, an old passphrase line, kept so older files still open. Sealing takes a single key;
@@ -16,16 +17,18 @@ Vietnamese accents (Unikey settings) still opens the same files.
 from __future__ import annotations
 
 import ctypes
+import os
 import socket
 import sqlite3
 import stat
 import sys
 import unicodedata
 import uuid
-from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import StrEnum
 from pathlib import Path
 from shutil import copyfile, rmtree
 from tempfile import TemporaryDirectory
@@ -41,6 +44,12 @@ from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 from apps.sync import keys as sync_keys
 from apps.sync.backups import parse_backup_name
 from shared.files import write_new_file
+from shared.sync_folder import (
+    folders_overlap,
+    is_same_or_inside,
+    read_sync_folder,
+    write_sync_folder,
+)
 
 KEY_ENTRY = "sync-passphrase"
 
@@ -137,10 +146,111 @@ MEDIA_FOLDER_NAME = "PV-Media"
 _DATA_FOLDERS = (FOLDER_NAME, BACKUP_FOLDER_NAME, MEDIA_FOLDER_NAME)
 
 
+def chosen_base_dir() -> Path | None:
+    """The sync base folder: the fixed one (`SYNC_DIR`, development and tests), else the one
+    this computer keeps; None when none was chosen. It may be gone."""
+    if settings.SYNC_DIR is not None:
+        return Path(settings.SYNC_DIR)
+    return read_sync_folder(Path(settings.DATA_DIR))
+
+
+class ForbiddenPlace(StrEnum):
+    DATA = "data"  # unsealed data would go to Google Drive
+    VAULT = "vault"  # the app only reads the Obsidian vault
+
+
+def forbidden_place(folder: Path) -> ForbiddenPlace | None:
+    """The place `folder` lies in where the app must never keep the sync data, if any."""
+    if folders_overlap(folder, Path(settings.DATA_DIR)):
+        return ForbiddenPlace.DATA
+    if settings.IDEAVERSE_DIR is not None and is_same_or_inside(folder, settings.IDEAVERSE_DIR):
+        return ForbiddenPlace.VAULT
+    return None
+
+
+class FolderForbidden(OSError):
+    """The kept folder now lies in a forbidden place: to its users, a folder that fails."""
+
+
+def require_kept_base(base: Path) -> None:
+    """Refuse `base` when it is the app's own choice and must not be used now. Gone:
+    `FileNotFoundError`; only turning on or changing the folder makes it, or a moved Drive
+    would leave the app writing to a place nobody syncs. `FolderForbidden`: it was fine when
+    chosen, but the vault moved or `sync-folder.txt` was edited."""
+    if settings.SYNC_DIR is not None:
+        return
+    if forbidden_place(base) is not None:
+        raise FolderForbidden("The sync folder lies in a forbidden place.")
+    if not base.is_dir():
+        raise FileNotFoundError("The sync folder is gone.")
+
+
 def sync_base_dir() -> Path | None:
-    """The sync base folder from settings (`SYNC_DIR`), or None when not set."""
-    base = settings.SYNC_DIR
-    return None if base is None else Path(base)
+    """The sync base folder to use now, or None when none was chosen; `OSError` when it is
+    gone, forbidden or cannot be known."""
+    base = chosen_base_dir()
+    if base is not None:
+        require_kept_base(base)
+    return base
+
+
+def keep_base_dir(folder: Path) -> None:
+    """Remember the chosen folder on this computer; a fixed `SYNC_DIR` needs no memory."""
+    if settings.SYNC_DIR is None:
+        write_sync_folder(Path(settings.DATA_DIR), folder)
+
+
+# Google Drive for desktop names its folder in the language of the account.
+_DRIVE_NAMES = ("My Drive", "Drive của tôi")
+PROPOSED_FOLDER_NAME = "PersonalVault"
+# GetDriveTypeW: a dead network drive can hang for seconds, a CD holds no sync folder.
+_DRIVE_REMOTE, _DRIVE_CDROM = 4, 5
+
+
+def _is_dir(path: Path) -> bool:
+    try:
+        return stat.S_ISDIR(path.stat().st_mode)
+    except OSError:
+        return False  # a drive that fails to answer is skipped
+
+
+def local_drives(roots: Iterable[str], kind_of: Callable[[str], int]) -> list[Path]:
+    """The drives worth looking at, by letter: neither network nor CD."""
+    return [Path(r) for r in sorted(roots) if kind_of(r) not in (_DRIVE_REMOTE, _DRIVE_CDROM)]
+
+
+def drive_candidates(drives: Iterable[Path], home: Path) -> list[Path]:
+    """The folder to propose in each Google Drive found, by name, on `drives` and in `home`
+    (mirror mode). One that already exists comes first."""
+    found = [
+        root / name / PROPOSED_FOLDER_NAME
+        for root in (*drives, home)
+        for name in _DRIVE_NAMES
+        if _is_dir(root / name)
+    ]
+    return sorted(found, key=lambda proposed: not _is_dir(proposed))
+
+
+class DriveFinder(Protocol):
+    def candidates(self) -> list[Path]: ...
+
+
+class WindowsDriveFinder:
+    """Look for Google Drive's folder by its name; makes nothing."""
+
+    def candidates(self) -> list[Path]:
+        if sys.platform != "win32":
+            return drive_candidates([], Path.home())
+        try:
+            roots = os.listdrives()
+        except OSError:
+            roots = []  # the home folder can still hold it
+        drives = local_drives(roots, ctypes.windll.kernel32.GetDriveTypeW)
+        return drive_candidates(drives, Path.home())
+
+
+# The one finder; every test gets one that finds nothing (`backend/conftest.py`).
+drive_finder: DriveFinder = WindowsDriveFinder()
 
 
 @sensitive_variables()
@@ -149,24 +259,32 @@ def _is_key_file_name(name: str) -> bool:
 
 
 @sensitive_variables()
-def key_file_texts(base: Path) -> list[str]:
-    """Read every readable `PV-Chia-khoa*.txt` file in `base`."""
+def read_key_files(base: Path) -> tuple[list[str], bool]:
+    """The text of every readable `PV-Chia-khoa*.txt` file in `base`, and whether that was all
+    of them: Drive may list a file it cannot download yet."""
     try:
         entries = sorted(base.iterdir(), key=lambda entry: entry.name)
     except FileNotFoundError:
-        return []
+        return [], True
     texts: list[str] = []
+    is_complete = True
     for path in entries:
         if not _is_key_file_name(path.name):
             continue
         try:
-            if not stat.S_ISREG(path.stat().st_mode):
-                continue
-            text = path.read_text(encoding="utf-8")
-        except OSError, UnicodeDecodeError:
-            continue
-        texts.append(text)
-    return texts
+            if stat.S_ISREG(path.stat().st_mode):
+                texts.append(path.read_text(encoding="utf-8"))
+        except UnicodeDecodeError:
+            continue  # read, but it holds no key
+        except OSError:
+            is_complete = False
+    return texts, is_complete
+
+
+@sensitive_variables()
+def key_file_texts(base: Path) -> list[str]:
+    """Read every readable `PV-Chia-khoa*.txt` file in `base`."""
+    return read_key_files(base)[0]
 
 
 @sensitive_variables()
@@ -188,7 +306,7 @@ def write_key_file(base: Path, name: str, text: str) -> Path:
     data = text.encode("utf-8")
     target = base / name
     try:
-        write_new_file(target, data)
+        write_new_file(target, data, base=base)
     except FileExistsError:
         if not _file_holds_key(target, key):
             long_name = sync_keys.key_file_name(key, long=True)
@@ -196,7 +314,7 @@ def write_key_file(base: Path, name: str, text: str) -> Path:
                 raise
             target = base / long_name
             try:
-                write_new_file(target, data)
+                write_new_file(target, data, base=base)
             except FileExistsError:
                 if not _file_holds_key(target, key):
                     raise
@@ -316,20 +434,26 @@ class SyncFolder:
         try:
             return list(self.path.iterdir())
         except FileNotFoundError:
-            return []
+            pass
+        # Empty only when the folder above can be listed: one that cannot may well hold it.
+        with suppress(FileNotFoundError):
+            next(self.path.parent.iterdir(), None)
+        return []
 
     def read(self, name: str) -> bytes:
         return (self.path / name).read_bytes()
 
     def write_new(self, name: str, data: bytes) -> None:
         """Add `name`; FileExistsError if it is already there (never replaced)."""
-        write_new_file(self.path / name, data)
+        base = self.path.parent
+        require_kept_base(base)  # it may have gone while the data was sealed
+        write_new_file(self.path / name, data, base=base)
 
 
 def sync_folder() -> SyncFolder | None:
-    """The folder from settings (`PV_SYNC_DIR` in real use); None when not set."""
-    base = settings.SYNC_DIR
-    return None if base is None else SyncFolder(Path(base) / FOLDER_NAME)
+    """`PV-Sync` in the sync base folder; None when none was chosen, `OSError` when gone."""
+    base = sync_base_dir()
+    return None if base is None else SyncFolder(base / FOLDER_NAME)
 
 
 class BackupFolder(SyncFolder):
@@ -350,8 +474,8 @@ class BackupFolder(SyncFolder):
 
 
 def backup_folder(machine: str) -> BackupFolder | None:
-    base = settings.SYNC_DIR
-    return None if base is None else BackupFolder(Path(base) / BACKUP_FOLDER_NAME, machine=machine)
+    base = sync_base_dir()
+    return None if base is None else BackupFolder(base / BACKUP_FOLDER_NAME, machine=machine)
 
 
 BACKUP_TEMP_PREFIX = "pv-backup-"

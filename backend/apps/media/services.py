@@ -196,21 +196,24 @@ def add_media(
             raise errors.MediaKeyMissing
     prepared = _prepare(entry_id, mode=mode, files=files)
     check_upload_size(sum(picture.size for picture in prepared))
-    rows = _seal_pictures(
-        entry_id, prepared, mode=mode, private=private, now=now or vault.clock.now()
-    )
-    with transaction.atomic():
-        vault_reads.get_entry(entry_id, mode=mode)
-        rows[0].is_primary = not private and selectors.main_image(entry_id, mode=mode) is None
-        for row, picture in zip(rows, prepared, strict=True):
-            try:
-                with transaction.atomic():
-                    vault.insert_record(row)
-            except IntegrityError:
-                duplicate = selectors.duplicate_error(entry_id, row.sha256, mode=mode)
-                if duplicate is not None:
-                    raise duplicate(picture.file.name or "") from None
-                raise
+    # From choosing the folder until the rows are committed: were the folder changed between, the
+    # only copy of a picture would stay behind in the old one. Callers open no transaction.
+    with sync.using_folder():
+        rows = _seal_pictures(
+            entry_id, prepared, mode=mode, private=private, now=now or vault.clock.now()
+        )
+        with transaction.atomic():
+            vault_reads.get_entry(entry_id, mode=mode)
+            rows[0].is_primary = not private and selectors.main_image(entry_id, mode=mode) is None
+            for row, picture in zip(rows, prepared, strict=True):
+                try:
+                    with transaction.atomic():
+                        vault.insert_record(row)
+                except IntegrityError:
+                    duplicate = selectors.duplicate_error(entry_id, row.sha256, mode=mode)
+                    if duplicate is not None:
+                        raise duplicate(picture.file.name or "") from None
+                    raise
     return rows
 
 
@@ -299,6 +302,7 @@ def picture_problem(media: Media) -> str | None:
         errors.MediaCannotOpen,
         sync.NotSetUp,
         sync.NoSyncFolder,
+        sync.SyncFolderFailed,
     ) as error:
         return error.public_message
     return None

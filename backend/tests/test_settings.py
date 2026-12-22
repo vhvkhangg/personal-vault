@@ -1,10 +1,13 @@
 import importlib
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from django.conf import settings
 
 from config import env
+from shared.sync_folder import SYNC_FOLDER_FILENAME, write_sync_folder
 
 
 def test_tests_never_use_the_real_data_dir() -> None:
@@ -91,8 +94,10 @@ def test_check_folders_apart_refuses_equal_or_nested_folders(
     import re
 
     expected = (
-        "Thư mục đồng bộ (PV_SYNC_DIR) và thư mục dữ liệu (PV_DATA_DIR) không được trùng hay nằm "
-        "trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Sửa file .env rồi mở lại app."
+        "Thư mục đồng bộ (trong file sync-folder.txt) và thư mục dữ liệu (PV_DATA_DIR) không "
+        "được trùng hay nằm trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Xóa file "
+        "sync-folder.txt trong thư mục dữ liệu, hoặc sửa PV_DATA_DIR trong file .env, rồi mở "
+        "lại app."
     )
     with pytest.raises(ValueError, match=f"^{re.escape(expected)}$"):
         env.check_folders_apart(Path(f"{tmp_path}/{data_rel}"), Path(f"{tmp_path}/{sync_rel}"))
@@ -104,18 +109,68 @@ def test_check_folders_apart_accepts_siblings_and_missing_sync_folder(tmp_path: 
     env.check_folders_apart(tmp_path / "PV", None)
 
 
+@pytest.fixture
+def real_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temporary data dir for `prod`, which must make its own secret key there."""
+    monkeypatch.setattr(env, "_DOTENV", {})
+    monkeypatch.setenv("PV_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.delenv("PV_SECRET_KEY", raising=False)
+    (tmp_path / "data").mkdir()
+    return tmp_path / "data"
+
+
+def _start_prod() -> Any:
+    sys.modules.pop("config.settings.prod", None)  # run the file from the top, as a start does
+    return importlib.import_module("config.settings.prod")
+
+
+def test_prod_keeps_no_fixed_sync_folder_and_reads_the_kept_one(
+    real_data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert env.prod_sync_dir() is None
+    write_sync_folder(real_data, real_data.parent / "Drive")
+    monkeypatch.setenv("PV_SYNC_DIR", str(real_data.parent / "ignored"))
+    assert env.prod_sync_dir() == real_data.parent / "Drive"
+    assert _start_prod().SYNC_DIR is None
+
+
+def test_prod_exits_before_the_secret_key_when_the_folders_overlap(real_data: Path) -> None:
+    write_sync_folder(real_data, real_data / "Drive")
+    with pytest.raises(SystemExit) as stopped:
+        _start_prod()
+    assert stopped.value.code == env.FOLDERS_OVERLAP_MESSAGE
+    assert not (real_data / env.SIGNING_KEY_FILENAME).exists()
+
+
+def test_prod_exits_before_the_secret_key_when_the_kept_file_cannot_be_read(
+    real_data: Path,
+) -> None:
+    (real_data / SYNC_FOLDER_FILENAME).mkdir()  # reading a directory is an OSError
+    with pytest.raises(SystemExit) as stopped:
+        _start_prod()
+    assert stopped.value.code == (
+        "Không đọc được file sync-folder.txt trong thư mục dữ liệu. Đóng chương trình đang mở "
+        "file đó rồi mở lại app."
+    )
+    assert not (real_data / env.SIGNING_KEY_FILENAME).exists()
+
+
 def test_env_uses_stdlib_only_and_prod_checks_folders_before_creating_secret_key() -> None:
     import ast
-    import sys
 
     config_dir = Path(__file__).resolve().parents[1] / "config"
-    env_tree = ast.parse((config_dir / "env.py").read_text(encoding="utf-8"))
-    for node in ast.walk(env_tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                assert alias.name.split(".")[0] in sys.stdlib_module_names
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            assert node.module.split(".")[0] in sys.stdlib_module_names
+    # `env` may use the one shared module that is itself standard library only.
+    for path, allowed in (
+        (config_dir / "env.py", {"shared.sync_folder"}),
+        (config_dir.parent / "shared" / "sync_folder.py", set[str]()),
+    ):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name.split(".")[0] in sys.stdlib_module_names
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                known = node.module.split(".")[0] in sys.stdlib_module_names
+                assert known or node.module in allowed
 
     prod_tree = ast.parse((config_dir / "settings" / "prod.py").read_text(encoding="utf-8"))
     check_line: int | None = None

@@ -11,7 +11,7 @@ from django.db import connection
 from pytest_django.fixtures import Settings
 
 from apps.sync import adapters
-from apps.sync.tests.fakes import FakeCipher, FakeKeys, FakePower
+from apps.sync.tests.fakes import FakeCipher, FakeDriveFinder, FakeKeys, FakePower
 
 # The cipher and database copy the app ships with, taken before any test replaces them:
 # `real_cipher` puts this very object back, so a change to the default is tested.
@@ -78,9 +78,25 @@ def real_cipher(fast_cipher: None, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def drive(tmp_path: Path, settings: Settings) -> Path:
-    """A stand-in for the Drive folder; returns `PV-Sync` inside it."""
+    """A stand-in for the Drive folder, already made: no writer makes it. Returns `PV-Sync`
+    inside it, not made yet."""
     staging = tmp_path / "staging"
     staging.mkdir()
     settings.DATA_DIR = staging
     settings.SYNC_DIR = tmp_path / "drive"
+    settings.SYNC_DIR.mkdir()
     return tmp_path / "drive" / adapters.FOLDER_NAME
+
+
+@pytest.fixture
+def google(tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A computer in real use: the app keeps the folder itself (no fixed `SYNC_DIR`), has its
+    own data dir, and finds Google Drive. Returns the folder it proposes, not made yet."""
+    settings.SYNC_DIR = None
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    my_drive = tmp_path / "g" / "My Drive"
+    my_drive.mkdir(parents=True)
+    proposed = my_drive / "PersonalVault"
+    monkeypatch.setattr(adapters, "drive_finder", FakeDriveFinder(proposed))
+    return proposed

@@ -15,6 +15,7 @@ from apps.users.tests.test_privacy_http import FakeClock
 from apps.vault import services as vault
 from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
 from shared.privacy import PrivacyMode
+from shared.sync_folder import write_sync_folder
 from tests.helpers import make_owner_client, unlock
 
 URL = "/api/media"
@@ -211,6 +212,30 @@ def test_upload_and_picture_requests_report_setup_and_missing_file(
             400,
             {"detail": sync.NoSyncFolder.public_message},
         )
+
+
+def test_a_gone_sync_folder_answers_the_folder_error_and_is_not_made_again(
+    drive: Path, settings: Any, tmp_path: Path
+) -> None:
+    owner = make_owner_client()
+    unlock(owner)
+    entry = make_fiction("Synthetic entry with a gone folder")
+    [image] = services.add_media(
+        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False, now=T0
+    )
+    settings.SYNC_DIR = None
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    write_sync_folder(settings.DATA_DIR, tmp_path / "gone")
+    folder_error = (400, {"detail": "Không đọc hoặc ghi được thư mục đồng bộ."})
+    for response in (
+        owner.get(f"{URL}/{image.pk}/small"),
+        owner.get(f"{URL}/{image.pk}/file"),
+        owner.post(URL, {"entry": entry.pk, "files": upload(data=private_picture())}),
+    ):
+        assert (response.status_code, response.json()) == folder_error
+    assert folder_error[1]["detail"] in owner.get("/admin/media/media/").content.decode()
+    assert not (tmp_path / "gone").exists()
 
 
 def test_upload_requires_session_and_csrf() -> None:

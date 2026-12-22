@@ -52,7 +52,7 @@ from apps.sync.services.lost import (
     record_applied_change,
     settle_taken_hides,
 )
-from apps.sync.services.secrets import load_keys
+from apps.sync.services.secrets import folder_errors, load_keys
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.replica import (
@@ -919,7 +919,8 @@ def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBun
 def apply_received(*, now: datetime) -> int:
     """Replay own history first, then apply peer bundles in separate transactions."""
     loaded = load_keys()
-    folder = adapters.sync_folder()
+    with folder_errors():
+        folder = adapters.sync_folder()
     if loaded is None or folder is None:
         return 0
     secret = loaded.ring

@@ -149,7 +149,7 @@ def test_load_keys_writes_missing_file_for_ring_key_and_never_rewrites_it(
     keys.set(K1)
     # No Machine yet: load_keys reads only and writes nothing.
     assert services.load_keys() == services.Keys(ring=K1, sealing=None)
-    assert not base.exists()
+    assert list(base.iterdir()) == []
 
     services.set_machine_name("desktop")
     loaded = services.load_keys()
@@ -170,7 +170,6 @@ def test_load_keys_reads_file_only_drive_clash_copy_and_unions_with_older_sealin
     keys: FakeKeys, drive: Path
 ) -> None:
     base = drive.parent
-    base.mkdir(parents=True)
     services.set_machine_name("desktop")
     # Drive clash copy name is read.
     clash = base / "PV-Chia-khoa-20261222-AAAAAAAA (1).txt"
@@ -253,7 +252,6 @@ def test_old_passphrase_in_ring_is_never_published_to_a_key_file(
     keys: FakeKeys, drive: Path
 ) -> None:
     base = drive.parent
-    base.mkdir(parents=True)
     services.set_machine_name("desktop")
     legacy = "passphrase cu cua may nay"
     keys.set(legacy)
@@ -276,7 +274,6 @@ def test_ring_keeps_at_most_15_oldest_keys_while_later_files_still_open(
     keys: FakeKeys, drive: Path
 ) -> None:
     base = drive.parent
-    base.mkdir(parents=True)
     services.set_machine_name("desktop")
     all_twenty = [_key(i) for i in range(20)]
     for key in all_twenty:
@@ -297,15 +294,17 @@ def test_unreadable_folder_leaves_ring_as_is_and_keeps_opening(
 ) -> None:
     blocked = tmp_path / "not-a-dir"
     blocked.write_text("blocked", encoding="utf-8")
+    services.set_machine_name("desktop")  # a new name is checked against a readable folder
     settings.SYNC_DIR = blocked
-    services.set_machine_name("desktop")
     keys.set(K1)
 
     loaded = services.load_keys()
     assert loaded == services.Keys(ring=K1, sealing=None)
     assert keys.get() == K1
     assert services.open_secret(adapters.seal(b"ok", K1)) == b"ok"
-    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is True
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == (
+        "có ở máy này; chưa đọc được thư mục đồng bộ"
+    )
 
 
 @pytest.mark.django_db
@@ -323,7 +322,6 @@ def test_ring_write_failure_is_logged_without_key_and_does_not_fail(
     keys: FakeKeys, drive: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     base = drive.parent
-    base.mkdir(parents=True)
     services.set_machine_name("desktop")
     adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
 
@@ -346,7 +344,6 @@ def test_real_credential_manager_translates_plain_backend_exception_on_set(
         pass
 
     base = drive.parent
-    base.mkdir(parents=True)
     services.set_machine_name("desktop")
     adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
 
@@ -385,6 +382,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     laptop_backup = laptop_base / adapters.BACKUP_FOLDER_NAME
     laptop_media_keys = laptop_base / adapters.MEDIA_FOLDER_NAME / "keys"
     laptop_key = sync_keys.make_key(T2)
+    laptop_base.mkdir()
     adapters.write_key_file(
         laptop_base, sync_keys.key_file_name(laptop_key), sync_keys.key_file_text(laptop_key)
     )
@@ -581,7 +579,6 @@ def test_load_keys_reads_valid_file_beside_non_utf8_file_and_key_named_directory
     keys: FakeKeys, drive: Path
 ) -> None:
     base = drive.parent
-    base.mkdir(parents=True)
     services.set_machine_name("desktop")
     adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
     (base / "PV-Chia-khoa-x.txt").write_bytes(b"\xff\xfe\x00\x80")

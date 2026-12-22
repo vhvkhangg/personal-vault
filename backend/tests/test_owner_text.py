@@ -467,7 +467,7 @@ def test_assistant_lookup_has_the_specified_reason_and_direction_texts() -> None
     }
 
 
-FORBIDDEN_OWNER_TERMS = re.compile(r"passphrase|sync_setup", re.IGNORECASE)
+FORBIDDEN_OWNER_TERMS = re.compile(r"passphrase|sync_setup|PV_SYNC_DIR", re.IGNORECASE)
 
 
 def _owner_texts() -> Iterator[tuple[str, str]]:
@@ -513,9 +513,10 @@ def _owner_texts() -> Iterator[tuple[str, str]]:
         yield template.relative_to(apps_dir).as_posix(), template.read_text(encoding="utf-8")
 
 
-def test_owner_text_never_mentions_passphrase_or_sync_setup() -> None:
+def test_owner_text_never_mentions_passphrase_sync_setup_or_pv_sync_dir() -> None:
     assert FORBIDDEN_OWNER_TERMS.search("Nhập lại passphrase")
     assert FORBIDDEN_OWNER_TERMS.search("chạy sync_setup")
+    assert FORBIDDEN_OWNER_TERMS.search("thêm PV_SYNC_DIR vào file .env")
     offenders = [
         f"{where}: {text}" for where, text in _owner_texts() if FORBIDDEN_OWNER_TERMS.search(text)
     ]

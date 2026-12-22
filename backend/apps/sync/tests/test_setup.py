@@ -162,12 +162,12 @@ def test_turn_on_refuses_when_identity_file_or_folder_is_unreadable(
         def read(self, name: str) -> bytes:
             raise OSError("Drive placeholder not downloaded")
 
-    monkeypatch.setattr(adapters, "sync_folder", lambda: UnreadableFolder(drive))
+    monkeypatch.setattr(adapters, "SyncFolder", UnreadableFolder)
     with pytest.raises(services.FolderUnreadable) as exc:
         services.turn_on(name="desktop", now=NOW)
     assert exc.value.public_message == (
         "Chưa đọc được file của máy “laptop” trong thư mục đồng bộ. "
-        "Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
+        "Đợi Google Drive tải xong rồi bấm lại; chưa lưu gì."
     )
     assert keys.get() is None
     assert not Machine.objects.exists()
@@ -329,8 +329,7 @@ def test_turn_on_refuses_when_key_file_cannot_be_written_and_saves_nothing(
 def test_turn_on_refuses_when_key_file_readback_does_not_hold_key(
     keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def write_corrupt(path: Path, data: bytes) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    def write_corrupt(path: Path, data: bytes, *, base: Path) -> None:
         path.write_bytes(b"corrupted on disk without key")
 
     monkeypatch.setattr(adapters, "write_new_file", write_corrupt)
@@ -409,24 +408,25 @@ def test_turn_on_refuses_when_key_file_is_empty_or_non_utf8(
 
 
 @pytest.mark.django_db
-def test_key_set_only_counts_generated_key_in_this_machines_ring(
+def test_key_text_only_counts_generated_key_in_this_machines_ring(
     keys: FakeKeys, drive: Path
 ) -> None:
     # A second machine not yet turned on sees key files in Drive, not in its own ring.
     _write_key_file(drive.parent, KEY_1)
-    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is False
-    client = make_owner_client()
-    unlock(client)
-    assert "Chìa khóa: chưa có" in client.get("/admin/sync/machine/").content.decode()
+    not_here = "có trong thư mục đồng bộ, chưa có ở máy này (app tự lấy ở lần đồng bộ tới)"
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == not_here
 
     # A legacy non-generated passphrase line alone does not count either.
     keys.set("old passphrase line")
-    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is False
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == not_here
 
     # Turning on stores the generated key in this machine's ring.
     services.turn_on(name="laptop", now=NOW)
-    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is True
-    assert "Chìa khóa: có ở máy này" in client.get("/admin/sync/machine/").content.decode()
+    both = "có ở máy này và trong thư mục đồng bộ"
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == both
+    client = make_owner_client()
+    unlock(client)
+    assert f"Chìa khóa: {both}" in client.get("/admin/sync/machine/").content.decode()
 
 
 @pytest.mark.django_db
@@ -436,7 +436,7 @@ def test_admin_shows_key_status_and_never_exposes_key(keys: FakeKeys, drive: Pat
     unlock(client)
 
     before = client.get("/admin/sync/machine/").content.decode()
-    assert "Chìa khóa: chưa có" in before
+    assert 'value="Bật đồng bộ"' in before
     assert "passphrase" not in before.casefold()
     assert "sync_setup" not in before
 

@@ -55,7 +55,7 @@ def test_the_button_before_set_up_changes_nothing(keys: FakeKeys, drive: Path) -
     unlock(client)
     assert client.post(BUTTON).status_code == 302
     assert not drive.exists()
-    assert "chưa đặt tên" in client.get("/admin/sync/machine/").content.decode()
+    assert 'value="Bật đồng bộ"' in client.get("/admin/sync/machine/").content.decode()
 
 
 @pytest.mark.django_db

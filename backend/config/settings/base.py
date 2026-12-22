@@ -147,9 +147,9 @@ LOGGING = {
 # module that forgets to set it gets an entry of its own, never the real sync keys.
 SYNC_KEY_SERVICE = "PersonalVault-unset"
 
-# The folder that holds `PV-Sync` (docs/modules/sync.md → Slice 3). None: sync is not
-# set up; only `prod` names the real one in Google Drive, `dev` has its own, tests set a
-# temp dir where they need one.
+# A fixed folder that holds `PV-Sync` (docs/modules/sync.md → Turning on from the page).
+# None, as in `prod`: the app keeps the folder the owner chose in the data dir. `dev` has
+# its own fixed one; tests set a temp dir where they need one.
 SYNC_DIR: Path | None = None
 
 # Sync by itself at start and every 15 minutes (docs/modules/sync.md → Slice 4): only

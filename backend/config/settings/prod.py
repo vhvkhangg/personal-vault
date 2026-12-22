@@ -8,9 +8,11 @@ from config.settings.base import ANSWER_MODEL, EMBED_MODEL, sqlite_database
 
 DATA_DIR = env.prod_data_dir()
 REAL_DATA_DIR = DATA_DIR
-SYNC_DIR = env.prod_sync_dir()  # the real Drive folder, from the owner settings
+# `SYNC_DIR` stays None: the app keeps the real Drive folder itself (sync-folder.txt).
 try:
-    env.check_folders_apart(DATA_DIR, SYNC_DIR)
+    env.check_folders_apart(DATA_DIR, env.prod_sync_dir())
+except OSError:
+    raise SystemExit(env.SYNC_FOLDER_UNREADABLE_MESSAGE) from None
 except ValueError as error:
     raise SystemExit(str(error)) from None
 SECRET_KEY = env.load_or_create_secret_key(DATA_DIR)

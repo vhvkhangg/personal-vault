@@ -1,10 +1,11 @@
-"""Sync status in admin (PRIVATE-mode tool), read-only: sync is turned on with
-`manage.py sync_setup` (no passphrase: the app makes the key or takes it from the key
-files), and the page says only whether this machine has a key, never the key. The
-status is rendered on the page itself (never kept in the messages store, which could
-outlive a lock), so it shows before set-up too, and nothing is kept on the shared admin
-object between requests. The "Đồng bộ ngay" button (slice 3) shows its outcome through
-that same status: the last bundle sent, what arrived, any problem.
+"""Sync in admin (PRIVATE-mode tool). The "Máy này" page turns sync on, renames the
+machine and changes its folder (docs/modules/sync.md → Turning on from the page (S5b)):
+thin POST views over the services, whose refusals render the same page again with what was
+typed. It says only where the key is, never the key; a path is never in a URL. The status is
+rendered on the page itself (never kept in the messages store, which could outlive a lock),
+so it shows before set-up too, and nothing is kept on the shared admin object between
+requests. The "Đồng bộ ngay" button (slice 3) shows its outcome through that same status:
+the last bundle sent, what arrived, any problem.
 
 The conflict queue (slice 4): both versions side by side, from the PRIVATE-mode
 selector, and (slice 5) two POST views that resolve it, "Giữ bản máy này" and "Lấy bản máy
@@ -17,9 +18,11 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
+from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError
@@ -29,14 +32,41 @@ from django.template.response import TemplateResponse
 from django.urls import URLPattern, path, reverse
 from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_variables
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.sync import selectors, services
+from apps.sync.forms import ChooseFolderForm, LookFolderForm, RenameForm, TurnOnForm
 from apps.sync.models import Conflict, Machine, ProblemKind
 from apps.vault import services as vault
 from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.selectors import record_label
 from shared.privacy import PrivacyMode, request_mode
+
+_REFUSED = (services.SetupError, services.SyncError)
+_get_or_post = require_http_methods(["GET", "HEAD", "POST"])
+
+
+def _private_only(request: HttpRequest) -> None:
+    if request_mode(request) is not PrivacyMode.PRIVATE:
+        raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
+
+
+def _turn_on_context(
+    status: selectors.MachineStatus,
+    *,
+    folder: Path | None = None,
+    path: str = "",
+    name: str | None = None,
+) -> dict[str, Any]:
+    """What turning on shows: the folders found, `folder` first, and a name (as typed, else
+    the proposed one)."""
+    choices = services.folder_choices(extra=folder)
+    shown_name = choices.proposed_name if name is None else name
+    return {
+        "turn_on_form": TurnOnForm(choices=choices, initial={"name": shown_name}),
+        "path_form": LookFolderForm(initial={"path": path}),
+        "folder_fixed": status.folder_fixed,
+    }
 
 
 @admin.register(Machine)
@@ -47,10 +77,114 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
+        mode = request_mode(request)
+        status = selectors.machine_status(mode=mode)
+        context: dict[str, Any] = {"sync_status": status, **(extra_context or {})}
+        if mode is PrivacyMode.PRIVATE:
+            if status.name is None and "turn_on_form" not in context:
+                context |= _turn_on_context(status)
+            if services.can_rename():
+                context.setdefault("rename_form", RenameForm(initial={"name": status.name}))
+            else:
+                context.pop("rename_form", None)  # refused in a page left open since
+        return super().changelist_view(request, context)
+
+    def turn_on_view(self, request: HttpRequest) -> HttpResponse:
+        _private_only(request)
+        typed, name = request.POST.get("folder", ""), request.POST.get("name", "")
+        folder: Path | None = None
+        try:
+            folder = services.accepted_folder(typed)
+            machine = services.turn_on(folder=folder, name=name, now=vault.clock.now())
+        except services.AlreadyTurnedOn as refused:  # the page has the button it names
+            return self.changelist_view(request, {"setup_error": refused.public_message})
+        except _REFUSED as refused:
+            return self._choice_page(request, refused, folder=folder, typed=typed, name=name)
+        first_sync = (
+            "Lần đồng bộ đầu tự chạy trong 15 phút tới; muốn chạy ngay thì bấm “Đồng bộ ngay”."
+            if settings.SYNC_AUTOMATIC
+            else "Bấm “Đồng bộ ngay” để đồng bộ lần đầu."
+        )
+        messages.success(request, f"Đã bật đồng bộ cho máy “{machine.name}”. {first_sync}")
+        return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
+
+    def look_folder_view(self, request: HttpRequest) -> HttpResponse:
+        """Show one more folder, first and chosen, on the page the form came from, with the
+        machine name typed there."""
+        _private_only(request)
+        typed, name = request.POST.get("path", ""), request.POST.get("name")
+        try:
+            folder = services.accepted_folder(typed)
+        except services.SetupError as refused:
+            return self._choice_page(request, refused, typed=typed, name=name)
+        return self._choice_page(request, folder=folder, name=name)
+
+    def folder_view(self, request: HttpRequest) -> HttpResponse:
+        """Choose another folder for a machine already set up."""
+        _private_only(request)
+        changelist = HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
+        if request.method != "POST":
+            status = selectors.machine_status(mode=request_mode(request))
+            return changelist if status.name is None else self._choice_page(request)
+        typed = request.POST.get("folder", "")
+        folder: Path | None = None
+        try:
+            folder = services.accepted_folder(typed)
+            services.change_folder(folder=folder, now=vault.clock.now())
+        except _REFUSED as refused:
+            return self._choice_page(request, refused, folder=folder, typed=typed)
+        messages.success(request, "Đã đổi thư mục đồng bộ.")
+        return changelist
+
+    def rename_view(self, request: HttpRequest) -> HttpResponse:
+        _private_only(request)
+        typed = request.POST.get("name", "")
+        try:
+            machine = services.rename_machine(typed)
+        except _REFUSED as refused:
+            context = {
+                "setup_error": refused.public_message,
+                "rename_form": RenameForm(initial={"name": typed}),
+            }
+            return self.changelist_view(request, context)
+        messages.success(request, f"Đã đổi tên máy thành “{machine.name}”.")
+        return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
+
+    def _choice_page(
+        self,
+        request: HttpRequest,
+        refused: services.SetupError | services.SyncError | None = None,
+        *,
+        folder: Path | None = None,
+        typed: str = "",
+        name: str | None = None,
+    ) -> HttpResponse:
+        """The page that offers folders, `folder` first; a refused path stays in its field."""
         status = selectors.machine_status(mode=request_mode(request))
-        return super().changelist_view(request, {**(extra_context or {}), "sync_status": status})
+        path = typed if folder is None else ""
+        error = "" if refused is None else refused.public_message
+        if status.name is None:
+            context = _turn_on_context(status, folder=folder, path=path, name=name)
+            return self.changelist_view(request, {**context, "setup_error": error})
+        chosen = status.folder_state is not selectors.FolderState.NONE
+        return TemplateResponse(
+            request,
+            "sync/folder.html",
+            {
+                **self.admin_site.each_context(request),
+                "title": "Đổi thư mục đồng bộ" if chosen else "Chọn thư mục đồng bộ",
+                "setup_error": error,
+                "folder_form": ChooseFolderForm(choices=services.folder_choices(extra=folder)),
+                "path_form": LookFolderForm(initial={"path": path}),
+                "folder_fixed": status.folder_fixed,
+            },
+        )
 
     def get_urls(self) -> list[URLPattern]:
+        turn_on = self.admin_site.admin_view(require_POST(self.turn_on_view))
+        look_folder = self.admin_site.admin_view(require_POST(self.look_folder_view))
+        rename = self.admin_site.admin_view(require_POST(self.rename_view))
+        folder = self.admin_site.admin_view(_get_or_post(self.folder_view))
         sync_now = self.admin_site.admin_view(require_POST(self.sync_now_view))
         backup_now = self.admin_site.admin_view(require_POST(self.backup_now_view))
         ask_resend = self.admin_site.admin_view(require_POST(self.ask_resend_view))
@@ -58,6 +192,10 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
             path("sync-now/", sync_now, name="sync_sync_now"),
             path("backup-now/", backup_now, name="sync_backup_now"),
             path("ask-resend/", ask_resend, name="sync_ask_resend"),
+            path("turn-on/", turn_on, name="sync_turn_on"),
+            path("look-folder/", look_folder, name="sync_look_folder"),
+            path("rename/", rename, name="sync_rename"),
+            path("folder/", folder, name="sync_folder"),
             *super().get_urls(),
         ]
 

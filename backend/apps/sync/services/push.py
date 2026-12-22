@@ -10,7 +10,6 @@ N+1.
 
 from __future__ import annotations
 
-import threading
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -23,6 +22,7 @@ from apps.sync import bundle, records
 from apps.sync.models import Machine, OutgoingBundle, ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.services import backup, transfer
 from apps.sync.services.apply import apply_received
+from apps.sync.services.lock import SyncBusy, sync_lock
 from apps.sync.services.lost import (
     declare_give_up,
     last_received_sequence,
@@ -30,10 +30,6 @@ from apps.sync.services.lost import (
     recovery_push,
 )
 from apps.vault import services as vault
-
-
-class SyncBusy(transfer.SyncError):
-    public_message = "Đang đồng bộ; thử lại sau ít giây."
 
 
 @dataclass(frozen=True)
@@ -164,7 +160,7 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
         asks={ask.machine: ask.from_sequence for ask in recovery.asks},
     )
     # Pattern: transactional outbox. Commit push bookkeeping and the sealed bundle together;
-    # another process may have pushed while this one sealed (`_running` is per-process).
+    # another process may have pushed while this one sealed (`sync_lock` is per-process).
     with transaction.atomic():
         if (
             OutgoingBundle.objects.exists()
@@ -192,20 +188,11 @@ def push(*, now: datetime) -> int | None:
     return sent if sent is not None else delivered
 
 
-# One sync at a time in this process (timer and button). Cross-process races (manage.py
-# sync_now) are caught by the Machine.sequence and OutgoingBundle check when committing.
-_running = threading.Lock()
-
-
 @sensitive_variables()
 def sync_now(*, now: datetime) -> SyncResult:
     """Deliver any waiting bundle, receive own history, then push, pull and apply."""
-    if not _running.acquire(blocking=False):
-        raise SyncBusy
-    try:
+    with sync_lock():
         return _sync_now(now=now)
-    finally:
-        _running.release()
 
 
 @sensitive_variables()

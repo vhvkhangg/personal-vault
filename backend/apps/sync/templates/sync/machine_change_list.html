@@ -1,9 +1,29 @@
 {% extends "admin/change_list.html" %}
 {% block content_title %}{{ block.super }}
-<p>Máy này: {{ sync_status.name|default:"chưa đặt tên" }}
- · Chìa khóa: {% if sync_status.key_set %}có ở máy này{% else %}chưa có{% endif %}
- · thư mục đồng bộ: {% if sync_status.folder_set %}đã đặt{% else %}chưa đặt (PV_SYNC_DIR){% endif %}
+{% if setup_error %}<p class="errornote" role="alert">{{ setup_error }}</p>{% endif %}
+{% if turn_on_form %}
+<h2>Bật đồng bộ</h2>
+{% url 'admin:sync_turn_on' as turn_on_url %}
+{% url 'admin:sync_machine_changelist' as here %}
+{% include "sync/_folder_choice.html" with form=turn_on_form action=turn_on_url button="Bật đồng bộ" again=here %}
+{% else %}
+<p>Máy này: {{ sync_status.name }}
+ · Chìa khóa: {{ sync_status.key_text }}
  · thay đổi chờ gửi: {{ sync_status.waiting }}</p>
+{% if sync_status.folder_state == "gone" %}
+{% if sync_status.folder %}
+<p class="errornote">Không thấy thư mục đồng bộ “{{ sync_status.folder }}”. Mở Google Drive rồi tải lại trang; nếu thư mục đã chuyển chỗ, bấm “Đổi thư mục”; nếu lỡ xóa, lấy lại từ thùng rác của Google Drive.</p>
+{% else %}
+<p class="errornote">Không đọc hoặc ghi được thư mục đồng bộ.</p>
+{% endif %}
+{% endif %}
+<p>Thư mục đồng bộ: {% if sync_status.folder %}{{ sync_status.folder }}{% elif sync_status.folder_state == "none" %}chưa chọn{% else %}chưa đọc được{% endif %}
+{% if not sync_status.folder_fixed %} · <a href="{% url 'admin:sync_folder' %}">{% if sync_status.folder_state == "none" %}Chọn thư mục{% else %}Đổi thư mục{% endif %}</a>{% endif %}</p>
+{% if rename_form %}
+<form method="post" action="{% url 'admin:sync_rename' %}">{% csrf_token %}
+{{ rename_form.as_div }}
+<input type="submit" value="Đổi tên"></form>
+{% endif %}
 <p>Gói gửi gần nhất: {% if sync_status.sequence %}số {{ sync_status.sequence }}, lúc {{ sync_status.last_push_at }}{% else %}chưa có{% endif %}</p>
 {% for other in sync_status.others %}
 <p>Từ {{ other.name }}: đã nhận {{ other.received }} gói, {{ other.waiting }} gói chờ áp dụng{% if other.given_up %}, {{ other.given_up }} gói đã bỏ qua{% endif %}.</p>
@@ -31,4 +51,5 @@
 {% endif %}
 <form method="post" action="{% url 'admin:sync_backup_now' %}">{% csrf_token %}
 <input type="submit" value="Sao lưu ngay"></form>
+{% endif %}
 {% endblock %}

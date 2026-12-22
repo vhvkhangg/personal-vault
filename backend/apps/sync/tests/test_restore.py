@@ -77,6 +77,8 @@ def _save_test_db(path: Path) -> None:
 
 
 def _load_test_db(path: Path) -> None:
+    """Go on with another copy of the database. A test that then plays the laptop names the
+    row directly: the service never renames a machine its folder already knows."""
     with closing(sqlite3.connect(path)) as restored:
         restored.backup(connection.connection)
 
@@ -257,8 +259,8 @@ def test_after_restore_own_history_catches_up_with_the_other_machine(
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    # The laptop goes on: its identity file is already in the folder, so no naming here.
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 6
     update_fiction(unsent.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 12})
     assert services.sync_now(now=NOW).sent is not None
@@ -431,7 +433,7 @@ def test_own_give_up_recovers_only_the_tail_the_peer_applied(
     lost = drive / "desktop-000004.age"
     sealed = lost.read_bytes()
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
+    Machine.objects.update(name="laptop")
     if not peer_has_tail:
         lost.unlink()
     assert services.sync_now(now=NOW).applied == (5 if peer_has_tail else 3)
@@ -546,7 +548,7 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
+    Machine.objects.update(name="laptop")
     assert services.sync_now(now=NOW).applied == 3
     _save_test_db(peer_db)
     (drive / "desktop-000002.age").unlink()
@@ -650,8 +652,8 @@ def test_held_change_reaches_the_writer_after_the_first_send_back_snapshot(
     assert services.push(now=NOW) is None
 
     _load_test_db(writer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    # The laptop goes on: its identity file is already in the folder, so no naming here.
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert not Entry.objects.filter(pk=held.pk).exists()
     services.pull(now=NOW)
     assert services.apply_received(now=NOW) == (2 if first_reply == "empty" else 3)
@@ -730,7 +732,7 @@ def test_own_restore_public_edit_cannot_drop_a_waiting_hide_on_the_peer(
     _save_test_db(desktop_db)
 
     _load_test_db(laptop_start)
-    services.set_machine_name("laptop")
+    Machine.objects.update(name="laptop")
     for number in range(1, 4):
         make_fiction(f"CANARY-PRIVATE laptop history {number}")
         assert services.sync_now(now=NOW).sent == number
@@ -1802,8 +1804,8 @@ def test_restore_clears_unsent_resend_covered_by_later_edit_and_peer_accepts_nex
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    # The laptop goes on: its identity file is already in the folder, so no naming here.
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 3
     assert Media.objects.get(pk=photo.pk).rev == rev_s
     _save_test_db(peer_db)
@@ -2119,8 +2121,7 @@ def test_push_sends_a_local_hide_even_with_an_open_own_conflict(
     assert Conflict.objects.filter(machine="desktop", entity_id=story.pk, closed_at=None).exists()
     _save_test_db(restore_files)
     _load_test_db(blank)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     services.sync_now(now=NOW)
     assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     peer = restore_files.with_name("peer.sqlite3")

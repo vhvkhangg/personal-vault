@@ -13,12 +13,12 @@ command. Errors are fixed texts, never a record value or the passphrase.
 from __future__ import annotations
 
 import logging
-from collections.abc import Collection, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
+from pathlib import Path
 from uuid import UUID
 
 from django.db import DatabaseError, transaction
@@ -54,6 +54,7 @@ from apps.sync.services.lost import (
 from apps.sync.services.secrets import (
     Keys,
     load_keys,
+    require_keys,
 )
 from apps.sync.services.secrets import (
     NotSetUp as NotSetUp,
@@ -64,6 +65,9 @@ from apps.sync.services.secrets import (
 from apps.sync.services.secrets import (
     SyncFolderFailed as SyncFolderFailed,
 )
+from apps.sync.services.secrets import (
+    folder_errors as folder_errors,
+)
 from apps.vault import services as vault
 
 logger = logging.getLogger("sync.transfer")
@@ -71,7 +75,7 @@ _FRESH_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 class NoSyncFolder(SyncError):
-    public_message = "Chưa đặt thư mục đồng bộ: thêm PV_SYNC_DIR vào file .env."
+    public_message = "Chưa chọn thư mục đồng bộ: mở trang Đồng bộ để chọn."
 
 
 class SameMachineName(SyncError):
@@ -141,24 +145,32 @@ class Session:
     names: list[str]
 
 
-@contextmanager
-def folder_errors() -> Iterator[None]:
-    try:
-        yield
-    except OSError:
-        raise SyncFolderFailed from None
+def base_dir() -> Path:
+    """The sync base folder, for a module that keeps its own files beside `PV-Sync`."""
+    with folder_errors():
+        base = adapters.sync_base_dir()
+    if base is None:
+        raise NoSyncFolder
+    return base
+
+
+def require_folder() -> adapters.SyncFolder:
+    """`PV-Sync`, or the error that says why there is none: never chosen, or gone."""
+    with folder_errors():
+        folder = adapters.sync_folder()
+    if folder is None:
+        raise NoSyncFolder
+    return folder
 
 
 @sensitive_variables()
 def open_session(*, now: datetime) -> Session:
     """This machine, set up, with its name claimed in the folder."""
     machine = Machine.objects.first()
-    loaded = load_keys()
-    if machine is None or loaded is None:
+    if machine is None:
         raise NotSetUp
-    folder = adapters.sync_folder()
-    if folder is None:
-        raise NoSyncFolder
+    folder = require_folder()  # before the keys: a gone folder also hides the key files
+    loaded = require_keys()
     with folder_errors():
         session = Session(machine=machine, keys=loaded, folder=folder, names=folder.names())
         _claim_name(session, now=now)
@@ -184,7 +196,10 @@ def check_folder_passphrase(
 ) -> IdentityCheck:
     """Check whether `secret` opens every identity file in the sync folder."""
     if folder is None:
-        folder = adapters.sync_folder()
+        try:
+            folder = adapters.sync_folder()
+        except OSError:
+            return IdentityCheck(IdentityCheckStatus.UNREADABLE)
     if folder is None:
         return IdentityCheck(IdentityCheckStatus.NO_FOLDER)
     if names is None:
@@ -228,10 +243,10 @@ def _check_peer_identities(
 @sensitive_variables()
 def check_sealing_passphrase(machine: Machine, *, secret: str) -> None:
     """Verify this machine's own identity file (when present) or peer files before sealing."""
-    folder = adapters.sync_folder()
-    if folder is None:
-        return
     with folder_errors():
+        folder = adapters.sync_folder()
+        if folder is None:
+            return
         names = folder.names()
         if bundle.machine_file_name(machine.name) in names:
             _check_machine_claim(folder, machine.name, machine.machine_id, secret=secret)
@@ -284,10 +299,20 @@ def _check_machine_claim(
 
 
 @sensitive_variables()
+def holds_machine(
+    folder: adapters.SyncFolder, machine: str, machine_id: UUID, *, secret: str
+) -> bool:
+    """Whether `folder` has this machine's identity file, checked to be ours; an `OSError`
+    surfaces."""
+    if bundle.machine_file_name(machine) not in folder.names():
+        return False
+    _check_machine_claim(folder, machine, machine_id, secret=secret)
+    return True
+
+
+@sensitive_variables()
 def claim_backup_owner(machine: Machine, *, keys: Keys, now: datetime) -> None:
-    folder = adapters.sync_folder()
-    if folder is None:
-        raise NoSyncFolder
+    folder = require_folder()
     with folder_errors():
         _claim_name(
             Session(machine=machine, keys=keys, folder=folder, names=folder.names()), now=now
@@ -296,14 +321,9 @@ def claim_backup_owner(machine: Machine, *, keys: Keys, now: datetime) -> None:
 
 @sensitive_variables()
 def check_restored_owner(machine: str, machine_id: UUID, *, secret: str) -> bool:
-    folder = adapters.sync_folder()
-    if folder is None:
-        raise NoSyncFolder
+    folder = require_folder()
     with folder_errors():
-        if bundle.machine_file_name(machine) not in folder.names():
-            return False
-        _check_machine_claim(folder, machine, machine_id, secret=secret)
-    return True
+        return holds_machine(folder, machine, machine_id, secret=secret)
 
 
 def highest_own(session: Session) -> int:
@@ -741,9 +761,7 @@ def _restore_session(*, secret: str) -> Session:
     machine = Machine.objects.first()
     if machine is None:
         raise NotSetUp
-    folder = adapters.sync_folder()
-    if folder is None:
-        raise NoSyncFolder
+    folder = require_folder()
     with folder_errors():
         return Session(
             machine=machine,
@@ -802,9 +820,7 @@ def deliver_offline_outgoing(machine: str, *, sequence: int, data: bytes, secret
     with SameMachineName. Unreadable file at the same number: leave it alone so catch-up
     reports that number lost as usual.
     """
-    folder = adapters.sync_folder()
-    if folder is None:
-        raise NoSyncFolder
+    folder = require_folder()
     state = inspect_outgoing_file(
         folder, machine=machine, sequence=sequence, data=data, secret=secret
     )

@@ -75,6 +75,16 @@ class FakePower:
         return self.battery
 
 
+class FakeDriveFinder:
+    """A `DriveFinder` that never looks at a real drive: it finds what the test gives it."""
+
+    def __init__(self, *found: Path) -> None:
+        self.found = list(found)
+
+    def candidates(self) -> list[Path]:
+        return list(self.found)
+
+
 class FakeCipher:
     """A fast `Cipher` with age's contract (a wrong passphrase or a damaged file does not
     open) but no secrecy: the data stays readable. Tests about the file itself use the

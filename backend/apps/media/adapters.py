@@ -8,14 +8,13 @@ from io import BytesIO
 from pathlib import Path
 from typing import Protocol
 
-from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
 from pyrage import DecryptError, decrypt, encrypt, x25519  # type: ignore[import-untyped]
 
 from apps.media.errors import DamagedPicture, MediaCannotOpen, NotAPicture, TooManyPixels
 from apps.media.models import ContentType
-from apps.sync.services import NoSyncFolder
+from apps.sync.services import base_dir
 from shared.files import write_new_file
 
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
@@ -40,13 +39,13 @@ class MediaFolder:
         return (self.path / rel).is_file()
 
     def write_new(self, rel: str, data: bytes) -> None:
-        write_new_file(self.path / rel, data)
+        base_dir()  # raises when the sync folder went meanwhile: it is never made again here
+        write_new_file(self.path / rel, data, base=self.path.parent)
 
 
 def media_folder() -> MediaFolder:
-    if settings.SYNC_DIR is None:
-        raise NoSyncFolder
-    return MediaFolder(Path(settings.SYNC_DIR) / "PV-Media")
+    """`PV-Media` in the sync folder, or sync's own error when there is none or it is gone."""
+    return MediaFolder(base_dir() / "PV-Media")
 
 
 class KeyCipher(Protocol):

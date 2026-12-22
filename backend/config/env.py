@@ -2,8 +2,8 @@
 
 A tiny parser instead of a dependency: the file only holds `KEY=value` lines.
 Real environment variables win over `.env`, so CI and tests can override values.
-Stdlib only: the `guard_paths` hook imports this module to find the protected dirs, so
-the app and the hook always agree on where the real data lives.
+Stdlib only (`shared.sync_folder` included): the `guard_paths` hook imports this module to
+find the protected dirs, so the app and the hook always agree on where the real data lives.
 """
 
 from __future__ import annotations
@@ -12,30 +12,24 @@ import os
 import secrets
 from pathlib import Path
 
+from shared.sync_folder import folders_overlap, read_sync_folder
+
 REPO_DIR = Path(__file__).resolve().parents[2]
 SIGNING_KEY_FILENAME = "secret_key.txt"
 FOLDERS_OVERLAP_MESSAGE = (
-    "Thư mục đồng bộ (PV_SYNC_DIR) và thư mục dữ liệu (PV_DATA_DIR) không được trùng hay nằm "
-    "trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Sửa file .env rồi mở lại app."
+    "Thư mục đồng bộ (trong file sync-folder.txt) và thư mục dữ liệu (PV_DATA_DIR) không được "
+    "trùng hay nằm trong nhau, vì dữ liệu chưa khóa sẽ lên Google Drive. Xóa file "
+    "sync-folder.txt trong thư mục dữ liệu, hoặc sửa PV_DATA_DIR trong file .env, rồi mở lại app."
 )
-
-
-def _folder_parts(path: Path) -> tuple[str, ...]:
-    resolved = path.resolve(strict=False)
-    return tuple(part.casefold() for part in resolved.parts)
+SYNC_FOLDER_UNREADABLE_MESSAGE = (
+    "Không đọc được file sync-folder.txt trong thư mục dữ liệu. Đóng chương trình đang mở file "
+    "đó rồi mở lại app."
+)
 
 
 def check_folders_apart(data_dir: Path, sync_dir: Path | None) -> None:
     """Refuse equal or nested data and sync folders (resolved, case ignored)."""
-    if sync_dir is None:
-        return
-    data_parts = _folder_parts(data_dir)
-    sync_parts = _folder_parts(sync_dir)
-    if (
-        data_parts == sync_parts
-        or data_parts[: len(sync_parts)] == sync_parts
-        or sync_parts[: len(data_parts)] == data_parts
-    ):
+    if sync_dir is not None and folders_overlap(data_dir, sync_dir):
         raise ValueError(FOLDERS_OVERLAP_MESSAGE)
 
 
@@ -77,9 +71,9 @@ def dev_data_dir() -> Path:
 
 
 def prod_sync_dir() -> Path | None:
-    """The real sync folder inside Google Drive for desktop; None until the owner sets it."""
-    value = get("PV_SYNC_DIR")
-    return Path(value) if value else None
+    """The real sync folder inside Google Drive for desktop, as the app keeps it; None until
+    the owner turns sync on."""
+    return read_sync_folder(prod_data_dir())
 
 
 def dev_sync_dir() -> Path:

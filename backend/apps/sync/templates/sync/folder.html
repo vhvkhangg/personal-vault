@@ -1,0 +1,7 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+{% if setup_error %}<p class="errornote" role="alert">{{ setup_error }}</p>{% endif %}
+{% url 'admin:sync_folder' as here %}
+{% include "sync/_folder_choice.html" with form=folder_form action=here button="Dùng thư mục này" again=here %}
+<p><a href="{% url 'admin:sync_machine_changelist' %}">Quay lại</a></p>
+{% endblock %}

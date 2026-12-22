@@ -149,10 +149,10 @@ def test_no_machine_key_or_folder_has_a_fixed_error(
     assert Machine.objects.get().backup_problem == "not_set_up"
     keys.set(SECRET)
     settings.SYNC_DIR = None
-    with pytest.raises(CommandError, match="PV_SYNC_DIR"):
+    with pytest.raises(CommandError, match="thư mục sao lưu trong thư mục đồng bộ"):
         call_command("backup_now")
     assert Machine.objects.get().backup_problem == "folder"
-    assert not drive.parent.exists()
+    assert list(drive.parent.iterdir()) == []
 
 
 def test_automatic_backup_uses_local_days_and_manual_backup_can_repeat(target: Path) -> None:

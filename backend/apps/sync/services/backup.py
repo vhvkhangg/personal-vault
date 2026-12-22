@@ -29,10 +29,12 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import adapters, backups
 from apps.sync.models import BackupProblem, Machine
 from apps.sync.services import transfer
-from apps.sync.services.secrets import Keys, known_keys, load_keys
+from apps.sync.services.lock import using_folder
+from apps.sync.services.secrets import Keys, NotSetUp, require_keys
 from apps.sync.services.transfer import (
     SameMachineName,
     SyncError,
+    SyncFolderFailed,
     check_restored_owner,
     claim_backup_owner,
 )
@@ -74,12 +76,13 @@ def _problem(kind: BackupProblem) -> BackupError:
 
 @contextmanager
 def _one_backup_operation() -> Iterator[None]:
-    if not _running.acquire(blocking=False):
-        raise BackupError(_BUSY_MESSAGE)
-    try:
-        yield
-    finally:
-        _running.release()
+    with using_folder():  # first, as in a sync that makes a backup (lock.py: the order)
+        if not _running.acquire(blocking=False):
+            raise BackupError(_BUSY_MESSAGE)
+        try:
+            yield
+        finally:
+            _running.release()
 
 
 def _clear_staging(*, now: datetime) -> None:
@@ -96,7 +99,10 @@ def _local(now: datetime) -> datetime:
 
 
 def _folder(machine: str) -> adapters.BackupFolder:
-    folder = adapters.backup_folder(machine)
+    try:
+        folder = adapters.backup_folder(machine)
+    except OSError:
+        folder = None  # chosen but gone or unreadable: the same folder problem
     if folder is None:
         raise _problem(BackupProblem.FOLDER)
     return folder
@@ -126,19 +132,13 @@ def list_backups() -> list[BackupFile]:
 
 
 @sensitive_variables()
-def _backup_keys() -> Keys:
-    loaded = load_keys()
-    if loaded is None:
-        raise _problem(BackupProblem.NOT_SET_UP)
-    return loaded
-
-
-@sensitive_variables()
-def _restore_secret() -> str:
-    loaded = known_keys()
-    if loaded is None:
-        raise _problem(BackupProblem.NOT_SET_UP)
-    return loaded.ring
+def _backup_keys(*, repair: bool = True) -> Keys:
+    try:
+        return require_keys(repair=repair)
+    except NotSetUp:
+        raise _problem(BackupProblem.NOT_SET_UP) from None
+    except SyncFolderFailed:
+        raise _problem(BackupProblem.FOLDER) from None
 
 
 @sensitive_variables()
@@ -220,8 +220,8 @@ def _keep_problem(machine: Machine, problem: BackupProblem, *, now: datetime) ->
 def _backup(machine: Machine, *, now: datetime) -> str:
     try:
         _clear_staging(now=now)
+        folder = _folder(machine.name)  # first: a gone folder also hides the key files
         loaded = _backup_keys()
-        folder = _folder(machine.name)
         if loaded.sealing is None:
             raise _problem(BackupProblem.FOLDER)
         backup_at, name = _next_backup_slot(folder, machine, now)
@@ -252,8 +252,8 @@ def _backup(machine: Machine, *, now: datetime) -> str:
 
 def backup_for_push(machine: Machine, *, now: datetime) -> str:
     """Make an ordinary backup for a push, waiting if another backup is running."""
-    # Lock order: sync lock (push.py) -> backup lock (here). A backup never takes the sync
-    # lock, so waiting here cannot deadlock.
+    # Lock order (lock.py): one sync -> using the folder -> one backup (here). The backup being
+    # waited for already uses the folder and never starts a sync, so this cannot deadlock.
     with _running:
         return _backup(machine, now=now)
 
@@ -352,8 +352,8 @@ def _restore(
         live = adapters.offline_machine()
         if live is None:
             raise _problem(BackupProblem.NOT_SET_UP)
-        secret = _restore_secret()
-        folder = _folder(live.owner[0])
+        folder = _folder(live.owner[0])  # first: a gone folder also hides the key files
+        secret = _backup_keys(repair=False).ring
         try:
             found = _file(folder, name)
             data = _opened(folder, name, secret=secret)

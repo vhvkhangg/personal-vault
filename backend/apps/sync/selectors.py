@@ -9,11 +9,13 @@ from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from enum import StrEnum
 from itertools import batched
 from typing import Any
 from uuid import UUID
 
 from django.apps import apps as django_apps
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db.models import Count, F, Field, ForeignKey, Model, Q, QuerySet
 from django.utils import timezone
@@ -93,12 +95,20 @@ def waiting_hides(*, mode: PrivacyMode) -> dict[str, bool]:
     return hides
 
 
+class FolderState(StrEnum):
+    NONE = "none"  # never chosen on this computer
+    OK = "ok"
+    GONE = "gone"  # chosen, but gone, unreadable or in a forbidden place
+
+
 @dataclass(frozen=True)
 class MachineStatus:
     name: str | None
-    key_set: bool
-    folder_set: bool
     waiting: int  # changes not sent yet
+    folder: str = ""  # its path; empty when none was chosen or it is not known
+    folder_state: FolderState = FolderState.NONE
+    folder_fixed: bool = False  # development: the folder cannot be changed
+    key_text: str = ""
     sequence: int = 0  # the last bundle this machine wrote
     last_push_at: datetime | None = None
     others: list[OtherMachine] = field(default_factory=list)
@@ -144,11 +154,39 @@ def _message(problem: SyncProblem) -> str:
 
 
 @sensitive_variables()
-def _has_key() -> bool:
-    raw = adapters.keys.get()
-    if raw is None:
-        return False
-    return sync_keys.has_generated(sync_keys.ring_lines(raw))
+def _folder_status() -> tuple[str, FolderState, str]:
+    """The folder in use, whether it can be read, and where the keys are; never a key."""
+    path, state, texts = "", FolderState.NONE, list[str]()
+    try:
+        chosen = adapters.chosen_base_dir()
+        if chosen is not None:
+            path = str(chosen)
+            adapters.require_kept_base(chosen)
+            texts = adapters.key_file_texts(chosen)
+            state = FolderState.OK
+    except adapters.FolderForbidden:  # it is there, so "not found" would be wrong
+        path, state = "", FolderState.GONE
+    except OSError:
+        state = FolderState.GONE
+    # After the `try`: a key store that fails here must not carry an error with the path.
+    in_files = {key for text in texts for key in sync_keys.keys_in_file(text)}
+    return path, state, _key_text(in_files, readable=state is not FolderState.GONE)
+
+
+@sensitive_variables()
+def _key_text(in_files: set[str], *, readable: bool) -> str:
+    """Where the generated keys are, compared without repairing anything; never a key."""
+    ring = sync_keys.ring_lines(adapters.keys.get() or "")
+    here = {key for key in ring if sync_keys.is_generated(key)}
+    if here and not readable:
+        return "có ở máy này; chưa đọc được thư mục đồng bộ"
+    if here and here <= in_files:
+        return "có ở máy này và trong thư mục đồng bộ"
+    if here:
+        return "có ở máy này, chưa có trong thư mục đồng bộ (app tự chép ở lần đồng bộ tới)"
+    if in_files:
+        return "có trong thư mục đồng bộ, chưa có ở máy này (app tự lấy ở lần đồng bộ tới)"
+    return "chưa có"
 
 
 def _others(own: str) -> list[OtherMachine]:
@@ -194,15 +232,24 @@ def _problems(own: str) -> list[Problem]:
 
 
 def machine_status(*, mode: PrivacyMode) -> MachineStatus:
-    """What sync has done is shown in PRIVATE mode only, like the outbox it reports on."""
+    """What sync has done, and where, is shown in PRIVATE mode only, like the outbox it
+    reports on."""
     machine = Machine.objects.first()
     status = MachineStatus(
         name=None if machine is None else machine.name,
-        key_set=_has_key(),
-        folder_set=adapters.sync_folder() is not None,
         waiting=vault.list_changes(mode=mode).filter(sent_at__isnull=True).count(),
     )
-    if mode is not PrivacyMode.PRIVATE or machine is None:
+    if mode is not PrivacyMode.PRIVATE:
+        return status
+    folder, folder_state, key_text = _folder_status()
+    status = replace(
+        status,
+        folder=folder,
+        folder_state=folder_state,
+        folder_fixed=settings.SYNC_DIR is not None,
+        key_text=key_text,
+    )
+    if machine is None:
         return status
     return replace(
         status,

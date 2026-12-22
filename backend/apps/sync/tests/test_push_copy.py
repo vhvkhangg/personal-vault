@@ -86,6 +86,8 @@ def _save_test_db(path: Path) -> None:
 
 
 def _load_test_db(path: Path) -> None:
+    """Go on with another copy of the database. A test that then plays the laptop names the
+    row directly: the service never renames a machine its folder already knows."""
     with closing(sqlite3.connect(path)) as restored:
         connection.ensure_connection()
         assert connection.connection is not None
@@ -646,8 +648,7 @@ def test_disk_lost_after_backup_before_file_restore_delivers_bundle_n(
         assert services.push(now=NOW) == 1
         _save_test_db(restore_files)
         _load_test_db(peer_db)
-        services.set_machine_name("laptop")
-        Machine.objects.update(machine_id=LAPTOP_ID)
+        Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
         assert services.sync_now(now=NOW).applied == 1
         _save_test_db(peer_db)
         _load_test_db(restore_files)
@@ -690,8 +691,7 @@ def test_disk_lost_after_backup_before_file_restore_delivers_bundle_n(
 
     _load_test_db(peer_db)
     if first_bundle:
-        services.set_machine_name("laptop")
-        Machine.objects.update(machine_id=LAPTOP_ID)
+        Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 1
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
     assert not SyncProblem.objects.exists()
@@ -740,8 +740,8 @@ def test_disk_lost_after_backup_before_ask_only_bundle_delivers_ask_on_sync(
     assert (sent.gives_up, sent.asks, sent.changes) == (1, {"laptop": 2}, [])
 
     _load_test_db(empty_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID, sequence=3)
+    # The laptop goes on: its identity file is already in the folder, so no naming here.
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID, sequence=3)
     assert services.sync_now(now=NOW).applied == 1
     assert GiveUp.objects.get(machine="laptop", before_sequence__isnull=True).from_sequence == 2
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
@@ -1285,8 +1285,7 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_hide(
     # Laptop syncs bundle 1; deliver synthetic laptop bundles 1..2 (2 has invalid item) and
     # advance laptop's own sequence so peer_db knows it already sent 1..2.
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 1
     _save_test_db(peer_db)
     _load_test_db(restore_files)
@@ -1403,8 +1402,7 @@ def test_restore_k1_after_k0_restore_gave_up_two_resends_x_to_laptop(
     _save_test_db(empty_db)
     _save_test_db(peer_db)
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     _save_test_db(peer_db)
     _load_test_db(empty_db)
 
@@ -1576,8 +1574,7 @@ def test_copy_with_waiting_n_restores_when_pv_sync_file_is_absent_or_damaged(
     assert {row["id"] for row in fresh.changes} == {str(story.pk)}
 
     _load_test_db(empty_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 1
     assert _synced_snapshot() == expected_synced
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
@@ -1750,8 +1747,7 @@ def test_restore_k1_delivers_live_waiting_fresh_bundle_and_resends_x_to_laptop(
     _save_test_db(empty_db)
     _save_test_db(peer_db)
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     _save_test_db(peer_db)
     _load_test_db(empty_db)
 
@@ -1940,8 +1936,7 @@ def test_damaged_n_and_newer_own_bundle_during_write_takes_in_newer_hide_next_sy
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 1
     _save_test_db(peer_db)
     _load_test_db(restore_files)
@@ -2032,8 +2027,7 @@ def test_ordinary_replay_of_own_give_up_bundle_keeps_give_up_open_until_next_syn
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
-    services.set_machine_name("laptop")
-    Machine.objects.update(machine_id=LAPTOP_ID)
+    Machine.objects.update(name="laptop", machine_id=LAPTOP_ID)
     assert services.sync_now(now=NOW).applied == 1
     _save_test_db(peer_db)
 

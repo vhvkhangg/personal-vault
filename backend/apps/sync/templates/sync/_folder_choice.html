@@ -1,0 +1,26 @@
+{# The folders found and the field for another one. Needs: form, action, button, again, path_form, folder_fixed. #}
+{% if form.folder.field.choices %}
+<form id="folder-choice" method="post" action="{{ action }}">{% csrf_token %}
+{{ form.as_div }}
+<input type="submit" value="{{ button }}"></form>
+{% else %}
+<p>Chưa thấy Google Drive for desktop trên máy này. Cài và đăng nhập Google Drive rồi bấm “Tìm lại”, hoặc dán đường dẫn một thư mục khác.</p>
+{% endif %}
+<p><a href="{{ again }}">Tìm lại</a></p>
+{% if not folder_fixed %}
+<h2>Dùng thư mục khác</h2>
+<form id="folder-look" method="post" action="{% url 'admin:sync_look_folder' %}">{% csrf_token %}
+{% if form.name %}<input type="hidden" name="name" value="{{ form.name.value }}">{% endif %}
+{{ path_form.as_div }}
+<input type="submit" value="Xem thư mục này"></form>
+<script>
+  (() => {
+    // The name typed in the first form goes along, so the page comes back with it.
+    const typed = document.querySelector('#folder-choice input[name="name"]');
+    const look = document.getElementById("folder-look");
+    look.addEventListener("submit", () => {
+      if (typed) look.querySelector('input[name="name"]').value = typed.value;
+    });
+  })();
+</script>
+{% endif %}

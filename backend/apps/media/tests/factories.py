@@ -16,7 +16,9 @@ TEST_KEY = "pv1-20261214030500-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
 
 def bind_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point `SYNC_DIR` and the fake sync adapters at `folder` without writing to the DB."""
+    """Point `SYNC_DIR` and the fake sync adapters at `folder` (made here: no writer makes
+    it) without writing to the DB."""
+    folder.mkdir(exist_ok=True)
     settings.SYNC_DIR = folder
     fake_keys = FakeKeys()
     fake_keys.set(TEST_KEY)

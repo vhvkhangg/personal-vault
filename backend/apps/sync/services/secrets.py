@@ -4,7 +4,9 @@ and seal/open without exposing raw keys to callers (docs/modules/sync.md → The
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from uuid import UUID
 
@@ -33,6 +35,15 @@ class SecretCannotOpen(SyncError):
     public_message = "Không mở được tệp bằng các chìa khóa đồng bộ đang có."
 
 
+@contextmanager
+def folder_errors() -> Iterator[None]:
+    """Any `OSError` of the sync folder is the one fixed error: its own text holds the path."""
+    try:
+        yield
+    except OSError:
+        raise SyncFolderFailed from None
+
+
 @dataclass(frozen=True)
 class Keys:
     ring: str = field(repr=False)
@@ -41,17 +52,18 @@ class Keys:
 
 @dataclass(frozen=True)
 class KeySources:
-    base: Path | None
+    base: Path | None  # None: no folder chosen, or not known (then not readable either)
     ring_keys: list[str] = field(repr=False)
     file_keys: set[str] = field(repr=False)
-    folder_readable: bool
+    folder_readable: bool  # False only when a folder failed to read, never for "none chosen"
+    is_complete: bool  # False when the folder or a key file in it failed to read
 
     @sensitive_variables()
     def to_keys(self) -> Keys | None:
         all_keys = sync_keys.ordered([*self.ring_keys, *self.file_keys])
         if not all_keys:
             return None
-        if self.base is None:
+        if self.base is None and self.folder_readable:
             sealing: str | None = all_keys[0]
         else:
             backed = sync_keys.ordered(self.file_keys)
@@ -60,19 +72,31 @@ class KeySources:
 
 
 @sensitive_variables()
-def read_key_sources() -> KeySources:
-    """Read Credential Manager lines and readable key files once without writing anything."""
+def read_key_sources(base: Path | None = None) -> KeySources:
+    """Read Credential Manager lines and the key files of `base` (by default the folder in
+    use) once, without writing anything. A folder that is gone or unreadable gives no key to
+    seal with; the ring still opens."""
     raw = adapters.keys.get()
     ring_keys = sync_keys.ring_lines(raw) if raw is not None else []
-    base = adapters.sync_base_dir()
-    if base is None:
-        return KeySources(base=None, ring_keys=ring_keys, file_keys=set(), folder_readable=False)
     try:
-        texts = adapters.key_file_texts(base)
+        if base is None:
+            base = adapters.sync_base_dir()
+        texts, is_complete = ([], True) if base is None else adapters.read_key_files(base)
     except OSError:
-        return KeySources(base=base, ring_keys=ring_keys, file_keys=set(), folder_readable=False)
-    file_keys = {key for text in texts for key in sync_keys.keys_in_file(text)}
-    return KeySources(base=base, ring_keys=ring_keys, file_keys=file_keys, folder_readable=True)
+        return KeySources(
+            base=base,
+            ring_keys=ring_keys,
+            file_keys=set(),
+            folder_readable=False,
+            is_complete=False,
+        )
+    return KeySources(
+        base=base,
+        ring_keys=ring_keys,
+        file_keys={key for text in texts for key in sync_keys.keys_in_file(text)},
+        folder_readable=True,
+        is_complete=is_complete,
+    )
 
 
 @sensitive_variables()
@@ -115,6 +139,7 @@ def load_keys() -> Keys | None:
         for key in sync_keys.ordered(sources.ring_keys):
             if sync_keys.is_generated(key) and key not in file_keys:
                 try:
+                    adapters.require_kept_base(sources.base)
                     adapters.write_key_file(
                         sources.base,
                         sync_keys.key_file_name(key),
@@ -125,12 +150,17 @@ def load_keys() -> Keys | None:
                 else:
                     file_keys.add(key)
         store_ring(sources.ring_keys, file_keys)
-    return KeySources(
-        base=sources.base,
-        ring_keys=sources.ring_keys,
-        file_keys=file_keys,
-        folder_readable=True,
-    ).to_keys()
+    return replace(sources, file_keys=file_keys).to_keys()
+
+
+@sensitive_variables()
+def require_keys(*, repair: bool = True) -> Keys:
+    """The keys of a machine that is set up, or why there are none: a folder or a key file
+    that could not be read is the folder error, never "not set up"."""
+    loaded = load_keys() if repair else known_keys()
+    if loaded is not None:
+        return loaded
+    raise NotSetUp if read_key_sources().is_complete else SyncFolderFailed
 
 
 def machine_key_id() -> UUID:
@@ -143,10 +173,9 @@ def machine_key_id() -> UUID:
 @sensitive_variables()
 def _credentials() -> tuple[Machine, Keys]:
     machine = Machine.objects.first()
-    loaded = load_keys()
-    if machine is None or loaded is None:
+    if machine is None:
         raise NotSetUp
-    return machine, loaded
+    return machine, require_keys()
 
 
 @sensitive_variables()
