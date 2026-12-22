@@ -18,6 +18,7 @@ from apps.media.services import keys as image_keys
 from apps.media.tests.factories import (
     T0,
     TEST_KEY,
+    drop_copies,
     mpo_picture,
     picture_bytes,
     private_picture,
@@ -166,6 +167,7 @@ def test_machine_key_is_reused_and_other_machine_can_read_its_images(drive: Path
         now=T0,
     )
     assert other.key != first.key
+    drop_copies()
     assert services.read_picture(second.pk, mode=PRIVATE, small=False).data == private_picture()
     assert len(list(first_key.parent.iterdir())) == 2
 
@@ -216,6 +218,7 @@ def test_failed_key_open_is_retried_after_one_minute(
 
     entry = make_fiction("Synthetic image with an unavailable key")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
+    drop_copies()
     cipher = CountingCipher()
     clock = FakeClock(T0)
     monkeypatch.setattr(sync_adapters, "cipher", cipher)
@@ -249,6 +252,7 @@ def test_private_key_open_failure_does_not_change_the_public_picture_answer(
     [private] = services.add_media(
         entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
     )
+    drop_copies()
     if copies == 2:
         _replace_key_file(drive, public)
     monkeypatch.setattr(image_keys, "_identities", {})
@@ -279,6 +283,7 @@ def test_successful_private_read_does_not_clear_the_public_key_cooldown(
         now=T0,
     )
     services.set_private(private.pk, mode=PRIVATE, private=True)
+    drop_copies()
     if copies == 2:
         _replace_key_file(drive, public)
     clock = FakeClock(T0)
@@ -305,6 +310,7 @@ def test_successful_private_read_does_not_clear_the_public_key_cooldown(
 def test_missing_and_wrong_key_have_fixed_messages(drive: Path) -> None:
     entry = make_fiction("Synthetic unavailable picture")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
+    drop_copies()
     _use_only_key(drive, OTHER_KEY)
     image_keys._identities.clear()
     with pytest.raises(errors.MediaCannotOpen):
@@ -327,6 +333,7 @@ def test_original_ciphertext_for_another_image_is_refused(drive: Path) -> None:
     (drive / services.original_path(public)).write_bytes(
         (drive / services.original_path(private)).read_bytes()
     )
+    drop_copies()
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
 

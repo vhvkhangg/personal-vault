@@ -168,6 +168,7 @@ NOT_WRITES = {
     "original_path": "a path builder", "small_path": "a path builder", "key_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
     "keep_keys": "this machine's own copies of the key files",
+    "keep_pictures": "this machine's own copies of the pictures",
 }  # fmt: skip
 # These operations apply peer revisions, replay backups, or issue sync resolutions.
 # Their dedicated tests distinguish changes that travel again from ones applied locally.

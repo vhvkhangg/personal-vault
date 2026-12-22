@@ -4,6 +4,7 @@ from uuid import UUID
 
 from django.db.models import OuterRef, QuerySet, Subquery
 
+from apps.media import adapters
 from apps.media.errors import DuplicatePicture, MediaNotFound, PrivateDuplicatePicture
 from apps.media.models import Media, MediaKey
 from apps.vault import selectors as vault
@@ -39,6 +40,39 @@ def main_image(entry_id: UUID, *, mode: PrivacyMode) -> Media | None:
 def key_is_referenced(key_id: UUID, *, mode: PrivacyMode) -> bool:
     """Internal storage check, including attachments of trashed entries."""
     return mode is PrivacyMode.PRIVATE and Media.objects.filter(key=key_id).exists()
+
+
+def every_image(*, mode: PrivacyMode) -> QuerySet[Media]:
+    """Internal, for the copies kept here: every image, those of trashed entries included,
+    newest first. PUBLIC mode has none."""
+    rows = Media.objects.order_by("-created_at", "-id")
+    return rows if mode is PrivacyMode.PRIVATE else rows.none()
+
+
+def picture_note(*, mode: PrivacyMode) -> str | None:
+    """The sync page's line on the pictures kept on this machine. It counts PRIVATE images and
+    those of trashed entries: PUBLIC mode has no such line."""
+    if mode is not PrivacyMode.PRIVATE:
+        return None
+    here = adapters.local_pictures()
+    kept = here.names()
+    rows = list(every_image(mode=mode))
+    if not rows:
+        return "Ảnh: chưa có ảnh nào."
+    missing = sum(
+        not {adapters.original_path(row), adapters.small_path(row)} <= kept for row in rows
+    )
+    if missing == 0:
+        return f"Ảnh: {len(rows)} ảnh, đã giữ đủ trên máy này."
+    counts = f"Ảnh: {len(rows)} ảnh, {missing} ảnh chưa có trên máy này."
+    if here.has_room():
+        return f"{counts} App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng."
+    return f"{counts} Ổ đĩa còn dưới 5 GB nên app tạm ngừng tải: dọn bớt ổ đĩa, app sẽ tự tải tiếp."
+
+
+def page_notes(*, mode: PrivacyMode) -> list[str]:
+    """The lines on the sync page: the pictures, then their keys."""
+    return [note for note in (picture_note(mode=mode), key_note(mode=mode)) if note is not None]
 
 
 def key_note(*, mode: PrivacyMode) -> str | None:

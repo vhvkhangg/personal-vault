@@ -20,7 +20,7 @@ from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters as media_adapters
 from apps.media import services as media
 from apps.media.models import Media
-from apps.media.tests.factories import upload
+from apps.media.tests.factories import drop_copies, upload
 from apps.sync import adapters, selectors, services
 from apps.sync.models import Machine, OutgoingBundle, ProblemKind, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
@@ -181,6 +181,7 @@ def test_a_push_copy_and_a_waiting_bundle_wait_for_the_folder(
 def test_pictures_stop_with_the_folder_error(on: Path, settings: Settings, lose: Loss) -> None:
     story = make_fiction()
     [picture] = media.add_media(story.pk, mode=PRIVATE, files=[upload()], private=False)
+    drop_copies()
     lose(on, Path(settings.DATA_DIR))
     before = _files(on)
     with pytest.raises(services.SyncFolderFailed):

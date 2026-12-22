@@ -86,15 +86,17 @@ def _open_copy(key_id: UUID, sealed: bytes, *, mode: PrivacyMode) -> str | None:
     return _identities[copy]
 
 
-def _sealed_copies(key_id: UUID, *, folder: adapters.MediaFolder) -> Iterator[bytes]:
-    """The key file, then the kept copy when it differs; `MediaFileMissing` with neither."""
-    in_file, is_missing = None, False
-    try:
-        in_file = folder.read(key_path(key_id))
-    except FileNotFoundError:
-        is_missing = True
-    except OSError as error:  # Drive cannot read it for a moment: the kept copy may do
-        logger.warning("image key %s could not be read (%s)", key_id, type(error).__name__)
+def _sealed_copies(key_id: UUID, *, folder: adapters.MediaFolder | None) -> Iterator[bytes]:
+    """The key file, then the kept copy when it differs; `MediaFileMissing` with neither.
+    Without a folder, only the kept copy."""
+    in_file, is_missing = None, folder is None
+    if folder is not None:
+        try:
+            in_file = folder.read(key_path(key_id))
+        except FileNotFoundError:
+            is_missing = True
+        except OSError as error:  # Drive cannot read it for a moment: the kept copy may do
+            logger.warning("image key %s could not be read (%s)", key_id, type(error).__name__)
     if in_file is not None:
         yield in_file
     kept = _kept(key_id)
@@ -114,10 +116,11 @@ def _decrypted(data: bytes, *, identity: str) -> bytes | None:
 
 @sensitive_variables()
 def open_sealed(
-    data: bytes, *, key_id: UUID, folder: adapters.MediaFolder, mode: PrivacyMode
+    data: bytes, *, key_id: UUID, folder: adapters.MediaFolder | None, mode: PrivacyMode
 ) -> bytes:
     """Open a picture with any copy of its key; it fails only when none opens it. The keys
     already open come first: a normal view then reads neither the file nor the database.
+    Without a folder, the key file is left alone: only the kept copy is tried.
 
     No generator may hold an opened key: once it raises, `sensitive_variables` no longer
     covers it and an error report would show the key."""
@@ -140,6 +143,18 @@ def open_sealed(
         if opened is not None:
             return opened
     raise errors.MediaCannotOpen
+
+
+def can_open(key_id: UUID, *, folder: adapters.MediaFolder, mode: PrivacyMode) -> bool:
+    """Whether any copy of the key opens now, so that its pictures are worth reading."""
+    try:
+        for sealed in _sealed_copies(key_id, folder=folder):
+            with _identity_lock:
+                if _open_copy(key_id, sealed, mode=mode) is not None:
+                    return True
+    except errors.MediaFileMissing:
+        return False
+    return False
 
 
 @sensitive_variables()

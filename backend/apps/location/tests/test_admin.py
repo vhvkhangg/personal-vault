@@ -8,7 +8,7 @@ from django.test import Client
 from apps.location.models import Place, Province, Ward
 from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
 from apps.media import services as media
-from apps.media.tests.factories import configure_drive, picture_bytes, upload
+from apps.media.tests.factories import configure_drive, drop_copies, picture_bytes, upload
 from apps.vault import services as vault
 from apps.vault.models import RATING_MESSAGE, Tag
 from shared.ids import new_id
@@ -303,6 +303,7 @@ def test_place_photos_show_main_first_and_media_add_preset(
     for blob in media_dir.rglob("*"):
         if blob.is_file():
             blob.unlink()
+    drop_copies()
     problem = media.picture_problem(primary)
     assert problem is not None
     assert problem in owner.get(edit).content.decode()

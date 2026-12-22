@@ -2,7 +2,8 @@
 while the app runs, in one background thread of the real app process (started from
 `config/wsgi.py` only when `SYNC_AUTOMATIC` is on: real use, never development or
 tests). It runs the same `sync_now` as the button; a run that fails is kept as a
-problem for admin and the next run tries again, so the thread never dies."""
+problem for admin and the next run tries again, so the thread never dies. After the sync and
+the backup check, each registered module does its own part (`hooks`)."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from typing import Protocol
 
 from django.db import DatabaseError, close_old_connections
 
-from apps.sync import services
+from apps.sync import hooks, services
 from apps.vault import services as vault
 
 logger = logging.getLogger("sync.timer")
@@ -48,6 +49,7 @@ class SyncTimer:
                 pass  # the service already kept the problem when there is one
             except Exception as error:
                 logger.error("automatic backup failed (%s)", type(error).__name__)
+            hooks.run_after_sync()  # last: it may take minutes, and needs neither to succeed
         finally:
             close_old_connections()
 

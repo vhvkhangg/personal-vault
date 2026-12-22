@@ -190,9 +190,30 @@ def seal_secret(data: bytes) -> bytes:
 
 
 @sensitive_variables()
-def open_secret(data: bytes) -> bytes:
-    _, loaded = _credentials()
+def _opened_with(data: bytes, ring: list[str]) -> bytes | None:
     try:
-        return adapters.unseal(data, loaded.ring)
+        return adapters.unseal(data, sync_keys.ring_text(ring))
     except adapters.CannotOpen:
-        raise SecretCannotOpen from None
+        return None
+
+
+@sensitive_variables()
+def open_secret(data: bytes) -> bytes:
+    """Open with this machine's own keys, and read the sync folder only when none of them does:
+    a stalled Google Drive never holds up what this machine can open. It writes nothing; every
+    sync and backup repairs the ring and the key files (`load_keys`)."""
+    if not Machine.objects.exists():
+        raise NotSetUp
+    raw = adapters.keys.get()
+    ring_keys = sync_keys.ring_lines(raw) if raw is not None else []
+    opened = _opened_with(data, ring_keys)
+    if opened is not None:
+        return opened
+    sources = read_key_sources()
+    if not ring_keys and not sources.file_keys:
+        raise NotSetUp if sources.is_complete else SyncFolderFailed
+    # Each key takes about 2 s: those of the ring were tried already.
+    opened = _opened_with(data, sync_keys.ordered(sources.file_keys - set(ring_keys)))
+    if opened is None:
+        raise SecretCannotOpen
+    return opened

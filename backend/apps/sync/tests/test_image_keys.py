@@ -1,5 +1,5 @@
-"""Image keys travel in every backup, and the page says which are not kept yet
-(docs/modules/media.md → S6a). `media` does the work through `sync.hooks`."""
+"""Image keys travel in every backup, and the page says which keys and pictures are not kept
+yet (docs/modules/media.md → S6a, S6b). `media` does the work through `sync.hooks`."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from apps.media import adapters as media_adapters
 from apps.media import services as media
 from apps.media.errors import MediaFileMissing
 from apps.media.models import Media, MediaKey
-from apps.media.selectors import key_note
+from apps.media.selectors import key_note, page_notes, picture_note
 from apps.media.services import keys as image_keys
-from apps.media.tests.factories import picture_bytes, private_picture, upload
+from apps.media.tests.factories import drop_copies, picture_bytes, private_picture, upload
 from apps.sync import adapters, hooks, selectors, services
 from apps.sync.models import Machine
 from apps.sync.tests.fakes import FakeKeys
@@ -44,10 +44,20 @@ def _note(count: int) -> str:
     )
 
 
+def _register(
+    name: str,
+    *,
+    before_backup: hooks.BeforeBackup = lambda *, now: None,
+    notes: hooks.Notes = lambda *, mode: [],
+) -> None:
+    hooks.register(name, before_backup=before_backup, after_sync=lambda: None, notes=notes)
+
+
 @pytest.fixture
 def base(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> Path:
+    monkeypatch.setattr(media_adapters, "free_bytes", lambda path: 100 * 1024**3)
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
     settings.APP_PORT = 0
@@ -118,12 +128,9 @@ def test_a_failing_hook_does_not_fail_the_backup_or_the_next_hook(
     def broken(*, now: datetime) -> None:
         raise OSError(f"cannot read {base} with {SECRET}")
 
-    def no_note(*, mode: PrivacyMode) -> None:
-        return None
-
     monkeypatch.setattr(hooks, "_hooks", {})
-    hooks.register("broken", before_backup=broken, note=no_note)
-    hooks.register("next", before_backup=lambda *, now: ran.append(now), note=no_note)
+    _register("broken", before_backup=broken)
+    _register("next", before_backup=lambda *, now: ran.append(now))
     with caplog.at_level(logging.DEBUG):
         name = services.backup_now(now=NOW)
     assert (base / "PV-Backup" / name).is_file()
@@ -144,6 +151,7 @@ def test_a_restored_backup_opens_its_pictures_with_no_key_file(
     (base / "PV-Media" / media.key_path(row.key)).unlink()
     MediaKey.objects.all().delete()
     image_keys._identities.clear()
+    drop_copies()
     with pytest.raises(MediaFileMissing):
         media.read_picture(row.pk, mode=PRIVATE, small=False)
     live = Path(settings.DATA_DIR) / "vault.sqlite3"
@@ -171,18 +179,19 @@ def test_the_page_counts_the_images_whose_key_is_not_kept_until_a_backup_keeps_i
         )
     client = make_owner_client()
     unlock(client)
+    all_here = "Ảnh: 3 ảnh, đã giữ đủ trên máy này."
     assert key_note(mode=PRIVATE) is None
-    assert selectors.machine_status(mode=PRIVATE).notes == []
+    assert selectors.machine_status(mode=PRIVATE).notes == [all_here]
     assert "Chưa sao lưu được chìa khóa" not in client.get(PAGE).content.decode()
 
     MediaKey.objects.all().delete()  # as before this machine kept keys
     vault.trash_entry(entries[1].pk, mode=PRIVATE, now=NOW)
 
     assert key_note(mode=PRIVATE) == _note(3)
-    assert selectors.machine_status(mode=PRIVATE).notes == [_note(3)]
+    assert selectors.machine_status(mode=PRIVATE).notes == [all_here, _note(3)]
     page = client.get(PAGE).content.decode()
     assert f"<p>{_note(3)}</p>" in page
-    assert page.index("Bản sao lưu gần nhất") < page.index(_note(3))
+    assert page.index("Bản sao lưu gần nhất") < page.index(all_here) < page.index(_note(3))
     assert key_note(mode=PUBLIC) is None
     assert hooks.page_notes(mode=PUBLIC) == []
     assert selectors.machine_status(mode=PUBLIC).notes == []
@@ -196,8 +205,109 @@ def test_public_mode_asks_no_note_even_when_a_hook_would_answer(
     base: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(hooks, "_hooks", {})
-    hooks.register(
-        "synthetic", before_backup=lambda *, now: None, note=lambda *, mode: "CANARY-PRIVATE"
-    )
+    _register("synthetic", notes=lambda *, mode: ["CANARY-PRIVATE"])
     assert selectors.machine_status(mode=PRIVATE).notes == ["CANARY-PRIVATE"]
     assert selectors.machine_status(mode=PUBLIC).notes == []
+
+
+# --- the line on the pictures kept on this machine (S6b) ----------------------------------------
+
+
+def _notes() -> list[str]:
+    return selectors.machine_status(mode=PRIVATE).notes
+
+
+def _missing_note(count: int, *, of: int) -> str:
+    return (
+        f"Ảnh: {of} ảnh, {count} ảnh chưa có trên máy này. App tự tải dần khi đang mở; cần "
+        "Google Drive đang chạy và có mạng."
+    )
+
+
+def test_the_page_says_there_is_no_image(base: Path) -> None:
+    assert _notes() == ["Ảnh: chưa có ảnh nào."]
+
+
+def test_a_machine_not_turned_on_has_no_picture_line(base: Path) -> None:
+    _add()
+    Machine.objects.all().delete()
+    assert _notes() == []
+
+
+def test_the_page_counts_the_pictures_not_here_until_a_run_keeps_them(
+    base: Path, settings: Settings
+) -> None:
+    rows = [_add(), _add(), _add()]
+    vault.trash_entry(rows[2].entry_id, mode=PRIVATE, now=NOW)
+    all_here = "Ảnh: 3 ảnh, đã giữ đủ trên máy này."
+    client = make_owner_client()
+    unlock(client)
+    assert _notes() == [all_here]
+    assert f"<p>{all_here}</p>" in client.get(PAGE).content.decode()
+
+    here = Path(settings.DATA_DIR) / "media"
+    (here / media.small_path(rows[0])).unlink()  # one file of two is not enough
+    assert _notes() == [_missing_note(1, of=3)]
+    (here / media.original_path(rows[2])).unlink()  # the image of a trashed entry
+    assert _notes() == [_missing_note(2, of=3)]
+    drop_copies()
+    assert _notes() == [_missing_note(3, of=3)]
+    assert f"<p>{_missing_note(3, of=3)}</p>" in client.get(PAGE).content.decode()
+
+    media.keep_pictures()
+    assert _notes() == [all_here]
+
+
+def test_the_real_registration_keeps_the_pictures_after_a_sync(base: Path) -> None:
+    _add()
+    drop_copies()
+    assert _notes() == [_missing_note(1, of=1)]
+    hooks.run_after_sync()
+    assert _notes() == ["Ảnh: 1 ảnh, đã giữ đủ trên máy này."]
+
+
+@pytest.mark.parametrize("has_room", [False, True])
+def test_the_page_says_when_the_disk_is_too_full_to_go_on(
+    base: Path, monkeypatch: pytest.MonkeyPatch, has_room: bool
+) -> None:
+    _add()
+    enough = 5 * 1024**3 + 31 * 1024**2
+    monkeypatch.setattr(
+        media_adapters, "free_bytes", lambda path: enough if has_room else enough - 1
+    )
+    assert _notes() == ["Ảnh: 1 ảnh, đã giữ đủ trên máy này."]  # nothing to fetch: no warning
+    drop_copies()
+    full = (
+        "Ảnh: 1 ảnh, 1 ảnh chưa có trên máy này. Ổ đĩa còn dưới 5 GB nên app tạm ngừng tải: "
+        "dọn bớt ổ đĩa, app sẽ tự tải tiếp."
+    )
+    assert _notes() == [_missing_note(1, of=1) if has_room else full]
+
+
+@pytest.mark.parametrize("has_copies", [True, False])
+def test_public_mode_has_no_picture_line(base: Path, has_copies: bool) -> None:
+    _add()
+    if not has_copies:
+        drop_copies()
+    assert picture_note(mode=PUBLIC) is None
+    assert page_notes(mode=PUBLIC) == hooks.page_notes(mode=PUBLIC) == []
+
+
+def test_the_page_opens_without_the_lines_of_a_hook_that_fails(
+    base: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken(*, mode: PrivacyMode) -> list[str]:
+        raise OSError(f"cannot read {base} with {SECRET}")
+
+    monkeypatch.setattr(hooks, "_hooks", {})
+    _register("broken", notes=broken)
+    _register("next", notes=lambda *, mode: ["Dòng của phần khác"])
+    client = make_owner_client()
+    unlock(client)
+    response = client.get(PAGE)
+    assert response.status_code == 200
+    assert "<p>Dòng của phần khác</p>" in response.content.decode()
+    assert "broken" in caplog.text
+    assert "OSError" in caplog.text
+    assert SECRET not in caplog.text
+    assert str(base) not in caplog.text

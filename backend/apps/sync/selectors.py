@@ -118,7 +118,7 @@ class MachineStatus:
     last_backup_name: str = ""
     backup_problem: str = ""
     backup_problem_at: datetime | None = None
-    notes: list[str] = field(default_factory=list)  # one line a module adds (`hooks`)
+    notes: list[str] = field(default_factory=list)  # the lines modules add (`hooks`)
 
 
 # The fixed text admin and the command show for each problem: a number at most, never a

@@ -35,10 +35,18 @@ from apps.assistant.tests.ollama import ollama_stub
 from apps.feed import adapters as feed_adapters
 from apps.feed.adapters import FetchAnswer
 from apps.feed.tests.factories import OfflineFetcher
+from apps.media import adapters as media_adapters
 from apps.media import services as media_services
 from apps.media.models import Media
 from apps.media.services import keys as image_keys
-from apps.media.tests.factories import bind_drive, configure_drive, picture_bytes, upload
+from apps.media.tests.factories import (
+    bind_drive,
+    configure_drive,
+    data_dir_beside,
+    drop_copies,
+    picture_bytes,
+    upload,
+)
 from apps.portability.exporters import EXPORTERS
 from apps.reader import sources as reader_sources
 from apps.reader.models import Page
@@ -84,6 +92,10 @@ LEAKY_PROBES = [probe for probe in PROBES if probe.leaky]
 DATA_PROBES = [probe for probe in REAL_PROBES if probe.returns_data or probe.differential]
 WRITE_PROBES = [probe for probe in REAL_PROBES if probe.mutates]
 CONTROL_PROBES = [probe for probe in REAL_PROBES if probe.returns_data]
+# The bytes of a picture, from the copy kept here or from the sync folder.
+PICTURE_PROBES = [
+    probe for probe in REAL_PROBES if probe.endpoint[1].startswith("/api/media/{media_id}/")
+]
 # Writes that really delete PRIVATE rows in PRIVATE mode (then rolled back).
 PURGES = {("DELETE", "/api/trash/{entry_id}"), ("POST", "/api/trash/empty")}
 
@@ -159,8 +171,10 @@ def baseline(
 
 @contextmanager
 def _test_world(baseline: _Baseline, drive_dir: Path) -> Iterator[Fixtures]:
-    """Copy the baseline's drive folder, caches and Fixtures object for one test."""
+    """Copy the baseline's drive folder, the pictures kept beside it, caches and Fixtures
+    object for one test."""
     shutil.copytree(baseline.drive_dir, drive_dir)
+    shutil.copytree(data_dir_beside(baseline.drive_dir), data_dir_beside(drive_dir))
     with override_settings(SYNC_DIR=drive_dir), pytest.MonkeyPatch.context() as mp:
         bind_drive(django_settings, drive_dir, mp)
         mp.setattr(image_keys, "_identities", dict(baseline.identities))
@@ -567,6 +581,20 @@ def test_public_upload_of_a_hidden_duplicate_reports_only_the_fixed_error(
     assert without_private.status_code == 201
     [image] = without_private.json()
     assert image["is_private"] is False
+
+
+@pytest.mark.django_db
+@each(PICTURE_PROBES)
+def test_public_picture_answers_are_the_same_with_and_without_copies_here(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    kept = media_adapters.local_pictures().names()
+    images = Media.objects.filter(pk__in=[*fixtures.public_ids, *fixtures.private_ids])
+    assert len(kept) == 2 * images.count() > 0  # the hidden and trashed ones too
+    with_copies = snapshot_public([probe], fixtures, owner)
+    drop_copies()
+    assert snapshot_public([probe], fixtures, owner) == with_copies
+    assert {status for status, _ in with_copies.values()} == {200, 404}
 
 
 def test_the_purges_are_write_probes() -> None:

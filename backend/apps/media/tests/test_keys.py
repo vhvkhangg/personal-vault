@@ -41,6 +41,14 @@ def _fresh_process(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(image_keys, "_retry_key_after", {})
 
 
+@pytest.fixture
+def drive(drive: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The sync folder of a machine with no room for copies: these tests are about the keys,
+    so every picture is read from Drive (`test_copies.py` has the copies)."""
+    monkeypatch.setattr(adapters, "free_bytes", lambda path: 0)
+    return drive
+
+
 def _restart() -> None:
     """The app starts again: nothing opened is remembered."""
     image_keys._identities.clear()

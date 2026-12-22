@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from hashlib import sha256
 from uuid import UUID
 
@@ -14,24 +15,17 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.media import adapters, errors, selectors
 from apps.media.models import ContentType, Media
-from apps.media.services import keys
+from apps.media.services import copies, keys
 from apps.sync import services as sync
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.hide_guards import pending_hide
 from shared.privacy import PrivacyMode
 
+logger = logging.getLogger("media.pictures")
 MAX_FILE_SIZE = 30 * 1024**2
 MAX_UPLOAD_SIZE = 200 * 1024**2
 MAX_UPLOAD_FILES = 10
-
-
-def original_path(media: Media) -> str:
-    return f"{media.created_at.astimezone(UTC):%Y-%m}/{media.pk}.age"
-
-
-def small_path(media: Media) -> str:
-    return f"{media.created_at.astimezone(UTC):%Y-%m}/{media.pk}.small.age"
 
 
 def check_upload_size(content_length: int | None) -> None:
@@ -102,12 +96,10 @@ def _seal_pictures(
                 width=picture.facts.width, height=picture.facts.height, created_at=now,
             )  # fmt: skip
             data = picture.file.read()
-            folder.write_new(
-                original_path(row), adapters.key_cipher.encrypt(data, identity=identity)
-            )
-            folder.write_new(
-                small_path(row), adapters.key_cipher.encrypt(picture.small, identity=identity)
-            )
+            for content, small in ((data, False), (picture.small, True)):
+                sealed = adapters.key_cipher.encrypt(content, identity=identity)
+                folder.write_new(copies.path_of(row, small=small), sealed)
+                copies.keep(row, sealed, small=small)
             rows.append(row)
     except OSError:
         raise sync.SyncFolderFailed from None
@@ -210,22 +202,35 @@ class Picture:
 
 
 @sensitive_variables()
-def _read_picture(row: Media, *, mode: PrivacyMode, small: bool) -> Picture:
+def _open_picture(row: Media, *, mode: PrivacyMode, small: bool) -> bytes:
+    """From the copy here, else from the sync folder, whose answer is then the owner's."""
+    here = copies.read_here(row, small=small)
+    if here is not None:
+        try:
+            return copies.open_checked(row, here, small=small, folder=None, mode=mode)
+        except (errors.MediaFileMissing, errors.MediaCannotOpen, sync.SyncError) as error:
+            logger.info("copy of image %s did not open (%s)", row.pk, type(error).__name__)
     folder = adapters.media_folder()
-    sync.machine_key_id()
     try:
-        sealed = folder.read(small_path(row) if small else original_path(row))
+        sealed = folder.read(copies.path_of(row, small=small))
     except FileNotFoundError:
         raise errors.MediaFileMissing from None
     except OSError:
         raise errors.MediaCannotOpen from None
+    data = copies.open_checked(row, sealed, small=small, folder=folder, mode=mode)
+    if sealed != here:  # the same bytes: the copy is fine, only its key was not kept
+        copies.keep(row, sealed, small=small)
+    return data
+
+
+@sensitive_variables()
+def _read_picture(row: Media, *, mode: PrivacyMode, small: bool) -> Picture:
+    sync.machine_key_id()  # `NotSetUp` first, also for a picture kept here
+    data = _open_picture(row, mode=mode, small=small)
     try:
         content_type = ContentType.WEBP if small else ContentType(row.content_type)
     except ValueError:
         raise errors.MediaCannotOpen from None
-    data = keys.open_sealed(sealed, key_id=row.key, folder=folder, mode=mode)
-    if not small and sha256(data).hexdigest() != row.sha256:
-        raise errors.MediaCannotOpen
     return Picture(data, content_type)
 
 

@@ -1,4 +1,4 @@
-"""Publish a complete file without replacing an existing one."""
+"""Write a complete file: a new one, or the replacement of an old one."""
 
 import os
 from pathlib import Path
@@ -25,5 +25,21 @@ def write_new_file(path: Path, data: bytes, *, base: Path) -> None:
             temporary.rename(path)  # Windows atomically refuses an existing target.
         else:
             path.hardlink_to(temporary)  # POSIX rename would replace the target.
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def replace_file(path: Path, data: bytes) -> None:
+    """Write `path` whole, over an old one, making its folders. The temporary name is always
+    the same: the next try overwrites what a killed app left, so nothing piles up. The caller
+    lets one writer in at a time."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        with temporary.open("wb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        temporary.replace(path)
     finally:
         temporary.unlink(missing_ok=True)

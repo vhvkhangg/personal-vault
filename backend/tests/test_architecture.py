@@ -76,7 +76,7 @@ ALLOWED_NAMES = {
     "apps.vault.record_hides": {
         "register"
     },  # a module registers its record type's own private flag
-    "apps.sync.hooks": {"register"},  # a module acts before each backup and adds a page line
+    "apps.sync.hooks": {"register"},  # a module acts around backup and sync, adds page lines
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
     "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of", "sensitivity_of"},

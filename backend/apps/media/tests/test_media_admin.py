@@ -9,7 +9,7 @@ from apps.collection.tests.factories import make_collection
 from apps.fiction.tests.factories import make_fiction
 from apps.media import errors, services
 from apps.media.models import Media
-from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
+from apps.media.tests.factories import T0, drop_copies, picture_bytes, private_picture, upload
 from apps.sync import services as sync
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
@@ -132,10 +132,13 @@ def test_admin_shows_missing_picture_and_setup_messages(
     small = drive / services.small_path(row)
     encrypted = small.read_bytes()
     small.unlink()
+    drop_copies()
     assert errors.MediaFileMissing.public_message in owner.get(LIST).content.decode()
     small.write_bytes(encrypted)
     assert f"/api/media/{row.pk}/small" in owner.get(LIST).content.decode()
     settings.SYNC_DIR = None
+    assert f"/api/media/{row.pk}/small" in owner.get(LIST).content.decode()  # kept by the view
+    drop_copies()
     assert sync.NoSyncFolder.public_message in owner.get(LIST).content.decode()
     form = owner.post(ADD, {"entry": entry.pk, "pictures": upload(data=private_picture())})
     assert sync.NoSyncFolder.public_message in form.content.decode()

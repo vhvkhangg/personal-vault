@@ -1,14 +1,19 @@
-"""Pattern: Adapter — access to the shared folder, age and Pillow."""
+"""Pattern: Adapter — access to the shared folder, the copies kept here, age and Pillow."""
 
 from __future__ import annotations
 
+import shutil
 import stat
+import time
 import warnings
 from dataclasses import dataclass
+from datetime import UTC
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 from typing import Protocol
 
+from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
 from pyrage import (  # type: ignore[import-untyped]
@@ -20,9 +25,9 @@ from pyrage import (  # type: ignore[import-untyped]
 )
 
 from apps.media.errors import DamagedPicture, MediaCannotOpen, NotAPicture, TooManyPixels
-from apps.media.models import ContentType
+from apps.media.models import ContentType, Media
 from apps.sync.services import base_dir
-from shared.files import write_new_file
+from shared.files import replace_file, write_new_file
 
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 CONTENT_TYPES = {
@@ -65,6 +70,60 @@ class MediaFolder:
 def media_folder() -> MediaFolder:
     """`PV-Media` in the sync folder, or sync's own error when there is none or it is gone."""
     return MediaFolder(base_dir() / "PV-Media")
+
+
+def original_path(media: Media) -> str:
+    return f"{media.created_at.astimezone(UTC):%Y-%m}/{media.pk}.age"
+
+
+def small_path(media: Media) -> str:
+    return f"{media.created_at.astimezone(UTC):%Y-%m}/{media.pk}.small.age"
+
+
+def free_bytes(path: Path) -> int:
+    return shutil.disk_usage(path).free
+
+
+def monotonic() -> float:
+    return time.monotonic()
+
+
+# Keeping pictures never leaves less than this for the database.
+MIN_FREE = 5 * 1024**3
+LARGEST_SEALED = 31 * 1024**2  # an original of 30 MB and what age adds
+_keeping = Lock()  # one writer at a time, for the room and for `replace_file`
+
+
+class LocalPictures:
+    """This machine's own copies: the names and the sealed bytes of `PV-Media`."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def read(self, rel: str) -> bytes:
+        return (self.path / rel).read_bytes()
+
+    def names(self) -> set[str]:
+        """Every kept file as `2026-12/<file>`; none when there is no folder yet."""
+        try:
+            months = [entry for entry in self.path.iterdir() if entry.is_dir()]
+        except FileNotFoundError:
+            return set()
+        return {f"{month.name}/{file.name}" for month in months for file in month.iterdir()}
+
+    def keep(self, rel: str, data: bytes) -> None:
+        """Nothing without room, which is checked with the write, one writer at a time: two
+        writers that both saw the last room would together take too much."""
+        with _keeping:
+            if self.has_room():
+                replace_file(self.path / rel, data)
+
+    def has_room(self) -> bool:
+        return free_bytes(self.path.parent) >= MIN_FREE + LARGEST_SEALED
+
+
+def local_pictures() -> LocalPictures:
+    return LocalPictures(Path(settings.DATA_DIR) / "media")
 
 
 class KeyCipher(Protocol):

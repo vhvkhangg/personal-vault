@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from apps.fiction.tests.factories import make_fiction
-from apps.sync import services
-from apps.sync.models import ProblemKind, SyncProblem
+from apps.sync import hooks, services
+from apps.sync.models import Machine, ProblemKind, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import SECRET
 from apps.sync.timer import INTERVAL_SECONDS, SyncTimer
@@ -79,6 +79,79 @@ def test_one_sync_at_a_time(keys: FakeKeys, drive: Path) -> None:
     services.sync_now(now=NOW)
     assert tried
     services.sync_now(now=NOW)  # free again once the first one ended
+
+
+@pytest.fixture
+def order(keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the timer and a registered module did, on a machine that is set up."""
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    seen: list[str] = []
+    monkeypatch.setattr(hooks, "_hooks", {})
+    hooks.register(
+        "synthetic",
+        before_backup=lambda *, now: seen.append("backup"),
+        after_sync=lambda: seen.append("after"),
+        notes=lambda *, mode: [],
+    )
+    return seen
+
+
+@pytest.mark.django_db
+def test_a_module_acts_after_the_sync_and_the_backup(order: list[str]) -> None:
+    def sync(*, now: datetime) -> services.SyncResult:
+        order.append("sync")
+        return services.sync_now(now=now)
+
+    SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1), run=sync).loop()
+    assert order == ["sync", "backup", "after"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("error", [services.SyncFolderFailed(), RuntimeError("a bug")])
+def test_a_module_acts_after_a_failed_sync(order: list[str], error: Exception) -> None:
+    def broken(*, now: datetime) -> services.SyncResult:
+        raise error
+
+    SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1), run=broken).loop()
+    assert order == ["backup", "after"]
+
+
+@pytest.mark.django_db
+def test_a_module_acts_after_a_failed_backup(order: list[str], drive: Path) -> None:
+    (drive.parent / "PV-Backup").write_bytes(b"a file where the folder should be")
+    SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1)).loop()
+    assert Machine.objects.get().backup_problem
+    assert order[-1] == "after"
+    assert order.count("after") == 1
+
+
+@pytest.mark.django_db
+def test_only_the_timer_lets_a_module_act_after_a_sync(order: list[str]) -> None:
+    make_fiction()
+    services.sync_now(now=NOW)
+    services.backup_now(now=NOW)
+    assert "after" not in order
+
+
+@pytest.mark.django_db
+def test_a_module_that_fails_never_ends_the_timer_nor_stops_the_next(
+    order: list[str], drive: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def broken() -> None:
+        order.append("broken")
+        raise OSError(f"cannot read {drive}")
+
+    fine = hooks._hooks.pop("synthetic")
+    hooks.register(
+        "broken", before_backup=lambda *, now: None, after_sync=broken, notes=lambda *, mode: []
+    )
+    hooks._hooks["synthetic"] = fine
+    stops = _Stops(rounds=2)
+    SyncTimer(now=lambda: NOW, stop=stops).loop()
+    assert [step for step in order if step != "backup"] == ["broken", "after"] * 2
+    assert "OSError" in caplog.text
+    assert str(drive) not in caplog.text
 
 
 @pytest.mark.django_db

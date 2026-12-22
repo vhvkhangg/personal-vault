@@ -9,7 +9,7 @@ from django.test import Client
 from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters, errors, services
 from apps.media.models import MediaKey
-from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
+from apps.media.tests.factories import T0, drop_copies, picture_bytes, private_picture, upload
 from apps.sync import services as sync
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
@@ -208,6 +208,7 @@ def test_upload_and_picture_requests_report_setup_and_missing_file(
     )
     original = drive / services.original_path(image)
     original.unlink()
+    drop_copies()
     response = owner.get(f"{URL}/{image.pk}/file")
     assert (response.status_code, response.json()) == (
         404,

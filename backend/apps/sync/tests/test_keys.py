@@ -21,11 +21,11 @@ from apps.fiction.tests.factories import make_fiction
 from apps.media.models import Media
 from apps.media.services import add_media, read_picture
 from apps.media.services import keys as image_keys
-from apps.media.tests.factories import picture_bytes, private_picture, upload
+from apps.media.tests.factories import drop_copies, picture_bytes, private_picture, upload
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
 from apps.sync.models import Machine, SyncProblem
-from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from shared.privacy import PrivacyMode
 
 T1 = datetime(2026, 12, 22, 8, 30, 0, tzinfo=UTC)
@@ -308,6 +308,96 @@ def test_unreadable_folder_leaves_ring_as_is_and_keeps_opening(
 
 
 @pytest.mark.django_db
+def test_opening_with_a_key_of_the_ring_uses_no_folder(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services.set_machine_name("desktop")
+    keys.set(sync_keys.ring_text([K1, K2]))
+
+    def forbidden(*args: object) -> None:
+        raise AssertionError("the sync folder was used")
+
+    monkeypatch.setattr(adapters, "sync_base_dir", forbidden)
+    monkeypatch.setattr(adapters, "read_key_files", forbidden)
+    assert services.open_secret(adapters.seal(b"one", K1)) == b"one"
+    assert services.open_secret(adapters.seal(b"two", K2)) == b"two"
+
+
+@pytest.mark.django_db
+def test_opening_writes_no_key_file_and_no_ring_and_the_next_sync_repairs_both(
+    keys: FakeKeys, drive: Path
+) -> None:
+    base = drive.parent
+    services.set_machine_name("desktop")
+    keys.set(K1)
+    in_file = adapters.write_key_file(
+        base, sync_keys.key_file_name(K2), sync_keys.key_file_text(K2)
+    )
+
+    assert services.open_secret(adapters.seal(b"one", K1)) == b"one"
+    assert services.open_secret(adapters.seal(b"two", K2)) == b"two"  # only in the folder
+    with pytest.raises(services.SecretCannotOpen):
+        services.open_secret(adapters.seal(b"other", _key(40, "C")))
+
+    assert list(base.iterdir()) == [in_file]
+    assert keys.get() == K1
+
+    services.sync_now(now=T2)
+    assert (base / sync_keys.key_file_name(K1)).is_file()
+    assert keys.get() == sync_keys.ring_text([K1, K2])
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("ring", [[K1, K2], []])
+def test_opening_tries_each_key_once(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch, ring: list[str]
+) -> None:
+    class Noting(FakeCipher):
+        def decrypt(self, data: bytes, secret: str) -> bytes:
+            tried.append(secret)
+            return super().decrypt(data, secret)
+
+    tried: list[str] = []
+    in_folder = [K1, K2, _key(50, "D")]
+    services.set_machine_name("desktop")
+    if ring:
+        keys.set(sync_keys.ring_text(ring))
+    for key in in_folder:
+        adapters.write_key_file(
+            drive.parent, sync_keys.key_file_name(key), sync_keys.key_file_text(key)
+        )
+    sealed = adapters.seal(b"other", _key(40, "C"))
+    monkeypatch.setattr(adapters, "cipher", Noting())
+    with pytest.raises(services.SecretCannotOpen):
+        services.open_secret(sealed)
+    assert tried == in_folder
+
+
+@pytest.mark.django_db
+def test_opening_without_any_key_says_why(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sealed = adapters.seal(b"one", K1)
+    keys.set(K1)
+    with pytest.raises(services.NotSetUp):  # a key, but no machine
+        services.open_secret(sealed)
+    services.set_machine_name("desktop")
+    keys.stored = None
+    with pytest.raises(services.NotSetUp):
+        services.open_secret(sealed)
+
+    def unreadable(base: Path) -> tuple[list[str], bool]:
+        raise PermissionError("synthetic")
+
+    monkeypatch.setattr(adapters, "read_key_files", unreadable)
+    with pytest.raises(services.SyncFolderFailed):
+        services.open_secret(sealed)
+    keys.set(K2)
+    with pytest.raises(services.SecretCannotOpen):
+        services.open_secret(sealed)
+
+
+@pytest.mark.django_db
 def test_known_keys_uses_first_line_for_sealing_only_when_folder_is_unset(
     keys: FakeKeys, settings: Settings
 ) -> None:
@@ -453,6 +543,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     keys.set(laptop_key)
     image_keys._identities.clear()
     image_keys._retry_key_after.clear()
+    drop_copies()
     loaded_laptop = services.load_keys()
     assert loaded_laptop == services.Keys(ring=expected_ring, sealing=desktop_key)
     assert keys.get() == expected_ring
