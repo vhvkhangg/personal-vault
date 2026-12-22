@@ -713,9 +713,10 @@ minutes, estimate).
 - A restore of a copy whose waiting bundle N is not the N in `PV-Sync` (an older copy was
   restored in between and pushed its own N) is refused: later hides would come back PUBLIC. It
   says to choose a newer copy.
-- Known limit (inference): the other machine had applied our bundle and edited a record of it, and
-  we send that bundle's records again before receiving the edit (a damaged file, or a restore of a
-  copy with an open give-up): they wait there as a conflict for the owner. Nothing is lost.
+- When the other machine had applied our bundle and edited a record of it since, and we send that
+  bundle's records again, the edit there descends from the version sent: it is old there and
+  skipped, with no conflict, unless that version hides the record: then it waits as a conflict
+  for the owner (2026-12-22, see "Each record's history"). Nothing is lost.
 - Known limit: a manual backup made after N was written but before Drive uploaded it, then the
   disk lost: N is missing for the other machine, which asks for it as for any gap.
 - When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
@@ -770,9 +771,19 @@ last file never seen again), and a number used twice is never read by the other 
 - The other machine first takes the hides of that bundle and applies what it can of the range, closes the
   rest as for any give-up, and sends back what it had applied from it: what the restored machine no longer
   had comes back. Usually the range is empty and nothing is sent.
-- In a later restore, missing own numbers right before the bundle that declares them are not lost.
+- The other machine reads every later file of that machine before applying early, so a hide in any of them
+  counts first (as when it receives them in order).
+- In a later restore, missing own numbers right before the bundle that declares them are not lost; the own pull
+  also goes on past them to that bundle, so pushing never stops at such a gap. A refused restore names the exact
+  missing runs (`000005-000007, 000012`); only a run that reaches the last number known reads "từ … trở đi".
+- A waiting bundle in the restored copy whose file is not in `PV-Sync` is never written under its old number: the
+  first push declares from it and carries again what it held. A replayed own bundle that the other machine had given
+  up (a declaring bundle above it) is carried again the same way.
 - Known limit: a bundle the restored machine lost and the other one could not receive in order (it waits for an
   earlier one) is given up with it, as after any loss on both machines at once.
+- Known limit: the clock set back past an earlier restore while Drive still hides that restore's bundles can repeat
+  a number; the other machine skips it without a message. A different file under a dropped waiting number is not
+  detected either; both need a number used twice, which this slice otherwise prevents.
 
 ### Catching up after a restore
 Needed only when the newest backup is not the one restored, or never reached Drive: with the
@@ -1034,6 +1045,11 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 - A resend or send-back item has `base_rev` null: its `earlier_revs` say where it may
   apply (absent and never seen, or at any rev of its history); anything else is a
   conflict as today (plan, 2026-12-09).
+- An incoming version that this machine's own later edits descend from (its outbox chain) is old and
+  skipped (2026-12-22; it was own bundles only, which made a false conflict when a record was sent again
+  after the other machine had edited it). From the other machine only when it hides nothing here: a hide
+  was already put on the record at receipt, so such a version still waits as a conflict and the hide is
+  never undone or kept in silence.
 - New header fields: `gives_up` (a number or null: "I give up my bundles from this
   number up to this one; this bundle carries again what they held") and `asks`
   (machine → number: "please give up your bundles from this number"). A bundle may now

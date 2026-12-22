@@ -69,7 +69,7 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   sync folder in separate processes; then the owner's rehearsal (Phase 5 slice 10).
 
 ## Slices (each ≤ ~400 changed lines; approved: bundle and backup formats, stricter hides)
-S1 C3, purged record, resend history (done) · S1b a copy with every push (done) · S2 C13, C6 (done) · S3 C1 (done) · S4 C2 · S5 the key, turning on from a
+S1 C3, purged record, resend history (done) · S1b a copy with every push (done) · S2 C13, C6 (done) · S3 C1 (done) · S4 C2 (done) · S5 the key, turning on from a
 page, folder kept in the app · S6 image keys in backups, images only online · S7 C4, C9 · S8 restore
 from the app · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
 while its plan lasts, S1–S4 first.
