@@ -594,6 +594,19 @@ def scan_public(
     return leaks
 
 
+def comparable(content: bytes, *, ignore: Sequence[str], masks: Sequence[str]) -> bytes:
+    """An answer as the differential check compares it, without what varies by design."""
+    if ignore:
+        data = json.loads(content)
+        for key in ignore:
+            data.pop(key, None)
+        # Unescaped, or a mask with Vietnamese letters would never match.
+        content = json.dumps(data, sort_keys=True, ensure_ascii=False).encode()
+    for pattern in masks:
+        content = re.sub(pattern.encode(), b"<masked>", content)
+    return content
+
+
 def snapshot_public(
     probes: Iterable[Probe], fixtures: Fixtures, owner: Client
 ) -> dict[str, tuple[int, bytes]]:
@@ -602,14 +615,11 @@ def snapshot_public(
     for probe in probes:
         for request in all_requests(probe, fixtures):
             response = send(set_state("public", owner), probe, request)
-            content = response.content
-            if probe.differential_ignore:
-                data = json.loads(content)
-                for key in probe.differential_ignore:
-                    data.pop(key, None)
-                content = json.dumps(data, sort_keys=True).encode()
-            for pattern in probe.differential_masks:
-                content = re.sub(pattern.encode(), b"<masked>", content)
+            content = comparable(
+                response.content,
+                ignore=probe.differential_ignore,
+                masks=probe.differential_masks,
+            )
             key = f"{probe.endpoint[0]} {request.path} {request.body}"
             snapshot[key] = (response.status_code, content)
     return snapshot

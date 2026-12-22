@@ -73,6 +73,7 @@ from tests.canary.probes import (
 from tests.canary.scan import (
     WRITE_LEAK,
     all_requests,
+    comparable,
     endpoints,
     positive_control,
     requests,
@@ -679,6 +680,18 @@ def test_differential_check_catches_a_leaky_count(owner: Client, fixtures: Fixtu
     without_private = snapshot_public(LEAKY_PROBES, fixtures, owner)
     count_request = "GET /api/canary-leaky/count None"
     assert with_private[count_request] != without_private[count_request]
+
+
+def test_differential_check_ignores_how_long_an_answer_took() -> None:
+    quick, slow = (
+        comparable(
+            json.dumps({"id": seconds, "state_text": f"Xong sau {seconds} giây."}).encode(),
+            ignore=ASSISTANT_PAGE_ANSWER.differential_ignore,
+            masks=ASSISTANT_PAGE_ANSWER.differential_masks,
+        )
+        for seconds in (0, 1)
+    )
+    assert quick == slow
 
 
 @pytest.mark.django_db
