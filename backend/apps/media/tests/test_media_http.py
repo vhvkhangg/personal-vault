@@ -7,7 +7,8 @@ import pytest
 from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
-from apps.media import errors, services
+from apps.media import adapters, errors, services
+from apps.media.models import MediaKey
 from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
 from apps.sync import services as sync
 from apps.users import services as users
@@ -140,11 +141,12 @@ def test_public_upload_uses_different_messages_for_visible_and_hidden_duplicates
     assert accepted_elsewhere.status_code == 201
 
 
+@pytest.mark.parametrize("kept", [True, False])
 @pytest.mark.parametrize(
     "reference", ["empty", "hidden", "visible", "hidden-match", "visible-match"]
 )
-def test_public_upload_with_missing_key_answers_the_same_regardless_of_references(
-    drive: Path, reference: str
+def test_public_upload_with_missing_key_answers_the_same_whatever_names_or_keeps_it(
+    drive: Path, reference: str, kept: bool
 ) -> None:
     owner = make_owner_client()
     target = make_fiction("Synthetic upload target")
@@ -162,6 +164,13 @@ def test_public_upload_with_missing_key_answers_the_same_regardless_of_reference
             now=T0,
         )
         key_file.unlink()  # Drive has the encrypted images, but the key file is absent.
+    MediaKey.objects.all().delete()
+    if kept:
+        identity = adapters.key_cipher.new_identity().encode("ascii")
+        MediaKey.objects.create(
+            key=sync.machine_key_id(), sealed=sync.seal_secret(identity), kept_at=T0
+        )
+    rows = list(MediaKey.objects.values())
     before = {path: path.read_bytes() for path in drive.rglob("*.age")}
     listing = owner.get(URL, {"entry": str(target.pk)}).json()
 
@@ -175,6 +184,7 @@ def test_public_upload_with_missing_key_answers_the_same_regardless_of_reference
         )
     }
     assert not key_file.exists()
+    assert list(MediaKey.objects.values()) == rows
     assert {path: path.read_bytes() for path in drive.rglob("*.age")} == before
     assert owner.get(URL, {"entry": str(target.pk)}).json() == listing
 

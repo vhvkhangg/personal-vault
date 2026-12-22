@@ -18,9 +18,9 @@ import pytest
 from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
-from apps.media import services as media_services
 from apps.media.models import Media
 from apps.media.services import add_media, read_picture
+from apps.media.services import keys as image_keys
 from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
@@ -451,8 +451,8 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     Machine.objects.all().delete()
     Machine.objects.create(name="laptop", machine_id=laptop_id, sequence=1)
     keys.set(laptop_key)
-    media_services._identities.clear()
-    media_services._retry_key_after.clear()
+    image_keys._identities.clear()
+    image_keys._retry_key_after.clear()
     loaded_laptop = services.load_keys()
     assert loaded_laptop == services.Keys(ring=expected_ring, sealing=desktop_key)
     assert keys.get() == expected_ring

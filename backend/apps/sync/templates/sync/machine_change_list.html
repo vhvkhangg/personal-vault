@@ -49,6 +49,9 @@
 {% if backup_feedback and backup_feedback != sync_status.backup_problem %}
 <p class="errornote">{{ backup_feedback }}</p>
 {% endif %}
+{% for note in sync_status.notes %}
+<p>{{ note }}</p>
+{% endfor %}
 <form method="post" action="{% url 'admin:sync_backup_now' %}">{% csrf_token %}
 <input type="submit" value="Sao lưu ngay"></form>
 {% endif %}

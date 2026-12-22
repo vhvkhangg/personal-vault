@@ -26,7 +26,7 @@ from django.db.migrations.loader import MigrationLoader
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters, backups
+from apps.sync import adapters, backups, hooks
 from apps.sync.models import BackupProblem, Machine
 from apps.sync.services import transfer
 from apps.sync.services.lock import using_folder
@@ -224,6 +224,7 @@ def _backup(machine: Machine, *, now: datetime) -> str:
         loaded = _backup_keys()
         if loaded.sealing is None:
             raise _problem(BackupProblem.FOLDER)
+        hooks.run_before_backup(now=now)  # before the copy, which then holds what they saved
         backup_at, name = _next_backup_slot(folder, machine, now)
         _seal_copy(machine, folder, name, keys=loaded, now=now)
         Machine.objects.filter(pk=machine.pk).update(

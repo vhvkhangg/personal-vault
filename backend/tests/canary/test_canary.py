@@ -37,6 +37,7 @@ from apps.feed.adapters import FetchAnswer
 from apps.feed.tests.factories import OfflineFetcher
 from apps.media import services as media_services
 from apps.media.models import Media
+from apps.media.services import keys as image_keys
 from apps.media.tests.factories import bind_drive, configure_drive, picture_bytes, upload
 from apps.portability.exporters import EXPORTERS
 from apps.reader import sources as reader_sources
@@ -108,8 +109,8 @@ def owner() -> Client:
 class _Baseline:
     fixtures: Fixtures
     drive_dir: Path
-    identities: dict[UUID, str]
-    retry_key_after: dict[tuple[UUID, PrivacyMode], datetime]
+    identities: dict[tuple[UUID, str], str]
+    retry_key_after: dict[tuple[tuple[UUID, str], PrivacyMode], datetime]
     answer_jobs: dict[UUID, answers.AnswerJob]
 
 
@@ -122,14 +123,14 @@ def _baseline_vault(
         try:
             with override_settings(SYNC_DIR=drive_dir), pytest.MonkeyPatch.context() as mp:
                 mp.setattr(feed_adapters, "feed_fetcher", OfflineFetcher)
-                mp.setattr(media_services, "_identities", {})
-                mp.setattr(media_services, "_retry_key_after", {})
+                mp.setattr(image_keys, "_identities", {})
+                mp.setattr(image_keys, "_retry_key_after", {})
                 mp.setattr(answers, "_jobs", {})
                 configure_drive(django_settings, drive_dir, mp)
                 built = build()
                 warm_probe_ids(PROBES, built)
-                identities = dict(media_services._identities)
-                retry_key_after = dict(media_services._retry_key_after)
+                identities = dict(image_keys._identities)
+                retry_key_after = dict(image_keys._retry_key_after)
                 answer_jobs = dict(answers._jobs)
             yield _Baseline(
                 fixtures=built,
@@ -162,8 +163,8 @@ def _test_world(baseline: _Baseline, drive_dir: Path) -> Iterator[Fixtures]:
     shutil.copytree(baseline.drive_dir, drive_dir)
     with override_settings(SYNC_DIR=drive_dir), pytest.MonkeyPatch.context() as mp:
         bind_drive(django_settings, drive_dir, mp)
-        mp.setattr(media_services, "_identities", dict(baseline.identities))
-        mp.setattr(media_services, "_retry_key_after", dict(baseline.retry_key_after))
+        mp.setattr(image_keys, "_identities", dict(baseline.identities))
+        mp.setattr(image_keys, "_retry_key_after", dict(baseline.retry_key_after))
         mp.setattr(answers, "_jobs", dict(baseline.answer_jobs))
         built = copy.deepcopy(baseline.fixtures)
         mp.setattr(feed_adapters, "feed_fetcher", lambda: built.feed_fetcher)
@@ -206,6 +207,7 @@ def fixtures(
 
 
 _MUTATION_ID = UUID("00000000-0000-0000-0000-000000000001")
+_MUTATION_COPY = (_MUTATION_ID, "synthetic-digest")
 _MUTATION_KEY = ("canary-isolation-mess",)
 _MUTATION_NAME = "CANARY-ISOLATION-MESS"
 _MUTATION_URL = "https://canary-isolation-mess.test/rss"
@@ -298,8 +300,8 @@ def _assert_baseline_clean_then_mutate(world: Fixtures) -> None:
     assert _MUTATION_KEY not in world.probe_ids
     assert _MUTATION_URL not in world.feed_fetcher.answers
     assert (_MUTATION_URL, "", "") not in world.feed_fetcher.calls
-    assert _MUTATION_ID not in media_services._identities
-    assert media_services._retry_key_after == {}
+    assert _MUTATION_COPY not in image_keys._identities
+    assert image_keys._retry_key_after == {}
     assert answers._jobs == {}
 
     delete_private(world)
@@ -316,8 +318,8 @@ def _assert_baseline_clean_then_mutate(world: Fixtures) -> None:
     world.probe_ids[_MUTATION_KEY] = [_MUTATION_ID]
     world.feed_fetcher.answers[_MUTATION_URL] = FetchAnswer(200, b"")
     world.feed_fetcher.calls.append((_MUTATION_URL, "", ""))
-    media_services._identities[_MUTATION_ID] = "synthetic-mutated-identity"
-    media_services._retry_key_after[(_MUTATION_ID, PrivacyMode.PUBLIC)] = SystemClock().now()
+    image_keys._identities[_MUTATION_COPY] = "synthetic-mutated-identity"
+    image_keys._retry_key_after[(_MUTATION_COPY, PrivacyMode.PUBLIC)] = SystemClock().now()
     answers._jobs[_MUTATION_ID] = answers.AnswerJob(
         id=_MUTATION_ID,
         mode=PrivacyMode.PRIVATE,

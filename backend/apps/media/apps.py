@@ -9,6 +9,9 @@ class MediaConfig(AppConfig):
     def ready(self) -> None:
         from apps.media.models import Media
         from apps.media.record_hides import hide_here, is_private, mark_row_private
+        from apps.media.selectors import key_note
+        from apps.media.services import keep_keys
+        from apps.sync.hooks import register as register_hooks
         from apps.vault.record_hides import register
 
         register(
@@ -17,3 +20,4 @@ class MediaConfig(AppConfig):
             mark_row_private=mark_row_private,
             hide_here=hide_here,
         )
+        register_hooks(self.label, before_backup=keep_keys, note=key_note)

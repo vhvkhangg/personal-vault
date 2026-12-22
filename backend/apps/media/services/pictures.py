@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from hashlib import sha256
-from threading import Lock
 from uuid import UUID
 
 from django.core.files.uploadedfile import UploadedFile
@@ -15,6 +14,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.media import adapters, errors, selectors
 from apps.media.models import ContentType, Media
+from apps.media.services import keys
 from apps.sync import services as sync
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
@@ -24,10 +24,6 @@ from shared.privacy import PrivacyMode
 MAX_FILE_SIZE = 30 * 1024**2
 MAX_UPLOAD_SIZE = 200 * 1024**2
 MAX_UPLOAD_FILES = 10
-KEY_OPEN_RETRY = timedelta(seconds=60)
-_identities: dict[UUID, str] = {}
-_retry_key_after: dict[tuple[UUID, PrivacyMode], datetime] = {}
-_identity_lock = Lock()
 
 
 def original_path(media: Media) -> str:
@@ -36,61 +32,6 @@ def original_path(media: Media) -> str:
 
 def small_path(media: Media) -> str:
     return f"{media.created_at.astimezone(UTC):%Y-%m}/{media.pk}.small.age"
-
-
-def key_path(key_id: UUID) -> str:
-    return f"keys/{key_id}.age"
-
-
-@sensitive_variables()
-def _identity(key_id: UUID, *, folder: adapters.MediaFolder, mode: PrivacyMode) -> str:
-    """Caller holds the identity lock. Remember confirmed keys and throttle failed opens."""
-    path = key_path(key_id)
-    scope = PrivacyMode.PRIVATE if mode is PrivacyMode.PRIVATE else PrivacyMode.PUBLIC
-    retry_key = (key_id, scope)
-    retry_at = _retry_key_after.get(retry_key)
-    if retry_at is not None and vault.clock.now() < retry_at:
-        if folder.exists(path):
-            raise errors.MediaCannotOpen
-        _retry_key_after.pop(retry_key, None)
-        raise errors.MediaFileMissing
-    cached = _identities.get(key_id)
-    if cached is not None:
-        _retry_key_after.pop(retry_key, None)
-        return cached
-    try:
-        identity = sync.open_secret(folder.read(path)).decode("ascii")
-    except FileNotFoundError:
-        _retry_key_after.pop(retry_key, None)
-        raise errors.MediaFileMissing from None
-    except OSError, UnicodeError, sync.SecretCannotOpen:
-        _retry_key_after[retry_key] = vault.clock.now() + KEY_OPEN_RETRY
-        raise errors.MediaCannotOpen from None
-    _retry_key_after.pop(retry_key, None)
-    _identities[key_id] = identity
-    return identity
-
-
-@sensitive_variables()
-def _own_key(*, folder: adapters.MediaFolder, mode: PrivacyMode) -> tuple[UUID, str]:
-    key_id = sync.machine_key_id()
-    with _identity_lock:
-        path = key_path(key_id)
-        if not folder.exists(path):
-            if mode is not PrivacyMode.PRIVATE:
-                raise errors.MediaKeyMissing
-            if selectors.key_is_referenced(key_id, mode=PrivacyMode.PRIVATE):
-                raise errors.MediaFileMissing
-            identity = _identities.get(key_id) or adapters.key_cipher.new_identity()
-            try:
-                folder.write_new(path, sync.seal_secret(identity.encode("ascii")))
-            except FileExistsError:
-                _identities.pop(key_id, None)  # Another process created the key first.
-            else:
-                _identities[key_id] = identity
-                _retry_key_after.pop((key_id, PrivacyMode.PUBLIC), None)
-                _retry_key_after.pop((key_id, PrivacyMode.PRIVATE), None)
-        return key_id, _identity(key_id, folder=folder, mode=mode)
 
 
 def check_upload_size(content_length: int | None) -> None:
@@ -153,7 +94,7 @@ def _seal_pictures(
     folder = adapters.media_folder()
     rows = []
     try:
-        key, identity = _own_key(folder=folder, mode=mode)
+        key, identity = keys.own_key(folder=folder, mode=mode)
         for picture in prepared:
             row = Media(
                 entry_id=entry_id, is_private=private, key=key, sha256=picture.digest,
@@ -192,7 +133,7 @@ def add_media(
     if mode is not PrivacyMode.PRIVATE:
         # A missing key takes precedence over any exact match in this entry.
         folder = adapters.media_folder()
-        if not folder.exists(key_path(sync.machine_key_id())):
+        if not folder.exists(keys.key_path(sync.machine_key_id())):
             raise errors.MediaKeyMissing
     prepared = _prepare(entry_id, mode=mode, files=files)
     check_upload_size(sum(picture.size for picture in prepared))
@@ -282,9 +223,7 @@ def _read_picture(row: Media, *, mode: PrivacyMode, small: bool) -> Picture:
         content_type = ContentType.WEBP if small else ContentType(row.content_type)
     except ValueError:
         raise errors.MediaCannotOpen from None
-    with _identity_lock:
-        identity = _identity(row.key, folder=folder, mode=mode)
-    data = adapters.key_cipher.decrypt(sealed, identity=identity)
+    data = keys.open_sealed(sealed, key_id=row.key, folder=folder, mode=mode)
     if not small and sha256(data).hexdigest() != row.sha256:
         raise errors.MediaCannotOpen
     return Picture(data, content_type)

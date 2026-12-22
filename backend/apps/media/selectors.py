@@ -5,7 +5,7 @@ from uuid import UUID
 from django.db.models import OuterRef, QuerySet, Subquery
 
 from apps.media.errors import DuplicatePicture, MediaNotFound, PrivateDuplicatePicture
-from apps.media.models import Media
+from apps.media.models import Media, MediaKey
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
@@ -39,6 +39,20 @@ def main_image(entry_id: UUID, *, mode: PrivacyMode) -> Media | None:
 def key_is_referenced(key_id: UUID, *, mode: PrivacyMode) -> bool:
     """Internal storage check, including attachments of trashed entries."""
     return mode is PrivacyMode.PRIVATE and Media.objects.filter(key=key_id).exists()
+
+
+def key_note(*, mode: PrivacyMode) -> str | None:
+    """The sync page's line on images whose key is not kept here yet, so no backup holds it.
+    It counts PRIVATE images and those of trashed entries: PUBLIC mode has no such line."""
+    if mode is not PrivacyMode.PRIVATE:
+        return None
+    count = Media.objects.exclude(key__in=MediaKey.objects.values("pk")).count()
+    if count == 0:
+        return None
+    return (
+        f"Chưa sao lưu được chìa khóa của {count} ảnh: Google Drive đang tải hoặc thiếu chìa "
+        "khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+    )
 
 
 def duplicate_error(

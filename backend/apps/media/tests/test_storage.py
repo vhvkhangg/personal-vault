@@ -13,6 +13,8 @@ from PIL import Image
 
 from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters, errors, services
+from apps.media.models import Media, MediaKey
+from apps.media.services import keys as image_keys
 from apps.media.tests.factories import (
     T0,
     TEST_KEY,
@@ -146,7 +148,7 @@ def test_machine_key_is_reused_and_other_machine_can_read_its_images(drive: Path
     [first] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
     first_key = drive / services.key_path(first.key)
     initial = first_key.read_bytes(), first_key.stat().st_mtime_ns
-    services._identities.clear()
+    image_keys._identities.clear()
     [second] = services.add_media(
         entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
     )
@@ -155,7 +157,7 @@ def test_machine_key_is_reused_and_other_machine_can_read_its_images(drive: Path
     assert len(list(first_key.parent.iterdir())) == 1
     Machine.objects.all().delete()
     sync.set_machine_name("desktop")
-    services._identities.clear()
+    image_keys._identities.clear()
     [other] = services.add_media(
         entry.pk,
         mode=PRIVATE,
@@ -180,7 +182,8 @@ def test_missing_machine_key_is_not_recreated_when_the_trash_references_it(
     vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
     key = drive / services.key_path(row.key)
     key.unlink()
-    monkeypatch.setattr(services, "_identities", {})  # The app restarted after a restore.
+    MediaKey.objects.all().delete()  # a backup made before this machine kept keys
+    monkeypatch.setattr(image_keys, "_identities", {})  # The app restarted after a restore.
     existing_files = set(drive.rglob("*.age"))
 
     with pytest.raises(errors.MediaFileMissing):
@@ -217,7 +220,7 @@ def test_failed_key_open_is_retried_after_one_minute(
     clock = FakeClock(T0)
     monkeypatch.setattr(sync_adapters, "cipher", cipher)
     monkeypatch.setattr(vault, "clock", clock)
-    monkeypatch.setattr(services, "_identities", {})
+    monkeypatch.setattr(image_keys, "_identities", {})
     _use_only_key(drive, OTHER_KEY)
 
     assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
@@ -229,20 +232,32 @@ def test_failed_key_open_is_retried_after_one_minute(
     assert cipher.opens == 2
 
 
+def _replace_key_file(drive: Path, row: Media) -> None:
+    """Another key under the same id: the file and the kept copy are then two cache entries."""
+    identity = adapters.key_cipher.new_identity().encode("ascii")
+    path = drive / services.key_path(row.key)
+    path.write_bytes(sync_adapters.seal(identity, TEST_KEY))
+
+
 @pytest.mark.django_db
+@pytest.mark.parametrize("copies", [1, 2])
 def test_private_key_open_failure_does_not_change_the_public_picture_answer(
-    drive: Path, monkeypatch: pytest.MonkeyPatch
+    drive: Path, monkeypatch: pytest.MonkeyPatch, copies: int
 ) -> None:
     entry = make_fiction("Synthetic pictures sharing a key")
     [public] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
     [private] = services.add_media(
         entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
     )
-    monkeypatch.setattr(services, "_identities", {})
+    if copies == 2:
+        _replace_key_file(drive, public)
+    monkeypatch.setattr(image_keys, "_identities", {})
+    monkeypatch.setattr(image_keys, "_retry_key_after", {})
     monkeypatch.setattr(vault, "clock", FakeClock(T0))
     _use_only_key(drive, OTHER_KEY)
 
     assert services.picture_problem(private) == errors.MediaCannotOpen.public_message
+    assert [mode for _, mode in image_keys._retry_key_after] == [PRIVATE] * copies
     _use_only_key(drive, TEST_KEY)
     assert (
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False).data
@@ -251,8 +266,9 @@ def test_private_key_open_failure_does_not_change_the_public_picture_answer(
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize("copies", [1, 2])
 def test_successful_private_read_does_not_clear_the_public_key_cooldown(
-    drive: Path, monkeypatch: pytest.MonkeyPatch
+    drive: Path, monkeypatch: pytest.MonkeyPatch, copies: int
 ) -> None:
     entry = make_fiction("Synthetic pictures with independent key retry times")
     [public, private] = services.add_media(
@@ -263,15 +279,19 @@ def test_successful_private_read_does_not_clear_the_public_key_cooldown(
         now=T0,
     )
     services.set_private(private.pk, mode=PRIVATE, private=True)
+    if copies == 2:
+        _replace_key_file(drive, public)
     clock = FakeClock(T0)
     monkeypatch.setattr(vault, "clock", clock)
-    monkeypatch.setattr(services, "_identities", {})
+    monkeypatch.setattr(image_keys, "_identities", {})
+    monkeypatch.setattr(image_keys, "_retry_key_after", {})
     _use_only_key(drive, OTHER_KEY)
 
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
     _use_only_key(drive, TEST_KEY)
     assert services.read_picture(private.pk, mode=PRIVATE, small=False).data == private_picture()
+    assert len(image_keys._identities) == copies
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
     clock.current += timedelta(seconds=61)
@@ -286,11 +306,12 @@ def test_missing_and_wrong_key_have_fixed_messages(drive: Path) -> None:
     entry = make_fiction("Synthetic unavailable picture")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
     _use_only_key(drive, OTHER_KEY)
-    services._identities.clear()
+    image_keys._identities.clear()
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(row.pk, mode=PRIVATE, small=False)
     _use_only_key(drive, TEST_KEY)
     (drive / services.key_path(row.key)).unlink()
+    MediaKey.objects.all().delete()
     with pytest.raises(errors.MediaFileMissing):
         services.read_picture(row.pk, mode=PRIVATE, small=False)
     assert services.picture_problem(row) == errors.MediaFileMissing.public_message

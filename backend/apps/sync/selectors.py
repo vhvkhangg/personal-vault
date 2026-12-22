@@ -22,7 +22,7 @@ from django.utils import timezone
 from django.utils.text import capfirst
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters
+from apps.sync import adapters, hooks
 from apps.sync import keys as sync_keys
 from apps.sync.models import (
     ASKABLE,
@@ -118,6 +118,7 @@ class MachineStatus:
     last_backup_name: str = ""
     backup_problem: str = ""
     backup_problem_at: datetime | None = None
+    notes: list[str] = field(default_factory=list)  # one line a module adds (`hooks`)
 
 
 # The fixed text admin and the command show for each problem: a number at most, never a
@@ -264,6 +265,7 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
             BackupProblem(machine.backup_problem).label if machine.backup_problem else ""
         ),
         backup_problem_at=machine.backup_problem_at,
+        notes=hooks.page_notes(mode=mode),
     )
 
 

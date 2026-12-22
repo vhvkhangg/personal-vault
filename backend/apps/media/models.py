@@ -59,3 +59,19 @@ class Media(models.Model):
 
     def __str__(self) -> str:
         return str(self.pk)
+
+
+class MediaKey(models.Model):
+    """This machine's own copy of a key file, sealed as it is there, so each backup holds it.
+    Not synced: no `rev`, no outbox row."""
+
+    key = models.UUIDField("khóa", primary_key=True, editable=False)
+    sealed = models.BinaryField("nội dung đã khóa")
+    kept_at = models.DateTimeField("ngày giữ", editable=False)
+
+    class Meta:
+        verbose_name = "khóa ảnh"
+        verbose_name_plural = "khóa ảnh"
+
+    def __str__(self) -> str:
+        return str(self.pk)

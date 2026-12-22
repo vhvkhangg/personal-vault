@@ -31,7 +31,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "knowledge_note" not in tables
     assert "collection_collection" not in tables
     assert "collection_collectionitem" not in tables
-    assert "media_media" not in tables
+    assert {"media_media", "media_mediakey"}.isdisjoint(tables)
     assert "location_place" not in tables
     assert {"feed_source", "feed_article", "feed_item", "feed_fetchstate"}.isdisjoint(tables)
     assert {"reader_page", "reader_pageheading", "reader_pagelink"}.isdisjoint(tables)
@@ -50,6 +50,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "collection_collection",
         "collection_collectionitem",
         "media_media",
+        "media_mediakey",
         "location_place",
         "location_province",
         "location_ward",

@@ -126,6 +126,9 @@ def test_a_picture_holds_the_folder_until_its_row_is_saved(
         def new_identity(self) -> str:
             return real.new_identity()
 
+        def is_identity(self, text: str) -> bool:
+            return real.is_identity(text)
+
         def encrypt(self, data: bytes, *, identity: str) -> bytes:
             _changes_are_refused(on)
             seen.append("file")

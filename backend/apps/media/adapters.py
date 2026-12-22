@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import warnings
 from dataclasses import dataclass
 from io import BytesIO
@@ -10,7 +11,13 @@ from typing import Protocol
 
 from django.views.decorators.debug import sensitive_variables
 from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
-from pyrage import DecryptError, decrypt, encrypt, x25519  # type: ignore[import-untyped]
+from pyrage import (  # type: ignore[import-untyped]
+    DecryptError,
+    IdentityError,
+    decrypt,
+    encrypt,
+    x25519,
+)
 
 from apps.media.errors import DamagedPicture, MediaCannotOpen, NotAPicture, TooManyPixels
 from apps.media.models import ContentType
@@ -38,6 +45,18 @@ class MediaFolder:
     def exists(self, rel: str) -> bool:
         return (self.path / rel).is_file()
 
+    def names(self, rel: str) -> list[str]:
+        """Everything in the folder `rel`, by name; nothing when there is no such folder."""
+        try:
+            return sorted(entry.name for entry in (self.path / rel).iterdir())
+        except FileNotFoundError:
+            return []
+
+    def file_size(self, rel: str) -> int | None:
+        """In bytes; None when `rel` is not a file."""
+        info = (self.path / rel).stat()
+        return info.st_size if stat.S_ISREG(info.st_mode) else None
+
     def write_new(self, rel: str, data: bytes) -> None:
         base_dir()  # raises when the sync folder went meanwhile: it is never made again here
         write_new_file(self.path / rel, data, base=self.path.parent)
@@ -50,6 +69,7 @@ def media_folder() -> MediaFolder:
 
 class KeyCipher(Protocol):
     def new_identity(self) -> str: ...
+    def is_identity(self, text: str) -> bool: ...
     def encrypt(self, data: bytes, *, identity: str) -> bytes: ...
     def decrypt(self, data: bytes, *, identity: str) -> bytes: ...
 
@@ -57,6 +77,14 @@ class KeyCipher(Protocol):
 class X25519Cipher:
     def new_identity(self) -> str:
         return str(x25519.Identity.generate())
+
+    @sensitive_variables()
+    def is_identity(self, text: str) -> bool:
+        try:
+            x25519.Identity.from_str(text)
+        except IdentityError:
+            return False
+        return True
 
     @sensitive_variables()
     def encrypt(self, data: bytes, *, identity: str) -> bytes:
