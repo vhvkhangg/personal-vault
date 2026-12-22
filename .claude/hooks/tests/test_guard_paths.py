@@ -43,7 +43,6 @@ class Guard:
             "LOCALAPPDATA": str(self.local),
             "IDEAVERSE_PATH": str(self.ideaverse),
             "PV_DATA_DIR": str(self.data),
-            "PV_SYNC_DIR": str(self.sync),
         }
         message: dict[str, object] = {"tool_name": tool, "tool_input": tool_input}
         if cwd is not None:

@@ -256,6 +256,19 @@ def test_a_failed_turn_never_shows_the_report_of_the_turn_before(
     assert "the round before" not in shown
 
 
+def test_the_patch_of_each_round_is_kept(
+    tmp_path: Path, job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, state = job
+    monkeypatch.setattr(script, "check_barriers", lambda _: None)
+    monkeypatch.setattr(script, "work", lambda *_, **__: 0)
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    findings = tmp_path / "findings.md"
+    findings.write_text("fix it", encoding="utf-8")
+    script.go_on(findings, minutes=1)
+    assert "+a = 2" in (script.job_dir(state) / "work-0.patch").read_text(encoding="utf-8")
+
+
 def test_added_lines_that_silence_a_check_are_shown(tmp_path: Path, job: Job) -> None:
     script, _ = job
     patch = tmp_path / "work.patch"

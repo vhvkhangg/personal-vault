@@ -482,6 +482,9 @@ def go_on(findings: Path, *, minutes: int) -> int:
     text = findings.read_text(encoding="utf-8")
     # The guard may have changed since the job started.
     check_barriers(state.get("engine", "antigravity"))
+    # Kept, so the next review can judge what changed since this round.
+    write_patch(state)
+    shutil.copyfile(job_dir(state) / "work.patch", job_dir(state) / f"work-{state['round']}.patch")
     state["round"] += 1
     (job_dir(state) / f"findings-{state['round']}.md").write_text(text, encoding="utf-8")
     prompt = f"Follow .agents/skills/fix-review/SKILL.md for these findings:\n\n{text}"

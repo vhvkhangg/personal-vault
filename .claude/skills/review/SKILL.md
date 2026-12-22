@@ -14,7 +14,9 @@ Follow `docs/workflow.md` → Review protocol.
    anything that shows, counts, exports, caches, logs or grants access to owner data,
    frontend included. Give each only: the patch path, the folder it applies to
    (`~/pv-agent/repo` for a job), the spec and plan paths, and the check command. In a
-   second or third round: also the fixes since the last round, to judge those first.
+   second or third round: also the findings file and the patch of the round before
+   (`work-<n>.patch` beside `work.patch`), to judge the fixes first; the same reviewer,
+   resumed, already knows the code.
    Run `/migration-review` yourself if migrations changed. Check the tests cover every
    rule the plan lists.
    For sync, privacy or money, also ask Codex while the plan lasts (until 2026-12-29):
