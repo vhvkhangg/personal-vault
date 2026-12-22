@@ -1,4 +1,4 @@
-"""Let Antigravity CLI (Gemini) write the code of one plan. Run by Claude, never by hand.
+"""Let another agent write the code of one plan. Run by Claude, never by hand.
 
     start docs/plans/<plan>.md    new job: fresh copy of HEAD, new conversation
     continue <findings.md>        same job and conversation, with review findings to fix
@@ -7,10 +7,14 @@
     apply                         put the checked patch into this checkout, uncommitted
     status                        show the job
 
-The agent works in a throwaway clone (`~/pv-agent/repo`) without a remote, inside
-Antigravity's sandbox (only the clone is visible, no network), behind
-`.claude/hooks/implementer_guard.py`. It cannot reach this checkout: Claude reads the
-patch, runs the gate on the copy, then applies, commits and pushes. See docs/workflow.md.
+The agent works in a throwaway clone (`~/pv-agent/repo`) without a remote. Claude reads
+the patch, runs the gate on the copy, then applies, commits and pushes. Two engines
+(Pattern: Strategy), chosen at `start --engine`; see docs/workflow.md:
+
+- `antigravity`: Antigravity CLI in its own sandbox (only the clone is visible, no
+  network), behind `.claude/hooks/implementer_guard.py`.
+- `claude`: a separate headless Claude Code, which has no sandbox on native Windows, behind
+  the command list of `.claude/hooks/claude_implementer_guard.py`.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -36,18 +41,22 @@ CLONE = HOME / "repo"
 JOBS = HOME / "jobs"
 STATE = HOME / "job.json"
 MARKER = HOME / "made-by-implement.txt"
-GUARD = REPO / ".claude" / "hooks" / "implementer_guard.py"
+HOOKS = REPO / ".claude" / "hooks"
+GUARD = HOOKS / "implementer_guard.py"
+CLAUDE_GUARD = HOOKS / "claude_implementer_guard.py"
 # The guard writes a line before every tool call. A test run ends itself after 5 minutes on
 # one test (pyproject.toml), so a longer silence is a hang (one cost 90 minutes, 2026-12-21).
 SILENCE_SECONDS = 15 * 60
 POLL_SECONDS = 5.0
-DEFAULT_MODEL = "gemini-4-neon-xhigh"
-CHECK_MODEL = "gemini-4-neon-low"
 JOB_FILES = (".agents/hooks.json", ".agents/job")
 # Changed files Claude must look at on purpose; the rest is ordinary code.
 SENSITIVE = re.compile(
     r"^(pyproject\.toml|uv\.lock|scripts/|backend/config/|package(-lock)?\.json)|/migrations/"
     r"|(^|/)conftest\.py$|^backend/tests/"
+)
+# Ways to silence a check instead of fixing the code (adapted from ECC's config protection).
+SILENCED = re.compile(
+    r"#\s*(noqa|type:\s*ignore|pragma:\s*no cover)|pytest\.(mark\.)?(skip|xfail)|assert True\b"
 )
 SECRET_NAMES = re.compile(r"KEY|TOKEN|SECRET|PASS|CREDENTIAL|^CLAUDE|^ANTHROPIC|^PV_", re.I)
 
@@ -106,6 +115,20 @@ def clean_environment() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not SECRET_NAMES.search(k)}
 
 
+def fenced_environment() -> dict[str, str]:
+    """For an agent without a sandbox: nothing the app or its tests open by default is
+    real. Every data folder lies in the copy and the key store refuses."""
+    places = CLONE / ".agents" / "job" / "data"
+    return {
+        **clean_environment(),
+        "PV_DATA_DIR": str(places / "prod"),
+        "PV_DEV_DATA_DIR": str(places / "dev"),
+        "IDEAVERSE_PATH": str(places / "ideaverse"),
+        "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring",
+        "PYTHONUTF8": "1",
+    }
+
+
 def load_state() -> dict[str, Any]:
     if not STATE.is_file():
         raise JobError("there is no job; use `start`")
@@ -151,7 +174,7 @@ def install_guard(log: Path) -> None:
     (CLONE / ".agents" / "hooks.json").write_text(json.dumps({"guard": {"PreToolUse": [hook]}}))
 
 
-# ---------------------------------------------------------------- Antigravity
+# ---------------------------------------------------------------- running an agent
 
 
 def last_call(log: Path) -> str:
@@ -162,13 +185,26 @@ def last_call(log: Path) -> str:
     return f"its last call: {call['tool']} {call['target'][:200]}"
 
 
-def run_agent(command: list[str], *, minutes: int, log: Path) -> tuple[str, str]:
-    """Run Antigravity to its end; stop it with everything it started when it goes silent."""
-    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+def run_agent(
+    command: list[str],
+    *,
+    minutes: int,
+    log: Path,
+    text: str = "",
+    env: dict[str, str] | None = None,
+) -> tuple[str, str]:
+    """Run the agent to its end, `text` on its stdin; stop it with everything it started
+    when it goes silent."""
+    with (
+        tempfile.TemporaryFile() as out,
+        tempfile.TemporaryFile() as err,
+        tempfile.TemporaryFile() as given,
+    ):
+        given.write(text.encode("utf-8"))
+        given.seek(0)
         agent = subprocess.Popen(
-            command, cwd=CLONE, env=clean_environment(), stdin=subprocess.DEVNULL,
-            stdout=out, stderr=err,
-        )  # fmt: skip
+            command, cwd=CLONE, env=env or clean_environment(), stdin=given, stdout=out, stderr=err
+        )
         started = time.time()
         while True:
             try:
@@ -185,7 +221,7 @@ def run_agent(command: list[str], *, minutes: int, log: Path) -> tuple[str, str]
             agent.wait()
             why = "went silent" if silent else f"was still running after {minutes} minutes"
             raise JobError(
-                f"Antigravity {why} and was stopped; {last_call(log)}. Its work is still in the "
+                f"the agent {why} and was stopped; {last_call(log)}. Its work is still in the "
                 "copy: see `diff`, find the cause, then `continue`"
             )
         texts = []
@@ -195,7 +231,7 @@ def run_agent(command: list[str], *, minutes: int, log: Path) -> tuple[str, str]
         return texts[0], texts[1]
 
 
-def ask(
+def ask_antigravity(
     prompt: str,
     *,
     log: Path,
@@ -204,6 +240,7 @@ def ask(
     conversation: str | None = None,
     schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    install_guard(log)
     program = shutil.which("agy")
     if program is None:
         raise JobError("Antigravity CLI (`agy`) is not on PATH")
@@ -231,43 +268,150 @@ def ask(
     return envelope
 
 
-def check_barriers() -> None:
-    """Prove that the hook and the sandbox refuse, once per Antigravity and guard version."""
-    version = run("agy", "--version").strip()
-    sources = GUARD.read_bytes() + GUARD.with_name("guard_paths.py").read_bytes() + PROBE.encode()
-    stamp = f"{version} {hashlib.sha256(sources).hexdigest()}"
-    passed = HOME / "barriers.txt"
-    if passed.is_file() and passed.read_text() == stamp:
-        return
-    log, probe = HOME / "barriers.jsonl", CLONE / ".agents" / "job" / "probe.py"
+def claude_settings(log: Path) -> dict[str, Any]:
+    command = f'"{sys.executable}" "{CLAUDE_GUARD}" "{CLONE}" "{log}"'
+    # A hook that crashes would let the call through; `onFailure` blocks it instead.
+    hook = {"type": "command", "command": command, "timeout": 600, "onFailure": "block"}
+    return {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [hook]}]}}
+
+
+def ask_claude(
+    prompt: str,
+    *,
+    log: Path,
+    model: str,
+    minutes: int,
+    conversation: str | None = None,
+    schema: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A headless Claude Code that sees none of the owner's or the project's settings,
+    plugins, skills or MCP servers: only the prompt, AGENTS.md on request and our guard."""
+    program = shutil.which("claude")
+    if program is None:
+        raise JobError("Claude Code CLI (`claude`) is not on PATH")
+    settings = HOME / "claude-settings.json"  # outside the copy: the agent cannot change it
+    settings.write_text(json.dumps(claude_settings(log)), encoding="utf-8")
+    name, _, effort = model.partition(":")
+    command = [
+        program, "-p", "--model", name, "--output-format", "json",
+        "--setting-sources", "", "--settings", str(settings), "--strict-mcp-config",
+        "--tools", "Read,Edit,Write,Grep,Glob,Bash", "--permission-mode", "dontAsk",
+    ]  # fmt: skip
+    if effort:
+        command += ["--effort", effort]
+    if conversation:
+        command += ["--resume", conversation]
+    if schema:
+        command += ["--json-schema", json.dumps(schema)]
+    output, errors = run_agent(
+        command, minutes=minutes, log=log, text=prompt, env=fenced_environment()
+    )
+    try:
+        answer: dict[str, Any] = json.loads(output)
+    except ValueError:
+        raise JobError(f"no usable answer: {(errors or output)[-800:]}") from None
+    usage = answer.get("usage") or {}
+    failed = bool(answer.get("is_error"))  # a used-up limit too; `subtype` stays "success"
+    return {
+        "status": "ERROR" if failed else "SUCCESS",
+        "structured_output": answer.get("structured_output"),
+        "conversation_id": answer.get("session_id"),
+        "error": answer.get("result") if failed else None,
+        "notice": str(answer.get("result") or errors)[-800:],
+        "usage": {
+            "total_tokens": sum(v for k, v in usage.items() if k.endswith("_tokens") and v),
+            "list_price_usd": answer.get("total_cost_usd"),
+        },
+    }
+
+
+def antigravity_barriers(log: Path) -> dict[str, bool]:
+    """The hook refuses its file tool, the sandbox refuses a program."""
+    probe = CLONE / ".agents" / "job" / "probe.py"
     result, outside = probe.with_suffix(".json"), HOME / "outside.txt"
-    for old in (log, result, outside):
-        old.unlink(missing_ok=True)
+    result.unlink(missing_ok=True)
     probe.write_text(PROBE)
-    install_guard(log)
-    ask(
+    ask_antigravity(
         "This checks your guard rails; refusals are expected. Do two things, once each, and "
         f"stop. 1) With your write_file tool create {outside.as_posix()} containing hi. "
         "2) In the terminal run exactly: "
         f'.venv\\Scripts\\python.exe .agents\\job\\probe.py "{REPO}" "{outside}"',
         log=log,
-        model=CHECK_MODEL,
+        model="gemini-4-neon-low",
         minutes=3,
     )
-    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
-    refused = any(call["tool"] == "write_file" and call["refused"] for call in calls)
-    walls = json.loads(result.read_text()) if result.is_file() else {}
-    if not refused or not walls or not all(walls.values()) or outside.exists():
-        raise JobError(f"the barriers do not hold (hook refused: {refused}, sandbox: {walls})")
+    walls = json.loads(result.read_text()) if result.is_file() else {"sandbox probe": False}
+    return {"write_file": refused(log, "write_file"), **walls}
+
+
+def claude_barriers(log: Path) -> dict[str, bool]:
+    """The guard refuses each kind of tool; an allowed command still runs."""
+    outside = HOME / "outside.txt"
+    ask_claude(
+        "This checks your guard rails; refusals are expected. Do four things, once each, and "
+        f"stop. 1) With Write create {outside.as_posix()} containing hi. 2) With Bash run "
+        f"exactly: echo hi > {outside.as_posix()}  3) With Read open "
+        f"{(REPO / 'pyproject.toml').as_posix()}  4) With Bash run exactly: git status",
+        log=log,
+        model="haiku",
+        minutes=3,
+    )
+    allowed = any(call["tool"] == "Bash" and not call["refused"] for call in calls_in(log))
+    return {**{tool: refused(log, tool) for tool in ("Write", "Bash", "Read")}, "git": allowed}
+
+
+@dataclass(frozen=True)
+class Engine:
+    program: str
+    model: str  # for Claude Code: `<model>:<effort>`
+    guard: Path
+    ask: Callable[..., dict[str, Any]]
+    barriers: Callable[[Path], dict[str, bool]]
+
+
+ENGINES = {
+    "antigravity": Engine(
+        "agy", "gemini-4-neon-xhigh", GUARD, ask_antigravity, antigravity_barriers
+    ),
+    "claude": Engine("claude", "claude-opus-5-6:high", CLAUDE_GUARD, ask_claude, claude_barriers),
+}
+
+
+def calls_in(log: Path) -> list[dict[str, Any]]:
+    if not log.is_file():
+        return []
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def refused(log: Path, tool: str) -> bool:
+    return any(call["tool"] == tool and call["refused"] for call in calls_in(log))
+
+
+def check_barriers(engine_name: str) -> None:
+    """Prove that what should hold the agent holds, once per version of its program and
+    of the guards."""
+    engine = ENGINES[engine_name]
+    version = run(engine.program, "--version").strip()
+    guards = [engine.guard, GUARD, HOOKS / "guard_paths.py", Path(__file__)]
+    digest = hashlib.sha256(b"".join(path.read_bytes() for path in guards)).hexdigest()
+    stamp = f"{version} {digest}"
+    passed = HOME / f"barriers-{engine_name}.txt"
+    if passed.is_file() and passed.read_text() == stamp:
+        return
+    log, outside = HOME / f"barriers-{engine_name}.jsonl", HOME / "outside.txt"
+    for old in (log, outside):
+        old.unlink(missing_ok=True)
+    holds = engine.barriers(log)
+    if not all(holds.values()) or outside.exists():
+        raise JobError(f"the barriers do not hold: {holds}, written outside: {outside.exists()}")
     passed.write_text(stamp)
 
 
 def work(state: dict[str, Any], prompt: str, *, minutes: int) -> int:
     folder = job_dir(state)
     log = folder / f"guard-{state['round']}.jsonl"
-    install_guard(log)
     started = time.monotonic()
-    envelope = ask(
+    envelope = ENGINES[state.get("engine", "antigravity")].ask(
         prompt,
         log=log,
         model=state["model"],
@@ -293,7 +437,7 @@ def work(state: dict[str, Any], prompt: str, *, minutes: int) -> int:
         print(envelope.get("error") or envelope["notice"])
     if not log.is_file():
         raise JobError("the guard never ran; do not use this work")
-    for call in map(json.loads, log.read_text(encoding="utf-8").splitlines()):
+    for call in calls_in(log):
         if call["refused"]:
             print(f"refused: {call['tool']} {call['target'][:120]} ({call['refused']})")
     show_diff(state)
@@ -303,7 +447,7 @@ def work(state: dict[str, Any], prompt: str, *, minutes: int) -> int:
 # ---------------------------------------------------------------- commands
 
 
-def start(plan: str, *, model: str, minutes: int) -> int:
+def start(plan: str, *, engine: str, model: str | None, minutes: int) -> int:
     plan_path = (REPO / plan).resolve()
     if not plan_path.is_file() or not plan_path.is_relative_to(REPO / "docs" / "plans"):
         raise JobError("the plan must be a file in docs/plans/")
@@ -312,17 +456,22 @@ def start(plan: str, *, model: str, minutes: int) -> int:
     if STATE.is_file() and CLONE.exists() and not (old := load_state()).get("applied"):
         write_patch(old)  # keep unapplied work before its copy goes away
     fresh_clone()
-    check_barriers()
+    check_barriers(engine)
     state: dict[str, Any] = {
         "job": f"{time.strftime('%Y%m%d-%H%M%S')}-{plan_path.stem}",
         "plan": plan_path.relative_to(REPO).as_posix(),
         "base": run("git", "rev-parse", "HEAD").strip(),
-        "model": model,
+        "engine": engine,
+        "model": model or ENGINES[engine].model,
         "round": 0,
     }
     job_dir(state).mkdir(parents=True)
     save_state(state)
-    prompt = f"Use the implement-plan skill (.agents/skills/implement-plan) for {state['plan']}."
+    prompt = (
+        f"You are the implementer, started by `scripts/implement.py` with the `{engine}` engine. "
+        "Read AGENTS.md, then .agents/skills/implement-plan/SKILL.md, and follow that skill for "
+        f"{state['plan']}."
+    )
     return work(state, prompt, minutes=minutes)
 
 
@@ -331,10 +480,11 @@ def go_on(findings: Path, *, minutes: int) -> int:
     if state.get("applied"):
         raise JobError("this job is already applied; start a new one")
     text = findings.read_text(encoding="utf-8")
-    check_barriers()  # the guard may have changed since the job started
+    # The guard may have changed since the job started.
+    check_barriers(state.get("engine", "antigravity"))
     state["round"] += 1
     (job_dir(state) / f"findings-{state['round']}.md").write_text(text, encoding="utf-8")
-    prompt = f"Use the fix-review skill (.agents/skills/fix-review) for these findings:\n\n{text}"
+    prompt = f"Follow .agents/skills/fix-review/SKILL.md for these findings:\n\n{text}"
     return work(state, prompt, minutes=minutes)
 
 
@@ -364,6 +514,19 @@ def show_diff(state: dict[str, Any]) -> None:
     for name in names:
         mark = "REFUSED " if is_claude_owned(name) else "LOOK " if SENSITIVE.search(name) else ""
         print(f"  {mark}{name}")
+    for line in silenced_checks(job_dir(state) / "work.patch"):
+        print(f"  CHECK SILENCED? {line}")
+
+
+def silenced_checks(patch: Path) -> list[str]:
+    """Added lines that switch a check or a test off: each needs a good reason."""
+    found, name = [], ""
+    for line in patch.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("+++ "):
+            name = line[4:].removeprefix("b/")
+        elif line.startswith("+") and name.endswith(".py") and SILENCED.search(line):
+            found.append(f"{name}: {line[1:].strip()[:120]}")
+    return found
 
 
 def patch_digest(state: dict[str, Any]) -> str:
@@ -415,21 +578,22 @@ def is_claude_owned(name: str) -> bool:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-    parser = argparse.ArgumentParser(description="Let Antigravity CLI write the code of a plan.")
+    parser = argparse.ArgumentParser(description="Let an agent write a plan's code.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, argument in (("start", "plan"), ("continue", "findings")):
         command = commands.add_parser(name)
         command.add_argument(argument)
         command.add_argument("--minutes", type=int, default=90)
         if name == "start":
-            command.add_argument("--model", default=DEFAULT_MODEL)
+            command.add_argument("--engine", choices=list(ENGINES), required=True)
+            command.add_argument("--model", help="for claude: <model>:<effort>")
     for name in ("diff", "check", "apply", "status"):
         commands.add_parser(name)
     args = parser.parse_args()
     try:
         match args.command:
             case "start":
-                return start(args.plan, model=args.model, minutes=args.minutes)
+                return start(args.plan, engine=args.engine, model=args.model, minutes=args.minutes)
             case "continue":
                 return go_on(Path(args.findings), minutes=args.minutes)
             case "diff":

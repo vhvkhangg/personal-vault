@@ -23,7 +23,8 @@ code only as far as needed to judge the diff.
    `save()`; other apps import only services/selectors; UUIDv7 ids.
 3. **Security**: SQL built from strings, missing CSRF, unsanitised HTML (`nh3`),
    `mark_safe`, secrets in code, `subprocess(shell=True)`, unsafe deserialisation,
-   paths outside settings, logging of titles/content.
+   paths outside settings, logging of titles/content. **Silent failures**: a swallowed
+   exception, a default that hides an error, a step that fails and leaves half its work.
 4. **Privacy smell**: any read that bypasses a selector or lacks the mode argument
    (flag it; the privacy-reviewer goes deeper).
 5. **Tests**: business and privacy rules covered, tests assert behaviour, synthetic data

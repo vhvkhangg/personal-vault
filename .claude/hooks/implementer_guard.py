@@ -1,4 +1,5 @@
-"""PreToolUse guard for the implementer (Antigravity CLI), run by `scripts/implement.py`.
+"""PreToolUse guard for the implementer when it is Antigravity CLI (`scripts/implement.py`);
+`claude_implementer_guard.py` is the one for Claude Code.
 
 Usage: implementer_guard.py <workspace> <log file>   (the tool call comes on stdin)
 
@@ -35,6 +36,20 @@ def is_claude_owned(relative: str) -> bool:
     return relative.lower().startswith(CLAUDE_OWNED)
 
 
+def path_refusal(raw: str, workspace: Path, *, writes: bool) -> str | None:
+    """Why this file may not be read (or written), or None."""
+    # `resolve` follows links, so a link inside the copy cannot lead out of it.
+    path = (workspace / raw).resolve()
+    if not path.is_relative_to(workspace.resolve()):
+        return "only files inside the workspace may be used"
+    relative = path.relative_to(workspace.resolve()).as_posix()
+    if guard_paths.ENV_FILE.search("/" + path.name.lower()):
+        return "`.env` files hold secrets"
+    if writes and is_claude_owned(relative + "/"):  # the slash: a folder itself counts too
+        return "specs, docs and the harness are Claude's files"
+    return None
+
+
 def refusal(tool: str, arguments: dict[str, object], workspace: Path) -> str | None:
     """Why this call is refused, or None to allow it."""
     if tool == "run_command":
@@ -43,16 +58,7 @@ def refusal(tool: str, arguments: dict[str, object], workspace: Path) -> str | N
         decision = guard_paths.check_command(str(arguments["CommandLine"]))
         return decision[1] if decision else None
     if tool == "read_file" or tool in WRITE_TOOLS:
-        # `resolve` follows links, so a link inside the copy cannot lead out of it.
-        path = (workspace / str(arguments["Path"])).resolve()
-        if not path.is_relative_to(workspace.resolve()):
-            return "only files inside the workspace may be used"
-        relative = path.relative_to(workspace.resolve()).as_posix()
-        if guard_paths.ENV_FILE.search("/" + path.name.lower()):
-            return "`.env` files hold secrets"
-        if tool in WRITE_TOOLS and is_claude_owned(relative):
-            return "specs, docs and the harness are Claude's files"
-        return None
+        return path_refusal(str(arguments["Path"]), workspace, writes=tool in WRITE_TOOLS)
     if tool in HARMLESS_TOOLS:
         return None
     return f"the tool {tool!r} is not available here"

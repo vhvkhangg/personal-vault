@@ -14,8 +14,9 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 ## Roles (owner, 2026-12-21)
 - **Claude Code** writes specs and plans, runs the implementer, reviews its work, runs the
   gate, commits and pushes, and keeps docs and the harness.
-- **Antigravity CLI** (Gemini) is the implementer: it writes tests, code and migrations for
-  one plan in a throwaway sandboxed copy. It never commits or pushes.
+- The **implementer** writes tests, code and migrations for one plan in a throwaway copy: a
+  separate headless Claude Code, or Antigravity CLI (Gemini); which one: `CLAUDE.md` → The loop.
+  It never commits or pushes.
 - **Codex CLI** (GPT-6.3-Astra) only reviews, read-only, until its plan ends (2026-12-29).
 - The owner decides: approves specs and ask-first items. No prompts to copy between tools.
 Steps: `docs/workflow.md` → Slice steps. Superpowers applies with the overrides there.
@@ -121,7 +122,7 @@ security, privacy filtering, accessibility, or anything the owner asked for.
 
 ## The other agents' part
 - Implementer: skills `implement-plan` and `fix-review` in `.agents/skills/`; they say what
-  works in the sandbox and when to stop. Started only by `scripts/implement.py`.
+  works in the copy and when to stop. Started only by `scripts/implement.py`.
 - Codex: settings in `.codex/config.toml` (read-only sandbox, `guard_paths` hook).
 - Neither edits specs, docs or the harness; they report what is wrong instead. When a
   guard refuses, stop and report; never work around it.

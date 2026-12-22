@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -110,6 +111,7 @@ def job(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Job:
     assert spec is not None
     assert spec.loader is not None
     script = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, script)  # its dataclasses look themselves up
     spec.loader.exec_module(script)
     main, home = tmp_path / "main", tmp_path / "home"
     main.mkdir()
@@ -244,11 +246,52 @@ def test_a_failed_turn_never_shows_the_report_of_the_turn_before(
         old_report = {"status": "done", "summary": "the round before"}
         return {"status": "ERROR", "error": "quota reached", "structured_output": old_report}
 
-    monkeypatch.setattr(script, "ask", quota_used_up)
-    monkeypatch.setattr(script, "install_guard", lambda log: None)
+    engine = script.ENGINES["antigravity"]
+    monkeypatch.setitem(script.ENGINES, "antigravity", replace(engine, ask=quota_used_up))
 
     assert script.work(state, "go on", minutes=1) == 1
 
     shown = capsys.readouterr().out
     assert "quota reached" in shown
     assert "the round before" not in shown
+
+
+def test_added_lines_that_silence_a_check_are_shown(tmp_path: Path, job: Job) -> None:
+    script, _ = job
+    patch = tmp_path / "work.patch"
+    patch.write_text(
+        "+++ b/backend/a.py\n+x = 1  # type: ignore[assignment]\n+y = 2\n-z = 3  # noqa\n"
+        "+@pytest.mark.skip\n+++ b/README.md\n+# noqa explained\n",
+        encoding="utf-8",
+    )
+    assert script.silenced_checks(patch) == [
+        "backend/a.py: x = 1  # type: ignore[assignment]",
+        "backend/a.py: @pytest.mark.skip",
+    ]
+
+
+def test_an_agent_without_a_sandbox_gets_no_real_folder(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, _ = job
+    monkeypatch.setenv("PV_DATA_DIR", "C:/real/data")
+    monkeypatch.setenv("SOME_TOKEN", "secret")
+    env = script.fenced_environment()
+    for name in ("PV_DATA_DIR", "PV_DEV_DATA_DIR", "IDEAVERSE_PATH"):
+        assert Path(env[name]).is_relative_to(script.CLONE)
+    assert "SOME_TOKEN" not in env
+    assert env["PYTHON_KEYRING_BACKEND"] == "keyring.backends.fail.Keyring"
+
+
+def test_barriers_that_do_not_hold_stop_the_job(job: Job, monkeypatch: pytest.MonkeyPatch) -> None:
+    script, _ = job
+    engine = script.ENGINES["claude"]
+    monkeypatch.setattr(script, "run", lambda *_: "1.0")
+    for holds, passes in (({"Write": True, "Read": False}, False), ({"Write": True}, True)):
+        fake = replace(engine, barriers=lambda _, answer=holds: answer)
+        monkeypatch.setitem(script.ENGINES, "claude", fake)
+        if passes:
+            script.check_barriers("claude")
+        else:
+            with pytest.raises(script.JobError, match="do not hold"):
+                script.check_barriers("claude")

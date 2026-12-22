@@ -15,8 +15,8 @@ session-start hook prints it every time.
   module with well-known open-source projects (done 2026-12-21: `docs/plans/ideas.md`) →
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S4 and S5a (the key)
-  done 2026-12-22; now S5b, turning on from the page, step: implementing
-  `docs/plans/pre9-12-turn-on.md`), reviewed by Codex while its plan lasts → 5. the
+  done 2026-12-22; now S5b, turning on from the page, step: Claude Code
+  implementing `docs/plans/pre9-12-turn-on.md`), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
@@ -62,5 +62,5 @@ fetch; answer probes in the canary scan use the canary question only.
 
 ## Resume
 After a usage-limit reset, say "tiếp tục" in the same session. In a new session run
-`/resume` in Claude Code: it reads this file, git state and the open Antigravity job, and
+`/resume` in Claude Code: it reads this file, git state and the open implementer job, and
 continues.

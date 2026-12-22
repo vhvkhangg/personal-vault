@@ -11,9 +11,9 @@ in `docs/plans/` and `docs/modules/`.
 |:-|:-|:-|:-|
 | 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
 | 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; local commit | Claude | (same run) |
-| 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Antigravity | `/implement` → `implement.py start` |
+| 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Implementer | `/implement` → `implement.py start` |
 | 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex for sync, privacy or money while it lasts | Claude | `/review` |
-| 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Antigravity | `implement.py continue` |
+| 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Implementer | `implement.py continue` |
 | 6 | **Gate** on the reviewed code, once; then apply, commit, push | Claude | `implement.py check`, `apply` |
 | 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of `/review`) |
 
@@ -22,13 +22,22 @@ something the owner can use, at least through Django admin.
 
 ## How the implementer is fenced in
 
-- `scripts/implement.py` gives it a throwaway clone in `~/pv-agent/repo`, without a remote,
-  and starts Antigravity with its Windows sandbox on: commands see only that folder, no
+- `scripts/implement.py` gives it a throwaway clone in `~/pv-agent/repo`, without a remote.
+  Which program writes: [CLAUDE.md](../CLAUDE.md) → The loop.
+- **Antigravity** runs with its Windows sandbox on: commands see only that folder, no
   network, no local sockets (tested 2026-12-21).
-- `.claude/hooks/implementer_guard.py` covers its file tools and refuses to leave the
-  sandbox, unknown tools, `.env`, docs and the harness. Antigravity lets a call through if
-  a hook crashes, so the script proves both barriers before the first job of every new
-  Antigravity or guard version, and refuses to go on if they do not hold.
+  `.claude/hooks/implementer_guard.py` covers its file tools and refuses to leave the
+  sandbox, unknown tools, `.env`, docs and the harness.
+- **Claude Code** has no sandbox on native Windows (official docs, 2026-12-22), so its fence
+  is weaker: it stops mistakes, not malice, because the tests run code it wrote with the
+  owner's rights. It is started headless without the owner's or the project's settings,
+  plugins, skills or MCP servers. `.claude/hooks/claude_implementer_guard.py` allows a short
+  list of commands and files inside the clone, nothing else; every data folder in its
+  environment points into the clone, and the key store and secrets are taken out. The guard
+  also holds back a `done` until tests ran after the last edit and the light checks pass.
+- The script proves the barriers with a real run before the first job of every new version
+  of the program or the guards, and refuses to go on if they do not hold.
+- `implement.py diff` marks sensitive files and lines that switch a check off.
 - Its work comes back as a patch, compared through our own git. `apply` takes only the
   exact patch the gate passed on, and none that touches docs or the harness.
 - The gate runs outside the sandbox (it needs PyPI and sockets), so Claude reads the diff
