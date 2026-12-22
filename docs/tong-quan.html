@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personal Vault làm được gì</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #edf3f0; --sheet: #fbfdfc; --ink: #17302c; --soft: #4b635e; --line: #c3d3cd;
+    --wood: #6b2a26; --wood-dark: #4a1a18; --wood-light: #81362f; --label: #f3e7c8; --brass: #d3a441;
+    --can: #1d6b4d; --wait: #2b5c94; --limit: #96530a; --later: #655f78;
+    --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --display: "Sitka Heading", "Sitka Text", "Palatino Linotype", Palatino, Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 5.5rem; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 var(--body); }
+  .wrap { max-width: 70rem; margin: 0 auto; padding: 0 1.25rem; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 600; line-height: 1.2; margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(2rem, 5vw, 3.1rem); }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--wait); outline-offset: 3px; }
+  header { padding: 3rem 0 1.75rem; }
+  header p { max-width: 42rem; margin: .9rem 0 0; font-size: 1.1rem; color: var(--soft); }
+
+  /* Tủ ngăn kéo: mỗi ngăn là một phần của app */
+  .cabinet { background: var(--wood-dark); border-radius: 10px; padding: .9rem; }
+  .shelf { display: grid; grid-template-columns: 9.5rem 1fr; gap: .9rem; align-items: center; padding: .4rem 0; }
+  .shelf > span { color: var(--label); font-family: var(--display); font-size: 1.05rem; line-height: 1.25; padding-left: .3rem; }
+  .drawers { display: flex; flex-wrap: wrap; gap: .55rem; }
+  .drawer { flex: 1 1 8.5rem; display: grid; justify-items: center; gap: .5rem; padding: .75rem .5rem .6rem; text-decoration: none;
+    background: var(--wood); border: 1px solid #38110f; border-top-color: var(--wood-light); border-radius: 3px; }
+  .drawer b { width: 100%; padding: .22rem .4rem; background: var(--label); color: #3b1f14; border-radius: 2px;
+    font-weight: 600; font-size: .95rem; line-height: 1.3; text-align: center; }
+  .drawer i { width: 1.15rem; height: 1.15rem; border: 3px solid var(--brass); border-radius: 50%; }
+  .drawer:hover { background: var(--wood-light); }
+  .drawer.empty { background: transparent; border: 1px dashed #a5746c; }
+  .drawer.empty b { background: transparent; color: var(--label); }
+  .drawer.empty i { border-style: dotted; opacity: .55; }
+
+  .key { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .5rem 1.5rem; margin: 1.5rem 0 0; padding: 0; list-style: none; }
+  .key li { padding-left: 1.6rem; position: relative; font-size: .95rem; color: var(--soft); }
+  .key strong { color: var(--ink); }
+
+  .bar { position: sticky; top: 0; z-index: 2; background: var(--paper); border-bottom: 1px solid var(--line); margin-top: 1.75rem; }
+  .bar .wrap { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; padding-block: .7rem; }
+  .bar input { flex: 1 1 15rem; font: inherit; padding: .45rem .75rem; border: 1px solid #7f9992; border-radius: 5px; background: var(--sheet); color: var(--ink); }
+  .bar button { font: inherit; font-size: .95rem; padding: .42rem .8rem; border: 1px solid #7f9992; border-radius: 5px; background: transparent; color: var(--ink); cursor: pointer; }
+  .bar button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  #none { padding: 2rem 0; }
+
+  section { padding: 2.4rem 0 2.1rem; border-bottom: 1px solid var(--line); }
+  section > p { margin: .5rem 0 0; max-width: 46rem; color: var(--soft); }
+  h2 { font-size: 1.85rem; }
+  .cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: .5rem 2.75rem; margin-top: 1.1rem; }
+  h3 { font-size: 1.1rem; margin-top: .9rem; }
+  h3.can { color: var(--can); } h3.wait { color: var(--wait); } h3.limit { color: var(--limit); } h3.later { color: var(--later); }
+  .cols ul { margin: .4rem 0 0; padding: 0; list-style: none; }
+  .cols li { position: relative; padding: .16rem 0 .16rem 1.6rem; }
+  .cols li::before, .key li::before { position: absolute; left: .1rem; font-weight: 700; }
+  .can + ul li::before, .key .k-can::before { content: "✓"; color: var(--can); }
+  .wait + ul li::before, .key .k-wait::before { content: "◐"; color: var(--wait); }
+  .limit + ul li::before, .key .k-limit::before { content: "!"; color: var(--limit); left: .35rem; }
+  .later + ul li::before, .key .k-later::before { content: "○"; color: var(--later); }
+  .eg { margin-top: 1.1rem; padding: .7rem 1rem; background: var(--sheet); border: 1px solid var(--line); border-radius: 5px; max-width: none; color: var(--ink); }
+  .change { margin-top: 1.1rem; padding: .7rem 1rem; background: #fdf4dc; border: 1px solid #e0c67f; border-radius: 5px; max-width: none; color: #4c3a0a; }
+  footer { padding: 2rem 0 3.5rem; color: var(--soft); font-size: .95rem; }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 46rem) {
+    .cols { grid-template-columns: 1fr; }
+    .shelf { grid-template-columns: 1fr; gap: .4rem; }
+    .drawer { flex-basis: 6.6rem; }
+    html { scroll-padding-top: 7.5rem; }
+    .bar .wrap { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .bar input { flex: 0 0 11.5rem; }
+    .bar button { flex: none; }
+    header { padding-top: 2rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  @media print { .bar { display: none; } section { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Personal Vault làm được gì</h1>
+  <p>Một cái tủ riêng cho truyện, phim, người, tiền bạc, ghi chú và mọi thứ bạn muốn nhớ. Tủ nằm trên máy của bạn, dùng được khi không có mạng, và tự giống nhau giữa hai máy. Bấm vào một ngăn để xem bên trong.</p>
+</header>
+
+<nav class="cabinet" aria-label="Các phần của app">
+  <div class="shelf"><span>Giải trí</span><div class="drawers">
+    <a class="drawer" href="#truyen"><b>Truyện</b><i></i></a>
+    <a class="drawer" href="#phim"><b>Phim</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Con người</span><div class="drawers">
+    <a class="drawer" href="#nguoi"><b>Người</b><i></i></a>
+    <a class="drawer" href="#tai-khoan"><b>Tài khoản mạng xã hội</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Đời sống</span><div class="drawers">
+    <a class="drawer" href="#tai-chinh"><b>Tài chính</b><i></i></a>
+    <a class="drawer" href="#dia-diem"><b>Địa điểm</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Ghi lại, gom lại</span><div class="drawers">
+    <a class="drawer" href="#ghi-chu"><b>Ghi chú</b><i></i></a>
+    <a class="drawer" href="#bo-suu-tap"><b>Bộ sưu tập</b><i></i></a>
+    <a class="drawer" href="#bạn"><b>Ảnh</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Đọc và hỏi</span><div class="drawers">
+    <a class="drawer" href="#nguon-tin"><b>Nguồn tin</b><i></i></a>
+    <a class="drawer" href="#vault"><b>Vault Obsidian</b><i></i></a>
+    <a class="drawer" href="#tro-ly"><b>Trợ lý AI</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Dùng chung</span><div class="drawers">
+    <a class="drawer" href="#chung"><b>Mọi mục đều có</b><i></i></a>
+    <a class="drawer" href="#nsfw"><b>Đăng nhập và NSFW</b><i></i></a>
+    <a class="drawer" href="#nhap-xuat"><b>Nhập và xuất file</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Giữ an toàn</span><div class="drawers">
+    <a class="drawer" href="#dong-bo"><b>Đồng bộ hai máy</b><i></i></a>
+    <a class="drawer" href="#sao-luu"><b>Sao lưu, khôi phục</b><i></i></a>
+  </div></div>
+  <div class="shelf"><span>Ngăn còn trống</span><div class="drawers">
+    <a class="drawer empty" href="#chua-co"><b>Giao diện đẹp</b><i></i></a>
+    <a class="drawer empty" href="#chua-co"><b>Nhật ký</b><i></i></a>
+    <a class="drawer empty" href="#chua-co"><b>Nhạc</b><i></i></a>
+    <a class="drawer empty" href="#chua-co"><b>Mua sắm</b><i></i></a>
+    <a class="drawer empty" href="#chua-co"><b>Phần mềm</b><i></i></a>
+    <a class="drawer empty" href="#chua-co"><b>Từ vựng</b><i></i></a>
+  </div></div>
+</nav>
+
+<ul class="key">
+  <li class="k-can"><strong>Dùng được hôm nay:</strong> bấm được trong trang quản trị.</li>
+  <li class="k-wait"><strong>Chờ giao diện:</strong> phần xử lý đã xong nhưng chưa có chỗ để bấm.</li>
+  <li class="k-limit"><strong>Giới hạn:</strong> app cố ý không làm, hoặc có mức tối đa.</li>
+  <li class="k-later"><strong>Chưa có:</strong> chưa làm, hoặc để sau.</li>
+</ul>
+</div>
+
+<div class="bar"><div class="wrap">
+  <input id="q" type="search" placeholder="Tìm, ví dụ: tag, ảnh, xung đột" aria-label="Tìm trong trang này" autocomplete="off">
+  <button type="button" data-show="all" aria-pressed="true">Tất cả</button>
+  <button type="button" data-show="can" aria-pressed="false">Dùng được</button>
+  <button type="button" data-show="wait" aria-pressed="false">Chờ giao diện</button>
+  <button type="button" data-show="limit" aria-pressed="false">Giới hạn</button>
+  <button type="button" data-show="later" aria-pressed="false">Chưa có</button>
+</div></div>
+
+<main class="wrap">
+<p id="none" hidden>Không có dòng nào khớp. Thử từ ngắn hơn, hoặc bấm “Tất cả”.</p>
+
+<section id="truyen">
+  <h2>Truyện</h2>
+  <p>Danh sách truyện chữ và truyện tranh: bạn đã đọc gì, đang đọc tới đâu, thấy thế nào.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Thêm, sửa, xóa truyện: tên, loại (chữ, tranh, khác), quốc gia, ngôn ngữ gốc, năm, số chương.</li>
+      <li>Trạng thái đọc: Muốn đọc, Đang đọc, Đã đọc, Tạm dừng, Bỏ dở.</li>
+      <li>Tiến độ gõ tự do, ví dụ “15.5” hay “Extra 2”.</li>
+      <li>Truyện đang ra, đã hoàn thành, tạm ngưng, ngừng hẳn hay sắp ra.</li>
+      <li>Viết nhận xét dài tùy ý.</li>
+      <li>Gắn tác giả, họa sĩ. Mở một người là thấy mọi tác phẩm của họ.</li>
+      <li>Xem phim nào được chuyển thể từ truyện này.</li>
+      <li>Lọc danh sách theo loại và trạng thái đọc.</li>
+      <li>Thêm cả danh sách một lần từ file, kèm tag, điểm và yêu thích.</li>
+    </ul>
+    <h3 class="wait">Chờ giao diện</h3>
+    <ul>
+      <li>Gắn tag, chấm điểm 1 đến 10, đánh dấu yêu thích và thêm tên khác ngay trên trang của truyện.</li>
+      <li>Lọc nhiều tag cùng lúc, ví dụ HE và 1v1 và Cổ Trang.</li>
+      <li>Báo “đã có” hay “có thể trùng” ngay khi gõ tên.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Trùng tên chỉ nhắc, không chặn: hai truyện cùng tên vẫn lưu được.</li>
+      <li>Ô tiến độ tối đa 50 ký tự.</li>
+      <li>App không tự lấy thông tin truyện từ trang web nào.</li>
+      <li>Tìm tên tác giả thì ra tác giả, không ra truyện của họ.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Ghi lại từng lần đọc lại, mỗi lần có ngày và ghi chú riêng (đã duyệt, sẽ làm).</li>
+      <li>Xem truyện dạng thẻ có ảnh bìa.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="phim">
+  <h2>Phim</h2>
+  <p>Phim lẻ, phim bộ, hoạt hình. Các ô chung giống Truyện, thêm phần tập phim và diễn viên.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Thêm, sửa, xóa phim: loại (lẻ, bộ, khác), hình thức (người đóng, hoạt hình, khác), quốc gia, ngôn ngữ, năm.</li>
+      <li>Trạng thái xem, tiến độ và nhận xét, như bên Truyện.</li>
+      <li>Gắn đạo diễn, biên kịch, diễn viên kèm tên vai.</li>
+      <li>Nối phim với truyện gốc và lọc riêng phim chuyển thể từ truyện.</li>
+      <li>Xem số tập và số tập đã xem của từng mùa.</li>
+      <li>Thêm cả danh sách một lần từ file.</li>
+    </ul>
+    <h3 class="wait">Chờ giao diện</h3>
+    <ul>
+      <li>Thêm danh sách tập, đánh dấu từng tập đã xem, hoặc “đã xem tới tập 12”.</li>
+      <li>Gắn tag, chấm điểm, yêu thích, tên khác ngay trên trang của phim.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Một phim chỉ nối với một truyện gốc, không nối với phim khác.</li>
+      <li>Mỗi lần thêm tối đa 500 tập.</li>
+      <li>Không tìm được theo tên tập.</li>
+      <li>Tiến độ bạn gõ và số tập đã đánh dấu là hai thứ riêng, app không sửa ô tiến độ của bạn.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Đánh dấu đã xem nhưng không nhớ ngày: hiện app tự ghi ngày hôm nay (đã duyệt, sẽ làm).</li>
+      <li>Ghi lại từng lần xem lại (đã duyệt, sẽ làm).</li>
+      <li>Nhắc tập tiếp theo cần xem.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="nguoi">
+  <h2>Người</h2>
+  <p>Tác giả, diễn viên, người nổi tiếng, người quen ngoài đời, và chính bạn.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Bốn nhóm: Người sáng tác, Người của công chúng, Người quen, Chính tôi.</li>
+      <li>Lưu giới tính, quốc gia, ngày sinh, chiều cao, cân nặng, ghi chú.</li>
+      <li>Nối hai người: gia đình, người yêu hoặc vợ chồng, bạn bè, đồng nghiệp, khác; kèm mô tả và dấu “còn liên lạc”.</li>
+      <li>Xem một người có những tài khoản nào, góp mặt trong những truyện, phim nào.</li>
+      <li>Thêm ảnh cho người đó.</li>
+    </ul>
+    <h3 class="wait">Chờ giao diện</h3>
+    <ul>
+      <li>Tag, yêu thích và tên khác ngay trên trang của người.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Quan hệ không có chiều. Ai là mẹ của ai thì viết vào ô mô tả.</li>
+      <li>Mô tả quan hệ tối đa 200 ký tự.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Nhắc sinh nhật.</li>
+      <li>Phần giấy tờ và sức khỏe cho “Chính tôi”.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="tai-khoan">
+  <h2>Tài khoản mạng xã hội</h2>
+  <p>Cuốn sổ nhớ giúp bạn: tài khoản này mình đã quyết định follow hay chưa, và vì sao.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Lưu nền tảng, tên tài khoản, ID, link, ghi chú và người đứng sau nếu biết.</li>
+      <li>Có sẵn 12 nền tảng: Douyin, TikTok, Facebook, Instagram, Weibo, Xiaohongshu, Bilibili, YouTube, X, Patreon, Pixiv, Pixiv Fanbox. Thêm được nền tảng khác.</li>
+      <li>Bốn quyết định: Đã follow, Không follow, Đang cân nhắc, Đã unfollow. Mỗi lần đổi đều giữ ngày, lý do và nơi thấy.</li>
+      <li><strong>Kiểm tra nhanh:</strong> dán link, tên tài khoản, ID hoặc tên người. App báo quyết định cũ; chưa có thì mở sẵn form thêm.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>App không tự follow hay unfollow, cũng không xem mạng xã hội giúp bạn. Nó chỉ ghi nhớ.</li>
+      <li>Mỗi tài khoản cần ít nhất một trong ba: tên tài khoản, ID hoặc link.</li>
+      <li>Một tài khoản chỉ gắn với một người.</li>
+      <li>Kiểm tra nhanh hiện tối đa 10 kết quả. Chỉ 12 nền tảng có sẵn được đoán từ link.</li>
+      <li>Lý do và nơi thấy tối đa 500 ký tự, và không tìm kiếm được.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul><li>Nhắc xem lại những tài khoản “Đang cân nhắc”.</li></ul>
+  </div></div>
+  <p class="eg"><strong>Ví dụ:</strong> bạn thấy một bài đăng quen quen, dán link trang cá nhân vào Kiểm tra nhanh. App báo “Đã unfollow” kèm lý do bạn ghi mấy tháng trước.</p>
+</section>
+
+<section id="tai-chinh">
+  <h2>Tài chính</h2>
+  <p>Tiền đang nằm ở đâu, tháng này vào ra bao nhiêu.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Nhiều ví: tiền mặt, ngân hàng, ví điện tử, thẻ tín dụng, tiết kiệm, đầu tư, khác. Mỗi ví một loại tiền.</li>
+      <li>Ghi Thu, Chi, Chuyển tiền giữa hai ví. Chuyển khác loại tiền thì app tự tính tỷ giá từ hai số bạn nhập.</li>
+      <li>Số dư từng ví tự tính từ số dư đầu và các giao dịch.</li>
+      <li>Danh mục thu chi hai cấp, có sẵn một bộ tiếng Việt, sửa được.</li>
+      <li>Báo cáo tháng: thu, chi, chênh lệch, chi theo danh mục, đầu tháng và cuối tháng của từng ví, 12 tháng gần đây.</li>
+      <li>Lọc giao dịch theo tháng, ví, loại, danh mục.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>App không nối với ngân hàng. Bạn tự nhập giao dịch.</li>
+      <li>Không cộng chung các loại tiền: VND một khối, USD một khối.</li>
+      <li>Không ghi được giao dịch ở ngày tương lai hay trước ngày bắt đầu của ví.</li>
+      <li>Ví đã có giao dịch thì không xóa được, chỉ đóng lại. Loại tiền của ví không đổi được sau khi tạo.</li>
+      <li>Xóa giao dịch là mất hẳn, không vào thùng rác.</li>
+      <li>Ghi chú của giao dịch tối đa 200 ký tự và chưa tìm kiếm được.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Nhắc các giao dịch có thể bị nhập hai lần (đã duyệt, sẽ làm).</li>
+      <li>So số dư trong app với số dư thật ở ngân hàng (đã duyệt, sẽ làm).</li>
+      <li>Ngân sách, giao dịch lặp lại hằng tháng, biểu đồ, nhập sao kê, vàng và tiền số.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="dia-diem">
+  <h2>Địa điểm</h2>
+  <p>Quán ngon, chỗ muốn đến, khách sạn từng ở.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Loại: quán ăn, quán nước, chỗ ở, tham quan, thiên nhiên, mua sắm, vui chơi, khác.</li>
+      <li>Trạng thái Muốn đến hoặc Đã đến, điểm 1 đến 10, nhận xét, tag, yêu thích.</li>
+      <li>Phường, xã và tỉnh, thành chọn từ danh sách chính thức sau sáp nhập 01/07/2025. Chọn phường là tỉnh tự điền.</li>
+      <li>Dán tọa độ từ Google Maps, bấm một cái là mở lại trên Google Maps.</li>
+      <li>Xem và thêm ảnh ngay từ trang của địa điểm.</li>
+      <li>Lọc theo loại, trạng thái, tỉnh, quốc gia, tag, yêu thích.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Không còn quận, huyện, và không tra từ tên cũ sang tên mới.</li>
+      <li>Phường và tỉnh chỉ dùng cho Việt Nam. Nơi ở nước ngoài thì ghi địa chỉ vào một ô.</li>
+      <li>Mở Google Maps thì tọa độ được gửi cho Google và nằm trong lịch sử trình duyệt.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Bản đồ trong app và “gần đây có gì”.</li>
+      <li>Ngày đã đến, lịch sử các lần ghé, giờ mở cửa và giá thành ô riêng.</li>
+      <li>Thêm nhiều địa điểm từ file.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="ghi-chu">
+  <h2>Ghi chú</h2>
+  <p>Ý tưởng, cách làm, điều vừa học được.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Mỗi ghi chú có tiêu đề, nội dung viết bằng markdown, tag và dấu yêu thích.</li>
+      <li>Ghi chú vừa sửa nằm trên cùng. Lọc theo tag và yêu thích.</li>
+      <li>Nhập từ file, gồm cả ghi chú Obsidian, tối đa 1.000 file một lần.</li>
+    </ul>
+    <h3 class="wait">Chờ giao diện</h3>
+    <ul>
+      <li>Hiện ghi chú đã trình bày đẹp. Hiện nay thấy nguyên chữ markdown.</li>
+      <li>Tìm theo chữ trong nội dung ghi chú.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Mỗi ghi chú tối đa 200.000 ký tự.</li>
+      <li>Ghi chú không chấm điểm, chỉ có yêu thích.</li>
+      <li>Trợ lý AI chưa đọc ghi chú.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul><li>Liên kết giữa các ghi chú, và ảnh nằm giữa nội dung.</li></ul>
+  </div></div>
+</section>
+
+<section id="bo-suu-tap">
+  <h2>Bộ sưu tập</h2>
+  <p>Danh sách do bạn tự xếp, trộn được nhiều loại mục.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Gom truyện, phim, người, tài khoản, ví, ghi chú, địa điểm, bài báo đã lưu vào một danh sách.</li>
+      <li>Xếp thứ tự bằng cách gõ số, viết ghi chú cho từng mục.</li>
+      <li>Một mục nằm được trong nhiều bộ sưu tập.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Bộ sưu tập không chứa bộ sưu tập khác, và mỗi mục chỉ có một lần trong đó.</li>
+      <li>Mỗi lần lưu thêm được 3 mục. Muốn thêm nữa thì mở lại.</li>
+      <li>Mô tả tối đa 2.000 ký tự, ghi chú của từng mục tối đa 1.000.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Kéo thả để đổi thứ tự.</li>
+      <li>Bộ sưu tập tự đầy theo điều kiện, ví dụ “mọi truyện HE”.</li>
+      <li>Xem một truyện đang nằm trong những bộ sưu tập nào.</li>
+    </ul>
+  </div></div>
+  <p class="eg"><strong>Ví dụ:</strong> “Top truyện cổ trang” gồm 10 truyện, thêm 2 phim chuyển thể ở cuối.</p>
+</section>
+
+<section id="bạn">
+  <h2>Ảnh</h2>
+  <p>Ảnh bìa, ảnh đại diện, ảnh chụp ở quán.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Thêm nhiều ảnh cho một mục và chọn một ảnh chính.</li>
+      <li>Mọi ảnh đều bị khóa trước khi lên Google Drive: mở trên Drive chỉ thấy file không đọc được.</li>
+      <li>Mỗi máy giữ một bản của mọi ảnh, nên không có mạng vẫn xem được.</li>
+      <li>Trang đồng bộ cho biết còn bao nhiêu ảnh chưa tải về máy này.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Nhận JPG, PNG, WebP, GIF. Ảnh HEIC của iPhone phải đổi sang JPG trước. Không nhận video.</li>
+      <li>Mỗi ảnh tối đa 30 MB và 64 triệu điểm ảnh. Mỗi lần tối đa 10 ảnh và 200 MB.</li>
+      <li>Ảnh không đứng một mình, luôn thuộc về một mục.</li>
+      <li>Ổ đĩa còn dưới 5 GB thì app tạm ngừng tải ảnh về.</li>
+      <li>Xóa ảnh trong app không xóa file đã khóa trên Drive.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Trang kiểm tra ảnh nào thiếu hay hỏng (đã duyệt, sẽ làm).</li>
+      <li>Chú thích ảnh.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="nguon-tin">
+  <h2>Nguồn tin</h2>
+  <p>Theo dõi báo và blog ở một chỗ, giữ lại bài đáng giữ.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Thêm trang báo hoặc blog bằng địa chỉ RSS. Bấm một nút là lấy bài mới từ mọi nguồn.</li>
+      <li>Xem tiêu đề và tóm tắt, bấm để đọc trên trang gốc.</li>
+      <li>Lọc theo nguồn và ngày, tìm chữ trong tiêu đề và tóm tắt.</li>
+      <li>Lưu bài đáng giữ: có tag, yêu thích, và sang được máy kia.</li>
+      <li>Nguồn nào lỗi thì app nói rõ lý do.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Chỉ dùng với trang có RSS. Không đọc được bài ngay trong app.</li>
+      <li>App không tự lấy bài, bạn phải bấm.</li>
+      <li>Bài chưa lưu tự mất khoảng 30 ngày sau khi trang bỏ nó khỏi RSS. Mỗi nguồn giữ tối đa 500 bài chưa lưu.</li>
+      <li>Danh sách bài mới là của riêng từng máy, chỉ bài đã lưu mới đồng bộ.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul><li>Dấu đã đọc và chưa đọc, ảnh của bài báo.</li></ul>
+  </div></div>
+</section>
+
+<section id="vault">
+  <h2>Vault Obsidian</h2>
+  <p>Đọc và tra cứu thế giới Ideaverse bạn viết trong Obsidian.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Duyệt cây thư mục, đọc trang đã trình bày đẹp, có mục lục, liên kết, bảng và khung chú ý.</li>
+      <li>Đưa chuột lên liên kết để xem trước. Xem những trang nào nhắc tới trang này.</li>
+      <li>Liệt kê liên kết hỏng, kèm trang và dòng cần sửa.</li>
+      <li><strong>Tìm theo chữ và theo nghĩa:</strong> gõ “người dạy Lam Phong” ra mục “Sư phụ”. Tìm cả trong truyện, phim, địa điểm.</li>
+      <li><strong>Tra cứu trang:</strong> nhân vật xuất hiện lần đầu ở chương nào, có trong những chương nào, liên quan tới trang nào.</li>
+    </ul>
+    <h3 class="wait">Chờ giao diện</h3>
+    <ul><li>Vẽ công thức toán và sơ đồ mermaid. Hiện nay thấy ở dạng chữ.</li></ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>App chỉ đọc, không bao giờ sửa hay ghi vào thư mục Ideaverse.</li>
+      <li>Sửa trong Obsidian xong phải bấm Quét lại. Mỗi máy tự quét.</li>
+      <li>Chưa hiện ảnh nằm trong vault. File lớn hơn 2 MB bị bỏ qua và báo ở danh sách trang lỗi.</li>
+      <li>Tìm có phân biệt dấu: “linh van” không ra “Linh văn”.</li>
+      <li>Tra chương chỉ tính trang trong CORE/Cốt Truyện có ghi số chương.</li>
+      <li>Tìm theo nghĩa cần cài Ollama. Không có thì vẫn tìm theo chữ.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="tro-ly">
+  <h2>Trợ lý AI</h2>
+  <p>Hỏi bằng tiếng Việt, trả lời dựa trên dữ liệu của bạn.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Hỏi về Ideaverse, truyện, phim, địa điểm. Mỗi ý có số nguồn, bấm vào là mở đúng chỗ.</li>
+      <li>Hỏi về một trang cụ thể, ví dụ “cho tôi thông tin của nhân vật này”.</li>
+      <li>Câu hỏi có tên tag thì chỉ đọc mục có đủ các tag đó.</li>
+      <li>Xem chữ hiện dần, bấm Dừng bất cứ lúc nào.</li>
+      <li>Mọi thứ chạy trên máy của bạn, không gửi đi đâu.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Chỉ trả lời từ nguồn trong app. Không thấy thì nó nói không thấy. Nó vẫn có thể hiểu sai, nên bấm nguồn để kiểm tra.</li>
+      <li>Không đọc tài chính, người, tài khoản, ghi chú, bài báo, bộ sưu tập.</li>
+      <li>Trên laptop một câu có thể mất vài phút. Máy bàn thường dưới 10 giây sau khi nạp xong.</li>
+      <li>Mỗi lúc một câu, tối đa 500 ký tự, tự dừng sau 15 phút.</li>
+      <li>Giữ 20 câu gần nhất, tắt app là mất. Không hỏi nối tiếp câu trước được.</li>
+      <li>Không trả lời được câu cần lọc theo điểm hay năm.</li>
+      <li>Sau khi đổi cách giấu NSFW, AI không đọc mục NSFW nào, và phần NSFW không có hỏi AI.</li>
+    </ul>
+  </div></div>
+  <p class="eg"><strong>Ví dụ:</strong> “Tìm 1 bộ truyện HE, 1v1, cổ trang.” Trợ lý chỉ đọc truyện, phim, địa điểm có đủ ba tag rồi gợi ý, kèm nguồn.</p>
+</section>
+
+<section id="chung">
+  <h2>Mọi mục đều có</h2>
+  <p>Những thứ truyện, phim, người, ghi chú và các mục khác cùng dùng.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Tạo nhóm tag và tag dùng chung, ví dụ Kết thúc (HE, BE, OE), Bối cảnh, Thể loại. Có nhóm chỉ cho chọn một.</li>
+      <li>Danh sách sẵn quốc gia, ngôn ngữ, loại tiền. Chọn được cái nào thường dùng để nằm trên đầu.</li>
+      <li>Xóa một mục thì nó vào thùng rác, chưa mất hẳn.</li>
+      <li>Trang đang mở mà mục đó vừa đổi ở nơi khác thì app không ghi đè, chỉ báo cho bạn.</li>
+    </ul>
+    <h3 class="wait">Chờ giao diện</h3>
+    <ul>
+      <li><strong>Trang thùng rác:</strong> xem lại, khôi phục, xóa hẳn hoặc dọn hết.</li>
+      <li>Một ô tìm kiếm cho cả app, kết quả chia theo loại, tối đa 50.</li>
+      <li>Nhiều tên cho một mục (Việt, Trung, Anh, Nhật, Hàn, tên khác) và báo trùng theo mọi tên, kể cả mục trong thùng rác.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Báo trùng chỉ để nhắc, app không tự gộp hai mục.</li>
+      <li>Thùng rác không tự dọn.</li>
+      <li>Tìm kiếm phân biệt dấu tiếng Việt, và phải khớp mọi chữ đã gõ.</li>
+      <li>Tên tối đa 500 ký tự.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="nsfw">
+  <h2>Đăng nhập và NSFW</h2>
+  <p>App chỉ có một người dùng là bạn.</p>
+  <p class="change"><strong>Đang đổi (bạn chốt ngày 22/12/2026):</strong> bỏ cách chia công khai và riêng tư. Mọi thứ hiện bình thường, chỉ NSFW được giấu trong một phần riêng. Trong lúc đang làm, app vẫn theo cách cũ: phải nhập PIN mới vào được trang quản trị.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Đăng nhập bằng tên và mật khẩu. Sai 5 lần liền thì khóa 15 phút.</li>
+      <li>PIN 6 số riêng với mật khẩu. Sai 5 lần liền cũng khóa 15 phút.</li>
+      <li>Tự khóa sau 10 phút không dùng, khi bấm Khóa, và khi tắt app.</li>
+      <li>Quên PIN hay mật khẩu đều đặt lại được bằng một lệnh trên máy.</li>
+    </ul>
+    <h3 class="later">Sẽ có sau khi đổi xong</h3>
+    <ul>
+      <li>Phần NSFW riêng cho truyện, phim, người và tài khoản, mở bằng PIN, có danh sách, tìm kiếm, thùng rác và xuất file riêng.</li>
+      <li>Trang thường luôn giống nhau dù đã nhập PIN hay chưa, không bao giờ hiện mục NSFW.</li>
+      <li>Chỉ thêm, đánh dấu hay bỏ dấu NSFW được khi đã nhập PIN.</li>
+      <li>Thêm trùng một mục NSFW ở trang thường thì app chỉ báo “Đã có trong mục NSFW”.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>PIN chỉ che khỏi mắt người nhìn màn hình. Ai mở được máy và file dữ liệu của app thì vẫn đọc được.</li>
+      <li>Sau khi đổi xong, tài chính, người quen và nhật ký hiện ra như mọi mục khác.</li>
+      <li>Mục vừa đánh dấu NSFW ở máy này có thể còn hiện ở máy kia đến lần đồng bộ tới.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="nhap-xuat">
+  <h2>Nhập và xuất file</h2>
+  <p>Đưa cả danh sách vào một lần, hoặc lấy ra để dán cho AI.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Nhập Truyện, Phim, Ghi chú từ bảng tính (CSV), JSON hoặc file markdown.</li>
+      <li>Xem trước từng dòng: Mới, Đã có, Có thể trùng, Lỗi. Bạn chọn dòng nào mới nhập dòng đó.</li>
+      <li>Tác giả hay diễn viên chưa có thì app tự tạo.</li>
+      <li>Xuất ra bảng markdown: truyện, phim, người, tài khoản, ví, giao dịch, ghi chú, bộ sưu tập, địa điểm, nguồn tin, bài đã lưu.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Mỗi lần tối đa 1.000 dòng và 2 MB.</li>
+      <li>Có một dòng lỗi thì chưa ghi dòng nào, để bạn sửa rồi làm lại.</li>
+      <li>Nhập chỉ thêm mới, không sửa mục đang có.</li>
+      <li>Tag phải tạo trước. Tag lạ bị báo lỗi.</li>
+      <li>File xuất để đọc hoặc dán cho AI, không dùng để khôi phục app.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Xuất toàn bộ dữ liệu ra một file mà app đọc lại được (đã duyệt, sẽ làm).</li>
+      <li>Nhập cho các phần còn lại.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="dong-bo">
+  <h2>Đồng bộ hai máy</h2>
+  <p>Laptop và máy bàn có cùng dữ liệu, qua Google Drive của bạn.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Tự đồng bộ khi mở app và mỗi 15 phút. Có nút Đồng bộ ngay.</li>
+      <li>Hai máy không cần bật cùng lúc. Không có mạng vẫn dùng app, có mạng rồi gửi sau.</li>
+      <li>Mọi thứ gửi lên Drive đều bị khóa. App tự tạo và giữ chìa khóa, bạn không phải nhớ gì.</li>
+      <li>Hai máy cùng sửa một mục: app để hai bản cạnh nhau cho bạn chọn “Giữ bản máy này” hoặc “Lấy bản máy kia”.</li>
+      <li>Một phần dữ liệu bị mất trên Drive: bấm một nút để nhờ máy kia gửi lại.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Cần Google Drive cho máy tính. App tính cho hai máy, chưa có trên điện thoại.</li>
+      <li>Chỉ đồng bộ khi app đang mở. Tắt app sớm thì phần chưa gửi nằm chờ, không mất.</li>
+      <li>Khi xung đột, hiện chỉ chọn được nguyên cả mục.</li>
+      <li>Đừng xóa các file “PV-Chia-khoa” trên Drive: ai có file đó đọc được dữ liệu, còn mất hết chìa khóa thì không mở được bản sao lưu.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul><li>Chọn từng trường khi xung đột, ví dụ lấy điểm bên này, nhận xét bên kia. Hai nút chọn cả mục vẫn giữ (đã duyệt, sẽ làm).</li></ul>
+  </div></div>
+  <p class="eg"><strong>Ví dụ:</strong> bạn chấm truyện A 8 điểm trên laptop, 9 điểm trên máy bàn. App không tự chọn hộ, nó hiện cả hai và hỏi bạn.</p>
+</section>
+
+<section id="sao-luu">
+  <h2>Sao lưu, khôi phục</h2>
+  <p>Hỏng ổ cứng hay lỡ tay vẫn lấy lại được.</p>
+  <div class="cols"><div>
+    <h3 class="can">Dùng được hôm nay</h3>
+    <ul>
+      <li>Tự sao lưu mỗi ngày khi app đang mở, và mỗi lần có thay đổi gửi đi. Có nút Sao lưu ngay.</li>
+      <li>Giữ bản của 14 ngày và 12 tháng gần nhất, trên Drive và đã khóa.</li>
+      <li>Khôi phục bằng một lệnh. App tự lấy thêm những gì máy này đã gửi lên Drive sau lúc sao lưu.</li>
+      <li>Dữ liệu cũ được cất sang một bên, không bị xóa.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Những gì làm trong khoảng 15 phút cuối (ước lượng) mà chưa kịp đồng bộ thì mất khi ổ cứng hỏng. Mục vừa xóa lúc đó sẽ hiện lại.</li>
+      <li>Khôi phục là lấy lại toàn bộ, chưa chọn riêng từng mục được.</li>
+      <li>Phải tắt app và gõ lệnh.</li>
+    </ul>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li>Khôi phục khi file dữ liệu đã hỏng, hoặc trên máy mới, mà không cần làm tay (sắp làm).</li>
+      <li>Khôi phục bằng nút ngay trong app (sắp làm).</li>
+      <li>Lấy lại bản cũ của riêng một mục (sắp làm).</li>
+    </ul>
+  </div></div>
+</section>
+
+<section id="chua-co">
+  <h2>Những ngăn còn trống</h2>
+  <p>Có trong kế hoạch nhưng chưa bắt đầu.</p>
+  <div class="cols"><div>
+    <h3 class="later">Chưa có</h3>
+    <ul>
+      <li><strong>Giao diện đẹp:</strong> cửa sổ riêng trên Windows, thẻ ảnh bìa, bảng tổng quan có biểu đồ, màn hình so hai bản khi xung đột. Chờ bạn bảo thì mới bắt đầu.</li>
+      <li><strong>Nhật ký:</strong> một ngày viết nhiều bài được, không bắt buộc ngày nào cũng viết.</li>
+      <li><strong>Nhạc, Mua sắm, Phần mềm, Từ vựng:</strong> chi tiết sẽ hỏi bạn khi tới lượt.</li>
+      <li><strong>Kiểm tra cập nhật:</strong> cho biết công nghệ app đang dùng đã có bản mới chưa, chỉ xem chứ không tự cập nhật.</li>
+    </ul>
+  </div><div>
+    <h3 class="limit">Giới hạn</h3>
+    <ul>
+      <li>Đến khi có giao diện, bạn dùng app qua trang quản trị trong trình duyệt.</li>
+      <li>App chạy trên Windows 11, mở bằng file start.cmd.</li>
+    </ul>
+  </div></div>
+</section>
+</main>
+
+<footer class="wrap">Trang này đúng với app ngày 22/12/2026. Cách bấm từng bước nằm ở file “owner-guide.md” cùng thư mục.</footer>
+
+<script>
+  const box = document.getElementById("q");
+  const buttons = [...document.querySelectorAll("[data-show]")];
+  const plain = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  let show = "all";
+  function update() {
+    const words = plain(box.value).split(/\s+/).filter(Boolean);
+    const has = (text) => words.every((w) => text.includes(w));
+    let any = false;
+    document.querySelectorAll("main section").forEach((section) => {
+      const titleHit = words.length > 0 && has(plain(section.querySelector("h2").textContent));
+      let left = 0;
+      section.querySelectorAll("h3").forEach((head) => {
+        const list = head.nextElementSibling;
+        const kind = show === "all" || head.className === show;
+        let rows = 0;
+        [...list.children].forEach((li) => {
+          li.hidden = !(kind && (titleHit || has(plain(li.textContent))));
+          if (!li.hidden) rows += 1;
+        });
+        head.hidden = list.hidden = rows === 0;
+        left += rows;
+      });
+      section.querySelectorAll(".eg, .change").forEach((p) => { p.hidden = words.length > 0 || show !== "all"; });
+      section.hidden = left === 0;
+      any = any || left > 0;
+    });
+    document.getElementById("none").hidden = any;
+  }
+  box.addEventListener("input", update);
+  buttons.forEach((button) => button.addEventListener("click", () => {
+    show = button.dataset.show;
+    buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+    update();
+  }));
+  // Bấm một ngăn khi đang lọc: hiện lại tất cả để ngăn đó luôn mở được.
+  document.querySelectorAll(".drawer").forEach((a) => a.addEventListener("click", () => {
+    box.value = "";
+    buttons[0].click();
+  }));
+</script>
+</body>
+</html>

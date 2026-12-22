@@ -3,6 +3,7 @@
 Trang này viết cho anh (chủ app), bằng tiếng Việt, theo đúng những gì app làm hôm nay.
 Mỗi khi một slice đổi cách dùng, trang này được sửa cùng lúc. Các lệnh dưới đây chạy
 trong **PowerShell**, mở ở thư mục repo (`personal-vault`).
+Muốn xem app làm được gì và giới hạn ở đâu: mở [tong-quan.html](tong-quan.html) bằng trình duyệt.
 
 Hai chữ hay gặp:
 - **Gói thay đổi**: mỗi lần đồng bộ, máy này gói những gì anh vừa sửa thành một tệp

@@ -11,7 +11,9 @@ paths:
 - English, plain and short. Vietnamese only for domain terms, with the English term from
   `docs/glossary.md`. One exception: `docs/owner-guide.md` is written for the owner in
   Vietnamese (owner, 2026-12-13) and is updated in the slice that changes how the owner
-  uses the app. Backup, sync and restore get no guide text: their screens explain
+  uses the app. A second one: `docs/tong-quan.html`, one page in Vietnamese with what every
+  module does, its limits and what is missing (owner, 2026-12-22), updated in the slice that
+  changes any of them. Backup, sync and restore get no guide text: their screens explain
   themselves (owner, 2026-12-21).
 - One fact in one place. Link to the source instead of copying (for example, link to
   `docs/tech-stack.md` instead of repeating versions).
