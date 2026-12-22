@@ -37,6 +37,9 @@ MAX_OUTPUT_LINES = 200
 # pytest-xdist: one test process per CPU core. The canary scan is one test per probe, so
 # it spreads over them; a single test file run by hand stays in one process.
 PARALLEL = ["-n", "auto"]
+# Advisories with no fixed release that this app cannot reach (owner, 2026-12-22). Remove an
+# entry, and upgrade, as soon as a fixed version exists: `docs/tech-stack.md` says why each is here.
+UNFIXED_ADVISORIES = ["CVE-2026-137940"]  # pillow 13.0.0, ImageMath: never used here
 
 
 def tool(name: str) -> str:
@@ -75,6 +78,7 @@ def audit_command() -> list[str]:
         "--disable-pip",
         "--progress-spinner",
         "off",
+        *(f"--ignore-vuln={advisory}" for advisory in UNFIXED_ADVISORIES),
     ]
 
 
