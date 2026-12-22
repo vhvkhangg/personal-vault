@@ -465,3 +465,58 @@ def test_assistant_lookup_has_the_specified_reason_and_direction_texts() -> None
         "in": "liên kết về trang này",
         "both": "hai chiều",
     }
+
+
+FORBIDDEN_OWNER_TERMS = re.compile(r"passphrase|sync_setup", re.IGNORECASE)
+
+
+def _owner_texts() -> Iterator[tuple[str, str]]:
+    from pathlib import Path
+
+    from apps.sync.selectors import PROBLEM_MESSAGES
+
+    for config in APP_CONFIGS:
+        yield f"app:{config.label}", str(config.verbose_name)
+    for model in MODELS:
+        meta = model._meta
+        yield f"{meta.label}:verbose_name", str(meta.verbose_name)
+        yield f"{meta.label}:verbose_name_plural", str(meta.verbose_name_plural)
+        for field in (*meta.fields, *meta.many_to_many):
+            if field.verbose_name:
+                yield f"{meta.label}.{field.name}:verbose_name", str(field.verbose_name)
+            if getattr(field, "help_text", ""):
+                yield f"{meta.label}.{field.name}:help_text", str(field.help_text)
+            for value, label in getattr(field, "flatchoices", ()):
+                yield f"{meta.label}.{field.name}:choice:{value}", str(label)
+        for constraint in meta.constraints:
+            yield (
+                f"{meta.label}:constraint:{constraint.name}",
+                str(constraint.violation_error_message),
+            )
+    for cls in _app_classes():
+        message = getattr(cls, "public_message", None)
+        if isinstance(message, str):
+            yield f"{cls.__module__}.{cls.__name__}.public_message", message
+    for name, app in get_commands().items():
+        if not app.startswith("apps."):
+            continue
+        command = load_command_class(app, name)
+        yield f"command:{name}:help", str(command.help)
+        base = BaseCommand().create_parser("manage.py", name)
+        for argument in command.create_parser("manage.py", name)._actions[len(base._actions) :]:
+            if isinstance(argument.help, str):
+                yield f"command:{name}:{argument.dest}", argument.help
+    for kind, message in PROBLEM_MESSAGES.items():
+        yield f"sync.PROBLEM_MESSAGES:{kind}", message
+    apps_dir = Path(__file__).resolve().parents[1] / "apps"
+    for template in sorted(apps_dir.glob("*/templates/**/*.html")):
+        yield template.relative_to(apps_dir).as_posix(), template.read_text(encoding="utf-8")
+
+
+def test_owner_text_never_mentions_passphrase_or_sync_setup() -> None:
+    assert FORBIDDEN_OWNER_TERMS.search("Nhập lại passphrase")
+    assert FORBIDDEN_OWNER_TERMS.search("chạy sync_setup")
+    offenders = [
+        f"{where}: {text}" for where, text in _owner_texts() if FORBIDDEN_OWNER_TERMS.search(text)
+    ]
+    assert offenders == []

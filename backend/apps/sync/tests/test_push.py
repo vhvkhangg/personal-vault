@@ -18,7 +18,8 @@ from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 
-SECRET = "một câu thật dài để thử"
+SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+OTHER_KEY = "pv1-20261201090500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
 
@@ -176,14 +177,16 @@ def test_a_second_machine_with_the_same_name_is_refused(keys: FakeKeys, drive: P
 
 
 @pytest.mark.django_db
-def test_a_changed_passphrase_is_not_taken_for_another_machine(keys: FakeKeys, drive: Path) -> None:
+def test_a_missing_own_key_is_not_taken_for_another_machine(keys: FakeKeys, drive: Path) -> None:
     _set_up(keys)
     services.push(now=NOW)  # this machine's id file, sealed with SECRET
-    keys.set("một passphrase mới hoàn toàn")
+    for path in drive.parent.glob("PV-Chia-khoa*.txt"):
+        path.unlink()
+    keys.set(OTHER_KEY)
     with pytest.raises(services.PassphraseChanged):
         services.sync_now(now=NOW)
     problem = SyncProblem.objects.get()
     assert (problem.machine, problem.kind) == ("desktop", ProblemKind.OWN_PASSPHRASE)
-    keys.set(SECRET)  # the old one typed again
+    keys.set(SECRET)  # the old key restored
     services.sync_now(now=NOW)
     assert not SyncProblem.objects.exists()

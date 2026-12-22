@@ -1,19 +1,25 @@
 """External systems behind small adapters (Pattern: Adapter; docs/modules/sync.md →
-Slices 2 and 3): the key store (Windows Credential Manager through `keyring`), the cipher
-(age passphrase encryption through `pyrage`) and the sync folder in Google Drive for
-desktop. Tests pass a fake key store, a fake cipher and a temporary folder.
+Slices 2 and 3, The key (S5a)): the key store (Windows Credential Manager through
+`keyring`) holding the key ring, the cipher (age passphrase encryption through `pyrage`,
+with a key as the passphrase), the key files and the sync folders in Google Drive for
+desktop, and the power status that proposes a machine name. Tests pass a fake key store,
+a fake cipher, a fake power status and a temporary folder.
 
-The key store's entry name comes from settings (`SYNC_KEY_SERVICE`): real use and
-development never share a passphrase. A passphrase is NFC-normalised wherever it is
-used, so the same words typed with composed or decomposed Vietnamese accents (Unikey
-settings) open the same bundles.
+The ring holds one key per line: the keys the app made and, on a machine set up before
+S5a, an old passphrase line, kept so older files still open. Sealing takes a single key;
+opening tries each line. The key store's entry name comes from settings
+(`SYNC_KEY_SERVICE`): real use and development never share a ring. Every line is
+NFC-normalised where it is used, so an old passphrase typed with composed or decomposed
+Vietnamese accents (Unikey settings) still opens the same files.
 """
 
 from __future__ import annotations
 
+import ctypes
 import socket
 import sqlite3
 import stat
+import sys
 import unicodedata
 import uuid
 from collections.abc import Iterator
@@ -32,12 +38,14 @@ from django.db.backends.sqlite3.base import DatabaseWrapper
 from django.views.decorators.debug import sensitive_variables
 from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 
+from apps.sync import keys as sync_keys
 from apps.sync.backups import parse_backup_name
 from shared.files import write_new_file
 
 KEY_ENTRY = "sync-passphrase"
 
 
+@sensitive_variables()
 def normalized(secret: str) -> str:
     return unicodedata.normalize("NFC", secret)
 
@@ -47,17 +55,25 @@ class KeyStore(Protocol):
     def set(self, passphrase: str) -> None: ...
 
 
-class CredentialManagerKeys:
-    """The passphrase in Windows Credential Manager, never in a file or the database."""
+class KeyStoreError(Exception):
+    """Could not write to the OS key store."""
 
-    @sensitive_variables("value")
+
+class CredentialManagerKeys:
+    """The key ring in Windows Credential Manager, never in the database."""
+
+    @sensitive_variables()
     def get(self) -> str | None:
         value: str | None = keyring.get_password(settings.SYNC_KEY_SERVICE, KEY_ENTRY)
         return value
 
-    @sensitive_variables("passphrase")
+    @sensitive_variables()
     def set(self, passphrase: str) -> None:
-        keyring.set_password(settings.SYNC_KEY_SERVICE, KEY_ENTRY, passphrase)
+        try:
+            keyring.set_password(settings.SYNC_KEY_SERVICE, KEY_ENTRY, passphrase)
+        except Exception:
+            # Each keyring backend raises its own error type (e.g. pywintypes.error on Windows).
+            raise KeyStoreError from None
 
 
 # The one key store; tests replace it with a fake (`apps/sync/tests/fakes.py`).
@@ -80,12 +96,12 @@ class AgeCipher:
     """age passphrase (scrypt) encryption. scrypt is slow by design (about a second per
     call), so most tests use a fast fake (`apps/sync/tests/fakes.py`)."""
 
-    @sensitive_variables("data", "secret")
+    @sensitive_variables()
     def encrypt(self, data: bytes, secret: str) -> bytes:
         sealed: bytes = passphrase.encrypt(data, secret)
         return sealed
 
-    @sensitive_variables("secret", "opened")
+    @sensitive_variables()
     def decrypt(self, data: bytes, secret: str) -> bytes:
         try:
             opened: bytes = passphrase.decrypt(data, secret)
@@ -98,18 +114,172 @@ class AgeCipher:
 cipher: Cipher = AgeCipher()
 
 
-@sensitive_variables("data", "secret")
+@sensitive_variables()
 def seal(data: bytes, secret: str) -> bytes:
+    if "\n" in secret or "\r" in secret:
+        raise ValueError("Sealing requires a single key.")
     return cipher.encrypt(data, normalized(secret))
 
 
-@sensitive_variables("secret")
+@sensitive_variables()
 def unseal(data: bytes, secret: str) -> bytes:
-    return cipher.decrypt(data, normalized(secret))
+    for line in sync_keys.ring_lines(secret):
+        try:
+            return cipher.decrypt(data, normalized(line))
+        except CannotOpen:
+            continue
+    raise CannotOpen
 
 
 FOLDER_NAME = "PV-Sync"
 BACKUP_FOLDER_NAME = "PV-Backup"
+MEDIA_FOLDER_NAME = "PV-Media"
+_DATA_FOLDERS = (FOLDER_NAME, BACKUP_FOLDER_NAME, MEDIA_FOLDER_NAME)
+
+
+def sync_base_dir() -> Path | None:
+    """The sync base folder from settings (`SYNC_DIR`), or None when not set."""
+    base = settings.SYNC_DIR
+    return None if base is None else Path(base)
+
+
+@sensitive_variables()
+def _is_key_file_name(name: str) -> bool:
+    return name.startswith(sync_keys.KEY_FILE_PREFIX) and name.endswith(sync_keys.KEY_FILE_SUFFIX)
+
+
+@sensitive_variables()
+def key_file_texts(base: Path) -> list[str]:
+    """Read every readable `PV-Chia-khoa*.txt` file in `base`."""
+    try:
+        entries = sorted(base.iterdir(), key=lambda entry: entry.name)
+    except FileNotFoundError:
+        return []
+    texts: list[str] = []
+    for path in entries:
+        if not _is_key_file_name(path.name):
+            continue
+        try:
+            if not stat.S_ISREG(path.stat().st_mode):
+                continue
+            text = path.read_text(encoding="utf-8")
+        except OSError, UnicodeDecodeError:
+            continue
+        texts.append(text)
+    return texts
+
+
+@sensitive_variables()
+def _file_holds_key(path: Path, key: str) -> bool:
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError, UnicodeDecodeError:
+        return False
+    return key in sync_keys.keys_in_file(content)
+
+
+@sensitive_variables()
+def write_key_file(base: Path, name: str, text: str) -> Path:
+    """Write a key file without replacing an existing one; use the long name on clash."""
+    found = sync_keys.keys_in_file(text)
+    if len(found) != 1:
+        raise ValueError("Key file text must contain exactly one generated key.")
+    key = found[0]
+    data = text.encode("utf-8")
+    target = base / name
+    try:
+        write_new_file(target, data)
+    except FileExistsError:
+        if not _file_holds_key(target, key):
+            long_name = sync_keys.key_file_name(key, long=True)
+            if long_name == name:
+                raise
+            target = base / long_name
+            try:
+                write_new_file(target, data)
+            except FileExistsError:
+                if not _file_holds_key(target, key):
+                    raise
+    if not _file_holds_key(target, key):
+        raise OSError("Key file read-back check failed.")
+    return target
+
+
+@sensitive_variables()
+def has_sync_data(base: Path) -> bool:
+    """Whether any data exists under PV-Sync/PV-Backup/PV-Media or any key-named file in `base`.
+
+    Only FileNotFoundError means absent; every other OSError surfaces.
+    """
+    try:
+        base_entries = list(base.iterdir())
+    except FileNotFoundError:
+        return False
+    for entry in base_entries:
+        if _is_key_file_name(entry.name) and not stat.S_ISDIR(entry.stat().st_mode):
+            return True
+    for folder_name in _DATA_FOLDERS:
+        root = base / folder_name
+        try:
+            root_mode = root.stat().st_mode
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(root_mode):
+            return True
+        stack = [root]
+        while stack:
+            current = stack.pop()
+            for entry in current.iterdir():
+                if stat.S_ISDIR(entry.stat().st_mode):
+                    stack.append(entry)
+                else:
+                    return True
+    return False
+
+
+def battery_flag_has_battery(flag: int) -> bool:
+    """Windows SYSTEM_POWER_STATUS.BatteryFlag: 128 (no battery) or 255 (unknown) -> False."""
+    return flag not in (128, 255)
+
+
+class PowerStatus(Protocol):
+    def has_battery(self) -> bool: ...
+
+
+class _SystemPowerStatus(ctypes.Structure):
+    _fields_ = [
+        ("ACLineStatus", ctypes.c_ubyte),
+        ("BatteryFlag", ctypes.c_ubyte),
+        ("BatteryLifePercent", ctypes.c_ubyte),
+        ("SystemStatusFlag", ctypes.c_ubyte),
+        ("BatteryLifeTime", ctypes.c_ulong),
+        ("BatteryFullLifeTime", ctypes.c_ulong),
+    ]
+
+
+class WindowsPowerStatus:
+    """Detect laptop vs desktop through Win32 GetSystemPowerStatus."""
+
+    def has_battery(self) -> bool:
+        if sys.platform != "win32":
+            return False
+        status = _SystemPowerStatus()
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+            return False
+        return battery_flag_has_battery(int(status.BatteryFlag))
+
+
+# The one power-status adapter; tests replace it with a fake (`apps/sync/tests/fakes.py`).
+power: PowerStatus = WindowsPowerStatus()
+
+
+def _is_regular(entry: Path) -> bool:
+    """Whether `entry` is a regular file; one gone since the listing is not. Any other
+    read error surfaces."""
+    try:
+        return stat.S_ISREG(entry.stat().st_mode)
+    except FileNotFoundError:
+        return False
 
 
 class SyncFolder:
@@ -123,9 +293,30 @@ class SyncFolder:
         self.path = path
 
     def names(self) -> list[str]:
-        if not self.path.is_dir():
+        """The regular files here. Only FileNotFoundError means empty: any other read
+        error surfaces, so a folder Drive cannot read for a moment never looks empty."""
+        return sorted(entry.name for entry in self._entries() if _is_regular(entry))
+
+    def readable_names(self) -> list[str]:
+        """The regular files here whose metadata can be read, skipping the others; a
+        folder that cannot be listed still raises. Only for the best-effort read-ahead of
+        hides when sync stops: one file Drive cannot read for a moment must not keep
+        every other machine's hides from applying. Everything else uses the strict
+        `names()`."""
+        found: list[str] = []
+        for entry in self._entries():
+            try:
+                if _is_regular(entry):
+                    found.append(entry.name)
+            except OSError:
+                continue
+        return sorted(found)
+
+    def _entries(self) -> list[Path]:
+        try:
+            return list(self.path.iterdir())
+        except FileNotFoundError:
             return []
-        return sorted(entry.name for entry in self.path.iterdir() if entry.is_file())
 
     def read(self, name: str) -> bytes:
         return (self.path / name).read_bytes()

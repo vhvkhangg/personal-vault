@@ -1,4 +1,6 @@
-"""Sync status in admin (PRIVATE-mode tool), read-only: set up with `sync_setup`. The
+"""Sync status in admin (PRIVATE-mode tool), read-only: sync is turned on with
+`manage.py sync_setup` (no passphrase: the app makes the key or takes it from the key
+files), and the page says only whether this machine has a key, never the key. The
 status is rendered on the page itself (never kept in the messages store, which could
 outlive a lock), so it shows before set-up too, and nothing is kept on the shared admin
 object between requests. The "Đồng bộ ngay" button (slice 3) shows its outcome through

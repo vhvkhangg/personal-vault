@@ -32,7 +32,7 @@ from apps.sync.models import (
 )
 from apps.sync.services.lost import last_received_sequence
 from apps.sync.services.transfer import OtherMachinePassphrase
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeCipher, FakeKeys, files_under, make_unreadable
 from apps.sync.tests.laptop import (
     LAPTOP_ID,
     NOW,
@@ -963,6 +963,29 @@ def test_read_ahead_runs_when_own_identity_missing_and_peer_identity_damaged(
 
 
 @pytest.mark.django_db
+def test_read_ahead_skips_only_a_peer_file_whose_metadata_cannot_be_read(
+    desktop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The peer's identity file fails stat() for a moment: sync stops with the folder
+    # error, but read-ahead still reads the readable bundle and hides the record at once.
+    story = make_fiction(
+        "Truyện khi định danh máy kia tạm không đọc được CANARY-PRIVATE",
+        override=Sensitivity.PUBLIC,
+    )
+    _peer_file(desktop, 1, _edit(story.pk, story.rev, sensitivity_override=Sensitivity.PRIVATE))
+    assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    before = files_under(desktop)
+    make_unreadable(monkeypatch, desktop / "laptop.machine.age")
+
+    with pytest.raises(services.SyncFolderFailed):
+        services.sync_now(now=NOW)
+
+    assert files_under(desktop) == before
+    assert not vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
+    assert SeenBundle.objects.filter(machine="laptop", sequence=1).exists()
+
+
+@pytest.mark.django_db
 def test_read_ahead_error_never_replaces_own_sync_error(
     desktop: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1003,12 +1026,12 @@ def test_read_ahead_folder_listing_oserror_never_replaces_own_sync_error(
     listed_after_failure = False
 
     class FailingListingOnRetry(adapters.SyncFolder):
-        def names(self) -> list[str]:
+        def readable_names(self) -> list[str]:
             nonlocal listed_after_failure
             if write_failed:
                 listed_after_failure = True
                 raise PermissionError("folder disappeared during read-ahead")
-            return super().names()
+            return super().readable_names()
 
         def write_new(self, name: str, data: bytes) -> None:
             nonlocal write_failed

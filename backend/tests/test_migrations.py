@@ -662,6 +662,7 @@ def test_finance_seeds_are_fixed_and_idempotent() -> None:
         ("vault", "0020"),
         ("people", "0010"),
         ("sync", "0013"),
+        ("sync", "0018"),
     ],
 )
 def test_vietnamese_migration_has_no_sql_in_either_direction(app: str, number: str) -> None:

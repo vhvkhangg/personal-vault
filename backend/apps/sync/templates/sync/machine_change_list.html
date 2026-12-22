@@ -1,7 +1,7 @@
 {% extends "admin/change_list.html" %}
 {% block content_title %}{{ block.super }}
-<p>Máy này: {{ sync_status.name|default:"chưa đặt tên (chạy sync_setup)" }}
- · passphrase: {% if sync_status.passphrase_set %}đã đặt{% else %}chưa đặt{% endif %}
+<p>Máy này: {{ sync_status.name|default:"chưa đặt tên" }}
+ · Chìa khóa: {% if sync_status.key_set %}có ở máy này{% else %}chưa có{% endif %}
  · thư mục đồng bộ: {% if sync_status.folder_set %}đã đặt{% else %}chưa đặt (PV_SYNC_DIR){% endif %}
  · thay đổi chờ gửi: {{ sync_status.waiting }}</p>
 <p>Gói gửi gần nhất: {% if sync_status.sequence %}số {{ sync_status.sequence }}, lúc {{ sync_status.last_push_at }}{% else %}chưa có{% endif %}</p>

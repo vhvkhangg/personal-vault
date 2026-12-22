@@ -54,8 +54,12 @@ def test_restore_refuses_missing_or_unreadable_own_tail(
         emitted.write_bytes(b"corrupted bundle")
     before = _files(tmp_path)
 
-    with pytest.raises(CommandError, match=r"máy này: 000001\."):
+    with pytest.raises(CommandError, match=r"máy này: 000001\.") as exc:
         call_command("restore_backup", name, "--yes", stdout=StringIO())
+    assert (
+        "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi thử lại trước khi bỏ hẳn."
+        in str(exc.value)
+    )
 
     assert _files(tmp_path) == before
 

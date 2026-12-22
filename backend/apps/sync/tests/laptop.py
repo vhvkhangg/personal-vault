@@ -40,7 +40,7 @@ from apps.vault.selectors import ReferenceList
 from shared.privacy import PrivacyMode, Sensitivity
 
 PRIVATE = PrivacyMode.PRIVATE
-SECRET = "một câu thật dài để thử"
+SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 LAPTOP_ID = uuid4()

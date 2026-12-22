@@ -21,6 +21,7 @@ from django.utils.text import capfirst
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
+from apps.sync import keys as sync_keys
 from apps.sync.models import (
     ASKABLE,
     BackupProblem,
@@ -95,7 +96,7 @@ def waiting_hides(*, mode: PrivacyMode) -> dict[str, bool]:
 @dataclass(frozen=True)
 class MachineStatus:
     name: str | None
-    passphrase_set: bool
+    key_set: bool
     folder_set: bool
     waiting: int  # changes not sent yet
     sequence: int = 0  # the last bundle this machine wrote
@@ -113,17 +114,21 @@ class MachineStatus:
 # record value.
 PROBLEM_MESSAGES = {
     ProblemKind.GAP: "đang chờ gói số {sequence} (Drive có thể chưa tải xong)",
-    ProblemKind.UNREADABLE: "gói số {sequence} không mở được (file hỏng hoặc chưa tải xong)",
+    ProblemKind.UNREADABLE: (
+        "gói số {sequence} không mở được (file hỏng, chưa tải xong hoặc thiếu chìa khóa của "
+        "máy kia)"
+    ),
     ProblemKind.UNKNOWN_FORMAT: "gói số {sequence} không phải gói đồng bộ app này biết",
     ProblemKind.OTHER_PASSPHRASE: (
-        "không mở được file nhận diện của máy đó: passphrase khác (nhập lại bằng"
-        " sync_setup --passphrase-only), hoặc Drive chưa tải xong"
+        "chưa mở được dữ liệu của máy kia bằng các chìa khóa đang có. Google Drive đang tải "
+        "thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ"
     ),
     ProblemKind.NEWER_APP: "gói số {sequence} do bản app mới hơn tạo: cập nhật app máy này",
-    ProblemKind.SAME_NAME: "một máy khác cũng dùng tên này; đặt tên khác bằng sync_setup",
+    ProblemKind.SAME_NAME: "một máy khác cũng dùng tên này; đổi tên khác ở trang Đồng bộ",
     ProblemKind.OWN_PASSPHRASE: (
-        "file nhận diện của máy này không mở được bằng passphrase hiện tại: nhập lại"
-        " passphrase cũ bằng sync_setup --passphrase-only"
+        "chưa mở được file nhận diện của máy này bằng các chìa khóa đang có. Google Drive đang "
+        "tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục "
+        "đồng bộ"
     ),
     ProblemKind.FOLDER: "không đọc hoặc ghi được thư mục đồng bộ",
     ProblemKind.CANNOT_APPLY: (
@@ -138,8 +143,12 @@ def _message(problem: SyncProblem) -> str:
     return PROBLEM_MESSAGES[ProblemKind(problem.kind)].format(sequence=problem.sequence)
 
 
-def _has_passphrase() -> bool:
-    return adapters.keys.get() is not None
+@sensitive_variables()
+def _has_key() -> bool:
+    raw = adapters.keys.get()
+    if raw is None:
+        return False
+    return sync_keys.has_generated(sync_keys.ring_lines(raw))
 
 
 def _others(own: str) -> list[OtherMachine]:
@@ -189,7 +198,7 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
     machine = Machine.objects.first()
     status = MachineStatus(
         name=None if machine is None else machine.name,
-        passphrase_set=_has_passphrase(),
+        key_set=_has_key(),
         folder_set=adapters.sync_folder() is not None,
         waiting=vault.list_changes(mode=mode).filter(sent_at__isnull=True).count(),
     )

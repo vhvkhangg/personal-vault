@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
@@ -51,18 +51,23 @@ from apps.sync.services.lost import (
     mark_replayed_declared,
     note_ask,
 )
+from apps.sync.services.secrets import (
+    Keys,
+    load_keys,
+)
+from apps.sync.services.secrets import (
+    NotSetUp as NotSetUp,
+)
+from apps.sync.services.secrets import (
+    SyncError as SyncError,
+)
+from apps.sync.services.secrets import (
+    SyncFolderFailed as SyncFolderFailed,
+)
 from apps.vault import services as vault
 
 logger = logging.getLogger("sync.transfer")
 _FRESH_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
-
-
-class SyncError(Exception):
-    public_message = "Đồng bộ chưa xong."
-
-
-class NotSetUp(SyncError):
-    public_message = "Máy này chưa thiết lập đồng bộ: chạy manage.py sync_setup."
 
 
 class NoSyncFolder(SyncError):
@@ -70,21 +75,22 @@ class NoSyncFolder(SyncError):
 
 
 class SameMachineName(SyncError):
-    public_message = "Một máy khác cũng dùng tên máy này: đặt tên khác bằng sync_setup."
+    public_message = "Một máy khác cũng dùng tên máy này: đổi tên khác ở trang Đồng bộ."
 
 
 class PassphraseChanged(SyncError):
     public_message = (
-        "File nhận diện của máy này không mở được bằng passphrase hiện tại: nhập lại"
-        " passphrase cũ bằng sync_setup --passphrase-only."
+        "Chưa mở được file nhận diện của máy này bằng các chìa khóa đang có. Google Drive "
+        "đang tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào "
+        "thư mục đồng bộ."
     )
 
 
 class OtherMachinePassphrase(SyncError):
     public_message = (
-        "Chưa mở được file nhận diện của máy kia. Google Drive đang tải thì đợi một lát rồi "
-        "thử lại; nếu không phải vậy thì nhập lại đúng passphrase bằng "
-        "sync_setup --passphrase-only."
+        "Chưa mở được dữ liệu của máy kia bằng các chìa khóa đang có. Google Drive đang "
+        "tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư "
+        "mục đồng bộ."
     )
 
 
@@ -100,10 +106,6 @@ class IdentityCheckStatus(StrEnum):
 class IdentityCheck:
     status: IdentityCheckStatus
     machine: str | None = None
-
-
-class SyncFolderFailed(SyncError):
-    public_message = "Không đọc hoặc ghi được thư mục đồng bộ."
 
 
 class SupersededBackup(SyncError):
@@ -134,7 +136,7 @@ class CatchUp:
 @dataclass(frozen=True)
 class Session:
     machine: Machine
-    secret: str = field(repr=False)
+    keys: Keys
     folder: adapters.SyncFolder
     names: list[str]
 
@@ -151,16 +153,25 @@ def folder_errors() -> Iterator[None]:
 def open_session(*, now: datetime) -> Session:
     """This machine, set up, with its name claimed in the folder."""
     machine = Machine.objects.first()
-    secret = adapters.keys.get()
-    if machine is None or secret is None:
+    loaded = load_keys()
+    if machine is None or loaded is None:
         raise NotSetUp
     folder = adapters.sync_folder()
     if folder is None:
         raise NoSyncFolder
     with folder_errors():
-        session = Session(machine=machine, secret=secret, folder=folder, names=folder.names())
+        session = Session(machine=machine, keys=loaded, folder=folder, names=folder.names())
         _claim_name(session, now=now)
     return session
+
+
+def claimed_machine_names(folder: adapters.SyncFolder) -> set[str]:
+    """Machine names that already have an identity file in `PV-Sync`."""
+    return {
+        machine
+        for name in folder.names()
+        if (machine := bundle.parse_machine_file_name(name)) is not None
+    }
 
 
 @sensitive_variables("secret", "data")
@@ -234,19 +245,25 @@ def check_sealing_passphrase(machine: Machine, *, secret: str) -> None:
 def _claim_name(session: Session, *, now: datetime) -> None:
     """Leave this machine's sealed id in the folder, or check the one there is ours: the
     same name with another id is a second machine; a file that no longer opens was sealed
-    with this machine's earlier passphrase (or, rarely, by a same-named machine)."""
+    with a key not currently available (or, rarely, by a same-named machine)."""
     machine = session.machine
     name = bundle.machine_file_name(machine.name)
     if name not in session.names:
         _check_peer_identities(
-            session.secret, folder=session.folder, names=session.names, own=machine.name, now=now
+            session.keys.ring,
+            folder=session.folder,
+            names=session.names,
+            own=machine.name,
+            now=now,
         )
+        if session.keys.sealing is None:
+            raise SyncFolderFailed
         data = bundle.make_machine_file(
-            machine=machine.name, machine_id=machine.machine_id, secret=session.secret
+            machine=machine.name, machine_id=machine.machine_id, secret=session.keys.sealing
         )
         session.folder.write_new(name, data)
         return
-    _check_machine_claim(session.folder, machine.name, machine.machine_id, secret=session.secret)
+    _check_machine_claim(session.folder, machine.name, machine.machine_id, secret=session.keys.ring)
 
 
 @sensitive_variables()
@@ -258,7 +275,7 @@ def _check_machine_claim(
             folder.read(bundle.machine_file_name(machine)), secret=secret
         )
     except bundle.UnreadableBundle:
-        # Our own file, sealed with the passphrase this machine used before.
+        # Our own file, sealed with a key not currently available.
         raise PassphraseChanged from None
     except bundle.BundleError:
         raise SameMachineName from None
@@ -267,13 +284,13 @@ def _check_machine_claim(
 
 
 @sensitive_variables()
-def claim_backup_owner(machine: Machine, *, secret: str, now: datetime) -> None:
+def claim_backup_owner(machine: Machine, *, keys: Keys, now: datetime) -> None:
     folder = adapters.sync_folder()
     if folder is None:
         raise NoSyncFolder
     with folder_errors():
         _claim_name(
-            Session(machine=machine, secret=secret, folder=folder, names=folder.names()), now=now
+            Session(machine=machine, keys=keys, folder=folder, names=folder.names()), now=now
         )
 
 
@@ -328,7 +345,7 @@ def _passphrase_matches(session: Session, machine: str) -> bool:
     if name not in session.names:
         return True  # not delivered yet: each bundle is checked when opened
     try:
-        bundle.read_machine_file(session.folder.read(name), secret=session.secret)
+        bundle.read_machine_file(session.folder.read(name), secret=session.keys.ring)
     except OSError, bundle.BundleError:
         return False
     return True
@@ -345,7 +362,7 @@ def _open_checked(data: bytes, *, machine: str, sequence: int, secret: str) -> b
 @sensitive_variables()
 def _read_checked(session: Session, machine: str, sequence: int, name: str) -> bundle.Bundle:
     return _open_checked(
-        session.folder.read(name), machine=machine, sequence=sequence, secret=session.secret
+        session.folder.read(name), machine=machine, sequence=sequence, secret=session.keys.ring
     )
 
 
@@ -402,7 +419,7 @@ def _read_ahead_one(
     ):
         return True, None
     try:
-        opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
+        opened = _open_checked(data, machine=machine, sequence=number, secret=session.keys.ring)
     except bundle.BundleError:
         return False, None
     if gap is not None and opened.gives_up is not None and opened.gives_up <= gap:
@@ -428,12 +445,12 @@ def read_ahead_others() -> None:
     """Best-effort hide read-ahead for every peer when sync stops on a SyncError."""
     try:
         machine = Machine.objects.first()
-        secret = adapters.keys.get()
+        loaded = load_keys()
         folder = adapters.sync_folder()
-        if machine is None or secret is None or folder is None:
+        if machine is None or loaded is None or folder is None:
             return
-        names = folder.names()
-        session = Session(machine=machine, secret=secret, folder=folder, names=names)
+        names = folder.readable_names()
+        session = Session(machine=machine, keys=loaded, folder=folder, names=names)
         others = _other_machines(session)
     except OSError, DatabaseError:
         logger.warning("read-ahead skipped: could not read sync state or folder")
@@ -471,7 +488,7 @@ def _open_bundle_file(
 ) -> tuple[bundle.Bundle, str]:
     """Read, check and digest one bundle file."""
     data = session.folder.read(name)
-    opened = _open_checked(data, machine=machine, sequence=number, secret=session.secret)
+    opened = _open_checked(data, machine=machine, sequence=number, secret=session.keys.ring)
     return opened, sha256(data).hexdigest()
 
 
@@ -710,7 +727,7 @@ def _finish_restore(session: Session, *, now: datetime, through: int) -> None:
             machine=session.machine.name,
             sequence=waiting.sequence,
             data=bytes(waiting.data),
-            secret=session.secret,
+            secret=session.keys.ring,
         )
         if state is OutgoingFileState.ABSENT:
             with transaction.atomic():
@@ -728,7 +745,12 @@ def _restore_session(*, secret: str) -> Session:
     if folder is None:
         raise NoSyncFolder
     with folder_errors():
-        return Session(machine=machine, secret=secret, folder=folder, names=folder.names())
+        return Session(
+            machine=machine,
+            keys=Keys(ring=secret, sealing=None),
+            folder=folder,
+            names=folder.names(),
+        )
 
 
 @sensitive_variables()
@@ -815,7 +837,7 @@ def _check_copy_outgoing(session: Session) -> None:
         machine=session.machine.name,
         sequence=waiting.sequence,
         data=bytes(waiting.data),
-        secret=session.secret,
+        secret=session.keys.ring,
     )
     if state is OutgoingFileState.ANOTHER_BUNDLE:
         raise SupersededBackup(waiting.sequence)

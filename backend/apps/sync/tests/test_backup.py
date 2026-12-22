@@ -138,13 +138,13 @@ def test_a_failed_readback_deletes_only_the_new_backup(
     assert (machine.backup_problem, machine.backup_problem_at) == ("check_failed", NOW)
 
 
-def test_no_machine_passphrase_or_folder_has_a_fixed_error(
+def test_no_machine_key_or_folder_has_a_fixed_error(
     keys: FakeKeys, drive: Path, settings: Settings
 ) -> None:
-    with pytest.raises(CommandError, match="sync_setup"):
+    with pytest.raises(CommandError, match="Bật đồng bộ"):
         call_command("backup_now")
     services.set_machine_name("desktop")
-    with pytest.raises(CommandError, match="sync_setup"):
+    with pytest.raises(CommandError, match="Bật đồng bộ"):
         call_command("backup_now")
     assert Machine.objects.get().backup_problem == "not_set_up"
     keys.set(SECRET)

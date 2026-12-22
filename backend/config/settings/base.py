@@ -142,9 +142,9 @@ LOGGING = {
     "loggers": {"django.db.backends": {"level": "WARNING"}},
 }
 
-# The Windows Credential Manager entry that holds the sync passphrase
+# The Windows Credential Manager entry that holds the sync keys
 # (docs/modules/sync.md → Slice 2). Only `prod` names the real one; any other settings
-# module that forgets to set it gets an entry of its own, never the real passphrase.
+# module that forgets to set it gets an entry of its own, never the real sync keys.
 SYNC_KEY_SERVICE = "PersonalVault-unset"
 
 # The folder that holds `PV-Sync` (docs/modules/sync.md → Slice 3). None: sync is not

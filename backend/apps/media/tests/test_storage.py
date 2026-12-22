@@ -15,7 +15,7 @@ from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters, errors, services
 from apps.media.tests.factories import (
     T0,
-    TEST_PASSPHRASE,
+    TEST_KEY,
     mpo_picture,
     picture_bytes,
     private_picture,
@@ -190,6 +190,16 @@ def test_missing_machine_key_is_not_recreated_when_the_trash_references_it(
     assert set(drive.rglob("*.age")) == existing_files
 
 
+OTHER_KEY = "pv1-20261214031000-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+
+
+def _use_only_key(drive: Path, key: str) -> None:
+    """Replace the machine's key and drop key files so `load_keys` sees only `key`."""
+    for path in drive.parent.glob("PV-Chia-khoa*.txt"):
+        path.unlink()
+    sync_adapters.keys.set(key)
+
+
 @pytest.mark.django_db
 def test_failed_key_open_is_retried_after_one_minute(
     drive: Path, monkeypatch: pytest.MonkeyPatch
@@ -208,13 +218,13 @@ def test_failed_key_open_is_retried_after_one_minute(
     monkeypatch.setattr(sync_adapters, "cipher", cipher)
     monkeypatch.setattr(vault, "clock", clock)
     monkeypatch.setattr(services, "_identities", {})
-    sync.set_passphrase("different synthetic passphrase")
+    _use_only_key(drive, OTHER_KEY)
 
     assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
     assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
     assert cipher.opens == 1
     clock.current += timedelta(seconds=61)
-    sync.set_passphrase(TEST_PASSPHRASE)
+    _use_only_key(drive, TEST_KEY)
     assert services.picture_problem(row) is None
     assert cipher.opens == 2
 
@@ -230,10 +240,10 @@ def test_private_key_open_failure_does_not_change_the_public_picture_answer(
     )
     monkeypatch.setattr(services, "_identities", {})
     monkeypatch.setattr(vault, "clock", FakeClock(T0))
-    sync.set_passphrase("different synthetic passphrase")
+    _use_only_key(drive, OTHER_KEY)
 
     assert services.picture_problem(private) == errors.MediaCannotOpen.public_message
-    sync.set_passphrase(TEST_PASSPHRASE)
+    _use_only_key(drive, TEST_KEY)
     assert (
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False).data
         == picture_bytes()
@@ -256,11 +266,11 @@ def test_successful_private_read_does_not_clear_the_public_key_cooldown(
     clock = FakeClock(T0)
     monkeypatch.setattr(vault, "clock", clock)
     monkeypatch.setattr(services, "_identities", {})
-    sync.set_passphrase("different synthetic passphrase")
+    _use_only_key(drive, OTHER_KEY)
 
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
-    sync.set_passphrase(TEST_PASSPHRASE)
+    _use_only_key(drive, TEST_KEY)
     assert services.read_picture(private.pk, mode=PRIVATE, small=False).data == private_picture()
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
@@ -275,11 +285,11 @@ def test_successful_private_read_does_not_clear_the_public_key_cooldown(
 def test_missing_and_wrong_key_have_fixed_messages(drive: Path) -> None:
     entry = make_fiction("Synthetic unavailable picture")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
-    sync.set_passphrase("different synthetic passphrase")
+    _use_only_key(drive, OTHER_KEY)
     services._identities.clear()
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(row.pk, mode=PRIVATE, small=False)
-    sync.set_passphrase(TEST_PASSPHRASE)
+    _use_only_key(drive, TEST_KEY)
     (drive / services.key_path(row.key)).unlink()
     with pytest.raises(errors.MediaFileMissing):
         services.read_picture(row.pk, mode=PRIVATE, small=False)

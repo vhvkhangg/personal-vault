@@ -64,8 +64,9 @@ class MediaKeyMissing(VaultError):
 
 class MediaCannotOpen(VaultError):
     public_message = (
-        "Không mở được ảnh: tệp bị hỏng hoặc passphrase của máy này khác passphrase đã khóa "
-        "ảnh; nhập lại passphrase bằng sync_setup --passphrase-only."
+        "Không mở được ảnh: tệp bị hỏng hoặc thiếu chìa khóa đã khóa ảnh. "
+        "Google Drive đang tải thì đợi một lát; nếu vẫn vậy, chép các file "
+        "PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
     )
 
 

@@ -29,6 +29,7 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import adapters, backups
 from apps.sync.models import BackupProblem, Machine
 from apps.sync.services import transfer
+from apps.sync.services.secrets import Keys, known_keys, load_keys
 from apps.sync.services.transfer import (
     SameMachineName,
     SyncError,
@@ -125,11 +126,19 @@ def list_backups() -> list[BackupFile]:
 
 
 @sensitive_variables()
-def _secret() -> str:
-    secret = adapters.keys.get()
-    if secret is None:
+def _backup_keys() -> Keys:
+    loaded = load_keys()
+    if loaded is None:
         raise _problem(BackupProblem.NOT_SET_UP)
-    return secret
+    return loaded
+
+
+@sensitive_variables()
+def _restore_secret() -> str:
+    loaded = known_keys()
+    if loaded is None:
+        raise _problem(BackupProblem.NOT_SET_UP)
+    return loaded.ring
 
 
 @sensitive_variables()
@@ -137,7 +146,7 @@ def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
     try:
         return gzip.decompress(adapters.unseal(folder.read(name), secret))
     except adapters.CannotOpen, gzip.BadGzipFile, EOFError, zlib.error:
-        raise BackupError("Không mở được bản sao lưu: passphrase sai hoặc file hỏng.") from None
+        raise BackupError("Không mở được bản sao lưu: file hỏng hoặc thiếu chìa khóa.") from None
 
 
 def _next_backup_slot(
@@ -161,8 +170,11 @@ def _next_backup_slot(
 
 @sensitive_variables()
 def _seal_copy(
-    machine: Machine, folder: adapters.BackupFolder, name: str, *, secret: str, now: datetime
+    machine: Machine, folder: adapters.BackupFolder, name: str, *, keys: Keys, now: datetime
 ) -> None:
+    sealing = keys.sealing
+    if sealing is None:
+        raise _problem(BackupProblem.FOLDER)
     with TemporaryDirectory(prefix=adapters.BACKUP_TEMP_PREFIX, dir=settings.DATA_DIR) as directory:
         path = Path(directory) / "copy.sqlite3"
         adapters.database_copy.copy_to(path)
@@ -171,11 +183,11 @@ def _seal_copy(
         if adapters.backup_owner(path) != (machine.name, machine.machine_id):
             raise _problem(BackupProblem.CHECK_FAILED)
         try:
-            claim_backup_owner(machine, secret=secret, now=now)
+            claim_backup_owner(machine, keys=keys, now=now)
         except SyncError as error:
             raise BackupError(error.public_message, problem=BackupProblem.FOLDER) from None
         data = path.read_bytes()
-        sealed = adapters.seal(gzip.compress(data, compresslevel=6), secret)
+        sealed = adapters.seal(gzip.compress(data, compresslevel=6), sealing)
         try:
             folder.write_new(name, sealed)
         except FileExistsError:
@@ -185,7 +197,7 @@ def _seal_copy(
         try:
             matches = (
                 hashlib.sha256(data).digest()
-                == hashlib.sha256(_opened(folder, name, secret=secret)).digest()
+                == hashlib.sha256(_opened(folder, name, secret=keys.ring)).digest()
             )
         except BackupError, OSError:
             matches = False
@@ -208,10 +220,12 @@ def _keep_problem(machine: Machine, problem: BackupProblem, *, now: datetime) ->
 def _backup(machine: Machine, *, now: datetime) -> str:
     try:
         _clear_staging(now=now)
-        secret = _secret()
+        loaded = _backup_keys()
         folder = _folder(machine.name)
+        if loaded.sealing is None:
+            raise _problem(BackupProblem.FOLDER)
         backup_at, name = _next_backup_slot(folder, machine, now)
-        _seal_copy(machine, folder, name, secret=secret, now=now)
+        _seal_copy(machine, folder, name, keys=loaded, now=now)
         Machine.objects.filter(pk=machine.pk).update(
             last_backup_at=backup_at,
             last_backup_name=name,
@@ -338,7 +352,7 @@ def _restore(
         live = adapters.offline_machine()
         if live is None:
             raise _problem(BackupProblem.NOT_SET_UP)
-        secret = _secret()
+        secret = _restore_secret()
         folder = _folder(live.owner[0])
         try:
             found = _file(folder, name)
@@ -384,6 +398,8 @@ def _restore(
                     numbers = ", ".join(result.lost)
                     raise BackupError(
                         f"Thiếu hoặc không đọc được gói đồng bộ của máy này: {numbers}. "
+                        "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi "
+                        "thử lại trước khi bỏ hẳn. "
                         "Nếu các gói này đã mất hẳn, chạy lại lệnh với --give-up."
                     )
                 if result.waiting:

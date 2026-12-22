@@ -11,7 +11,7 @@ from django.db import connection
 from pytest_django.fixtures import Settings
 
 from apps.sync import adapters
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeCipher, FakeKeys, FakePower
 
 # The cipher and database copy the app ships with, taken before any test replaces them:
 # `real_cipher` puts this very object back, so a change to the default is tested.
@@ -44,6 +44,14 @@ def keys() -> Iterator[FakeKeys]:
 def fast_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every sync test uses the fake cipher unless it asks for `real_cipher`."""
     monkeypatch.setattr(adapters, "cipher", FakeCipher())
+
+
+@pytest.fixture(autouse=True)
+def fake_power(monkeypatch: pytest.MonkeyPatch) -> FakePower:
+    """Keep proposed machine names deterministic across laptop and desktop dev machines."""
+    fake = FakePower(battery=False)
+    monkeypatch.setattr(adapters, "power", fake)
+    return fake
 
 
 @pytest.fixture(autouse=True)

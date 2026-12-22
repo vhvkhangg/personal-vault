@@ -12,15 +12,16 @@ from apps.sync import adapters, services
 from apps.sync.tests.fakes import FakeCipher, FakeKeys
 
 T0 = datetime(2026, 12, 14, 3, 5, tzinfo=UTC)
-TEST_PASSPHRASE = "synthetic same passphrase"
+TEST_KEY = "pv1-20261214030500-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 
 def bind_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Point `SYNC_DIR` and the fake sync adapters at `folder` without writing to the DB."""
     settings.SYNC_DIR = folder
-    monkeypatch.setattr(adapters, "keys", FakeKeys())
+    fake_keys = FakeKeys()
+    fake_keys.set(TEST_KEY)
+    monkeypatch.setattr(adapters, "keys", fake_keys)
     monkeypatch.setattr(adapters, "cipher", FakeCipher())
-    services.set_passphrase(TEST_PASSPHRASE)
     return folder / "PV-Media"
 
 

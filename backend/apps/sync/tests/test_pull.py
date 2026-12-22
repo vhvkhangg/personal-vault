@@ -21,7 +21,7 @@ from apps.sync.models import ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
 from shared.privacy import PrivacyMode
 
-SECRET = "một câu thật dài để thử"
+SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
 

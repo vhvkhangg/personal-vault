@@ -26,7 +26,7 @@ from shared.ids import new_id
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
-SECRET = "một câu thật dài để thử"
+SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 
 def _seal_all() -> tuple[bytes, list[dict[str, Any]]]:

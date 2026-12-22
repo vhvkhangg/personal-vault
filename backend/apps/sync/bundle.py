@@ -39,7 +39,7 @@ class BundleError(Exception):
 
 
 class UnreadableBundle(BundleError):
-    public_message = "Không mở được gói này: passphrase khác, hoặc file bị hỏng."
+    public_message = "Không mở được gói này: file hỏng, chưa tải xong hoặc thiếu chìa khóa."
 
 
 class UnknownBundleFormat(BundleError):

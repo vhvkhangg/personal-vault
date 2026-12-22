@@ -83,7 +83,7 @@ def _resolve_existing_file(
         machine=session.machine.name,
         sequence=waiting.sequence,
         data=data,
-        secret=session.secret,
+        secret=session.keys.ring,
     )
     if state is transfer.OutgoingFileState.ABSENT:
         return None
@@ -149,6 +149,8 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
     if not items and not recovery.asks and recovery.gives_up is None and not recovery.send_backs:
         vault.mark_sent(change_ids, at=now, bundle=None)
         return None
+    if session.keys.sealing is None:
+        raise transfer.SyncFolderFailed
     # Past every file of ours too: a bundle written before a crash is never replaced.
     sequence = (fresh_from if fresh else known) + 1
     # Seal outside any transaction so scrypt does not hold SQLite's write lock.
@@ -157,7 +159,7 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
         machine=machine.name,
         sequence=sequence,
         now=now,
-        secret=session.secret,
+        secret=session.keys.sealing,
         gives_up=recovery.gives_up,
         asks={ask.machine: ask.from_sequence for ask in recovery.asks},
     )

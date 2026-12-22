@@ -1,26 +1,42 @@
-"""This machine's name and the shared passphrase (docs/modules/sync.md → Slice 2)."""
+"""Turning sync on, machine names, key checks, and admin status (docs/modules/sync.md →
+The key (S5a) and Slice 2)."""
 
 from __future__ import annotations
 
+import logging
+from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
 from django.core.management import CommandError, call_command
 from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
-from apps.sync import adapters, selectors, services
-from apps.sync.models import Machine
-from apps.sync.tests.fakes import FakeKeys
+from apps.media.models import Media
+from apps.media.services import add_media
+from apps.media.tests.factories import picture_bytes, upload
+from apps.sync import adapters, bundle, selectors, services
+from apps.sync import keys as sync_keys
+from apps.sync.models import Machine, ProblemKind, SyncProblem
+from apps.sync.tests.fakes import FakeKeys, FakePower, files_under, make_unreadable
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
-PASSPHRASE = "một câu thật dài để thử"
+NOW = datetime(2026, 12, 22, 8, 30, 0, tzinfo=UTC)
+KEY_1 = "pv1-20261222083000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+KEY_2 = "pv1-20261222083500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
 
-class _Console:
-    def isatty(self) -> bool:
-        return True
+def _write_machine_file(drive: Path, machine: str, *, secret: str = KEY_1) -> None:
+    drive.mkdir(parents=True, exist_ok=True)
+    (drive / bundle.machine_file_name(machine)).write_bytes(
+        bundle.make_machine_file(machine=machine, machine_id=uuid4(), secret=secret)
+    )
+
+
+def _write_key_file(base: Path, key: str = KEY_1) -> Path:
+    return adapters.write_key_file(base, sync_keys.key_file_name(key), sync_keys.key_file_text(key))
 
 
 @pytest.mark.django_db
@@ -40,78 +56,413 @@ def test_other_machine_names_are_refused(name: str) -> None:
 @pytest.mark.django_db
 def test_the_name_changes_only_before_a_bundle_was_sent() -> None:
     services.set_machine_name("desktop")
-    assert services.set_machine_name("may-ban").name == "may-ban"  # nothing sent yet
-    Machine.objects.update(sequence=1)  # slice 3 counts the bundles it writes
+    assert services.set_machine_name("may-ban").name == "may-ban"
+    Machine.objects.update(sequence=1)
     with pytest.raises(services.MachineNameLocked):
         services.set_machine_name("laptop")
-    services.set_machine_name("may-ban")  # the same name again is fine
+    services.set_machine_name("may-ban")
     assert Machine.objects.count() == 1
 
 
 @pytest.mark.django_db
-def test_the_passphrase_is_long_and_kept_in_the_key_store(keys: FakeKeys) -> None:
-    with pytest.raises(services.PassphraseTooShort):
-        services.set_passphrase("ngắn quá")
-    assert not selectors.machine_status(mode=PrivacyMode.PRIVATE).passphrase_set
-    services.set_passphrase(PASSPHRASE)
-    assert keys.stored == PASSPHRASE
-    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).passphrase_set
-
-
-@pytest.mark.django_db
-def test_setup_asks_the_name_and_the_passphrase_twice(
-    keys: FakeKeys, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_turn_on_first_machine_makes_key_and_file_without_prompt(
+    keys: FakeKeys,
+    drive: Path,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    answers = iter([PASSPHRASE, PASSPHRASE + " khác"])
-    monkeypatch.setattr("sys.stdin", _Console())  # a real console window
-    monkeypatch.setattr("builtins.input", lambda prompt="": "desktop")
-    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
-    with pytest.raises(CommandError):  # typed twice, differently
-        call_command("sync_setup")
-    assert keys.stored is None
-    answers = iter([PASSPHRASE, PASSPHRASE])
-    call_command("sync_setup")
-    assert Machine.objects.get().name == "desktop"
-    assert keys.get() == PASSPHRASE
+    with caplog.at_level(logging.DEBUG):
+        call_command("sync_setup", "--name", "desktop")
+
+    machine = Machine.objects.get()
+    assert machine.name == "desktop"
+    stored = keys.get()
+    assert stored is not None
+    assert sync_keys.KEY.fullmatch(stored)
+    [key_file] = list(drive.parent.glob("PV-Chia-khoa*.txt"))
+    assert sync_keys.keys_in_file(key_file.read_text(encoding="utf-8")) == [stored]
+    assert not drive.exists()  # identity file claimed at first sync, not turn-on
     out = capsys.readouterr()
-    assert PASSPHRASE not in out.out + out.err  # never shown
+    assert out.out.strip() == "Đã bật đồng bộ cho máy “desktop”."
+    assert stored not in out.out + out.err
+    assert stored not in caplog.text
 
 
 @pytest.mark.django_db
-def test_admin_shows_this_machine_read_only(keys: FakeKeys) -> None:
-    services.set_machine_name("desktop")
-    services.set_passphrase(PASSPHRASE)
-    make_fiction()
-    client = make_owner_client()
-    assert client.get("/admin/sync/machine/").status_code == 302  # PUBLIC: to the PIN
-    unlock(client)
-    page = client.get("/admin/sync/machine/").content.decode()
-    assert "desktop" in page
-    assert PASSPHRASE not in page
-    assert client.get("/admin/sync/machine/add/").status_code == 403
-
-
-@pytest.mark.django_db
-def test_setup_refuses_a_window_that_cannot_hide_typing(
-    keys: FakeKeys, monkeypatch: pytest.MonkeyPatch
+def test_turn_on_second_machine_takes_existing_key_file_and_makes_none(
+    keys: FakeKeys, drive: Path
 ) -> None:
-    monkeypatch.setattr("sys.stdin", type("NotAConsole", (), {"isatty": lambda self: False})())
-    with pytest.raises(CommandError):
-        call_command("sync_setup")
+    _write_key_file(drive.parent, KEY_1)
+    _write_machine_file(drive, "desktop-111111", secret=KEY_1)
+
+    machine = services.turn_on(name="laptop", now=NOW)
+    assert machine.name == "laptop"
+    assert keys.get() == KEY_1
+    assert [p.name for p in drive.parent.glob("PV-Chia-khoa*.txt")] == [
+        sync_keys.key_file_name(KEY_1)
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "PV-Sync/laptop.machine.age",
+        "PV-Backup/laptop-20261222-090000.bak.age",
+        "PV-Media/keys/01900000-0000-7000-8000-000000000001.age",
+    ],
+)
+def test_turn_on_refuses_when_data_exists_without_key_file(
+    keys: FakeKeys, drive: Path, relative: str
+) -> None:
+    existing = drive.parent / relative
+    existing.parent.mkdir(parents=True, exist_ok=True)
+    existing.write_bytes(b"sealed data")
+
+    with pytest.raises(services.KeyNotFoundYet) as exc:
+        services.turn_on(name="desktop", now=NOW)
+    assert exc.value.public_message == (
+        "Thư mục đồng bộ đã có dữ liệu nhưng chưa thấy chìa khóa. Google Drive đang tải "
+        "thì đợi một lát rồi bấm lại; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia "
+        "vào thư mục này."
+    )
+    assert keys.get() is None
+    assert not Machine.objects.exists()
+    assert list(drive.parent.glob("PV-Chia-khoa*.txt")) == []
+
+
+@pytest.mark.django_db
+def test_turn_on_refuses_when_keys_do_not_open_other_machine_identity(
+    keys: FakeKeys, drive: Path
+) -> None:
+    _write_key_file(drive.parent, KEY_2)
+    _write_machine_file(drive, "laptop", secret=KEY_1)
+
+    with pytest.raises(services.OtherMachinePassphrase) as exc:
+        services.turn_on(name="desktop", now=NOW)
+    assert exc.value.public_message == (
+        "Chưa mở được dữ liệu của máy kia bằng các chìa khóa đang có. Google Drive đang "
+        "tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư "
+        "mục đồng bộ."
+    )
+    assert KEY_2 not in exc.value.public_message
+    assert keys.get() is None
+    assert not Machine.objects.exists()
+    assert [p.name for p in drive.iterdir()] == ["laptop.machine.age"]
+
+
+@pytest.mark.django_db
+def test_turn_on_refuses_when_identity_file_or_folder_is_unreadable(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_key_file(drive.parent, KEY_1)
+    _write_machine_file(drive, "laptop", secret=KEY_1)
+
+    class UnreadableFolder(adapters.SyncFolder):
+        def read(self, name: str) -> bytes:
+            raise OSError("Drive placeholder not downloaded")
+
+    monkeypatch.setattr(adapters, "sync_folder", lambda: UnreadableFolder(drive))
+    with pytest.raises(services.FolderUnreadable) as exc:
+        services.turn_on(name="desktop", now=NOW)
+    assert exc.value.public_message == (
+        "Chưa đọc được file của máy “laptop” trong thư mục đồng bộ. "
+        "Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
+    )
     assert keys.get() is None
     assert not Machine.objects.exists()
 
 
 @pytest.mark.django_db
-def test_a_passphrase_typed_with_decomposed_accents_is_the_same(
+@pytest.mark.parametrize("unreadable", ["", "laptop.machine.age"])
+def test_turn_on_with_a_known_key_refuses_when_pv_sync_cannot_be_read(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch, unreadable: str
+) -> None:
+    # The ring already holds the key; PV-Sync itself, or one identity file's metadata,
+    # fails to read for a moment: never mistaken for an empty folder.
+    keys.set(KEY_1)
+    _write_key_file(drive.parent, KEY_1)
+    _write_machine_file(drive, "laptop", secret=KEY_1)
+    before = files_under(drive.parent)
+    make_unreadable(monkeypatch, drive / unreadable if unreadable else drive)
+
+    with pytest.raises(services.FolderUnreadable):
+        services.turn_on(name="desktop", now=NOW)
+    assert not Machine.objects.exists()
+    assert keys.get() == KEY_1
+    assert files_under(drive.parent) == before
+
+
+@pytest.mark.django_db
+def test_turn_on_refused_writes_nothing_anywhere(
+    keys: FakeKeys, tmp_path: Path, settings: Settings
+) -> None:
+    # No SYNC_DIR -> NoSyncFolder, nothing written.
+    settings.SYNC_DIR = None
+    with pytest.raises(services.NoSyncFolder):
+        services.turn_on(name="desktop", now=NOW)
+    assert keys.get() is None
+    assert not Machine.objects.exists()
+
+    # Invalid name -> InvalidMachineName, no key file created in SYNC_DIR.
+    base = tmp_path / "wrong-folder"
+    settings.SYNC_DIR = base
+    with pytest.raises(services.InvalidMachineName):
+        services.turn_on(name="Bad Name", now=NOW)
+    assert not base.exists()
+    assert keys.get() is None
+    assert not Machine.objects.exists()
+
+    # Blocked SYNC_DIR (a file, not a directory) -> FolderUnreadable, nothing written.
+    blocked = tmp_path / "blocked"
+    blocked.write_text("not a dir", encoding="utf-8")
+    settings.SYNC_DIR = blocked
+    with pytest.raises(services.FolderUnreadable):
+        services.turn_on(name="desktop", now=NOW)
+    assert keys.get() is None
+    assert not Machine.objects.exists()
+
+
+@pytest.mark.django_db
+def test_turn_on_twice_keeps_same_machine_name_and_key(keys: FakeKeys, drive: Path) -> None:
+    first = services.turn_on(name="desktop", now=NOW)
+    first_key = keys.get()
+    assert first_key is not None
+    files_before = sorted(p.name for p in drive.parent.glob("PV-Chia-khoa*.txt"))
+
+    second = services.turn_on(name="other-name", now=NOW)
+    assert (second.pk, second.name, second.machine_id) == (
+        first.pk,
+        "desktop",
+        first.machine_id,
+    )
+    assert keys.get() == first_key
+    assert sorted(p.name for p in drive.parent.glob("PV-Chia-khoa*.txt")) == files_before
+    assert Machine.objects.count() == 1
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("battery", "prefix"), [(True, "laptop"), (False, "desktop")])
+def test_proposed_name_uses_battery_status_and_machine_id_hex(
+    keys: FakeKeys,
+    drive: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    battery: bool,
+    prefix: str,
+) -> None:
+    fixed = UUID("7f3a9c12-3456-4789-abcd-ef0123456789")
+    monkeypatch.setattr(adapters, "power", FakePower(battery=battery))
+    monkeypatch.setattr("apps.sync.services.setup.uuid.uuid4", lambda: fixed)
+
+    machine = services.turn_on(name=None, now=NOW)
+    assert machine.machine_id == fixed
+    assert machine.name == f"{prefix}-7f3a9c"
+
+
+@pytest.mark.django_db
+def test_proposed_name_extends_to_8_then_10_hex_when_claimed(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixed = UUID("7f3a9c12-3456-4789-abcd-ef0123456789")
+    monkeypatch.setattr(adapters, "power", FakePower(battery=True))
+    monkeypatch.setattr("apps.sync.services.setup.uuid.uuid4", lambda: fixed)
+    _write_key_file(drive.parent, KEY_1)
+    _write_machine_file(drive, "laptop-7f3a9c", secret=KEY_1)
+
+    machine = services.turn_on(name=None, now=NOW)
+    assert machine.machine_id == fixed
+    assert machine.name == "laptop-7f3a9c12"
+
+    # If 8 hex is also claimed, takes 10 hex; if 10 hex is also claimed, stays at 10 hex.
+    Machine.objects.all().delete()
+    keys.stored = None
+    _write_machine_file(drive, "laptop-7f3a9c12", secret=KEY_1)
+    machine = services.turn_on(name=None, now=NOW)
+    assert machine.name == "laptop-7f3a9c1234"
+
+    Machine.objects.all().delete()
+    keys.stored = None
+    _write_machine_file(drive, "laptop-7f3a9c1234", secret=KEY_1)
+    machine = services.turn_on(name=None, now=NOW)
+    assert machine.name == "laptop-7f3a9c1234"
+
+
+@pytest.mark.django_db
+def test_sync_setup_has_no_passphrase_only_option_and_honours_name(
+    keys: FakeKeys, drive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(CommandError, match="unrecognized arguments: --passphrase-only"):
+        call_command("sync_setup", "--passphrase-only")
+    call_command("sync_setup", "--name", "may-chinh")
+    assert Machine.objects.get().name == "may-chinh"
+    assert capsys.readouterr().out.strip() == "Đã bật đồng bộ cho máy “may-chinh”."
+
+
+@pytest.mark.django_db
+def test_sync_setup_command_reports_refused_turn_on_as_command_error(
+    keys: FakeKeys, drive: Path
+) -> None:
+    existing = drive / "laptop.machine.age"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"sealed")
+    with pytest.raises(CommandError, match="chưa thấy chìa khóa"):
+        call_command("sync_setup")
+    assert not Machine.objects.exists()
+    assert keys.get() is None
+
+
+@pytest.mark.django_db
+def test_turn_on_refuses_when_key_file_cannot_be_written_and_saves_nothing(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse_write(base: Path, name: str, text: str) -> Path:
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(adapters, "write_key_file", refuse_write)
+    with pytest.raises(services.SyncFolderFailed):
+        services.turn_on(name="desktop", now=NOW)
+    assert not Machine.objects.exists()
+    assert keys.get() is None
+
+
+@pytest.mark.django_db
+def test_turn_on_refuses_when_key_file_readback_does_not_hold_key(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def write_corrupt(path: Path, data: bytes) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"corrupted on disk without key")
+
+    monkeypatch.setattr(adapters, "write_new_file", write_corrupt)
+    with pytest.raises(services.SyncFolderFailed):
+        services.turn_on(name="desktop", now=NOW)
+    assert not Machine.objects.exists()
+    assert keys.get() is None
+
+
+@pytest.mark.django_db
+def test_turn_on_with_only_old_passphrase_and_empty_folder_makes_new_key(
+    keys: FakeKeys, drive: Path
+) -> None:
+    legacy = "old passphrase line"
+    keys.set(legacy)
+
+    machine = services.turn_on(name="desktop", now=NOW)
+    assert machine.name == "desktop"
+    [written] = list(drive.parent.glob("PV-Chia-khoa*.txt"))
+    [new_key] = sync_keys.keys_in_file(written.read_text(encoding="utf-8"))
+    assert keys.get() == sync_keys.ring_text([legacy, new_key])
+    loaded = services.load_keys()
+    assert loaded == services.Keys(ring=sync_keys.ring_text([legacy, new_key]), sealing=new_key)
+
+
+@pytest.mark.django_db
+def test_turn_on_with_only_old_passphrase_and_data_refuses_even_if_it_opens_identity(
+    keys: FakeKeys, drive: Path
+) -> None:
+    legacy = "old passphrase line"
+    keys.set(legacy)
+    _write_machine_file(drive, "laptop", secret=legacy)
+
+    with pytest.raises(services.KeyNotFoundYet):
+        services.turn_on(name="desktop", now=NOW)
+    assert not Machine.objects.exists()
+    assert keys.get() == legacy
+    assert list(drive.parent.glob("PV-Chia-khoa*.txt")) == []
+
+
+@pytest.mark.django_db
+def test_turn_on_refuses_on_read_error_below_pv_backup(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nested = drive.parent / adapters.BACKUP_FOLDER_NAME / "sub"
+    nested.mkdir(parents=True)
+    real_stat = Path.stat
+
+    def guarded_stat(self: Path, *, follow_symlinks: bool = True) -> object:
+        if self == nested:
+            raise PermissionError("access denied below PV-Backup")
+        return real_stat(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", guarded_stat)
+    with pytest.raises(services.FolderUnreadable):
+        services.turn_on(name="desktop", now=NOW)
+    assert not Machine.objects.exists()
+    assert keys.get() is None
+    assert list(drive.parent.glob("PV-Chia-khoa*.txt")) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("raw", [b"", b"\xff\xfe\x00\x80"])
+def test_turn_on_refuses_when_key_file_is_empty_or_non_utf8(
+    keys: FakeKeys, drive: Path, raw: bytes
+) -> None:
+    drive.parent.mkdir(parents=True, exist_ok=True)
+    broken = drive.parent / "PV-Chia-khoa-20261222-ABCDEFGH.txt"
+    broken.write_bytes(raw)
+
+    with pytest.raises(services.KeyNotFoundYet):
+        services.turn_on(name="desktop", now=NOW)
+    assert not Machine.objects.exists()
+    assert keys.get() is None
+    assert [p.name for p in drive.parent.glob("PV-Chia-khoa*.txt")] == [broken.name]
+
+
+@pytest.mark.django_db
+def test_key_set_only_counts_generated_key_in_this_machines_ring(
+    keys: FakeKeys, drive: Path
+) -> None:
+    # A second machine not yet turned on sees key files in Drive, not in its own ring.
+    _write_key_file(drive.parent, KEY_1)
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is False
+    client = make_owner_client()
+    unlock(client)
+    assert "Chìa khóa: chưa có" in client.get("/admin/sync/machine/").content.decode()
+
+    # A legacy non-generated passphrase line alone does not count either.
+    keys.set("old passphrase line")
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is False
+
+    # Turning on stores the generated key in this machine's ring.
+    services.turn_on(name="laptop", now=NOW)
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_set is True
+    assert "Chìa khóa: có ở máy này" in client.get("/admin/sync/machine/").content.decode()
+
+
+@pytest.mark.django_db
+def test_admin_shows_key_status_and_never_exposes_key(keys: FakeKeys, drive: Path) -> None:
+    client = make_owner_client()
+    assert client.get("/admin/sync/machine/").status_code == 302  # PUBLIC -> PIN
+    unlock(client)
+
+    before = client.get("/admin/sync/machine/").content.decode()
+    assert "Chìa khóa: chưa có" in before
+    assert "passphrase" not in before.casefold()
+    assert "sync_setup" not in before
+
+    services.turn_on(name="desktop", now=NOW)
+    stored = keys.get()
+    assert stored is not None
+    make_fiction()
+
+    after = client.get("/admin/sync/machine/").content.decode()
+    assert "desktop" in after
+    assert "Chìa khóa: có ở máy này" in after
+    assert stored not in after
+    assert "passphrase" not in after.casefold()
+    assert "sync_setup" not in after
+    assert client.get("/admin/sync/machine/add/").status_code == 403
+
+
+@pytest.mark.django_db
+def test_decomposed_accents_in_legacy_ring_line_still_open(
     keys: FakeKeys, real_cipher: None
 ) -> None:
     import unicodedata
 
-    services.set_passphrase(unicodedata.normalize("NFD", PASSPHRASE))
-    assert keys.get() == unicodedata.normalize("NFC", PASSPHRASE)
-    sealed = adapters.seal(b"thu", unicodedata.normalize("NFD", PASSPHRASE))
-    assert adapters.unseal(sealed, unicodedata.normalize("NFC", PASSPHRASE)) == b"thu"
+    legacy = "một câu thật dài để thử"
+    sealed = adapters.seal(b"thu", unicodedata.normalize("NFD", legacy))
+    assert adapters.unseal(sealed, unicodedata.normalize("NFC", legacy)) == b"thu"
 
 
 @pytest.mark.django_db
@@ -124,209 +475,33 @@ def test_public_mode_counts_no_waiting_change(keys: FakeKeys) -> None:
 def test_development_never_uses_the_real_key_entry() -> None:
     from django.conf import settings
 
-    assert settings.SYNC_KEY_SERVICE != "PersonalVault"  # the test settings
-    # Read, not imported: apps never import `config` (import-linter).
+    assert settings.SYNC_KEY_SERVICE != "PersonalVault"
     dev = (Path(__file__).resolve().parents[3] / "config/settings/dev.py").read_text("utf-8")
     assert 'SYNC_KEY_SERVICE = "PersonalVault-dev"' in dev
 
 
-def _write_machine_file(drive: Path, machine: str, *, secret: str = PASSPHRASE) -> None:
-    from uuid import uuid4
-
-    from apps.sync import bundle
-
-    drive.mkdir(parents=True, exist_ok=True)
-    (drive / bundle.machine_file_name(machine)).write_bytes(
-        bundle.make_machine_file(machine=machine, machine_id=uuid4(), secret=secret)
-    )
-
-
-def _run_setup(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    inputs: list[str],
-    passphrases: list[str],
-    passphrase_only: bool = False,
-) -> list[str]:
-    prompts: list[str] = []
-    answers = iter(inputs)
-    secrets = iter(passphrases)
-
-    def fake_input(prompt: str = "") -> str:
-        prompts.append(prompt)
-        return next(answers)
-
-    monkeypatch.setattr("sys.stdin", _Console())
-    monkeypatch.setattr("builtins.input", fake_input)
-    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(secrets))
-    if passphrase_only:
-        call_command("sync_setup", "--passphrase-only")
-    else:
-        call_command("sync_setup")
-    return prompts
-
-
-@pytest.mark.django_db
-def test_setup_checks_peer_identity_file_before_saving(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_machine_file(drive, "laptop", secret=PASSPHRASE)
-    wrong = "sai passphrase dài hơn mười hai ký tự"
-
-    with pytest.raises(CommandError) as exc:
-        _run_setup(monkeypatch, inputs=["desktop"], passphrases=[wrong, wrong])
-    assert str(exc.value) == (
-        "Passphrase này không mở được dữ liệu của máy “laptop”. "
-        "Gõ lại đúng passphrase đã đặt ở máy đó; chưa lưu gì."
-    )
-    assert wrong not in str(exc.value)
-    assert keys.stored is None
-    assert not Machine.objects.exists()
-    assert [p.name for p in drive.iterdir()] == ["laptop.machine.age"]
-
-    _run_setup(monkeypatch, inputs=["desktop"], passphrases=[PASSPHRASE, PASSPHRASE])
-    assert Machine.objects.get().name == "desktop"
-    assert keys.get() == PASSPHRASE
-
-
-@pytest.mark.django_db
-def test_setup_checks_own_identity_file_on_a_replaced_computer(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_machine_file(drive, "desktop", secret=PASSPHRASE)
-    wrong = "sai passphrase dài hơn mười hai ký tự"
-
-    with pytest.raises(CommandError) as exc:
-        _run_setup(monkeypatch, inputs=["desktop"], passphrases=[wrong, wrong])
-    assert str(exc.value) == (
-        "Passphrase này không mở được dữ liệu của máy “desktop”. "
-        "Gõ lại đúng passphrase đã đặt ở máy đó; chưa lưu gì."
-    )
-    assert keys.stored is None
-    assert not Machine.objects.exists()
-
-    _run_setup(monkeypatch, inputs=["desktop"], passphrases=[PASSPHRASE, PASSPHRASE])
-    assert Machine.objects.get().name == "desktop"
-    assert keys.get() == PASSPHRASE
-
-
-@pytest.mark.django_db
-def test_setup_refuses_when_an_identity_file_cannot_be_read(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _write_machine_file(drive, "laptop", secret=PASSPHRASE)
-
-    class UnreadableFolder(adapters.SyncFolder):
-        def read(self, name: str) -> bytes:
-            raise OSError("Drive placeholder not downloaded")
-
-    monkeypatch.setattr(adapters, "sync_folder", lambda: UnreadableFolder(drive))
-    with pytest.raises(CommandError) as exc:
-        _run_setup(monkeypatch, inputs=["desktop"], passphrases=[PASSPHRASE, PASSPHRASE])
-    assert str(exc.value) == (
-        "Chưa đọc được file của máy “laptop” trong thư mục đồng bộ. "
-        "Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
-    )
-    assert keys.stored is None
-    assert not Machine.objects.exists()
-
-
-@pytest.mark.django_db
-def test_setup_with_empty_folder_asks_whether_another_machine_exists(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    drive.mkdir(parents=True, exist_ok=True)
-    question = "Đã có máy nào khác dùng Personal Vault này chưa? (c = có, k = chưa): "
-
-    with pytest.raises(CommandError) as exc:
-        _run_setup(monkeypatch, inputs=["desktop", "c"], passphrases=[PASSPHRASE, PASSPHRASE])
-    assert str(exc.value) == (
-        "Chưa thấy máy kia trong thư mục đồng bộ. "
-        "Đợi Google Drive tải xong rồi chạy lại; chưa lưu gì."
-    )
-    assert keys.stored is None
-    assert not Machine.objects.exists()
-
-    # An unrecognized answer asks again until `k` is given.
-    prompts = _run_setup(
-        monkeypatch, inputs=["desktop", "khong-ro", "", "k"], passphrases=[PASSPHRASE, PASSPHRASE]
-    )
-    assert prompts.count(question) == 3
-    assert Machine.objects.get().name == "desktop"
-    assert keys.get() == PASSPHRASE
-
-
-@pytest.mark.django_db
-def test_setup_passphrase_only_on_a_set_up_machine(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    drive.mkdir(parents=True, exist_ok=True)
-    services.set_machine_name("desktop")
-    keys.set("passphrase ban đầu dài đủ")
-
-    # No identity files yet, and machine is already set up: no c/k prompt.
-    prompts = _run_setup(
-        monkeypatch, inputs=[], passphrases=[PASSPHRASE, PASSPHRASE], passphrase_only=True
-    )
-    assert prompts == []
-    assert keys.get() == PASSPHRASE
-
-    # Once a peer identity file exists, --passphrase-only refuses a wrong passphrase.
-    _write_machine_file(drive, "laptop", secret=PASSPHRASE)
-    wrong = "sai passphrase dài hơn mười hai ký tự"
-    with pytest.raises(CommandError, match="laptop"):
-        _run_setup(monkeypatch, inputs=[], passphrases=[wrong, wrong], passphrase_only=True)
-    assert keys.get() == PASSPHRASE
-
-
-@pytest.mark.django_db
-def test_setup_without_sync_folder_saves_with_note(
-    keys: FakeKeys,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _run_setup(monkeypatch, inputs=["desktop"], passphrases=[PASSPHRASE, PASSPHRASE])
-    assert Machine.objects.get().name == "desktop"
-    assert keys.get() == PASSPHRASE
-    out = capsys.readouterr().out
-    assert (
-        "Chưa đặt PV_SYNC_DIR nên chưa kiểm được passphrase với máy kia; "
-        "app sẽ kiểm ở lần đồng bộ đầu."
-    ) in out
-    assert PASSPHRASE not in out
-
-
 @pytest.mark.django_db(transaction=True)
-def test_services_refuse_sealing_with_wrong_stored_passphrase_then_recover(
+def test_services_refuse_sealing_when_peer_identity_does_not_open_then_recover(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
 ) -> None:
-    from datetime import UTC, datetime
-
-    from apps.media.models import Media
-    from apps.media.services import add_media
-    from apps.media.tests.factories import picture_bytes, upload
-    from apps.sync.models import ProblemKind, SyncProblem
-
-    now = datetime(2026, 12, 20, 9, tzinfo=UTC)
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
-    _write_machine_file(drive, "laptop", secret=PASSPHRASE)
+    _write_machine_file(drive, "laptop", secret=KEY_1)
     services.set_machine_name("desktop")
-    wrong = "sai passphrase dài hơn mười hai ký tự"
-    keys.set(wrong)
-    story = make_fiction("Truyện thử passphrase")
+    keys.set(KEY_2)
+    story = make_fiction("Truyện thử khóa khác")
     backup_dir = drive.parent / "PV-Backup"
     media_dir = drive.parent / "PV-Media"
 
     # sync_now writes neither desktop.machine.age nor any bundle, and records OTHER_PASSPHRASE.
     with pytest.raises(services.SyncError):
-        services.sync_now(now=now)
+        services.sync_now(now=NOW)
     assert sorted(p.name for p in drive.iterdir()) == ["laptop.machine.age"]
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.OTHER_PASSPHRASE
 
     # backup_now writes neither identity nor backup file.
     with pytest.raises(services.BackupError):
-        services.backup_now(now=now)
+        services.backup_now(now=NOW)
     assert sorted(p.name for p in drive.iterdir()) == ["laptop.machine.age"]
     assert not backup_dir.exists() or list(backup_dir.iterdir()) == []
     assert Machine.objects.get().backup_problem != ""
@@ -338,15 +513,15 @@ def test_services_refuse_sealing_with_wrong_stored_passphrase_then_recover(
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
             private=False,
-            now=now,
+            now=NOW,
         )
     assert not media_dir.exists() or not list(media_dir.rglob("*"))
     assert not Media.objects.exists()
     assert sorted(p.name for p in drive.iterdir()) == ["laptop.machine.age"]
 
-    # After storing the right passphrase, the next sync, backup and media upload succeed.
-    services.set_passphrase(PASSPHRASE)
-    result = services.sync_now(now=now)
+    # Once laptop's key file arrives in the base folder, sync, backup and media upload succeed.
+    _write_key_file(drive.parent, KEY_1)
+    result = services.sync_now(now=NOW)
     assert result.sent == 1
     assert sorted(p.name for p in drive.iterdir()) == [
         "desktop-000001.age",
@@ -354,7 +529,7 @@ def test_services_refuse_sealing_with_wrong_stored_passphrase_then_recover(
         "laptop.machine.age",
     ]
     assert not SyncProblem.objects.exists()
-    assert services.backup_now(now=now).startswith("desktop-")
+    assert services.backup_now(now=NOW).startswith("desktop-")
     assert (
         len(
             add_media(
@@ -362,7 +537,7 @@ def test_services_refuse_sealing_with_wrong_stored_passphrase_then_recover(
                 mode=PrivacyMode.PRIVATE,
                 files=[upload(data=picture_bytes())],
                 private=False,
-                now=now,
+                now=NOW,
             )
         )
         == 1
@@ -373,22 +548,12 @@ def test_services_refuse_sealing_with_wrong_stored_passphrase_then_recover(
 def test_first_image_refuses_when_own_identity_file_does_not_open(
     keys: FakeKeys, drive: Path
 ) -> None:
-    from datetime import UTC, datetime
-
-    from apps.media.models import Media
-    from apps.media.services import add_media
-    from apps.media.tests.factories import picture_bytes, upload
-    from apps.sync import bundle
-
-    now = datetime(2026, 12, 20, 9, tzinfo=UTC)
     machine = services.set_machine_name("desktop")
     drive.mkdir(parents=True, exist_ok=True)
     (drive / bundle.machine_file_name(machine.name)).write_bytes(
-        bundle.make_machine_file(
-            machine=machine.name, machine_id=machine.machine_id, secret=PASSPHRASE
-        )
+        bundle.make_machine_file(machine=machine.name, machine_id=machine.machine_id, secret=KEY_1)
     )
-    keys.set("sai passphrase dài hơn mười hai ký tự")
+    keys.set(KEY_2)
     story = make_fiction("Truyện thử ảnh đầu")
     media_dir = drive.parent / "PV-Media"
 
@@ -398,12 +563,13 @@ def test_first_image_refuses_when_own_identity_file_does_not_open(
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
             private=False,
-            now=now,
+            now=NOW,
         )
     assert not media_dir.exists() or not list(media_dir.rglob("*"))
     assert not Media.objects.exists()
 
-    services.set_passphrase(PASSPHRASE)
+    # Once KEY_1's file arrives, sealing recovers automatically.
+    _write_key_file(drive.parent, KEY_1)
     assert (
         len(
             add_media(
@@ -411,7 +577,7 @@ def test_first_image_refuses_when_own_identity_file_does_not_open(
                 mode=PrivacyMode.PRIVATE,
                 files=[upload(data=picture_bytes())],
                 private=False,
-                now=now,
+                now=NOW,
             )
         )
         == 1
@@ -426,26 +592,18 @@ def test_services_refuse_sealing_when_peer_identity_file_is_unreadable(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from datetime import UTC, datetime
-
-    from apps.media.models import Media
-    from apps.media.services import add_media
-    from apps.media.tests.factories import picture_bytes, upload
-    from apps.sync.models import ProblemKind, SyncProblem
-
-    now = datetime(2026, 12, 20, 9, tzinfo=UTC)
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
-    _write_machine_file(drive, "laptop", secret=PASSPHRASE)
+    _write_machine_file(drive, "laptop", secret=KEY_1)
     services.set_machine_name("desktop")
-    keys.set(PASSPHRASE)
+    keys.set(KEY_1)
     story = make_fiction("Truyện thử peer chưa đọc được")
     backup_dir = drive.parent / "PV-Backup"
     media_dir = drive.parent / "PV-Media"
     expected = (
-        "Chưa mở được file nhận diện của máy kia. Google Drive đang tải thì đợi một lát rồi "
-        "thử lại; nếu không phải vậy thì nhập lại đúng passphrase bằng "
-        "sync_setup --passphrase-only."
+        "Chưa mở được dữ liệu của máy kia bằng các chìa khóa đang có. Google Drive đang "
+        "tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư "
+        "mục đồng bộ."
     )
 
     class UnreadablePeerFolder(adapters.SyncFolder):
@@ -455,17 +613,17 @@ def test_services_refuse_sealing_when_peer_identity_file_is_unreadable(
     monkeypatch.setattr(adapters, "sync_folder", lambda: UnreadablePeerFolder(drive))
 
     with pytest.raises(services.SyncError) as sync_exc:
-        services.sync_now(now=now)
+        services.sync_now(now=NOW)
     assert sync_exc.value.public_message == expected
     assert sorted(p.name for p in drive.iterdir()) == ["laptop.machine.age"]
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.OTHER_PASSPHRASE
 
     SyncProblem.objects.all().delete()
-    assert services.pull(now=now) == 0
+    assert services.pull(now=NOW) == 0
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.OTHER_PASSPHRASE
 
     with pytest.raises(services.BackupError) as backup_exc:
-        services.backup_now(now=now)
+        services.backup_now(now=NOW)
     assert str(backup_exc.value) == expected
     assert not backup_dir.exists() or list(backup_dir.iterdir()) == []
     assert sorted(p.name for p in drive.iterdir()) == ["laptop.machine.age"]
@@ -477,7 +635,7 @@ def test_services_refuse_sealing_when_peer_identity_file_is_unreadable(
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
             private=False,
-            now=now,
+            now=NOW,
         )
     assert media_exc.value.public_message == expected
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.OTHER_PASSPHRASE

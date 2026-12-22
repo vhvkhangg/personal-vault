@@ -124,7 +124,7 @@ def test_restore_lists_moves_aside_and_clears_sessions(restore_files: Path) -> N
     [
         ("running", "đang chạy"),
         ("foreign", "máy này"),
-        ("wrong-key", "passphrase"),
+        ("wrong-key", "chìa khóa"),
         ("bad-gzip", "hỏng"),
         ("bad-sqlite", "toàn vẹn"),
         ("other-id", "không thuộc máy này"),

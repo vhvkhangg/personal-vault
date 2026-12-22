@@ -107,7 +107,7 @@ def new_here_digest(items: Iterable[tuple[str, uuid.UUID, uuid.UUID]]) -> str:
 
 
 class BackupProblem(models.TextChoices):
-    NOT_SET_UP = "not_set_up", "Máy này chưa thiết lập đồng bộ: chạy manage.py sync_setup."
+    NOT_SET_UP = "not_set_up", "Máy này chưa bật đồng bộ: bấm “Bật đồng bộ” ở trang Đồng bộ."
     FOLDER = "folder", "Không đọc, ghi hoặc dọn được thư mục sao lưu (PV_SYNC_DIR)."
     DAMAGED_COPY = "damaged_copy", "Bản sao cơ sở dữ liệu không toàn vẹn."
     CHECK_FAILED = "check_failed", "Không xác minh được bản sao lưu vừa ghi."
@@ -232,10 +232,10 @@ class ProblemKind(models.TextChoices):
     GAP = "gap", "thiếu gói"
     UNREADABLE = "unreadable", "gói không mở được"
     UNKNOWN_FORMAT = "unknown_format", "gói lạ"
-    OTHER_PASSPHRASE = "other_passphrase", "passphrase khác"
+    OTHER_PASSPHRASE = "other_passphrase", "thiếu chìa khóa của máy kia"
     NEWER_APP = "newer_app", "app mới hơn"
     SAME_NAME = "same_name", "trùng tên máy"
-    OWN_PASSPHRASE = "own_passphrase", "passphrase máy này đã đổi"
+    OWN_PASSPHRASE = "own_passphrase", "thiếu chìa khóa của máy này"
     FOLDER = "folder", "lỗi thư mục"
     CANNOT_APPLY = "cannot_apply", "gói không áp dụng được"
     UNEXPECTED = "unexpected", "lỗi không lường trước"

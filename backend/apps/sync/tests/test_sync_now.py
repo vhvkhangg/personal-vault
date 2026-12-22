@@ -13,12 +13,13 @@ from django.db import DatabaseError
 
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
-from apps.sync.models import ProblemKind, ReceivedBundle, SyncProblem
-from apps.sync.tests.fakes import FakeKeys
+from apps.sync import keys as sync_keys
+from apps.sync.models import Machine, OutgoingBundle, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync.tests.fakes import FakeKeys, files_under, make_unreadable
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
-SECRET = "một câu thật dài để thử"
+SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 BUTTON = "/admin/sync/machine/sync-now/"
 
@@ -55,6 +56,33 @@ def test_the_button_before_set_up_changes_nothing(keys: FakeKeys, drive: Path) -
     assert client.post(BUTTON).status_code == 302
     assert not drive.exists()
     assert "chưa đặt tên" in client.get("/admin/sync/machine/").content.decode()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("unreadable", ["", "laptop.machine.age"])
+def test_sync_now_stops_with_the_folder_error_when_pv_sync_cannot_be_read(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch, unreadable: str
+) -> None:
+    # PV-Sync itself, or one identity file's metadata, fails to read for a moment: never
+    # mistaken for an empty folder, so no identity file and no bundle is written.
+    _set_up(keys)
+    adapters.write_key_file(
+        drive.parent, sync_keys.key_file_name(SECRET), sync_keys.key_file_text(SECRET)
+    )
+    drive.mkdir()
+    (drive / bundle.machine_file_name("laptop")).write_bytes(
+        bundle.make_machine_file(machine="laptop", machine_id=uuid4(), secret=SECRET)
+    )
+    make_fiction()
+    before = files_under(drive.parent)
+    make_unreadable(monkeypatch, drive / unreadable if unreadable else drive)
+
+    with pytest.raises(services.SyncFolderFailed):
+        services.sync_now(now=NOW)
+    assert files_under(drive.parent) == before
+    assert Machine.objects.get().sequence == 0
+    assert not OutgoingBundle.objects.exists()
+    assert keys.get() == SECRET
 
 
 @pytest.mark.django_db
@@ -124,7 +152,7 @@ def test_the_command_reports_numbers_and_problems(
 
 @pytest.mark.django_db
 def test_the_command_says_what_is_missing(keys: FakeKeys, drive: Path) -> None:
-    with pytest.raises(CommandError, match="sync_setup"):
+    with pytest.raises(CommandError, match="Bật đồng bộ"):
         call_command("sync_now")
     _set_up(keys)
     drive.mkdir(parents=True)

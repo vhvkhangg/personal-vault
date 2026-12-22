@@ -52,6 +52,7 @@ from apps.sync.services.lost import (
     record_applied_change,
     settle_taken_hides,
 )
+from apps.sync.services.secrets import load_keys
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.replica import (
@@ -917,10 +918,11 @@ def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBun
 @sensitive_variables()
 def apply_received(*, now: datetime) -> int:
     """Replay own history first, then apply peer bundles in separate transactions."""
-    secret = adapters.keys.get()
+    loaded = load_keys()
     folder = adapters.sync_folder()
-    if secret is None or folder is None:
+    if loaded is None or folder is None:
         return 0
+    secret = loaded.ring
     own = Machine.objects.values_list("name", flat=True).first()
     applied = 0
     scanned: set[UUID] = set()
