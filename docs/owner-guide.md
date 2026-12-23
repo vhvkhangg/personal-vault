@@ -247,9 +247,9 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   tác giả sẽ không ra truyện của họ.
 - Ô **Tìm trong** chọn chỉ tìm ở **Trang vault**, **Truyện**, **Phim** hoặc **Địa điểm**;
   mặc định là **Tất cả**.
-- Sửa, đánh dấu NSFW, chuyển Riêng tư, bỏ vào thùng rác một mục (ở máy này hay nhận qua
-  đồng bộ) thì kết quả tìm đổi theo ngay; khi chưa nhập PIN, mục riêng tư không bao giờ
-  hiện ra.
+- Sửa hay bỏ vào thùng rác một mục (ở máy này hay nhận qua đồng bộ) thì kết quả tìm đổi
+  theo ngay. Mục đánh dấu NSFW không bao giờ hiện ở đây và trợ lý không đọc nó, kể cả khi
+  đã nhập PIN; bỏ dấu thì tìm lại được.
 - **Sau lần cập nhật app có tính năng này, bấm Cập nhật chỉ mục một lần** (ở trang kết
   quả tìm) để đưa truyện, phim, địa điểm đã có vào chỉ mục; mục thêm hoặc sửa sau đó tự
   vào. Cũng bấm nút này khi truyện, phim, địa điểm không tìm thấy được, ví dụ sau khi
@@ -306,9 +306,8 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
 - Câu hỏi có tên tag (ví dụ `Tìm 1 bộ truyện HE, 1v1, cổ trang`) chỉ đọc truyện, phim, địa
   điểm có đủ các tag đó, và ghi rõ "Chỉ dùng … có đủ tag: …". Muốn bỏ trang vault ra, chọn
   **Hỏi về: Truyện**.
-- Mỗi lúc chỉ trả lời một câu. **Câu hỏi gần đây** giữ 20 câu cuối của mỗi chế độ đến
-  khi tắt app. Khi chưa nhập PIN, câu trả lời có nguồn vừa đổi (sửa, chuyển Riêng tư, bỏ
-  thùng rác) sẽ ẩn đi; hỏi lại để có câu trả lời mới.
+- Mỗi lúc chỉ trả lời một câu. **Câu hỏi gần đây** giữ 20 câu cuối đến khi tắt
+  app. Câu trả lời có nguồn vừa đổi (sửa, đánh dấu NSFW, bỏ thùng rác) sẽ ẩn đi; hỏi lại để có câu trả lời mới.
 - Báo lỗi Ollama: làm theo lời nhắc (mở Ollama, hoặc chạy `ollama pull qwen3.5:4b`) rồi hỏi
   lại; các nguồn tìm được vẫn hiện để mở.
 

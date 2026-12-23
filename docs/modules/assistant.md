@@ -8,7 +8,7 @@ Pages and the shared parser: [reader.md](reader.md).
 The owner asks questions about the vault and finds things in it by meaning, not only by
 exact words. Everything runs on the owner's machines: text goes to the local Ollama only,
 never to a cloud service. The assistant keeps one **chunk index** (a chunk, "đoạn", is
-a piece of a page under one heading) with each chunk's sensitivity, words (FTS5, BM25)
+a piece of a page under one heading) with each chunk's words (FTS5, BM25)
 and vector (Ollama embedding). Reader search (this slice) and RAG answers (slice 6)
 both read it, so a result or a citation opens the Reader at the right heading.
 
@@ -25,25 +25,15 @@ both read it, so a result or a citation opens the Reader at the right heading.
   and the page says why it is words only.
 - Stories, films and places join the index in slice 4; answers come in slice 6.
 
-### Sensitivity (fail-closed)
-- A chunk's sensitivity is its page's: the page's source sensitivity
-  (`reader.sources.sensitivity_of`), so Ideaverse chunks are PUBLIC and a chunk of an
-  unconfigured source is PRIVATE. Stored on the chunk; every index pass of a source
-  rewrites it (re-flag), so a source that becomes PRIVATE is hidden at the next scan.
-- A chunk is visible when both hold: mode PRIVATE, or its stored sensitivity is PUBLIC;
-  and its page is in `reader.selectors.visible_pages(mode=…)`. Both checks, so a stale
-  flag can never show a hidden page.
-- PRIVATE chunks never change a PUBLIC answer, not even its order: BM25 uses statistics
-  of the whole FTS table, so there are **two FTS tables**: `assistant_words_public`
-  (PUBLIC chunks only) and `assistant_words_all` (every chunk). PUBLIC mode queries the
-  first, PRIVATE the second. Vector scores and the fusion use only visible chunks.
-  Whether the search is "words only" is decided on visible chunks too.
-- Between a source turning PRIVATE and its next scan, its chunks still have PUBLIC rows.
-  A PUBLIC search that finds any row of `assistant_words_public` outside the visible
-  chunks copies the visible rows into a temporary FTS table and ranks there, so stale
-  rows never touch BM25 statistics (settled in the build, 2026-12-16).
-- Indexing reads every page (PRIVATE ones too): it gets the texts from the scan itself
-  (Design), never through `api` or `admin`.
+### Privacy
+- **The AI reads no NSFW entry** ([privacy.md](../privacy.md)), so nothing here takes a mode: every search, lookup
+  and answer is the same with and without the PIN. An NSFW entry gets no chunk.
+- `visible_chunks()` is the one starting point of every read: chunks of live entries without the mark, and of
+  existing pages. A chunk left behind (its entry just marked) is outside it already.
+- A left-over chunk never changes an answer, not even its order: BM25 uses statistics of the whole FTS table, so a
+  search that finds a row of `assistant_words_all` outside the visible chunks copies the visible rows into a
+  temporary FTS table and ranks there. Vector scores, the fusion and "words only" use visible chunks only.
+- Indexing gets the page texts from the scan itself (Design), never through `api` or `admin`.
 - Query words go in POST bodies, never in a URL, a `<title>` or a log. Logs carry
   source keys, counts and durations only.
 
@@ -93,12 +83,11 @@ same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n
 ### Index (models, local to each machine, not synced)
 | Model | Fields | Notes |
 |:-|:-|:-|
-| `Chunk` | `id` UUIDv7; `number` (positive big int, unique: the FTS rowid); `page_id` (UUID, index; no foreign key: slice 4 adds entries); `source` (≤ 40); `order`; `heading` (int, null); `title`, `path`, `body` (text); `sha256` (64); `sensitivity` (`Sensitivity`); `vector` (bytes, null: float32 little-endian); `vector_model` (≤ 100, blank) | Unique (`page_id`, `order`); index (`source`); `__str__` = id; verbose "đoạn" / "đoạn" |
+| `Chunk` | `id` UUIDv7; `number` (positive big int, unique: the FTS rowid); `page_id` (UUID, index; no foreign key: slice 4 adds entries); `source` (≤ 40); `order`; `heading` (int, null); `title`, `path`, `body` (text); `sha256` (64); `vector` (bytes, null: float32 little-endian); `vector_model` (≤ 100, blank) | Unique (`page_id`, `order`); index (`source`); `__str__` = id; verbose "đoạn" / "đoạn" |
 
-- FTS5 tables (migration, `RunSQL` as vault's): `assistant_words_public` and
-  `assistant_words_all`, columns `title`, `path`, `body`, tokenizer
+- FTS5 table (migration, `RunSQL` as vault's): `assistant_words_all`, columns `title`, `path`, `body`, tokenizer
   `unicode61 remove_diacritics 0` (diacritics matter, as vault search), rowid =
-  `Chunk.number`. They hold `shared.text.normalize_name` of each column.
+  `Chunk.number`. It holds `shared.text.normalize_name` of each column.
 - `Chunk` is `NOT_SYNCED` in `test_outbox_complete.py` ("built on each machine from its
   own copy of the vault and its own Ollama"). Backups copy it with the database
   (~5 MB with vectors, estimate); after a restore the next scan fixes it.
@@ -116,8 +105,6 @@ same markdown-it setup as `parse_page`, so heading numbers are the Reader's `h-n
   so an unchanged section is never embedded again.
 - Chunks of the source whose page is not in `pages` are deleted (renamed or removed
   pages). FTS rows are written and deleted with their chunks, in the same transaction.
-- Every chunk of the source gets `sensitivity_of(source)`; a chunk that changes moves
-  in or out of `assistant_words_public`.
 - After the transaction commits, the background vector run starts
   (`transaction.on_commit`).
 
@@ -188,7 +175,7 @@ characters.
 - The read views (start and page) get a form above the tree: input `q` (label "Tìm trong
   vault", `autocomplete="off"`, `maxlength="200"`) and the button "Tìm"; POST to
   `admin/assistant/chunk/search/`.
-- That view (PRIVATE-mode tool like the read views; a GET shows the box and the status)
+- That view (behind the PIN like the read views until N3a; a GET shows the box and the status)
   renders the Reader layout: the tree on the left, the results in the middle, the
   status and the button "Tính vector" on the right. `<title>` "Đọc vault".
 - Results: "Kết quả cho “{q}” ({n} trang)", then per result: the title linking to its
@@ -207,7 +194,7 @@ characters.
 |:-|:-|:-|
 | POST | `/api/assistant/search` | Body `{text}` (1–200 characters, else 422) → `{results: [{page_id, title, folder, source_label, heading, anchor, path, excerpt}], words_only, note}`; `anchor` = `h-{heading}` or `null`; `note` = the words-only text or `null` |
 
-Mode-aware (works in PUBLIC mode, finds only PUBLIC chunks); answers whole (at most 20).
+The same with and without the PIN; answers whole (at most 20).
 Schemas `AssistantSearchIn`, `AssistantHitOut`, `AssistantSearchOut` (OpenAPI names are
 unique, `backend/tests/test_api.py`).
 
@@ -284,10 +271,8 @@ citations, RAG scope (`CORE/`, "chưa canon" for `IDEAS/` and `SANDBOX/`, slice 
 model choice (slice 7); CJK substring matching in chunks; highlighted words in
 excerpts and a Reader search screen outside admin (Phase 9); a status API (with the
 answer job's progress, slice 6); dropping chunks of a source removed from the
-configuration (only Ideaverse exists; until then its rows only slow PUBLIC search
-through the temporary table, never leak); in the canary, starting the Ollama stub only
-for the meaning probe, so the canary and name probes' positive control again proves
-word search reaches PRIVATE chunks (slice 4, which extends these probes).
+configuration (only Ideaverse exists; until then its rows only slow the search
+through the temporary table, never leak).
 
 Decisions (owner, 2026-12-16): Ollama and `bge-m3` on the laptop (Claude installed them
 at the owner's request: Ollama 0.40.20 through winget); stories, films and places in a
@@ -302,10 +287,9 @@ searched, an exact title first.
   their names, tags, details and Nhận xét, by words and by meaning:
   `truyện trọng sinh trả thù` finds a story whose Nhận xét says so, without the words.
   A result opens the entry's admin page.
-- The index follows every change at once, whatever made it: an edit, a tag, a new
-  sensitivity, the trash, a purge, or a change received by sync. A story made Riêng tư
-  (NSFW or the override) leaves PUBLIC search at the same moment, here and, after the
-  next sync, on the other machine.
+- The index follows every change at once, whatever made it: an edit, a tag, the NSFW mark, the trash, a purge, or a
+  change received by sync. A story marked NSFW leaves the index at the same moment, here and, after the next sync,
+  on the other machine; clearing the mark brings it back.
 - A button "Cập nhật chỉ mục" rebuilds the chunks of every story, film and place (after
   restoring a backup made before this slice, or when one is not found).
 - A choice "Tìm trong": Tất cả (default), Trang vault, Truyện, Phim, Địa điểm (owner,
@@ -343,45 +327,38 @@ searched, an exact title first.
   `Loại mục: Truyện\nTên khác: Sword Comes\nTag: HE, Tiên hiệp\nĐịnh dạng: Truyện chữ\nQuốc gia: Trung Quốc\nNăm: 2017\nTrạng thái: Đang đọc/xem`;
   chunk 2 path `Nhận xét`, body the review. Ollama gets `Kiếm Lai › Nhận xét\n\n…`.
 
-### Sensitivity and visibility (fail-closed)
-- A chunk's stored sensitivity is the entry's effective sensitivity
-  (`vault.sensitivity.effective_sensitivity`, the one resolution order), computed by
-  vault and handed to the hook; every re-index rewrites it and moves the rows in or out
-  of `assistant_words_public`.
-- Visible chunks (`visible_chunks`): a chunk whose `source` is an indexed kind is visible
-  when its `page_id` is in `vault.selectors.visible_entry_ids(mode=…)` (live, allowed in
-  the mode) and, in PUBLIC mode, its stored sensitivity is PUBLIC; every other chunk
-  keeps the slice 3 rule (`visible_pages`). Both checks, so a stale flag never shows a
-  hidden or trashed entry. Unknown mode is PUBLIC.
-- PUBLIC mode never shows, counts, ranks with or links to a PRIVATE entry's chunk: the
-  status counts, BM25 statistics, vector scores and fusion all use visible chunks only
-  (slice 3 rules, unchanged). A PRIVATE story's name, tag or Nhận xét typed in PUBLIC
-  mode finds nothing and the result count does not change.
-- Indexing reads every entry (PRIVATE and trashed too) inside vault's own index pass
+### Privacy
+- An entry marked NSFW is treated like one in the trash: the hook deletes its chunks in the transaction that marks
+  it (here, by sync or by settling a conflict). Clearing the mark indexes it again; its vectors are computed anew.
+- `visible_chunks()`: a chunk whose `source` is an indexed kind counts only when its `page_id` is in
+  `vault.selectors.visible_entry_ids(mode=PUBLIC)`; every other chunk only when its page exists. So nothing is wrong
+  even before the index step has run. The background vector pass reads the same rows: a hidden text never reaches
+  the embedding model.
+- Indexing reads every entry (marked and trashed too, to delete their chunks) inside vault's own index pass
   (`vault.indexing` reads through `vault.internal`); `assistant` never reads
   `vault.internal`, `api` or `admin`. Logs carry entry ids, kinds and counts only.
 
 ### Keeping the index in step
 - `vault/index_hooks.py` (Registry + Observer): `register(hook)`
-  and `hooks()`; `IndexedEntry(id, kind, live, sensitivity, title, other_names, tags)`.
+  and `hooks()`; `IndexedEntry(id, kind, live, nsfw, title, other_names, tags)`.
   `vault.indexing.index_entry` builds it after the search document (primary name text,
   other names in order, tag names) and calls every hook, inside the caller's
   transaction. `vault` still imports no other app.
-- Every path that can change an entry's text, tags, sensitivity or trash state already
+- Every path that can change an entry's text, tags, mark or trash state already
   calls `index_entry` (create, `save_with_stamp`, tag rename and delete, sync
   `write_received`, `delete_received` of a tag).
 - `assistant.indexing.index_entry_chunks(entry)` (the hook): kind not registered in
-  `entry_sources` → nothing; not live, or the module's source returns `None` → delete
+  `entry_sources` → nothing; not live, NSFW, or the module's source returns `None` → delete
   the entry's chunks; else build the sections, cut them, and save them through the same
   per-page code as `index_source` (unchanged chunks untouched, a chunk with an equal
   `sha256` keeps its vector), then `transaction.on_commit(start_vectors)`.
 - Purge (local `purge_entry`, `empty_trash`, sync `delete_received`, any cascade): a
   database trigger `AFTER DELETE ON vault_entry` deletes the entry's chunks, and a
-  trigger `AFTER DELETE ON assistant_chunk` deletes the chunk's rows in both FTS tables
+  trigger `AFTER DELETE ON assistant_chunk` deletes the chunk's row in the FTS table
   (vault's search document uses the same kind of trigger), so no delete path can leave
   a chunk or a word of a purged entry behind. `indexing._drop` then deletes chunks only.
-- "Cập nhật chỉ mục" (POST `admin/assistant/chunk/reindex/`, a PRIVATE-mode tool like the
-  search page: PUBLIC mode → the PIN screen; a GET → 405) calls
+- "Cập nhật chỉ mục" (POST `admin/assistant/chunk/reindex/`, as the
+  search page; a GET → 405) calls
   `vault.services.rebuild_search_index()`, which re-runs `index_entry` (and so the hook)
   for every entry, in one transaction; `manage.py rebuild_search_index` does the same.
 - Known limit: renaming a reference item (a country's Vietnamese name) changes chunk text
@@ -415,7 +392,7 @@ searched, an exact title first.
   boundary, never in the selectors). `pages` keeps chunks whose `source` is not an
   indexed kind, a kind value keeps that kind's chunks. The scope narrows the ranked rows
   (words in the SQL before `LIMIT 50`, vectors before scoring); the stale-row check of
-  `words_match` and BM25 statistics still use every visible chunk, so a scoped PUBLIC
+  `words_match` and BM25 statistics still use every visible chunk, so a scoped
   search never takes the temporary-table path because of the scope, and the scope never
   changes the order of the rows it keeps (inference: BM25 ranks against the same
   corpus).
@@ -434,12 +411,10 @@ searched, an exact title first.
   `page_id`, `folder` and `source_label`; no client uses them yet).
 
 ### Canary
-- The canary factory's PRIVATE stories, films and places get chunks through the hook;
-  the assistant probes check their names, tags and Nhận xét never come back in PUBLIC
-  mode, with the PRIVATE-mode positive control.
-- The Ollama stub starts only for the meaning probe (`ASSISTANT_MEANING`), so the canary
-  and name probes' positive control proves word search reaches PRIVATE chunks
-  (slice 3 → Deferred).
+- The reader and assistant probes run with and without the PIN and must give the same answer: no canary in either,
+  and a normal record's own marker present (so an empty answer cannot pass). The fixtures hold left-over chunks of an
+  NSFW entry, which exercises the stale-row rule.
+- The Ollama stub starts only for the meaning probe (`ASSISTANT_MEANING`), so the others prove search by words.
 
 ### How the owner uses it
 Names are made-up; tests use the same made-up records and a fake embedder.
@@ -452,14 +427,11 @@ Names are made-up; tests use the same made-up records and a fake embedder.
    none → "Không tìm thấy kết quả nào trong Phim. Thử từ khác hoặc chọn “Tất cả”."
 3. **Địa điểm.** Type `cà phê Đà Lạt` → `Quán Mây`, "Địa điểm", "Loại: Quán nước
    Trạng thái: Đã đến Địa chỉ: 12 Trần Phú, Phường Xuân Hương - Đà Lạt, Tỉnh Lâm Đồng…".
-4. **Làm riêng tư.** The owner ticks NSFW on `Kiếm Lai` and saves; in PUBLIC mode
-   (`/api/assistant/search` without the PIN) `Kiếm Lai` and its Nhận xét are no longer
-   found and `index_counts` in PUBLIC mode counts one entry fewer; in PRIVATE mode it
-   still is.
+4. **Đánh dấu NSFW.** The owner ticks NSFW on `Kiếm Lai` and saves: search no longer finds it, with or without the
+   PIN, and the status counts one entry fewer. Unticked → found again.
 5. **Thùng rác.** Trashed → not found in any mode; restored → found again (its two
    chunks embedded again in the background).
-6. **Đồng bộ.** On the desktop the owner makes `Quán Mây` Riêng tư; after the sync on the
-   laptop, PUBLIC search no longer finds it.
+6. **Đồng bộ.** On the desktop the owner marks `Kiếm Lai` NSFW; after the sync, search on the laptop no longer finds it.
 7. **Cập nhật chỉ mục.** After restoring an old backup, stories are not found; the owner
    presses "Cập nhật chỉ mục" → "Đã cập nhật chỉ mục của truyện, phim và địa điểm.
    Vector được tính ở nền." and they are found by words at once.
@@ -548,7 +520,7 @@ names (authors, cast) stay out of an entry's text.
   chance (`Lam`); the shown reason lets the owner check.
 - A section's text is the bodies of the chapter's chunks with that `heading`, in `order`,
   joined by one space (a long section cut in several chunks is matched whole). The text
-  comes from the chunk index (`visible_chunks(mode=…)`), so the frontmatter lines of the
+  comes from the chunk index (`visible_chunks()`), so the frontmatter lines of the
   first section count too; a page over 2 MB (title-only chunk) mentions nothing.
 
 ### First appearance
@@ -590,19 +562,15 @@ are visible (the backlinks rule). Chapters are included like any page (owner,
 2026-12-16).
 
 ### Visibility (fail-closed)
-- The page is resolved through `reader.selectors.get_page(page_id, mode=…)`: hidden or
-  gone → 404 (API) or the Reader's "Không có trang này nữa…" (admin).
-- Chapters, links and related pages are read through visible pages only; section texts
-  through `visible_chunks(mode=…)`. A chapter of a source hidden in the mode is never
-  counted, shown or listed as skipped. Only Ideaverse exists today (PUBLIC), so both
-  modes give the same answer; the rule matters when a PRIVATE source is added.
+- The page is resolved through `reader.selectors.get_page(page_id)`: gone → 404 (API) or the Reader's "Không có
+  trang này nữa…" (admin). Pages are never NSFW; section texts come from `visible_chunks()`.
 - One read transaction, so pages, links and chunks agree (as search).
 - No query text: the page id is a UUID in the URL path. Logs carry the page id and
   counts only.
 
 ### Lookup page (admin)
-- `admin/assistant/chunk/lookup/<uuid:page_id>/` (GET; PRIVATE-mode tool like the search
-  page: PUBLIC mode → PIN screen), in the Reader layout (tree on the left, the answer in
+- `admin/assistant/chunk/lookup/<uuid:page_id>/` (GET; opens as the search
+  page does), in the Reader layout (tree on the left, the answer in
   the middle), `<title>` "Đọc vault". The Reader page's right column gets the link "Tra
   cứu trang này" above Mục lục.
 - Middle: the location and "Tra cứu: {title}" (the title links back to the page), "Tên
@@ -626,7 +594,7 @@ are visible (the backlinks rule). Chapters are included like any page (owner,
 |:-|:-|:-|
 | GET | `/api/assistant/pages/{page_id}/lookup` | `{names, first, appearances, possible, has_chapters, skipped: [{id, title}], related: [{page_id, title, location, direction}]}`; `first`, each appearance and each of `possible` `{page_id, title, chapter, heading, anchor, path, reason, name, excerpt}`; hidden or unknown page → 404 `{detail}` (the Reader's) |
 
-Mode-aware (works in PUBLIC mode on visible pages only). Schemas `LookupOut`,
+The same with and without the PIN. Schemas `LookupOut`,
 `AppearanceOut`, `RelatedPageOut`, `PageRefOut` (OpenAPI names unique).
 
 ### How the owner uses it
@@ -645,7 +613,7 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
    "hai chiều", `Chương 3` "liên kết về trang này", `Linh Văn` "trang này liên kết tới".
 4. **Chưa có chương.** Today's vault → "Chưa có chương nào. Tạo trang trong CORE/Cốt
    Truyện có thuộc tính chapter là số (ví dụ chapter: 3), rồi bấm “Quét lại Ideaverse”."
-5. **API.** `GET /api/assistant/pages/{id}/lookup` in PUBLIC mode → the same answer.
+5. **API.** `GET /api/assistant/pages/{id}/lookup` → the same answer.
 
 ### Texts
 | Where | Text |
@@ -744,17 +712,17 @@ read transaction, with a 120-second timeout (a cold model on the laptop, estimat
 words-only reasons as search (`WordsOnly`).
 
 **A question without a page** (`page_id` `None`):
-1. Candidates: `visible_chunks(mode=…)` whose page `canon_of` is not `None` (pages) or
+1. Candidates: `visible_chunks()` whose page `canon_of` is not `None` (pages) or
    whose kind is indexed (entries), narrowed by `scope` (`SearchScope`, slice 4 rule).
-2. **Tags**: the visible tags (`vault.selectors.list_tag_groups(mode=…)`) whose
+2. **Tags**: the visible tags (`vault.selectors.list_tag_groups(mode=PUBLIC)`) whose
    `normalize_name(name)` is at least 2 characters and occurs as whole words in the
    normalized question (`" " + tag + " "` in `" " + question + " "`, the slice 5 name
    rule). When any is found, entry candidates are only entries that have all of them
-   (`vault.selectors.list_entries(mode=…, tag_ids=…)`, AND); page candidates stay (a
+   (`vault.selectors.list_entries(mode=PUBLIC, tag_ids=…)`, AND); page candidates stay (a
    worldbuilding page may share a word with a tag; "Hỏi về: Truyện" leaves pages out).
    On by itself (owner, 2026-12-16). `tags` lists their names in the
-   order found in the question. A PRIVATE tag never matches in PUBLIC mode (it is not
-   visible), so it neither filters nor shows. Tags are unique only within a group:
+   order found in the question. A tag used only by
+   NSFW entries never matches: it neither filters nor shows. Tags are unique only within a group:
    visible tags with the same normalized name count as one requirement, met by an entry
    that has any of them, and the name is listed once (review, 2026-12-17). Known limit:
    whole words need spaces, so a Chinese tag inside unspaced Chinese text does not match
@@ -762,7 +730,7 @@ words-only reasons as search (`WordsOnly`).
 3. The first 8 chunks in fused order.
 
 **A question about a page** (`page_id` set; `scope` and tags are ignored, `tags` empty):
-1. The page through `lookup_page(page_id, mode=…)` (slice 5). Asking checks the page
+1. The page through `lookup_page(page_id)` (slice 5). Asking checks the page
    first (`reader.selectors.get_page`): hidden or gone → 404 (API) or the plain form
    with "Không có trang này nữa. Hỏi chung hoặc chọn trang khác." (admin). A page
    hidden between the ask and this step → the job ends `no_sources`.
@@ -781,17 +749,13 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
 
 ### The job (`apps/assistant/answers.py`, top layer with `vectors`)
 - An `AnswerJob` lives in process memory (Pattern: the same background-thread shape as
-  `vectors`): `id` (UUIDv7), `mode` (the request's mode at ask time), `question`,
+  `vectors`): `id` (UUIDv7), `question`,
   `scope`, `page_id`, `page_title`, `created`, `state`, `sources`, `facts`, `tags`,
   `words_only`, `text` (what the model has written so far), `problem`, `finished`.
   Nothing is written to the database; nothing is synced or backed up.
 - **One question at a time** (one local Ollama): `start_answer(…)` raises `AnswerBusy`
-  while a job runs, whatever its mode. So in PUBLIC mode the busy text can appear while a
-  PRIVATE-mode question runs: it tells that the assistant is busy, never the question,
-  its mode or anything it read (owner, 2026-12-16: accepted).
-  The store keeps the newest 20 jobs of each mode (Phase 8 review: PRIVATE questions
-  never shorten the PUBLIC list); starting a 21st drops the oldest one of its mode,
-  always finished, as only one runs. PRIVATE mode lists both modes' jobs.
+  while a job runs. The store keeps the newest 20 jobs; starting a 21st drops the oldest one,
+  always finished, as only one runs.
 - `state` (`AnswerState(StrEnum)`): `searching` → `writing` → one of `done`,
   `no_sources` (no source found: Ollama is not called), `failed`, `stopped`,
   `timed_out`.
@@ -857,26 +821,18 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   page escapes it and keeps line breaks.
 
 ### Visibility (fail-closed)
-- Sources come only from `visible_chunks(mode=job.mode)`, lookups and tags from the
-  mode's selectors: a PUBLIC-mode question never reads, counts, ranks with or filters
-  by a PRIVATE record (BM25 and vector rules of slices 3–4 unchanged).
-- Reading a job (page, part, API) takes the request's mode: a job asked in PRIVATE mode
-  is found only in PRIVATE mode; and every source's page or entry must still be visible
-  in the request's mode (`visible_pages` / `visible_entry_ids`), else the job is
-  "not found" (404), like an unknown id. So an answer whose source became Riêng tư after
-  it was written disappears in PUBLIC mode at once. The same holds for the pages behind
-  its facts (chapters, related pages) and the tags that filtered it; and in PUBLIC mode
-  a source chunk changed or removed since (another `sha256`) hides it too, since the
-  text may quote what is no longer public, such as a tag whose last visible entry lost
-  it (settled in the build, 2026-12-17). PRIVATE mode keeps such answers readable.
-- "Câu hỏi gần đây" lists only the jobs readable in the mode.
+- Sources come only from `visible_chunks()`; tags and entries are read as PUBLIC, whatever the request's mode.
+- Reading a job (page, part, API) checks its sources again: every page or entry behind it (sources, facts, related
+  pages) must still exist and carry no NSFW mark, its tags must still be visible, and no source chunk may have
+  changed since (another `sha256`): the text may quote what is hidden or gone now. Otherwise the job is "not found"
+  (404), like an unknown id, with the PIN too. "Câu hỏi gần đây" lists only readable jobs.
 - The question goes in a POST body only; URLs carry the job id (and `?page=<uuid>`
   on the ask page); `<title>` is "Đọc vault". Question, answer and titles are never
   logged. Responses are `no-store` (middleware).
 - Polling (the answer part, the API GET) sends `X-PV-Passive: 1`, so a running answer
   never keeps PRIVATE mode open.
 
-### Admin pages (PRIVATE-mode tools like the search page)
+### Admin pages
 - **Hỏi trợ lý** `admin/assistant/chunk/ask/` (GET form, POST asks): textarea
   `question` (label "Câu hỏi", `maxlength="500"`, `autocomplete="off"`, 3 rows,
   placeholder "Ví dụ: Lam Phong học linh văn từ ai?"), select `scope` "Hỏi về" (the
@@ -908,11 +864,11 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
 - Links: the Reader page and the lookup page get "Hỏi về trang này" (to `ask/?page=…`)
   under "Tra cứu trang này"; the search page gets "Hỏi trợ lý".
 
-### API (mode-aware, works in PUBLIC mode on PUBLIC sources only)
+### API (the same with and without the PIN)
 | Method | Path | Answer |
 |:-|:-|:-|
 | POST | `/api/assistant/answers` | Body `{question, scope, page_id}` (`question` 1–500 characters with a letter or digit, else 422; `scope` optional, default `"all"`; `page_id` optional) → 202 `AnswerOut`; busy → 409 `{detail}` (the busy text); `page_id` hidden or unknown → 404 `{detail}` (the Reader's) |
-| GET | `/api/assistant/answers` | `[{id, question, state, created}]` readable in the mode, newest first |
+| GET | `/api/assistant/answers` | `[{id, question, state, created}]` readable now, newest first |
 | GET | `/api/assistant/answers/{id}` | `AnswerOut`; not readable → 404 `{detail}` |
 | POST | `/api/assistant/answers/{id}/stop` | `AnswerOut` after the stop; not readable → 404 |
 
@@ -925,12 +881,9 @@ kept as `[n]`. Schemas `AnswerAskIn`, `AnswerOut`, `AnswerSourceOut`, `AnswerLis
 ### Canary
 - The Ollama stub answers `/api/chat` by streaming back the user message it received (the
   fake writer that echoes its context, `docs/privacy.md` → How it is tested).
-- A probe `ASSISTANT_ANSWER` asks in PUBLIC mode with the canary as the question (no
-  page, scope `all`) and with `page_id` of a PUBLIC page, runs the job at once, and
-  reads `GET /api/assistant/answers/{id}`: no PRIVATE text in the answer, citations,
-  tags or list; positive control in PRIVATE mode. A job asked in PRIVATE mode answers
-  404 in PUBLIC mode; a PUBLIC job whose source is made PRIVATE answers 404 in PUBLIC
-  mode.
+- A probe `ASSISTANT_ANSWER` asks with the canary as the question (no page, scope `all`) and with `page_id` of a
+  page, runs the job at once, and reads `GET /api/assistant/answers/{id}`: no canary in the answer, citations, tags
+  or list, with and without the PIN. An answer whose source is then marked NSFW answers 404 in both.
 
 ### How the owner uses it
 Names are made-up; tests use a small made-up vault, made-up records, a fake embedder and
@@ -958,9 +911,7 @@ a fake writer.
    hỏi lại." with the sources found by words.
 8. **Đang bận.** A second question while the first runs → "Trợ lý đang trả lời một câu
    hỏi khác. Chờ xong hoặc bấm “Dừng” ở câu đó rồi hỏi lại."
-9. **Riêng tư.** In PRIVATE mode the owner asks about `Kiếm Lai` (NSFW) and gets an
-   answer citing its Nhận xét; in PUBLIC mode the same question finds no source from it,
-   and the PRIVATE-mode answer is neither listed nor opened (404).
+9. **NSFW.** The owner asks about `Kiếm Lai` (NSFW), with the PIN entered or not: no source comes from it.
 
 ### Texts
 | Where | Text |
@@ -1008,7 +959,7 @@ The words-only notes are slice 3's.
 Model choice, prompt tuning and measured times (slice 7, with the evaluation set);
 filters by rating, status or year; follow-up questions in one conversation; answers
 saved across restarts (owner, 2026-12-16: not now); a canary probe whose question
-names a PRIVATE tag (the tag path is covered by unit tests only, review 2026-12-17); one
+names a tag of NSFW entries only (the tag path is covered by unit tests only, review 2026-12-17); one
 422 shape for schema errors too (a bad `scope` or a missing `question` still answers
 ninja's list `detail`; only `question_message` texts are `{detail: str}`); a status API for the index and vectors
 (Phase 9, when a client needs it); an answer screen outside admin (Phase 9).
@@ -1076,8 +1027,8 @@ file. JSON, UTF-8:
 - `words`: optional; every word must appear in the answer (compared after
   `normalize_name`, as a substring). Not allowed for `not_found`.
 - Loading checks every question before anything runs and lists every problem at once
-  (Texts); one problem → nothing runs. Pages and entries are resolved in PUBLIC mode
-  (`reader.selectors.visible_pages`, `assistant.selectors.visible_chunks` with an
+  (Texts); one problem → nothing runs. Pages and entries are resolved
+  (`reader.selectors.all_pages`, `assistant.selectors.visible_chunks` with an
   indexed kind and that title): an unknown or hidden one, or an entry title shared by
   two entries, is a problem.
 
@@ -1089,7 +1040,7 @@ About 25 questions in Vietnamese, every kind present:
   này" (brief samples 2 and 3);
 - 2 `not_canon`; 4 `not_found` (2 about Overlord itself, 2 about real-world facts);
 - 4 `tags` or scoped questions on the made-up catalogue: about 12 made-up stories, films
-  and places (PUBLIC, with tags, Mô tả and Nhận xét), which Claude adds to the dev
+  and places (with tags, Mô tả and Nhận xét), which Claude adds to the dev
   database with the app's own services; never real titles.
 Claude drafts the questions by reading Ideaverse (read only; the text passes through
 Claude's service as any file Claude reads); the owner checks the expected answers
@@ -1102,13 +1053,11 @@ Claude's service as any file Claude reads); the owner checks the expected answer
 2. Brings the index up to date: scans Ideaverse (`reader.services.scan_ideaverse`, the
    admin button's call; entries are already indexed on every write) without starting the
    background vector pass (`vectors.defer_vectors()`), then computes the missing vectors
-   of **PUBLIC chunks** at once (`vectors.embed_now(embedder=…)`: waits for a running
-   background pass, then embeds `visible_chunks(mode=PUBLIC)`; a scan from admin during
-   it still gets its full background pass afterwards), printing the count. PRIVATE
-   chunks get their vectors at the next scan or "Tính vector" (settled in the build,
-   2026-12-17: the command reads only PUBLIC records). An Ollama problem here stops the
+   at once (`vectors.embed_now(embedder=…)`: waits for a running
+   background pass, then embeds what is missing; a scan from admin during
+   it still gets its full background pass afterwards), printing the count. An Ollama problem here stops the
    run with its text (slice 3 texts, "… rồi chạy lại.").
-3. Runs each question **in PUBLIC mode** (so a report never holds PRIVATE text) through
+3. Runs each question through
    the same pieces as an answer job: `gather_sources`, `build_messages`, the writer
    (`OllamaWriter` of `ANSWER_MODEL`, 15-minute `Cancel`), `parse_answer`. One at a time;
    while it runs, an answer job asked from admin may wait for Ollama (the run is a
@@ -1192,8 +1141,7 @@ many were `cut`, `timed_out` or `failed`.
   works by words meanwhile.
 
 ### Visibility
-- The command reads only in PUBLIC mode; PRIVATE records are never read, ranked or
-  written to a report. Reports hold Ideaverse text and made-up entries, in the dev data
+- NSFW records are never read, as everywhere here. Reports hold Ideaverse text and made-up entries, in the dev data
   dir only (`.gitignore` is not involved: the folder is outside the repo).
 - After each question and again just before the reports are written (in one
   transaction), every result is re-checked with the answer job's readable rule
@@ -1201,8 +1149,7 @@ many were `cut`, `timed_out` or `failed`.
   that question becomes `failed` with "Nguồn thay đổi trong lúc đánh giá. Chạy lại." and
   keeps no source or text (settled in the build, 2026-12-17).
 - The first output line is the scan message of the admin button (page and link counts
-  of the whole Ideaverse source, counts only, never a name); the source is PUBLIC as a
-  whole (`reader.sources`).
+  of the whole Ideaverse source, counts only, never a name).
 - No endpoint, admin page or canary probe is added: nothing new is reachable from a
   request. `chunking.query_text` changes only the text sent to Ollama.
 - **Local models only** (settled in the build, 2026-12-17): every embed and chat request
@@ -1254,7 +1201,7 @@ Short states and elapsed as slice 6.
 ### Deferred
 A reranker (brief §8: none, no torch); tuning BM25 weights or the fusion constant;
 an LLM judging answers (the checks above are plain rules; Claude reads the reports);
-the desktop's speed run (Phase 5 slice 10); evaluating in PRIVATE mode.
+the desktop's speed run (Phase 5 slice 10).
 
 Decisions (owner, 2026-12-17): about 20 GB of candidate models pulled on the laptop and
 the unchosen removed; Claude drafts the questions from Ideaverse, the owner checks them;
@@ -1332,8 +1279,7 @@ Models removed from the laptop after the run: `gemma4:e2b`, `qwen3:8b`, `qwen3.5
    page_title: str | None = None, system=SYSTEM_PROMPT)`; with a title, the block
    `Trang đang hỏi: {page_title}` comes right before `Câu hỏi: …`. The answer job passes
    its `page_title`; the evaluation passes the title of a `page` question's page
-   (resolved in PUBLIC mode while loading). The title is that of a page the mode may see,
-   as the job already holds it; nothing new is read.
+   (resolved while loading), as the job already holds it; nothing new is read.
 3. **No-chapter fact** names the page (Texts → Facts, slice 6 table).
 4. **Leaked reasoning**: `parse_answer` first removes `<think>…</think>` blocks as now,
    then, if a `</think>` is still left, keeps only the text after the last one (a

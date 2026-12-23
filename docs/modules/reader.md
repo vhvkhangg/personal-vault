@@ -21,7 +21,7 @@ Never: every page shows ([privacy.md](../privacy.md)).
 
 ### Sources
 - One source in this slice: **Ideaverse**, key `ideaverse`, folder from `IDEAVERSE_PATH`
-  in `.env` (default `%USERPROFILE%\Downloads\Ideaverse`), sensitivity PUBLIC.
+  in `.env` (default `%USERPROFILE%\Downloads\Ideaverse`).
 - Sources are configuration of this machine, not data: the path differs per machine and
   each machine has its own copy of the vault (a git repository). So the index is built
   on each machine and never synced (as feed's new articles, [feed.md](feed.md)).
@@ -219,12 +219,12 @@ Cỡ uses Django's `filesizeformat` ("12,4 KB" in Vietnamese).
 HTML, the tree, wikilink pages, callouts, math, mermaid, TOC, backlinks and hover in
 the Reader (slice 2); scan on opening
 the Reader;
-`aliases` and `chapter` lookups (slice 4); more sources or per-folder sensitivity (when
+`aliases` and `chapter` lookups (slice 4); more sources (when
 the owner asks); inline tags.
 
 Decisions (owner, 2026-12-15): add markdown-it-py, mdit-py-plugins (slice 1) and nh3
 (slice 2); pages are every `.md` file outside hidden folders, as in Obsidian; one source,
-Ideaverse, all PUBLIC (another vault or a private folder is a later slice); `%%`
+Ideaverse, every page shown (another vault is a later slice); `%%`
 comments are hidden and their links do not count.
 
 ## Slice 2 — Reader pages
@@ -239,24 +239,13 @@ the API for Phase 9.
 Search moves to slice 3: it uses the chunk index that slice builds, so a result opens
 the page at its heading and there is one text index, not two (Claude, 2026-12-16).
 
-### Privacy (`selectors.py`, the first PUBLIC-mode reader)
-- A page's sensitivity is its source's (`sources.sensitivity_of(key)`); a key that is
-  not a configured source → PRIVATE. Ideaverse is PUBLIC (slice 1).
-- `visible_pages(*, mode)`: PRIVATE → every page; PUBLIC → pages of PUBLIC sources.
-  Every read in this slice starts from it: tree, detail, headings (rows of a visible
-  page), backlinks. Pages are not entries and `reader` imports no other app
-  (`test_architecture.py` → cross-cutting apps), so this is reader's own filter on the
-  same rule (unknown sensitivity → PRIVATE).
-- Links never cross sources (resolution is per source), so a page's stored HTML links
-  only to pages of the same sensitivity. Backlinks still come only from visible pages
-  (derived-data rule), counted after filtering.
-- A hidden or unknown page id → 404 with the API's fixed not-found body.
+### Privacy (`selectors.py`)
+- Pages are never NSFW ([privacy.md](../privacy.md)): every selector starts from `all_pages()` and takes no mode, so
+  every answer is the same with and without the PIN.
+- An unknown page id → 404 with the API's fixed not-found body.
+- Known limit: nothing drops the pages of a source taken out of the configuration (only Ideaverse exists).
 - URLs carry the page id only; the read views' `<title>` is "Đọc vault", never a page
   title ([privacy.md](../privacy.md) → Browser-side rules).
-- Canary: PRIVATE pages (an unconfigured source key, `CANARY-PRIVATE` in title, folder,
-  HTML, frontmatter and headings), a link between two of them, and a PRIVATE page's
-  link row to the PUBLIC page made directly in the factory (as a later cross-source
-  link would be): PUBLIC answers never show or count any of them.
 
 ### Rendering (`shared/markdown/render.py`, pure)
 `render_page(text, *, page_id, links) -> str` parses with the same markdown-it setup as
@@ -429,7 +418,7 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
   `callouts.py` (a token transform used only when rendering, so `parse_page` is
   unchanged), `sanitize.py` (`sanitize_html`, the allow-list); the link walk shared
   with `parser.py`.
-- `apps/reader/`: `sources.py` (`configured()`, `sensitivity_of`, `label_of`),
+- `apps/reader/`: `sources.py` (`configured()`, `label_of`),
   `selectors.py` (new), `schemas.py` and `api.py` (new), `services.py` (render step),
   `admin.py` (read views), `templates/reader/read.html`, `static/reader/reader.css`,
   `static/reader/preview.js`; migration `0002` adds `Page.html`.
@@ -442,8 +431,7 @@ Names are made-up; tests use a small made-up vault in a temporary folder.
 ### Deferred
 Drawing math and mermaid (Phase 9);
 transclusion of `![[page]]`; showing vault images and other files; previews inside a
-preview; a PUBLIC-mode Reader screen (Phase 9); re-checking stored HTML when one source
-gets folders of different sensitivity.
+preview; a Reader screen outside admin (Phase 9).
 
 Known limit: a callout with an invalid type that mixes an escape and formatting
 (`> [!a\_*b*] Title`) may lose the first letters of its title; valid types are

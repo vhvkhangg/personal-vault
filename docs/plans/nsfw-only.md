@@ -56,6 +56,8 @@ bundles, the login password.
   Also two rare cases Codex found in the N1 review, older than N1 (inference from the code, not reproduced): a notice "bundle refused" stays when the app stops
   after applying that bundle and before clearing it (clear it in the transaction that sets `applied_at`); after a restore, a version held in a conflict
   stays held although the other machine sends a later version made from it.
+  And one from the N2b review (same label): replaying bundles into the restored copy starts the vector thread, which opens the live database (only the replaying thread is
+  routed to the copy) and can block the file swap on Windows; replay inside `vectors.defer_vectors()`.
 - Then S8–S11 of `sync-safety.md`, unchanged but simpler, and **choosing per field in a conflict** (owner, 2026-12-22): added beside
   "Giữ bản máy này" and "Lấy bản máy kia", which stay.
 
