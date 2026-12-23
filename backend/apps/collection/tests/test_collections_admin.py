@@ -19,10 +19,11 @@ ADD = f"{LIST}add/"
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def owner() -> Client:
+@pytest.fixture(params=["without the PIN", "with the PIN"])
+def owner(request: pytest.FixtureRequest) -> Client:
     client = make_owner_client()
-    unlock(client)
+    if request.param == "with the PIN":
+        unlock(client)
     return client
 
 
@@ -123,6 +124,31 @@ def test_admin_add_edit_and_reorder_walkthrough(
     row.refresh_from_db()
     assert row.updated_at == T0
     assert row.rev == created_rev
+
+
+def test_admin_order_without_the_pin_is_a_form_error_and_writes_nothing() -> None:
+    client = make_owner_client()
+    row = make_collection()
+    for name in ("Ghi chú A", "Ghi chú B"):
+        services.add_item(row.pk, mode=PRIVATE, entry_id=make_note(name).pk)
+    url = f"{LIST}{row.pk}/change/"
+    data, prefix = _data(client, url)
+    new = make_note("Ghi chú C")
+    writes = SyncChange.objects.count()
+    for moved in (
+        {f"{prefix}-1-rank": 1},
+        {f"{prefix}-2-entry": new.pk, f"{prefix}-2-rank": 1},
+    ):
+        refused = client.post(url, {**data, **moved, "description": "Mô tả khác"})
+        assert refused.status_code == 200
+        assert services.CollectionOrderNeedsPrivateMode.public_message in refused.content.decode()
+    assert SyncChange.objects.count() == writes
+    unlock(client)
+    data, prefix = _data(client, url)
+    assert client.post(url, {**data, f"{prefix}-1-rank": 1}).status_code == 302
+    assert [i.entry.name for i in selectors.list_items(row.pk, mode=PRIVATE)] == [
+        "Ghi chú B", "Ghi chú A",
+    ]  # fmt: skip
 
 
 def test_admin_can_remove_and_add_the_same_entry_in_one_save(owner: Client) -> None:

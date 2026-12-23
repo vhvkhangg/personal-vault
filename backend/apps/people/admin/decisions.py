@@ -1,4 +1,4 @@
-"""Admin for follow decisions (PRIVATE-mode tool); writes through the services."""
+"""Admin for follow decisions; writes through the services."""
 
 from __future__ import annotations
 

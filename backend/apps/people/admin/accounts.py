@@ -57,6 +57,8 @@ class AccountForm(NamedEntryForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._set_name_example("Kênh nấu ăn của Mai")
+        if not self.instance._state.adding:  # a holder this mode hides starts as none
+            self.initial["holder"] = getattr(self.instance, selectors.ACCOUNT_PERSON, None)
 
     class Meta:
         model = Account
@@ -91,23 +93,45 @@ class AccountForm(NamedEntryForm):
         )
 
     def clean(self) -> dict[str, Any]:
+        """The services' rules (one place), shown as form errors. Every check runs whatever
+        the others found: an error left out here would let the database rule answer about a
+        hidden account in its own words."""
         data: dict[str, Any] = super().clean() or {}
         decision = self.new_decision()
         if decision is not None:
-            try:  # the service's decision rule (one place), shown as a form error
+            try:
                 services.check_decision(decision, now=vault.clock.now())
             except services.InvalidDecision:
-                raise forms.ValidationError(DECISION_DATE_MESSAGE) from None
+                self.add_error(None, DECISION_DATE_MESSAGE)
         identity = services.AccountIdentity(
             handle=data.get("handle") or "",
             external_id=data.get("external_id") or None,
             url=data.get("url") or "",
         )
-        try:  # the service's identity rule (one place), shown as a form error
-            services.check_identity(identity)
+        try:
+            identity = services.check_identity(identity)
         except services.InvalidAccountValue:
-            raise forms.ValidationError(ACCOUNT_IDENTITY_MESSAGE) from None
+            self.add_error(None, ACCOUNT_IDENTITY_MESSAGE)
+        if data.get("platform") is not None:
+            try:
+                services.refuse_clash(
+                    data["platform"], identity.external_id,
+                    mode=self.mode, exclude=self.instance.pk,
+                )  # fmt: skip
+            except (services.AccountExists, services.HiddenAccountExists) as error:
+                self.add_error("external_id", error.public_message)
         return data
+
+    def clean_holder(self) -> Any:
+        holder = self.cleaned_data["holder"]
+        if not self.instance._state.adding:
+            try:  # the service's rule (one place), shown as a form error
+                services.holder_changes(
+                    self.instance.pk, holder.pk if holder is not None else None, mode=self.mode
+                )
+            except vault.LinkedToNsfw as error:
+                raise forms.ValidationError(error.public_message) from None
+        return holder
 
 
 MATCHED_BY_LABELS = {
@@ -366,7 +390,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
                 ),
                 person_id=values["person"],
                 note=values["note"],
-                nsfw=data["nsfw"],
+                nsfw=data.get("nsfw", False),
                 decision=form.new_decision(),
             )
         obj.pk = saved.pk

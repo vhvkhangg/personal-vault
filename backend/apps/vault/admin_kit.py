@@ -12,6 +12,7 @@ import unicodedata
 from collections.abc import Iterable
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import urlencode
 from uuid import UUID
 
 from django import forms
@@ -21,12 +22,13 @@ from django.contrib.admin.views.main import ChangeList
 from django.db import transaction
 from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.urls import reverse
 
 from apps.vault import delete_guards, selectors, services
 from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
-from shared.privacy import PrivacyMode, request_mode
+from shared.privacy import PrivacyMode, handle_as_public, request_mode
 
 if TYPE_CHECKING:
     FormBase = forms.ModelForm[Any]
@@ -44,6 +46,8 @@ STALE_FORM_MESSAGE = (
     "nên chưa lưu gì. Mở lại mục này ở tab mới để xem bản mới nhất, chép phần vừa sửa "
     "sang đó rồi lưu."
 )
+PAGE_MODE_FIELD = "pv_mode"
+PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
 
 
 def record_token(rows: Iterable[Model]) -> str:
@@ -54,8 +58,9 @@ def record_token(rows: Iterable[Model]) -> str:
 
 class NamedEntryForm(FormBase):
     """A module's entry form with the primary name, asked only when adding; later names
-    go through the vault API. Subclasses set `Meta`."""
+    go through the vault API. Subclasses set `Meta`; the admin sets the form class's mode."""
 
+    mode = PrivacyMode.PUBLIC
     name = forms.CharField(
         label="Tên",
         max_length=NAME_MAX_LENGTH,
@@ -110,9 +115,8 @@ def entry_tag_choices(*, mode: PrivacyMode) -> list[tuple[str, list[tuple[UUID, 
 
 
 class TaggedEntryForm(TitledEntryForm):
-    """Edit the visible tags of a titled entry. The admin sets the form class's mode."""
+    """Edit the visible tags of a titled entry."""
 
-    mode = PrivacyMode.PUBLIC
     tags = forms.MultipleChoiceField(
         label="Tag",
         required=False,
@@ -185,10 +189,56 @@ class EntryKindChoiceField(EntryChoiceField):
 
 
 class StaleFormMixin(_EntryAdminBase):
-    """Carry a hidden token on change forms and refuse stale saves inside the save transaction."""
+    """What every page that can be edited needs: a hidden token on change forms, so a stale
+    save is refused inside the save transaction; the mode the page was made in, so a page
+    opened with the PIN is never half saved without it; and no filter but the listed ones."""
 
     def stale_token_rows(self, request: HttpRequest, obj: Any) -> Iterable[Model]:
         return (obj,)
+
+    def keep_page_mode(self, request: HttpRequest) -> HttpResponse | None:
+        """Before a posted add or change form is read: compare the mode its page was made in
+        (`PAGE_MODE_FIELD`, `admin/change_form.html`) with the mode now.
+
+        - made with the PIN, now closed: the box or the link the owner set is not in the
+          form any more, so nothing is read or saved and the PIN page opens;
+        - made without the PIN, now open: handled without it, so a hidden link the page
+          showed as empty stays as it is.
+        """
+        if request.method != "POST" or PAGE_MODE_FIELD not in request.POST:
+            return None
+        made_in, now = request.POST[PAGE_MODE_FIELD], request_mode(request)
+        if made_in == now:
+            return None
+        if now is PrivacyMode.PRIVATE:
+            handle_as_public(request)
+        elif made_in == PrivacyMode.PRIVATE:
+            messages.warning(request, PAGE_CLOSED_MESSAGE)
+            query = urlencode({"next": request.path})
+            return HttpResponseRedirect(f"{reverse('privacy-unlock')}?{query}")
+        return None
+
+    def changeform_view(
+        self, request: HttpRequest, object_id: str | None = None, form_url: str = "",
+        extra_context: dict[str, Any] | None = None,
+    ) -> Any:  # fmt: skip
+        refused = self.keep_page_mode(request)
+        if refused is not None:
+            return refused
+        return super().changeform_view(request, object_id, form_url, extra_context)
+
+    def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
+        """Only the filters the page offers. Django also takes any typed `?field__isnull=0`,
+        which would tell whether a hidden link or a hidden credit exists."""
+        field = lookup.split("__")[0]
+        for listed in (*self.get_list_filter(request), self.date_hierarchy):
+            if isinstance(listed, type) and issubclass(listed, admin.SimpleListFilter):
+                offered = lookup == listed.parameter_name
+            else:
+                offered = field == (listed[0] if isinstance(listed, tuple) else listed)
+            if offered:
+                return super().lookup_allowed(lookup, value, request)
+        return False
 
     def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
         fieldsets = list(super().get_fieldsets(request, obj))
@@ -254,11 +304,29 @@ class FormModeMixin(_EntryAdminBase):
 class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 
+    def _shows_nsfw(self, request: HttpRequest) -> bool:
+        """With the PIN, and a kind that can have the mark: the box, column and filter."""
+        return request_mode(request) is PrivacyMode.PRIVATE and can_be_nsfw(self.model.entry_kind())
+
+    def get_list_display(self, request: HttpRequest) -> Any:
+        extra = ["nsfw_mark"] if self._shows_nsfw(request) else []
+        return [*super().get_list_display(request), *extra]
+
+    def get_list_filter(self, request: HttpRequest) -> Any:
+        extra = [NSFW_FIELD] if self._shows_nsfw(request) else []
+        return [*super().get_list_filter(request), *extra]
+
+    @admin.display(description="NSFW", ordering=NSFW_FIELD)
+    def nsfw_mark(self, obj: Entry) -> str:
+        return "✓" if obj.nsfw else ""
+
     def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
-        """The module's fields, then the NSFW box: for a kind that can have the mark, or to
-        take the mark off an entry that has it. A module never lists the box itself."""
+        """The module's fields, then the NSFW box, only with the PIN: for a kind that can
+        have the mark, or to take the mark off an entry that has it. A module never lists
+        the box itself."""
         fieldsets = list(super().get_fieldsets(request, obj))
-        if can_be_nsfw(self.model.entry_kind()) or (obj is not None and obj.nsfw):
+        marked = obj is not None and obj.nsfw and request_mode(request) is PrivacyMode.PRIVATE
+        if self._shows_nsfw(request) or marked:
             title, options = fieldsets[-1]
             fieldsets[-1] = (title, {**options, "fields": (*options["fields"], NSFW_FIELD)})
         return fieldsets

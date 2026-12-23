@@ -44,13 +44,6 @@ class MediaFileMissing(VaultError):
     public_message = "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong."
 
 
-class MediaKeyMissing(VaultError):
-    public_message = (
-        "Máy này chưa có khóa ảnh: nhập PIN để thêm ảnh đầu tiên, "
-        "hoặc chờ Google Drive tải khóa về."
-    )
-
-
 class MediaCannotOpen(VaultError):
     public_message = (
         "Không mở được ảnh: tệp bị hỏng hoặc thiếu chìa khóa đã khóa ảnh. "

@@ -120,6 +120,8 @@ NOT_WRITES = {
     "load_admin_units": "the official reference list, never sent to the peer",
     "clean_place_fields": "a check", "parse_coordinates": "a value parser",
     "clean_body": "a check", "check_tag_choice": "a check",
+    "check_link_change": "a check", "holder_changes": "a check", "source_changes": "a check",
+    "refuse_clash": "a check", "refuse_second_me": "a check", "check_new_rank": "a check",
     "clean_url": "a check", "check_source_url": "a check", "check_article_url": "a check",
     "clean_summary": "a check", "fetch_message": "formats a result",
     "fetch_sources": "writes local fetch results only",

@@ -65,9 +65,10 @@ def get_credit(credit_id: UUID, *, mode: PrivacyMode) -> Credit:
 
 
 def next_position(work_id: UUID, *, mode: PrivacyMode) -> int:
-    """After the last credit this mode sees: counting hidden ones would leave a gap that
-    tells PUBLIC mode they exist."""
-    last = _visible_credits(mode=mode).filter(work_id=work_id).aggregate(n=Max("position"))["n"]
+    """After the last of all the work's credits, hidden ones too, whatever the mode: two
+    credits never share a position. It tells nothing: what is shown is a rank, never this
+    stored number."""
+    last = Credit.objects.filter(work_id=work_id).aggregate(n=Max("position"))["n"]
     return 1 if last is None else last + 1
 
 

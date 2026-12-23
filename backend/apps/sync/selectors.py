@@ -1,6 +1,6 @@
 """This machine's sync status for admin and the command (docs/modules/sync.md → Slices
 2-4): names, numbers, times, counts and fixed messages only, never a record value; and
-the conflict queue, whose records are shown in PRIVATE mode only (admin)."""
+the conflict queue, where a conflict that touches an NSFW entry shows with the PIN only."""
 
 from __future__ import annotations
 
@@ -72,7 +72,8 @@ class FolderState(StrEnum):
 @dataclass(frozen=True)
 class MachineStatus:
     name: str | None
-    waiting: int  # changes not sent yet
+    has_unsent: bool
+    waiting: int | None  # changes not sent yet; None without the PIN
     folder: str = ""  # its path; empty when none was chosen or it is not known
     folder_state: FolderState = FolderState.NONE
     folder_fixed: bool = False  # development: the folder cannot be changed
@@ -81,7 +82,8 @@ class MachineStatus:
     last_push_at: datetime | None = None
     others: list[OtherMachine] = field(default_factory=list)
     problems: list[Problem] = field(default_factory=list)
-    open_conflicts: int = 0
+    open_conflicts: int = 0  # those the mode may see
+    hidden_conflict: bool = False  # without the PIN: another one is open
     last_backup_at: datetime | None = None
     last_backup_name: str = ""
     backup_problem: str = ""
@@ -201,18 +203,16 @@ def _problems(own: str) -> list[Problem]:
 
 
 def machine_status(*, mode: PrivacyMode) -> MachineStatus:
-    """What sync has done, and where, is shown in PRIVATE mode only, like the outbox it
-    reports on."""
+    """What sync has done, and where. Without the PIN nothing in it counts records, for such
+    a number would count NSFW ones: whether changes wait is a bare yes or no over all of
+    them, and the conflicts are those the mode may see."""
     machine = Machine.objects.first()
+    unsent = vault.list_changes(mode=PrivacyMode.PRIVATE).filter(sent_at__isnull=True)
+    folder, folder_state, key_text = _folder_status()
     status = MachineStatus(
         name=None if machine is None else machine.name,
-        waiting=vault.list_changes(mode=mode).filter(sent_at__isnull=True).count(),
-    )
-    if mode is not PrivacyMode.PRIVATE:
-        return status
-    folder, folder_state, key_text = _folder_status()
-    status = replace(
-        status,
+        has_unsent=unsent.exists(),
+        waiting=unsent.count() if mode is PrivacyMode.PRIVATE else None,
         folder=folder,
         folder_state=folder_state,
         folder_fixed=settings.SYNC_DIR is not None,
@@ -220,13 +220,15 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
     )
     if machine is None:
         return status
+    open_conflicts, hidden_conflict = _open_conflicts_seen(mode=mode)
     return replace(
         status,
         sequence=machine.sequence,
         last_push_at=machine.last_push_at,
         others=_others(machine.name),
         problems=_problems(machine.name),
-        open_conflicts=Conflict.objects.filter(closed_at__isnull=True).count(),
+        open_conflicts=open_conflicts,
+        hidden_conflict=hidden_conflict,
         last_backup_at=machine.last_backup_at,
         last_backup_name=machine.last_backup_name,
         backup_problem=(
@@ -272,9 +274,8 @@ def new_here_dependents(
     mode: PrivacyMode,
     dependents: Iterable[vault.Dependent] | None = None,
 ) -> list[vault.Dependent]:
-    """Records deleting `(entity, entity_id)` would remove here that `took` does not cover."""
-    if mode is not PrivacyMode.PRIVATE:
-        return []
+    """Records deleting `(entity, entity_id)` would remove here that `took` does not cover;
+    without the PIN only those that touch no NSFW entry."""
     candidates = (
         vault.deleted_dependents(entity, entity_id, mode=mode)
         if dependents is None
@@ -309,9 +310,8 @@ def new_here_dependents(
 
 @sensitive_variables()
 def new_here_for_conflict(conflict: Conflict, *, mode: PrivacyMode) -> list[vault.Dependent]:
-    """New-here records that deleting `conflict`'s record here now would remove."""
-    if mode is not PrivacyMode.PRIVATE:
-        return []
+    """New-here records that deleting `conflict`'s record here now would remove. A conflict
+    the mode may see has none that it hides (`_apart_from_nsfw`), so the list is whole."""
     incoming = conflict.incoming_item()
     if incoming.get("record") is not None:
         return []
@@ -334,16 +334,120 @@ def _new_here_summary(items: list[vault.Dependent]) -> str:
     return " · ".join(f"{label}: {count}" for label, count in ordered)
 
 
+def _pks_here(entity: str, ids: Collection[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    """Those of `ids` that are here and that the mode may name."""
+    records = vault.records_apart_from_nsfw(entity, mode=mode)
+    return {
+        pk
+        for chunk in batched(ids, 500, strict=False)
+        for pk in records.filter(pk__in=chunk).order_by().values_list("pk", flat=True)
+    }
+
+
+@sensitive_variables()
+def _has_key_of_a_hidden_one(
+    conflict: Conflict, record: dict[str, Any] | None, *, mode: PrivacyMode
+) -> bool:
+    """Whether the version sent clashes with a record hidden here: a page about it would
+    show that record's name or id, or ask the owner to mend one they cannot find."""
+    own = record["module"] if record is not None and "entry" in record else record
+    return own is not None and vault.has_key_of_a_hidden_record(
+        own["model"], own["row"], pk=conflict.entity_id, mode=mode
+    )
+
+
+def _delete_touches_a_hidden_one(conflict: Conflict, *, mode: PrivacyMode) -> bool:
+    """Whether deleting the record here would remove a hidden one or empty its link."""
+    record = conflict.entity, conflict.entity_id
+    every = vault.dependents(*record, mode=PrivacyMode.PRIVATE)
+    return len(vault.dependents(*record, mode=mode)) < len(every)
+
+
+def _hidden_here(entity: str, ids: Collection[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    return _pks_here(entity, ids, mode=PrivacyMode.PRIVATE) - _pks_here(entity, ids, mode=mode)
+
+
+@sensitive_variables()
+def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set[UUID]:
+    """The conflicts that touch no NSFW entry, by the rule the outbox has too
+    (`vault.records_apart_from_nsfw`), for this machine's record and for the incoming one.
+    Hidden too: a delete that touches a hidden record, and a version that names a tag or
+    group hidden here or has a hidden record's unique key. Fail closed: a record that names
+    an entry unknown here, that is on neither machine any more or that this app cannot read
+    is not among them."""
+    readable: list[tuple[Conflict, dict[str, Any] | None, _Links]] = []
+    by_entity: dict[str, set[UUID]] = {}
+    named: _Links = {}
+    for conflict in conflicts:
+        with suppress(LookupError, TypeError, ValueError, ValidationError):
+            vault.records_apart_from_nsfw(conflict.entity, mode=mode)  # a kind this app knows
+            record = conflict.incoming_item()["record"]
+            links = _links(record)
+            if _has_key_of_a_hidden_one(conflict, record, mode=mode):
+                continue
+            readable.append((conflict, record, links))
+            by_entity.setdefault(conflict.entity, set()).add(conflict.entity_id)
+            for entity, ids in links.items():
+                named.setdefault(entity, set()).update(ids)
+    allowed: set[UUID] = set()  # entries here without the mark, in the trash or not
+    for chunk in batched(named.pop(vault.ENTRY_ENTITY, set()), 500, strict=False):
+        allowed.update(vault.dedup_primary_names(chunk, mode=mode))
+    hidden = {entity: _hidden_here(entity, ids, mode=mode) for entity, ids in named.items()}
+    here = {key: _pks_here(key, ids, mode=PrivacyMode.PRIVATE) for key, ids in by_entity.items()}
+    apart = {key: _pks_here(key, ids, mode=mode) for key, ids in by_entity.items()}
+
+    shown: set[UUID] = set()
+    for conflict, record, links in readable:
+        entity, is_here = conflict.entity, conflict.entity_id in here[conflict.entity]
+        if is_here and conflict.entity_id not in apart[entity]:
+            continue
+        if record is None:
+            if not is_here or _delete_touches_a_hidden_one(conflict, mode=mode):
+                continue
+        elif (
+            ("entry" in record and record["entry"].get("nsfw") is not False)
+            or not links.get(vault.ENTRY_ENTITY, set()) <= allowed
+            or any(ids & hidden.get(kind, set()) for kind, ids in links.items())
+        ):
+            continue
+        shown.add(conflict.pk)
+    return shown
+
+
+def _shown_conflicts(conflicts: QuerySet[Conflict], *, mode: PrivacyMode) -> QuerySet[Conflict]:
+    if mode is PrivacyMode.PRIVATE:
+        return conflicts
+    return conflicts.filter(pk__in=_apart_from_nsfw(conflicts, mode=mode))
+
+
 def get_conflict(conflict_id: UUID, *, mode: PrivacyMode) -> Conflict | None:
-    """One conflict, in PRIVATE mode only (it holds the other machine's record)."""
-    return list_conflicts(mode=mode).filter(pk=conflict_id).first()
+    """One conflict the mode may see; hidden and unknown look alike."""
+    return _shown_conflicts(Conflict.objects.filter(pk=conflict_id), mode=mode).first()
 
 
 def list_conflicts(*, mode: PrivacyMode) -> QuerySet[Conflict]:
-    """Every conflict, open ones first; nothing in PUBLIC mode (not even how many)."""
-    if mode is not PrivacyMode.PRIVATE:
-        return Conflict.objects.none()
-    return Conflict.objects.order_by(F("closed_at").desc(nulls_first=True), "detected_at")
+    """The conflicts, open ones first; without the PIN those that touch no NSFW entry."""
+    return _shown_conflicts(Conflict.objects.all(), mode=mode).order_by(
+        F("closed_at").desc(nulls_first=True), "detected_at"
+    )
+
+
+def _open_conflicts() -> QuerySet[Conflict]:
+    return Conflict.objects.filter(closed_at__isnull=True)
+
+
+def _open_conflicts_seen(*, mode: PrivacyMode) -> tuple[int, bool]:
+    """How many open conflicts the mode may see, and whether another one is open."""
+    conflicts = list(_open_conflicts())
+    if mode is PrivacyMode.PRIVATE:
+        return len(conflicts), False
+    shown = len(_apart_from_nsfw(conflicts, mode=mode))
+    return shown, shown < len(conflicts)
+
+
+def has_hidden_conflict(*, mode: PrivacyMode) -> bool:
+    """Whether an open conflict waits that only the PIN shows: a bare yes or no."""
+    return _open_conflicts_seen(mode=mode)[1]
 
 
 def _comparison_columns(model: type[Model], *, owner: str | None) -> list[Field[Any, Any]]:
@@ -361,7 +465,10 @@ def _entry_target(column: Field[Any, Any]) -> bool:
     return isinstance(column, ForeignKey) and isinstance(target, type) and issubclass(target, Entry)
 
 
-def _entry_id(value: object) -> UUID | None:
+type _Links = dict[str, set[UUID]]  # record ids by kind
+
+
+def _record_id(value: object) -> UUID | None:
     if value not in (None, ""):
         with suppress(ValueError):
             return UUID(str(value))
@@ -369,20 +476,22 @@ def _entry_id(value: object) -> UUID | None:
 
 
 @sensitive_variables()
-def _linked_entry_ids(record: dict[str, Any] | None) -> set[UUID]:
+def _links(record: dict[str, Any] | None) -> _Links:
+    """The other records a version names, by kind (an entry of any module: `ENTRY_ENTITY`)."""
     children = record.get("children", {}) if record is not None else {}
-    ids: set[UUID] = set()
+    links: _Links = {}
     for label, rows in rows_of(record).items():
         model = django_apps.get_model(label)
         owner = entry_link(model) if label in children else None
         for column in _comparison_columns(model, owner=owner):
-            if _entry_target(column):
-                ids.update(
-                    entry_id
-                    for row in rows
-                    if (entry_id := _entry_id(row.get(column.attname))) is not None
-                )
-    return ids
+            target = column.related_model
+            if not (isinstance(target, type) and issubclass(target, Model)):
+                continue
+            entity = vault.ENTRY_ENTITY if _entry_target(column) else target._meta.label_lower
+            ids = {found for row in rows if (found := _record_id(row.get(column.attname)))}
+            if ids:
+                links.setdefault(entity, set()).update(ids)
+    return links
 
 
 @dataclass(frozen=True)
@@ -392,10 +501,10 @@ class _ConflictLinks:
 
     @sensitive_variables()
     def name_of(self, column: ForeignKey[Any, Any], value: object) -> str:
-        if self.mode is not PrivacyMode.PRIVATE:
-            return str(value)
+        """The name of the linked record. One not here or hidden from the mode: an entry
+        reads "(chưa có ở máy này)", any other record its id."""
         if _entry_target(column):
-            entry_id = _entry_id(value)
+            entry_id = _record_id(value)
             if entry_id is not None:
                 return self.primary_names.get(entry_id, "(chưa có ở máy này)")
             return str(value)
@@ -405,7 +514,8 @@ class _ConflictLinks:
             names = [name for name in ("name", "name_vi", "code") if name in fields]
             if names:
                 with suppress(ValidationError):  # a held record may outlive an older schema
-                    row = target._default_manager.filter(pk=value).values_list(*names).first()
+                    known = vault.records_apart_from_nsfw(target._meta.label_lower, mode=self.mode)
+                    row = known.filter(pk=value).values_list(*names).first()
                     if row is not None:
                         return next((str(name) for name in row if name), str(value))
         return str(value)
@@ -498,7 +608,9 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
     here_record = _current_record(conflict.entity, conflict.entity_id)
     incoming = conflict.incoming_item()
     there_record = incoming["record"]
-    ids = _linked_entry_ids(here_record) | _linked_entry_ids(there_record)
+    ids = set[UUID]().union(
+        *(_links(record).get(vault.ENTRY_ENTITY, ()) for record in (here_record, there_record))
+    )
     links = _ConflictLinks(mode, vault.dedup_primary_names(ids, mode=mode))
     here, there = _flat(here_record, links=links), _flat(there_record, links=links)
     absent = _ShownValue("—", "")

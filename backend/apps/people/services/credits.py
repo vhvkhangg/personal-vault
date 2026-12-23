@@ -9,7 +9,7 @@ person (docs/modules/sync.md → Slice 1).
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -46,14 +46,6 @@ class InvalidCredit(VaultError, ValueError):
     )
 
 
-class CreditOrderNeedsPrivateMode(VaultError):
-    """The order of a work's credits changes in PRIVATE mode only: PUBLIC mode cannot see
-    the hidden credits, so a move there would reorder them without telling (as for a
-    film's source)."""
-
-    public_message = "Nhập PIN để đổi thứ tự người tham gia."
-
-
 class DuplicateCredit(VaultError):
     """This person already has this role in this work."""
 
@@ -80,20 +72,43 @@ def _rank(value: object) -> int:
     return value
 
 
+def check_new_rank(work_id: UUID, position: object, *, mode: PrivacyMode) -> tuple[int, int]:
+    """(rank asked for, rank after the last credit this mode sees) for a new credit; None
+    asks for the last. The admin form shows the same rule as a form error."""
+    last = len(selectors.credits_in_order(work_id, mode=mode)) + 1
+    rank = last if position is None else _rank(position)
+    if mode is not PrivacyMode.PRIVATE and rank > last:
+        raise InvalidCredit
+    return rank, last
+
+
+def _numbers(order: list[Credit], *, mode: PrivacyMode) -> Iterable[int]:
+    """The stored positions the credits take in this new order. With the PIN all are
+    numbered 1, 2, 3… again; without it they share the positions they already had, so a
+    credit this mode does not see stays where it is among them."""
+    if mode is PrivacyMode.PRIVATE:
+        return range(1, len(order) + 1)
+    others = Credit.objects.filter(work_id=order[0].work_id).exclude(pk__in=[c.pk for c in order])
+    taken = set(others.values_list("position", flat=True))
+    numbers: list[int] = []
+    for number in sorted(c.position for c in order):
+        if numbers and number <= numbers[-1]:  # two machines gave the same one: take a free one
+            number = numbers[-1] + 1
+            while number in taken:
+                number += 1
+        numbers.append(number)
+    return numbers
+
+
 def _move(credit: Credit, rank: int, *, mode: PrivacyMode) -> None:
-    """Put the credit at this rank (PRIVATE mode) and number the work's credits 1, 2, 3…
-    again; each credit that moves records its change."""
+    """Put the credit at this rank among those this mode sees; each credit whose position
+    changes records its change."""
     order = [c for c in selectors.credits_in_order(credit.work_id, mode=mode) if c.pk != credit.pk]
     order.insert(min(rank, len(order) + 1) - 1, credit)
-    for number, each in enumerate(order, start=1):
+    for number, each in zip(_numbers(order, mode=mode), order, strict=True):
         if each.position != number:
             each.position = number
             vault.save_record(each, fields=["position"])
-
-
-def _refuse_public_move(*, mode: PrivacyMode) -> None:
-    if mode is not PrivacyMode.PRIVATE:
-        raise CreditOrderNeedsPrivateMode
 
 
 @contextmanager
@@ -116,16 +131,11 @@ def add_credit(
     position: int | None = None,
 ) -> Credit:
     """Credit a person of any role in a story or a film, after the last credit this
-    mode sees, or at `position` (a rank; another place than the last needs PRIVATE mode)."""
+    mode sees, or at `position` (a rank)."""
     work = selectors.get_work(work_id, mode=mode)
     person = selectors.get_person(person_id, mode=mode)
     cleaned = check_credit(kind=work.kind, role=role, character=character)
-    last = len(selectors.credits_in_order(work.pk, mode=mode)) + 1
-    rank = last if position is None else _rank(position)
-    if mode is not PrivacyMode.PRIVATE and rank > last:
-        raise InvalidCredit
-    if rank < last:
-        _refuse_public_move(mode=mode)
+    rank, last = check_new_rank(work.pk, position, mode=mode)
     credit = Credit(
         work=work,
         person=person,
@@ -174,14 +184,12 @@ def update_credit(credit_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, o
     if set(changes) - CREDIT_FIELDS:
         raise InvalidCredit
     # The position is a rank, compared with the one this mode sees: resending what is
-    # shown writes nothing; a move needs PRIVATE mode (`_move`).
+    # shown writes nothing.
     rank = None
     if "position" in changes:
         rank = _rank(changes["position"])
         if rank == selectors.rank_of(credit.pk, mode=mode):
             rank = None
-        else:
-            _refuse_public_move(mode=mode)
     role = changes.get("role", credit.role)
     character = changes.get("character", credit.character)
     work = selectors.get_work(credit.work_id, mode=mode)

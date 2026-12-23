@@ -23,7 +23,6 @@ from apps.reader import selectors, services, sources
 from apps.reader.models import BROKEN_LINK_STATUSES, LinkStatus, Page, PageHeading, PageLink
 from shared.clock import SystemClock, local_text
 from shared.markdown.frontmatter import frontmatter_text
-from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     from django.contrib.admin.filters import _ListFilterChoices
@@ -231,15 +230,12 @@ class PageAdmin(_ReadOnly, PageAdminBase):
             *super().get_urls(),
         ]
 
-    def _require_pin(self, request: HttpRequest) -> None:
-        """The whole admin is behind the PIN (docs/privacy.md → Django admin)."""
-        if request_mode(request) is not PrivacyMode.PRIVATE or not self.has_view_permission(
-            request
-        ):
+    def _require_view(self, request: HttpRequest) -> None:
+        if not self.has_view_permission(request):
             raise PermissionDenied
 
     def read_view(self, request: HttpRequest, page_id: UUID | None = None) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         context = self.admin_site.each_context(request)
         context.update(tree=selectors.page_tree(), is_nav_sidebar_enabled=False)
         status = 200
@@ -264,7 +260,7 @@ class PageAdmin(_ReadOnly, PageAdminBase):
         return TemplateResponse(request, "reader/read.html", context, status=status)
 
     def scan_view(self, request: HttpRequest) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         try:
             message = services.scan_ideaverse(now=_clock.now())
         except services.ReaderError as error:

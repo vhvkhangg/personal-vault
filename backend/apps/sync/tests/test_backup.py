@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.test import Client
 from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
@@ -309,12 +310,14 @@ def test_backup_command_prints_the_filename(target: Path) -> None:
     assert SECRET not in output.getvalue()
 
 
-def test_admin_backup_and_its_status_are_private(target: Path) -> None:
+@pytest.mark.parametrize("mode", list(PrivacyMode))
+def test_admin_backup_and_its_status_work_in_both_modes(target: Path, mode: PrivacyMode) -> None:
     make_fiction("Truyện CANARY-PRIVATE")
     client = make_owner_client()
-    assert client.post(BUTTON).status_code == 302
+    assert Client().post(BUTTON)["Location"].startswith("/admin/login/")
     assert not target.exists()
-    unlock(client)
+    if mode is PrivacyMode.PRIVATE:
+        unlock(client)
     assert client.get(BUTTON).status_code == 405
     assert client.post(BUTTON)["Location"] == STATUS
     [file] = target.iterdir()
@@ -323,9 +326,8 @@ def test_admin_backup_and_its_status_are_private(target: Path) -> None:
     assert file.name in page
     assert SECRET not in page
     assert "CANARY-PRIVATE" not in page
-    status = selectors.machine_status(mode=PrivacyMode.PUBLIC)
-    assert not status.last_backup_name
-    assert status.last_backup_at is None
+    status = selectors.machine_status(mode=mode)
+    assert status.last_backup_name == file.name
     assert not status.backup_problem
 
 

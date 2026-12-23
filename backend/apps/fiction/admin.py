@@ -120,7 +120,7 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
                 names=[vault.NewName(data["name"], NameLanguage.VI)],
                 format=values["format"],
                 chapter_count=values["chapter_count"],
-                nsfw=data["nsfw"],
+                nsfw=data.get("nsfw", False),
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk

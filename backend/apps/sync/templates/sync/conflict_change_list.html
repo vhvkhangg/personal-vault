@@ -1,0 +1,4 @@
+{% extends "admin/change_list.html" %}
+{% block content_title %}{{ block.super }}
+{% if hidden_conflict %}<p>{% include "sync/_hidden_conflict.html" %}</p>{% endif %}
+{% endblock %}

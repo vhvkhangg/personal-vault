@@ -15,9 +15,10 @@ from uuid import UUID
 
 from django.utils import timezone
 
+from apps.portability.entry_columns import NSFW_COLUMN, cell_text
 from apps.portability.exporters import EXPORTERS, Exporter
 from apps.portability.importers import IMPORTERS, CheckedRow, ImportContext, Importer, RowError
-from apps.portability.markdown import read_upload
+from apps.portability.markdown import CANNOT_BE_NSFW, read_upload
 from apps.portability.parse import (
     Cell,
     FileError,
@@ -25,10 +26,12 @@ from apps.portability.parse import (
     RawRow,
     Upload,
     heading_key,
+    parse_yes_no,
     upload_digest,
 )
 from apps.portability.render import markdown_file, summary_line
 from apps.vault import selectors as vault
+from apps.vault.models import Entry
 from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
@@ -89,8 +92,7 @@ def export_module(
     )
 
 
-class ImportNeedsPrivateMode(VaultError):
-    public_message = "Nhập PIN để nhập dữ liệu."
+NSFW_ROW_NEEDS_PIN = "Mục NSFW: nhập PIN để nhập."
 
 
 class RowStatus(StrEnum):
@@ -121,10 +123,15 @@ class PreviewRow:
     ticked: bool
     matches: list[vault.NameMatch]
     errors: list[RowError]
+    note: str = ""  # without the PIN: the fixed text of a match with a hidden entry
 
     @property
     def status_label(self) -> str:
         return STATUS_LABELS[self.status]
+
+    @property
+    def needs_pin(self) -> bool:
+        return any(error.message == NSFW_ROW_NEEDS_PIN for error in self.errors)
 
 
 @dataclass(frozen=True)
@@ -146,6 +153,16 @@ class Preview:
     @property
     def error_count(self) -> int:
         return sum(len(row.errors) for row in self.rows)
+
+    @property
+    def nsfw_count(self) -> int:
+        """The rows that only wait for the PIN."""
+        return sum(row.needs_pin for row in self.rows)
+
+    @property
+    def file_error_count(self) -> int:
+        """The errors to correct in the file."""
+        return self.error_count - self.nsfw_count
 
     @property
     def first_column(self) -> str:
@@ -213,20 +230,49 @@ def _row_cells(
     return cells, errors
 
 
+def _nsfw_error(row: RawRow, cells: Mapping[str, Cell], errors: list[RowError]) -> RowError | None:
+    """The one error a row that says NSFW shows without the PIN; None for a normal row.
+    Anything but a clear "no" counts: a mark the app cannot read may mean yes."""
+    if CANNOT_BE_NSFW in row.problems:
+        return RowError(None, CANNOT_BE_NSFW)
+    column = NSFW_COLUMN.heading
+    unreadable = any(error.column == column for error in errors)
+    if unreadable or parse_yes_no(cell_text(cells, column)) is not False:
+        return RowError(column, NSFW_ROW_NEEDS_PIN)
+    return None
+
+
+def _unnamed_row(row: RawRow, errors: list[RowError], *, file_kind: FileKind) -> PreviewRow:
+    """A row that is or may be NSFW, without the PIN: its place in the upload and what is
+    wrong. A Markdown file's name is the title, so its number stands for it."""
+    is_file = file_kind is FileKind.MARKDOWN
+    label = f"{_row_label(file_kind)} {row.number}" if is_file else row.label
+    return PreviewRow(row.number, label, "", RowStatus.ERROR, False, [], errors)
+
+
 def _matches(
     names: list[str], *, kind: str, mode: PrivacyMode
-) -> tuple[RowStatus, list[vault.NameMatch]]:
+) -> tuple[RowStatus, list[vault.NameMatch], str]:
+    """The status, the entries this mode sees, and the fixed text when a hidden one of the
+    kind matches (docs/privacy.md → Dedup)."""
     exact: dict[UUID, vault.NameMatch] = {}
     similar: dict[UUID, vault.NameMatch] = {}
+    hidden_exact = hidden_similar = False
     for name in names:
-        found = vault.find_duplicates(name, kind=kind, mode=mode)
+        found = vault.find_duplicates(
+            name, kind=kind, mode=mode, hidden_among=Entry.objects.filter(kind=kind)
+        )
         exact.update((match.entry_id, match) for match in found.exact)
         similar.update((match.entry_id, match) for match in found.similar)
-    if exact:
-        return RowStatus.EXISTS, list(exact.values())
-    if similar:
-        return RowStatus.SIMILAR, list(similar.values())
-    return RowStatus.NEW, []
+        hidden_exact |= found.nsfw_exact
+        hidden_similar |= found.nsfw_similar
+    if exact or hidden_exact:
+        note = vault.NSFW_EXACT_MESSAGE if hidden_exact else ""
+        return RowStatus.EXISTS, list(exact.values()), note
+    if similar or hidden_similar:
+        note = vault.NSFW_SIMILAR_MESSAGE if hidden_similar else ""
+        return RowStatus.SIMILAR, list(similar.values()), note
+    return RowStatus.NEW, [], ""
 
 
 def _fingerprint(
@@ -242,6 +288,7 @@ def _fingerprint(
             row.status,
             [(match.entry_id.hex, match.name, match.in_trash) for match in row.matches],
             [error.message for error in row.errors],
+            row.note,
             [ref.hex for ref in item.references],
         )
         for row, item in zip(rows, checked, strict=True)
@@ -255,8 +302,8 @@ def _fingerprint(
 
 
 def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview:
-    if mode is not PrivacyMode.PRIVATE:
-        raise ImportNeedsPrivateMode(ImportNeedsPrivateMode.public_message)
+    """What the file would do. Without the PIN a row that says NSFW, or that could not be
+    laid out, is an error without a name, and nothing else in it is read."""
     importer = IMPORTERS.get(module)
     columns = _column_keys(importer)
     raw = read_upload(
@@ -272,6 +319,14 @@ def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview
     checked: list[CheckedRow] = []
     for row in raw.rows:
         cells, errors = _row_cells(row, importer, headings)
+        if mode is not PrivacyMode.PRIVATE:
+            refused = _nsfw_error(row, cells, errors)
+            # The mark of a row the reader could not lay out cannot be trusted.
+            if refused is not None or row.problems or None in row.issues:
+                shown = errors if refused is None else [refused]
+                rows.append(_unnamed_row(row, shown, file_kind=upload.file_kind))
+                checked.append(CheckedRow(None, [], []))
+                continue
         values = (
             CheckedRow(None, [], [])
             if row.problems and not row.cells
@@ -279,7 +334,7 @@ def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview
         )
         invalid = {error.column for error in errors}
         errors.extend(error for error in values.errors if error.column not in invalid)
-        status, matches = _matches(values.names, kind=importer.kind, mode=mode)
+        status, matches, note = _matches(values.names, kind=importer.kind, mode=mode)
         if errors:
             status = RowStatus.ERROR
         for name in values.names:
@@ -294,6 +349,7 @@ def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview
                 status in (RowStatus.NEW, RowStatus.SIMILAR),
                 matches,
                 errors,
+                note,
             )
         )
         checked.append(values)

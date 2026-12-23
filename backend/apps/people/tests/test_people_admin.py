@@ -1,8 +1,9 @@
-"""People admin writes through the services (PRIVATE-mode tool)."""
+"""People admin writes through the services."""
 
 import pytest
 from django.test import Client
 
+from apps.people import services
 from apps.people.models import Person, PersonRole, Relationship, RelationshipKind
 from apps.people.tests.factories import T0, link, make_person
 from apps.vault import services as vault
@@ -140,3 +141,56 @@ def test_admin_explains_the_invalid_person_detail(
     assert list(response.context["adminform"].form.errors[field]) == [
         constraint.violation_error_message
     ]
+
+
+@pytest.mark.django_db
+def test_a_relationship_edited_into_a_kind_the_pair_has_is_a_form_error(
+    admin_client: Client,
+) -> None:
+    a, b = make_person("Người A"), make_person("Người B")
+    link(a, b, kind=RelationshipKind.FRIEND)
+    family = link(a, b, kind=RelationshipKind.FAMILY)
+    url = f"/admin/people/relationship/{family.pk}/change/"
+    form = {**change_token(admin_client, url), "in_contact": "on", "description": ""}
+    refused = admin_client.post(url, {**form, "kind": RelationshipKind.FRIEND})
+    assert refused.status_code == 200
+    assert services.DuplicateRelationship.public_message in refused.content.decode()
+    assert admin_client.post(url, {**form, "kind": RelationshipKind.FAMILY}).status_code == 302
+
+
+@pytest.mark.parametrize("trashed", [False, True])
+@pytest.mark.django_db
+def test_a_second_me_beside_a_hidden_one_gets_the_fixed_text(trashed: bool) -> None:
+    client = make_owner_client()
+    me = make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME, nsfw=True)
+    if trashed:
+        vault.trash_entry(me.pk, mode=PrivacyMode.PRIVATE, now=T0)
+    writer = make_person("Nhà văn")
+    url = f"/admin/people/person/{writer.pk}/change/"
+    # A wrong birthday beside it changes nothing about the answer.
+    for wrong_day in ({}, {"birth_day": 31, "birth_month": 2}):
+        form = {**EMPTY, "role": PersonRole.ME, **wrong_day}
+        for page, extra in (
+            ("/admin/people/person/add/", {"name": "Tôi"}),
+            (url, change_token(client, url)),
+        ):
+            refused = client.post(page, {**form, **extra})
+            assert refused.status_code == 200
+            assert refused.context["adminform"].form.errors["role"] == [
+                services.HiddenMeExists.public_message
+            ]
+            html = refused.content.decode()
+            assert services.OnlyOneMe.public_message not in html
+            assert "CANARY-PRIVATE" not in html
+    unlock(client)  # with the PIN the plain answer, once
+    seen = client.post("/admin/people/person/add/", {**EMPTY, "name": "Tôi", "role": PersonRole.ME})
+    assert seen.content.decode().count(services.OnlyOneMe.public_message) == 1
+    assert Person.objects.filter(role=PersonRole.ME).count() == 1
+
+
+@pytest.mark.django_db
+def test_me_can_be_edited_in_admin(admin_client: Client) -> None:
+    me = make_person("Tôi", role=PersonRole.ME)
+    url = f"/admin/people/person/{me.pk}/change/"
+    form = {**change_token(admin_client, url), **EMPTY, "role": PersonRole.ME, "note": "Mới"}
+    assert admin_client.post(url, form).status_code == 302

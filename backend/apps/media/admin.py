@@ -135,6 +135,9 @@ class MediaAdmin(StaleFormMixin, AdminBase):
     ) -> HttpResponse:  # fmt: skip
         if not self.has_add_permission(request):
             raise PermissionDenied
+        refused = self.keep_page_mode(request)  # as on the other add pages
+        if refused is not None:
+            return refused
         mode = request_mode(request)
         form = (
             AddMediaForm(request.POST, request.FILES, mode=mode)

@@ -1,0 +1,8 @@
+{% extends "admin/change_form.html" %}
+{% comment %}
+Django's add and change page plus the mode the page was made in (apps.users is listed before
+django.contrib.admin, so this template is found first and extends the original). The admin
+compares it with the mode at the time of saving: `StaleFormMixin.keep_page_mode`.
+{% endcomment %}
+
+{% block form_top %}<input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">{{ block.super }}{% endblock %}

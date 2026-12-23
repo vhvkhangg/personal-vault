@@ -190,22 +190,22 @@ def test_the_page_counts_the_images_whose_key_is_not_kept_until_a_backup_keeps_i
     page = client.get(PAGE).content.decode()
     assert f"<p>{_note(3)}</p>" in page
     assert page.index("Bản sao lưu gần nhất") < page.index(all_here) < page.index(_note(3))
-    assert key_note(mode=PUBLIC) is None
-    assert hooks.page_notes(mode=PUBLIC) == []
-    assert selectors.machine_status(mode=PUBLIC).notes == []
+    public = selectors.machine_status(mode=PUBLIC).notes
+    assert public == hooks.page_notes(mode=PUBLIC)
+    assert public[1] == _note(3).replace("3 ảnh", "một số ảnh")  # the same line, no number
 
     services.backup_now(now=NOW + timedelta(minutes=1))
     assert key_note(mode=PRIVATE) is None
     assert "Chưa sao lưu được chìa khóa" not in client.get(PAGE).content.decode()
 
 
-def test_public_mode_asks_no_note_even_when_a_hook_would_answer(
-    base: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mode", list(PrivacyMode))
+def test_a_hook_is_told_the_mode_its_lines_are_for(
+    base: Path, monkeypatch: pytest.MonkeyPatch, mode: PrivacyMode
 ) -> None:
     monkeypatch.setattr(hooks, "_hooks", {})
-    _register("synthetic", notes=lambda *, mode: ["CANARY-PRIVATE"])
-    assert selectors.machine_status(mode=PRIVATE).notes == ["CANARY-PRIVATE"]
-    assert selectors.machine_status(mode=PUBLIC).notes == []
+    _register("synthetic", notes=lambda *, mode: [mode.value])
+    assert selectors.machine_status(mode=mode).notes == [mode.value]
 
 
 # --- the line on the pictures kept on this machine (S6b) ----------------------------------------
@@ -283,12 +283,14 @@ def test_the_page_says_when_the_disk_is_too_full_to_go_on(
 
 
 @pytest.mark.parametrize("has_copies", [True, False])
-def test_public_mode_has_no_picture_line(base: Path, has_copies: bool) -> None:
+def test_the_picture_line_has_no_number_without_the_pin(base: Path, has_copies: bool) -> None:
     _add()
     if not has_copies:
         drop_copies()
-    assert picture_note(mode=PUBLIC) is None
-    assert page_notes(mode=PUBLIC) == hooks.page_notes(mode=PUBLIC) == []
+    line = picture_note(mode=PUBLIC)
+    assert page_notes(mode=PUBLIC) == hooks.page_notes(mode=PUBLIC) == [line]
+    assert ("đã giữ đủ" in line, "còn ảnh chưa có" in line) == (has_copies, not has_copies)
+    assert not any(character.isdigit() for character in line)
 
 
 def test_the_page_opens_without_the_lines_of_a_hook_that_fails(

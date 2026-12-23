@@ -1,5 +1,4 @@
 from datetime import date
-from urllib.parse import unquote_plus
 
 import pytest
 from django.test import Client
@@ -136,15 +135,15 @@ def test_wallet_search_dedup_and_export_without_the_pin() -> None:
     assert "-0.05 USD" in exported
 
 
-def _private_admin() -> Client:
+def _admin() -> Client:
+    """The admin after the login: money needs no PIN."""
     client = make_owner_client()
-    assert client.get("/admin/finance/wallet/").status_code == 302
-    unlock(client)
+    assert client.get("/admin/finance/wallet/").status_code == 200
     return client
 
 
 def test_wallet_admin_parses_currency_and_trashes() -> None:
-    client = _private_admin()
+    client = _admin()
     url = "/admin/finance/wallet/"
     payload = {
         "name": f"Admin {MARK}",
@@ -180,10 +179,12 @@ def test_wallet_admin_parses_currency_and_trashes() -> None:
 
 
 def test_wallet_admin_takes_the_nsfw_mark_off_a_wallet_that_has_it() -> None:
-    client = _private_admin()
+    client = _admin()
     wallet = make_wallet("Ví CANARY-PRIVATE")
     force_nsfw(wallet)
     url = f"/admin/finance/wallet/{wallet.pk}/change/"
+    assert client.get(url).status_code == 302  # hidden without the PIN: an unknown id
+    unlock(client)
     page = client.get(url)
     assert page.context["adminform"].form["nsfw"].value() is True
     unticked = {
@@ -200,7 +201,7 @@ def test_wallet_admin_takes_the_nsfw_mark_off_a_wallet_that_has_it() -> None:
 
 
 def test_category_admin_uses_services_for_tree_writes() -> None:
-    client = _private_admin()
+    client = _admin()
     top = make_category("Cha")
     income = make_category("Thu", flow=CategoryFlow.INCOME)
     url = "/admin/finance/category/"
@@ -231,7 +232,7 @@ def test_category_admin_uses_services_for_tree_writes() -> None:
 
 
 def test_wallet_admin_add_defaults_and_shows_service_validation() -> None:
-    client = _private_admin()
+    client = _admin()
     url = "/admin/finance/wallet/add/"
     form = client.get(url).context["adminform"].form
     assert str(form["currency"].label).casefold() == "tiền tệ"
@@ -260,7 +261,7 @@ def test_wallet_admin_add_defaults_and_shows_service_validation() -> None:
 
 
 def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
-    client = _private_admin()
+    client = _admin()
     usd, vnd = currency_id("USD"), currency_id("VND")
     opened_on = date(2024, 3, 1)
     wallet = make_wallet(currency_id=usd, opening_balance="1500000.00", opened_on=opened_on)
@@ -344,7 +345,7 @@ def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
 
 
 def test_wallet_admin_orders_filters_and_shows_grouped_balances() -> None:
-    client = _private_admin()
+    client = _admin()
     bank = make_wallet(
         "Ngân hàng",
         wallet_type=WalletType.BANK,
@@ -369,7 +370,7 @@ def test_wallet_admin_orders_filters_and_shows_grouped_balances() -> None:
 
 
 def test_wallet_admin_currency_filter_offers_only_currencies_of_live_wallets() -> None:
-    client = _private_admin()
+    client = _admin()
     vnd, usd = currency_id("VND"), currency_id("USD")
     make_wallet(currency_id=vnd)
     closed = make_wallet(currency_id=usd)
@@ -386,7 +387,7 @@ def test_wallet_admin_currency_filter_offers_only_currencies_of_live_wallets() -
 
 
 def test_wallet_admin_refuses_filter_counts_even_when_requested() -> None:
-    client = _private_admin()
+    client = _admin()
     make_wallet()
     page = client.get("/admin/finance/wallet/", {"_facets": "1"})
     assert page.status_code == 200
@@ -394,7 +395,7 @@ def test_wallet_admin_refuses_filter_counts_even_when_requested() -> None:
 
 
 def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> None:
-    client = _private_admin()
+    client = _admin()
     root_d_stroke = make_category("Đèn")
     root_d = make_category("Dừa")
     child = make_category("Ô mai", parent_id=root_d.pk)
@@ -422,17 +423,11 @@ def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> Non
     assert not root_form.fields["parent"].queryset.exists()
 
 
-def test_category_admin_delete_confirmation_names_children_after_the_pin() -> None:
+def test_category_admin_delete_confirmation_names_children() -> None:
     top = make_category("Cha")
     child = make_category("Con <b>thử</b>", parent_id=top.pk)
     url = f"/admin/finance/category/{top.pk}/delete/"
     client = make_owner_client()
-    public = client.get(url)
-    assert public.status_code == 302
-    location = unquote_plus(public["Location"])
-    assert top.name not in location
-    assert child.name not in location
-    unlock(client)
     confirm = client.post(url, {"post": "yes"})
     assert confirm.status_code == 200
     assert child.name in confirm.context["protected"]
@@ -442,7 +437,7 @@ def test_category_admin_delete_confirmation_names_children_after_the_pin() -> No
 
 
 def test_category_admin_name_error_matches_the_api() -> None:
-    client = _private_admin()
+    client = _admin()
     existing = make_category("Trùng")
     posted = {"name": existing.name, "flow": "expense"}
     result = client.post("/api/categories", posted, content_type=FORMAT)

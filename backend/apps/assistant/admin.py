@@ -24,7 +24,6 @@ from apps.assistant.retrieval import Source
 from apps.assistant.vectors import NOT_CONFIGURED, start_vectors, vector_status
 from apps.reader.selectors import PageNotFound, get_page, page_tree
 from apps.vault.services import rebuild_search_index
-from shared.privacy import PrivacyMode, request_mode
 from shared.text import grouped_integer
 
 if TYPE_CHECKING:
@@ -67,15 +66,12 @@ class ChunkAdmin(ChunkAdminBase):
             path("answer/<uuid:job_id>/stop/", stop, name="assistant_chunk_answer_stop"),
         ]
 
-    def _require_pin(self, request: HttpRequest) -> None:
-        """The whole admin is behind the PIN (docs/privacy.md → Django admin)."""
-        if request_mode(request) is not PrivacyMode.PRIVATE or not self.has_view_permission(
-            request
-        ):
+    def _require_view(self, request: HttpRequest) -> None:
+        if not self.has_view_permission(request):
             raise PermissionDenied
 
     def search_view(self, request: HttpRequest) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         try:
             scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
         except ValueError:
@@ -108,7 +104,7 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/search.html", context)
 
     def lookup_view(self, request: HttpRequest, page_id: UUID) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         context = self._reader_context(request)
         try:
             lookup = lookup_page(page_id)
@@ -133,7 +129,7 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/lookup.html", context)
 
     def vectors_view(self, request: HttpRequest) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         if settings.OLLAMA_URL is None:
             self.message_user(request, NOT_CONFIGURED, level=messages.ERROR)
         else:
@@ -142,7 +138,7 @@ class ChunkAdmin(ChunkAdminBase):
         return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
 
     def reindex_view(self, request: HttpRequest) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         rebuild_search_index()
         self.message_user(
             request, "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền."
@@ -150,7 +146,7 @@ class ChunkAdmin(ChunkAdminBase):
         return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
 
     def ask_view(self, request: HttpRequest) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         question = request.POST.get("question", "")
         try:
             scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
@@ -196,7 +192,7 @@ class ChunkAdmin(ChunkAdminBase):
         }
 
     def answer_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         context = self._reader_context(request)
         try:
             context.update(_answer_context(answers.get_answer(job_id)))
@@ -205,7 +201,7 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/answer.html", context)
 
     def answer_part_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         try:
             context = _answer_context(answers.get_answer(job_id))
         except answers.AnswerNotFound:
@@ -215,7 +211,7 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/answer_part.html", context)
 
     def stop_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
-        self._require_pin(request)
+        self._require_view(request)
         try:
             answers.stop_answer(job_id)
         except answers.AnswerNotFound:

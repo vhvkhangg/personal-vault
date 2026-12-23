@@ -26,7 +26,7 @@ from apps.portability.parse import (
     UploadFile,
     upload_digest,
 )
-from apps.portability.selectors import ImportNeedsPrivateMode, Preview, preview_import
+from apps.portability.selectors import Preview, preview_import
 from apps.portability.services import (
     ImportHasErrors,
     NothingChosen,
@@ -122,8 +122,6 @@ def _upload(request: HttpRequest, importer: Importer) -> HttpResponse:
         preview = preview_import(importer.module, mode=request_mode(request), upload=upload)
     except FileError as error:
         return _page(request, importer, message=error.message)
-    except ImportNeedsPrivateMode as error:
-        return _page(request, importer, message=error.public_message)
     request.session[SESSION_KEY] = {
         "module": importer.module,
         "file_kind": upload.file_kind.value,
@@ -186,13 +184,13 @@ def _confirm(request: HttpRequest, importer: Importer) -> HttpResponse:
             fingerprint=request.POST.get("fingerprint", ""),
         )
     except PreviewChanged as error:
-        return _page(request, importer, preview=error.preview, message=error.public_message)
+        # The PIN ended meanwhile: the NSFW notice says what to do, and "Nhập" is off.
+        message = "" if error.preview.nsfw_count else error.public_message
+        return _page(request, importer, preview=error.preview, message=message)
     except (ImportHasErrors, RowWriteFailed) as error:
         return _page(request, importer, preview=error.preview)
     except NothingChosen as error:
         return _page(request, importer, preview=error.preview, message=error.public_message)
-    except ImportNeedsPrivateMode as error:
-        return _page(request, importer, message=error.public_message)
     except FileError as error:
         request.session.pop(SESSION_KEY, None)
         return _page(request, importer, message=error.message)
@@ -200,10 +198,23 @@ def _confirm(request: HttpRequest, importer: Importer) -> HttpResponse:
     return _page(request, importer, message=result.message, success=True)
 
 
+def _show_waiting(request: HttpRequest, importer: Importer) -> HttpResponse:
+    """The page, with the preview of the file that waits for it, if any: after the PIN page
+    the owner is back here and uploads nothing twice."""
+    waiting = _waiting(request, importer.module, now=clock.now())
+    if waiting is None:
+        return _page(request, importer)
+    try:
+        preview = preview_import(importer.module, mode=request_mode(request), upload=waiting)
+    except FileError as error:
+        return _page(request, importer, message=error.message)
+    return _page(request, importer, preview=preview)
+
+
 def import_view(request: HttpRequest, module: str) -> HttpResponse:
     importer = _importer(module)
     if request.method == "GET":
-        return _page(request, importer)
+        return _show_waiting(request, importer)
     if request.method != "POST":
         return HttpResponseNotAllowed(["GET", "POST"])
     match request.POST.get("action"):

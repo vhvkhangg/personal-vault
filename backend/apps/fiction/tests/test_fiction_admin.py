@@ -1,4 +1,4 @@
-"""Story admin writes through the services (PRIVATE-mode tool)."""
+"""Story admin writes through the services."""
 
 import pytest
 from django.test import Client

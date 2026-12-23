@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -17,7 +18,7 @@ from apps.people.models import Credit, CreditRole, Person, PersonRole
 from apps.people.services import DuplicateCredit, InvalidCredit
 from apps.people.tests.factories import PRIVATE, T0, make_person
 from apps.vault import services as vault
-from apps.vault.models import Entry
+from apps.vault.models import Entry, SyncChange
 from apps.vault.selectors import EntryNotFound
 from shared.privacy import PrivacyMode
 
@@ -142,13 +143,17 @@ def test_hidden_ends_are_not_found_in_public_mode() -> None:
 
 
 @pytest.mark.django_db
-def test_a_new_position_counts_only_the_credits_this_mode_sees() -> None:
+def test_a_new_credit_goes_after_the_hidden_ones_too() -> None:
     movie = make_film()
     credit(movie, make_person("Bí mật CANARY-PRIVATE", nsfw=True), "actor")
-    seen = services.add_credit(
+    services.add_credit(
         movie.pk, mode=PUBLIC, person_id=make_person("Công khai").pk, role=CreditRole.ACTOR
     )
-    assert seen.position == 1  # a gap would tell PUBLIC mode a hidden credit exists
+    assert shown(movie, mode=PUBLIC) == [("Công khai", "actor", 1)]  # a rank: no gap to see
+    assert shown(movie, mode=PRIVATE) == [
+        ("Bí mật CANARY-PRIVATE", "actor", 1), ("Công khai", "actor", 2),
+    ]  # fmt: skip
+    assert sorted(Credit.objects.values_list("position", flat=True)) == [1, 2]
 
 
 @pytest.mark.parametrize("with_hidden", [False, True])
@@ -164,32 +169,103 @@ def test_public_credit_add_refuses_a_rank_past_the_visible_end(with_hidden: bool
 
 
 @pytest.mark.django_db
-def test_resending_the_shown_rank_writes_nothing_and_a_move_needs_private_mode() -> None:
+def test_a_move_without_the_pin_leaves_the_hidden_credit_in_its_place() -> None:
     movie = make_film()
-    credit(movie, make_person("Bí mật CANARY-PRIVATE", nsfw=True), "actor")
-    first, second = make_person("A"), make_person("B")
-    shown_first = credit(movie, first, CreditRole.ACTOR)  # stored 2, shown 1 in PUBLIC
-    credit(movie, second, CreditRole.ACTOR)
-    revs = {e.pk: e.rev for e in Entry.objects.filter(pk__in=[movie.pk, first.pk])}
-    services.update_credit(shown_first.pk, mode=PUBLIC, changes={"position": 1})
-    assert Credit.objects.get(pk=shown_first.pk).position == 2  # not moved before the hidden one
-    assert {e.pk: e.rev for e in Entry.objects.filter(pk__in=revs)} == revs  # no write
-    with pytest.raises(services.CreditOrderNeedsPrivateMode):
-        services.update_credit(shown_first.pk, mode=PUBLIC, changes={"position": 2})
-    with pytest.raises(services.CreditOrderNeedsPrivateMode):  # a new one: only at the end
-        services.add_credit(
-            movie.pk, mode=PUBLIC, person_id=make_person("C").pk, role="actor", position=1
-        )
-    services.add_credit(
-        movie.pk, mode=PUBLIC, person_id=make_person("D").pk, role="actor", position=3
-    )
-    # PRIVATE mode moves a credit and numbers them again in the new order.
-    services.update_credit(shown_first.pk, mode=PRIVATE, changes={"position": 4})
+    credit(movie, make_person("A"), CreditRole.ACTOR)
+    hidden = credit(movie, make_person("Bí mật CANARY-PRIVATE", nsfw=True), "actor")
+    second = credit(movie, make_person("B"), CreditRole.ACTOR)  # stored 3, shown 2 in PUBLIC
+    revs = {c.pk: c.rev for c in Credit.objects.all()}
+    services.update_credit(second.pk, mode=PUBLIC, changes={"position": 2})
+    assert {c.pk: c.rev for c in Credit.objects.all()} == revs  # the shown rank: no write
+    services.update_credit(second.pk, mode=PUBLIC, changes={"position": 1})
+    assert shown(movie, mode=PUBLIC) == [("B", "actor", 1), ("A", "actor", 2)]
     assert [name for name, _, _ in shown(movie, mode=PRIVATE)] == [
-        "Bí mật CANARY-PRIVATE", "B", "D", "A",
+        "B", "Bí mật CANARY-PRIVATE", "A",
     ]  # fmt: skip
-    assert [p for _, _, p in shown(movie, mode=PRIVATE)] == [1, 2, 3, 4]
+    hidden.refresh_from_db()
+    assert (hidden.position, hidden.rev) == (2, revs[hidden.pk])
+    services.add_credit(  # a new one may go first too
+        movie.pk, mode=PUBLIC, person_id=make_person("C").pk, role="actor", position=1
+    )
+    assert [name for name, _, _ in shown(movie, mode=PUBLIC)] == ["C", "B", "A"]
+    # PRIVATE mode numbers them all again in the new order.
+    services.update_credit(second.pk, mode=PRIVATE, changes={"position": 4})
+    assert [name for name, _, _ in shown(movie, mode=PRIVATE)][-1] == "B"
     assert sorted(Credit.objects.values_list("position", flat=True)) == [1, 2, 3, 4]
+
+
+@pytest.mark.django_db
+def test_a_move_without_the_pin_untangles_equal_positions() -> None:
+    """Two machines can each have added a credit with the same number."""
+    movie = make_film()
+    first, second = (credit(movie, make_person(name), CreditRole.ACTOR) for name in "AB")
+    hidden = credit(movie, make_person("Bí mật CANARY-PRIVATE", nsfw=True), "actor")
+    Credit.objects.filter(pk__in=[first.pk, second.pk]).update(position=2)
+    Credit.objects.filter(pk=hidden.pk).update(position=3)
+    services.update_credit(second.pk, mode=PUBLIC, changes={"position": 1})
+    assert [name for name, _, _ in shown(movie, mode=PUBLIC)] == ["B", "A"]
+    assert Credit.objects.get(pk=hidden.pk).position == 3
+    assert Credit.objects.values("position").distinct().count() == 3
+
+
+@pytest.mark.django_db
+@settings(
+    max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    hidden=st.lists(st.booleans(), min_size=1, max_size=6),
+    pick=st.integers(min_value=0, max_value=5),
+    rank=st.integers(min_value=1, max_value=8),
+)
+def test_public_order_ends_as_asked_and_hidden_credits_keep_their_place(
+    hidden: list[bool], pick: int, rank: int
+) -> None:
+    Entry.objects.all().delete()
+
+    def moved(marks: list[bool]) -> tuple[list[tuple[str, str, int]], list[str], list[str]]:
+        """The order shown before and after the move, and the credits the outbox names."""
+        movie = make_film()
+        rows = [
+            credit(movie, make_person(f"{'Ẩn CANARY-PRIVATE' if h else 'Người'} {i}", nsfw=h),
+                   CreditRole.ACTOR)
+            for i, h in enumerate(marks)
+        ]  # fmt: skip
+        visible = [row for row, h in zip(rows, marks, strict=True) if not h]
+        if not visible:
+            return [], [], []
+        names = {row.pk: row.person.names.get().text for row in rows}
+        before = {c.pk: c.position for c in Credit.objects.filter(work=movie)}
+        sent = SyncChange.objects.count()
+        target = visible[pick % len(visible)]
+        services.update_credit(target.pk, mode=PUBLIC, changes={"position": rank})
+        after = {c.pk: c.position for c in Credit.objects.filter(work=movie)}
+        wanted = [row.pk for row in visible if row.pk != target.pk]
+        wanted.insert(rank - 1, target.pk)
+        assert sorted((pk for pk in after if pk in set(wanted)), key=after.__getitem__) == wanted
+        for row, h in zip(rows, marks, strict=True):
+            if h:
+                assert after[row.pk] == before[row.pk]
+        assert sorted(after.values()) == sorted(before.values())  # so still unique
+        changes = list(SyncChange.objects.order_by("id")[sent:])
+        assert {c.entity_id for c in changes} == {pk for pk in after if after[pk] != before[pk]}
+        order = [names[pk] for pk in wanted]
+        return shown(movie, mode=PUBLIC), order, sorted(names[c.entity_id] for c in changes)
+
+    with_hidden = moved(hidden)
+    alone = moved([h for h in hidden if not h])
+
+    def by_place(result: tuple[list[Any], list[str], list[str]], marks: list[bool]) -> Any:
+        """The answer with each person named by their place among the visible ones."""
+        numbers = [i for i, h in enumerate(marks) if not h]
+        place = {f"Người {number}": i for i, number in enumerate(numbers)}
+        views, order, changed = result
+        return (
+            [(place[name], role, position) for name, role, position in views],
+            [place[name] for name in order],
+            sorted(place[name] for name in changed),
+        )
+
+    assert by_place(with_hidden, hidden) == by_place(alone, [h for h in hidden if not h])
 
 
 @pytest.mark.django_db

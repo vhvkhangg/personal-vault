@@ -162,9 +162,19 @@ def check_birthday(*, year: int | None, month: int | None, day: int | None) -> N
         raise InvalidPersonValue
 
 
-def _only_one_me(*, mode: PrivacyMode) -> OnlyOneMe:
-    seen = selectors.any_seen(Person.objects.filter(role=PersonRole.ME), mode=mode)
-    return OnlyOneMe() if seen else HiddenMeExists()
+def refuse_second_me(role: str, *, mode: PrivacyMode, exclude: UUID | None) -> None:
+    """One "Chính tôi". A clash with a hidden one says only the fixed dedup text
+    (privacy.md → Dedup). The admin form asks this too, before the database rule."""
+    if role != PersonRole.ME:
+        return
+    others = Person.objects.filter(role=PersonRole.ME)
+    if exclude is not None:
+        others = others.exclude(pk=exclude)
+    if not others.exists():
+        return
+    if selectors.any_seen(others, mode=mode):
+        raise OnlyOneMe
+    raise HiddenMeExists
 
 
 @transaction.atomic
@@ -193,9 +203,8 @@ def create_person(
                 **values,
             )
     except IntegrityError:
-        if role != PersonRole.ME:
-            raise
-        raise _only_one_me(mode=mode) from None
+        refuse_second_me(role, mode=mode, exclude=None)
+        raise
     return selectors.get_person(entry_id, mode=mode)
 
 
@@ -218,9 +227,8 @@ def update_person(
         with transaction.atomic():  # savepoint: the one-"Chính tôi" constraint
             vault.save_with_stamp(person, now=now, fields=changed)
     except IntegrityError:
-        if person.role != PersonRole.ME:
-            raise
-        raise _only_one_me(mode=mode) from None
+        refuse_second_me(person.role, mode=mode, exclude=person.pk)
+        raise
     return selectors.get_person(person.pk, mode=mode)
 
 

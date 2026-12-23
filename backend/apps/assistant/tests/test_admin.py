@@ -29,12 +29,10 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def owner(settings: Settings, tmp_path: Path) -> Client:
     settings.IDEAVERSE_DIR = tmp_path
-    client = make_owner_client()
-    unlock(client)
-    return client
+    return make_owner_client()  # no PIN: the assistant reads no NSFW entry in any mode
 
 
-def test_search_forms_empty_search_and_pin_gate(owner: Client, tmp_path: Path) -> None:
+def test_search_forms_and_empty_search(owner: Client, tmp_path: Path) -> None:
     html = owner.get(SEARCH).content.decode()
     assert "<title>Đọc vault</title>" in html
     assert "Chưa có chỉ mục. Bấm “Quét lại Ideaverse” hoặc “Cập nhật chỉ mục”." in html
@@ -50,10 +48,12 @@ def test_search_forms_empty_search_and_pin_gate(owner: Client, tmp_path: Path) -
         assert 'autocomplete="off"' in form
         assert 'maxlength="200"' in form
 
-    owner.post("/privacy/lock/")
-    for response in (owner.get(SEARCH), owner.post(SEARCH, {"q": "secret"}), owner.post(VECTORS)):
+    visitor = Client()
+    for response in (
+        visitor.get(SEARCH), visitor.post(SEARCH, {"q": "secret"}), visitor.post(VECTORS),
+    ):  # fmt: skip
         assert response.status_code == 302
-        assert response.headers["Location"].startswith("/privacy/unlock/")
+        assert response.headers["Location"].startswith("/admin/login/")
         assert "secret" not in response.headers["Location"]
 
 
@@ -257,6 +257,7 @@ def test_scope_finds_tags_keeps_choice_and_defaults_unknown_to_all(
 
 
 def test_place_search_trash_restore_sync_hide_and_reindex(owner: Client) -> None:
+    unlock(owner)
     place = entry(PLACE, "Quán Mây")
     update_place(
         place.pk,
@@ -291,7 +292,7 @@ def test_place_search_trash_restore_sync_hide_and_reindex(owner: Client) -> None
     Chunk.objects.filter(page_id=place.pk).delete()
     assert ">Quán Mây</a>" not in owner.post(SEARCH, form).content.decode()
     assert owner.get(REINDEX).status_code == 405
-    assert public_client.post(REINDEX).headers["Location"].startswith("/privacy/unlock/")
-    html = owner.post(REINDEX, follow=True).content.decode()
+    assert Client().post(REINDEX).headers["Location"].startswith("/admin/login/")
+    html = public_client.post(REINDEX, follow=True).content.decode()
     assert "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền." in html
     assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()

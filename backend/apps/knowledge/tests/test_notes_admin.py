@@ -21,9 +21,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def owner() -> Client:
-    client = make_owner_client()
-    unlock(client)
-    return client
+    return make_owner_client()  # a note needs no PIN
 
 
 def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
@@ -156,7 +154,6 @@ def test_tag_filter_only_offers_visible_ids_and_invalid_values_give_no_rows(owne
     vault.tag_entry(visible.pk, he, mode=PRIVATE, now=T0)
     vault.tag_entry(hidden.pk, be, mode=PRIVATE, now=T0)
 
-    # PUBLIC admin is PIN-gated. Exercise the shared filter itself with the default mode.
     request = RequestFactory().get(LIST)
     notes = NoteAdmin(Note, admin.site)
     for tag_id, expected in [(str(he), [visible]), (str(be), []), ("invalid", [])]:
@@ -165,6 +162,8 @@ def test_tag_filter_only_offers_visible_ids_and_invalid_values_give_no_rows(owne
         assert offered[str(he)] == "Kết thúc · HE"
         assert str(be) not in offered  # only on an NSFW entry
         assert list(tag_filter.queryset(request, notes.get_queryset(request))) == expected
+    assert "Kết thúc · BE" not in owner.get(LIST, {"tag": str(be)}).content.decode()
+    unlock(owner)
     assert "Kết thúc · BE" in owner.get(LIST, {"tag": str(be)}).content.decode()
     assert "Ghi chú CANARY-PRIVATE" not in owner.get(LIST, {"tag": str(he)}).content.decode()
 

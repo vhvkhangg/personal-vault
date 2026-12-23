@@ -112,11 +112,6 @@ def add_media(
     if len(files) > MAX_UPLOAD_FILES:
         raise errors.TooManyFiles
     check_upload_size(sum(file.size or 0 for file in files))
-    if mode is not PrivacyMode.PRIVATE:
-        # A missing key takes precedence over any exact match in this entry.
-        folder = adapters.media_folder()
-        if not folder.exists(keys.key_path(sync.machine_key_id())):
-            raise errors.MediaKeyMissing
     prepared = _prepare(entry_id, mode=mode, files=files)
     check_upload_size(sum(picture.size for picture in prepared))
     # From choosing the folder until the rows are committed: were the folder changed between, the

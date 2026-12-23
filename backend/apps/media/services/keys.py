@@ -182,16 +182,15 @@ def _put_back(key_id: UUID, sealed: bytes, *, folder: adapters.MediaFolder) -> N
 def own_key(*, folder: adapters.MediaFolder, mode: PrivacyMode) -> tuple[UUID, str]:
     """The key that seals this machine's new pictures: the one in the file, else the kept one.
     A second key under the same id would leave older pictures behind, so one is made only when
-    there is no file, no kept copy and no image naming it."""
+    there is no file, no kept copy and no image naming it. The same in both modes: a hidden
+    image names the key too, and the answer tells no more than that the file is missing."""
     key_id = sync.machine_key_id()
     with _identity_lock:
         if not folder.exists(key_path(key_id)):
-            if mode is not PrivacyMode.PRIVATE:
-                raise errors.MediaKeyMissing
             kept = _kept(key_id)
             if kept is not None:
                 _put_back(key_id, kept, folder=folder)
-            elif selectors.key_is_referenced(key_id, mode=mode):
+            elif selectors.key_is_referenced(key_id, mode=PrivacyMode.PRIVATE):  # by any image
                 raise errors.MediaFileMissing
             else:
                 _make_key(key_id, folder=folder)

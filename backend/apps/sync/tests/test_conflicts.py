@@ -1,5 +1,6 @@
-"""The conflict queue in admin and the status: both versions side by side, in PRIVATE
-mode only (docs/modules/sync.md → Slice 4), and the two choices that resolve it (Slice 5)."""
+"""The conflict queue in admin and the status: both versions side by side
+(docs/modules/sync.md → Slice 4), and the two choices that resolve it (Slice 5). Which ones
+show without the PIN: test_public_sync."""
 
 from __future__ import annotations
 
@@ -9,13 +10,8 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from django.contrib import admin
-from django.contrib.sessions.middleware import SessionMiddleware
-from django.core.exceptions import PermissionDenied
 from django.db.models import ForeignKey
-from django.http import HttpResponse
-from django.test import Client, RequestFactory
-from pytest_django.fixtures import DjangoAssertNumQueries
+from django.test import Client
 
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.finance import services as finance
@@ -23,7 +19,6 @@ from apps.finance.models import Wallet
 from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.sync import selectors, services
-from apps.sync.admin import ConflictAdmin
 from apps.sync.models import Conflict, ConflictClosed
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, item, record_now, with_rev
@@ -51,7 +46,7 @@ def _a_conflict(keys: FakeKeys, drive: Path) -> Conflict:
 
 
 @pytest.mark.django_db
-def test_conflicts_are_listed_in_private_mode_only(keys: FakeKeys, drive: Path) -> None:
+def test_an_nsfw_conflict_is_listed_in_private_mode_only(keys: FakeKeys, drive: Path) -> None:
     conflict = _a_conflict(keys, drive)
     assert [c.id for c in selectors.list_conflicts(mode=PRIVATE)] == [conflict.id]
     assert not selectors.list_conflicts(mode=PUBLIC).exists()
@@ -74,7 +69,6 @@ def test_a_conflict_shows_both_versions_field_by_field(keys: FakeKeys, drive: Pa
 def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> None:
     conflict = _a_conflict(keys, drive)
     client = make_owner_client()
-    assert client.get("/admin/sync/conflict/").status_code == 302  # PUBLIC: to the PIN
     unlock(client)
     queue = client.get("/admin/sync/conflict/")
     assert queue.status_code == 200
@@ -160,15 +154,13 @@ def test_wallet_conflict_shows_the_localized_currency_name(keys: FakeKeys, drive
 
 
 @pytest.mark.django_db
-def test_public_lookup_does_not_read_the_reference_row(
-    django_assert_num_queries: DjangoAssertNumQueries,
-) -> None:
+def test_a_reference_row_has_its_name_in_both_modes() -> None:
     wallet = make_wallet()
     column = Wallet._meta.get_field("currency")
     assert isinstance(column, ForeignKey)
-    links = selectors._ConflictLinks(PUBLIC, {})
-    with django_assert_num_queries(0):
-        assert links.name_of(column, wallet.currency_id) == str(wallet.currency_id)
+    for mode in PrivacyMode:
+        links = selectors._ConflictLinks(mode, {})
+        assert links.name_of(column, wallet.currency_id) == wallet.currency.name_vi
 
 
 # --- resolving (slice 5) ----------------------------------------------------------------
@@ -274,25 +266,11 @@ def test_a_refused_take_shows_why(keys: FakeKeys, drive: Path) -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("choice", ["keep", "take"])
-def test_public_mode_cannot_resolve_from_admin(keys: FakeKeys, drive: Path, choice: str) -> None:
-    conflict = _a_conflict(keys, drive)
-    response = make_owner_client().post(_url(conflict.id, choice), _form(conflict))
-    assert response.status_code == 302  # to the PIN screen
-    conflict.refresh_from_db()
-    assert conflict.closed_at is None
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("choice", ["keep_view", "take_view"])
-def test_the_resolve_views_refuse_public_mode_on_their_own(
+def test_public_mode_cannot_resolve_an_nsfw_conflict_from_admin(
     keys: FakeKeys, drive: Path, choice: str
 ) -> None:
-    """Behind admin's own gate: a request that reaches the view in PUBLIC mode is refused."""
     conflict = _a_conflict(keys, drive)
-    request = RequestFactory().post(_url(conflict.id, choice), _form(conflict))
-    SessionMiddleware(lambda r: HttpResponse()).process_request(request)
-    view = getattr(ConflictAdmin(Conflict, admin.site), choice)
-    with pytest.raises(PermissionDenied):
-        view(request, conflict.id)
+    response = make_owner_client().post(_url(conflict.id, choice), _form(conflict))
+    assert response.status_code == 404  # as for an unknown id
     conflict.refresh_from_db()
     assert conflict.closed_at is None

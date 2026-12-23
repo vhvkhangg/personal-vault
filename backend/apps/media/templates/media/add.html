@@ -10,6 +10,7 @@
 <form id="media-add" method="post" enctype="multipart/form-data"
       data-max-files="{{ max_upload_files|unlocalize }}" data-max-bytes="{{ max_upload_size|unlocalize }}">
   {% csrf_token %}
+  <input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
   <div id="media-upload-error" tabindex="-1" hidden>
     <p class="errornote" role="alert">{{ upload_limit_message }}</p>
   </div>

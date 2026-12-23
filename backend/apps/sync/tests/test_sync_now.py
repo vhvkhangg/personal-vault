@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 from django.core.management import CommandError, call_command
 from django.db import DatabaseError
+from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
@@ -30,14 +31,15 @@ def _set_up(keys: FakeKeys) -> None:
 
 
 @pytest.mark.django_db
-def test_the_button_syncs_in_private_mode_only(keys: FakeKeys, drive: Path) -> None:
+@pytest.mark.parametrize("mode", list(PrivacyMode))
+def test_the_button_syncs_in_both_modes(keys: FakeKeys, drive: Path, mode: PrivacyMode) -> None:
     _set_up(keys)
     make_fiction("Truyện CANARY-PRIVATE")
     client = make_owner_client()
-    response = client.post(BUTTON)
-    assert response.status_code == 302  # to the PIN screen
-    assert not drive.exists()  # PUBLIC mode: sent to the PIN, nothing ran
-    unlock(client)
+    assert Client().post(BUTTON)["Location"].startswith("/admin/login/")
+    assert not drive.exists()  # nothing ran without the login
+    if mode is PrivacyMode.PRIVATE:
+        unlock(client)
     assert client.get(BUTTON).status_code == 405  # a write: POST only
     response = client.post(BUTTON)
     assert response["Location"] == "/admin/sync/machine/"
@@ -126,12 +128,14 @@ def test_admin_shows_what_arrived_and_the_problems(keys: FakeKeys, drive: Path) 
 
 
 @pytest.mark.django_db
-def test_public_mode_status_shows_no_sync_history(keys: FakeKeys, drive: Path) -> None:
+def test_the_sync_history_is_the_same_in_both_modes(keys: FakeKeys, drive: Path) -> None:
     _set_up(keys)
     ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW)
     SyncProblem.objects.create(machine="laptop", kind=ProblemKind.GAP, sequence=2, seen_at=NOW)
     status = selectors.machine_status(mode=PrivacyMode.PUBLIC)
-    assert (status.others, status.problems, status.sequence) == ([], [], 0)
+    with_pin = selectors.machine_status(mode=PrivacyMode.PRIVATE)
+    assert len(status.others) == len(status.problems) == 1
+    assert (status.others, status.problems) == (with_pin.others, with_pin.problems)
 
 
 @pytest.mark.django_db

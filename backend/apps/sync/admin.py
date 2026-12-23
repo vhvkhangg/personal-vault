@@ -1,4 +1,4 @@
-"""Sync in admin (PRIVATE-mode tool). The "Máy này" page turns sync on, renames the
+"""Sync in admin, with and without the PIN. The "Máy này" page turns sync on, renames the
 machine and changes its folder (docs/modules/sync.md → Turning on from the page (S5b)):
 thin POST views over the services, whose refusals render the same page again with what was
 typed. It says only where the key is, never the key; a path is never in a URL. The status is
@@ -7,10 +7,10 @@ so it shows before set-up too, and nothing is kept on the shared admin object be
 requests. The "Đồng bộ ngay" button (slice 3) shows its outcome through that same status:
 the last bundle sent, what arrived, any problem.
 
-The conflict queue (slice 4): both versions side by side, from the PRIVATE-mode
-selector, and (slice 5) two POST views that resolve it, "Giữ bản máy này" and "Lấy bản máy
-kia", with a confirmation page for a choice that deletes the record on both machines. Their
-messages are fixed texts, never a record value."""
+The conflict queue (slice 4): both versions side by side, from the selector that hides a
+conflict touching an NSFW entry without the PIN, and (slice 5) two POST views that resolve
+it, "Giữ bản máy này" and "Lấy bản máy kia", with a confirmation page for a choice that
+deletes the record on both machines. Their messages are fixed texts, never a record value."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ from uuid import UUID
 
 from django.conf import settings
 from django.contrib import admin, messages
-from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError
 from django.db.models import QuerySet
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect
@@ -44,11 +43,6 @@ from shared.privacy import PrivacyMode, request_mode
 
 _REFUSED = (services.SetupError, services.SyncError)
 _get_or_post = require_http_methods(["GET", "HEAD", "POST"])
-
-
-def _private_only(request: HttpRequest) -> None:
-    if request_mode(request) is not PrivacyMode.PRIVATE:
-        raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
 
 
 def _turn_on_context(
@@ -77,20 +71,17 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
-        mode = request_mode(request)
-        status = selectors.machine_status(mode=mode)
+        status = selectors.machine_status(mode=request_mode(request))
         context: dict[str, Any] = {"sync_status": status, **(extra_context or {})}
-        if mode is PrivacyMode.PRIVATE:
-            if status.name is None and "turn_on_form" not in context:
-                context |= _turn_on_context(status)
-            if services.can_rename():
-                context.setdefault("rename_form", RenameForm(initial={"name": status.name}))
-            else:
-                context.pop("rename_form", None)  # refused in a page left open since
+        if status.name is None and "turn_on_form" not in context:
+            context |= _turn_on_context(status)
+        if services.can_rename():
+            context.setdefault("rename_form", RenameForm(initial={"name": status.name}))
+        else:
+            context.pop("rename_form", None)  # refused in a page left open since
         return super().changelist_view(request, context)
 
     def turn_on_view(self, request: HttpRequest) -> HttpResponse:
-        _private_only(request)
         typed, name = request.POST.get("folder", ""), request.POST.get("name", "")
         folder: Path | None = None
         try:
@@ -111,7 +102,6 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     def look_folder_view(self, request: HttpRequest) -> HttpResponse:
         """Show one more folder, first and chosen, on the page the form came from, with the
         machine name typed there."""
-        _private_only(request)
         typed, name = request.POST.get("path", ""), request.POST.get("name")
         try:
             folder = services.accepted_folder(typed)
@@ -121,7 +111,6 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     def folder_view(self, request: HttpRequest) -> HttpResponse:
         """Choose another folder for a machine already set up."""
-        _private_only(request)
         changelist = HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
         if request.method != "POST":
             status = selectors.machine_status(mode=request_mode(request))
@@ -137,7 +126,6 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return changelist
 
     def rename_view(self, request: HttpRequest) -> HttpResponse:
-        _private_only(request)
         typed = request.POST.get("name", "")
         try:
             machine = services.rename_machine(typed)
@@ -200,16 +188,13 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         ]
 
     def ask_resend_view(self, request: HttpRequest) -> HttpResponse:
-        mode = request_mode(request)
-        if mode is not PrivacyMode.PRIVATE:
-            raise PermissionDenied
         machine = request.POST.get("machine", "")
         try:
             sequence = int(request.POST.get("sequence", ""))
             if request.POST.get("confirmed") == "1":
                 services.ask_resend(machine=machine, sequence=sequence, now=vault.clock.now())
             else:
-                status = selectors.machine_status(mode=mode)
+                status = selectors.machine_status(mode=request_mode(request))
                 if not any(
                     p.machine == machine and p.ask_sequence == sequence for p in status.problems
                 ):
@@ -229,8 +214,6 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def backup_now_view(self, request: HttpRequest) -> HttpResponse:
-        if request_mode(request) is not PrivacyMode.PRIVATE:
-            raise PermissionDenied
         try:
             services.backup_now(now=vault.clock.now())
         except services.BackupError as error:
@@ -238,8 +221,6 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def sync_now_view(self, request: HttpRequest) -> HttpResponse:
-        if request_mode(request) is not PrivacyMode.PRIVATE:
-            raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
         # A problem is kept for the status page; set-up gaps show there too.
         try:
             with suppress(services.SyncError):
@@ -303,6 +284,7 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     readonly_fields = ["record"]
     fields = ["record", "entity_id", "kind", "machine", "sequence", "detected_at",
               "closed_at", "closed_how"]  # fmt: skip
+    change_list_template = "sync/conflict_change_list.html"
     change_form_template = "sync/conflict_change_form.html"
 
     @admin.display(description="loại bản ghi", ordering="entity")
@@ -311,6 +293,14 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Conflict]:
         return selectors.list_conflicts(mode=request_mode(request))
+
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        hidden = selectors.has_hidden_conflict(mode=request_mode(request))
+        return super().changelist_view(
+            request, {"hidden_conflict": hidden, **(extra_context or {})}
+        )
 
     def get_urls(self) -> list[URLPattern]:
         keep = self.admin_site.admin_view(require_POST(self.keep_view))
@@ -330,8 +320,6 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     @method_decorator(sensitive_variables())  # `detail` holds both versions
     def _resolve(self, request: HttpRequest, conflict_id: UUID, choice: _Choice) -> HttpResponse:
         mode = request_mode(request)
-        if mode is not PrivacyMode.PRIVATE:
-            raise PermissionDenied  # admin is PRIVATE-only already; never rely on one gate
         detail = selectors.conflict_detail(conflict_id, mode=mode)
         if detail is None:
             raise Http404

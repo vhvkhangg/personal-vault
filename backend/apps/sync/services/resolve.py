@@ -144,7 +144,7 @@ def _open(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen) -> _Open:
     transaction, so nothing can change it before the choice is written)."""
     conflict = selectors.get_conflict(conflict_id, mode=mode)
     if conflict is None:
-        raise ConflictNotFound  # PUBLIC mode included: hidden, like a hidden id
+        raise ConflictNotFound  # one hidden without the PIN too, like a hidden id
     incoming = conflict.incoming_item()
     present, rev = local_rev(conflict.entity, conflict.entity_id)
     here = rev if present else None
@@ -262,8 +262,8 @@ def take_there(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen, now: datetim
         took: list[dict[str, str]] | None = None
         if found.incoming["record"] is None:
             took = vault_selectors.Dependent.as_took(
-                vault_selectors.deleted_dependents(
-                    found.conflict.entity, found.conflict.entity_id, mode=mode
+                vault_selectors.deleted_dependents(  # all of them: the delete takes them all
+                    found.conflict.entity, found.conflict.entity_id, mode=PrivacyMode.PRIVATE
                 )
             )
             _delete_here(found)

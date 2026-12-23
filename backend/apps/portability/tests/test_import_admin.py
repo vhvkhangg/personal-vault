@@ -19,7 +19,7 @@ from apps.vault import services as vault
 from apps.vault.models import EntryName
 from apps.vault.services import clock
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import PIN, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 FICTION = "/admin/import/fiction/"
@@ -198,14 +198,75 @@ def test_admin_home_links_both_importers_and_rejects_unknown_module(owner: Clien
     "path",
     [FICTION, FILM, NOTES, FICTION + "template.csv", FILM + "template.csv", NOTES + "template.csv"],
 )
-def test_public_mode_redirects_to_pin_for_all_import_urls(path: str) -> None:
-    client = make_owner_client()
+def test_import_urls_open_with_the_login_alone(path: str) -> None:
     make_fiction("Thử CANARY-PRIVATE", nsfw=True)
-    for method in (client.get, client.post):
-        response = method(path, {"action": "preview"})
-        assert response.status_code == 302
-        assert response["Location"].startswith("/privacy/unlock/?next=")
-        assert b"CANARY-PRIVATE" not in response.content
+    response = make_owner_client().get(path)
+    assert response.status_code == 200
+    assert b"CANARY-PRIVATE" not in response.content
+    assert Client().get(path)["Location"].startswith("/admin/login/")
+    assert Client().post(path)["Location"].startswith("/admin/login/")
+
+
+NSFW_NOTICE = "File có 1 mục NSFW. Nhập PIN để nhập cả file."
+NEEDS_PIN = "Mục NSFW: nhập PIN để nhập."
+
+
+def test_a_mixed_file_waits_for_the_pin_and_then_goes_in() -> None:
+    client = make_owner_client()
+    data = '[{"Tên":"Sách thường"},{"Tên":"Sách CANARY-PRIVATE","NSFW":true}]'.encode()
+    shown = upload(client, data, "books.json")
+    page = shown.content.decode()
+    assert "CANARY-PRIVATE" not in page
+    assert NSFW_NOTICE in page
+    assert f'href="/privacy/unlock/?next={FICTION}">Nhập PIN</a>' in page
+    assert f"<li>{NEEDS_PIN}</li>" in page
+    assert "lỗi trong file rồi tải lên lại" not in page  # nothing in the file is wrong
+    assert "disabled" in page
+    refused = confirm(client, shown, [1, 2]).content.decode()
+    assert NEEDS_PIN in refused
+    assert "CANARY-PRIVATE" not in refused
+    assert not Fiction.objects.exists()
+
+    assert "Sách thường" in client.get(FICTION).content.decode()  # the file still waits
+    opened = client.post("/privacy/unlock/", {"pin": PIN, "next": FICTION}, follow=True)
+    assert opened.redirect_chain == [(FICTION, 302)]
+    page = opened.content.decode()
+    assert "Sách CANARY-PRIVATE" in page
+    assert NSFW_NOTICE not in page
+    assert "Đã nhập 2 truyện." in confirm(client, opened, [1, 2]).content.decode()
+    assert Fiction.objects.get(nsfw=True).names.get().text == "Sách CANARY-PRIVATE"
+    assert "Sách thường" not in client.get(FICTION).content.decode()
+
+
+def test_taking_the_nsfw_rows_out_of_the_file_works_without_the_pin() -> None:
+    client = make_owner_client()
+    upload(client, '[{"Tên":"Sách"},{"Tên":"Ẩn CANARY-PRIVATE","NSFW":"✓"}]'.encode(), "a.json")
+    shown = upload(client, '[{"Tên":"Sách"}]'.encode(), "a.json")
+    assert "Đã nhập 1 truyện." in confirm(client, shown, [1]).content.decode()
+
+
+def test_a_waiting_file_shows_again_only_on_its_own_page_and_until_it_expires() -> None:
+    client = make_owner_client()
+    upload(client, "Tên\nSách chờ".encode(), "book.csv")
+    assert "Sách chờ" in client.get(FICTION).content.decode()
+    assert "Sách chờ" not in client.get(FILM).content.decode()
+    session = client.session
+    session[SESSION]["at"] = (clock.now() - timedelta(minutes=31)).isoformat()
+    session.save()
+    assert "Sách chờ" not in client.get(FICTION).content.decode()
+
+
+def test_the_fixed_dedup_texts_carry_no_link_or_name() -> None:
+    client = make_owner_client()
+    hidden = make_fiction("Kiếm Mộng Giang Hồ CANARY-PRIVATE", nsfw=True)
+    shown = upload(client, "Tên\nKiếm Mộng Giang Hồ".encode(), "book.csv")
+    page = shown.content.decode()
+    assert "Có thể trùng với một mục NSFW" in page
+    assert "CANARY-PRIVATE" not in page
+    assert str(hidden.pk) not in page
+    exact = upload(client, "Tên\nKiếm Mộng Giang Hồ CANARY-PRIVATE".encode(), "book.csv")
+    assert "Đã có trong mục NSFW" in exact.content.decode()
+    assert str(hidden.pk) not in exact.content.decode()
 
 
 @pytest.mark.parametrize(
@@ -224,13 +285,13 @@ def test_locked_confirmation_cannot_replay_the_waiting_private_preview(
     assert owner.post("/api/privacy/lock").status_code == 204
 
     locked = confirm(owner, shown, [1])
-    assert locked.status_code == 302
-    assert locked["Location"].startswith("/privacy/unlock/?next=")
-    assert "CANARY-PRIVATE" not in locked["Location"]
-    assert b"CANARY-PRIVATE" not in locked.content
+    assert locked.status_code == 200
+    page = locked.content.decode()
+    assert NEEDS_PIN in page
+    assert NSFW_NOTICE in page
+    assert "Dữ liệu đã đổi" not in page  # nothing changed but the PIN, and "Nhập" is off
+    assert "CANARY-PRIVATE" not in page
     assert not Fiction.objects.exists()
-    cancelled = owner.post(FICTION, {"action": "cancel"})
-    assert cancelled.status_code == 302
     assert SESSION in owner.session
 
     unlock(owner)

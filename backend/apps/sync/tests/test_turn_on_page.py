@@ -10,17 +10,12 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from django.contrib import admin
-from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
-from django.template.response import TemplateResponse
-from django.test import Client, RequestFactory
+from django.test import Client
 from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
-from apps.sync.admin import MachineAdmin
 from apps.sync.models import Machine
 from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, files_under, make_unreadable
 from apps.vault import services as vault
@@ -43,10 +38,12 @@ NO_DRIVE = (
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def owner() -> Client:
+@pytest.fixture(params=["without the PIN", "with the PIN"])
+def owner(request: pytest.FixtureRequest) -> Client:
+    """The page and every button on it work the same in both modes."""
     client = make_owner_client()
-    unlock(client)
+    if request.param == "with the PIN":
+        unlock(client)
     return client
 
 
@@ -383,68 +380,36 @@ def test_the_key_line_says_where_the_key_is_and_writes_nothing(
 
 @pytest.mark.parametrize("url", [TURN_ON, LOOK, RENAME, FOLDER])
 @pytest.mark.parametrize("is_on", [False, True])
-def test_public_mode_reaches_none_of_it(
+def test_nobody_reaches_any_of_it_without_the_login(
     keys: FakeKeys, google: Path, tmp_path: Path, url: str, is_on: bool
 ) -> None:
     if is_on:
         services.turn_on(name="desktop", now=vault.clock.now())
     before = files_under(tmp_path)
-    client = make_owner_client()
+    make_owner_client()
+    client = Client()
     for response in (
         client.get(url),
         client.get(PAGE),
         client.post(url, {"folder": str(google), "path": str(google), "name": "laptop"}),
     ):
         assert response.status_code == 302
-        assert response["Location"].startswith("/privacy/unlock/")
+        assert response["Location"].startswith("/admin/login/")
         assert "PersonalVault" not in response["Location"] + response.content.decode()
     assert files_under(tmp_path) == before
     assert list(Machine.objects.values_list("name", flat=True)) == (["desktop"] if is_on else [])
 
 
-def test_public_mode_status_holds_no_folder(keys: FakeKeys, google: Path) -> None:
-    services.turn_on(name="desktop", now=vault.clock.now())
-    status = selectors.machine_status(mode=PrivacyMode.PUBLIC)
-    assert (status.folder, status.key_text) == ("", "")
-    assert status.folder_state is selectors.FolderState.NONE
-
-
-@pytest.mark.parametrize(
-    ("view", "method"),
-    [("turn_on_view", "post"), ("look_folder_view", "post"), ("rename_view", "post"),
-     ("folder_view", "get"), ("folder_view", "post")],
-)  # fmt: skip
-def test_each_view_refuses_public_mode_itself(
-    keys: FakeKeys, google: Path, view: str, method: str
+def test_the_status_names_the_folder_and_the_key_in_both_modes(
+    keys: FakeKeys, google: Path
 ) -> None:
-    """The middleware redirects first: the view's own gate must hold without it."""
     services.turn_on(name="desktop", now=vault.clock.now())
-    form = {"folder": str(google.with_name("Other")), "path": str(google), "name": "laptop"}
-    request = getattr(RequestFactory(), method)(PAGE, form)
-    with pytest.raises(PermissionDenied):
-        getattr(MachineAdmin(Machine, admin.site), view)(request)
-    assert Machine.objects.get().name == "desktop"
-
-
-@pytest.mark.parametrize("is_on", [False, True])
-def test_the_page_in_public_mode_never_looks_at_a_folder(
-    keys: FakeKeys, google: Path, monkeypatch: pytest.MonkeyPatch, is_on: bool
-) -> None:
-    make_owner_client()
-    if is_on:
-        services.turn_on(name="desktop", now=vault.clock.now())
-
-    def looked(*args: Any, **kwargs: Any) -> Any:
-        pytest.fail("looked at a folder in PUBLIC mode")
-
-    for name in ("folder_choices", "can_rename"):
-        monkeypatch.setattr(services, name, looked)
-    request = RequestFactory().get(PAGE)
-    request.user = get_user_model().objects.get()
-    response = MachineAdmin(Machine, admin.site).changelist_view(request)
-    assert isinstance(response, TemplateResponse)
-    assert response.context_data is not None
-    assert not {"turn_on_form", "path_form", "rename_form"} & response.context_data.keys()
+    without, with_pin = (
+        selectors.machine_status(mode=mode) for mode in (PrivacyMode.PUBLIC, PrivacyMode.PRIVATE)
+    )
+    assert without.folder
+    assert without.folder_state is selectors.FolderState.OK
+    assert (without.folder, without.key_text) == (with_pin.folder, with_pin.key_text)
 
 
 @pytest.mark.parametrize("url", [TURN_ON, LOOK, RENAME])

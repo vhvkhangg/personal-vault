@@ -1,4 +1,4 @@
-"""Credits and the source story in admin, through the services (PRIVATE-mode tool)."""
+"""Credits, the source story and an account's holder in admin, through the services."""
 
 import pytest
 from django.test import Client
@@ -8,8 +8,8 @@ from apps.film import services as film_services
 from apps.film.models import Film
 from apps.film.tests.factories import T0, make_film
 from apps.people import services
-from apps.people.models import Credit, CreditRole, Person
-from apps.people.tests.factories import PRIVATE, make_person
+from apps.people.models import Account, Credit, CreditRole, Person
+from apps.people.tests.factories import PRIVATE, make_account, make_person
 from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 FILM_FORM = {
@@ -89,6 +89,21 @@ def test_admin_edits_and_removes_a_credit(admin_client: Client) -> None:
 
 
 @pytest.mark.django_db
+def test_a_credit_edited_into_a_role_the_person_has_is_a_form_error(admin_client: Client) -> None:
+    movie, person = make_film(), make_person()
+    services.add_credit(movie.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.DIRECTOR)
+    actor = services.add_credit(movie.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.ACTOR)
+    url = f"/admin/people/credit/{actor.pk}/change/"
+    form = {**change_token(admin_client, url), "character": "", "position": 2}
+    refused = admin_client.post(url, {**form, "role": CreditRole.DIRECTOR})
+    assert refused.status_code == 200
+    assert services.DuplicateCredit.public_message in refused.content.decode()
+    actor.refresh_from_db()
+    assert actor.role == CreditRole.ACTOR
+    assert admin_client.post(url, {**form, "role": CreditRole.ACTOR}).status_code == 302
+
+
+@pytest.mark.django_db
 def test_admin_picks_the_source_story_by_name(admin_client: Client) -> None:
     story, movie = make_fiction("Truyện gốc A"), make_film("Phim B")
     url = f"/admin/film/film/{movie.pk}/change/"
@@ -97,6 +112,110 @@ def test_admin_picks_the_source_story_by_name(admin_client: Client) -> None:
     saved = admin_client.post(url, {**form_token(page), **FILM_FORM, "adapted_from": story.pk})
     assert saved.status_code == 302
     assert Film.objects.get(pk=movie.pk).adapted_from_id == story.pk
+
+
+HIDDEN_LINK = "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."
+
+
+@pytest.mark.django_db
+def test_the_source_story_changes_in_admin_without_the_pin() -> None:
+    client = make_owner_client()
+    story, movie = make_fiction("Truyện gốc A"), make_film("Phim B")
+    hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+    url = f"/admin/film/film/{movie.pk}/change/"
+    changed = {**FILM_FORM, "adapted_from": story.pk}
+    assert client.post(url, {**change_token(client, url), **changed}).status_code == 302
+    assert Film.objects.get(pk=movie.pk).adapted_from_id == story.pk
+
+    film_services.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": hidden.pk})
+    page = client.get(url)
+    assert str(hidden.pk) not in page.content.decode()
+    refused = client.post(url, {**form_token(page), **changed})
+    assert refused.status_code == 200  # a form error
+    assert HIDDEN_LINK in refused.content.decode()
+    kept = client.post(url, {**form_token(page), **FILM_FORM, "year": "2020", "adapted_from": ""})
+    assert kept.status_code == 302
+    saved = Film.objects.get(pk=movie.pk)
+    assert (saved.adapted_from_id, saved.year) == (hidden.pk, 2020)
+
+
+@pytest.mark.django_db
+def test_the_holder_changes_in_admin_without_the_pin() -> None:
+    client = make_owner_client()
+    owner = make_person("Người A")
+    hidden = make_person("Bạn CANARY-PRIVATE", nsfw=True)
+    account = make_account("Kênh thử")
+    form = {
+        "platform": account.platform_id, "handle": account.handle, "external_id": "", "url": "",
+        "note": "", "holder": owner.pk,
+    }  # fmt: skip
+    url = f"/admin/people/account/{account.pk}/change/"
+    assert client.post(url, {**change_token(client, url), **form}).status_code == 302
+    assert Account.objects.get(pk=account.pk).holder_id == owner.pk
+
+    services.update_account(account.pk, mode=PRIVATE, now=T0, changes={"person": hidden.pk})
+    page = client.get(url)
+    assert str(hidden.pk) not in page.content.decode()
+    refused = client.post(url, {**form_token(page), **form})
+    assert refused.status_code == 200
+    assert HIDDEN_LINK in refused.content.decode()
+    kept = client.post(url, {**form_token(page), **form, "holder": "", "note": "Ghi chú mới"})
+    assert kept.status_code == 302
+    saved = Account.objects.get(pk=account.pk)
+    assert (saved.holder_id, saved.note) == (hidden.pk, "Ghi chú mới")
+
+
+@pytest.mark.django_db
+def test_an_account_that_clashes_with_a_hidden_one_gets_the_fixed_text() -> None:
+    client = make_owner_client()
+    hidden = make_account("Kênh CANARY-PRIVATE", external_id="555", nsfw=True)
+    shown = make_account("Kênh thường", handle="thuong", external_id="777")
+    form = {"platform": hidden.platform_id, "handle": "moi", "url": "", "note": "", "holder": ""}
+    url = f"/admin/people/account/{shown.pk}/change/"
+    new = {"name": "Kênh mới", "new_status": ""}
+    for page, extra in (("/admin/people/account/add/", new), (url, change_token(client, url))):
+        refused = client.post(page, {**form, **extra, "external_id": "555"})
+        assert refused.status_code == 200
+        html = refused.content.decode()
+        assert services.HiddenAccountExists.public_message in html
+        assert services.AccountExists.public_message not in html
+        assert "CANARY-PRIVATE" not in html
+        # Another mistake on the same form never stops this check, so the answer is the same.
+        for mistake in ({"new_status": "followed", "new_decided_on": "2999-01-01"},
+                        {"url": "không phải link"}):  # fmt: skip
+            both = client.post(page, {**form, **extra, "external_id": "555", **mistake})
+            assert both.status_code == 200
+            errors = both.context["adminform"].form.errors
+            assert errors["external_id"] == [services.HiddenAccountExists.public_message]
+            assert errors["__all__"]
+            assert services.AccountExists.public_message not in both.content.decode()
+    seen = client.post("/admin/people/account/add/", {**form, **new, "external_id": "777"})
+    assert services.AccountExists.public_message in seen.content.decode()
+
+
+@pytest.mark.django_db
+def test_credits_are_ordered_in_admin_without_the_pin() -> None:
+    client = make_owner_client()
+    movie = make_film()
+    names = {"A": make_person("A"), "B": make_person("B"), "C": make_person("C")}
+    hidden = make_person("Bí mật CANARY-PRIVATE", nsfw=True)
+    first = services.add_credit(movie.pk, mode=PRIVATE, person_id=names["A"].pk, role="actor")
+    services.add_credit(movie.pk, mode=PRIVATE, person_id=hidden.pk, role="actor")
+    services.add_credit(movie.pk, mode=PRIVATE, person_id=names["B"].pk, role="actor")
+    url = f"/admin/people/credit/{first.pk}/change/"
+    moved = {**change_token(client, url), "role": "actor", "character": "", "position": 2}
+    assert client.post(url, moved).status_code == 302
+    ordered = list(Credit.objects.order_by("position").values_list("person_id", flat=True))
+    assert ordered == [names["B"].pk, hidden.pk, names["A"].pk]
+    add = {"work": movie.pk, "person": names["C"].pk, "new_person_name": "", "role": "actor",
+           "character": ""}  # fmt: skip
+    past = client.post("/admin/people/credit/add/", {**add, "position": 9})
+    assert past.status_code == 200  # a form error, not a 500
+    assert services.InvalidCredit.public_message in past.content.decode()
+    assert client.post("/admin/people/credit/add/", {**add, "position": 1}).status_code == 302
+    assert Credit.objects.order_by("position", "id").first() == Credit.objects.get(
+        person=names["C"]
+    )
 
 
 @pytest.mark.django_db

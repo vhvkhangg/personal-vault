@@ -262,7 +262,8 @@ class Conflict(models.Model):
     """A record the other machine changed that cannot be applied here as it is: this
     machine's version stays untouched until the owner chooses (slice 5: keep it or take
     the other) or the other machine resolves it. `incoming` is the other machine's item
-    (its record included): read only through the PRIVATE-mode selectors."""
+    (its record included): shown only through the selectors, which hide one that touches an
+    NSFW entry without the PIN."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     entity = models.CharField(verbose_name="loại bản ghi", max_length=100)

@@ -6,8 +6,9 @@ Pull: the other machine's bundles are opened, checked and recorded as received, 
 the functions that hold the secret or records hide their locals from Django's error
 reports (which honour that only when DEBUG is off, as in real use).
 
-They run in PRIVATE mode only: from the admin (a PRIVATE-mode tool) or the owner's
-command. Errors are fixed texts, never a record value or the passphrase.
+They run from the admin, with or without the PIN, the timer or the owner's command, and
+carry every record whatever the mode. Errors are fixed texts, never a record value or the
+passphrase.
 """
 
 from __future__ import annotations

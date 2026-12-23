@@ -12,7 +12,7 @@ import logging
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -49,7 +49,7 @@ from apps.media.tests.factories import (
 )
 from apps.portability.exporters import EXPORTERS
 from apps.vault.models import Entry
-from apps.vault.services import set_nsfw
+from apps.vault.services import LinkedToNsfw, set_nsfw
 from shared.clock import SystemClock
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
@@ -485,7 +485,7 @@ def test_an_export_with_the_pin_is_the_public_file(
         ("notes", "Synthetic kitchen note aliased", "csv"),
     ],
 )
-def test_import_preview_and_template_are_private_admin_tools(
+def test_import_preview_and_template_hide_nsfw_without_the_pin(
     owner: Client,
     fixtures: Fixtures,
     module: str,
@@ -526,9 +526,14 @@ def test_import_preview_and_template_are_private_admin_tools(
     cancel = Probe(
         endpoint=("POST", path), path=path, returns_data=False, body='{"action":"cancel"}'
     )
-    probes = [page, template, preview, confirm, cancel]
+    token = (r'name="csrfmiddlewaretoken" value="\w+"',)  # new at each render
+    probes = [
+        replace(probe, differential_masks=token)
+        for probe in (page, template, preview, confirm, cancel)
+    ]
     assert scan_public(probes, fixtures, owner) == []
     assert positive_control(probes, fixtures, owner) == []
+    snapshot_public(probes[-1:], fixtures, owner)  # no file waits, as after a snapshot
     with_private = snapshot_public(probes, fixtures, owner)
     delete_private(fixtures)
     assert snapshot_public(probes, fixtures, owner) == with_private
@@ -555,11 +560,26 @@ def test_public_responses_ignore_private_data(
     probe: Probe, owner: Client, fixtures: Fixtures
 ) -> None:
     # Differential check: counts, totals and pages must not change with PRIVATE rows.
+    linked = _normal_records_linked_to_nsfw(probe)
     with_private = snapshot_public([probe], fixtures, owner)
     delete_private(fixtures)
     without_private = snapshot_public([probe], fixtures, owner)
     changed = [path for path in with_private if with_private[path] != without_private[path]]
-    assert changed == []
+    # By design (plan N3a) such a record refuses another link, with the fixed text alone.
+    assert changed == [path for path in with_private if any(f"/{pk} " in path for pk in linked)]
+    for path in changed:
+        status, body = with_private[path]
+        assert (status, json.loads(body)) == (400, {"detail": LinkedToNsfw.public_message})
+
+
+def _normal_records_linked_to_nsfw(probe: Probe) -> set[UUID]:
+    if probe.changes_link is None:
+        return set()
+    model, field = probe.changes_link
+    normal = model._default_manager.filter(nsfw=False, deleted_at__isnull=True)
+    linked = set(normal.filter(**{f"{field}__nsfw": True}).values_list("pk", flat=True))
+    assert linked  # or the refusal is not exercised
+    return linked
 
 
 @pytest.mark.django_db

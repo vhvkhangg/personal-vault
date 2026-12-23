@@ -33,9 +33,9 @@ START = date(2020, 1, 1)
 
 
 def _ready() -> Client:
+    """The API and the admin after the login: money needs no PIN."""
     client = make_owner_client()
-    assert client.get(ADMIN).status_code == 302
-    unlock(client)
+    assert client.get(ADMIN).status_code == 200
     return client
 
 

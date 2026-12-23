@@ -22,15 +22,16 @@ PRIVATE = PrivacyMode.PRIVATE
 pytestmark = pytest.mark.django_db
 
 
-@pytest.fixture
-def owner(monkeypatch: pytest.MonkeyPatch) -> Client:
+@pytest.fixture(params=["without the PIN", "with the PIN"])
+def owner(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Client:
     class FrozenClock:
         def now(self) -> datetime:
             return T0
 
     monkeypatch.setattr(vault, "clock", FrozenClock())
     client = make_owner_client()
-    unlock(client)
+    if request.param == "with the PIN":
+        unlock(client)
     return client
 
 
@@ -220,11 +221,6 @@ def test_post_fetch_all_and_source_selection_use_the_services(
     assert "Đã lấy 2 nguồn: 1 bài mới. 1 nguồn lỗi — Dòng tin:" in html
     assert "Bài vừa đến" in html
     assert {url for url, _, _ in fake.calls} == {feed.url, other.url}
-    locked = owner.post("/api/privacy/lock")
-    assert locked.status_code == 204
-    before = len(fake.calls)
-    assert owner.post(FETCH_ALL).status_code == 302
-    assert len(fake.calls) == before
 
 
 def test_admin_search_and_fetch_all_require_csrf(owner: Client) -> None:
@@ -241,14 +237,14 @@ def test_admin_search_and_fetch_all_require_csrf(owner: Client) -> None:
 
 
 def test_lock_hides_the_previous_item_search_term(owner: Client) -> None:
+    unlock(owner)
     term = "Tiêu đề tìm CANARY-PRIVATE"
     searched = owner.post(ITEMS, {"_feed_search": "1", "search": term}, follow=True)
     assert term in searched.content.decode()
     assert owner.post("/api/privacy/lock").status_code == 204
-    redirected = owner.get(ITEMS, follow=True)
-    assert redirected.redirect_chain
-    assert all(term not in url for url, _ in redirected.redirect_chain)
-    assert term not in redirected.content.decode()
+    closed = owner.get(ITEMS)
+    assert closed.status_code == 200
+    assert term not in closed.content.decode()
 
 
 def test_manual_article_form_shows_exact_errors_and_saves_tags_and_favourite(owner: Client) -> None:

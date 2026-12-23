@@ -43,8 +43,6 @@ def _item_search_key(request: HttpRequest) -> str:
 
 
 def _item_search(request: HttpRequest) -> str:
-    if request_mode(request) is not PrivacyMode.PRIVATE:
-        return ""
     return cast("str", cache.get(_item_search_key(request), ""))
 
 
@@ -261,20 +259,14 @@ class ItemAdmin(ItemAdminBase):
         self.message_user(request, result.message(), level=messages.SUCCESS)
 
     def _can_fetch(self, request: HttpRequest) -> bool:
-        return (
-            request_mode(request) is PrivacyMode.PRIVATE
-            and self.has_view_permission(request)
-            and request.user.has_perm("feed.change_source")
-        )
+        return self.has_view_permission(request) and request.user.has_perm("feed.change_source")
 
     def changelist_view(
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
         searching = request.method == "POST" and "_feed_search" in request.POST
         if searching or SEARCH_VAR in request.GET:
-            if request_mode(request) is not PrivacyMode.PRIVATE or not self.has_view_permission(
-                request
-            ):
+            if not self.has_view_permission(request):
                 raise PermissionDenied
             params = request.GET.copy()
             params.pop(SEARCH_VAR, None)

@@ -56,13 +56,6 @@ class HiddenAccountExists(VaultError):
     public_message = NSFW_EXACT_MESSAGE
 
 
-class PersonChangeNeedsPrivateMode(VaultError):
-    """Who holds an account changes in PRIVATE mode only: PUBLIC mode cannot see a hidden
-    person, so it could neither keep nor replace that link without telling."""
-
-    public_message = "Nhập PIN để đổi người sở hữu tài khoản."
-
-
 class InvalidPlatformName(VaultError, ValueError):
     public_message = "Tên nền tảng cần có chữ hoặc số, tối đa 50 ký tự."
 
@@ -134,11 +127,23 @@ def check_identity(identity: AccountIdentity) -> AccountIdentity:
     return AccountIdentity(**values)
 
 
-def _refuse_clash(
+def holder_changes(account_id: UUID, person_id: UUID | None, *, mode: PrivacyMode) -> bool:
+    """Is this another holder than the one this mode sees (a hidden one reads as none)?
+    Resending what is shown writes nothing and keeps a hidden link; without the PIN an NSFW
+    holder stays (`vault.LinkedToNsfw`). The admin form asks this too."""
+    account = selectors.get_account(account_id, mode=mode)
+    if person_id == getattr(account, selectors.ACCOUNT_PERSON, None):
+        return False
+    vault.check_link_change(account.holder, mode=mode)
+    return True
+
+
+def refuse_clash(
     platform: Platform, external_id: str | None, *, mode: PrivacyMode, exclude: UUID | None
 ) -> None:
     """One account per (platform, id). A clash with a hidden account says only the fixed
-    dedup text, never its id, name or anything else (privacy.md → Dedup)."""
+    dedup text, never its id, name or anything else (privacy.md → Dedup). The admin form
+    asks this too."""
     if external_id is None:
         return
     clashing = Account.objects.filter(platform=platform, external_id__iexact=external_id)
@@ -178,7 +183,7 @@ def create_account(
     _check_identity(handle=values["handle"], external_id=values["external_id"], url=values["url"])
     if decision is not None:
         check_decision(decision, now=now)  # fail before anything is written
-    _refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
+    refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
     try:
         with transaction.atomic():  # savepoint: two requests racing for the same id
             entry_id = vault.create_named_entry(
@@ -190,7 +195,7 @@ def create_account(
                 **values,
             )
     except IntegrityError:
-        _refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
+        refuse_clash(values["platform"], values["external_id"], mode=mode, exclude=None)
         raise
     if decision is not None:
         # A fresh copy: the names above stamped the account, so this one carries its rev.
@@ -209,14 +214,9 @@ def update_account(
         raise InvalidAccountValue
     values = _account_values(changes, mode=mode)
     if "holder" in values:
-        # Compare with the person this mode sees (a hidden one reads as none), never the
-        # stored link: resending what is shown writes nothing and keeps a hidden link.
-        shown = getattr(account, selectors.ACCOUNT_PERSON, None)
         wanted = values["holder"].pk if values["holder"] is not None else None
-        if wanted == shown:
+        if not holder_changes(account.pk, wanted, mode=mode):
             del values["holder"]
-        elif mode is not PrivacyMode.PRIVATE:
-            raise PersonChangeNeedsPrivateMode
     changed = [key for key, value in values.items() if getattr(account, key) != value]
     if not changed:
         return account
@@ -224,12 +224,12 @@ def update_account(
         setattr(account, key, values[key])
     _check_identity(handle=account.handle, external_id=account.external_id, url=account.url)
     if {"platform", "external_id"} & set(changed):
-        _refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
+        refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
     try:
         with transaction.atomic():  # savepoint: two requests racing for the same id
             vault.save_with_stamp(account, now=now, fields=changed)
     except IntegrityError:
-        _refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
+        refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
         raise
     return selectors.get_account(account.pk, mode=mode)
 

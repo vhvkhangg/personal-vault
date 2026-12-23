@@ -20,8 +20,12 @@
 
 {% if preview %}
   <p>{{ preview.summary }}</p>
-  {% if preview.error_count %}
-    <p class="errornote">Sửa {{ preview.error_count }} lỗi trong file rồi tải lên lại. Chưa có dòng nào được ghi.</p>
+  {% if preview.nsfw_count %}
+    <p>File có {{ preview.nsfw_count }} mục NSFW. Nhập PIN để nhập cả file.
+      <a class="button" href="{% url 'privacy-unlock' %}?next={{ request.path|urlencode }}">Nhập PIN</a></p>
+  {% endif %}
+  {% if preview.file_error_count %}
+    <p class="errornote">Sửa {{ preview.file_error_count }} lỗi trong file rồi tải lên lại. Chưa có dòng nào được ghi.</p>
   {% endif %}
   <form method="post">
     {% csrf_token %}
@@ -44,8 +48,8 @@
             <td>
               {% if row.errors %}
                 <ul>{% for error in row.errors %}<li>{{ error.message }}</li>{% endfor %}</ul>
-              {% elif row.matches %}
-                <ul>{% for match in row.matches %}
+              {% elif row.matches or row.note %}
+                <ul>{% if row.note %}<li>{{ row.note }}</li>{% endif %}{% for match in row.matches %}
                   <li>{% if match.in_trash %}
                     {{ match.name }} (trong thùng rác)
                   {% else %}

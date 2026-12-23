@@ -57,15 +57,22 @@ class PersonForm(NamedEntryForm):
         fields = PERSON_FIELDS
 
     def clean(self) -> dict[str, Any]:
+        """The services' rules (one place), shown as form errors; both always run."""
         data: dict[str, Any] = super().clean() or {}
-        try:  # the service's birthday rule (one place), shown as a form error
+        try:
             services.check_birthday(
                 year=data.get("birth_year"),
                 month=data.get("birth_month"),
                 day=data.get("birth_day"),
             )
         except services.InvalidPersonValue:
-            raise forms.ValidationError(BIRTHDAY_MESSAGE) from None
+            self.add_error(None, BIRTHDAY_MESSAGE)
+        try:  # before the database rule, whose text does not know a hidden "Chính tôi"
+            services.refuse_second_me(
+                data.get("role") or "", mode=self.mode, exclude=self.instance.pk
+            )
+        except services.OnlyOneMe as error:
+            self.add_error("role", error.public_message)
         return data
 
 
@@ -144,7 +151,7 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
                 names=[vault.NewName(data["name"], NameLanguage.VI)],
                 role=PersonRole(values["role"]),
                 details=services.PersonDetails(country_id=values["country"], **details),
-                nsfw=data["nsfw"],
+                nsfw=data.get("nsfw", False),
             )
         obj.pk = saved.pk
 
@@ -161,6 +168,12 @@ class RelationshipForm(RelationshipFormBase):
             # No direction: stored with the smaller id first (a database constraint).
             data["person_a"], data["person_b"] = second, first
         return data
+
+    def _get_validation_exclusions(self) -> set[str]:
+        # The two people are read-only on edit, so Django would skip "one per pair and kind"
+        # and the service's refusal would be a 500. The protected hook is not in the stubs.
+        excluded: set[str] = super()._get_validation_exclusions()  # type: ignore[misc]
+        return excluded if self.instance._state.adding else excluded - {"person_a", "person_b"}
 
 
 @admin.register(Relationship)

@@ -431,9 +431,7 @@ def test_key_text_only_counts_generated_key_in_this_machines_ring(
 
 @pytest.mark.django_db
 def test_admin_shows_key_status_and_never_exposes_key(keys: FakeKeys, drive: Path) -> None:
-    client = make_owner_client()
-    assert client.get("/admin/sync/machine/").status_code == 302  # PUBLIC -> PIN
-    unlock(client)
+    client = make_owner_client()  # without the PIN
 
     before = client.get("/admin/sync/machine/").content.decode()
     assert 'value="Bật đồng bộ"' in before
@@ -468,8 +466,8 @@ def test_decomposed_accents_in_legacy_ring_line_still_open(
 @pytest.mark.django_db
 def test_public_mode_counts_no_waiting_change(keys: FakeKeys) -> None:
     make_fiction()
-    assert selectors.machine_status(mode=PrivacyMode.PUBLIC).waiting == 0
-    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).waiting > 0
+    assert selectors.machine_status(mode=PrivacyMode.PUBLIC).waiting is None
+    assert selectors.machine_status(mode=PrivacyMode.PRIVATE).waiting
 
 
 def test_development_never_uses_the_real_key_entry() -> None:

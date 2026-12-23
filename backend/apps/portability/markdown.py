@@ -41,7 +41,7 @@ _OWN_EXPORT = (
 _NOT_CLOSED = "Frontmatter: thiếu dòng --- đóng phần đầu file."
 _NOT_MAPPING = "Frontmatter: mỗi dòng ghi “Cột: giá trị”."
 _YAML_SYNTAX = "Frontmatter: lỗi cú pháp ở dòng {line} của file. Mỗi dòng ghi “Cột: giá trị”."
-_CANNOT_BE_NSFW = (
+CANNOT_BE_NSFW = (
     "NSFW: loại mục này không đánh dấu NSFW được. Bỏ dòng NSFW trong file nếu muốn nhập như "
     "mục thường."
 )
@@ -204,7 +204,7 @@ def _row(
         if column is None:
             # Kept as text, the mark would be lost and the entry would show without the PIN.
             if heading_key(name) == "nsfw" and not _says_no(value):
-                problems.append(_CANNOT_BE_NSFW)
+                problems.append(CANNOT_BE_NSFW)
             kept.append(_written(text, key, value))
         else:
             try:

@@ -104,6 +104,9 @@ class Probe:
     # Text responses: parts matching one of these patterns are masked in the differential
     # check (the export's time), with the reason next to the probe.
     differential_masks: tuple[str, ...] = ()
+    # This probe changes that link (model, field): by design a normal record whose link is an
+    # NSFW entry answers with the fixed refusal (`vault.LinkedToNsfw`), and only such a one.
+    changes_link: tuple[type[Entry], str] | None = None
     # Models this probe reads by id. Their ids are all sent; of every other model one
     # PRIVATE id (`scan.sample_ids`) and the unknown id. Empty: every id (the default).
     targets: tuple[type[Model], ...] = ()
@@ -857,8 +860,9 @@ PROBES = [
         endpoint=("PATCH", "/api/film/{entry_id}"),
         path=f"/api/film/{ID}",
         body='{"adapted_from": "' + PUBLIC_WORK + '"}',
-        returns_data=True,  # the same answer whether a hidden source exists
+        returns_data=True,
         mutates=True,
+        changes_link=(Film, "adapted_from"),
     ),
     Probe(
         endpoint=("POST", "/api/search/module"),
@@ -920,6 +924,7 @@ PROBES = [
         body='{"person": "' + PUBLIC_PERSON + '"}',
         returns_data=True,
         mutates=True,
+        changes_link=(Account, "holder"),
     ),
     Probe(
         endpoint=("POST", "/api/accounts"),
@@ -1575,8 +1580,8 @@ PROBES = [_targeted(probe) for probe in PROBES]
 
 # Endpoints the scan does not call, with the reason.
 ALLOWLIST_PREFIXES = {
-    "/admin/": "PRIVATE-mode tool; the gate that sends PUBLIC mode to the PIN page is "
-    "tested in apps/users (test_privacy_http). Its redirect may carry a record UUID.",
+    "/admin/": "scanned page by page by test_admin_canary, which takes the models from the "
+    "admin's registry and the pages from its URLs",
 }
 ALLOWLIST = {
     ("GET", "/api/"): "ninja's API root: not a page",

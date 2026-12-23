@@ -10,7 +10,7 @@ from pytest_django.fixtures import Settings
 from apps.reader.adapters import MAX_PAGE_BYTES
 from apps.reader.models import Page, PageLink
 from shared.ids import new_id
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import make_owner_client
 
 PAGES = "/admin/reader/page/"
 LINKS = "/admin/reader/pagelink/"
@@ -22,28 +22,20 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def owner(settings: Settings, tmp_path: Path) -> Client:
     settings.IDEAVERSE_DIR = tmp_path
-    client = make_owner_client()
-    unlock(client)
-    return client
+    return make_owner_client()  # no PIN: the Reader's pages need only the login
 
 
-def test_public_admin_requires_pin_without_exposing_index(owner: Client, tmp_path: Path) -> None:
-    (tmp_path / "CANARY-PRIVATE.md").write_text(
-        "# CANARY-PRIVATE\n[[CANARY-PRIVATE]]", encoding="utf-8"
-    )
-    owner.post(SCAN)
+def test_the_index_opens_with_the_login_alone(owner: Client, tmp_path: Path) -> None:
+    (tmp_path / "Trang.md").write_text("# Trang\n[[Trang]]", encoding="utf-8")
+    assert owner.post(SCAN)["Location"] == PAGES
     page = Page.objects.get()
     link = PageLink.objects.get()
-    assert "CANARY-PRIVATE" in owner.get(f"{PAGES}{page.pk}/change/").content.decode()
-    owner.post("/privacy/lock/")
-    for url in (PAGES, LINKS, f"{PAGES}{page.pk}/change/", f"{LINKS}{link.pk}/change/"):
-        response = owner.get(url)
-        assert response.status_code == 302
-        assert response["Location"].startswith("/privacy/unlock/")
-        assert "CANARY-PRIVATE" not in str(response.headers) + response.content.decode()
+    urls = (PAGES, LINKS, f"{PAGES}{page.pk}/change/", f"{LINKS}{link.pk}/change/", READ)
+    for url in urls:
+        assert owner.get(url).status_code == 200, url
+        assert Client().get(url)["Location"].startswith("/admin/login/"), url
     (tmp_path / "Another.md").touch()
-    response = owner.post(SCAN)
-    assert response["Location"].startswith("/privacy/unlock/")
+    assert Client().post(SCAN)["Location"].startswith("/admin/login/")
     assert Page.objects.count() == 1
 
 
@@ -61,7 +53,7 @@ def test_page_list_shows_the_scan_button_help_and_empty_text(owner: Client) -> N
     assert owner.get(SCAN).status_code == 405
 
 
-def test_reader_requires_pin_and_start_shows_empty_hint(owner: Client) -> None:
+def test_reader_start_shows_empty_hint(owner: Client) -> None:
     response = owner.get(READ)
     assert response.status_code == 200
     html = response.content.decode()
@@ -72,12 +64,7 @@ def test_reader_requires_pin_and_start_shows_empty_hint(owner: Client) -> None:
     assert f'href="{reverse("admin:assistant_chunk_search")}">Chỉ mục tìm kiếm' in html
     assert "Mục lục" not in html
     assert 'id="nav-sidebar"' not in html
-
-    owner.post("/privacy/lock/")
-    for url in (READ, f"{READ}{new_id()}"):
-        response = owner.get(url)
-        assert response.status_code == 302
-        assert response.headers["Location"].startswith("/privacy/unlock/")
+    assert owner.get(f"{READ}{new_id()}").status_code == 404
 
 
 def test_scan_returns_to_assistant_pages(owner: Client) -> None:

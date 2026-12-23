@@ -2,8 +2,9 @@
 indexing).
 
 The import allow-list in `pyproject.toml` permits `vault.indexing`, `vault.replica`,
-`sync.records`, and sync tests. Sync uses these records for sealed bundles and the
-PRIVATE-only conflict page. Backup seals a consistent database file copy.
+`sync.records`, and sync tests. Sync uses these records for sealed bundles and for the
+conflicts, which its selectors hide without the PIN when one touches an NSFW entry. Backup
+seals a consistent database file copy.
 """
 
 from __future__ import annotations

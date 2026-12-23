@@ -5,6 +5,7 @@ from unicodedata import normalize
 from uuid import UUID
 
 import pytest
+from django.test import Client
 from pytest_django.fixtures import Settings
 
 from apps.assistant.lookups import Reason, chapter_number, lookup_page, mentioned_name, page_names
@@ -472,14 +473,11 @@ def test_admin_no_chapters_no_names_and_escaped_written_forms(tmp_path: Path) ->
 
 
 @pytest.mark.django_db
-def test_lookup_admin_get_only_requires_pin_and_shows_reader_text_for_gone_page() -> None:
+def test_lookup_admin_get_only_needs_the_login_and_shows_reader_text_for_gone_page() -> None:
     client = make_owner_client()
     url = _admin(new_id())
 
-    locked = client.get(url)
-    assert locked.status_code == 302
-    assert locked.headers["Location"].startswith("/privacy/unlock/")
-    unlock(client)
+    assert Client().get(url).headers["Location"].startswith("/admin/login/")
     assert client.post(url).status_code == 405
     gone = client.get(url)
     assert gone.status_code == 404

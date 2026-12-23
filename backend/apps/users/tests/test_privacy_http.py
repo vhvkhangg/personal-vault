@@ -1,9 +1,11 @@
-"""Privacy mode through real requests: middleware, admin gate, pages and API."""
+"""Privacy mode through real requests: middleware, admin header, pages and API."""
 
 import json
 from datetime import datetime, timedelta
 
 import pytest
+from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client
@@ -50,14 +52,30 @@ def status(client: Client) -> str:
     return str(response.json()["mode"])
 
 
-# --- admin gate --------------------------------------------------------------------
+# --- the admin opens after the login ------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_admin_asks_for_the_pin_in_public_mode(owner_client: Client) -> None:
-    response = owner_client.get("/admin/")
+def test_admin_opens_without_the_pin(owner_client: Client) -> None:
+    assert owner_client.get("/admin/").status_code == 200
+    assert status(owner_client) == "PUBLIC"
+
+
+@pytest.mark.django_db
+def test_admin_opens_before_a_pin_is_set() -> None:
+    client = Client()
+    client.force_login(make_account())
+    assert client.get("/admin/").status_code == 200
+    response = client.get("/privacy/unlock/?next=/admin/")  # "Mở NSFW"
     assert response.status_code == 302
-    assert response["Location"].startswith("/privacy/unlock/")
+    assert response["Location"] == "/privacy/pin/"
+
+
+@pytest.mark.django_db
+def test_admin_sends_a_visitor_to_the_login() -> None:
+    response = Client().get("/admin/")
+    assert response.status_code == 302
+    assert response["Location"].startswith("/admin/login/")
 
 
 @pytest.mark.django_db
@@ -94,8 +112,8 @@ def test_lock_page_ends_private(owner_client: Client) -> None:
     unlock(owner_client)
     response = owner_client.post("/privacy/lock/")
     assert response.status_code == 302
+    assert response["Location"] == "/admin/"
     assert status(owner_client) == "PUBLIC"
-    assert owner_client.get("/admin/").status_code == 302
 
 
 @pytest.mark.django_db
@@ -296,7 +314,8 @@ def test_set_pin_page_changes_the_pin(owner_client: Client) -> None:
         "/privacy/pin/", {"password": OWNER_PASSWORD, "new_pin": "582047", "confirm_pin": "582047"}
     )
     assert response.status_code == 302
-    owner_client.post("/privacy/lock/")
+    assert status(owner_client) == "PUBLIC"  # the page that follows asks for the new PIN
+    assert "Phần NSFW đang đóng" in owner_client.get(response["Location"]).content.decode()
     owner_client.post("/privacy/unlock/", {"pin": "582047", "next": "/admin/"})
     assert status(owner_client) == "PRIVATE"
 
@@ -312,17 +331,156 @@ def test_privacy_pages_need_a_login() -> None:
 def test_logged_in_responses_are_not_cached(owner_client: Client) -> None:
     response = owner_client.get("/privacy/unlock/")
     assert "no-store" in response["Cache-Control"]
-    assert "no-store" in owner_client.get("/admin/")["Cache-Control"]  # the gate's redirect
+    assert "no-store" in owner_client.get("/admin/")["Cache-Control"]
     unlock(owner_client)
     assert "no-store" in owner_client.get("/admin/")["Cache-Control"]
 
 
 @pytest.mark.django_db
-def test_admin_header_has_the_lock_button(owner_client: Client) -> None:
+def test_pin_page_says_what_it_opens_and_leads_home(owner_client: Client) -> None:
+    page = owner_client.get("/privacy/unlock/").content.decode()
+    assert "Phần NSFW đang đóng. Nhập PIN để mở." in page
+    assert '<a href="/admin/">Về trang chính (không cần PIN)</a>' in page
+    unlock(owner_client)
+    page = owner_client.get("/privacy/unlock/").content.decode()
+    assert "Phần NSFW đang đóng" not in page
+    assert 'name="pin"' in page
+
+
+@pytest.mark.django_db
+def test_a_page_shown_after_a_post_leads_back_to_no_address(owner_client: Client) -> None:
+    """Some addresses only take a POST: going "back" there after the PIN would be a 405."""
+    url = "/admin/people/account/check/"
+    asked = owner_client.post(url, {"text": "Kênh thử"})
+    assert asked.status_code == 200
+    page = asked.content.decode()
+    assert '<a href="/privacy/unlock/">Mở NSFW</a>' in page
+    assert "?next=" not in page
+    unlock(owner_client)
+    page = owner_client.post(url, {"text": "Kênh thử"}).content.decode()
+    assert 'var pinPage = "/privacy/unlock/";' in page  # the idle guard goes there too
+
+
+@pytest.mark.django_db
+def test_admin_header_in_public_mode_opens_nsfw(owner_client: Client) -> None:
+    page = owner_client.get("/admin/users/user/?q=secret-term").content.decode()
+    # The path only: a search term may hold a name.
+    assert '<a href="/privacy/unlock/?next=/admin/users/user/">Mở NSFW</a>' in page
+    assert "Đóng NSFW" not in page
+    assert 'href="/privacy/pin/">Đổi PIN</a>' in page
+    assert "location.replace" not in page  # a normal page is never taken away
+    assert "X-PV-Passive" not in page
+    assert '<link rel="icon" href="data:,">' in page  # no automatic favicon request
+    assert "<title>Personal Vault</title>" in page
+
+
+@pytest.mark.django_db
+def test_admin_header_in_private_mode_closes_nsfw(owner_client: Client) -> None:
     unlock(owner_client)
     page = owner_client.get("/admin/").content.decode()
     assert 'action="/privacy/lock/"' in page
-    assert "location.replace" in page  # the idle guard runs on admin pages
-    assert "X-PV-Passive" in page  # it asks the server, so Khóa in another tab clears it
-    assert '<link rel="icon" href="data:,">' in page  # no automatic favicon request
+    assert "Đóng NSFW</button>" in page
+    assert "Mở NSFW" not in page
+    assert 'href="/privacy/pin/">Đổi PIN</a>' in page
+    assert "location.replace" in page  # the idle guard runs where NSFW may show
+    assert "X-PV-Passive" in page  # it asks the server: closed in another tab clears it
+    assert '<link rel="icon" href="data:,">' in page
     assert "<title>Personal Vault</title>" in page
+
+
+@pytest.mark.django_db
+def test_admin_home_lists_no_recent_actions(owner_client: Client) -> None:
+    assert 'id="recent-actions-module"' not in owner_client.get("/admin/").content.decode()
+    unlock(owner_client)
+    assert 'id="recent-actions-module"' not in owner_client.get("/admin/").content.decode()
+
+
+# --- the password changes only with the old one --------------------------------------
+
+
+@pytest.mark.django_db
+def test_the_password_form_without_the_old_one_is_gone(owner_client: Client) -> None:
+    account = get_user_model().objects.get()
+    by_id = f"/admin/users/user/{account.pk}/password/"
+    new = "another-synthetic-passphrase"
+    form = {"password1": new, "password2": new, "usable_password": "true"}
+    for enter_pin in (False, True):
+        if enter_pin:
+            unlock(owner_client)
+        for response in (owner_client.get(by_id), owner_client.post(by_id, form)):
+            assert response.status_code == 302
+            assert response["Location"] == "/admin/password_change/"
+        account.refresh_from_db()
+        assert account.check_password(OWNER_PASSWORD)
+
+
+@pytest.mark.django_db
+def test_the_password_changes_with_the_old_one(owner_client: Client) -> None:
+    account = get_user_model().objects.get()
+    new = "another-synthetic-passphrase"
+    form = {"old_password": "wrong", "new_password1": new, "new_password2": new}
+    assert owner_client.post("/admin/password_change/", form).status_code == 200
+    account.refresh_from_db()
+    assert account.check_password(OWNER_PASSWORD)
+    form["old_password"] = OWNER_PASSWORD
+    assert owner_client.post("/admin/password_change/", form).status_code == 302
+    account.refresh_from_db()
+    assert account.check_password(new)
+
+
+@pytest.mark.django_db
+def test_wrong_old_passwords_count_like_wrong_logins(
+    owner_client: Client, clock: FakeClock
+) -> None:
+    account = get_user_model().objects.get()
+    new = "another-synthetic-passphrase"
+    form = {"new_password1": new, "new_password2": new}
+    answers = []
+    for old in [*(f"wrong-{n}" for n in range(services.MAX_FAILED_LOGINS)), OWNER_PASSWORD]:
+        response = owner_client.post("/admin/password_change/", {**form, "old_password": old})
+        assert response.status_code == 200
+        answers.append(response.context["form"].errors["old_password"])
+    assert all(answer == answers[0] for answer in answers)  # locked looks like wrong
+    account.refresh_from_db()
+    assert account.check_password(OWNER_PASSWORD)
+    with pytest.raises(services.LoginLocked):  # one limit for every use of the password
+        services.check_not_locked(now=clock.now())
+    clock.current += services.LOCK_DURATION
+    unlock(owner_client)  # its own limit; the session is still logged in
+    right = owner_client.post("/admin/password_change/", {**form, "old_password": OWNER_PASSWORD})
+    assert right.status_code == 302
+
+
+# --- the history page ------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_the_history_page_tells_what_changed_only_with_the_pin(owner_client: Client) -> None:
+    unlock(owner_client)
+    form = {"role": "creator", "nsfw": ""}
+    assert (
+        owner_client.post(
+            "/admin/people/person/add/", {**form, "name": "Người CANARY-PRIVATE"}
+        ).status_code
+        == 302
+    )
+    person = LogEntry.objects.get().object_id
+    history = f"/admin/people/person/{person}/history/"
+    LogEntry.objects.create(
+        user=get_user_model().objects.get(),
+        content_type=LogEntry.objects.get().content_type,
+        object_id=person,
+        object_repr=str(person),
+        action_flag=CHANGE,
+        change_message='[{"changed": {"fields": ["NSFW", "Người sở hữu"]}}]',
+    )
+    page = owner_client.get(history).content.decode()
+    assert "Đã thay đổi NSFW và Người sở hữu." in page
+    owner_client.post("/privacy/lock/")
+    page = owner_client.get(history).content.decode()
+    table = page.split("<tbody>")[1].split("</tbody>")[0]
+    assert "NSFW" not in table
+    assert "Người sở hữu" not in table
+    assert "Thêm" in table  # when, by whom and the kind of action always show
+    assert "Thay đổi" in table
+    assert table.count(OWNER_USERNAME) == 2

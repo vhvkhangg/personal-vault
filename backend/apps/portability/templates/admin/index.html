@@ -10,3 +10,6 @@ and extends the original.
 {{ block.super }}
 {% export_box %}
 {% endblock %}
+
+{# No "recent actions": it lists ids of any record, which tell the owner nothing. #}
+{% block sidebar %}{% endblock %}

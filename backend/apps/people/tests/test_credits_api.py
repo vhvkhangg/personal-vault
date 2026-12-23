@@ -48,7 +48,7 @@ def test_credit_a_person_and_read_it_from_both_ends(client_public: Client) -> No
     changed = send(client_public, "patch", f"/api/credits/{body['id']}", {"character": "Vai phụ"})
     assert (changed.status_code, changed.json()["character"]) == (200, "Vai phụ")
     moved = send(client_public, "patch", f"/api/credits/{body['id']}", {"position": 4})
-    assert moved.status_code == 400  # the order changes in PRIVATE mode only
+    assert (moved.status_code, moved.json()["position"]) == (200, 1)  # past the last: the last
     assert client_public.delete(f"/api/credits/{body['id']}").status_code == 204
     assert client_public.get(f"/api/works/{movie.pk}/credits").json() == []
 
@@ -95,9 +95,13 @@ def test_a_film_adapted_from_a_story(client_public: Client) -> None:
     story, movie = make_fiction("Truyện gốc"), make_film("Phim")
     hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     path = f"/api/film/{movie.pk}"
+    services_film_adapt(movie.pk, hidden.pk)
     refused = send(client_public, "patch", path, {"adapted_from": str(story.pk)})
-    assert refused.status_code == 400  # changing the source needs PRIVATE mode
-    services_film_adapt(movie.pk, story.pk)
+    assert (refused.status_code, refused.json()) == (
+        400, {"detail": "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."},
+    )  # fmt: skip
+    services_film_adapt(movie.pk, None)
+    assert send(client_public, "patch", path, {"adapted_from": str(story.pk)}).status_code == 200
     shown = client_public.get(path).json()
     assert shown["adapted_from"] == {"id": str(story.pk), "name": "Truyện gốc"}
     assert [f["id"] for f in client_public.get("/api/film?adapted=true").json()["items"]] == [
@@ -111,5 +115,5 @@ def test_a_film_adapted_from_a_story(client_public: Client) -> None:
     assert client_public.get(f"/api/film?source={hidden.pk}").json()["items"] == []
 
 
-def services_film_adapt(film_id: UUID, story_id: UUID) -> None:
+def services_film_adapt(film_id: UUID, story_id: UUID | None) -> None:
     film.update_film(film_id, mode=PRIVATE, now=T0, changes={"adapted_from": story_id})

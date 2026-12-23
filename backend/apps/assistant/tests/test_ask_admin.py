@@ -155,7 +155,7 @@ def test_admin_missing_page_post_keeps_question_and_returns_to_general_form(owne
     assert _form_action(html) == ASK
 
 
-def test_admin_running_part_passive_stop_busy_gone_and_pin(
+def test_admin_running_part_passive_stop_busy_gone_and_without_the_pin(
     owner: Client,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -203,10 +203,8 @@ def test_admin_running_part_passive_stop_busy_gone_and_pin(
         "và ẩn đi khi một nguồn của nó thay đổi." in missing.content.decode()
     )
     owner.post("/privacy/lock/")
-    for gated in (
-        owner.get(ASK),
-        owner.get(url),
-        owner.get(f"{url}part/"),
-        owner.post(f"{url}stop/"),
-    ):
-        assert gated.headers["Location"].startswith("/privacy/unlock/")
+    for page in (ASK, url, f"{url}part/"):  # the PIN changes nothing here
+        assert owner.get(page).status_code == 200
+        assert Client().get(page).headers["Location"].startswith("/admin/login/")
+    assert owner.post(f"{url}stop/").headers["Location"] == url
+    assert Client().post(f"{url}stop/").headers["Location"].startswith("/admin/login/")

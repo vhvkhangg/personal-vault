@@ -220,21 +220,34 @@ def test_public_mode_never_touches_a_hidden_person_link() -> None:
     friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
     linked = make_account("Kênh có người ẩn", handle="co_nguoi", person=friend)
-    alone = make_account("Kênh không người", handle="khong_nguoi")
-    for account in (linked, alone):
-        before = Account.objects.get(pk=account.pk)
-        # What PUBLIC mode shows (no person) sent back: nothing changes, nothing is written.
-        services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": None})
-        after = Account.objects.get(pk=account.pk)
-        assert (after.holder_id, after.rev, after.updated_at) == (
-            before.holder_id, before.rev, before.updated_at,
-        )  # fmt: skip
-        # A real change needs PRIVATE mode, with the same answer whether a hidden link exists.
-        with pytest.raises(services.PersonChangeNeedsPrivateMode):
-            services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": idol.pk})
-    assert Account.objects.get(pk=linked.pk).holder_id == friend.pk
+    before = Account.objects.get(pk=linked.pk)
+    # What PUBLIC mode shows (no person) sent back: nothing changes, nothing is written.
+    services.update_account(linked.pk, mode=PUBLIC, now=T0, changes={"person": None})
+    with pytest.raises(vault.LinkedToNsfw) as refused:
+        services.update_account(linked.pk, mode=PUBLIC, now=T0, changes={"person": idol.pk})
+    text = "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."
+    assert refused.value.public_message == text
+    vault.trash_entry(friend.pk, mode=PRIVATE, now=T0)  # still NSFW in the trash
+    with pytest.raises(vault.LinkedToNsfw):
+        services.update_account(linked.pk, mode=PUBLIC, now=T0, changes={"person": idol.pk})
+    after = Account.objects.get(pk=linked.pk)
+    assert (after.holder_id, after.rev, after.updated_at) == (
+        friend.pk, before.rev, before.updated_at,
+    )  # fmt: skip
     changed = services.update_account(linked.pk, mode=PRIVATE, now=T0, changes={"person": idol.pk})
     assert changed.holder_id == idol.pk
+
+
+@pytest.mark.django_db
+def test_the_holder_changes_without_the_pin_from_none_and_from_a_normal_person() -> None:
+    first, second = make_person("Người A"), make_person("Người B")
+    hidden = make_person("Bạn CANARY-PRIVATE", nsfw=True)
+    account = make_account()
+    for wanted in (first.pk, second.pk, None, second.pk):
+        services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": wanted})
+        assert Account.objects.get(pk=account.pk).holder_id == wanted
+    with pytest.raises(EntryNotFound):  # a hidden person is no choice
+        services.update_account(account.pk, mode=PUBLIC, now=T0, changes={"person": hidden.pk})
 
 
 @pytest.mark.django_db

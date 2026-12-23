@@ -1,4 +1,4 @@
-"""Film admin writes through the services (PRIVATE-mode tool)."""
+"""Film admin writes through the services."""
 
 import pytest
 from django.test import Client

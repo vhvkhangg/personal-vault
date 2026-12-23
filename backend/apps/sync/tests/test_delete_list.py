@@ -1040,9 +1040,14 @@ def test_confirmation_page_shows_counts_and_is_stale_when_new_here_changes(
     conflict = _open_conflict(person.pk)
     assert conflict.kind == ConflictKind.DELETED_WITH_NEW
 
-    # PUBLIC mode sees nothing.
+    # Nothing here is NSFW: the same without the PIN. An NSFW friend hides all of it.
+    detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert selectors.conflict_detail(conflict.pk, mode=PUBLIC) == detail
+    Person.objects.filter(pk=friend.pk).update(nsfw=True)
     assert selectors.conflict_detail(conflict.pk, mode=PUBLIC) is None
-    assert vault_selectors.deleted_dependents(ENTRY_ENTITY, person.pk, mode=PUBLIC) == []
+    deleted = vault_selectors.deleted_dependents(ENTRY_ENTITY, person.pk, mode=PUBLIC)
+    assert [dep.entity for dep in deleted] == [MEDIA_ENTITY]
+    Person.objects.filter(pk=friend.pk).update(nsfw=False)
 
     client = _private_client()
     change_url = f"/admin/sync/conflict/{conflict.pk}/change/"

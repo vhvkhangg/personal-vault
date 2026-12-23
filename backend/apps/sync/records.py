@@ -2,7 +2,7 @@
 
 Records are read through `vault.internal`, including PRIVATE and trashed rows. The
 import allow-list in `pyproject.toml` restricts this module to bundle transfer, sync
-selectors (the PRIVATE-only conflict page), and sync tests.
+selectors (the conflict page, which decides what a mode may see), and sync tests.
 """
 
 from __future__ import annotations
@@ -274,8 +274,8 @@ def rows_of(record: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
 
 @sensitive_variables()
 def current_record(entity: str, entity_id: UUID) -> dict[str, Any] | None:
-    """A record's full state here now (the conflict page shows it beside the other
-    machine's; admin is PRIVATE-only)."""
+    """A record's full state here now, NSFW or not (the conflict page shows it beside the
+    other machine's, once the selector has found that the mode may see it)."""
     return record_of(entity, entity_id, RecordShapes.now())
 
 

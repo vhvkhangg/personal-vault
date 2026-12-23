@@ -402,8 +402,9 @@ def test_a_closed_conflict_cannot_be_resolved_again(desktop: Path) -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("choose", [services.keep_here, services.take_there])
-def test_public_mode_cannot_resolve(desktop: Path, choose: Any) -> None:
+def test_public_mode_cannot_resolve_an_nsfw_conflict(desktop: Path, choose: Any) -> None:
     story, _ = _both_edited(desktop)
+    Entry.objects.filter(pk=story.pk).update(nsfw=True)
     conflict = _conflict(story.pk)
     with pytest.raises(services.ConflictNotFound):
         choose(conflict.id, mode=PUBLIC, seen=_seen(conflict), now=NOW)

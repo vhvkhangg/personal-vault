@@ -468,8 +468,8 @@ def test_selectors_take_the_privacy_mode() -> None:
     assert problems == []
 
 
-def test_reader_and_assistant_name_the_private_mode_only_in_the_admin() -> None:
-    """They are exempt above because they read as PUBLIC; the admin only checks the PIN."""
+def test_reader_and_assistant_never_name_the_private_mode() -> None:
+    """They are exempt above because they read as PUBLIC, with the PIN or without it."""
     naming = {
         path.relative_to(APPS_DIR).as_posix()
         for app in ("assistant", "reader")
@@ -477,7 +477,7 @@ def test_reader_and_assistant_name_the_private_mode_only_in_the_admin() -> None:
         if {"tests", "migrations"}.isdisjoint(path.relative_to(APPS_DIR).parts)
         and "PrivacyMode.PRIVATE" in path.read_text(encoding="utf-8")
     }
-    assert naming == {"assistant/admin.py", "reader/admin.py"}
+    assert naming == set()
 
 
 def test_finance_report_uses_mode_aware_selectors() -> None:
@@ -752,6 +752,25 @@ def test_people_imports_no_work_app_and_fiction_no_film() -> None:
     assert violations == []
 
 
+def test_a_child_row_names_no_entry_but_its_owner() -> None:
+    """The rule for the outbox and the conflicts (`vault/selectors/outbox.py`) reads the links
+    of entries and records only. A child row with a second link would need a rule of its own:
+    a change of its entry would name what may be NSFW."""
+    from apps.vault import internal
+    from apps.vault.models import Entry
+
+    links = {
+        model._meta.label_lower: sum(
+            isinstance(field.related_model, type) and issubclass(field.related_model, Entry)
+            for field in model._meta.local_concrete_fields
+        )
+        for model in internal.synced_models()
+        if not issubclass(model, Entry) and not internal.has_rev(model)
+    }
+    assert links
+    assert {label: count for label, count in links.items() if count != 1} == {}
+
+
 def test_every_editable_synced_admin_uses_stale_form_mixin() -> None:
     from django.contrib import admin
     from django.test import RequestFactory
@@ -770,7 +789,7 @@ def test_every_editable_synced_admin_uses_stale_form_mixin() -> None:
         for model, model_admin in admin.site._registry.items()
         if model.__module__.startswith("apps.")
         and (internal.has_rev(model) or model in synced)
-        and model_admin.has_change_permission(request)
+        and (model_admin.has_change_permission(request) or model_admin.has_add_permission(request))
         and not isinstance(model_admin, StaleFormMixin)
     ]
     assert missing == []

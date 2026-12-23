@@ -9,7 +9,7 @@ import pytest
 from apps.fiction.tests.factories import make_fiction
 from apps.film import selectors, services
 from apps.film.models import Film, FilmFormat, FilmStyle
-from apps.film.services import InvalidFilmValue, SourceChangeNeedsPrivateMode
+from apps.film.services import InvalidFilmValue
 from apps.film.tests.factories import T0, make_film
 from apps.people.tests.factories import make_person
 from apps.vault import services as vault
@@ -57,24 +57,24 @@ def test_the_source_is_always_a_story_this_mode_sees() -> None:
 
 
 @pytest.mark.django_db
-def test_changing_the_source_needs_private_mode() -> None:
-    story, movie = make_fiction("Truyện"), make_film()
+def test_the_source_changes_without_the_pin_unless_the_present_one_is_nsfw() -> None:
+    story, other, movie = make_fiction("Truyện"), make_fiction("Truyện khác"), make_film()
     hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
-    with pytest.raises(SourceChangeNeedsPrivateMode):
-        adapt(movie, story.pk, mode=PUBLIC)
-    adapt(movie, story.pk)
-    adapt(movie, story.pk, mode=PUBLIC)  # resending what is shown writes nothing
+    for wanted in (story.pk, other.pk, None, story.pk):
+        adapt(movie, wanted, mode=PUBLIC)
+        assert Film.objects.get(pk=movie.pk).adapted_from_id == wanted
+    with pytest.raises(EntryNotFound):  # a hidden story is no choice
+        adapt(movie, hidden.pk, mode=PUBLIC)
     hidden_film = make_film("Phim chuyển thể")
     adapt(hidden_film, hidden.pk)
     before = Film.objects.get(pk=hidden_film.pk).rev
     adapt(hidden_film, None, mode=PUBLIC)  # PUBLIC sees no source: None changes nothing
+    with pytest.raises(vault.LinkedToNsfw):
+        adapt(hidden_film, story.pk, mode=PUBLIC)
     assert Film.objects.get(pk=hidden_film.pk).adapted_from_id == hidden.pk
     assert Film.objects.get(pk=hidden_film.pk).rev == before
-    # The same answer whether a hidden source exists or not.
-    with pytest.raises(SourceChangeNeedsPrivateMode):
-        adapt(hidden_film, story.pk, mode=PUBLIC)
-    with pytest.raises(SourceChangeNeedsPrivateMode):
-        adapt(make_film("Phim trống"), story.pk, mode=PUBLIC)
+    adapt(hidden_film, story.pk)
+    assert Film.objects.get(pk=hidden_film.pk).adapted_from_id == story.pk
 
 
 @pytest.mark.django_db

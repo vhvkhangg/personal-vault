@@ -37,6 +37,19 @@ class KindCannotBeNsfw(VaultError):
     public_message = "Chỉ truyện, phim, người và tài khoản đánh dấu NSFW được."
 
 
+class LinkedToNsfw(VaultError):
+    """A link (an account's holder, a film's source) whose present target is NSFW changes
+    only with the PIN: without it the owner would replace what the page does not show."""
+
+    public_message = "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."
+
+
+def check_link_change(target: Entry | None, *, mode: PrivacyMode) -> None:
+    """May the link that now points to `target` point elsewhere?"""
+    if target is not None and target.nsfw and mode is not PrivacyMode.PRIVATE:
+        raise LinkedToNsfw
+
+
 def check_nsfw(kind: str, *, mode: PrivacyMode, nsfw: bool) -> None:
     """May an entry of this kind be created with this mark? A module's create service that
     looks something up first calls this before it, so a refusal says nothing else."""

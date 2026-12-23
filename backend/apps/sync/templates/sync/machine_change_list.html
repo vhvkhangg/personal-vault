@@ -9,7 +9,7 @@
 {% else %}
 <p>Máy này: {{ sync_status.name }}
  · Chìa khóa: {{ sync_status.key_text }}
- · thay đổi chờ gửi: {{ sync_status.waiting }}</p>
+ · {% if sync_status.waiting is not None %}thay đổi chờ gửi: {{ sync_status.waiting }}{% elif sync_status.has_unsent %}Có thay đổi chưa gửi.{% else %}Đã gửi hết.{% endif %}</p>
 {% if sync_status.folder_state == "gone" %}
 {% if sync_status.folder %}
 <p class="errornote">Không thấy thư mục đồng bộ “{{ sync_status.folder }}”. Mở Google Drive rồi tải lại trang; nếu thư mục đã chuyển chỗ, bấm “Đổi thư mục”; nếu lỡ xóa, lấy lại từ thùng rác của Google Drive.</p>
@@ -29,6 +29,7 @@
 <p>Từ {{ other.name }}: đã nhận {{ other.received }} gói, {{ other.waiting }} gói chờ áp dụng{% if other.given_up %}, {{ other.given_up }} gói đã bỏ qua{% endif %}.</p>
 {% endfor %}
 <p><a href="{% url 'admin:sync_conflict_changelist' %}?closed_at__isempty=1">xung đột đang chờ: {{ sync_status.open_conflicts }}</a></p>
+{% if sync_status.hidden_conflict %}<p>{% include "sync/_hidden_conflict.html" %}</p>{% endif %}
 {% for problem in sync_status.problems %}
 <p class="errornote">{{ problem.machine }}: {{ problem.message }} ({{ problem.seen_at }})</p>
 {% if problem.ask_sequence %}

@@ -39,9 +39,7 @@ def freeze_finance_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def owner() -> Client:
-    client = make_owner_client()
-    unlock(client)
-    return client
+    return make_owner_client()  # money needs no PIN
 
 
 def test_api_uses_the_report_route_and_formats_decimal_text(owner: Client) -> None:
@@ -170,7 +168,7 @@ def test_admin_report_walkthrough_and_ledger_filters(owner: Client) -> None:
     assertContains(last_month, "100 VND")
 
 
-def test_admin_empty_states_refused_month_private_gate_and_get_only(owner: Client) -> None:
+def test_admin_empty_states_refused_month_login_and_get_only(owner: Client) -> None:
     empty = owner.get(ADMIN)
     assertContains(empty, "Chưa có ví: thêm ví ở Tài chính → Ví trước.")
     cash = make_wallet("Tiền mặt", opened_on=NOV)
@@ -188,8 +186,7 @@ def test_admin_empty_states_refused_month_private_gate_and_get_only(owner: Clien
     assertContains(transfer_only, "100 VND")
     assert "Tháng này chưa có giao dịch." not in transfer_only.content.decode()
     assert owner.post(ADMIN).status_code == 405
-    assert owner.post("/api/privacy/lock").status_code == 204
-    public = owner.get(ADMIN)
-    assert public.status_code == 302
-    assert str(cash.pk) not in public.content.decode()
-    assert "1 500 000 VND" not in public.content.decode()
+    anonymous = Client().get(ADMIN)
+    assert anonymous.status_code == 302
+    assert str(cash.pk) not in anonymous.content.decode()
+    assert "1 500 000 VND" not in anonymous.content.decode()

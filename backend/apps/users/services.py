@@ -20,6 +20,7 @@ from itertools import pairwise
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.backends.base import SessionBase
 from django.db import transaction
+from django.views.decorators.debug import sensitive_variables
 
 from apps.users import selectors
 from apps.users.models import User
@@ -149,6 +150,21 @@ def record_successful_login(*, now: datetime) -> None:
         raise LoginLocked from None
 
 
+@sensitive_variables("password")
+def check_account_password(account: User, password: str, *, now: datetime) -> None:
+    """The password asked again on a logged-in page (changing the PIN or the password).
+    It counts in the login limit, so no page can be used to guess it; `WrongPassword` for
+    a wrong one and while login is locked."""
+    try:
+        check_not_locked(now=now)
+        if not account.check_password(password):
+            record_failed_login(now=now)
+            raise WrongPassword
+        record_successful_login(now=now)
+    except LoginLocked:
+        raise WrongPassword from None
+
+
 # --- PIN ---------------------------------------------------------------------------
 
 
@@ -174,14 +190,7 @@ def set_pin(*, password: str, new_pin: str, now: datetime, mode: PrivacyMode) ->
         raise WrongPassword
     if account.pin_hash and mode is not PrivacyMode.PRIVATE:
         raise PinChangeNeedsPrivate
-    try:
-        check_not_locked(now=now)
-        if not account.check_password(password):
-            record_failed_login(now=now)
-            raise WrongPassword
-        record_successful_login(now=now)
-    except LoginLocked:
-        raise WrongPassword from None
+    check_account_password(account, password, now=now)
     # Only if the PIN is still the one checked above: a first PIN set by a parallel
     # request in the meantime must not be replaced from PUBLIC mode.
     changed = User.objects.filter(pk=account.pk, pin_hash=account.pin_hash).update(

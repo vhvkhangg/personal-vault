@@ -15,7 +15,7 @@ from apps.people.models import Credit
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryChoiceField, StaleFormMixin
 from apps.vault.models import NAME_MAX_LENGTH
-from shared.privacy import request_mode
+from shared.privacy import PrivacyMode, request_mode
 
 if TYPE_CHECKING:
     CreditAdminBase = admin.ModelAdmin[Credit]
@@ -34,6 +34,7 @@ class WorkChoiceField(EntryChoiceField):
 
 
 class CreditForm(CreditFormBase):
+    mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
     new_person_name = forms.CharField(
         max_length=NAME_MAX_LENGTH, required=False, label="hoặc tên người mới",
         widget=forms.TextInput(attrs=NO_AUTOFILL),
@@ -74,9 +75,18 @@ class CreditForm(CreditFormBase):
             services.check_credit(
                 kind=kind, role=data["role"], character=data.get("character") or ""
             )
+            if self.instance._state.adding and "position" in data:
+                services.check_new_rank(data["work"].pk, data["position"], mode=self.mode)
         except services.InvalidCredit:
             raise forms.ValidationError(services.InvalidCredit.public_message) from None
         return data
+
+    def _get_validation_exclusions(self) -> set[str]:
+        # Work and person are read-only on edit, so Django would skip "one per work, person
+        # and role" and the service's refusal would be a 500. The protected hook is not in
+        # the stubs.
+        excluded: set[str] = super()._get_validation_exclusions()  # type: ignore[misc]
+        return excluded if self.instance._state.adding else excluded - {"work", "person"}
 
 
 @admin.register(Credit)
@@ -84,6 +94,13 @@ class CreditAdmin(StaleFormMixin, CreditAdminBase):
     form = CreditForm
     list_display = ["work_name", "person_name", "role", "character", "rank"]
     list_filter = ["role"]
+
+    def get_form(
+        self, request: HttpRequest, obj: Credit | None = None, change: bool = False, **kwargs: Any
+    ) -> Any:
+        form: Any = super().get_form(request, obj, change=change, **kwargs)
+        form.mode = request_mode(request)  # Django builds a fresh form class per request
+        return form
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Credit]:
         return selectors.list_credit_rows(mode=request_mode(request))

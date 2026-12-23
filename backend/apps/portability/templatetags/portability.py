@@ -14,7 +14,7 @@ register = template.Library()
 
 @register.inclusion_tag("portability/export_box.html")
 def export_box() -> dict[str, object]:
-    # The module list only: the same in both modes, and admin is a PRIVATE-mode tool.
+    # The module list only: the same in both modes.
     importable = {importer.module for importer in IMPORTERS.all()}
     links = [
         (

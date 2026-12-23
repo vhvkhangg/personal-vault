@@ -3,6 +3,7 @@
 {% block content %}
 <div id="content-main">
   <h1>Nhập PIN</h1>
+  {% if request.privacy_mode != "PRIVATE" %}<p>Phần NSFW đang đóng. Nhập PIN để mở.</p>{% endif %}
   <form method="post" action="{% url 'privacy-unlock' %}" autocomplete="off">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
@@ -11,5 +12,6 @@
     <p>{{ form.pin.label_tag }} {{ form.pin }}</p>
     <p><button type="submit" class="button default">Mở khóa</button></p>
   </form>
+  <p><a href="{% url 'admin:index' %}">Về trang chính (không cần PIN)</a></p>
 </div>
 {% endblock %}

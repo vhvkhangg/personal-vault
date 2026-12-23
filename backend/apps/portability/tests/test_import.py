@@ -22,11 +22,13 @@ from apps.knowledge.models import Note
 from apps.knowledge.tests.factories import make_note
 from apps.people import services as people
 from apps.people.models import Credit, Person, PersonRole
+from apps.people.tests.factories import make_person
 from apps.portability import selectors as portability_reads
 from apps.portability import services as portability_services
 from apps.portability.importers import IMPORTERS, ImportContext, Registry
+from apps.portability.markdown import CANNOT_BE_NSFW
 from apps.portability.parse import FileError, FileKind, Upload, UploadFile
-from apps.portability.selectors import ImportNeedsPrivateMode, Preview, RowStatus, preview_import
+from apps.portability.selectors import Preview, RowStatus, preview_import
 from apps.portability.services import (
     ImportHasErrors,
     ImportResult,
@@ -37,11 +39,11 @@ from apps.portability.services import (
 )
 from apps.vault import selectors as reads
 from apps.vault import services as vault
-from apps.vault.models import EntryName, NameLanguage, SyncChange, Tag
+from apps.vault.models import Entry, EntryName, NameLanguage, SyncChange, Tag
 from shared.privacy import PrivacyMode
 
 pytestmark = pytest.mark.django_db
-PRIVATE = PrivacyMode.PRIVATE
+PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
 
 
 def json_file(*rows: dict[str, Any]) -> bytes:
@@ -346,22 +348,172 @@ def test_same_name_in_an_earlier_row(
     assert preview(text.encode(), file_kind=kind).rows[1].errors[0].message == expected
 
 
-@pytest.mark.parametrize("mode", [PrivacyMode.PUBLIC, "PRIVATE", None])
-def test_import_refuses_public_or_unknown_mode(mode: Any) -> None:
-    data = json_file({"Tên": "CANARY-PRIVATE"})
-    with pytest.raises(ImportNeedsPrivateMode, match=r"Nhập PIN để nhập dữ liệu\."):
-        preview_import(
-            "fiction", mode=mode, upload=Upload(FileKind.JSON, (UploadFile("test", data),))
-        )
-    with pytest.raises(ImportNeedsPrivateMode):
+NEEDS_PIN = "Mục NSFW: nhập PIN để nhập."
+
+
+def public_preview(
+    data: bytes, *, module: str = "fiction", file_kind: FileKind = FileKind.JSON
+) -> Preview:
+    upload = Upload(file_kind, (UploadFile("test", data),))
+    return preview_import(module, mode=PUBLIC, upload=upload)
+
+
+def public_write(data: bytes, *, chosen: set[int], module: str = "fiction") -> ImportResult:
+    return run_import(
+        module,
+        mode=PUBLIC,
+        now=T0,
+        upload=Upload(FileKind.JSON, (UploadFile("test", data),)),
+        chosen=chosen,
+        fingerprint=public_preview(data, module=module).fingerprint,
+    )
+
+
+@pytest.mark.parametrize("module", ["fiction", "film", "notes"])
+def test_a_file_of_normal_rows_goes_in_without_the_pin(module: str) -> None:
+    row: dict[str, Any] = {"Tên": "Mục thường", "Tag": "HE"}
+    if module == "fiction":
+        row |= {"Tác giả": "Người mới", "NSFW": "không"}
+    data = json_file(row, {"Tên": "Mục thứ hai"})
+    assert public_write(data, chosen={1, 2}, module=module).written == 2
+    assert not Entry.objects.filter(nsfw=True).exists()
+
+
+@pytest.mark.parametrize("value", ["✓", True, "maybe", ["✓"], {"x": 1}])
+def test_an_nsfw_row_without_the_pin_shows_only_its_label(value: Any) -> None:
+    """Anything but a clear "no" hides the row: a mark the app cannot read may mean yes."""
+    hidden = {
+        "Tên": "Sách CANARY-PRIVATE", "Tác giả": "Người CANARY-PRIVATE", "Năm": "20l5",
+        "NSFW": value,
+    }  # fmt: skip
+    make_fiction("Sách CANARY-PRIVATE")  # even a normal entry of that name is no match
+    # A later normal row with the same name must not point at the hidden one.
+    data = json_file({"Tên": "Truyện thường"}, hidden, {"Tên": "Sách CANARY-PRIVATE hai"},
+                     {"Tên": "Người CANARY-PRIVATE"})  # fmt: skip
+    seen = public_preview(data)
+    row = seen.rows[1]
+    assert (row.label, row.name, row.matches, row.ticked) == ("Mục 2", "", [], False)
+    assert row.status is RowStatus.ERROR
+    assert [error.message for error in row.errors] == [NEEDS_PIN]
+    assert (seen.nsfw_count, seen.error_count) == (1, 1)
+    assert seen.people == {}
+    before = SyncChange.objects.count()
+    with pytest.raises(ImportHasErrors):
+        public_write(data, chosen={1})
+    assert SyncChange.objects.count() == before
+
+
+def test_a_normal_row_named_like_an_nsfw_row_says_nothing_without_the_pin() -> None:
+    data = json_file({"Tên": "Trùng tên", "NSFW": "✓"}, {"Tên": "Trùng tên"})
+    assert public_preview(data).rows[1].errors == []
+    assert messages(data) == ["Tên: trùng với mục 1."]
+
+
+def test_a_note_that_says_nsfw_hides_its_name_without_the_pin() -> None:
+    data = b"---\nNSFW: true\n---\n# CANARY-PRIVATE\n\nCANARY-PRIVATE"
+    seen = public_preview(data, module="notes", file_kind=FileKind.MARKDOWN)
+    [row] = seen.rows
+    assert (row.name, row.matches) == ("", [])
+    assert [error.message for error in row.errors] == [CANNOT_BE_NSFW]
+    assert seen.nsfw_count == 0  # the PIN does not help: the kind cannot have the mark
+
+
+def test_a_refused_markdown_file_is_named_by_its_number() -> None:
+    """The file name is the title, so it is no label for a row that may be NSFW."""
+    files = (  # in the order the reader puts them: by name
+        UploadFile("CANARY-PRIVATE 1.md", b"---\nNSFW: true\n---\nx"),
+        UploadFile("CANARY-PRIVATE 2.md", b"---\nNSFW: maybe\n---\nx"),
+        UploadFile("Truyện thường.md", b"---\nNSFW: false\n---\nx"),
+    )
+    upload = Upload(FileKind.MARKDOWN, files)
+    rows = preview_import("fiction", mode=PUBLIC, upload=upload).rows
+    assert [(row.label, row.name) for row in rows] == [
+        ("File 1", ""), ("File 2", ""), ("Truyện thường.md", "Truyện thường"),
+    ]  # fmt: skip
+    with_pin = preview_import("fiction", mode=PRIVATE, upload=upload).rows
+    assert [row.label for row in with_pin] == [file.name for file in files]
+
+
+@pytest.mark.parametrize(
+    ("kind", "data", "label", "problem"),
+    [
+        (
+            FileKind.MARKDOWN,
+            "---\nNSFW: false\nNSFW: true\n---\n# Sách CANARY-PRIVATE",
+            "File 1",
+            "Frontmatter: “NSFW” có hai lần.",
+        ),
+        (
+            FileKind.CSV,  # the name has a comma and no quotes: the mark slid out of its column
+            "Tên,NSFW\nSách CANARY-PRIVATE, tập một,có",
+            "Dòng 2",
+            NEEDS_PIN,
+        ),
+        (
+            FileKind.CSV,  # here the cell in its place reads as a clear "no"
+            "Tên,NSFW,Điểm\nCANARY-PRIVATE,0,8,có",
+            "Dòng 2",
+            "Dòng có nhiều ô hơn số cột.",
+        ),
+    ],
+)
+def test_a_row_the_reader_could_not_lay_out_shows_only_its_problems_without_the_pin(
+    kind: FileKind, data: str, label: str, problem: str
+) -> None:
+    make_fiction("Sách CANARY-PRIVATE")  # a match would show the name, a normal entry's too
+    file = UploadFile("CANARY-PRIVATE.md", data.encode())
+    seen = preview_import("fiction", mode=PUBLIC, upload=Upload(kind, (file,)))
+    [row] = seen.rows
+    assert (row.label, row.name, row.matches, row.note) == (label, "", [], "")
+    assert row.status is RowStatus.ERROR
+    assert [error.message for error in row.errors] == [problem]
+    [with_pin] = preview_import("fiction", mode=PRIVATE, upload=Upload(kind, (file,))).rows
+    assert "CANARY-PRIVATE" in with_pin.name
+
+
+def test_a_match_with_a_hidden_entry_is_only_a_fixed_text() -> None:
+    make_fiction("Kiếm Mộng Giang Hồ CANARY-PRIVATE", nsfw=True)
+    make_film("Phim khác loại CANARY-PRIVATE", nsfw=True)
+    data = json_file(
+        {"Tên": "Kiếm Mộng Giang Hồ CANARY-PRIVATE"},
+        {"Tên": "Kiếm Mộng Giang Hồ"},
+        {"Tên": "Phim khác loại"},  # another kind is no duplicate, as with the PIN
+    )
+    exact, similar, other = public_preview(data).rows
+    assert (exact.status_label, exact.note, exact.ticked, exact.matches) == (
+        "Đã có", "Đã có trong mục NSFW", False, [],
+    )  # fmt: skip
+    assert (similar.status_label, similar.note, similar.ticked, similar.matches) == (
+        "Có thể trùng", "Có thể trùng với một mục NSFW", True, [],
+    )  # fmt: skip
+    assert (other.status, other.note) == (RowStatus.NEW, "")
+    assert [row.status for row in preview(data).rows] == [
+        RowStatus.EXISTS, RowStatus.SIMILAR, RowStatus.NEW,
+    ]  # fmt: skip
+    assert {row.note for row in preview(data).rows} == {""}
+
+
+def test_a_person_only_hidden_people_match_is_a_new_one_without_the_pin() -> None:
+    hidden = make_person("Lâm Vân", nsfw=True)
+    data = json_file({"Tên": "Truyện thường", "Tác giả": "Lâm Vân"})
+    assert public_write(data, chosen={1}).written == 1
+    credit = Credit.objects.get()
+    assert credit.person_id != hidden.pk
+    assert credit.person.nsfw is False
+
+
+def test_the_pin_ending_before_the_click_writes_nothing() -> None:
+    data = json_file({"Tên": "Truyện thường"}, {"Tên": "Sách CANARY-PRIVATE", "NSFW": "✓"})
+    with_pin = preview(data)
+    assert with_pin.nsfw_count == 0
+    with pytest.raises(PreviewChanged) as refused:
         run_import(
-            "fiction",
-            mode=mode,
-            now=T0,
+            "fiction", mode=PUBLIC, now=T0, chosen={1, 2}, fingerprint=with_pin.fingerprint,
             upload=Upload(FileKind.JSON, (UploadFile("test", data),)),
-            chosen={1},
-            fingerprint="",
-        )
+        )  # fmt: skip
+    assert [row.name for row in refused.value.preview.rows] == ["Truyện thường", ""]
+    assert not Fiction.objects.exists()
+    assert write(data, chosen={1, 2}).written == 2
 
 
 def test_people_can_match_once_be_ambiguous_or_have_the_wrong_role() -> None:

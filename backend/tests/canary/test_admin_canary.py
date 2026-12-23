@@ -1,0 +1,613 @@
+"""The canary scan of the admin without the PIN (docs/privacy.md → How it is tested).
+
+The admin shows normal entries after the login alone, so each of its pages is opened over
+the canary vault: no canary, no hidden id, a hidden id answers like an unknown one, and
+every answer is the same once the hidden records are gone. Models come from the admin's own
+registry and pages from its URLs: one that nobody listed here fails the test."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Iterable, Iterator
+from difflib import unified_diff
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote_plus, urlencode
+from uuid import UUID
+
+import pytest
+from django.contrib import admin
+from django.contrib.admin.models import LogEntry
+from django.contrib.auth import get_user_model
+from django.contrib.contenttypes.models import ContentType
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models import Model
+from django.test import Client
+from django.urls import URLPattern, URLResolver
+
+from apps.assistant.models import Chunk
+from apps.collection.models import CollectionItem
+from apps.fiction.models import Fiction
+from apps.film.models import Film
+from apps.media.models import Media
+from apps.people.models import (
+    ACCOUNT_EXISTS_MESSAGE,
+    ONLY_ONE_ME_MESSAGE,
+    Account,
+    Credit,
+    FollowDecision,
+    Person,
+    Relationship,
+)
+from apps.portability import admin_urls as import_urls
+from apps.portability.importers import IMPORTERS
+from apps.reader.models import Page
+from apps.sync.models import Conflict, ConflictKind
+from apps.sync.tests.laptop import item, record_now, with_rev
+from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup
+from apps.vault.selectors import NSFW_EXACT_MESSAGE
+from shared.clock import SystemClock
+from shared.ids import new_id
+from tests.canary.factory import (
+    CANARY,
+    PRIVATE_EXTERNAL_ID,
+    PRIVATE_FACEBOOK_ID,
+    Fixtures,
+    build_fixtures,
+)
+from tests.canary.factory import delete_private as delete_fixtures
+from tests.canary.scan import _secrets
+from tests.canary.test_canary import _Baseline, _baseline_vault, _test_world
+from tests.helpers import make_owner_client, unlock
+
+# A request: its path and, for a POST, its form.
+type Ask = tuple[str, dict[str, Any] | None]
+
+MODELS = sorted(admin.site._registry, key=lambda model: model._meta.label_lower)
+ROW_PAGES = ("change", "delete", "history")
+STANDARD_PAGES = ("changelist", "add", *ROW_PAGES)
+MAX_ROWS = 12  # the fixture rows come first
+HIDDEN_NOTICE = "Có xung đột trong mục NSFW, nhập PIN để xem."
+PAGE_MODE = re.compile(r'<input type="hidden" name="pv_mode" value="(\w*)">')
+
+
+def _hold(entry: Entry, kind: ConflictKind, **module_row: Any) -> UUID:
+    """An open conflict on an entry: the other machine rated it, and changed `module_row`."""
+    record, rev = record_now(ENTRY_ENTITY, entry.pk), new_id()
+    assert record is not None
+    record["entry"]["rating"] = 5
+    record["module"]["row"].update(module_row)
+    incoming = item(ENTRY_ENTITY, entry.pk, base=entry.rev, rev=rev,
+                    record=with_rev(record, rev))  # fmt: skip
+    conflict = Conflict.objects.create(
+        entity=ENTRY_ENTITY, entity_id=entry.pk, kind=kind, machine="desktop", sequence=1,
+        incoming=json.dumps(incoming, default=str), detected_at=SystemClock().now(),
+    )  # fmt: skip
+    return conflict.pk
+
+
+def _normal_account() -> Account:
+    """A normal account without a holder, not in the trash."""
+    rows = Account.objects.filter(nsfw=False, holder=None, deleted_at__isnull=True)
+    return rows.order_by("pk")[0]
+
+
+def _build() -> Fixtures:
+    """The canary vault, and what only the admin and sync leave behind: a conflict on a
+    normal story, one on an NSFW story, one of a normal account with a hidden account, and
+    a normal collection saved in admin with the PIN, so its history names a hidden item."""
+    fixtures = build_fixtures()
+    for ids in (fixtures.public_ids, fixtures.private_ids):
+        story = Fiction.objects.filter(pk__in=ids, deleted_at__isnull=True).order_by("pk")[0]
+        ids.append(_hold(story, ConflictKind.BOTH_EDITED))
+    hidden = Account.objects.get(external_id=PRIVATE_EXTERNAL_ID)
+    fixtures.private_ids.append(
+        _hold(
+            _normal_account(),
+            ConflictKind.CLASH,
+            platform_id=hidden.platform_id,
+            external_id=PRIVATE_EXTERNAL_ID,
+        )
+    )
+    make_owner_client()  # the one account: the history below belongs to it
+    _save_collection_with_the_pin(fixtures)
+    return fixtures
+
+
+def _form_of(client: Client, url: str) -> dict[str, Any]:
+    """What an opened add or change page sends back when nothing is typed."""
+    page = client.get(url)
+    assert page.status_code == 200, url
+    forms = [page.context["adminform"].form]
+    for inline in page.context["inline_admin_formsets"]:
+        forms += [inline.formset.management_form, *inline.formset.initial_forms]
+    values = {field.html_name: field.value() for form in forms for field in form}
+    [made_in] = PAGE_MODE.findall(page.content.decode())
+    return {
+        "pv_mode": made_in,
+        **{name: value for name, value in values.items() if value not in (None, False)},
+    }
+
+
+def _save_collection_with_the_pin(fixtures: Fixtures) -> None:
+    client = _with_pin()
+    url = f"/admin/collection/collection/{fixtures.public_collection}/change/"
+    form = _form_of(client, url)
+    hidden = CollectionItem.objects.get(
+        collection=fixtures.public_collection, pk__in=fixtures.private_ids
+    )
+    [prefix] = [
+        name.removesuffix("-id") for name, value in form.items()
+        if name.endswith("-id") and str(value) == str(hidden.pk)
+    ]  # fmt: skip
+    form[f"{prefix}-note"] = f"synthetic other note {CANARY}"
+    assert client.post(url, form).status_code == 302
+    message = LogEntry.objects.get(object_id=str(fixtures.public_collection)).change_message
+    assert str(hidden.pk) in message
+
+
+def _delete_private(fixtures: Fixtures) -> None:
+    delete_fixtures(fixtures)
+    Conflict.objects.filter(pk__in=fixtures.private_ids).delete()
+
+
+@pytest.fixture(scope="module")
+def baseline(
+    django_db_setup: None, django_db_blocker: Any, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[_Baseline]:
+    with (
+        django_db_blocker.unblock(),
+        _baseline_vault(tmp_path_factory.mktemp("admin-canary-drive"), build=_build) as built,
+        django_db_blocker.block(),
+    ):
+        yield built
+
+
+@pytest.fixture
+def fixtures(baseline: _Baseline, tmp_path: Path) -> Iterator[Fixtures]:
+    with _test_world(baseline, tmp_path / "drive") as built:
+        yield built
+
+
+def _logged_in() -> Client:
+    client = Client()
+    client.force_login(get_user_model().objects.get())
+    return client
+
+
+@pytest.fixture
+def owner(fixtures: Fixtures) -> Client:
+    return _logged_in()  # without the PIN
+
+
+def _with_pin() -> Client:
+    client = _logged_in()
+    unlock(client)
+    return client
+
+
+# --- the pages --------------------------------------------------------------------------
+
+
+def _page_names(patterns: Iterable[object], prefix: str = "") -> Iterator[str]:
+    for pattern in patterns:
+        if isinstance(pattern, URLResolver):
+            yield from _page_names(pattern.url_patterns, prefix)
+        elif isinstance(pattern, URLPattern):
+            yield prefix + (pattern.name or str(pattern.pattern))
+
+
+def _all_page_names() -> set[str]:
+    return {*_page_names(admin.site.get_urls()), *_page_names(import_urls.urlpatterns, "import:")}
+
+
+def _standard_names() -> set[str]:
+    return {
+        f"{model._meta.app_label}_{model._meta.model_name}_{page}"
+        for model in MODELS
+        for page in STANDARD_PAGES
+    }
+
+
+def _ids_and_an_unknown_one(fixtures: Fixtures, *more: UUID) -> list[UUID]:
+    hidden = Entry.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
+    return [*more, *hidden, fixtures.missing_id]
+
+
+def _reader_paths(fixtures: Fixtures, path: str) -> list[Ask]:
+    pages = Page.objects.values_list("pk", flat=True)
+    return [(path.format(pk), None) for pk in _ids_and_an_unknown_one(fixtures, *pages)]
+
+
+def _on_site(fixtures: Fixtures) -> list[Ask]:
+    kind = ContentType.objects.get_for_model(Fiction).pk
+    return [(f"/admin/r/{kind}/{pk}/", None) for pk in _ids_and_an_unknown_one(fixtures)]
+
+
+SEARCH = "/admin/assistant/chunk/search/"
+CHECK = "/admin/people/account/check/"
+WARD_PICKER = "/admin/autocomplete/?app_label=location&model_name=place&field_name=ward&term="
+
+# Every admin page besides the standard ones of a model, with the requests to send.
+CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
+    "index": lambda _: [("/admin/", None)],
+    "app_list": lambda _: [
+        (f"/admin/{label}/", None) for label in sorted({m._meta.app_label for m in MODELS})
+    ],
+    "password_change": lambda _: [("/admin/password_change/", None)],
+    "password_change_done": lambda _: [("/admin/password_change/done/", None)],
+    "jsi18n": lambda _: [("/admin/jsi18n/", None)],
+    "autocomplete": lambda _: [(f"{WARD_PICKER}{term}", None) for term in ("Bến", CANARY)],
+    "view_on_site": _on_site,
+    "(?P<url>.*)$": lambda _: [("/admin/nowhere/", None)],
+    "finance_ledger_report": lambda _: [
+        ("/admin/finance/ledgerentry/report/", None),
+        ("/admin/finance/ledgerentry/report/?month=2026-01", None),
+    ],
+    "people_check": lambda _: [
+        (CHECK, None),
+        (CHECK, {"text": "https://www.tiktok.com/@synthetic_nobody", "platform": ""}),
+        (CHECK, {"text": f"https://www.facebook.com/profile.php?id={PRIVATE_FACEBOOK_ID}",
+                 "platform": ""}),
+    ],
+    "reader_page_read_start": lambda _: [("/admin/reader/page/read/", None)],
+    "reader_page_read": lambda f: _reader_paths(f, "/admin/reader/page/read/{}"),
+    "assistant_chunk_search": lambda _: [
+        (SEARCH, None),
+        *((SEARCH, {"q": text, "scope": "all"}) for text in ("quartz", "reticentname", CANARY)),
+    ],
+    "assistant_chunk_lookup": lambda f: _reader_paths(f, "/admin/assistant/chunk/lookup/{}/"),
+    "assistant_chunk_ask": lambda _: [("/admin/assistant/chunk/ask/", None)],
+    "sync_folder": lambda _: [("/admin/sync/machine/folder/", None)],
+    "import:import": lambda _: [
+        (f"/admin/import/{importer.module}/", None) for importer in IMPORTERS.all()
+    ],
+    "import:template": lambda _: [
+        (f"/admin/import/{importer.module}/template.csv", None) for importer in IMPORTERS.all()
+    ],
+}  # fmt: skip
+
+_ANSWER = "shows the answers of /api/assistant/answers, which test_canary probes"
+_SYNC = "a button that answers with a redirect or a fixed text: tested in apps/sync"
+ELSEWHERE = {
+    "login": "before the login: Django's own page",
+    "logout": "ends the session: tested in apps/users",
+    "auth_user_password_change": "only a redirect: tested in apps/users (test_privacy_http)",
+    "assistant_chunk_answer": _ANSWER,
+    "assistant_chunk_answer_part": _ANSWER,
+    "assistant_chunk_answer_stop": _ANSWER,
+    "assistant_chunk_vectors": "starts a job: a fixed text",
+    "assistant_chunk_reindex": "starts a job: a fixed text",
+    "reader_page_scan": "reads the owner's folder: tested in apps/reader",
+    "feed_item_fetch_all": "fetches feeds: tested in apps/feed",
+    "sync_sync_now": _SYNC,
+    "sync_backup_now": _SYNC,
+    "sync_ask_resend": _SYNC,
+    "sync_turn_on": _SYNC,
+    "sync_look_folder": _SYNC,
+    "sync_rename": _SYNC,
+    "sync_conflict_keep": "a hidden id is 404: tested in apps/sync (test_public_sync)",
+    "sync_conflict_take": "a hidden id is 404: tested in apps/sync (test_public_sync)",
+}
+
+
+def _says_a_hidden_one_exists(ask: Ask) -> bool:
+    """The quick check of a hidden account's own id says that it exists, by a fixed text
+    (docs/privacy.md → Dedup): the one request whose answer differs by design."""
+    return ask[0] == CHECK and ask[1] is not None and PRIVATE_FACEBOOK_ID in ask[1]["text"]
+
+
+# --- one answer --------------------------------------------------------------------------
+
+
+def _send(client: Client, ask: Ask) -> tuple[int, str]:
+    """Status and everything sent, with what is new at each render blanked."""
+    path, form = ask
+    response = client.get(path) if form is None else client.post(path, form)
+    new_each_time = {"Content-Length", "Expires", "Last-Modified"}
+    headers = "\n".join(
+        f"{name}: {value}" for name, value in response.items() if name not in new_each_time
+    )
+    body = b"".join(response.streaming_content) if response.streaming else response.content  # type: ignore[attr-defined]
+    text = f"{headers}\n{body.decode()}"
+    text = re.sub(r'(name="csrfmiddlewaretoken" value=)"\w+"', r"\1", text)
+    return response.status_code, text
+
+
+def _comparable(text: str) -> str:
+    """Without the two parts that differ by design: the notice that a hidden conflict waits
+    (a yes or no the owner asked for) and the stale-form token, a digest of the row."""
+    text = re.sub(r'(name="pv_state" value=)"\w+"', r"\1", text)
+    text = text.replace(f"<p>{HIDDEN_NOTICE}</p>", "")
+    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
+
+
+def _check_same_without_hidden(
+    client: Client, asks: list[Ask], answers: list[tuple[int, str]], fixtures: Fixtures
+) -> None:
+    """Every answer is the same once the hidden records are gone."""
+    _delete_private(fixtures)
+    found = []
+    for ask, (status, text) in zip(asks, answers, strict=True):
+        status_after, after = _send(client, ask)
+        old, new = [f"{status}", *_comparable(text).splitlines()], _comparable(after).splitlines()
+        changed = unified_diff(old, [f"{status_after}", *new], lineterm="", n=0)
+        found += [f"{ask[0]}: {line.strip()[:200]}" for line in list(changed)[2:]]
+    assert not found, "\n".join(found[:40])
+
+
+def _leaks(text: str, ask: Ask, secrets: list[str]) -> list[str]:
+    """The secrets in the answer that the request itself did not send."""
+    path, form = ask
+    sent = f"{unquote_plus(path)} {json.dumps(form, ensure_ascii=False, default=str)}"
+    found = [secret for secret in secrets if secret in text and secret not in sent]
+    return [f"{path} {form}: {secret}" for secret in found]
+
+
+def _hidden_rows(model: type[Model], fixtures: Fixtures) -> list[Any]:
+    pks = set(model._base_manager.values_list("pk", flat=True))
+    return [pk for pk in fixtures.private_ids if pk in pks]
+
+
+# --- a model's own pages ------------------------------------------------------------------
+
+
+def _list_url(model: type[Model]) -> str:
+    return f"/admin/{model._meta.app_label}/{model._meta.model_name}/"
+
+
+def _filter_queries(client: Client, url: str) -> set[str]:
+    """The link of every value of every filter that the list offers."""
+    response = client.get(url)
+    assert response.status_code == 200, url
+    changelist = response.context["cl"]
+    return {
+        choice["query_string"]
+        for spec in changelist.filter_specs
+        for choice in spec.choices(changelist)
+    }
+
+
+def _model_asks(model: type[Model], fixtures: Fixtures, owner: Client) -> list[Ask]:
+    """The list, each filter value (those offered with the PIN too: a forged one says
+    nothing), searches, the add page, and the pages and delete confirmations of normal rows."""
+    url = _list_url(model)
+    names = [name for name in fixtures.private_names if CANARY not in name][:2]
+    searches = [CANARY, "synthetic", "reticentname", *names]
+    asks: list[Ask] = [(url, None), (f"{url}add/", None)]
+    asks += [(f"{url}?{urlencode({'q': text})}", None) for text in searches]
+    queries = _filter_queries(owner, url) | _filter_queries(_with_pin(), url)
+    asks += [(f"{url}{query}", None) for query in sorted(queries)]
+    listed = [row.pk for row in owner.get(url).context["cl"].result_list]
+    rows = sorted(listed, key=lambda pk: pk not in fixtures.public_ids)[:MAX_ROWS]
+    asks += [(f"{url}{pk}/{page}/", None) for pk in rows for page in ROW_PAGES]
+    if rows:
+        chosen = {"action": "delete_selected", "_selected_action": [str(pk) for pk in rows]}
+        asks.append((url, chosen))
+    return asks
+
+
+def _model_secrets(model: type[Model], fixtures: Fixtures) -> list[str]:
+    secrets = _secrets(fixtures)
+    if model is not SyncChange:
+        return secrets
+    # The outbox names records by the NSFW rule alone: a normal one whose entry is in the
+    # trash may be there, unlike on the other pages.
+    normal = {
+        *Media.objects.filter(entry__nsfw=False).values_list("pk", flat=True),
+        *Credit.objects.filter(work__nsfw=False, person__nsfw=False).values_list("pk", flat=True),
+    }
+    return [s for s in secrets if s not in {str(pk) for pk in normal} | {pk.hex for pk in normal}]
+
+
+# --- tests ----------------------------------------------------------------------------------
+
+
+def test_every_admin_page_is_scanned_or_listed_with_a_reason() -> None:
+    legacy = {"<path:object_id>/"}  # Django's redirect to the change page
+    custom = _all_page_names() - _standard_names() - legacy
+    assert custom == set(CUSTOM_PAGES) | set(ELSEWHERE)
+    assert not set(CUSTOM_PAGES) & set(ELSEWHERE)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("name", CUSTOM_PAGES)
+def test_a_custom_admin_page_hides_nsfw_without_the_pin(
+    name: str, fixtures: Fixtures, owner: Client
+) -> None:
+    asks, secrets = CUSTOM_PAGES[name](fixtures), _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+    unknown = str(fixtures.missing_id)
+    by_path = {ask[0]: answer for ask, answer in zip(asks, answers, strict=True)}
+    for path, (status, text) in by_path.items():
+        for pk in fixtures.private_ids:
+            if str(pk) in path:
+                expected_status, expected = by_path[path.replace(str(pk), unknown)]
+                assert (status, text.replace(str(pk), unknown)) == (expected_status, expected)
+    same = [
+        (ask, answer)
+        for ask, answer in zip(asks, answers, strict=True)
+        if not _says_a_hidden_one_exists(ask)
+    ]
+    assert len(asks) - len(same) == (name == "people_check")
+    _check_same_without_hidden(
+        owner, [ask for ask, _ in same], [answer for _, answer in same], fixtures
+    )
+
+
+# `Chunk` is left out: its admin has no list and no page of a row, only the search, lookup
+# and ask pages, which CUSTOM_PAGES has.
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "model", [m for m in MODELS if m is not Chunk], ids=lambda model: model._meta.label_lower
+)
+def test_the_pages_of_a_model_hide_nsfw_without_the_pin(
+    model: type[Model], fixtures: Fixtures, owner: Client
+) -> None:
+    asks, secrets = _model_asks(model, fixtures, owner), _model_secrets(model, fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert answers[0][0] == 200  # the list opens after the login alone
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+    for (path, _), (status, text) in zip(asks, answers, strict=True):
+        if path.endswith(("/add/", "/change/")) and status == 200:
+            assert PAGE_MODE.findall(text) == ["PUBLIC"], path
+
+    url, unknown = _list_url(model), str(fixtures.missing_id)
+    for page in ROW_PAGES:
+        status, expected = _send(owner, (f"{url}{unknown}/{page}/", None))
+        owner.get("/admin/")  # shows and drops the message "no such row"
+        for pk in _hidden_rows(model, fixtures):
+            answer = _send(owner, (f"{url}{pk}/{page}/", None))
+            assert (answer[0], answer[1].replace(str(pk), unknown)) == (status, expected)
+            assert not _leaks(owner.get("/admin/").content.decode(), (str(pk), None), secrets)
+
+    if model is SyncChange:
+        return  # compared by record in the next test
+    _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+def test_chunk_has_no_page_of_its_own() -> None:
+    of_chunks = {name for name in _all_page_names() if name.startswith("assistant_chunk_")}
+    assert of_chunks <= set(CUSTOM_PAGES) | set(ELSEWHERE)
+
+
+@pytest.mark.django_db
+def test_a_waiting_import_hides_its_nsfw_files_without_the_pin(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    hidden_name = next(name for name in fixtures.private_names if CANARY not in name)
+    files = {
+        f"{CANARY} một.md": f"---\nNSFW: true\n---\n# {hidden_name} {CANARY}\n\n{CANARY}",
+        f"{CANARY} hai.md": f"---\nNSFW: false\nNSFW: true\n---\n# {hidden_name}\n\n{CANARY}",
+        "synthetic new story.md": "---\nNSFW: false\n---\n# Synthetic new story\n\nBody",
+    }
+    url = "/admin/import/fiction/"
+    sent = [SimpleUploadedFile(name, text.encode()) for name, text in files.items()]
+    uploaded = owner.post(url, {"action": "preview", "file": sent}).content.decode()
+    # The page of the file that waits, and a click on "Nhập": neither request names it.
+    asks: list[Ask] = [(url, None), (url, {"action": "import", "chosen": ["1"]})]
+    answers = [_send(owner, ask) for ask in asks]
+    for text in (uploaded, *(text for _, text in answers)):
+        assert _leaks(text, (url, None), _secrets(fixtures)) == []
+        assert "Synthetic new story" in text
+        assert "File 1" in text
+    _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+def _posts_naming(owner: Client, fixtures: Fixtures, entry_id: UUID) -> list[Ask]:
+    """Each form that links to an entry, sent with this one: holder, source, collection."""
+    account = f"{_list_url(Account)}{_normal_account().pk}/change/"
+    live = Film.objects.filter(nsfw=False, deleted_at__isnull=True)
+    films = live.exclude(adapted_from__nsfw=True)  # such a one keeps its link anyway
+    film = f"{_list_url(Film)}{films.order_by('pk')[0].pk}/change/"
+    shelf = f"/admin/collection/collection/{fixtures.public_collection}/change/"
+    shelf_form = _form_of(owner, shelf)
+    new_row = f"items-{shelf_form['items-INITIAL_FORMS']}-entry"
+    return [
+        (account, {**_form_of(owner, account), "holder": str(entry_id)}),
+        (film, {**_form_of(owner, film), "adapted_from": str(entry_id)}),
+        (shelf, {**shelf_form, new_row: str(entry_id)}),
+    ]
+
+
+@pytest.mark.django_db
+def test_a_post_that_names_a_hidden_entry_is_answered_like_an_unknown_one(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    secrets = _secrets(fixtures)
+    person = Person.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    asks: list[Ask] = []
+    answers = []
+    for index, hidden in enumerate((person, story, story)):
+        ask = _posts_naming(owner, fixtures, hidden.pk)[index]
+        unknown = _posts_naming(owner, fixtures, fixtures.missing_id)[index]
+        status, text = _send(owner, ask)
+        assert status == 200  # a form error
+        text = text.replace(str(hidden.pk), str(fixtures.missing_id))
+        assert _leaks(text, (ask[0], None), secrets) == []
+        assert (status, text) == _send(owner, unknown)
+        asks.append(unknown)
+        answers.append((status, text))
+    _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+@pytest.mark.django_db
+def test_a_post_that_clashes_with_a_hidden_record_gets_only_the_fixed_text(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    """These answers say that a hidden one exists, by design (docs/privacy.md → Dedup);
+    another mistake on the same form changes nothing about it."""
+    creators = Person.objects.filter(nsfw=False, role="creator", deleted_at__isnull=True)
+    person = f"{_list_url(Person)}{creators.order_by('pk')[0].pk}/change/"
+    account = f"{_list_url(Account)}{_normal_account().pk}/change/"
+    hidden = Account.objects.get(external_id=PRIVATE_EXTERNAL_ID)
+    me = {"role": "me", "birth_day": "31", "birth_month": "2"}
+    clash = {
+        "platform": str(hidden.platform_id), "external_id": PRIVATE_EXTERNAL_ID,
+        "new_status": "followed", "new_decided_on": "2999-01-01",
+    }  # fmt: skip
+    for url, change in (
+        (f"{_list_url(Person)}add/", {**me, "name": "Synthetic new person"}),
+        (person, me),
+        (f"{_list_url(Account)}add/", {**clash, "name": "Synthetic new account"}),
+        (account, clash),
+    ):
+        status, text = _send(owner, (url, {**_form_of(owner, url), **change}))
+        assert status == 200, url  # a form error
+        assert text.count(NSFW_EXACT_MESSAGE) == 1, url
+        for told in (ONLY_ONE_ME_MESSAGE, ACCOUNT_EXISTS_MESSAGE):
+            assert told not in text, url
+        shown = text.replace(PRIVATE_EXTERNAL_ID, "")  # the form shows what was typed
+        assert _leaks(shown, (url, None), _secrets(fixtures)) == []
+
+
+@pytest.mark.django_db
+def test_the_outbox_differs_only_by_normal_records_linked_to_an_nsfw_entry(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    """Such a record is left out while the link is there, as a conflict on it is hidden."""
+    url = f"{_list_url(SyncChange)}?all="
+
+    def listed() -> set[UUID]:
+        return {row.entity_id for row in owner.get(url).context["cl"].result_list}
+
+    linked = {
+        *Film.objects.filter(nsfw=False, adapted_from__nsfw=True).values_list("pk", flat=True),
+        *Account.objects.filter(nsfw=False, holder__nsfw=True).values_list("pk", flat=True),
+    }
+    assert linked
+    before = listed()
+    _delete_private(fixtures)  # with the normal pictures and credit of a trashed entry
+    assert listed() == (before - set(fixtures.private_ids)) | linked
+    assert not linked & before
+
+
+@pytest.mark.django_db
+def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Client) -> None:
+    """Positive control: a scan that finds nothing with the PIN either proves nothing."""
+    unlock(owner)
+    secrets = _secrets(fixtures)
+    with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
+    assert with_hidden >= {
+        Fiction, Film, Person, Account, Relationship, Credit, FollowDecision, Media, Tag,
+        TagGroup, Conflict,
+    }  # fmt: skip
+    for model in with_hidden:
+        _, text = _send(owner, (_list_url(model), None))
+        assert any(secret in text for secret in secrets), model
+    outbox = _send(owner, (f"{_list_url(SyncChange)}?all=", None))[1]
+    assert any(str(pk) in outbox for pk in fixtures.private_ids)
+    assert CollectionItem.objects.filter(pk__in=fixtures.private_ids).exists()
+    shelf = f"/admin/collection/collection/{fixtures.public_collection}/change/"
+    assert CANARY in _send(owner, (shelf, None))[1]

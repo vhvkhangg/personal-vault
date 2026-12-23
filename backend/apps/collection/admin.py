@@ -206,6 +206,19 @@ class ItemFormSet(ItemFormSetBase):
             if entry.pk in seen:
                 form.add_error("entry", services.DuplicateCollectionItem.public_message)
             seen.add(entry.pk)
+        if self.mode is not PrivacyMode.PRIVATE and self._moves_items():
+            raise forms.ValidationError(services.CollectionOrderNeedsPrivateMode.public_message)
+
+    def _moves_items(self) -> bool:
+        """Do the typed numbers ask for another order than the kept items' present one, with
+        the new items after them?"""
+        rows = [
+            services.TypedRow(
+                place, form.cleaned_data.get("rank"), self.old_ranks.get(form.instance.pk)
+            )
+            for place, form in enumerate(self.kept_forms())
+        ]
+        return services.order_by_typed_numbers(rows) != [row.key for row in rows]
 
     def kept_forms(self) -> Iterator[forms.ModelForm[CollectionItem]]:
         for form in self.forms:
@@ -316,5 +329,6 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
                     services.update_item(item.pk, mode=mode, changes={"note": data["note"]})
                 formset.changed_objects.append((item, kept.changed_data))
             rows.append(services.TypedRow(item.pk, data["rank"], old_rank))
-        order = cast("list[UUID]", services.order_by_typed_numbers(rows))
-        services.reorder_items(collection_id, mode=mode, item_ids=order)
+        if mode is PrivacyMode.PRIVATE:  # else the formset checked that nothing moves
+            order = cast("list[UUID]", services.order_by_typed_numbers(rows))
+            services.reorder_items(collection_id, mode=mode, item_ids=order)

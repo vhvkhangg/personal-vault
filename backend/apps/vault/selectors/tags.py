@@ -55,6 +55,16 @@ def _visible_groups(*, mode: PrivacyMode) -> QuerySet[TagGroup]:
     )
 
 
+def tag_rows(*, mode: PrivacyMode) -> QuerySet[Tag]:
+    """The rows of the tags the mode may see, for the admin lists and pages."""
+    return _visible_tags(mode=mode)
+
+
+def group_rows(*, mode: PrivacyMode) -> QuerySet[TagGroup]:
+    """The rows of the groups the mode may see, for the admin lists and pickers."""
+    return _visible_groups(mode=mode)
+
+
 def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
     """Groups the mode may see, in order, with their visible tags and visible counts."""
     visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")

@@ -47,22 +47,26 @@ def every_image(*, mode: PrivacyMode) -> QuerySet[Media]:
     return rows if mode is PrivacyMode.PRIVATE else rows.none()
 
 
-def picture_note(*, mode: PrivacyMode) -> str | None:
-    """The sync page's line on the pictures kept on this machine. It counts images of NSFW and
-    trashed entries: PUBLIC mode has no such line."""
-    if mode is not PrivacyMode.PRIVATE:
-        return None
+def picture_note(*, mode: PrivacyMode) -> str:
+    """The sync page's line on the pictures kept on this machine, those of NSFW and trashed
+    entries too. Without the PIN it has no number and never says that there is no picture."""
+    shows_counts = mode is PrivacyMode.PRIVATE
     here = adapters.local_pictures()
     kept = here.names()
-    rows = list(every_image(mode=mode))
-    if not rows:
+    rows = list(every_image(mode=PrivacyMode.PRIVATE))
+    if not rows and shows_counts:
         return "Ảnh: chưa có ảnh nào."
     missing = sum(
         not {adapters.original_path(row), adapters.small_path(row)} <= kept for row in rows
     )
     if missing == 0:
-        return f"Ảnh: {len(rows)} ảnh, đã giữ đủ trên máy này."
-    counts = f"Ảnh: {len(rows)} ảnh, {missing} ảnh chưa có trên máy này."
+        count = f"{len(rows)} ảnh, " if shows_counts else ""
+        return f"Ảnh: {count}đã giữ đủ trên máy này."
+    counts = (
+        f"Ảnh: {len(rows)} ảnh, {missing} ảnh chưa có trên máy này."
+        if shows_counts
+        else "Ảnh: còn ảnh chưa có trên máy này."
+    )
     if here.has_room():
         return f"{counts} App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng."
     return f"{counts} Ổ đĩa còn dưới 5 GB nên app tạm ngừng tải: dọn bớt ổ đĩa, app sẽ tự tải tiếp."
@@ -70,19 +74,19 @@ def picture_note(*, mode: PrivacyMode) -> str | None:
 
 def page_notes(*, mode: PrivacyMode) -> list[str]:
     """The lines on the sync page: the pictures, then their keys."""
-    return [note for note in (picture_note(mode=mode), key_note(mode=mode)) if note is not None]
+    keys = key_note(mode=mode)
+    return [picture_note(mode=mode), *([] if keys is None else [keys])]
 
 
 def key_note(*, mode: PrivacyMode) -> str | None:
-    """The sync page's line on images whose key is not kept here yet, so no backup holds it.
-    It counts images of NSFW and trashed entries: PUBLIC mode has no such line."""
-    if mode is not PrivacyMode.PRIVATE:
-        return None
+    """The sync page's line on images whose key is not kept here yet, so no backup holds it,
+    those of NSFW and trashed entries too: without the PIN it has no number."""
     count = Media.objects.exclude(key__in=MediaKey.objects.values("pk")).count()
     if count == 0:
         return None
+    shown = f"{count} ảnh" if mode is PrivacyMode.PRIVATE else "một số ảnh"
     return (
-        f"Chưa sao lưu được chìa khóa của {count} ảnh: Google Drive đang tải hoặc thiếu chìa "
+        f"Chưa sao lưu được chìa khóa của {shown}: Google Drive đang tải hoặc thiếu chìa "
         "khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
     )
 

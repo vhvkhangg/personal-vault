@@ -1,4 +1,4 @@
-"""Filters shared by the PRIVATE outbox and conflict admin lists."""
+"""Filters shared by the outbox and conflict admin lists."""
 
 from typing import Any
 

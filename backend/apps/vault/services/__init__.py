@@ -8,7 +8,9 @@ from apps.vault.models import SyncOperation
 from apps.vault.selectors import GroupNotFound
 from apps.vault.services.core import (
     KindCannotBeNsfw,
+    LinkedToNsfw,
     NsfwNeedsPin,
+    check_link_change,
     check_nsfw,
     clock,
     create_entry,
@@ -104,6 +106,7 @@ __all__ = [
     "InvalidWorkValue",
     "KindCannotBeNsfw",
     "LastNameRequired",
+    "LinkedToNsfw",
     "NewName",
     "NsfwNeedsPin",
     "OneTagPerGroup",
@@ -111,6 +114,7 @@ __all__ = [
     "WorkData",
     "add_name",
     "add_names",
+    "check_link_change",
     "check_nsfw",
     "check_tag_choice",
     "clean_group_name",

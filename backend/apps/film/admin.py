@@ -92,6 +92,8 @@ class FilmForm(NamedEntryForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._set_name_example("Mùa hè năm ấy")
+        if not self.instance._state.adding:  # a source this mode hides starts as none
+            self.initial["adapted_from"] = getattr(self.instance, selectors.SOURCE, None)
 
     status = forms.ChoiceField(
         choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
@@ -101,6 +103,17 @@ class FilmForm(NamedEntryForm):
         model = Film
         fields = FORM_FIELDS
         labels = {"adapted_from": "chuyển thể từ"}
+
+    def clean_adapted_from(self) -> Any:
+        source = self.cleaned_data["adapted_from"]
+        if not self.instance._state.adding:
+            try:  # the service's rule (one place), shown as a form error
+                services.source_changes(
+                    self.instance.pk, source.pk if source is not None else None, mode=self.mode
+                )
+            except vault.LinkedToNsfw as error:
+                raise forms.ValidationError(error.public_message) from None
+        return source
 
 
 @admin.register(Film)
@@ -174,7 +187,7 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
                 format=values["format"],
                 style=values["style"],
                 adapted_from=values["adapted_from"],
-                nsfw=data["nsfw"],
+                nsfw=data.get("nsfw", False),
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk

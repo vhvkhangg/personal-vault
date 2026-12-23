@@ -112,12 +112,17 @@ def test_a_picture_of_a_hidden_entry_is_no_duplicate_elsewhere(drive: Path) -> N
     assert owner.get(URL, {"entry": str(entry.pk)}).json() == added.json()
 
 
+@pytest.mark.parametrize("with_pin", [False, True])
 @pytest.mark.parametrize("kept", [True, False])
 @pytest.mark.parametrize("reference", ["empty", "hidden", "visible", "visible-match"])
-def test_public_upload_with_missing_key_answers_the_same_whatever_names_or_keeps_it(
-    drive: Path, reference: str, kept: bool
+def test_an_upload_without_the_key_file_works_the_same_with_and_without_the_pin(
+    drive: Path, reference: str, kept: bool, with_pin: bool
 ) -> None:
+    """Without the file: the kept copy is put back; a key some picture names has to come
+    from Drive; else a new key is made."""
     owner = make_owner_client()
+    if with_pin:
+        unlock(owner)
     target = make_fiction("Synthetic upload target")
     key_file = drive / services.key_path(sync.machine_key_id())
     submitted = private_picture()
@@ -145,13 +150,19 @@ def test_public_upload_with_missing_key_answers_the_same_whatever_names_or_keeps
 
     response = owner.post(URL, {"entry": target.pk, "files": upload(data=submitted)})
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": (
-            "Máy này chưa có khóa ảnh: nhập PIN để thêm ảnh đầu tiên, "
-            "hoặc chờ Google Drive tải khóa về."
-        )
-    }
+    if reference != "visible-match" and (kept or reference == "empty"):
+        assert response.status_code == 201
+        [key] = MediaKey.objects.all()
+        assert key_file.read_bytes() == bytes(key.sealed)
+        assert not kept or list(MediaKey.objects.values()) == rows
+        [picture] = response.json()
+        assert owner.get(f"{URL}/{picture['id']}/file").content == submitted
+        return
+    assert (response.status_code, response.json()) == (
+        (400, {"detail": errors.DuplicatePicture.public_message, "file": "example.png"})
+        if reference == "visible-match"
+        else (404, {"detail": "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong."})
+    )
     assert not key_file.exists()
     assert list(MediaKey.objects.values()) == rows
     assert {path: path.read_bytes() for path in drive.rglob("*.age")} == before

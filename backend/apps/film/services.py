@@ -45,14 +45,6 @@ class InvalidFilmValue(VaultError, ValueError):
     )
 
 
-class SourceChangeNeedsPrivateMode(VaultError):
-    """A film's source story changes in PRIVATE mode only: PUBLIC mode cannot see a
-    hidden story, so it could neither keep nor replace that link without telling (as for
-    an account's person)."""
-
-    public_message = "Nhập PIN để đổi truyện gốc của phim."
-
-
 class InvalidEpisodeRange(VaultError, ValueError):
     """Seasons and numbers start at 1, the first is at most the last, 500 at once."""
 
@@ -121,7 +113,10 @@ def create_film(
 def update_film(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Film:
-    changes = _without_shown_source(entry_id, changes, mode=mode)
+    if "adapted_from" in changes and not source_changes(
+        entry_id, changes["adapted_from"], mode=mode
+    ):
+        changes = {k: v for k, v in changes.items() if k != "adapted_from"}
     own = _cleaned_own({k: v for k, v in changes.items() if k in FILM_FIELDS}, mode=mode)
     film = vault.update_work(
         Film, entry_id, mode=mode, now=now, changes={**changes, **own}, own_fields=FILM_FIELDS
@@ -129,20 +124,15 @@ def update_film(
     return selectors.get_film(film.pk, mode=mode)
 
 
-def _without_shown_source(
-    entry_id: UUID, changes: Mapping[str, object], *, mode: PrivacyMode
-) -> Mapping[str, object]:
-    """The source is compared with the one this mode sees (a hidden one reads as none):
-    resending what is shown writes nothing and keeps a hidden link; any other change
-    needs PRIVATE mode, with the same answer whether a hidden link exists."""
-    if "adapted_from" not in changes:
-        return changes
-    shown = getattr(selectors.get_film(entry_id, mode=mode), selectors.SOURCE, None)
-    if changes["adapted_from"] == shown:
-        return {k: v for k, v in changes.items() if k != "adapted_from"}
-    if mode is not PrivacyMode.PRIVATE:
-        raise SourceChangeNeedsPrivateMode
-    return changes
+def source_changes(entry_id: UUID, source_id: object, *, mode: PrivacyMode) -> bool:
+    """Is this another source than the one this mode sees (a hidden one reads as none)?
+    Resending what is shown writes nothing and keeps a hidden link; without the PIN an NSFW
+    source stays (`vault.LinkedToNsfw`). The admin form asks this too."""
+    film = selectors.get_film(entry_id, mode=mode)
+    if source_id == getattr(film, selectors.SOURCE, None):
+        return False
+    vault.check_link_change(film.adapted_from, mode=mode)
+    return True
 
 
 # --- episodes -------------------------------------------------------------------------

@@ -1,10 +1,15 @@
-"""Forms for the privacy pages. Validation of the PIN itself lives in services."""
+"""Forms for the privacy pages and the password change. Validation of the PIN itself and the
+attempt limits live in services."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from django import forms
+from django.contrib.admin.forms import AdminPasswordChangeForm
+from django.views.decorators.debug import sensitive_variables
+
+from apps.users import services
 
 # Browsers ignore autocomplete="off" on password fields and offer to save them; then
 # anyone in PUBLIC mode would get the PIN suggested. "one-time-code" is never saved.
@@ -33,3 +38,18 @@ class SetPinForm(forms.Form):
         if cleaned.get("new_pin") != cleaned.get("confirm_pin"):
             raise forms.ValidationError("Hai lần nhập PIN không khớp.")
         return cleaned
+
+
+class PasswordChangeForm(AdminPasswordChangeForm):
+    """Django admin's form, with wrong old passwords counted like wrong logins."""
+
+    @sensitive_variables("old_password")
+    def clean_old_password(self) -> str:
+        old_password: str = self.cleaned_data["old_password"]
+        try:
+            services.check_account_password(self.user, old_password, now=services.clock.now())
+        except services.WrongPassword:  # wrong, or login is locked: the same answer
+            raise forms.ValidationError(
+                self.error_messages["password_incorrect"], code="password_incorrect"
+            ) from None
+        return old_password

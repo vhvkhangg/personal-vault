@@ -1,15 +1,12 @@
-"""The lost bundle button is a PRIVATE, confirmed admin action."""
+"""The lost bundle button is a confirmed admin action, the same with and without the PIN."""
 
 from __future__ import annotations
 
 import pytest
-from django.contrib import admin
-from django.core.exceptions import PermissionDenied
-from django.test import Client, RequestFactory
+from django.test import Client
 
 from apps.sync import services
-from apps.sync.admin import MachineAdmin
-from apps.sync.models import GiveUp, Machine, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync.models import GiveUp, ProblemKind, ReceivedBundle, SyncProblem
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW
 from tests.helpers import make_owner_client, unlock
@@ -22,11 +19,14 @@ BUTTON = "Gói 3 đã mất hẳn: nhờ máy kia gửi lại"
 FORM = {"machine": "laptop", "sequence": "3"}
 
 
-@pytest.fixture
-def client_with_problem(keys: FakeKeys) -> Client:
+@pytest.fixture(params=["without the PIN", "with the PIN"])
+def client_with_problem(request: pytest.FixtureRequest, keys: FakeKeys) -> Client:
     services.set_machine_name("desktop")
     SyncProblem.objects.create(machine="laptop", kind=ProblemKind.GAP, sequence=3, seen_at=NOW)
-    return make_owner_client()
+    client = make_owner_client()
+    if request.param == "with the PIN":
+        unlock(client)
+    return client
 
 
 @pytest.mark.parametrize("kind", list(ProblemKind))
@@ -35,7 +35,6 @@ def test_button_is_only_on_askable_peer_lines(
 ) -> None:
     SyncProblem.objects.filter(machine="laptop").update(kind=kind)
     SyncProblem.objects.create(machine="desktop", kind=ProblemKind.GAP, sequence=3, seen_at=NOW)
-    unlock(client_with_problem)
     body = client_with_problem.get(PAGE).content.decode()
     expected = kind in {
         ProblemKind.GAP,
@@ -46,14 +45,8 @@ def test_button_is_only_on_askable_peer_lines(
     assert body.count(BUTTON) == int(expected)
 
 
-def test_asking_requires_private_mode_and_confirmation(client_with_problem: Client) -> None:
+def test_asking_requires_confirmation(client_with_problem: Client) -> None:
     client = client_with_problem
-    assert client.post(ASK, {**FORM, "confirmed": "1"}).status_code == 302  # PIN
-    assert not GiveUp.objects.exists()
-    request = RequestFactory().post(ASK, FORM)
-    with pytest.raises(PermissionDenied):
-        MachineAdmin(Machine, admin.site).ask_resend_view(request)
-    unlock(client)
     assert client.get(ASK).status_code == 405
     response = client.post(ASK, FORM)
     assert response.status_code == 200
@@ -66,7 +59,6 @@ def test_asking_requires_private_mode_and_confirmation(client_with_problem: Clie
 
 def test_confirming_a_stale_number_shows_a_fixed_error(client_with_problem: Client) -> None:
     client = client_with_problem
-    unlock(client)
     assert client.post(ASK, FORM).status_code == 200
     SyncProblem.objects.filter(machine="laptop").update(sequence=4)
 
@@ -80,7 +72,6 @@ def test_status_shows_the_pending_ask_declaration_and_given_up_count(
     client_with_problem: Client,
 ) -> None:
     client = client_with_problem
-    unlock(client)
     services.ask_resend(machine="laptop", sequence=3, now=NOW)
     SyncProblem.objects.filter(machine="laptop").update(sequence=6)
     GiveUp.objects.create(machine="desktop", from_sequence=2, asked_at=NOW)

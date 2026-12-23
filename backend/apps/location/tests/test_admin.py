@@ -12,7 +12,7 @@ from apps.media.tests.factories import configure_drive, drop_copies, picture_byt
 from apps.vault import services as vault
 from apps.vault.models import RATING_MESSAGE, Tag
 from shared.ids import new_id
-from tests.helpers import change_token, form_token, make_owner_client, unlock
+from tests.helpers import change_token, form_token, make_owner_client
 
 LIST = "/admin/location/place/"
 ADD = f"{LIST}add/"
@@ -25,9 +25,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def owner() -> Client:
-    client = make_owner_client()
-    unlock(client)
-    return client
+    return make_owner_client()  # a place needs no PIN
 
 
 def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> None:
@@ -221,8 +219,7 @@ def test_autocomplete_hides_closed_wards_but_keeps_the_current_ward(owner: Clien
     )
     place.refresh_from_db()
     assert (place.ward_id, place.review) == (ward.pk, "Hay")
-    owner.post("/api/privacy/lock")
-    assert owner.get(AUTOCOMPLETE, query).status_code == 302
+    assert Client().get(AUTOCOMPLETE, query).status_code == 302  # to the login
 
 
 @pytest.mark.parametrize("origin_closed", [False, True], ids=["open-origin", "closed-origin"])

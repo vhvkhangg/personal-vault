@@ -1,7 +1,7 @@
 """Records a delete cascades to or clears links on: ids and revs only, no field values.
 
 Lives below `vault.services`, `vault.replica`, `vault.selectors` and `vault.internal` so
-the outbox recorder, sync apply/resolve and the PRIVATE-only conflict page share one
+the outbox recorder, sync apply/resolve and the conflict page share one
 batched reader without widening `vault.replica`'s allow-list.
 """
 

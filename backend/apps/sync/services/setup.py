@@ -145,8 +145,8 @@ def check_machine_name(name: str) -> str:
 
 
 def can_rename() -> bool:
-    """Whether to offer another name; not while the folder cannot tell. PRIVATE mode only:
-    it may open this machine's file in the folder."""
+    """Whether to offer another name; not while the folder cannot tell. It may open this
+    machine's file in the folder."""
     machine = Machine.objects.first()
     try:
         return machine is not None and not is_settled(machine)

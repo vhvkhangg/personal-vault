@@ -74,6 +74,7 @@ def set_pin_view(request: HttpRequest) -> HttpResponse:
         except services.PinChangeNeedsPrivate:  # a PIN was set meanwhile
             return redirect("privacy-unlock")
         else:
+            services.lock_now(request.session)  # the next page asks for the new PIN
             return redirect("privacy-unlock")
     return render(request, "users/set_pin.html", {"form": form, "hide_idle_guard": True})
 
@@ -82,4 +83,4 @@ def set_pin_view(request: HttpRequest) -> HttpResponse:
 @login_required
 def lock_view(request: HttpRequest) -> HttpResponse:
     services.lock_now(request.session)
-    return redirect("privacy-unlock")
+    return redirect("admin:index")  # the page it was pressed on may show an NSFW entry

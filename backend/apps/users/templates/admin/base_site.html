@@ -2,8 +2,11 @@
 {% comment %}
 Overrides Django's admin/base_site.html (apps.users is listed before django.contrib.admin).
 - Fixed page title: browser history stores titles, and admin titles contain record names.
-- "Khóa" button: ends PRIVATE mode at once.
-- Idle guard: after 10 minutes without input the tab moves to the PIN page (a passive
+- "Mở NSFW" leads to the PIN page and back to this page (its path only: the query can hold
+  a searched name; no path after a POST, whose address may answer nothing else);
+  "Đóng NSFW" ends PRIVATE mode at once.
+- Idle guard, only in PRIVATE mode, where the page may show an NSFW entry: after 10
+  minutes without input the tab moves to the PIN page (a passive
   request, so idle tabs cannot keep PRIVATE alive). It checks often instead of trusting
   one long timer (hidden tabs and sleep delay timers) and leaves pages restored from the
   back/forward cache. Typing pings the server at most once a minute, so the server's idle
@@ -16,7 +19,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 {{ block.super }}
 {# No favicon request: browsers send it on their own, and it is not a user action. #}
 <link rel="icon" href="data:,">
-{% if user.is_authenticated and not hide_idle_guard %}
+{% if user.is_authenticated and request.privacy_mode == "PRIVATE" and not hide_idle_guard %}
 <script>
   (function () {
     var idleMs = 10 * 60 * 1000 + 5000;
@@ -24,13 +27,13 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
     var serverCheckMs = 15 * 1000;
     var lastInput = Date.now();
     var lastPing = Date.now();
-    var pinPage = "{% url 'privacy-unlock' %}?next=" + encodeURIComponent(window.location.pathname);
+    var pinPage = "{% url 'privacy-unlock' %}"{% if request.method == "GET" %} + "?next=" + encodeURIComponent(window.location.pathname){% endif %};
     function leave() { window.location.replace(pinPage); }
     function ping() {
       lastPing = Date.now();
       fetch("{% url 'api:me' %}", { credentials: "same-origin" });
     }
-    // Ask the server (passively) whether PRIVATE still holds, so Khóa in another tab,
+    // Ask the server (passively) whether PRIVATE still holds, so closing it in another tab,
     // expiry or logout also clear this tab.
     function checkServer() {
       fetch("{% url 'api:privacy_status' %}", {
@@ -75,10 +78,14 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 {% endblock %}
 
 {% block userlinks %}
+{% if request.privacy_mode == "PRIVATE" %}
 <form method="post" action="{% url 'privacy-lock' %}" style="display:inline">
   {% csrf_token %}
-  <button type="submit" class="button" title="Khóa ngay">Khóa</button>
+  <button type="submit" class="button">Đóng NSFW</button>
 </form>
+{% else %}
+<a href="{% url 'privacy-unlock' %}{% if request.method == "GET" %}?next={{ request.path|urlencode }}{% endif %}">Mở NSFW</a>
+{% endif %}
 / <a href="{% url 'privacy-set-pin' %}">Đổi PIN</a> /
 {{ block.super }}
 {% endblock %}

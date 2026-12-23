@@ -1,5 +1,5 @@
-"""Admin for tag groups, tags and reference lists (PRIVATE-mode tool, docs/privacy.md →
-Django admin).
+"""Admin for tag groups, tags, reference lists and the outbox. Every list, picker and page
+reads what the mode may see (docs/privacy.md → Django admin).
 
 Every write goes through `vault.services` (AGENTS.md hard rule 4): forms validate names
 with the service rules, and save/delete call the services.
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.utils import unquote
-from django.db.models import QuerySet
+from django.db.models import ForeignKey, QuerySet
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect
 
@@ -21,7 +21,13 @@ from apps.vault import services
 from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.admin_kit import FormModeMixin, StaleFormMixin
 from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup
-from apps.vault.selectors import ReferenceList, list_changes, record_label
+from apps.vault.selectors import (
+    ReferenceList,
+    group_rows,
+    list_changes,
+    record_label,
+    tag_rows,
+)
 from shared.privacy import PrivacyMode, request_mode
 
 # ModelForm and ModelAdmin are generic only in the type stubs, not at runtime.
@@ -48,7 +54,7 @@ class GroupFilter(admin.RelatedFieldListFilter):
     """Filter tags by group, labelled with group names (`TagGroup.__str__` is the id)."""
 
     def field_choices(self, field: Any, request: HttpRequest, model_admin: Any) -> list[Any]:
-        return list(TagGroup.objects.values_list("pk", "name"))
+        return list(group_rows(mode=request_mode(request)).values_list("pk", "name"))
 
 
 class TagGroupForm(GroupFormBase):
@@ -110,6 +116,9 @@ class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
 
     list_display = ["name", "single_choice", "position"]
 
+    def get_queryset(self, request: HttpRequest) -> QuerySet[TagGroup]:
+        return group_rows(mode=request_mode(request))
+
     def save_model(self, request: HttpRequest, obj: TagGroup, form: Any, change: bool) -> None:
         data = form.cleaned_data
         if change:
@@ -131,7 +140,7 @@ class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
     def delete_view(
         self, request: HttpRequest, object_id: str, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
-        if request_mode(request) is PrivacyMode.PRIVATE and super().has_delete_permission(request):
+        if super().has_delete_permission(request):
             group = self.get_object(request, unquote(object_id))
             if group is not None and not self.has_delete_permission(request, group):
                 self.message_user(request, services.GroupNotEmpty.public_message, messages.ERROR)
@@ -141,10 +150,11 @@ class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
     def get_deleted_objects(
         self, objs: Sequence[TagGroup] | QuerySet[TagGroup], request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        deleted, counts, lacking, protected = super().get_deleted_objects(objs, request)
-        if protected and request_mode(request) is PrivacyMode.PRIVATE:
-            self.message_user(request, services.GroupNotEmpty.public_message, messages.ERROR)
-        return deleted, counts, lacking, protected
+        # The fixed reason, never the tags in the way: some may sit only on NSFW entries.
+        groups = list(objs)
+        in_use = any(group.tags.exists() for group in groups)
+        protected = [services.GroupNotEmpty.public_message] if in_use else []
+        return [str(group) for group in groups], {}, set(), protected
 
     def delete_model(self, request: HttpRequest, obj: TagGroup) -> None:
         services.delete_group(obj.pk, mode=request_mode(request))
@@ -163,6 +173,21 @@ class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
     list_display = ["name", "group_name"]
     list_filter = [("group", GroupFilter)]
     list_select_related = ["group"]
+
+    def get_queryset(self, request: HttpRequest) -> QuerySet[Tag]:
+        return tag_rows(mode=request_mode(request))
+
+    def formfield_for_foreignkey(
+        self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
+    ) -> forms.ModelChoiceField[Any] | None:
+        kwargs["queryset"] = group_rows(mode=request_mode(request))  # `group`, the only one
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+    def get_deleted_objects(
+        self, objs: Sequence[Tag] | QuerySet[Tag], request: HttpRequest
+    ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
+        # The tags alone: Django would list each link to an entry, NSFW ones too.
+        return [str(tag) for tag in objs], {}, set(), []
 
     @admin.display(description="nhóm", ordering="group__position")
     def group_name(self, obj: Tag) -> str:
