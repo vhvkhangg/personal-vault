@@ -482,8 +482,7 @@ def _python_texts(root: Path) -> Iterator[tuple[str, str]]:
 
 
 def test_no_text_names_a_display_mode_private_or_public() -> None:
-    """The owner sees "NSFW" and "Nhập PIN", never a level or a mode. `assistant` keeps its
-    own level until plan N2b."""
+    """The owner sees "NSFW" and "Nhập PIN", never a level or a mode."""
     assert MODE_NAMES.search("Mở khóa Riêng tư")
     assert MODE_NAMES.search("Chỉ mục công khai")
     backend = Path(__file__).resolve().parents[1]
@@ -497,9 +496,7 @@ def test_no_text_names_a_display_mode_private_or_public() -> None:
     offenders = [
         (where, text)
         for where, text in texts
-        if MODE_NAMES.search(text)
-        and not where.startswith("assistant")
-        and (where, text) not in MODE_NAME_EXEMPT
+        if MODE_NAMES.search(text) and (where, text) not in MODE_NAME_EXEMPT
     ]
     assert offenders == []
 

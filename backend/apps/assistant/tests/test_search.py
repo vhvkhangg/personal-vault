@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from itertools import product
 from uuid import UUID
 
 import pytest
@@ -14,27 +13,23 @@ from hypothesis import strategies as st
 from apps.assistant import adapters, selectors
 from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
-from apps.assistant.tests.entries import FILM, KINDS, PLACE, STORY, entry
+from apps.assistant.tests.entries import FILM, KINDS, PLACE, STORY, entry, leftover_chunk
 from apps.assistant.tests.ollama import ollama_stub
-from apps.reader import sources
 from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
 from apps.vault import services as vault
 from apps.vault.models import Entry
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
-PUBLIC = PrivacyMode.PUBLIC
 PRIVATE = PrivacyMode.PRIVATE
 API = "/api/assistant/search"
 
 
-def search(text: str, *, mode: PrivacyMode, embedder: adapters.Embedder) -> selectors.VaultSearch:
-    return selectors.search_vault(
-        text, mode=mode, embedder=embedder, scope=selectors.SearchScope.ALL
-    )
+def search(text: str, *, embedder: adapters.Embedder) -> selectors.VaultSearch:
+    return selectors.search_vault(text, embedder=embedder, scope=selectors.SearchScope.ALL)
 
 
 def _add(source: str, title: str, text: str, folder: str = "") -> Page:
@@ -80,7 +75,7 @@ def test_search_sends_only_the_query_with_the_qwen_instruction() -> None:
             ]
             return [[1.0, 0.0]]
 
-    assert search("KEY?", mode=PUBLIC, embedder=RecordingEmbedder()).words_only is None
+    assert search("KEY?", embedder=RecordingEmbedder()).words_only is None
 
 
 def test_words_search_is_weighted_or_diacritic_sensitive_and_exact_title_first() -> None:
@@ -89,15 +84,13 @@ def test_words_search_is_weighted_or_diacritic_sensitive_and_exact_title_first()
     exact = _add("ideaverse", "Linh Văn", "extra")
     _add("ideaverse", "Accentless", "linh van")
 
-    result = search("Linh văn", mode=PUBLIC, embedder=Meaning())
+    result = search("Linh văn", embedder=Meaning())
 
     assert result.words_only == "no_vectors"
     assert len(result.results) == 4
     assert result.results[0].id == exact.pk
     assert [hit.title for hit in result.results][1:3] == ["Linh Núi", "Accentless"]
-    assert [hit.title for hit in search("van", mode=PUBLIC, embedder=Meaning()).results] == [
-        "Accentless"
-    ]
+    assert [hit.title for hit in search("van", embedder=Meaning()).results] == ["Accentless"]
 
 
 def test_fusion_breaks_equal_rank_sums_by_words_then_keeps_meaning_only() -> None:
@@ -108,7 +101,7 @@ def test_fusion_breaks_equal_rank_sums_by_words_then_keeps_meaning_only() -> Non
     _vector(second.pk, [1.0, 0.0])
     _vector(third.pk, [-1.0, 0.0])
 
-    result = search("key", mode=PUBLIC, embedder=Meaning())
+    result = search("key", embedder=Meaning())
 
     assert result.words_only is None
     assert [hit.id for hit in result.results] == [first.pk, second.pk, third.pk]
@@ -137,7 +130,7 @@ def test_ollama_error_falls_back_to_identical_word_hits(
             exception = adapters.OllamaFailed(500) if error is adapters.OllamaFailed else error()
             raise exception
 
-    result = search(query, mode=PUBLIC, embedder=Failed())
+    result = search(query, embedder=Failed())
     assert result.words_only == reason
     assert [hit.id for hit in result.results] == [page.pk]
     note = selectors.note_for(result.words_only)
@@ -160,7 +153,7 @@ def test_invalid_queries_skip_embedding_even_when_vectors_exist(query: str) -> N
         def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
             pytest.fail("Invalid query sent to Ollama")
 
-    result = search(query, mode=PUBLIC, embedder=Never())
+    result = search(query, embedder=Never())
     assert result.results == []
     assert result.words_only is None
 
@@ -178,7 +171,7 @@ def test_pages_cap_dedup_and_excerpt_window() -> None:
     for index in range(24):
         _add("ideaverse", f"Page {index}", "needle")
 
-    result = search("needle", mode=PUBLIC, embedder=Meaning())
+    result = search("needle", embedder=Meaning())
 
     assert len({hit.id for hit in result.results}) == len(result.results) == 20
     first = next(hit for hit in result.results if hit.id == page.pk)
@@ -198,31 +191,21 @@ def test_excerpt_without_query_word_starts_at_beginning_and_counts_current_vecto
     page = _add("ideaverse", "Compass", "# Draft\n" + "a" * 210)
     _vector(page.pk, [1.0, 0.0], model="old")
 
-    result = search("compass", mode=PUBLIC, embedder=Meaning())
+    result = search("compass", embedder=Meaning())
     assert result.words_only == "no_vectors"
     assert result.results[0].excerpt == "a" * 200 + "…"
-    assert selectors.index_counts(mode=PUBLIC).with_vector == 0
+    assert selectors.index_counts().with_vector == 0
 
 
-@pytest.mark.parametrize(
-    ("mode", "source", "flag"),
-    list(
-        product(
-            (PUBLIC, PRIVATE, None, "PRIVATE"),
-            ("ideaverse", "unknown"),
-            (Sensitivity.PUBLIC, Sensitivity.PRIVATE, ""),
-        )
-    ),
-)
-def test_visibility_checks_both_page_source_and_stored_sensitivity(
-    mode: PrivacyMode, source: str, flag: str
-) -> None:
-    page = _add(source, "CANARY-PRIVATE", "CANARY-PRIVATE")
-    Chunk.objects.filter(page_id=page.pk).update(sensitivity=flag)
-    expected = mode is PRIVATE or (source == "ideaverse" and flag == Sensitivity.PUBLIC)
+def test_page_chunks_show_whatever_the_source_and_only_while_the_page_exists() -> None:
+    for source in ("ideaverse", "unknown"):
+        _add(source, f"Page of {source}", "body")
+    gone = _add("ideaverse", "Gone", "body")
+    Page.objects.filter(pk=gone.pk).delete()  # its chunk stays until the index step
 
-    assert selectors.visible_chunks(mode=mode).exists() is expected
-    assert selectors.index_counts(mode=mode).chunks == int(expected)
+    shown = set(selectors.visible_chunks().values_list("title", flat=True))
+    assert shown == {"Page of ideaverse", "Page of unknown"}
+    assert selectors.index_counts().chunks == 2
 
 
 @settings(
@@ -232,55 +215,62 @@ def test_visibility_checks_both_page_source_and_stored_sensitivity(
     query=st.one_of(
         st.text(max_size=210), st.sampled_from(["rare common", "common", "rare", "canary", "a b"])
     ),
-    stale=st.booleans(),
+    leftover=st.booleans(),
     public_vectors=st.booleans(),
     scope=st.sampled_from(["all", "pages", *KINDS]),
 )
-@example(query="rare common", stale=True, public_vectors=True, scope="all")
+@example(query="rare common", leftover=True, public_vectors=True, scope="all")
 @transaction.atomic
-def test_public_answer_is_invariant_under_private_deletion(
-    query: str, stale: bool, public_vectors: bool, scope: str, monkeypatch: pytest.MonkeyPatch
+def test_an_answer_is_the_same_without_the_nsfw_entries(
+    query: str, leftover: bool, public_vectors: bool, scope: str
 ) -> None:
     for tag, body in (("A", "rare"), ("B", "common common"), ("C", "a b")):
         page = _add("ideaverse", tag, body)
         if public_vectors:
             _vector(page.pk, [1.0, 0.0])
-    original = sources.configured()
-    with monkeypatch.context() as patch:
-        if stale:
-            patch.setattr(
-                sources,
-                "configured",
-                lambda: (
-                    *original,
-                    sources.Source("hidden", "Synthetic", None, Sensitivity.PUBLIC),
-                ),
-            )
-        for index in range(5):
-            hidden = _add("hidden", f"CANARY-PRIVATE {index}", "CANARY-PRIVATE rare " * 29)
-            _vector(hidden.pk, [0.0, 1.0])
     private_ids = []
     for kind in KINDS:
         public = entry(kind, f"Public {kind}", review="rare common")
-        hidden_entry = entry(kind, f"CANARY-PRIVATE {kind}", review="rare " * 20, nsfw=True)
-        private_ids.append(hidden_entry.pk)
-        _vector(hidden_entry.pk, [1.0, 0.0])
+        hidden = entry(kind, f"CANARY-PRIVATE {kind}", review="rare " * 20, nsfw=True)
+        private_ids.append(hidden.pk)
+        if leftover:  # planted by hand: their words and vectors must not count either
+            for _ in range(3):
+                leftover_chunk(hidden, "CANARY-PRIVATE rare " * 29, vector=[1.0, 0.0])
         if public_vectors:
             _vector(public.pk, [0.0, 1.0])
     scope_value = selectors.SearchScope(scope)
-    before = selectors.search_vault(query, mode=PUBLIC, embedder=Meaning(), scope=scope_value)
-    index_source("hidden", [])
-    Page.objects.filter(source="hidden").delete()
+    before = selectors.search_vault(query, embedder=Meaning(), scope=scope_value)
+    counts = selectors.index_counts()
     Entry.objects.filter(pk__in=private_ids).delete()
-    assert before == selectors.search_vault(
-        query, mode=PUBLIC, embedder=Meaning(), scope=scope_value
-    )
+    assert not Chunk.objects.filter(page_id__in=private_ids).exists()
+    assert before == selectors.search_vault(query, embedder=Meaning(), scope=scope_value)
+    assert counts == selectors.index_counts()
     transaction.set_rollback(True)
 
 
-def test_search_api_shape_and_public_private_modes() -> None:
+def test_leftover_chunks_of_an_nsfw_entry_do_not_change_the_order_of_results() -> None:
+    # Over the whole table "quartz" is common and "amber" rare; over the shown chunks it
+    # is the other way round, so BM25 over all rows would swap the two pages.
+    _add("ideaverse", "One", "quartz")
+    _add("ideaverse", "Two", "amber")
+    for index in range(6):
+        _add("ideaverse", f"Amber {index}", "amber amber amber amber")
+    before = search("quartz amber", embedder=Meaning())
+    hidden = entry(STORY, "CANARY-PRIVATE", nsfw=True)
+    for _ in range(40):
+        leftover_chunk(hidden, "CANARY-PRIVATE quartz")
+
+    [raw_first, *_] = adapters.words_match(
+        "quartz amber", visible=Chunk.objects.all(), ranked=selectors.visible_chunks()
+    )
+    assert Chunk.objects.get(number=raw_first).title != "One"  # the rows would matter
+    assert before.results[0].title == "One"
+    assert search("quartz amber", embedder=Meaning()) == before
+
+
+def test_search_api_shape_is_the_same_with_the_pin() -> None:
     public = _add("ideaverse", "Public map", "# North\nneedle")
-    _add("unknown", "CANARY-PRIVATE", "CANARY-PRIVATE needle")
+    entry(STORY, "CANARY-PRIVATE needle", nsfw=True)
     client = make_owner_client()
 
     response = client.post(API, {"text": "needle"}, content_type="application/json")
@@ -303,10 +293,8 @@ def test_search_api_shape_and_public_private_modes() -> None:
         "note": "Chỉ tìm theo từ: chưa đặt Ollama cho app này.",
     }
     unlock(client)
-    assert (
-        len(client.post(API, {"text": "needle"}, content_type="application/json").json()["results"])
-        == 2
-    )
+    unlocked = client.post(API, {"text": "needle"}, content_type="application/json")
+    assert unlocked.json() == response.json()
 
 
 @pytest.mark.parametrize("query", ["", "x" * 201])
@@ -335,13 +323,9 @@ def test_scoped_words_keep_corpus_ranking_without_temp_table(scope: str) -> None
         entry(kind, "Quartz sample", review="quartz")
         entry(kind, "Another sample", review="quartz quartz")
     words = adapters.UnconfiguredEmbedder()
-    before = selectors.search_vault(
-        "quartz", mode=PUBLIC, embedder=words, scope=selectors.SearchScope.ALL
-    )
+    before = selectors.search_vault("quartz", embedder=words, scope=selectors.SearchScope.ALL)
     with CaptureQueriesContext(connection) as captured:
-        after = selectors.search_vault(
-            "quartz", mode=PUBLIC, embedder=words, scope=selectors.SearchScope(scope)
-        )
+        after = selectors.search_vault("quartz", embedder=words, scope=selectors.SearchScope(scope))
     assert not any(
         "CREATE VIRTUAL TABLE temp." in query["sql"] for query in captured.captured_queries
     )
@@ -356,12 +340,10 @@ def test_rank_chunks_refuses_hidden_candidates_even_with_vectors() -> None:
     shown = _add("ideaverse", "Visible", "Quartz")
     hidden = entry(STORY, "CANARY-PRIVATE", review="Quartz", nsfw=True)
     _vector(shown.pk, [1.0, 0.0])
-    _vector(hidden.pk, [1.0, 0.0])
+    leftover_chunk(hidden, "CANARY-PRIVATE Quartz", vector=[1.0, 0.0])
     candidates = Chunk.objects.all()
-    vector = selectors.query_vector(
-        "quartz", mode=PUBLIC, embedder=Meaning(), candidates=candidates, timeout=10
-    )
-    ranked = selectors.rank_chunks("quartz", mode=PUBLIC, candidates=candidates, vector=vector)
+    vector = selectors.query_vector("quartz", embedder=Meaning(), candidates=candidates, timeout=10)
+    ranked = selectors.rank_chunks("quartz", candidates=candidates, vector=vector)
     assert {chunk.page_id for chunk in ranked.hits} == {shown.pk}
 
 
@@ -410,10 +392,10 @@ def test_hide_during_embedding_recomputes_rank_and_vector_status(public_vector: 
             vault.set_nsfw(hidden.pk, mode=PRIVATE, nsfw=True, now=NOW)
             return [[1.0, 0.0]]
 
-    result = search("unmatchedquery", mode=PUBLIC, embedder=HideDuringEmbedding())
+    result = search("unmatchedquery", embedder=HideDuringEmbedding())
 
     assert [hit.id for hit in result.results] == ([visible.pk] if public_vector else [])
-    assert result == search("unmatchedquery", mode=PUBLIC, embedder=Meaning())
+    assert result == search("unmatchedquery", embedder=Meaning())
 
 
 def test_search_api_requires_csrf() -> None:

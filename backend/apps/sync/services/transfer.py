@@ -2,7 +2,7 @@
 
 Pull: the other machine's bundles are opened, checked and recorded as received, in order
 (slice 4 applies them). Push and pull are the only code that may use `sync.records` and
-`sync.bundle` (import-linter allow-lists): they hold every record, PRIVATE ones too, so
+`sync.bundle` (import-linter allow-lists): they hold every record, NSFW ones too, so
 the functions that hold the secret or records hide their locals from Django's error
 reports (which honour that only when DEBUG is off, as in real use).
 

@@ -27,7 +27,6 @@ from apps.assistant.prompts import SYSTEM_PROMPT
 from apps.assistant.selectors import index_counts
 from apps.reader.services import ReaderError, scan_ideaverse
 from shared.clock import SystemClock
-from shared.privacy import PrivacyMode
 
 _STOP = "Không chạy câu nào. Sửa file câu hỏi rồi chạy lại."
 _CLOCK = SystemClock()
@@ -141,7 +140,7 @@ class Command(BaseCommand):
             raise CommandError(_STOP) from None
 
         embed_model, answer_model = settings.EMBED_MODEL, settings.ANSWER_MODEL
-        pending = index_counts(mode=PrivacyMode.PUBLIC)
+        pending = index_counts()
         self.stdout.write(
             f"Tính vector ({embed_model}): {pending.chunks - pending.with_vector} đoạn cần tính."
         )
@@ -157,7 +156,7 @@ class Command(BaseCommand):
                 result = evaluation.run_question(
                     question, embedder=embedder, writer=writer, system=system
                 )
-                # The live score is also PUBLIC output, so emit it in the checked snapshot.
+                # The live score is output too, so emit it in the checked snapshot.
                 with transaction.atomic():
                     result = evaluation.check_visibility(result)
                     self.stdout.write(

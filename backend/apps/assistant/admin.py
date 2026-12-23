@@ -1,4 +1,4 @@
-"""The PRIVATE Reader search, lookup and vector controls."""
+"""The admin's Reader search, lookup and vector controls."""
 
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -67,20 +67,21 @@ class ChunkAdmin(ChunkAdminBase):
             path("answer/<uuid:job_id>/stop/", stop, name="assistant_chunk_answer_stop"),
         ]
 
-    def _private_mode(self, request: HttpRequest) -> PrivacyMode:
-        mode = request_mode(request)
-        if mode is not PrivacyMode.PRIVATE or not self.has_view_permission(request):
+    def _require_pin(self, request: HttpRequest) -> None:
+        """The whole admin is behind the PIN (docs/privacy.md → Django admin)."""
+        if request_mode(request) is not PrivacyMode.PRIVATE or not self.has_view_permission(
+            request
+        ):
             raise PermissionDenied
-        return mode
 
     def search_view(self, request: HttpRequest) -> HttpResponse:
-        mode = self._private_mode(request)
+        self._require_pin(request)
         try:
             scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
         except ValueError:
             scope = selectors.SearchScope.ALL
-        counts = selectors.index_counts(mode=mode)
-        context = self._reader_context(request, mode=mode)
+        counts = selectors.index_counts()
+        context = self._reader_context(request)
         context.update(
             chunks=grouped_integer(counts.chunks),
             pages=grouped_integer(counts.pages),
@@ -96,12 +97,7 @@ class ChunkAdmin(ChunkAdminBase):
             if problem:
                 context.update(q=query[:200], query_problem=problem)
             else:
-                search = selectors.search_vault(
-                    query,
-                    mode=mode,
-                    embedder=query_embedder(),
-                    scope=scope,
-                )
+                search = selectors.search_vault(query, embedder=query_embedder(), scope=scope)
                 context.update(
                     q=query,
                     search=search,
@@ -112,10 +108,10 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/search.html", context)
 
     def lookup_view(self, request: HttpRequest, page_id: UUID) -> HttpResponse:
-        mode = self._private_mode(request)
-        context = self._reader_context(request, mode=mode)
+        self._require_pin(request)
+        context = self._reader_context(request)
         try:
-            lookup = lookup_page(page_id, mode=mode)
+            lookup = lookup_page(page_id)
         except PageNotFound:
             context["page_gone"] = True
             return TemplateResponse(request, "reader/read.html", context, status=404)
@@ -137,7 +133,7 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/lookup.html", context)
 
     def vectors_view(self, request: HttpRequest) -> HttpResponse:
-        self._private_mode(request)
+        self._require_pin(request)
         if settings.OLLAMA_URL is None:
             self.message_user(request, NOT_CONFIGURED, level=messages.ERROR)
         else:
@@ -146,7 +142,7 @@ class ChunkAdmin(ChunkAdminBase):
         return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
 
     def reindex_view(self, request: HttpRequest) -> HttpResponse:
-        self._private_mode(request)
+        self._require_pin(request)
         rebuild_search_index()
         self.message_user(
             request, "Đã cập nhật chỉ mục của truyện, phim và địa điểm. Vector được tính ở nền."
@@ -154,7 +150,7 @@ class ChunkAdmin(ChunkAdminBase):
         return HttpResponseRedirect(reverse("admin:assistant_chunk_search"))
 
     def ask_view(self, request: HttpRequest) -> HttpResponse:
-        mode = self._private_mode(request)
+        self._require_pin(request)
         question = request.POST.get("question", "")
         try:
             scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
@@ -165,15 +161,13 @@ class ChunkAdmin(ChunkAdminBase):
         problem = None
         if page_key is not None:
             try:
-                page, _ = get_page(UUID(page_key), mode=mode)
+                page, _ = get_page(UUID(page_key))
             except PageNotFound, ValueError:
                 if request.method == "POST":
                     problem = _PAGE_GONE
         if request.method == "POST" and problem is None:
             try:
-                job = answers.start_answer(
-                    question, mode=mode, scope=scope, page_id=page.pk if page else None
-                )
+                job = answers.start_answer(question, scope=scope, page_id=page.pk if page else None)
             except answers.InvalidQuestion as error:
                 problem = str(error)
             except answers.AnswerBusy:
@@ -183,37 +177,37 @@ class ChunkAdmin(ChunkAdminBase):
             else:
                 return HttpResponseRedirect(reverse("admin:assistant_chunk_answer", args=[job.id]))
 
-        context = self._reader_context(request, mode=mode)
+        context = self._reader_context(request)
         context.update(
             question=question,
             problem=problem,
             scope=scope,
             page=page,
             folders=page.folder.split("/") if page and page.folder else [],
-            recent=answers.recent_answers(mode=mode),
+            recent=answers.recent_answers(),
         )
         return TemplateResponse(request, "assistant/ask.html", context)
 
-    def _reader_context(self, request: HttpRequest, *, mode: PrivacyMode) -> dict[str, object]:
+    def _reader_context(self, request: HttpRequest) -> dict[str, object]:
         return {
             **self.admin_site.each_context(request),
-            "tree": page_tree(mode=mode),
+            "tree": page_tree(),
             "is_nav_sidebar_enabled": False,
         }
 
     def answer_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
-        mode = self._private_mode(request)
-        context = self._reader_context(request, mode=mode)
+        self._require_pin(request)
+        context = self._reader_context(request)
         try:
-            context.update(_answer_context(answers.get_answer(job_id, mode=mode)))
+            context.update(_answer_context(answers.get_answer(job_id)))
         except answers.AnswerNotFound:
             return _gone_answer(request, context)
         return TemplateResponse(request, "assistant/answer.html", context)
 
     def answer_part_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
-        mode = self._private_mode(request)
+        self._require_pin(request)
         try:
-            context = _answer_context(answers.get_answer(job_id, mode=mode))
+            context = _answer_context(answers.get_answer(job_id))
         except answers.AnswerNotFound:
             return TemplateResponse(
                 request, "assistant/answer_part.html", {"gone": answers.GONE}, status=404
@@ -221,11 +215,11 @@ class ChunkAdmin(ChunkAdminBase):
         return TemplateResponse(request, "assistant/answer_part.html", context)
 
     def stop_view(self, request: HttpRequest, job_id: UUID) -> HttpResponse:
-        mode = self._private_mode(request)
+        self._require_pin(request)
         try:
-            answers.stop_answer(job_id, mode=mode)
+            answers.stop_answer(job_id)
         except answers.AnswerNotFound:
-            return _gone_answer(request, self._reader_context(request, mode=mode))
+            return _gone_answer(request, self._reader_context(request))
         return HttpResponseRedirect(reverse("admin:assistant_chunk_answer", args=[job_id]))
 
 

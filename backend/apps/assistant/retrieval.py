@@ -1,4 +1,5 @@
-"""Select the visible context and the lookup facts for one answer."""
+"""Select the visible context and the lookup facts for one answer. Entries and tags are
+read as PUBLIC, whatever the mode of the request: the AI reads no NSFW entry."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -20,7 +21,7 @@ from apps.assistant.selectors import (
     scoped_chunks,
     visible_chunks,
 )
-from apps.reader.selectors import PageNotFound, visible_pages
+from apps.reader.selectors import PageNotFound, all_pages
 from apps.reader.sources import location_of
 from apps.vault.selectors import (
     TagView,
@@ -79,10 +80,10 @@ class _Selection:
     lookup: PageLookup | None = None
 
 
-def _matching_tags(query: str, *, mode: PrivacyMode) -> tuple[tuple[TagView, ...], ...]:
+def _matching_tags(query: str) -> tuple[tuple[TagView, ...], ...]:
     padded = f" {query} "
     matches = []
-    for group in list_tag_groups(mode=mode):
+    for group in list_tag_groups(mode=PrivacyMode.PUBLIC):
         for tag in group.tags:
             key = normalize_name(tag.name)
             if len(key) > 1 and (position := padded.find(f" {key} ")) >= 0:
@@ -94,12 +95,12 @@ def _matching_tags(query: str, *, mode: PrivacyMode) -> tuple[tuple[TagView, ...
     return tuple(tuple(tags) for tags in by_name.values())
 
 
-def _pages(*, mode: PrivacyMode, include: frozenset[UUID] | None = None) -> dict[UUID, _PageSource]:
-    visible = visible_pages(mode=mode)
+def _pages(*, include: frozenset[UUID] | None = None) -> dict[UUID, _PageSource]:
+    pages = all_pages()
     if include is not None:
-        visible = visible.filter(pk__in=include)
+        pages = pages.filter(pk__in=include)
     result = {}
-    for page_id, title, source, folder in visible.values_list("pk", "title", "source", "folder"):
+    for page_id, title, source, folder in pages.values_list("pk", "title", "source", "folder"):
         canon = canon_of(source, folder)
         if canon is not None:
             result[page_id] = _PageSource(title, location_of(source, folder), canon)
@@ -111,37 +112,31 @@ def _section(lookup: PageLookup) -> Q:
     return Q(page_id=first.page_id, heading=first.heading) if first else Q(pk__in=())
 
 
-def _selection(
-    query: str, *, mode: PrivacyMode, scope: SearchScope, page_id: UUID | None
-) -> _Selection:
+def _selection(query: str, *, scope: SearchScope, page_id: UUID | None) -> _Selection:
     if page_id is not None:
-        lookup = lookup_page(page_id, mode=mode)
-        pages = _pages(mode=mode, include=frozenset(row.page_id for row in lookup.related))
-        candidates = scoped_chunks(mode=mode, scope=SearchScope.PAGES).exclude(body="")
+        lookup = lookup_page(page_id)
+        pages = _pages(include=frozenset(row.page_id for row in lookup.related))
+        candidates = scoped_chunks(scope=SearchScope.PAGES).exclude(body="")
         chunks = candidates.filter(Q(page_id=page_id) | Q(page_id__in=pages) | _section(lookup))
         if lookup.first and lookup.first.page_id not in pages:
-            pages.update(_pages(mode=mode, include=frozenset({lookup.first.page_id})))
+            pages.update(_pages(include=frozenset({lookup.first.page_id})))
         page = lookup.page
         pages[page_id] = _PageSource(
             page.title, lookup.location, canon_of(page.source, page.folder) or Canon.NOT_CANON
         )
         return _Selection(chunks, pages, lookup=lookup)
 
-    tag_groups = _matching_tags(query, mode=mode)
-    pages = _pages(mode=mode) if scope in (SearchScope.ALL, SearchScope.PAGES) else {}
+    tag_groups = _matching_tags(query)
+    pages = _pages() if scope in (SearchScope.ALL, SearchScope.PAGES) else {}
     entries = Q(source__in=indexed_kinds())
     for tags in tag_groups:
         # Either tag with this name qualifies; every distinct name must match.
         matching_entries = Q()
         for tag in tags:
-            tagged = list_entries(mode=mode, tag_ids=[tag.id]).values("pk")
+            tagged = list_entries(mode=PrivacyMode.PUBLIC, tag_ids=[tag.id]).values("pk")
             matching_entries |= Q(page_id__in=tagged)
         entries &= matching_entries
-    chunks = (
-        scoped_chunks(mode=mode, scope=scope)
-        .exclude(body="")
-        .filter(entries | Q(page_id__in=pages))
-    )
+    chunks = scoped_chunks(scope=scope).exclude(body="").filter(entries | Q(page_id__in=pages))
     return _Selection(chunks, pages, tag_groups)
 
 
@@ -230,7 +225,6 @@ def _facts(
 def gather_sources(
     question: str,
     *,
-    mode: PrivacyMode,
     scope: SearchScope,
     page_id: UUID | None,
     embedder: Embedder,
@@ -238,13 +232,11 @@ def gather_sources(
     query = normalize_name(question)
     try:
         with transaction.atomic():
-            eligible = _selection(query, mode=mode, scope=scope, page_id=page_id)
-        vector = query_vector(
-            query, mode=mode, embedder=embedder, candidates=eligible.chunks, timeout=120
-        )
+            eligible = _selection(query, scope=scope, page_id=page_id)
+        vector = query_vector(query, embedder=embedder, candidates=eligible.chunks, timeout=120)
         with transaction.atomic():
-            selected = _selection(query, mode=mode, scope=scope, page_id=page_id)
-            ranked = rank_chunks(query, mode=mode, candidates=selected.chunks, vector=vector)
+            selected = _selection(query, scope=scope, page_id=page_id)
+            ranked = rank_chunks(query, candidates=selected.chunks, vector=vector)
             lookup = selected.lookup
             chunks = _page_chunks(selected, ranked.hits, lookup) if lookup else ranked.hits[:_LIMIT]
             sources = tuple(_source(n, chunk, selected.pages) for n, chunk in enumerate(chunks, 1))
@@ -271,7 +263,6 @@ def gather_sources(
 def context_visible(
     sources: Iterable[Source],
     *,
-    mode: PrivacyMode,
     page_ids: frozenset[UUID],
     tag_ids: frozenset[UUID],
     revisions: frozenset[tuple[UUID, str]],
@@ -281,16 +272,17 @@ def context_visible(
     pages = page_ids | {source.id for source in sources if source.kind == "page"}
     entries = {source.id for source in sources if source.kind != "page"}
     with transaction.atomic():
-        if pages and visible_pages(mode=mode).filter(pk__in=pages).count() != len(pages):
+        if pages and all_pages().filter(pk__in=pages).count() != len(pages):
             return False
-        if entries and visible_entry_ids(mode=mode).filter(pk__in=entries).count() != len(entries):
+        shown = visible_entry_ids(mode=PrivacyMode.PUBLIC)
+        if entries and shown.filter(pk__in=entries).count() != len(entries):
             return False
-        if mode is not PrivacyMode.PRIVATE and revisions:
-            # A still-visible entry can lose public context, such as its last assignment
-            # of a tag. An answer from the superseded chunk can still contain that text.
-            current = visible_chunks(mode=mode).filter(pk__in=[pk for pk, _ in revisions])
+        if revisions:
+            # A still-visible entry can lose text, such as its last assignment of a tag.
+            # An answer from the superseded chunk can still contain that text.
+            current = visible_chunks().filter(pk__in=[pk for pk, _ in revisions])
             if set(current.values_list("pk", "sha256")) != revisions:
                 return False
         return not tag_ids or tag_ids <= {
-            tag.id for group in list_tag_groups(mode=mode) for tag in group.tags
+            tag.id for group in list_tag_groups(mode=PrivacyMode.PUBLIC) for tag in group.tags
         }

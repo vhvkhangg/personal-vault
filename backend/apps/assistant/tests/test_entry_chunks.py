@@ -1,15 +1,24 @@
 from itertools import product
-from typing import cast
 from unicodedata import normalize
 from uuid import UUID
 
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 
 from apps.assistant.models import Chunk
 from apps.assistant.selectors import index_counts, visible_chunks
-from apps.assistant.tests.entries import FILM, KINDS, NOW, PLACE, PRIVATE, STORY, entry, received
+from apps.assistant.tests.entries import (
+    FILM,
+    KINDS,
+    NOW,
+    PLACE,
+    PRIVATE,
+    STORY,
+    entry,
+    leftover_chunk,
+    received,
+)
 from apps.fiction.services import update_fiction
 from apps.film.services import add_episodes, update_episode, update_film
 from apps.knowledge.tests.factories import make_note
@@ -29,25 +38,18 @@ from apps.vault.models import (
     ReleaseStatus,
     Tag,
 )
-from apps.vault.selectors import visible
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db
-PUBLIC = PrivacyMode.PUBLIC
 
 
 def chunks(pk: UUID) -> list[Chunk]:
     return list(Chunk.objects.filter(page_id=pk).order_by("order"))
 
 
-def word_rows(table: str) -> set[int]:
-    sql = {
-        "all": "SELECT rowid FROM assistant_words_all",
-        "public": "SELECT rowid FROM assistant_words_public",
-    }
+def word_rows() -> set[int]:
     with connection.cursor() as cursor:
-        cursor.execute(sql[table])
+        cursor.execute("SELECT rowid FROM assistant_words_all")
         return {number for (number,) in cursor.fetchall()}
 
 
@@ -225,70 +227,74 @@ def test_entry_chunks_follow_vault_visibility(kind: str, nsfw: bool, trashed: bo
     if trashed:
         services.trash_entry(row.pk, mode=PRIVATE, now=NOW)
     stored = chunks(row.pk)
-    sensitivity = Sensitivity.PRIVATE if nsfw else Sensitivity.PUBLIC
-    assert bool(stored) is not trashed
-    assert all(part.sensitivity == sensitivity for part in stored)
-    numbers = {part.number for part in stored}
-    assert word_rows("all") == numbers
-    assert word_rows("public") == (numbers if sensitivity == Sensitivity.PUBLIC else set())
-    for raw_mode in (PUBLIC, PRIVATE, None, "PRIVATE"):
-        mode = cast(PrivacyMode, raw_mode)
-        assert (
-            visible_chunks(mode=mode).filter(page_id=row.pk).exists()
-            == visible(
-                Entry.objects.filter(pk=row.pk),
-                mode=mode,
-            ).exists()
-        )
+    assert bool(stored) is not (nsfw or trashed)
+    assert word_rows() == {part.number for part in stored}
 
 
-@pytest.mark.parametrize("method", ["nsfw", "received", "chosen"])
-def test_hide_paths_remove_public_words_immediately(method: str) -> None:
+@pytest.mark.parametrize("method", ["service", "received", "chosen"])
+def test_marking_nsfw_drops_the_chunks_at_once_and_clearing_brings_them_back(method: str) -> None:
+    def mark(*, nsfw: bool) -> None:
+        if method == "service":
+            services.set_nsfw(row.pk, mode=PRIVATE, now=NOW, nsfw=nsfw)
+        elif method == "received":
+            replica.write_received(received(row, nsfw=nsfw))
+        else:
+            replica.write_chosen(received(row, nsfw=nsfw), rev=new_id())
+
     row = entry(STORY, "CANARY-PRIVATE Sample", review="Hidden review")
-    assert word_rows("public")
-    assert index_counts(mode=PUBLIC).entries == 1
-    if method == "nsfw":
+    before = [(part.title, part.path, part.body) for part in chunks(row.pk)]
+    Chunk.objects.filter(page_id=row.pk).update(vector=b"test", vector_model="sample")
+    assert len(before) == len(word_rows()) == 2
+
+    mark(nsfw=True)
+    assert not Chunk.objects.exists()  # the vectors lie in the same rows
+    assert not word_rows()
+
+    mark(nsfw=False)
+    stored = chunks(row.pk)
+    assert [(part.title, part.path, part.body) for part in stored] == before
+    assert all(part.vector is None for part in stored)  # as for a new entry
+    assert word_rows() == {part.number for part in stored}
+
+
+def test_failed_mark_keeps_the_chunks_with_the_entry() -> None:
+    row = entry(STORY, "Cloud Sword", review="Before")
+    numbers = word_rows()
+    with transaction.atomic():
         services.set_nsfw(row.pk, mode=PRIVATE, now=NOW, nsfw=True)
-    elif method == "received":
-        replica.write_received(received(row, nsfw=True))
-    else:
-        replica.write_chosen(received(row, nsfw=True), rev=new_id())
-    assert not word_rows("public")
-    assert len(word_rows("all")) == len(chunks(row.pk)) == 2
-    assert not visible_chunks(mode=PUBLIC).filter(page_id=row.pk).exists()
-    assert index_counts(mode=PUBLIC).entries == 0
-    assert index_counts(mode=PRIVATE).entries == 1
+        assert not word_rows()
+        transaction.set_rollback(True)
+    assert not Entry.objects.get(pk=row.pk).nsfw
+    assert {part.number for part in chunks(row.pk)} == word_rows() == numbers
 
 
-def test_trash_and_restore_move_chunks_and_both_fts_tables() -> None:
+def test_trash_and_restore_move_chunks_and_words() -> None:
     row = entry(FILM, "Cloud film", review="Before")
-    assert len(word_rows("public")) == len(word_rows("all")) == 2
+    assert len(word_rows()) == 2
     services.trash_entry(row.pk, mode=PRIVATE, now=NOW)
     assert not chunks(row.pk)
-    assert not word_rows("public")
-    assert not word_rows("all")
+    assert not word_rows()
     services.restore_entry(row.pk, mode=PRIVATE, now=NOW)
-    assert len(word_rows("public")) == len(word_rows("all")) == len(chunks(row.pk)) == 2
+    assert len(word_rows()) == len(chunks(row.pk)) == 2
 
 
-def test_entry_visibility_checks_current_entry_and_stored_sensitivity() -> None:
+def test_a_leftover_chunk_of_a_hidden_entry_is_neither_visible_nor_counted() -> None:
     hidden = entry(STORY, "CANARY-PRIVATE sample", nsfw=True)
-    public = entry(PLACE, "Public sample")
-    Chunk.objects.filter(page_id=hidden.pk).update(sensitivity=Sensitivity.PUBLIC)
-    Chunk.objects.filter(page_id=public.pk).update(sensitivity=Sensitivity.PRIVATE)
+    shown = entry(PLACE, "Public sample")
+    leftover_chunk(hidden, "CANARY-PRIVATE sample")
+    trashed = entry(FILM, "Trashed sample")
+    services.trash_entry(trashed.pk, mode=PRIVATE, now=NOW)
+    leftover_chunk(trashed, "Trashed sample")
 
-    assert not visible_chunks(mode=PUBLIC).exists()
-    assert set(visible_chunks(mode=PRIVATE).values_list("page_id", flat=True)) == {
-        hidden.pk,
-        public.pk,
-    }
+    assert set(visible_chunks().values_list("page_id", flat=True)) == {shown.pk}
+    counts = index_counts()
+    assert (counts.chunks, counts.entries, counts.with_vector) == (1, 1, 0)
 
 
 @pytest.mark.parametrize("method", ["purge", "empty", "received", "raw"])
-def test_purge_removes_chunks_and_both_fts_rows(method: str) -> None:
+def test_purge_removes_chunks_and_words(method: str) -> None:
     row = entry(PLACE, "Cloud Café", review="First")
-    numbers = word_rows("public")
-    assert numbers == word_rows("all")
+    numbers = word_rows()
     assert len(numbers) == 2
     if method in {"purge", "empty"}:
         # Simulate stale chunks left behind by an older writer, so this tests the purge.
@@ -302,4 +308,4 @@ def test_purge_removes_chunks_and_both_fts_rows(method: str) -> None:
     else:
         Entry.objects.filter(pk=row.pk).delete()
     assert not chunks(row.pk)
-    assert not (numbers & (word_rows("public") | word_rows("all")))
+    assert not (numbers & word_rows())

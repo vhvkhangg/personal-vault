@@ -40,7 +40,7 @@ from apps.vault.selectors import in_trash
 from config.api import api
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
-from tests.canary.factory import CANARY, Fixtures
+from tests.canary.factory import CANARY, NORMAL_MARKER, Fixtures
 from tests.canary.probes import (
     ANSWER_ID,
     ANSWER_PATH,
@@ -48,6 +48,7 @@ from tests.canary.probes import (
     ASSISTANT_ANSWER_ACTIONS,
     ASSISTANT_ANSWER_LIST,
     ASSISTANT_ANSWER_PROBES,
+    ASSISTANT_QUESTION,
     ID,
     NAME,
     NEVER_HIDDEN,
@@ -457,12 +458,10 @@ def _request(client: Client, probe: Probe, request: Request) -> Any:
     if probe in ASSISTANT_ANSWER_PROBES:
         answers._jobs.clear()
         if probe is ASSISTANT_ANSWER_LIST:
-            answers.start_answer(
-                CANARY, mode=PrivacyMode.PRIVATE, scope=SearchScope.ALL, page_id=None
-            )
+            answers.start_answer(NORMAL_MARKER, scope=SearchScope.ALL, page_id=None)
         if probe in ASSISTANT_ANSWER_ACTIONS:
             response = client.post(
-                ANSWER_PATH, {"question": CANARY}, content_type="application/json"
+                ANSWER_PATH, {"question": ASSISTANT_QUESTION}, content_type="application/json"
             )
             job_id = (
                 response.json()["id"]
@@ -499,9 +498,9 @@ def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> byte
     if answer_echo and isinstance(data, dict):
         # Only blank the supplied question, including its final line in the echo writer.
         # An occurrence in the source blocks, citations or tags is still a leak.
-        if data.get("question") == CANARY:
+        if data.get("question") == ASSISTANT_QUESTION:
             data["question"] = ""
-        suffix = "\n\nCâu hỏi: " + CANARY
+        suffix = "\n\nCâu hỏi: " + ASSISTANT_QUESTION
         if isinstance(data.get("text"), str):
             data["text"] = data["text"].removesuffix(suffix)
     prefill = data.get("prefill") if isinstance(data, dict) else None
@@ -620,7 +619,8 @@ def snapshot_public(
 
 def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> list[str]:
     """In PRIVATE mode every data endpoint must show PRIVATE data, or the scan proves
-    nothing. Returns the endpoints that showed none (stops at the first hit)."""
+    nothing. Returns the endpoints that showed none (stops at the first hit). Reader and the
+    assistant never do: their probes carry a `marker` instead (`marker_control`)."""
     unlock(owner)
     secrets = _secrets(fixtures)
     blind = []
@@ -634,3 +634,23 @@ def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client)
         if not any(secret.encode() in text for text in texts for secret in secrets):
             blind.append(" ".join(probe.endpoint))
     return blind
+
+
+def marker_control(
+    probe: Probe, fixtures: Fixtures, client: Client
+) -> tuple[list[tuple[int, bytes]], list[str]]:
+    """For a probe with a `marker`, in the client's current mode: its answers as the
+    differential check compares them, and what is wrong with them (a secret in one of them,
+    or the marker in none)."""
+    secrets, compared, texts = _secrets(fixtures), [], []
+    for request in all_requests(probe, fixtures):
+        response = send(client, probe, request)
+        texts.append(_scanned(probe, request, response))
+        content = comparable(
+            response.content, ignore=probe.differential_ignore, masks=probe.differential_masks
+        )
+        compared.append((response.status_code, content))
+    problems = [f"contains {s!r}" for s in secrets if any(s.encode() in text for text in texts)]
+    if not any(probe.marker.encode() in text for text in texts):
+        problems.append(f"does not contain {probe.marker!r}")
+    return compared, problems

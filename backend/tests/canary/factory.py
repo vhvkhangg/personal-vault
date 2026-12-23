@@ -13,9 +13,10 @@ from uuid import UUID
 from django.conf import settings
 from django.utils import timezone
 
-from apps.assistant.adapters import pack, write_rows
+from apps.assistant.adapters import pack
 from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
+from apps.assistant.tests.entries import leftover_chunk
 from apps.collection.services import add_item, create_collection
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
@@ -52,7 +53,7 @@ from apps.people.services import (
     create_person,
     create_platform,
 )
-from apps.reader.models import LinkStatus, Page, PageHeading, PageLink
+from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
 from apps.vault.models import Country, Currency, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
 from apps.vault.services import (
@@ -67,11 +68,14 @@ from apps.vault.services import (
 )
 from shared.clock import SystemClock
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.canary.testapp.apps import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
 CANARY = "CANARY-PRIVATE"
+# In the review of the normal story and the normal film: what the assistant must show in
+# both modes, where it never shows the canary.
+NORMAL_MARKER = "plainmarker"
 
 
 @dataclass
@@ -178,10 +182,28 @@ def build_fixtures() -> Fixtures:
     for note in to_trash:
         trash_entry(note.pk, mode=PrivacyMode.PRIVATE, now=SystemClock().now())
     _received_trashed_wallet_ledger(fixtures)
+    _leftover_chunks(fixtures)
     return fixtures
 
 
+def _leftover_chunks(fixtures: Fixtures) -> None:
+    """An NSFW entry has no chunk. These two stand for ones its index step failed to drop:
+    no answer may show them, count them or rank by them. Planted last, as an index step
+    would drop them again.
+
+    For "quartz", word ranks are Quartz mineral, Gravel, Slate. The visible vectors put
+    Slate ahead in fusion. The leftover ones would push both down enough for Gravel to win,
+    even if a later filter hid the hits."""
+    hidden = Entry.objects.filter(pk__in=fixtures.private_ids, deleted_at__isnull=True)
+    assert not Chunk.objects.filter(page_id__in=fixtures.private_ids).exists()
+    for kind in ("fiction.fiction", "film.film"):
+        row = hidden.filter(kind=kind).order_by("pk")[0]
+        body = f"quartz reticentname reticentreview Beside {CANARY}"
+        leftover_chunk(row, body, vector=[1.0, 0.0])
+
+
 def _reader_pages(fixtures: Fixtures) -> None:
+    """A Reader page is never NSFW."""
     now = SystemClock().now()
     public = Page.objects.create(
         source="ideaverse",
@@ -195,25 +217,6 @@ def _reader_pages(fixtures: Fixtures) -> None:
         html="<p>Visible sample</p>",
     )
     fixtures.public_ids.append(public.pk)
-    hidden = Page.objects.bulk_create(
-        [
-            Page(
-                source="canary-private",
-                path=f"{CANARY}/{number}.md",
-                title=f"Synthetic {CANARY} {number}",
-                folder=CANARY,
-                frontmatter={"marker": CANARY},
-                html=f"<p>{CANARY}</p>",
-                position=number,
-                size=20,
-                modified_at=now,
-                scanned_at=now,
-            )
-            for number in (1, 2)
-        ]
-    )
-    fixtures.private_ids.extend(page.pk for page in hidden)
-    fixtures.private_names.extend(page.title for page in hidden)
     index_source(
         "ideaverse",
         [
@@ -224,52 +227,10 @@ def _reader_pages(fixtures: Fixtures) -> None:
             )
         ],
     )
-    index_source(
-        "canary-private",
-        [
-            ScannedText(page.pk, page.title, f"---\nmarker: {CANARY}\n---\n# {CANARY}\n{CANARY}")
-            for page in hidden
-        ],
-    )
-    # For "quartz", word ranks are Quartz mineral, Gravel, Slate. The visible
-    # vectors put Slate ahead in fusion. Hidden vectors would push both down
-    # enough for Gravel to win, even if a later page filter hid the PRIVATE hits.
     for heading, vector in ((2, [0.0, 1.0]), (3, [0.6, 0.8])):
         Chunk.objects.filter(page_id=public.pk, heading=heading).update(
             vector=pack(vector), vector_model=settings.EMBED_MODEL
         )
-    private_chunks = Chunk.objects.filter(source="canary-private")
-    private_chunks.update(vector=pack([1.0, 0.0]), vector_model=settings.EMBED_MODEL)
-    stale = private_chunks.earliest("number")
-    private_chunks.filter(pk=stale.pk).update(sensitivity=Sensitivity.PUBLIC)
-    write_rows(stale, public=True)
-    PageHeading.objects.bulk_create(
-        PageHeading(page=page, order=1, level=1, line=1, text=CANARY) for page in hidden
-    )
-    PageLink.objects.bulk_create(
-        [
-            PageLink(
-                page=hidden[0],
-                target_page=hidden[1],
-                order=1,
-                line=2,
-                target=CANARY,
-                status=LinkStatus.OK,
-                embed=False,
-                markdown=False,
-            ),
-            PageLink(
-                page=hidden[1],
-                target_page=public,
-                order=1,
-                line=2,
-                target=public.title,
-                status=LinkStatus.OK,
-                embed=False,
-                markdown=False,
-            ),
-        ]
-    )
 
 
 def _feeds(fixtures: Fixtures) -> None:
@@ -426,7 +387,8 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             names=[NewName(title, NameLanguage.VI)],
             format=FictionFormat.COMIC if comic else FictionFormat.TEXT,
             work=WorkData(
-                review=f"synthetic review{marker}" + (" reticentreview" if private else ""),
+                review=f"synthetic review{marker} "
+                + ("reticentreview" if private else NORMAL_MARKER),
                 status=ProgressStatus.IN_PROGRESS if comic else None,
                 country_id=vietnam.pk if comic else None,
             ),
@@ -472,7 +434,8 @@ def _films(fixtures: Fixtures) -> list[UUID]:
             format=FilmFormat.SERIES if anime else FilmFormat.MOVIE,
             style=FilmStyle.ANIMATION if anime else FilmStyle.LIVE_ACTION,
             work=WorkData(
-                review=f"synthetic film review{marker}" + (" reticentreview" if private else ""),
+                review=f"synthetic film review{marker} "
+                + ("reticentreview" if private else NORMAL_MARKER),
                 status=ProgressStatus.IN_PROGRESS if anime else None,
                 country_id=japan.pk if anime else None,
             ),
@@ -805,8 +768,7 @@ def delete_private(fixtures: Fixtures) -> None:
     app, by cascade), then records that no PRIVATE entry owns (pictures and credits with a
     trashed PUBLIC end, tags, groups)."""
     Media.objects.filter(pk__in=fixtures.private_ids).delete()
-    index_source("canary-private", [])
-    Page.objects.filter(pk__in=fixtures.private_ids).delete()
+    Chunk.objects.filter(page_id__in=fixtures.private_ids).delete()
     Credit.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()

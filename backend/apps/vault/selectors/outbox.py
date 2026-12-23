@@ -1,5 +1,5 @@
 """Reads of the outbox (docs/modules/sync.md → Slice 1). A change names records by id only,
-but those ids include PRIVATE ones, so only PRIVATE mode lists them (admin)."""
+but those ids include NSFW ones, so only PRIVATE mode lists them (admin)."""
 
 from __future__ import annotations
 

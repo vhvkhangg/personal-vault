@@ -18,7 +18,6 @@ from django.db import transaction
 from apps.assistant.selectors import excerpt, visible_chunks
 from apps.reader import selectors as reader
 from apps.reader.sources import IDEAVERSE_KEY, location_of
-from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 
 CHAPTER_FOLDER = "CORE/Cốt Truyện"
@@ -142,11 +141,9 @@ def mentioned_name(text: str, names: Sequence[str]) -> str | None:
     return next((name for name in names if f" {normalize_name(name)} " in haystack), None)
 
 
-def _chapters(
-    page_id: UUID, *, mode: PrivacyMode
-) -> tuple[list[_Chapter], list[PageRef], bool, set[str]]:
+def _chapters(page_id: UUID) -> tuple[list[_Chapter], list[PageRef], bool, set[str]]:
     pages = (
-        reader.visible_pages(mode=mode)
+        reader.all_pages()
         .filter(source=IDEAVERSE_KEY)
         .order_by("position", "pk")
         .values_list("pk", "title", "folder", "frontmatter")
@@ -183,10 +180,10 @@ def _heading_order(heading: int | None) -> int:
 
 
 def _chapter_sections(
-    chapter_ids: Collection[UUID], *, mode: PrivacyMode
+    chapter_ids: Collection[UUID],
 ) -> dict[UUID, list[tuple[int | None, str, str]]]:
     rows = (
-        visible_chunks(mode=mode)
+        visible_chunks()
         .filter(source=IDEAVERSE_KEY, page_id__in=chapter_ids)
         .order_by("page_id", "order")
         .values_list("page_id", "heading", "path", "body")
@@ -264,20 +261,20 @@ def _appearances(chapters: Sequence[_Chapter], evidence: dict[UUID, _Evidence]) 
     ]
 
 
-def lookup_page(page_id: UUID, *, mode: PrivacyMode) -> PageLookup:
+def lookup_page(page_id: UUID) -> PageLookup:
     with transaction.atomic():
-        page, _ = reader.get_page(page_id, mode=mode)
+        page, _ = reader.get_page(page_id)
         names = page_names(page.title, page.frontmatter)
-        chapters, skipped, has_chapters, shared_names = _chapters(page_id, mode=mode)
+        chapters, skipped, has_chapters, shared_names = _chapters(page_id)
         chapter_ids = [chapter.page.id for chapter in chapters]
         certain_links, possible_links = _split_links(
-            reader.link_sections(page, mode=mode),
+            reader.link_sections(page),
             title_shared=normalize_name(page.title) in shared_names,
         )
         certain_names = [name for name in names if normalize_name(name) not in shared_names]
         possible_names = [name for name in names if normalize_name(name) in shared_names]
         link_words = [word for name in names for word in normalize_name(name).split()]
-        sections = _chapter_sections(chapter_ids, mode=mode)
+        sections = _chapter_sections(chapter_ids)
         certain = _select_evidence(
             chapter_ids,
             certain_links,
@@ -295,7 +292,7 @@ def lookup_page(page_id: UUID, *, mode: PrivacyMode) -> PageLookup:
         )
         appearances = _appearances(chapters, certain)
         possible = _appearances(chapters, possible_evidence)
-        related = reader.related_pages(page, mode=mode)
+        related = reader.related_pages(page)
         result = PageLookup(
             _LookupPage(page.pk, page.title, page.source, page.folder),
             location_of(page.source, page.folder),

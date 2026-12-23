@@ -1,7 +1,8 @@
 """Privacy vocabulary shared by every module (docs/privacy.md).
 
 - `PrivacyMode`: the display mode of a request. Unknown mode means PUBLIC.
-- `Sensitivity`: whether a record may be shown in PUBLIC mode. Unknown means PRIVATE.
+- `Sensitivity`: the level a chunk had until assistant 0003. Only assistant migration 0001
+  imports it.
 """
 
 from enum import StrEnum

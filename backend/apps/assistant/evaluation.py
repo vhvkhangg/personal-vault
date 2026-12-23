@@ -1,4 +1,4 @@
-"""Validate and measure the local assistant against a PUBLIC question set."""
+"""Validate and measure the local assistant against a question set."""
 
 from dataclasses import asdict, dataclass, field, fields, replace
 from enum import StrEnum
@@ -34,11 +34,9 @@ from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.prompts import AnswerText, build_messages, parse_answer
 from apps.assistant.retrieval import Gathered, Source, context_visible, gather_sources
 from apps.assistant.selectors import SearchScope, WordsOnly, visible_chunks
-from apps.reader.selectors import visible_pages
-from shared.privacy import PrivacyMode
+from apps.reader.selectors import all_pages
 from shared.text import has_letter_or_digit, normalize_name
 
-_PUBLIC = PrivacyMode.PUBLIC
 _STOP_ERRORS = (OllamaUnavailable, EmbedModelMissing, AnswerModelMissing, OllamaNotConfigured)
 _EMBED_ERRORS = {
     WordsOnly.BUSY: OllamaBusy,
@@ -75,7 +73,7 @@ class QuestionFileError(Exception):
 
 
 def _page(path: str) -> tuple[UUID, str]:
-    page = visible_pages(mode=_PUBLIC).filter(path=normalize("NFC", path)).first()
+    page = all_pages().filter(path=normalize("NFC", path)).first()
     if page is None:
         raise ValueError(f"không thấy trang {path}.")
     return page.pk, page.title
@@ -86,7 +84,7 @@ def _source_id(reference: str) -> UUID:
         return _page(reference)[0]
     title = reference.removeprefix("entry:")
     matches = list(
-        visible_chunks(mode=_PUBLIC)
+        visible_chunks()
         .filter(source__in=indexed_kinds(), title=normalize("NFC", title))
         .order_by()
         .values_list("page_id", flat=True)
@@ -288,7 +286,6 @@ class _Evidence:
             page_ids |= {self.page_id}
         return context_visible(
             self.gathered.sources,
-            mode=_PUBLIC,
             page_ids=page_ids,
             tag_ids=self.gathered.tag_ids,
             revisions=self.gathered.revisions,
@@ -369,7 +366,6 @@ def run_question(
     try:
         gathered = gather_sources(
             question.question,
-            mode=_PUBLIC,
             scope=question.scope,
             page_id=question.page_id,
             embedder=embedder,

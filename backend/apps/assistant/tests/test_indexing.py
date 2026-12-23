@@ -13,7 +13,6 @@ from apps.reader import scan_hooks, sources
 from apps.reader.adapters import LocalFolder
 from apps.reader.models import Page
 from apps.reader.services import scan_source
-from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
@@ -21,7 +20,7 @@ NOW = datetime(2026, 12, 16, tzinfo=UTC)
 
 @pytest.fixture
 def source(tmp_path: Path) -> sources.Source:
-    return sources.Source("ideaverse", "Ideaverse", tmp_path, Sensitivity.PUBLIC)
+    return sources.Source("ideaverse", "Ideaverse", tmp_path)
 
 
 def _rows(cursor_sql: str) -> list[tuple[object, ...]]:
@@ -36,9 +35,6 @@ def test_scan_indexes_normalized_chunks_and_rescan_leaves_them_untouched(
     (tmp_path / "Gió Lớn.md").write_text("# Hướng Bắc\nNhiều — Gió\n", encoding="utf-8")
     scan_source(source, now=NOW)
 
-    assert _rows("SELECT title, path, body FROM assistant_words_public") == [
-        ("gió lớn", "hướng bắc", "nhiều gió")
-    ]
     assert _rows("SELECT title, path, body FROM assistant_words_all") == [
         ("gió lớn", "hướng bắc", "nhiều gió")
     ]
@@ -58,10 +54,9 @@ def test_scan_indexes_decomposed_heading_and_body_as_searchable_nfc(
     (tmp_path / "Map.md").write_text(f"# {text}\n{text}", encoding="utf-8")
     scan_source(source, now=NOW)
 
-    assert _rows("SELECT path, body FROM assistant_words_public") == [("linh văn", "linh văn")]
+    assert _rows("SELECT path, body FROM assistant_words_all") == [("linh văn", "linh văn")]
     result = selectors.search_vault(
         "Linh văn",
-        mode=PrivacyMode.PUBLIC,
         embedder=UnconfiguredEmbedder(),
         scope=selectors.SearchScope.PAGES,
     )
@@ -105,7 +100,6 @@ def test_removed_and_renamed_pages_have_no_old_fts_rows(
 
     assert Chunk.objects.get().page_id not in old_ids
     assert _rows("SELECT title FROM assistant_words_all") == [("new",)]
-    assert _rows("SELECT title FROM assistant_words_public") == [("new",)]
 
 
 def test_unreadable_keeps_chunks_but_invalid_encoding_and_oversize_use_title(
@@ -150,25 +144,3 @@ def test_index_hook_failure_rolls_back_both_indexes(
     assert Page.objects.get().title == "Draft"
     assert Chunk.objects.get().pk == before.pk
     assert _rows("SELECT title FROM assistant_words_all") == [("draft",)]
-
-
-def test_rescan_reflags_without_reading_the_page(
-    source: sources.Source, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / "CANARY-PRIVATE.md").touch()
-    scan_source(source, now=NOW)
-
-    class Unreadable(LocalFolder):
-        def read(self, path: str) -> bytes:
-            raise OSError
-
-    for sensitivity, expected in (
-        (Sensitivity.PRIVATE, []),
-        (Sensitivity.PUBLIC, [("canary private",)]),
-    ):
-        config = (sources.Source(source.key, source.label, source.root, sensitivity),)
-        monkeypatch.setattr(sources, "configured", lambda config=config: config)
-        scan_source(source, now=NOW, folder=Unreadable(tmp_path))
-        assert Chunk.objects.get().sensitivity == sensitivity
-        assert _rows("SELECT title FROM assistant_words_public") == expected
-        assert _rows("SELECT title FROM assistant_words_all") == [("canary private",)]

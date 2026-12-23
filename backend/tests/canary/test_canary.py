@@ -48,17 +48,18 @@ from apps.media.tests.factories import (
     upload,
 )
 from apps.portability.exporters import EXPORTERS
-from apps.reader import sources as reader_sources
-from apps.reader.models import Page
 from apps.vault.models import Entry
+from apps.vault.services import set_nsfw
 from shared.clock import SystemClock
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 from tests.canary.factory import CANARY, Fixtures, build_fixtures, delete_private
 from tests.canary.probes import (
     ALLOWLIST,
     ALLOWLIST_PREFIXES,
     ANSWER_PATH,
+    ASSISTANT_ANSWER,
+    ASSISTANT_ANSWER_LIST,
     ASSISTANT_ANSWER_PROBES,
     ASSISTANT_ENTRY_WORDS,
     ASSISTANT_MEANING,
@@ -75,6 +76,7 @@ from tests.canary.scan import (
     all_requests,
     comparable,
     endpoints,
+    marker_control,
     positive_control,
     requests,
     sample_ids,
@@ -93,6 +95,8 @@ LEAKY_PROBES = [probe for probe in PROBES if probe.leaky]
 DATA_PROBES = [probe for probe in REAL_PROBES if probe.returns_data or probe.differential]
 WRITE_PROBES = [probe for probe in REAL_PROBES if probe.mutates]
 CONTROL_PROBES = [probe for probe in REAL_PROBES if probe.returns_data]
+# Reader and the assistant: no NSFW in either mode, the same answer in both.
+MARKER_PROBES = [probe for probe in REAL_PROBES if probe.marker]
 # The bytes of a picture, from the copy kept here or from the sync folder.
 PICTURE_PROBES = [
     probe for probe in REAL_PROBES if probe.endpoint[1].startswith("/api/media/{media_id}/")
@@ -334,7 +338,6 @@ def _assert_baseline_clean_then_mutate(world: Fixtures) -> None:
     image_keys._retry_key_after[(_MUTATION_COPY, PrivacyMode.PUBLIC)] = SystemClock().now()
     answers._jobs[_MUTATION_ID] = answers.AnswerJob(
         id=_MUTATION_ID,
-        mode=PrivacyMode.PRIVATE,
         question="synthetic mess",
         scope=SearchScope.ALL,
         page_id=None,
@@ -356,61 +359,77 @@ def test_baseline_isolation_across_per_test_worlds(baseline: _Baseline, tmp_path
 
 
 @pytest.mark.django_db
-@each([ASSISTANT_PAGE_ANSWER])
-def test_answer_read_hides_private_jobs_and_public_jobs_after_a_source_hide(
-    probe: Probe,
-    owner: Client,
-    fixtures: Fixtures,
-    monkeypatch: pytest.MonkeyPatch,
+@each([ASSISTANT_ANSWER])
+def test_an_answer_is_not_found_in_either_mode_once_its_entry_is_nsfw(
+    probe: Probe, owner: Client, fixtures: Fixtures
 ) -> None:
-    page = Page.objects.get(pk__in=fixtures.public_ids)
-    hidden = Page.objects.get(pk__in=fixtures.private_ids, outgoing_links__target_page=page)
-    request = next(
-        request for request in all_requests(probe, fixtures) if request.probe_id == page.pk
-    )
+    [request] = all_requests(probe, fixtures)
     started = send(owner, probe, request)
     assert started.status_code == 202
-    public_url = f"{ANSWER_PATH}/{started.json()['id']}"
-    public = owner.get(public_url, headers={"X-PV-Passive": "1"}).json()
-    assert public["state"] == "done"
-    assert CANARY not in json.dumps(public)
-    assert "quartz" in public["text"]
+    url = f"{ANSWER_PATH}/{started.json()['id']}"
+    kept = owner.get(url).json()
+    assert kept["state"] == "done"
+    assert str(fixtures.public_work) in {source["id"] for source in kept["citations"]}
     unlock(owner)
-    linked = owner.post(
-        ANSWER_PATH, {"question": "quartz", "page_id": page.pk}, content_type="application/json"
-    ).json()
-    assert f"Trang liên quan một bước: {hidden.title}." in linked["text"]
-    private = owner.post(ANSWER_PATH, {"question": CANARY}, content_type="application/json").json()
-    private_url = f"{ANSWER_PATH}/{private['id']}"
-    control = owner.get(private_url, headers={"X-PV-Passive": "1"}).json()
-    assert any(CANARY in source["title"] for source in control["citations"])
-    assert CANARY in control["text"].split("\n\nCâu hỏi:")[0]
-    owner.post("/privacy/lock/")
-    assert owner.get(private_url).status_code == 404
-    source = reader_sources.ideaverse()
-    monkeypatch.setattr(
-        reader_sources,
-        "configured",
-        lambda: (
-            reader_sources.Source(source.key, source.label, source.root, Sensitivity.PRIVATE),
-        ),
-    )
-    assert owner.get(public_url).status_code == 404
-    assert owner.get(ANSWER_PATH).json() == []
+    assert owner.get(url).status_code == 200
+
+    assert fixtures.public_work is not None
+    set_nsfw(fixtures.public_work, mode=PrivacyMode.PRIVATE, nsfw=True, now=SystemClock().now())
+    for _ in ("with the PIN", "without"):
+        assert owner.get(url).status_code == 404
+        assert owner.get(ANSWER_PATH).json() == []
+        owner.post("/privacy/lock/")
 
 
 @pytest.mark.django_db
 @each(ASSISTANT_ENTRY_WORDS)
-def test_entry_word_probe_finds_private_chunks_without_ollama(
+def test_entry_word_probe_finds_only_the_normal_entry_without_ollama(
     probe: Probe,
     owner: Client,
     fixtures: Fixtures,
 ) -> None:
     [request] = all_requests(probe, fixtures)
-    data = send(owner, probe, request).json()
-    assert data["results"] == []
-    assert data["words_only"] == "not_configured"
-    assert positive_control([probe], fixtures, owner) == []
+    for private in (False, True):
+        if private:
+            unlock(owner)
+        data = send(owner, probe, request).json()
+        assert data["results"]
+        assert {hit["id"] for hit in data["results"]} <= {str(i) for i in fixtures.public_ids}
+        assert data["words_only"] == "not_configured"
+
+
+def test_reader_and_assistant_probes_have_a_normal_marker_instead_of_the_canary() -> None:
+    never = [
+        p for p in REAL_PROBES if p.endpoint[1].startswith(("/api/reader/", "/api/assistant/"))
+    ]
+    assert never == MARKER_PROBES
+    assert not [probe for probe in never if probe.returns_data or not probe.differential]
+
+
+@pytest.mark.django_db
+@each(MARKER_PROBES)
+def test_reader_and_assistant_answer_the_same_with_the_pin(
+    probe: Probe, owner: Client, fixtures: Fixtures, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    public, problems = marker_control(probe, fixtures, owner)
+    assert problems == []
+    unlock(owner)
+    assert owner.get("/api/privacy/status").json()["mode"] == PrivacyMode.PRIVATE
+    assert marker_control(probe, fixtures, owner) == (public, [])
+    assert CANARY not in caplog.text
+    assert normalize_name(CANARY) not in caplog.text
+
+
+@pytest.mark.django_db
+@each([ASSISTANT_ANSWER_LIST])
+def test_the_listed_answer_of_the_probe_has_sources(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    # Its marker is the question itself; without sources the state would be `no_sources`.
+    [request] = all_requests(probe, fixtures)
+    [job] = send(owner, probe, request).json()
+    assert job["state"] == "done"
 
 
 def test_every_endpoint_is_probed_or_allowlisted() -> None:
@@ -545,7 +564,7 @@ def test_public_responses_ignore_private_data(
 
 @pytest.mark.django_db
 @each([ASSISTANT_MEANING])
-def test_assistant_probe_exercises_meaning_and_stale_public_words(
+def test_assistant_probe_exercises_meaning_and_leftover_words(
     probe: Probe, owner: Client, fixtures: Fixtures
 ) -> None:
     [request] = all_requests(probe, fixtures)
@@ -558,7 +577,6 @@ def test_assistant_probe_exercises_meaning_and_stale_public_words(
     [hit] = data["results"]
     assert hit["path"] == "Slate"
     assert any("CREATE VIRTUAL TABLE temp.assistant_words_visible" in q["sql"] for q in queries)
-    assert positive_control([probe], fixtures, owner) == []
 
 
 @pytest.mark.django_db
@@ -810,27 +828,6 @@ def test_delete_private_removes_every_private_row_and_canary_text(fixtures: Fixt
 @pytest.mark.django_db
 def test_sampled_ids_include_a_private_row_for_every_targeted_probe(fixtures: Fixtures) -> None:
     targeted = [probe for probe in PROBES if probe.targets]
-    reader_probes = {
-        probe.endpoint: probe
-        for probe in targeted
-        if probe.endpoint
-        in {
-            ("GET", "/api/reader/pages/{page_id}"),
-            ("GET", "/api/assistant/pages/{page_id}/lookup"),
-        }
-    }
-    assert set(reader_probes) == {
-        ("GET", "/api/reader/pages/{page_id}"),
-        ("GET", "/api/assistant/pages/{page_id}/lookup"),
-    }
-    private_pages = set(
-        Page.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
-    )
-    assert private_pages
-    for endpoint, probe in reader_probes.items():
-        sent = {request.probe_id for request in sampled_requests(probe, fixtures)}
-        assert sent & private_pages, endpoint
-
     missing: list[str] = []
     for probe in targeted:
         ids = set(sample_ids(fixtures, targets=probe.targets))

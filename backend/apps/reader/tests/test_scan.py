@@ -10,7 +10,6 @@ from apps.reader.adapters import FileInfo, LocalFolder
 from apps.reader.models import LinkStatus, Page, PageHeading, PageLink
 from apps.reader.services import SourceFolderMissing, SourceNotConfigured, TooManyFiles, scan_source
 from apps.reader.sources import Source
-from shared.privacy import Sensitivity
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 12, 15, 2, 30, tzinfo=UTC)
@@ -18,7 +17,7 @@ NOW = datetime(2026, 12, 15, 2, 30, tzinfo=UTC)
 
 @pytest.fixture
 def source(tmp_path: Path) -> Source:
-    return Source("ideaverse", "Ideaverse", tmp_path, Sensitivity.PUBLIC)
+    return Source("ideaverse", "Ideaverse", tmp_path)
 
 
 def test_scan_repairs_and_breaks_links_from_unchanged_pages(
@@ -169,13 +168,13 @@ def test_missing_or_unset_root_leaves_the_index_intact(source: Source, tmp_path:
 
     for root in (missing, tmp_path / "gone"):
         with pytest.raises(SourceFolderMissing) as error:
-            scan_source(Source(source.key, source.label, root, source.sensitivity), now=NOW)
+            scan_source(Source(source.key, source.label, root), now=NOW)
         assert error.value.message == (
             f"Không thấy thư mục Ideaverse: {root}. Sửa IDEAVERSE_PATH trong "
             "file .env rồi khởi động lại app."
         )
     with pytest.raises(SourceNotConfigured) as not_configured:
-        scan_source(Source(source.key, source.label, None, source.sensitivity), now=NOW)
+        scan_source(Source(source.key, source.label, None), now=NOW)
     assert not_configured.value.message == (
         "Chưa đặt thư mục Ideaverse. Thêm IDEAVERSE_PATH vào file .env rồi khởi động lại app."
     )
@@ -252,7 +251,7 @@ def test_scan_does_not_follow_file_or_directory_symlinks(tmp_path: Path) -> None
     except OSError:
         pytest.skip("This account cannot create symlinks")
 
-    source = Source("ideaverse", "Ideaverse", root, Sensitivity.PUBLIC)
+    source = Source("ideaverse", "Ideaverse", root)
     assert scan_source(source, now=NOW).total == 0
     assert not Page.objects.exists()
 
@@ -277,7 +276,7 @@ def test_scan_skips_a_nested_junction_even_if_the_source_root_is_a_junction(
         pytest.skip("This account cannot create junctions")
     (root / "Local.md").write_text("# Local\n", encoding="utf-8")
 
-    source = Source("ideaverse", "Ideaverse", root, Sensitivity.PUBLIC)
+    source = Source("ideaverse", "Ideaverse", root)
     assert scan_source(source, now=NOW).total == 1
     assert Page.objects.get().path == "Local.md"
     assert PageHeading.objects.get().text == "Local"

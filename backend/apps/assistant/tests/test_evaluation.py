@@ -12,7 +12,7 @@ from apps.assistant import adapters
 from apps.assistant.answers import AnswerState
 from apps.assistant.prompts import SYSTEM_PROMPT, Canon
 from apps.assistant.retrieval import Source
-from apps.assistant.tests.entries import FILM, STORY, entry
+from apps.assistant.tests.entries import FILM, STORY, entry, leftover_chunk
 from apps.assistant.tests.ollama import ollama_stub
 from apps.assistant.tests.test_retrieval import scan
 from shared.ids import new_id
@@ -149,21 +149,18 @@ def test_an_nsfw_entry_does_not_make_a_public_title_ambiguous() -> None:
 
 
 @pytest.mark.django_db
-def test_hidden_and_ambiguous_sources_are_rejected(tmp_path: Path) -> None:
+def test_missing_hidden_and_ambiguous_sources_are_rejected() -> None:
     from apps.assistant.evaluation import QuestionFileError, load_questions
 
-    scan(tmp_path, {"CORE/CANARY-PRIVATE.md": "Fixture"}, key="unconfigured")
     entry(STORY, "CANARY-PRIVATE", nsfw=True)
     entry(STORY, "Double")
     entry(FILM, "Double")
-    row = _row(
-        kind="fact", expect=["CORE/CANARY-PRIVATE.md", "entry:CANARY-PRIVATE", "entry:Double"]
-    )
+    row = _row(kind="fact", expect=["CORE/Missing.md", "entry:CANARY-PRIVATE", "entry:Double"])
 
     with pytest.raises(QuestionFileError) as caught:
         load_questions(dumps({"questions": [row]}))
     assert caught.value.problems == [
-        "Câu q1: không thấy trang CORE/CANARY-PRIVATE.md.",
+        "Câu q1: không thấy trang CORE/Missing.md.",
         "Câu q1: không thấy mục CANARY-PRIVATE.",
         "Câu q1: có nhiều mục tên Double.",
     ]
@@ -422,7 +419,7 @@ def test_page_with_lookup_facts_but_without_sources_skips_the_writer(tmp_path: P
 
 
 @pytest.mark.django_db
-def test_question_runs_in_public_and_reports_only_visible_context(tmp_path: Path) -> None:
+def test_question_and_its_reports_hold_only_visible_context(tmp_path: Path) -> None:
     from apps.assistant.evaluation import (
         load_questions,
         report_json,
@@ -430,10 +427,10 @@ def test_question_runs_in_public_and_reports_only_visible_context(tmp_path: Path
         run_question,
         summary,
     )
-    from shared.privacy import PrivacyMode
 
     scan(tmp_path, {"CORE/Cloud.md": "# Mây\nCloud"})
-    entry(STORY, "Cloud CANARY-PRIVATE", review="Cloud", nsfw=True)
+    hidden = entry(STORY, "Cloud CANARY-PRIVATE", review="Cloud", nsfw=True)
+    leftover_chunk(hidden, "Cloud CANARY-PRIVATE")
     [question] = load_questions(
         dumps({"questions": [_row(kind="fact", expect=["CORE/Cloud.md"], question="Cloud?")]})
     )
@@ -457,12 +454,6 @@ def test_question_runs_in_public_and_reports_only_visible_context(tmp_path: Path
         report(meta, [result], summary([result])) for report in (report_json, report_markdown)
     ]
     assert "CANARY-PRIVATE" not in str(requests) + "".join(reports)
-    from apps.assistant.retrieval import gather_sources
-
-    private = gather_sources(
-        "Cloud", mode=PrivacyMode.PRIVATE, scope=question.scope, page_id=None, embedder=embedder
-    )
-    assert any("CANARY-PRIVATE" in source.title for source in private.sources)
 
 
 @pytest.mark.django_db

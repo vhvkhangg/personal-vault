@@ -1,4 +1,5 @@
-"""Search visible chunks and return their best matching pages and entries."""
+"""Search visible chunks and return their best matching pages and entries. No mode here:
+the AI reads no NSFW entry, so every answer is that of a normal page (docs/privacy.md)."""
 
 from dataclasses import dataclass
 from enum import StrEnum
@@ -25,10 +26,10 @@ from apps.assistant.adapters import (
 from apps.assistant.chunking import query_text
 from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.models import Chunk
-from apps.reader.selectors import visible_pages
+from apps.reader.selectors import all_pages
 from apps.reader.sources import location_of
 from apps.vault.selectors import kind_label, visible_entry_ids
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import normalize_name
 
 
@@ -108,24 +109,23 @@ class IndexCounts:
     with_vector: int
 
 
-def visible_chunks(*, mode: PrivacyMode) -> QuerySet[Chunk]:
+def visible_chunks() -> QuerySet[Chunk]:
+    """The chunks the AI may read: of live entries without the NSFW mark and of existing
+    pages. The index step already drops the others; this holds until it has run."""
     entry_sources = Q(source__in=indexed_kinds())
-    chunks = Chunk.objects.filter(
-        (entry_sources & Q(page_id__in=visible_entry_ids(mode=mode)))
-        | (~entry_sources & Q(page_id__in=visible_pages(mode=mode).values("pk")))
+    return Chunk.objects.filter(
+        (entry_sources & Q(page_id__in=visible_entry_ids(mode=PrivacyMode.PUBLIC)))
+        | (~entry_sources & Q(page_id__in=all_pages().values("pk")))
     )
-    if mode is not PrivacyMode.PRIVATE:
-        return chunks.filter(sensitivity=Sensitivity.PUBLIC)
-    return chunks
 
 
 def _current_vectors() -> Q:
     return Q(vector__isnull=False, vector_model=settings.EMBED_MODEL)
 
 
-def index_counts(*, mode: PrivacyMode) -> IndexCounts:
+def index_counts() -> IndexCounts:
     entry_sources = Q(source__in=indexed_kinds())
-    counts = visible_chunks(mode=mode).aggregate(
+    counts = visible_chunks().aggregate(
         chunks=Count("pk"),
         pages=Count("page_id", distinct=True, filter=~entry_sources),
         entries=Count("page_id", distinct=True, filter=entry_sources),
@@ -189,22 +189,19 @@ def _scoped(chunks: QuerySet[Chunk], scope: SearchScope) -> QuerySet[Chunk]:
     return chunks.filter(source=scope)
 
 
-def scoped_chunks(*, mode: PrivacyMode, scope: SearchScope) -> QuerySet[Chunk]:
-    return _scoped(visible_chunks(mode=mode), scope)
+def scoped_chunks(*, scope: SearchScope) -> QuerySet[Chunk]:
+    return _scoped(visible_chunks(), scope)
 
 
 def query_vector(
     query: str,
     *,
-    mode: PrivacyMode,
     embedder: Embedder,
     candidates: QuerySet[Chunk],
     timeout: float,
 ) -> _QueryVector:
     if isinstance(embedder, UnconfiguredEmbedder):
         return _QueryVector(None, WordsOnly.NOT_CONFIGURED)
-    if mode is not PrivacyMode.PRIVATE:
-        candidates = candidates.filter(sensitivity=Sensitivity.PUBLIC)
     if not candidates.filter(_current_vectors()).exists():
         return _QueryVector(None, WordsOnly.NO_VECTORS)
     try:
@@ -245,14 +242,10 @@ def _fuse(words: list[int], meaning: list[int]) -> list[int]:
     return sorted(word_ranks.keys() | meaning_ranks.keys(), key=rank_key)
 
 
-def rank_chunks(
-    query: str, *, mode: PrivacyMode, candidates: QuerySet[Chunk], vector: _QueryVector
-) -> ChunkSearch:
-    chunks = visible_chunks(mode=mode)
+def rank_chunks(query: str, *, candidates: QuerySet[Chunk], vector: _QueryVector) -> ChunkSearch:
+    chunks = visible_chunks()
     candidates = candidates.filter(pk__in=chunks.values("pk"))
-    words = words_match(
-        query, public=mode is not PrivacyMode.PRIVATE, visible=chunks, ranked=candidates
-    )
+    words = words_match(query, visible=chunks, ranked=candidates)
     by_number = candidates.defer("vector").in_bulk(words, field_name="number")
     meaning: list[int] = []
     words_only = vector.words_only
@@ -300,11 +293,9 @@ def excerpt(body: str, words: list[str]) -> str:
     return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
-def _results(hits: list[Chunk], query: str, *, mode: PrivacyMode) -> list[SearchHit]:
+def _results(hits: list[Chunk], query: str) -> list[SearchHit]:
     entries = indexed_kinds()
-    pages = visible_pages(mode=mode).in_bulk(
-        [hit.page_id for hit in hits if hit.source not in entries]
-    )
+    pages = all_pages().in_bulk([hit.page_id for hit in hits if hit.source not in entries])
     words = query.split()
     best: dict[tuple[str, UUID], SearchHit] = {}
     for hit in hits:
@@ -324,14 +315,12 @@ def _results(hits: list[Chunk], query: str, *, mode: PrivacyMode) -> list[Search
     return sorted(best.values(), key=lambda hit: normalize_name(hit.title) != query)[:20]
 
 
-def search_vault(
-    text: str, *, mode: PrivacyMode, embedder: Embedder, scope: SearchScope
-) -> VaultSearch:
+def search_vault(text: str, *, embedder: Embedder, scope: SearchScope) -> VaultSearch:
     if query_message(text) is not None:
         return VaultSearch([], None)
     query = normalize_name(text)
-    candidates = scoped_chunks(mode=mode, scope=scope)
-    vector = query_vector(query, mode=mode, embedder=embedder, candidates=candidates, timeout=10)
+    candidates = scoped_chunks(scope=scope)
+    vector = query_vector(query, embedder=embedder, candidates=candidates, timeout=10)
     with transaction.atomic():
-        matches = rank_chunks(query, mode=mode, candidates=candidates, vector=vector)
-        return VaultSearch(_results(matches.hits, query, mode=mode), matches.words_only)
+        matches = rank_chunks(query, candidates=candidates, vector=vector)
+        return VaultSearch(_results(matches.hits, query), matches.words_only)

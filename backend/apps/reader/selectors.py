@@ -1,4 +1,4 @@
-"""Read the local index through the source-level visibility rule."""
+"""Read the local index. No mode here: a page is never NSFW (docs/privacy.md)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from django.db.models import Count, F, OuterRef, Q, QuerySet, Subquery
 from apps.reader import sources
 from apps.reader.models import LinkStatus as LinkStatus
 from apps.reader.models import Page, PageHeading, PageLink
-from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import vietnamese_sort_key
 
 
@@ -91,35 +90,23 @@ class _Tree:
         ]
 
 
-def visible_pages(*, mode: PrivacyMode) -> QuerySet[Page]:
-    pages = Page.objects.all()
-    if mode is PrivacyMode.PRIVATE:
-        return pages
-    public = [
-        source.key
-        for source in sources.configured()
-        if sources.sensitivity_of(source.key) is Sensitivity.PUBLIC
-    ]
-    return pages.filter(source__in=public)
+def all_pages() -> QuerySet[Page]:
+    """Every page, also of a source no longer configured, until a scan drops it."""
+    return Page.objects.all()
 
 
-def get_page(page_id: UUID, *, mode: PrivacyMode) -> tuple[Page, tuple[PageHeading, ...]]:
+def get_page(page_id: UUID) -> tuple[Page, tuple[PageHeading, ...]]:
     try:
-        page = visible_pages(mode=mode).get(pk=page_id)
+        page = all_pages().get(pk=page_id)
     except Page.DoesNotExist:
         raise PageNotFound from None
-    headings = page.headings.filter(page_id__in=visible_pages(mode=mode).values("pk")).order_by(
-        "order"
-    )
-    return page, tuple(headings)
+    return page, tuple(page.headings.order_by("order"))
 
 
-def page_tree(*, mode: PrivacyMode) -> list[SourceTree]:
+def page_tree() -> list[SourceTree]:
     trees: dict[str, _Tree] = {}
     for key, folder, page_id, title in (
-        visible_pages(mode=mode)
-        .order_by("position", "pk")
-        .values_list("source", "folder", "pk", "title")
+        all_pages().order_by("position", "pk").values_list("source", "folder", "pk", "title")
     ):
         if key not in trees:
             trees[key] = _Tree()
@@ -132,11 +119,10 @@ def page_tree(*, mode: PrivacyMode) -> list[SourceTree]:
     ]
 
 
-def backlinks(page: Page, *, mode: PrivacyMode) -> list[Backlink]:
-    visible = visible_pages(mode=mode)
+def backlinks(page: Page) -> list[Backlink]:
     groups = (
-        PageLink.objects.filter(page_id__in=visible, target_page_id__in=visible.filter(pk=page.pk))
-        .exclude(page_id=page.pk)
+        _links_between_pages()
+        .filter(target_page_id=page.pk)
         .values("page_id", "page__title", "page__folder", "page__position")
         .annotate(count=Count("pk"))
         .order_by("page__position", "page_id")
@@ -147,15 +133,14 @@ def backlinks(page: Page, *, mode: PrivacyMode) -> list[Backlink]:
     ]
 
 
-def _visible_links(*, mode: PrivacyMode) -> QuerySet[PageLink]:
-    visible = visible_pages(mode=mode)
-    return PageLink.objects.filter(page_id__in=visible, target_page_id__in=visible).exclude(
+def _links_between_pages() -> QuerySet[PageLink]:
+    return PageLink.objects.filter(target_page_id__isnull=False).exclude(
         page_id=F("target_page_id")
     )
 
 
-def related_pages(page: Page, *, mode: PrivacyMode) -> list[RelatedPage]:
-    links = _visible_links(mode=mode).filter(Q(page_id=page.pk) | Q(target_page_id=page.pk))
+def related_pages(page: Page) -> list[RelatedPage]:
+    links = _links_between_pages().filter(Q(page_id=page.pk) | Q(target_page_id=page.pk))
     outgoing: set[UUID] = set()
     incoming: set[UUID] = set()
     for origin, target in links.values_list("page_id", "target_page_id"):
@@ -168,7 +153,7 @@ def related_pages(page: Page, *, mode: PrivacyMode) -> list[RelatedPage]:
     directions.update(dict.fromkeys(incoming - outgoing, LinkDirection.IN))
     directions.update(dict.fromkeys(outgoing & incoming, LinkDirection.BOTH))
     others = (
-        visible_pages(mode=mode)
+        all_pages()
         .filter(pk__in=directions)
         .order_by("position", "pk")
         .values_list("pk", "title", "source", "folder")
@@ -179,14 +164,14 @@ def related_pages(page: Page, *, mode: PrivacyMode) -> list[RelatedPage]:
     ]
 
 
-def link_sections(page: Page, *, mode: PrivacyMode) -> dict[UUID, list[LinkSection]]:
+def link_sections(page: Page) -> dict[UUID, list[LinkSection]]:
     heading = (
         PageHeading.objects.filter(page_id=OuterRef("page_id"), line__lte=OuterRef("line"))
         .order_by("-line", "-order")
         .values("order")[:1]
     )
     links = (
-        _visible_links(mode=mode)
+        _links_between_pages()
         .filter(target_page_id=page.pk)
         .annotate(section=Subquery(heading))
         .order_by("page_id", "line", "order")

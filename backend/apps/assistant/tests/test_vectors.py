@@ -17,11 +17,25 @@ from django.test import override_settings
 
 from apps.assistant import adapters, indexing, vectors
 from apps.assistant.models import Chunk
-from apps.assistant.tests.entries import STORY, entry
+from apps.assistant.tests.entries import NOW, PRIVATE, STORY, entry, leftover_chunk
 from apps.assistant.tests.ollama import Endpoint, ollama_stub
 from apps.assistant.tests.test_retrieval import scan
+from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
-from shared.ids import new_id
+from apps.vault.services import set_nsfw
+
+
+def _page(title: str) -> UUID:
+    """The page a chunk belongs to: the index leaves out chunks of a page that is gone."""
+    return Page.objects.create(
+        source="ideaverse",
+        path=f"{title}.md",
+        title=title,
+        position=1,
+        size=1,
+        modified_at=NOW,
+        scanned_at=NOW,
+    ).pk
 
 
 @pytest.fixture
@@ -295,7 +309,7 @@ def test_embedding_rejects_non_loopback_endpoints(url: str) -> None:
 
 @pytest.mark.django_db
 def test_embedding_batches_in_number_order_and_replaces_only_missing_or_old_model() -> None:
-    page: UUID = new_id()
+    page = _page("Map")
     indexing.index_source(
         "ideaverse",
         [ScannedText(page, "Map", "\n".join(f"# H{i}\nabcd {i}" for i in range(20)))],
@@ -328,7 +342,7 @@ def test_embedding_batches_in_number_order_and_replaces_only_missing_or_old_mode
 
 @pytest.mark.django_db
 def test_empty_heading_chunk_hash_matches_the_text_sent_to_ollama() -> None:
-    indexing.index_source("ideaverse", [ScannedText(new_id(), "Map", "#\n\nbody")])
+    indexing.index_source("ideaverse", [ScannedText(_page("Map"), "Map", "#\n\nbody")])
     sent: list[str] = []
 
     class RecordingEmbedder:
@@ -348,7 +362,7 @@ def test_empty_heading_chunk_hash_matches_the_text_sent_to_ollama() -> None:
 
 @pytest.mark.django_db
 def test_vector_reply_for_changed_sha_is_discarded() -> None:
-    page = new_id()
+    page = _page("Map")
     indexing.index_source("ideaverse", [ScannedText(page, "Map", "old")])
 
     class Embed:
@@ -391,22 +405,51 @@ def test_embed_now_waits_for_the_running_pass_then_embeds_pending(tmp_path: Path
 
 
 def test_scan_during_embed_now_does_not_lose_the_new_pass(
-    tmp_path: Path, vector_worker_db: Callable[[], None]
+    tmp_path: Path, vector_worker_db: Callable[[], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     scan(tmp_path, {"CORE/Map.md": "first"})
+    real_embed_pending = vectors.embed_pending
+    scanned = False
+
+    def embed_pending_then_scan(*, embedder: adapters.Embedder) -> int:
+        """The scan commits after the last empty batch was read: only a new pass sees it."""
+        nonlocal scanned
+        stored = real_embed_pending(embedder=embedder)
+        if not scanned:
+            scanned = True
+            scan(tmp_path, {"CORE/Map.md": "second"})
+        return stored
+
+    class Embed:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            assert not texts[0].endswith("second")
+            return [[1.0]] * len(texts)
+
+    monkeypatch.setattr(vectors, "embed_pending", embed_pending_then_scan)
     with ollama_stub() as (url, _), override_settings(OLLAMA_URL=url):
-
-        class Embed:
-            def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-                if texts[0].endswith("first"):
-                    scan(tmp_path, {"CORE/Map.md": "second"})
-                    entry(STORY, "CANARY-PRIVATE unprocessed", nsfw=True)
-                return [[1.0]] * len(texts)
-
         assert vectors.embed_now(embedder=Embed()) == 1
         vector_worker_db()
         assert Chunk.objects.get(body="second").vector is not None
-        assert Chunk.objects.get(title="CANARY-PRIVATE unprocessed").vector is not None
+
+
+@pytest.mark.django_db
+def test_vectors_never_send_an_nsfw_entry_to_the_model() -> None:
+    entry(STORY, "Cloud Sword")
+    marked = entry(STORY, "CANARY-PRIVATE marked")
+    set_nsfw(marked.pk, mode=PRIVATE, nsfw=True, now=NOW)
+    leftover = leftover_chunk(marked, "CANARY-PRIVATE leftover")
+    sent: list[str] = []
+
+    class Embed:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            sent.extend(texts)
+            return [[1.0]] * len(texts)
+
+    assert vectors.embed_pending(embedder=Embed()) == 1
+    assert "Cloud Sword" in sent[0]
+    assert "CANARY-PRIVATE" not in "".join(sent)
+    leftover.refresh_from_db()
+    assert leftover.vector is None
 
 
 @pytest.mark.usefixtures("vector_worker_db")
@@ -443,7 +486,7 @@ def test_only_one_thread_runs_and_clean_run_clears_error(
     error_name: str,
     problem: str,
 ) -> None:
-    indexing.index_source("ideaverse", [ScannedText(new_id(), "Map", "text")])
+    indexing.index_source("ideaverse", [ScannedText(_page("Map"), "Map", "text")])
     entered, release = Event(), Event()
 
     class Error:
@@ -498,7 +541,11 @@ def test_worker_unloads_only_when_more_than_one_batch_waits(
     if waiting:
         indexing.index_source(
             "ideaverse",
-            [ScannedText(new_id(), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(waiting)))],
+            [
+                ScannedText(
+                    _page("Map"), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(waiting))
+                )
+            ],
         )
     events: list[object] = []
 
@@ -527,7 +574,7 @@ def test_worker_unloads_again_when_rescan_finds_more_than_one_batch(
 ) -> None:
     indexing.index_source(
         "ideaverse",
-        [ScannedText(new_id(), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(17)))],
+        [ScannedText(_page("Map"), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(17)))],
     )
     events: list[object] = []
     real_embed_pending = vectors.embed_pending
@@ -550,7 +597,7 @@ def test_worker_unloads_again_when_rescan_finds_more_than_one_batch(
                 "ideaverse",
                 [
                     ScannedText(
-                        new_id(), "Rescan", "\n".join(f"# R{i}\nbody {i}" for i in range(17))
+                        _page("Rescan"), "Rescan", "\n".join(f"# R{i}\nbody {i}" for i in range(17))
                     )
                 ],
             )
@@ -607,7 +654,7 @@ def test_worker_unload_failure_sets_problem_and_releases_run(
 ) -> None:
     indexing.index_source(
         "ideaverse",
-        [ScannedText(new_id(), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(17)))],
+        [ScannedText(_page("Map"), "Map", "\n".join(f"# H{i}\nbody {i}" for i in range(17)))],
     )
 
     class NeverEmbed:

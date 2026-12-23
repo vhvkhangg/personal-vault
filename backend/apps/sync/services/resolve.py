@@ -7,7 +7,7 @@ to the other machine, which is at that rev and so applies it by the slice 4 rule
 closes its own conflict on the record, if it has one). The result is exactly the version
 chosen, its NSFW mark included.
 
-The conflict holds the other machine's record, PRIVATE ones too: these functions hide
+The conflict holds the other machine's record, NSFW ones too: these functions hide
 their locals from Django's error reports. Logs and errors carry ids and fixed texts only.
 """
 

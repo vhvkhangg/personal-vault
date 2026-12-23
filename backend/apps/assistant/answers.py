@@ -33,7 +33,6 @@ from apps.assistant.selectors import SearchScope, WordsOnly
 from apps.reader.selectors import get_page
 from shared.clock import SystemClock
 from shared.ids import new_id
-from shared.privacy import PrivacyMode
 from shared.text import has_letter_or_digit, normalize_name
 
 _LOG = logging.getLogger(__name__)
@@ -99,7 +98,6 @@ def elapsed_text(seconds: float) -> str:
 @dataclass(frozen=True)
 class AnswerJob:
     id: UUID
-    mode: PrivacyMode
     question: str
     scope: SearchScope
     page_id: UUID | None
@@ -182,34 +180,24 @@ def question_message(question: str) -> str | None:
     return None
 
 
-def start_answer(
-    question: str, *, mode: PrivacyMode, scope: SearchScope, page_id: UUID | None
-) -> AnswerJob:
+def start_answer(question: str, *, scope: SearchScope, page_id: UUID | None) -> AnswerJob:
     question = normalize("NFC", question)
     if problem := question_message(question):
         raise InvalidQuestion(problem)
-    page_title = get_page(page_id, mode=mode)[0].title if page_id is not None else None
+    page_title = get_page(page_id)[0].title if page_id is not None else None
+    with _LOCK:
+        running = next((job for job in _jobs.values() if job.state.running), None)
+    if running is not None:
+        _still_readable(running)  # ends it when its source is hidden now
     with _LOCK:
         if any(job.state.running for job in _jobs.values()):
             raise AnswerBusy
         job = AnswerJob(
-            new_id(),
-            mode,
-            question,
-            scope,
-            page_id,
-            page_title,
-            _clock.now(),
-            Cancel(_ANSWER_LIMIT),
+            new_id(), question, scope, page_id, page_title, _clock.now(), Cancel(_ANSWER_LIMIT)
         )
         _jobs[job.id] = job
-        same_mode = [
-            key
-            for key, previous in _jobs.items()
-            if (previous.mode is PrivacyMode.PRIVATE) == (mode is PrivacyMode.PRIVATE)
-        ]
-        if len(same_mode) > _KEEP:
-            del _jobs[same_mode[0]]
+        if len(_jobs) > _KEEP:
+            del _jobs[next(iter(_jobs))]
     _spawn(job)
     with _LOCK:
         return _jobs.get(job.id, job)
@@ -293,7 +281,7 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
     try:
         job.cancel.check()
         gathered = gather_sources(
-            job.question, mode=job.mode, scope=job.scope, page_id=job.page_id, embedder=embedder
+            job.question, scope=job.scope, page_id=job.page_id, embedder=embedder
         )
         with _LOCK:
             current = _jobs.get(job.id)
@@ -303,7 +291,9 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
             if not gathered.sources:
                 _finish_locked(current, AnswerState.NO_SOURCES)
                 return
-            _jobs[job.id] = replace(current, state=AnswerState.WRITING)
+            current = _jobs[job.id] = replace(current, state=AnswerState.WRITING)
+        if not _still_readable(current):  # hidden since the gathering
+            return
         job.cancel.check()
         writing_since = monotonic()
         stats = writer.write(
@@ -341,32 +331,38 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
             )
 
 
-def _readable(job: AnswerJob, *, mode: PrivacyMode) -> bool:
-    if job.mode is not PrivacyMode.PUBLIC and mode is not PrivacyMode.PRIVATE:
-        return False
+def _readable(job: AnswerJob) -> bool:
     pages = job.context.fact_pages
     if job.page_id is not None:
         pages = pages | {job.page_id}
     return context_visible(
         job.sources,
-        mode=mode,
         page_ids=pages,
         tag_ids=job.context.tag_ids,
         revisions=job.context.revisions,
     )
 
 
-def get_answer(job_id: UUID, *, mode: PrivacyMode) -> AnswerJob:
+def _still_readable(job: AnswerJob) -> bool:
+    """Whether the job may show. A running one that may not is ended: nobody could stop it,
+    and it would block the next question. Reads the database: never call it under `_LOCK`."""
+    if _readable(job):
+        return True
+    _finish(job.id, AnswerState.STOPPED)
+    return False
+
+
+def get_answer(job_id: UUID) -> AnswerJob:
     with _LOCK:
         job = _jobs.get(job_id)
-    if job is None or not _readable(job, mode=mode):
+    if job is None or not _still_readable(job):
         raise AnswerNotFound
     return job
 
 
-def stop_answer(job_id: UUID, *, mode: PrivacyMode) -> AnswerJob:
+def stop_answer(job_id: UUID) -> AnswerJob:
     while True:
-        readable = get_answer(job_id, mode=mode)
+        readable = get_answer(job_id)
         with _LOCK:
             job = _jobs.get(job_id)
             if job is None:
@@ -376,8 +372,8 @@ def stop_answer(job_id: UUID, *, mode: PrivacyMode) -> AnswerJob:
                 return _jobs[job_id]
 
 
-def recent_answers(*, mode: PrivacyMode) -> list[AnswerJob]:
+def recent_answers() -> list[AnswerJob]:
     with _LOCK:
         jobs = list(reversed(_jobs.values()))
     with transaction.atomic():
-        return [job for job in jobs if _readable(job, mode=mode)]
+        return [job for job in jobs if _still_readable(job)]

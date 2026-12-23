@@ -1,7 +1,7 @@
 """Local Ollama and SQLite FTS5 adapters."""
 
 from array import array
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass
 from http.client import HTTPConnection, HTTPException, HTTPResponse
@@ -372,45 +372,29 @@ def unpack(raw: bytes | memoryview[int]) -> array[float]:
     return values
 
 
-def delete_rows(numbers: Iterable[int]) -> None:
-    params = [(number,) for number in numbers]
-    if not params:
-        return
-    with connection.cursor() as cursor:
-        cursor.executemany("DELETE FROM assistant_words_all WHERE rowid = %s", params)
-        cursor.executemany("DELETE FROM assistant_words_public WHERE rowid = %s", params)
-
-
-def write_rows(chunk: Chunk, *, public: bool) -> None:
-    delete_rows((chunk.number,))
+def write_rows(chunk: Chunk) -> None:
     params: list[int | str] = [
         chunk.number,
         *(normalize_name(value) for value in (chunk.title, chunk.path, chunk.body)),
     ]
     with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM assistant_words_all WHERE rowid = %s", [chunk.number])
         cursor.execute(
             "INSERT INTO assistant_words_all (rowid, title, path, body) VALUES (%s, %s, %s, %s)",
             params,
         )
-        if public:
-            cursor.execute(
-                "INSERT INTO assistant_words_public (rowid, title, path, body) "
-                "VALUES (%s, %s, %s, %s)",
-                params,
-            )
 
 
 _ALL = "assistant_words_all"
-_PUBLIC = "assistant_words_public"
 _VISIBLE = "assistant_words_visible"
 _MATCH = (
     "SELECT rowid FROM {table} WHERE {table} MATCH %s AND rowid IN ({visible}) "
     "ORDER BY bm25({table}, 5.0, 2.0, 1.0), rowid LIMIT 50"
 )
-_STALE_PUBLIC = "SELECT 1 FROM assistant_words_public WHERE rowid NOT IN ({visible}) LIMIT 1"
+_STALE = "SELECT 1 FROM assistant_words_all WHERE rowid NOT IN ({visible}) LIMIT 1"
 _COPY_VISIBLE = (
     "INSERT INTO temp.assistant_words_visible (rowid, title, path, body) "
-    "SELECT rowid, title, path, body FROM assistant_words_public WHERE rowid IN ({visible})"
+    "SELECT rowid, title, path, body FROM assistant_words_all WHERE rowid IN ({visible})"
 )
 
 
@@ -422,24 +406,19 @@ def _ranked(query: str, *, table: str, visible: str, params: tuple[Any, ...]) ->
         return [int(number) for (number,) in cursor.fetchall()]
 
 
-def words_match(
-    query: str, *, public: bool, visible: QuerySet[Chunk], ranked: QuerySet[Chunk]
-) -> list[int]:
+def words_match(query: str, *, visible: QuerySet[Chunk], ranked: QuerySet[Chunk]) -> list[int]:
     """Rank within the visible corpus. Call from the search's read snapshot."""
     try:
         ranked_sql, rank_params = ranked.order_by().values("number").query.sql_with_params()
     except EmptyResultSet:
         return []
-    if not public:
-        return _ranked(query, table=_ALL, visible=ranked_sql, params=rank_params)
-
     visible_sql, params = visible.order_by().values("number").query.sql_with_params()
     with connection.cursor() as cursor:
-        # A source can become hidden before the next scan. Filtering matches alone
-        # would still let its stale rows influence BM25's corpus-wide statistics.
-        cursor.execute(_STALE_PUBLIC.format(visible=visible_sql), params)
+        # A chunk can be left over from an entry that is now hidden. Filtering matches
+        # alone would still let its row influence BM25's corpus-wide statistics.
+        cursor.execute(_STALE.format(visible=visible_sql), params)
         if cursor.fetchone() is None:
-            return _ranked(query, table=_PUBLIC, visible=ranked_sql, params=rank_params)
+            return _ranked(query, table=_ALL, visible=ranked_sql, params=rank_params)
         cursor.execute(
             "CREATE VIRTUAL TABLE temp.assistant_words_visible USING fts5("
             "title, path, body, tokenize='unicode61 remove_diacritics 0')"

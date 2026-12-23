@@ -9,20 +9,16 @@ from pytest_django.fixtures import Settings
 
 from apps.assistant.lookups import Reason, chapter_number, lookup_page, mentioned_name, page_names
 from apps.assistant.models import Chunk
-from apps.reader import sources
 from apps.reader.models import LinkStatus, Page, PageLink
 from apps.reader.selectors import PageNotFound
 from apps.reader.services import scan_source
 from apps.reader.sources import Source
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
 FOLDER = "CORE/Cốt Truyện"
 READ = "/admin/reader/page/read/"
-PUBLIC = PrivacyMode.PUBLIC
-PRIVATE = PrivacyMode.PRIVATE
 
 
 def _scan(root: Path, files: dict[str, str], *, source: str = "ideaverse") -> dict[str, Page]:
@@ -30,7 +26,7 @@ def _scan(root: Path, files: dict[str, str], *, source: str = "ideaverse") -> di
         file = root / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8")
-    scan_source(Source(source, "Fixture", root, Sensitivity.PUBLIC), now=NOW)
+    scan_source(Source(source, "Fixture", root), now=NOW)
     return {page.title: page for page in Page.objects.filter(source=source)}
 
 
@@ -122,23 +118,22 @@ def test_chapters_are_visible_ideaverse_descendants_with_numeric_chapter_sorted_
     )
     _scan(
         tmp_path / "hidden",
-        {f"{FOLDER}/CANARY-PRIVATE.md": _chapter("0", "Star")},
+        {f"{FOLDER}/Elsewhere.md": _chapter("0", "Star")},
         source="unknown-source",
     )
 
-    for mode in (PUBLIC, PRIVATE):
-        result = lookup_page(pages["Star"].pk, mode=mode)
-        numeric_tie = sorted(("B two", "Tie"), key=lambda title: pages[title].position)
-        assert [row.title for row in result.appearances] == [*numeric_tie, "Decimal", "A ten"]
-        assert {row.title: row.chapter for row in result.appearances} == {
-            "B two": "02",
-            "Tie": "02.00",
-            "Decimal": "2.5",
-            "A ten": "10",
-        }
-        assert result.has_chapters
-        assert result.first == result.appearances[0]
-        assert [(row.id, row.title) for row in result.skipped] == [(pages["Invalid"].pk, "Invalid")]
+    result = lookup_page(pages["Star"].pk)
+    numeric_tie = sorted(("B two", "Tie"), key=lambda title: pages[title].position)
+    assert [row.title for row in result.appearances] == [*numeric_tie, "Decimal", "A ten"]
+    assert {row.title: row.chapter for row in result.appearances} == {
+        "B two": "02",
+        "Tie": "02.00",
+        "Decimal": "2.5",
+        "A ten": "10",
+    }
+    assert result.has_chapters
+    assert result.first == result.appearances[0]
+    assert [(row.id, row.title) for row in result.skipped] == [(pages["Invalid"].pk, "Invalid")]
 
 
 @pytest.mark.django_db
@@ -170,7 +165,7 @@ def test_lookup_chooses_earliest_section_and_link_wins_tie(tmp_path: Path) -> No
     assert embed_link.status == LinkStatus.OK
     assert embed_link.embed
 
-    result = lookup_page(pages["Lam Phong"].pk, mode=PUBLIC)
+    result = lookup_page(pages["Lam Phong"].pk)
 
     frontmatter, split_result, embed, tie = result.appearances
     assert (frontmatter.title, frontmatter.heading, frontmatter.reason, frontmatter.name) == (
@@ -210,7 +205,7 @@ def test_mention_excerpt_uses_the_cited_name_after_a_shared_word(tmp_path: Path)
         },
     )
 
-    [appearance] = lookup_page(pages["Lam Phong"].pk, mode=PUBLIC).appearances
+    [appearance] = lookup_page(pages["Lam Phong"].pk).appearances
 
     assert appearance.reason == Reason.NAME
     assert appearance.name == "Tiểu Phong"
@@ -235,7 +230,7 @@ def test_ambiguous_non_embed_is_possible_and_excerpt_falls_back_without_a_name(
     assert not link.embed
     assert link.target_page_id is not None
 
-    result = lookup_page(link.target_page_id, mode=PUBLIC)
+    result = lookup_page(link.target_page_id)
     assert result.first is None
     assert result.appearances == []
     [appearance] = result.possible
@@ -250,7 +245,7 @@ def test_link_evidence_survives_when_its_heading_has_no_chunk(tmp_path: Path) ->
     pages = _scan(tmp_path, {"Star.md": "", f"{FOLDER}/One.md": _chapter("1", "# Here\n[[Star]]")})
     Chunk.objects.filter(page_id=pages["One"].pk, heading=1).delete()
 
-    [appearance] = lookup_page(pages["Star"].pk, mode=PUBLIC).appearances
+    [appearance] = lookup_page(pages["Star"].pk).appearances
 
     assert (appearance.anchor, appearance.path, appearance.reason, appearance.excerpt) == (
         "h-1",
@@ -261,51 +256,19 @@ def test_link_evidence_survives_when_its_heading_has_no_chunk(tmp_path: Path) ->
 
 
 @pytest.mark.django_db
-def test_private_chunk_does_not_create_public_mention_or_excerpt(tmp_path: Path) -> None:
-    pages = _scan(
-        tmp_path,
-        {"Star.md": "", f"{FOLDER}/One.md": _chapter("1", "# Here\nCANARY-PRIVATE mentions Star")},
-    )
-    Chunk.objects.filter(page_id=pages["One"].pk, heading=1).update(sensitivity=Sensitivity.PRIVATE)
-    page_id = pages["Star"].pk
-
-    public = lookup_page(page_id, mode=PUBLIC)
-    assert public.has_chapters
-    assert public.first is None
-    [appearance] = lookup_page(page_id, mode=PRIVATE).appearances
-    assert appearance.excerpt == "CANARY-PRIVATE mentions Star"
-
-
-@pytest.mark.django_db
-def test_hidden_chapters_do_not_affect_public_counts_or_skipped_pages(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        sources,
-        "configured",
-        lambda: (
-            Source("public-test", "Fixture", None, Sensitivity.PUBLIC),
-            Source("ideaverse", "Fixture", None, Sensitivity.PRIVATE),
-        ),
-    )
-    public = _scan(tmp_path / "public", {"Star.md": ""}, source="public-test")["Star"]
+def test_a_page_of_a_source_no_longer_configured_finds_the_chapters(tmp_path: Path) -> None:
+    page = _scan(tmp_path / "other", {"Star.md": ""}, source="unknown-source")["Star"]
     _scan(
-        tmp_path / "hidden",
+        tmp_path / "vault",
         {
-            f"{FOLDER}/CANARY-PRIVATE chapter.md": _chapter("1", "Star"),
-            f"{FOLDER}/CANARY-PRIVATE skipped.md": _chapter("Extra", "Star"),
+            f"{FOLDER}/Chapter.md": _chapter("1", "Star"),
+            f"{FOLDER}/Skipped.md": _chapter("Extra", "Star"),
         },
     )
 
-    result = lookup_page(public.pk, mode=PUBLIC)
-    assert not result.has_chapters
-    assert result.appearances == []
-    assert result.skipped == []
-
-    unlocked = lookup_page(public.pk, mode=PRIVATE)
-    assert unlocked.has_chapters
-    assert [row.title for row in unlocked.appearances] == ["CANARY-PRIVATE chapter"]
-    assert [row.title for row in unlocked.skipped] == ["CANARY-PRIVATE skipped"]
+    result = lookup_page(page.pk)
+    assert [row.title for row in result.appearances] == ["Chapter"]
+    assert [row.title for row in result.skipped] == ["Skipped"]
 
 
 @pytest.fixture
@@ -374,17 +337,19 @@ def test_lookup_api_returns_appearances_related_and_skipped(walk_through: dict[s
 
 
 @pytest.mark.django_db
-def test_lookup_api_hides_private_page_and_reuses_reader_error(tmp_path: Path) -> None:
+def test_lookup_api_is_the_same_with_the_pin_and_reuses_reader_error(tmp_path: Path) -> None:
     client = make_owner_client()
-    [page] = _scan(tmp_path, {"CANARY-PRIVATE.md": ""}, source="unknown-source").values()
+    [page] = _scan(tmp_path, {"Star.md": ""}, source="unknown-source").values()
+    missing = new_id()
     with pytest.raises(PageNotFound):
-        lookup_page(page.pk, mode=PUBLIC)
-    for page_id in (page.pk, new_id()):
-        response = client.get(_api(page_id))
-        assert response.status_code == 404
-        assert response.json() == {"detail": "Không tìm thấy."}
+        lookup_page(missing)
+    response = client.get(_api(missing))
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Không tìm thấy."}
+    found = client.get(_api(page.pk))
+    assert found.json()["names"] == ["Star"]
     unlock(client)
-    assert client.get(_api(page.pk)).json()["names"] == ["CANARY-PRIVATE"]
+    assert client.get(_api(page.pk)).json() == found.json()
 
 
 @pytest.mark.django_db
@@ -482,7 +447,7 @@ def test_lookup_of_only_chapter_counts_it_without_reporting_self_appearance(tmp_
 def test_lookup_of_invalid_chapter_does_not_list_it_as_skipped(tmp_path: Path) -> None:
     pages = _scan(tmp_path, {f"{FOLDER}/Extra.md": _chapter("Extra", "An extra story.")})
 
-    result = lookup_page(pages["Extra"].pk, mode=PUBLIC)
+    result = lookup_page(pages["Extra"].pk)
 
     assert not result.has_chapters
     assert result.skipped == []
@@ -543,7 +508,7 @@ def test_shared_title_separates_certain_and_possible_appearances_across_pages_ap
     ch1 = Page.objects.get(path=f"{FOLDER}/Ch1.md")
     ch4 = Page.objects.get(path=f"{FOLDER}/Ch4.md")
 
-    north_lookup = lookup_page(north.pk, mode=PUBLIC)
+    north_lookup = lookup_page(north.pk)
     assert north_lookup.first is not None
     assert (north_lookup.first.page_id, north_lookup.first.chapter, north_lookup.first.reason) == (
         ch4.pk,
@@ -553,7 +518,7 @@ def test_shared_title_separates_certain_and_possible_appearances_across_pages_ap
     assert [row.page_id for row in north_lookup.appearances] == [ch4.pk]
     assert [(row.page_id, row.reason) for row in north_lookup.possible] == [(ch1.pk, Reason.LINK)]
 
-    south_lookup = lookup_page(south.pk, mode=PUBLIC)
+    south_lookup = lookup_page(south.pk)
     assert south_lookup.first is None
     assert south_lookup.appearances == []
     assert [(row.page_id, row.reason, row.name) for row in south_lookup.possible] == [
@@ -608,25 +573,25 @@ def test_bare_folder_link_makes_target_certain_and_never_certain_for_namesake(
     ch1 = Page.objects.get(path=f"{FOLDER}/Ch1.md")
     ch4 = Page.objects.get(path=f"{FOLDER}/Ch4.md")
 
-    north_lookup = lookup_page(north.pk, mode=PUBLIC)
+    north_lookup = lookup_page(north.pk)
     assert north_lookup.first is not None
     assert [row.page_id for row in north_lookup.appearances] == [ch4.pk]
     assert [row.page_id for row in north_lookup.possible] == [ch1.pk]
 
     # Bare [[North/Star]] renders as "North/Star" in chunk text, whose normalized text contains
     # the shared word "star"; South still has no certain appearance.
-    south_lookup = lookup_page(south.pk, mode=PUBLIC)
+    south_lookup = lookup_page(south.pk)
     assert south_lookup.first is None
     assert south_lookup.appearances == []
     assert [row.page_id for row in south_lookup.possible] == [ch1.pk, ch4.pk]
 
 
 @pytest.mark.django_db
-def test_shared_alias_certain_after_possible_ambiguous_missing_heading_and_hidden_namesake(
+def test_shared_alias_certain_after_possible_ambiguous_and_missing_heading(
     tmp_path: Path,
 ) -> None:
     _scan(
-        tmp_path / "public",
+        tmp_path,
         {
             "North/Star.md": "---\naliases: [Bright, Beacon]\n---",
             "South/Star.md": "---\naliases: [Bright]\n---",
@@ -639,19 +604,13 @@ def test_shared_alias_certain_after_possible_ambiguous_missing_heading_and_hidde
             f"{FOLDER}/CertainLinkAfterPossible.md": _chapter(
                 "4", "# One\n[[Star|Shadow]]\n# Two\n[[North/Star|Real]]"
             ),
-            f"{FOLDER}/HiddenNamesakeChapter.md": _chapter("5", "Unique appears here."),
+            f"{FOLDER}/NamedChapter.md": _chapter("5", "Unique appears here."),
         },
-    )
-    # A hidden source with a namesake must not mark Unique as shared in PUBLIC mode.
-    _scan(
-        tmp_path / "hidden",
-        {"Other/Unique.md": "---\naliases: [CANARY-PRIVATE]\n---"},
-        source="unknown-source",
     )
     north = Page.objects.get(path="North/Star.md")
     unique = Page.objects.get(path="Unique.md")
 
-    north_lookup = lookup_page(north.pk, mode=PUBLIC)
+    north_lookup = lookup_page(north.pk)
     assert [
         (row.chapter, row.heading, row.reason, row.name) for row in north_lookup.appearances
     ] == [
@@ -665,7 +624,7 @@ def test_shared_alias_certain_after_possible_ambiguous_missing_heading_and_hidde
     missing_link = PageLink.objects.get(page__path=f"{FOLDER}/MissingHeading.md", target="Star")
     assert missing_link.status == LinkStatus.MISSING_HEADING
 
-    unique_lookup = lookup_page(unique.pk, mode=PUBLIC)
+    unique_lookup = lookup_page(unique.pk)
     assert [(row.chapter, row.reason) for row in unique_lookup.appearances] == [
         ("3", Reason.LINK),
         ("5", Reason.NAME),

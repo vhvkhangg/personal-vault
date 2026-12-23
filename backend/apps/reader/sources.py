@@ -3,8 +3,6 @@ from pathlib import Path
 
 from django.conf import settings
 
-from shared.privacy import Sensitivity
-
 IDEAVERSE_KEY = "ideaverse"
 
 
@@ -13,21 +11,14 @@ class Source:
     key: str
     label: str
     root: Path | None
-    sensitivity: Sensitivity
 
 
 def ideaverse() -> Source:
-    return Source(IDEAVERSE_KEY, "Ideaverse", settings.IDEAVERSE_DIR, Sensitivity.PUBLIC)
+    return Source(IDEAVERSE_KEY, "Ideaverse", settings.IDEAVERSE_DIR)
 
 
 def configured() -> tuple[Source, ...]:
     return (ideaverse(),)
-
-
-def sensitivity_of(key: str) -> Sensitivity:
-    return next(
-        (source.sensitivity for source in configured() if source.key == key), Sensitivity.PRIVATE
-    )
 
 
 def label_of(key: str) -> str:

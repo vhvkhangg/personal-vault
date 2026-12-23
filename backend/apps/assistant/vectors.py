@@ -31,7 +31,6 @@ from apps.assistant.adapters import (
 from apps.assistant.chunking import embed_text
 from apps.assistant.models import Chunk
 from apps.assistant.selectors import visible_chunks
-from shared.privacy import PrivacyMode
 
 _LOG = logging.getLogger(__name__)
 _BATCH = 16
@@ -60,17 +59,13 @@ def _unit(vector: list[float]) -> list[float]:
     return [value / length for value in vector]
 
 
-def _pending(chunks: QuerySet[Chunk]) -> QuerySet[Chunk]:
-    return chunks.filter(Q(vector__isnull=True) | ~Q(vector_model=settings.EMBED_MODEL))
+def _pending() -> QuerySet[Chunk]:
+    return visible_chunks().filter(Q(vector__isnull=True) | ~Q(vector_model=settings.EMBED_MODEL))
 
 
 def embed_pending(*, embedder: Embedder) -> int:
-    return _embed_pending(Chunk.objects.all(), embedder=embedder)
-
-
-def _embed_pending(chunks: QuerySet[Chunk], *, embedder: Embedder) -> int:
     model: str = settings.EMBED_MODEL
-    pending = _pending(chunks)
+    pending = _pending()
     stored = 0
     while batch := list(pending.order_by("number")[:_BATCH]):
         texts = [embed_text(chunk.title, chunk.path, chunk.body) for chunk in batch]
@@ -88,7 +83,7 @@ def _embed_pending(chunks: QuerySet[Chunk], *, embedder: Embedder) -> int:
 
 @contextmanager
 def defer_vectors() -> Iterator[None]:
-    """Let the evaluation scan hand its work to the synchronous PUBLIC pass."""
+    """Let the evaluation scan hand its work to the synchronous pass."""
     token = _DEFER_VECTORS.set(True)
     try:
         yield
@@ -97,11 +92,11 @@ def defer_vectors() -> Iterator[None]:
 
 
 def embed_now(*, embedder: Embedder) -> int:
-    """Wait for the worker, then bring the PUBLIC index up to date synchronously."""
+    """Wait for the worker, then bring the index up to date synchronously."""
     global _rescan
     _RUN.acquire()
     try:
-        return _embed_pending(visible_chunks(mode=PrivacyMode.PUBLIC), embedder=embedder)
+        return embed_pending(embedder=embedder)
     finally:
         with _STATE:
             rerun = _rescan
@@ -149,7 +144,7 @@ def _worker() -> None:
         close_old_connections()
         embedder = default_embedder()
         while True:
-            if _pending(Chunk.objects.all()).count() > _BATCH:
+            if _pending().count() > _BATCH:
                 unload_embed_model()
             count += embed_pending(embedder=embedder)
             with _STATE:

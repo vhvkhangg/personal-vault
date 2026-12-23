@@ -63,8 +63,8 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "reader_pagelink",
         "assistant_chunk",
         "assistant_words_all",
-        "assistant_words_public",
     } <= set(tables)
+    assert "assistant_words_public" not in tables
 
 
 @pytest.mark.django_db(transaction=True)
@@ -826,3 +826,66 @@ def test_assistant_chunk_cleanup_triggers_are_reversible() -> None:
     finally:
         call_command("migrate", "assistant", verbosity=0)
     assert installed() == expected
+
+
+def _word_rows(table: str) -> dict[int, tuple[str, str, str]]:
+    sql = {
+        "all": "SELECT rowid, title, path, body FROM assistant_words_all",
+        "public": "SELECT rowid, title, path, body FROM assistant_words_public",
+    }
+    with connection.cursor() as cursor:
+        cursor.execute(sql[table])
+        return {number: (title, path, body) for number, title, path, body in cursor.fetchall()}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dropping_the_chunk_level_drops_nsfw_chunks_and_keeps_the_rest_both_ways() -> None:
+    from apps.assistant.models import Chunk
+
+    previous = ("assistant", "0002_chunk_cleanup")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old = old_apps.get_model("assistant", "Chunk")
+    normal, other, nsfw = make_entry(), make_entry(), make_entry(nsfw=True)
+    page_id = new_id()  # a page of a source no longer configured, PRIVATE until now
+    owners = ((normal.pk, "PUBLIC"), (other.pk, "PUBLIC"), (nsfw.pk, "PRIVATE"),
+              (nsfw.pk, "PRIVATE"), (page_id, "PRIVATE"))  # fmt: skip
+    for number, (owner, level) in enumerate(owners, 1):
+        text = f"{'CANARY-PRIVATE' if owner == nsfw.pk else 'normal'} {number}"
+        old.objects.create(
+            number=number, page_id=owner, source="fixture", order=number, title=text,
+            path="path", body="body", sha256=f"{number:064x}", sensitivity=level,
+            vector=b"test", vector_model="sample",
+        )  # fmt: skip
+        row = (number, normalize_name(text), "path", "body")
+        with connection.cursor() as cursor:
+            cursor.execute("INSERT INTO assistant_words_all (rowid, title, path, body) "
+                           "VALUES (%s, %s, %s, %s)", row)  # fmt: skip
+            if level == "PUBLIC":
+                cursor.execute("INSERT INTO assistant_words_public (rowid, title, path, body) "
+                               "VALUES (%s, %s, %s, %s)", row)  # fmt: skip
+    kept = [field.name for field in Chunk._meta.fields]
+    assert "sensitivity" not in kept
+    before = list(old.objects.exclude(page_id=nsfw.pk).order_by("number").values(*kept))
+    words = {number: (f"normal {number}", "path", "body") for number in (1, 2, 5)}
+    try:
+        call_command("migrate", "assistant", verbosity=0)
+        assert "sensitivity" not in _columns("assistant_chunk")
+        assert "assistant_words_public" not in connection.introspection.table_names()
+        assert list(Chunk.objects.order_by("number").values(*kept)) == before
+        assert _word_rows("all") == words
+
+        call_command("migrate", *previous, verbosity=0)
+        assert list(old.objects.order_by("number").values(*kept)) == before
+        assert set(old.objects.values_list("sensitivity", flat=True)) == {"PUBLIC"}
+        assert _word_rows("public") == _word_rows("all") == words
+        # The old triggers: a chunk takes its words along, an entry its chunks.
+        old.objects.get(number=1).delete()
+        assert set(_word_rows("public")) == set(_word_rows("all")) == {2, 5}
+        other.delete()
+        assert set(_word_rows("public")) == set(_word_rows("all")) == {5}
+    finally:
+        call_command("migrate", verbosity=0)
+    assert list(Chunk.objects.values_list("number", flat=True)) == [5]
+    Chunk.objects.all().delete()  # the new trigger
+    assert not _word_rows("all")

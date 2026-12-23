@@ -6,7 +6,6 @@ import pytest
 from apps.reader import selectors, sources
 from apps.reader.models import LinkStatus, Page, PageLink
 from apps.reader.services import scan_source
-from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db
 NOW = datetime(2026, 12, 16, tzinfo=UTC)
@@ -21,7 +20,7 @@ def page(tmp_path: Path) -> Page:
         "In": "[[Main]]\n# One\n[[Main]]",
     }.items():
         (tmp_path / f"{title}.md").write_text(text, encoding="utf-8")
-    scan_source(sources.Source("ideaverse", "Ideaverse", tmp_path, Sensitivity.PUBLIC), now=NOW)
+    scan_source(sources.Source("ideaverse", "Ideaverse", tmp_path), now=NOW)
     return Page.objects.get(title="Main")
 
 
@@ -34,7 +33,7 @@ def test_related_pages_deduplicate_resolved_links_and_order_by_position_then_id(
     Page.objects.filter(pk__in=[both.pk, out.pk]).update(position=1)
     Page.objects.filter(pk=incoming.pk).update(position=2)
 
-    rows = related_pages(page, mode=PrivacyMode.PUBLIC)
+    rows = related_pages(page)
 
     expected = {
         both.pk: LinkDirection.BOTH,
@@ -58,7 +57,7 @@ def test_link_sections_use_earliest_line_and_last_heading_at_or_before_it(page: 
     PageLink.objects.filter(page=both, order=1).update(line=4)
     PageLink.objects.filter(page=both, order=2).update(line=1)
 
-    assert selectors.link_sections(page, mode=PrivacyMode.PUBLIC) == {
+    assert selectors.link_sections(page) == {
         both.pk: [selectors.LinkSection(1, LinkStatus.OK)],
         incoming.pk: [selectors.LinkSection(None, LinkStatus.OK)],
     }
@@ -76,11 +75,11 @@ def test_link_sections_keep_earliest_section_per_link_status(tmp_path: Path) -> 
         file = tmp_path / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8")
-    scan_source(sources.Source("ideaverse", "Ideaverse", tmp_path, Sensitivity.PUBLIC), now=NOW)
+    scan_source(sources.Source("ideaverse", "Ideaverse", tmp_path), now=NOW)
     north = Page.objects.get(path="North/Star.md")
     chapter = Page.objects.get(path="Chapter.md")
 
-    assert selectors.link_sections(north, mode=PrivacyMode.PUBLIC) == {
+    assert selectors.link_sections(north) == {
         chapter.pk: [
             selectors.LinkSection(1, LinkStatus.AMBIGUOUS),
             selectors.LinkSection(2, LinkStatus.MISSING_HEADING),
@@ -89,15 +88,12 @@ def test_link_sections_keep_earliest_section_per_link_status(tmp_path: Path) -> 
     }
 
 
-@pytest.mark.parametrize("mode", list(PrivacyMode))
 @pytest.mark.parametrize("source", ["ideaverse", "unknown-source"])
-def test_link_selectors_require_visibility_of_both_ends(
-    page: Page, mode: PrivacyMode, source: str
-) -> None:
+def test_link_selectors_show_both_ends_whatever_the_source(page: Page, source: str) -> None:
     other = Page.objects.create(
         source=source,
         path="Other.md",
-        title="CANARY-PRIVATE Other" if source != "ideaverse" else "Other",
+        title="Other",
         folder="Folder/Nested",
         position=1,
         size=0,
@@ -116,25 +112,15 @@ def test_link_selectors_require_visibility_of_both_ends(
             markdown=False,
         )
 
-    visible = mode is PrivacyMode.PRIVATE or source == "ideaverse"
-    related = [row for row in selectors.related_pages(page, mode=mode) if row.page_id == other.pk]
-    sections = selectors.link_sections(page, mode=mode)
-    assert (other.pk in sections) is visible
-    if visible:
-        [row] = related
-        label = "Ideaverse" if source == "ideaverse" else source
-        assert (row.title, row.location, row.direction) == (
-            other.title,
-            f"{label} / Folder / Nested",
-            "both",
-        )
-        assert selectors.link_sections(other, mode=mode) == {
-            page.pk: [selectors.LinkSection(None, LinkStatus.OK)]
-        }
-    else:
-        assert related == []
-        assert selectors.related_pages(other, mode=mode) == []
-        assert selectors.link_sections(other, mode=mode) == {}
+    [row] = [row for row in selectors.related_pages(page) if row.page_id == other.pk]
+    label = "Ideaverse" if source == "ideaverse" else source
+    assert (row.title, row.location, row.direction) == (
+        other.title,
+        f"{label} / Folder / Nested",
+        "both",
+    )
+    assert other.pk in selectors.link_sections(page)
+    assert selectors.link_sections(other) == {page.pk: [selectors.LinkSection(None, LinkStatus.OK)]}
 
 
 @pytest.mark.parametrize(("folder", "location"), [("", "Ideaverse"), ("A/B", "Ideaverse / A / B")])

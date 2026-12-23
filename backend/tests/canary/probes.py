@@ -42,6 +42,7 @@ from apps.reader.models import Page
 from apps.vault.models import Entry, EntryName, Tag
 from tests.canary.factory import (
     CANARY,
+    NORMAL_MARKER,
     PRIVATE_EXTERNAL_ID,
     PRIVATE_FACEBOOK_ID,
     PRIVATE_HANDLE,
@@ -63,7 +64,7 @@ PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
 # Records nothing hides: they cannot be marked NSFW, and PUBLIC mode shows them all. A
 # route that reads them by id has no PRIVATE id of its own to send.
 NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
-    {Platform, Wallet, LedgerEntry, Category, Note, Place, Source, Item, Article, Collection}
+    {Platform, Wallet, LedgerEntry, Category, Note, Place, Source, Item, Article, Collection, Page}
 )
 
 
@@ -109,6 +110,9 @@ class Probe:
     # The answer repeats the body's "text" in its `prefill` (the quick check): those
     # prefill values read from the paste are blanked before scanning, nothing else.
     echoes_input: bool = False
+    # Reader and the assistant never show NSFW, with the PIN too: text of a normal record
+    # their answer must hold in both modes, as the positive control instead of the canary.
+    marker: str = ""
 
 
 def shown(**values: Any) -> Probe:
@@ -139,18 +143,18 @@ PRIVATE_IMAGE_DUPLICATE = Probe(
 )
 
 ASSISTANT_SEARCH = ("POST", "/api/assistant/search")
-ASSISTANT_MEANING = Probe(
+ASSISTANT_MEANING = shown(
     endpoint=ASSISTANT_SEARCH,
     path=ASSISTANT_SEARCH[1],
     body=json.dumps({"text": "quartz"}),
-    returns_data=True,
+    marker="Slate",
 )
 ASSISTANT_ENTRY_WORDS = [
-    Probe(
+    shown(
         endpoint=ASSISTANT_SEARCH,
         path=ASSISTANT_SEARCH[1],
-        body=json.dumps({"text": word, "scope": kind}),
-        returns_data=True,
+        body=json.dumps({"text": f"{word} {NORMAL_MARKER}", "scope": kind}),
+        marker=NORMAL_MARKER,
     )
     for kind in ("fiction.fiction", "film.film")
     for word in ("reticentname", "Beside", "reticentreview")
@@ -161,38 +165,46 @@ ANSWER_ID = "{answer_id}"
 # IDs and wall-clock times vary on each ask. Sources, text and status still compare.
 _ANSWER_VOLATILE = ("id", "elapsed_seconds")
 _ANSWER_TIME = (r"Xong sau [0-9]+ giây",)
-ASSISTANT_ANSWER = Probe(
+# Words of the hidden entries, and one of the normal ones so that the answer has sources.
+ASSISTANT_QUESTION = f"{CANARY} {NORMAL_MARKER}"
+ASSISTANT_ANSWER = shown(
     endpoint=("POST", ANSWER_PATH),
     path=ANSWER_PATH,
-    body=json.dumps({"question": CANARY}),
-    returns_data=True,
+    body=json.dumps({"question": ASSISTANT_QUESTION}),
+    marker=NORMAL_MARKER,
     mutates=True,
     differential_ignore=_ANSWER_VOLATILE,
     differential_masks=_ANSWER_TIME,
 )
-ASSISTANT_PAGE_ANSWER = Probe(
+ASSISTANT_PAGE_ANSWER = shown(
     endpoint=("POST", ANSWER_PATH),
     path=ANSWER_PATH,
     body=json.dumps({"question": "quartz", "page_id": ID}),
-    returns_data=True,
+    marker="Reader sample",
     mutates=True,
     targets=(Page,),
     differential_ignore=_ANSWER_VOLATILE,
     differential_masks=_ANSWER_TIME,
 )
-ASSISTANT_ANSWER_LIST = Probe(endpoint=("GET", ANSWER_PATH), path=ANSWER_PATH, returns_data=True)
+# The scan asks `NORMAL_MARKER` before it reads the list.
+ASSISTANT_ANSWER_LIST = shown(
+    endpoint=("GET", ANSWER_PATH),
+    path=ANSWER_PATH,
+    marker=NORMAL_MARKER,
+    differential_masks=(r'"(id|created)": "[^"]+"',),  # new on every ask
+)
 ASSISTANT_ANSWER_ACTIONS = (
-    Probe(
+    shown(
         endpoint=("GET", f"{ANSWER_PATH}/{{id}}"),
         path=f"{ANSWER_PATH}/{ANSWER_ID}",
-        returns_data=True,
+        marker=NORMAL_MARKER,
         differential_ignore=_ANSWER_VOLATILE,
         differential_masks=_ANSWER_TIME,
     ),
-    Probe(
+    shown(
         endpoint=("POST", f"{ANSWER_PATH}/{{id}}/stop"),
         path=f"{ANSWER_PATH}/{ANSWER_ID}/stop",
-        returns_data=True,
+        marker=NORMAL_MARKER,
         mutates=True,
         differential_ignore=_ANSWER_VOLATILE,
         differential_masks=_ANSWER_TIME,
@@ -206,17 +218,17 @@ ASSISTANT_ANSWER_PROBES = (
 )
 
 PROBES = [
-    Probe(
-        endpoint=("POST", "/api/assistant/search"),
-        path="/api/assistant/search",
-        body=json.dumps({"text": CANARY}),
-        returns_data=True,
+    shown(
+        endpoint=ASSISTANT_SEARCH,
+        path=ASSISTANT_SEARCH[1],
+        body=json.dumps({"text": f"{CANARY} {NORMAL_MARKER}"}),
+        marker=NORMAL_MARKER,
     ),
-    Probe(
-        endpoint=("POST", "/api/assistant/search"),
-        path="/api/assistant/search",
-        body=json.dumps({"text": NAME}),
-        returns_data=True,
+    shown(
+        endpoint=ASSISTANT_SEARCH,
+        path=ASSISTANT_SEARCH[1],
+        body=json.dumps({"text": f"{NAME} {NORMAL_MARKER}"}),
+        marker=NORMAL_MARKER,
     ),
     ASSISTANT_MEANING,
     *ASSISTANT_ENTRY_WORDS,
@@ -224,20 +236,20 @@ PROBES = [
         endpoint=ASSISTANT_SEARCH,
         path=ASSISTANT_SEARCH[1],
         body=json.dumps({"text": "synthetic review", "scope": "location.place"}),
+        marker="Synthetic review",
     ),
     *ASSISTANT_ANSWER_PROBES,
-    # Ideaverse is PUBLIC in the canary. Lookup tests exercise chapters from a PRIVATE source.
-    Probe(
+    shown(
         endpoint=("GET", "/api/assistant/pages/{page_id}/lookup"),
         path=f"/api/assistant/pages/{ID}/lookup",
-        returns_data=True,
+        marker="Reader sample",
         targets=(Page,),
     ),
-    Probe(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", returns_data=True),
-    Probe(
+    shown(endpoint=("GET", "/api/reader/tree"), path="/api/reader/tree", marker="Reader sample"),
+    shown(
         endpoint=("GET", "/api/reader/pages/{page_id}"),
         path=f"/api/reader/pages/{ID}",
-        returns_data=True,
+        marker="Visible sample",
         targets=(Page,),
     ),
     Probe(

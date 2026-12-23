@@ -7,25 +7,33 @@ from pathlib import Path
 from threading import Event
 from threading import enumerate as running_threads
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 import pytest
 from django.test import Client, override_settings
 from pytest_django.fixtures import Settings
 
 from apps.assistant import adapters
+from apps.assistant.retrieval import Gathered, gather_sources
 from apps.assistant.selectors import SearchScope
-from apps.assistant.tests.entries import NOW, STORY, entry
+from apps.assistant.tests.entries import (
+    KINDS,
+    NOW,
+    PRIVATE,
+    STORY,
+    entry,
+    leftover_chunk,
+    receive_mark,
+)
 from apps.assistant.tests.ollama import ollama_stub
 from apps.assistant.tests.test_retrieval import scan
-from apps.reader import sources as reader_sources
 from apps.vault import services
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.models import Entry
 from tests.helpers import make_owner_client, unlock
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse
 
-PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
 API = "/api/assistant/answers"
 pytestmark = pytest.mark.django_db
 
@@ -40,11 +48,11 @@ def test_job_transitions_busy_and_finish(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(answers, "_jobs", {})
     monkeypatch.setattr(answers, "_spawn", lambda job: None)
     story = entry(STORY, "Quartz", review="Quartz is blue.")
-    job = answers.start_answer("Quartz", mode=PUBLIC, scope=SearchScope.FICTION, page_id=None)
+    job = answers.start_answer("Quartz", scope=SearchScope.FICTION, page_id=None)
     assert job.state == answers.AnswerState.SEARCHING
     assert job.state_text == "Đang tìm nguồn… Đã chạy 0 giây."
     with pytest.raises(answers.AnswerBusy):
-        answers.start_answer("Other", mode=PRIVATE, scope=SearchScope.ALL, page_id=None)
+        answers.start_answer("Other", scope=SearchScope.ALL, page_id=None)
 
     class Writer:
         def write(
@@ -54,17 +62,15 @@ def test_job_transitions_busy_and_finish(monkeypatch: pytest.MonkeyPatch) -> Non
             on_text: Callable[[str], None],
             cancel: adapters.Cancel,
         ) -> adapters.WriteStats:
-            current = answers.get_answer(job.id, mode=PUBLIC)
+            current = answers.get_answer(job.id)
             assert current.state == answers.AnswerState.WRITING
             assert current.state_text.startswith("Đang chờ Ollama đọc 2 nguồn")
             on_text("Quartz [1]")
-            assert answers.get_answer(job.id, mode=PUBLIC).state_text.startswith(
-                "Đang viết câu trả lời…"
-            )
+            assert answers.get_answer(job.id).state_text.startswith("Đang viết câu trả lời…")
             return adapters.WriteStats(41, 5)
 
     answers.run_answer(job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer())
-    final = answers.get_answer(job.id, mode=PUBLIC)
+    final = answers.get_answer(job.id)
     assert final.state == answers.AnswerState.DONE
     assert final.state_text == "Xong sau 0 giây."
     assert replace(final, finished=final.created + timedelta(seconds=160)).state_text == (
@@ -72,7 +78,7 @@ def test_job_transitions_busy_and_finish(monkeypatch: pytest.MonkeyPatch) -> Non
     )
     assert final.text == "Quartz [1]"
     assert final.sources[0].id == story.pk
-    assert answers.stop_answer(job.id, mode=PUBLIC) == final
+    assert answers.stop_answer(job.id) == final
 
 
 @pytest.mark.parametrize("has_page", [False, True])
@@ -86,7 +92,7 @@ def test_job_identifies_the_page_to_the_writer(
     pages = scan(tmp_path, {"CORE/Mây.md": "# Ghi chú\nMây ở trên núi."})
     question = "Nhân vật này ở đâu?" if has_page else "Mây ở đâu?"
     job = answers.start_answer(
-        question, mode=PUBLIC, scope=SearchScope.ALL, page_id=pages["Mây"].pk if has_page else None
+        question, scope=SearchScope.ALL, page_id=pages["Mây"].pk if has_page else None
     )
 
     with ollama_stub() as (url, requests), override_settings(OLLAMA_URL=url, ANSWER_MODEL="cite"):
@@ -94,7 +100,7 @@ def test_job_identifies_the_page_to_the_writer(
             job, embedder=adapters.UnconfiguredEmbedder(), writer=adapters.default_writer()
         )
 
-    assert answers.get_answer(job.id, mode=PUBLIC).state is answers.AnswerState.DONE
+    assert answers.get_answer(job.id).state is answers.AnswerState.DONE
     [chat] = [body for endpoint, body in requests if endpoint == "/api/chat"]
     assert isinstance(chat, dict)
     user = next(message["content"] for message in chat["messages"] if message["role"] == "user")
@@ -139,7 +145,8 @@ def test_failed_job_keeps_sources_and_uses_fixed_problem(
     monkeypatch.setattr(answers, "_jobs", {})
     monkeypatch.setattr(answers, "_spawn", lambda job: None)
     settings.OLLAMA_URL = "http://127.0.0.1:11434"
-    story = entry(STORY, "Quartz", review="CANARY-PRIVATE", nsfw=True)
+    # Not NSFW, or the model would never read it; the logs may hold no title or content.
+    story = entry(STORY, "Quartz", review="CANARY-PRIVATE")
 
     class Writer:
         def write(
@@ -159,18 +166,16 @@ def test_failed_job_keeps_sources_and_uses_fixed_problem(
             on_text("<think>CANARY-PRIVATE</think> [99]")
             return adapters.WriteStats(3, 1)
 
-    job = answers.start_answer(
-        "Quartz CANARY-PRIVATE", mode=PRIVATE, scope=SearchScope.ALL, page_id=None
-    )
+    job = answers.start_answer("Quartz CANARY-PRIVATE", scope=SearchScope.ALL, page_id=None)
     answers.run_answer(job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer())
-    final = answers.get_answer(job.id, mode=PRIVATE)
+    final = answers.get_answer(job.id)
     assert final.state == answers.AnswerState.FAILED
     assert final.problem == final.state_text == problem
     assert final.sources[0].id == story.pk
     assert "CANARY-PRIVATE" not in caplog.text
 
 
-def test_no_sources_skips_writer_limits_history_to_twenty_and_filters_mode(
+def test_no_sources_skips_writer_and_limits_history_to_twenty(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from apps.assistant import answers
@@ -197,28 +202,17 @@ def test_no_sources_skips_writer_limits_history_to_twenty_and_filters_mode(
         ),
     )
     jobs = [
-        answers.start_answer(
-            f"Question {n}",
-            mode=PRIVATE if n >= 21 else PUBLIC,
-            scope=SearchScope.FICTION,
-            page_id=None,
-        )
-        for n in range(42)
+        answers.start_answer(f"Question {n}", scope=SearchScope.FICTION, page_id=None)
+        for n in range(21)
     ]
     assert jobs[0].state == answers.AnswerState.NO_SOURCES
     assert (
         jobs[0].state_text
         == "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác hoặc chọn “Tất cả”."
     )
-    assert [job.id for job in answers.recent_answers(mode=PRIVATE)] == [
-        job.id for job in [*jobs[:21][1:], *jobs[22:]][::-1]
-    ]
-    assert [job.id for job in answers.recent_answers(mode=PUBLIC)] == [
-        job.id for job in jobs[20:0:-1]
-    ]
-    for job in (jobs[0], jobs[-1]):
-        with pytest.raises(answers.AnswerNotFound):
-            answers.get_answer(job.id, mode=PUBLIC)
+    assert [job.id for job in answers.recent_answers()] == [job.id for job in jobs[20:0:-1]]
+    with pytest.raises(answers.AnswerNotFound):
+        answers.get_answer(jobs[0].id)
 
 
 @pytest.mark.parametrize(
@@ -247,26 +241,26 @@ def test_real_worker_shuts_down_socket_within_two_seconds(
     ready = Event()
     with ollama_stub(chat_ready=ready) as (url, _):
         settings.OLLAMA_URL, settings.ANSWER_MODEL = url, model
-        job = answers.start_answer("Quartz", mode=PUBLIC, scope=SearchScope.ALL, page_id=None)
+        job = answers.start_answer("Quartz", scope=SearchScope.ALL, page_id=None)
         worker = next(thread for thread in running_threads() if thread.name == "pv-answer")
         try:
             assert ready.wait(2)
             if model == "partial":
                 # The adapter test separately verifies the real socket can return this piece.
                 for _ in range(100):
-                    if answers.get_answer(job.id, mode=PUBLIC).text:
+                    if answers.get_answer(job.id).text:
                         break
                     Event().wait(0.01)
             if not timeout:
-                answers.stop_answer(job.id, mode=PUBLIC)
+                answers.stop_answer(job.id)
             worker.join(2)
             assert not worker.is_alive()
-            finished = answers.get_answer(job.id, mode=PUBLIC)
+            finished = answers.get_answer(job.id)
             assert finished.state == state
             assert finished.text == ("Text so far [1]" if model == "partial" else "")
             assert finished.sources
         finally:
-            answers.stop_answer(job.id, mode=PUBLIC)
+            answers.stop_answer(job.id)
             worker.join(2)
 
 
@@ -353,50 +347,172 @@ def test_api_busy_and_unknown_page(monkeypatch: pytest.MonkeyPatch) -> None:
     }
 
 
+@pytest.mark.parametrize("pin", [False, True])
 @pytest.mark.parametrize(
-    "change", ["private job", "hide entry", "trash entry", "hide page", "hide tag"]
+    "change", ["mark entry", "receive the mark", "trash entry", "drop page", "remove tag"]
 )
 def test_api_job_visibility_is_checked_again_for_detail_stop_and_history(
-    change: str,
-    inline_answers: None,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    change: str, pin: bool, inline_answers: None, tmp_path: Path
 ) -> None:
     story = entry(STORY, "Quartz", review="Quartz is blue.")
     owner = make_owner_client()
-    if change == "private job":
+    if pin:
         unlock(owner)
-    if change == "hide page":
+    if change == "drop page":
         scan(tmp_path, {"CORE/Quartz.md": "Quartz is blue."})
-    if change == "hide tag":
+    if change == "remove tag":
         group = services.create_group(mode=PRIVATE, name="Synthetic tag group")
         tag = services.create_tag(group.pk, mode=PRIVATE, name="Quartz")
         services.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW)
     created = ask(owner, "Quartz").json()
     assert created["citations"]
-    if change == "hide page":
-        source = reader_sources.ideaverse()
-        monkeypatch.setattr(
-            reader_sources,
-            "configured",
-            lambda: (
-                reader_sources.Source(source.key, source.label, source.root, Sensitivity.PRIVATE),
-            ),
-        )
-    elif change == "hide entry":
+    if change == "drop page":
+        (tmp_path / "CORE/Quartz.md").unlink()
+        scan(tmp_path, {})
+    elif change == "mark entry":
         services.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW + timedelta(seconds=1))
+    elif change == "receive the mark":
+        receive_mark(story, nsfw=True)
     elif change == "trash entry":
         services.trash_entry(story.pk, mode=PRIVATE, now=NOW + timedelta(seconds=1))
-    elif change == "hide tag":
+    elif change == "remove tag":
         assert created["tags"] == ["Quartz"]
         services.untag_entry(story.pk, tag.pk, mode=PRIVATE, now=NOW + timedelta(seconds=1))
-    owner.post("/privacy/lock/")
     route = f"{API}/{created['id']}"
     missing = owner.get(f"{API}/00000000-0000-0000-0000-000000000000")
     for response in (owner.get(route), owner.post(f"{route}/stop")):
         assert response.status_code == 404
         assert response.json() == missing.json()
     assert owner.get(API).json() == []
+
+
+def _hide(story: Entry, change: str) -> None:
+    later = NOW + timedelta(seconds=1)
+    if change == "mark":
+        services.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=later)
+    else:
+        services.trash_entry(story.pk, mode=PRIVATE, now=later)
+
+
+@pytest.mark.parametrize("change", ["mark", "trash"])
+@pytest.mark.parametrize("first_look", ["detail", "stop", "history", "new question"])
+def test_a_running_answer_ends_when_its_source_is_hidden(
+    first_look: str, change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    story = entry(STORY, "Quartz", review="Quartz is blue.")
+    job = answers.start_answer("Quartz", scope=SearchScope.ALL, page_id=None)
+    written: list[str] = []
+
+    class Writer:
+        def write(
+            self,
+            messages: list[adapters.ChatMessage],
+            *,
+            on_text: Callable[[str], None],
+            cancel: adapters.Cancel,
+        ) -> adapters.WriteStats:
+            on_text("before")
+            _hide(story, change)
+            cancel.check()  # nobody has looked yet
+            if first_look == "detail":
+                with pytest.raises(answers.AnswerNotFound):
+                    answers.get_answer(job.id)
+            elif first_look == "stop":
+                with pytest.raises(answers.AnswerNotFound):
+                    answers.stop_answer(job.id)
+            elif first_look == "history":
+                assert answers.recent_answers() == []
+            following = answers.start_answer("Other", scope=SearchScope.ALL, page_id=None)
+            assert following.state is answers.AnswerState.SEARCHING
+            with pytest.raises(adapters.AnswerCancelled):
+                cancel.check()
+            on_text("after")
+            written.append(answers._jobs[job.id].text)
+            raise adapters.AnswerCancelled
+
+    answers.run_answer(job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer())
+    assert written == ["before"]
+    assert answers._jobs[job.id].state is answers.AnswerState.STOPPED
+    with pytest.raises(answers.AnswerNotFound):
+        answers.get_answer(job.id)
+
+
+@pytest.mark.parametrize("change", ["mark", "trash"])
+def test_a_source_hidden_after_the_gathering_is_not_sent_to_the_writer(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    story = entry(STORY, "Quartz", review="Quartz is blue.")
+    job = answers.start_answer("Quartz", scope=SearchScope.ALL, page_id=None)
+    calls: list[object] = []
+
+    def gather_then_hide(
+        question: str, *, scope: SearchScope, page_id: UUID | None, embedder: adapters.Embedder
+    ) -> Gathered:
+        gathered = gather_sources(question, scope=scope, page_id=page_id, embedder=embedder)
+        assert gathered.sources
+        _hide(story, change)
+        return gathered
+
+    class Writer:
+        def write(
+            self,
+            messages: list[adapters.ChatMessage],
+            *,
+            on_text: Callable[[str], None],
+            cancel: adapters.Cancel,
+        ) -> adapters.WriteStats:
+            calls.append(messages)
+            return adapters.WriteStats(0, 0)
+
+    monkeypatch.setattr(answers, "gather_sources", gather_then_hide)
+    answers.run_answer(job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer())
+    assert calls == []
+    assert answers._jobs[job.id].state is answers.AnswerState.STOPPED
+
+
+@pytest.mark.parametrize("question", ["Quartz", "Quartz Secretgenre", "CANARY-PRIVATE Quartz"])
+@pytest.mark.parametrize("scope", list(SearchScope))
+def test_an_nsfw_entry_never_reaches_the_model(
+    scope: SearchScope, question: str, inline_answers: None, settings: Settings, tmp_path: Path
+) -> None:
+    group = services.create_group(mode=PRIVATE, name="Synthetic genres")
+    shared = services.create_tag(group.pk, mode=PRIVATE, name="Quartz")
+    secret = services.create_tag(group.pk, mode=PRIVATE, name="Secretgenre")
+    for kind in KINDS:
+        shown = entry(kind, "Quartz shown", review="Quartz plainmarker")
+        services.tag_entry(shown.pk, shared.pk, mode=PRIVATE, now=NOW)
+        hidden = entry(kind, "Quartz hiddenword", review="Quartz hiddenword", nsfw=True)
+        for tag in (shared, secret):
+            services.tag_entry(hidden.pk, tag.pk, mode=PRIVATE, now=NOW)
+        leftover_chunk(hidden, "Quartz hiddenword CANARY-PRIVATE")
+    scan(tmp_path, {"CORE/Quartz page.md": "Quartz plainmarker"})
+    owner = make_owner_client()
+    with ollama_stub() as (url, requests):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "echo"
+        locked = ask(owner, question, scope=scope).json()
+        unlock(owner)
+        unlocked = ask(owner, question, scope=scope).json()
+
+    for answer in (locked, unlocked):
+        assert answer["state"] == "done"
+        assert "plainmarker" in answer["text"]  # the echo shows what the model was given
+        assert answer["tags"] == ["Quartz"]  # a tag only on NSFW entries is not known here
+    chats = [str(body) for path, body in requests if path == "/api/chat"]
+    assert len(chats) == 2
+    assert chats[0] == chats[1]
+    given = str(requests).replace(question, "")
+    assert "hiddenword" not in given
+    assert "CANARY-PRIVATE" not in given
+    same = ("text", "citations", "tags", "state", "words_only", "note")
+    assert [locked[key] for key in same] == [unlocked[key] for key in same]
 
 
 def test_removed_source_tag_cannot_survive_in_cached_public_text(
@@ -438,9 +554,9 @@ def test_answer_embeds_question_on_cpu(
     )
     with ollama_stub(lambda texts: [[1.0, 0.0] for _ in texts]) as (url, requests):
         settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
-        job = answers.start_answer("Quartz", mode=PUBLIC, scope=SearchScope.ALL, page_id=None)
+        job = answers.start_answer("Quartz", scope=SearchScope.ALL, page_id=None)
         answer_worker_db()
-        assert answers.get_answer(job.id, mode=PUBLIC).state is answers.AnswerState.DONE
+        assert answers.get_answer(job.id).state is answers.AnswerState.DONE
 
     [embed_body] = [body for path, body in requests if path == "/api/embed"]
     assert isinstance(embed_body, dict)

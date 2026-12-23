@@ -7,7 +7,7 @@ already has it, and otherwise kept as a conflict, with the record here left as i
 Outbox changes record settled own items as sent (so a later resend carries them), or
 recover dependents lost through a peer's earlier deletion (slice 5).
 
-The bundles hold every record, PRIVATE ones too: the functions that hold them hide
+The bundles hold every record, NSFW ones too: the functions that hold them hide
 their locals from Django's error reports (honoured when DEBUG is off, as in real use).
 Logs carry machine names, numbers and ids only.
 """

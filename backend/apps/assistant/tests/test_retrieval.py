@@ -1,4 +1,3 @@
-from itertools import product
 from pathlib import Path
 
 import pytest
@@ -8,16 +7,14 @@ from apps.assistant.adapters import UnconfiguredEmbedder, pack
 from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
 from apps.assistant.selectors import SearchScope, WordsOnly
-from apps.assistant.tests.entries import FILM, NOW, STORY, entry
+from apps.assistant.tests.entries import FILM, NOW, PRIVATE, STORY, entry, leftover_chunk
 from apps.reader.models import Page
 from apps.reader.services import scan_source
 from apps.reader.sources import Source as ReaderSource
 from apps.vault import services
 from apps.vault.models import Tag
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
 
-PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 pytestmark = pytest.mark.django_db
 
 
@@ -26,7 +23,7 @@ def scan(root: Path, files: dict[str, str], *, key: str = "ideaverse") -> dict[s
         file = root / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text, encoding="utf-8")
-    scan_source(ReaderSource(key, "Fixture", root, Sensitivity.PUBLIC), now=NOW)
+    scan_source(ReaderSource(key, "Fixture", root), now=NOW)
     return {page.title: page for page in Page.objects.filter(source=key)}
 
 
@@ -52,9 +49,7 @@ def test_general_sources_have_canon_scope_skip_empty_and_cap_at_eight(tmp_path: 
     )
     stories = [entry(STORY, f"Jade {n}", review="Jade review") for n in range(9)]
     embedder = UnconfiguredEmbedder()
-    result = gather_sources(
-        "Jade", mode=PUBLIC, scope=SearchScope.PAGES, page_id=None, embedder=embedder
-    )
+    result = gather_sources("Jade", scope=SearchScope.PAGES, page_id=None, embedder=embedder)
     assert {source.id for source in result.sources} == {
         pages[title].pk for title in ("Jade", "Draft", "Sketch")
     }
@@ -65,9 +60,7 @@ def test_general_sources_have_canon_scope_skip_empty_and_cap_at_eight(tmp_path: 
     }
     assert all(source.body for source in result.sources)
     assert result.words_only is WordsOnly.NOT_CONFIGURED
-    result = gather_sources(
-        "Jade", mode=PUBLIC, scope=SearchScope.FICTION, page_id=None, embedder=embedder
-    )
+    result = gather_sources("Jade", scope=SearchScope.FICTION, page_id=None, embedder=embedder)
     assert len(result.sources) == 8
     assert [source.number for source in result.sources] == list(range(1, 9))
     assert {source.id for source in result.sources} <= {story.pk for story in stories}
@@ -108,9 +101,7 @@ def test_retrieval_embeds_normalized_query_once_outside_read_transaction(tmp_pat
                 return [[1.0, 0.0]]
 
         embedder = Embedder()
-        result = gather_sources(
-            "KEY?", mode=PUBLIC, scope=SearchScope.ALL, page_id=None, embedder=embedder
-        )
+        result = gather_sources("KEY?", scope=SearchScope.ALL, page_id=None, embedder=embedder)
         assert embedder.calls == 1
         assert [source.title for source in result.sources] == ["Key Hill", "Other Hill", "Third"]
         assert result.words_only is None
@@ -141,7 +132,6 @@ def test_tags_use_whole_words_and_and_filter_for_entries_only(tmp_path: Path) ->
 
     result = gather_sources(
         "Jade hè, cổ trang, 1v1, X, CANARY-PRIVATE secret",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=None,
         embedder=UnconfiguredEmbedder(),
@@ -176,7 +166,6 @@ def test_same_named_tags_in_separate_groups_are_alternatives_for_one_name() -> N
 
     result = gather_sources(
         "Quartz cổ trang HE",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=None,
         embedder=UnconfiguredEmbedder(),
@@ -202,7 +191,6 @@ def test_page_reserves_two_section_chunks_then_five_page_chunks_and_related(tmp_
     pages = scan(tmp_path, files)
     result = gather_sources(
         "Jade Cổ Trang",
-        mode=PUBLIC,
         scope=SearchScope.FICTION,
         page_id=pages["Jade"].pk,
         embedder=UnconfiguredEmbedder(),
@@ -231,7 +219,6 @@ def test_lookup_facts_when_page_has_no_appearances(tmp_path: Path, chapters_exis
     pages = scan(tmp_path, files)
     result = gather_sources(
         "Ai vậy?",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=pages["Jade"].pk,
         embedder=UnconfiguredEmbedder(),
@@ -246,31 +233,19 @@ def test_lookup_facts_when_page_has_no_appearances(tmp_path: Path, chapters_exis
     )
 
 
-@pytest.mark.parametrize(
-    ("mode", "sensitivity", "nsfw"),
-    list(
-        product(
-            (PUBLIC, PRIVATE, "invalid"),
-            (Sensitivity.PUBLIC, Sensitivity.PRIVATE, "UNKNOWN"),
-            (False, True),
-        )
-    ),
-)
-def test_answer_sources_require_both_chunk_and_entry_visibility(
-    mode: PrivacyMode,
-    sensitivity: Sensitivity,
-    nsfw: bool,
-) -> None:
+@pytest.mark.parametrize("trashed", [False, True])
+def test_a_leftover_chunk_of_a_hidden_entry_is_no_source(trashed: bool) -> None:
     from apps.assistant.retrieval import gather_sources
 
-    story = entry(STORY, "CANARY-PRIVATE marker", nsfw=nsfw, review="marker")
-    Chunk.objects.filter(page_id=story.pk).update(sensitivity=sensitivity)
+    shown = entry(STORY, "Shown marker")
+    hidden = entry(STORY, "CANARY-PRIVATE marker", nsfw=not trashed)
+    if trashed:
+        services.trash_entry(hidden.pk, mode=PRIVATE, now=NOW)
+    leftover_chunk(hidden, "CANARY-PRIVATE marker")
     found = gather_sources(
-        "marker", mode=mode, scope=SearchScope.ALL, page_id=None, embedder=UnconfiguredEmbedder()
+        "marker", scope=SearchScope.ALL, page_id=None, embedder=UnconfiguredEmbedder()
     )
-    assert bool(found.sources) == (
-        mode is PRIVATE or (not nsfw and sensitivity == Sensitivity.PUBLIC)
-    )
+    assert [source.id for source in found.sources] == [shown.pk]
 
 
 def test_page_that_disappears_before_retrieval_yields_no_sources() -> None:
@@ -278,7 +253,6 @@ def test_page_that_disappears_before_retrieval_yields_no_sources() -> None:
 
     result = gather_sources(
         "Jade",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=new_id(),
         embedder=UnconfiguredEmbedder(),
@@ -309,7 +283,6 @@ def test_lookup_facts_cover_possible_appearances_and_track_them_as_dependencies(
 
     north_gathered = gather_sources(
         "Khi nào xuất hiện?",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=north.pk,
         embedder=UnconfiguredEmbedder(),
@@ -324,7 +297,6 @@ def test_lookup_facts_cover_possible_appearances_and_track_them_as_dependencies(
 
     south_gathered = gather_sources(
         "Khi nào xuất hiện?",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=south.pk,
         embedder=UnconfiguredEmbedder(),
@@ -336,25 +308,22 @@ def test_lookup_facts_cover_possible_appearances_and_track_them_as_dependencies(
 
     lonely_gathered = gather_sources(
         "Khi nào xuất hiện?",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=lonely.pk,
         embedder=UnconfiguredEmbedder(),
     )
     assert lonely_gathered.facts == ("Chưa thấy Lonely trong chương nào.",)
 
-    # Hiding a page that only appeared in `possible` must invalidate the answer in PUBLIC mode.
+    # Losing a page that only appeared in `possible` must invalidate the answer.
     assert context_visible(
         south_gathered.sources,
-        mode=PUBLIC,
         page_ids=south_gathered.fact_pages,
         tag_ids=south_gathered.tag_ids,
         revisions=south_gathered.revisions,
     )
-    Page.objects.filter(pk=ch1.pk).update(source="unknown-source")
+    Page.objects.filter(pk=ch1.pk).delete()
     assert not context_visible(
         south_gathered.sources,
-        mode=PUBLIC,
         page_ids=south_gathered.fact_pages,
         tag_ids=south_gathered.tag_ids,
         revisions=south_gathered.revisions,
@@ -378,7 +347,6 @@ def test_gather_sources_excludes_dropped_chunks_from_sources_and_revisions(tmp_p
 
     result = gather_sources(
         "Jade",
-        mode=PUBLIC,
         scope=SearchScope.PAGES,
         page_id=None,
         embedder=UnconfiguredEmbedder(),
@@ -405,7 +373,6 @@ def test_gather_sources_excludes_dropped_chunks_from_sources_and_revisions(tmp_p
     scan(tmp_path, {f"CORE/{dropped_title}.md": "Jade updated"})
     assert context_visible(
         result.sources,
-        mode=PUBLIC,
         page_ids=result.fact_pages,
         tag_ids=result.tag_ids,
         revisions=result.revisions,
@@ -415,7 +382,6 @@ def test_gather_sources_excludes_dropped_chunks_from_sources_and_revisions(tmp_p
     scan(tmp_path, {f"CORE/{kept_title}.md": "Jade updated"})
     assert not context_visible(
         result.sources,
-        mode=PUBLIC,
         page_ids=result.fact_pages,
         tag_ids=result.tag_ids,
         revisions=result.revisions,
@@ -436,7 +402,6 @@ def test_gather_sources_for_page_counts_page_title_and_facts_when_fitting(tmp_pa
 
     result = gather_sources(
         "Ai vậy?",
-        mode=PUBLIC,
         scope=SearchScope.ALL,
         page_id=pages["Mây"].pk,
         embedder=UnconfiguredEmbedder(),

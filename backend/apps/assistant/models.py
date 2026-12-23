@@ -3,7 +3,6 @@
 from django.db import models
 
 from shared.ids import new_id
-from shared.privacy import Sensitivity
 
 
 class Chunk(models.Model):
@@ -17,11 +16,6 @@ class Chunk(models.Model):
     path = models.TextField("Đường heading", blank=True)
     body = models.TextField("Nội dung", blank=True)
     sha256 = models.CharField("Mã SHA-256", max_length=64)
-    sensitivity = models.CharField(
-        "Mức riêng tư",
-        max_length=7,
-        choices=[(Sensitivity.PUBLIC, "Công khai"), (Sensitivity.PRIVATE, "Riêng tư")],
-    )
     vector = models.BinaryField("Vector", null=True)
     vector_model = models.CharField("Model vector", max_length=100, blank=True)
 

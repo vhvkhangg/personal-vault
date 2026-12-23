@@ -1,4 +1,4 @@
-"""The PRIVATE-mode controls for the read-only Obsidian index."""
+"""The admin controls for the read-only Obsidian index."""
 
 from __future__ import annotations
 
@@ -231,20 +231,21 @@ class PageAdmin(_ReadOnly, PageAdminBase):
             *super().get_urls(),
         ]
 
-    def _private_mode(self, request: HttpRequest) -> PrivacyMode:
-        mode = request_mode(request)
-        if mode is not PrivacyMode.PRIVATE or not self.has_view_permission(request):
+    def _require_pin(self, request: HttpRequest) -> None:
+        """The whole admin is behind the PIN (docs/privacy.md → Django admin)."""
+        if request_mode(request) is not PrivacyMode.PRIVATE or not self.has_view_permission(
+            request
+        ):
             raise PermissionDenied
-        return mode
 
     def read_view(self, request: HttpRequest, page_id: UUID | None = None) -> HttpResponse:
-        mode = self._private_mode(request)
+        self._require_pin(request)
         context = self.admin_site.each_context(request)
-        context.update(tree=selectors.page_tree(mode=mode), is_nav_sidebar_enabled=False)
+        context.update(tree=selectors.page_tree(), is_nav_sidebar_enabled=False)
         status = 200
         if page_id is not None:
             try:
-                page, headings = selectors.get_page(page_id, mode=mode)
+                page, headings = selectors.get_page(page_id)
             except selectors.PageNotFound:
                 status = 404
                 context["page_gone"] = True
@@ -258,12 +259,12 @@ class PageAdmin(_ReadOnly, PageAdminBase):
                     frontmatter=self.frontmatter_text(page),
                     read_problem=services.read_problem(page),
                     headings=headings,
-                    backlinks=selectors.backlinks(page, mode=mode),
+                    backlinks=selectors.backlinks(page),
                 )
         return TemplateResponse(request, "reader/read.html", context, status=status)
 
     def scan_view(self, request: HttpRequest) -> HttpResponse:
-        self._private_mode(request)
+        self._require_pin(request)
         try:
             message = services.scan_ideaverse(now=_clock.now())
         except services.ReaderError as error:

@@ -71,7 +71,7 @@ ALLOWED_NAMES = {
     "apps.sync.hooks": {"register"},  # a module acts around backup and sync, adds page lines
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
-    "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of", "sensitivity_of"},
+    "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of"},
     # The sync read scope (every row): import-linter lets only `sync.records` use it.
     "apps.vault.internal": {
         "ENTRY_ENTITY",
@@ -361,18 +361,14 @@ def test_only_vault_calls_create_entry() -> None:
 
 # --- privacy rules that code shape must follow (.claude/rules/privacy.md) ------------
 
-# `users` selectors read machine-local rows with no vault data (docs/modules/users.md).
-SELECTOR_MODE_EXEMPT = {"users"}
+# Modules whose selectors take no mode, with the reason.
+SELECTOR_MODE_EXEMPT = {
+    "users": "reads machine-local rows with no vault data (docs/modules/users.md)",
+    "reader": "a Reader page is never NSFW, so both modes read the same (docs/privacy.md)",
+    "assistant": "an NSFW entry is in no answer, with the PIN too (docs/privacy.md)",
+}
 # These helpers do not read any rows.
 PURE_SELECTOR_HELPERS = {
-    ("assistant/lookups.py", "chapter_number"),
-    ("assistant/lookups.py", "mentioned_name"),
-    ("assistant/lookups.py", "page_names"),
-    ("assistant/selectors.py", "empty_message"),
-    ("assistant/selectors.py", "excerpt"),
-    ("assistant/selectors.py", "note_for"),
-    ("assistant/selectors.py", "query_message"),
-    ("assistant/selectors.py", "scope_options"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/works.py", "work_lines"),
@@ -458,17 +454,8 @@ def test_layer_files_finds_module_and_package_spellings_outside_tests(tmp_path: 
     assert layer_files("api", root=tmp_path) == sorted(expected)
 
 
-def selector_files() -> list[Path]:
-    """Read modules covered by the selector privacy-mode rule."""
-    return [
-        *layer_files("selectors"),
-        APPS_DIR / "assistant" / "lookups.py",
-        APPS_DIR / "assistant" / "retrieval.py",
-    ]
-
-
 def test_selectors_take_the_privacy_mode() -> None:
-    files = selector_files()
+    files = layer_files("selectors")
     assert any(path.parent.name == "selectors" for path in files), "the vault package is found"
     problems = [
         f"{path.relative_to(APPS_DIR).as_posix()}: {name}"
@@ -479,6 +466,18 @@ def test_selectors_take_the_privacy_mode() -> None:
         not in PURE_SELECTOR_HELPERS | OFFICIAL_UNIT_SELECTORS | FINANCE_SELECTORS_OF_BOTH_MODES
     ]
     assert problems == []
+
+
+def test_reader_and_assistant_name_the_private_mode_only_in_the_admin() -> None:
+    """They are exempt above because they read as PUBLIC; the admin only checks the PIN."""
+    naming = {
+        path.relative_to(APPS_DIR).as_posix()
+        for app in ("assistant", "reader")
+        for path in (APPS_DIR / app).rglob("*.py")
+        if {"tests", "migrations"}.isdisjoint(path.relative_to(APPS_DIR).parts)
+        and "PrivacyMode.PRIVATE" in path.read_text(encoding="utf-8")
+    }
+    assert naming == {"assistant/admin.py", "reader/admin.py"}
 
 
 def test_finance_report_uses_mode_aware_selectors() -> None:

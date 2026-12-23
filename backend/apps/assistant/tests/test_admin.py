@@ -284,6 +284,8 @@ def test_place_search_trash_restore_sync_hide_and_reindex(owner: Client) -> None
     assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()
     replica.write_received(received(place, nsfw=True))
     assert not public_client.post(api, payload, content_type="application/json").json()["results"]
+    assert ">Quán Mây</a>" not in owner.post(SEARCH, form).content.decode()  # nor with the PIN
+    replica.write_received(received(place, nsfw=False))
     assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()
 
     Chunk.objects.filter(page_id=place.pk).delete()
