@@ -546,25 +546,45 @@ def has_live_database() -> bool:
     return _is_there(_live_database())
 
 
-def offline_machine() -> OfflineMachine | NoMachine:
-    """The machine of the live database, read without Django and without changing a byte."""
+@contextmanager
+def offline_database() -> Iterator[sqlite3.Connection | None]:
+    """The live database, open without Django and without changing a byte; None with no file.
+    An `OSError` or `sqlite3.Error` surfaces."""
     # Opening the live WAL can create or change shared-memory files. Read an offline
     # copy when a WAL survived shutdown so both it and the original DB stay untouched.
     live = _live_database()
     wal = live.with_name(live.name + "-wal")
-    try:
-        has_live, has_wal, _ = [
-            _can_open(live.with_name(live.name + suffix)) for suffix in ("", "-wal", "-shm")
-        ]
-        if not has_live:
-            return NoMachine.NONE
-        if not has_wal:
-            return _offline_machine(f"{live.as_uri()}?immutable=1")
+    has_live, has_wal, _ = [
+        _can_open(live.with_name(live.name + suffix)) for suffix in ("", "-wal", "-shm")
+    ]
+    if not has_live:
+        yield None
+    elif not has_wal:
+        with _offline_connection(f"{live.as_uri()}?immutable=1") as db:
+            yield db
+    else:
         with TemporaryDirectory(prefix=_IDENTITY_TEMP_PREFIX, dir=live.parent) as directory:
             copy = Path(directory) / live.name
             copyfile(live, copy)
             copyfile(wal, copy.with_name(wal.name))
-            return _offline_machine(f"{copy.as_uri()}?mode=ro")
+            with _offline_connection(f"{copy.as_uri()}?mode=ro") as db:
+                yield db
+
+
+@contextmanager
+def _offline_connection(uri: str) -> Iterator[sqlite3.Connection]:
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        # Damaged text never raises: whoever reads it checks it.
+        db.text_factory = lambda raw: raw.decode("utf-8", "replace")
+        yield db
+
+
+def offline_machine() -> OfflineMachine | NoMachine:
+    """The machine of the live database (`offline_database`)."""
+    try:
+        with offline_database() as db:
+            return NoMachine.NONE if db is None else _offline_machine(db)
     except OSError:
         return NoMachine.LOCKED
     except sqlite3.Error as error:
@@ -586,34 +606,31 @@ def _is_damage(error: sqlite3.Error) -> bool:
     return code is not None and code & 0xFF in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
-def _offline_machine(uri: str) -> OfflineMachine | NoMachine:
-    with closing(sqlite3.connect(uri, uri=True)) as db:
-        db.execute("PRAGMA trusted_schema=OFF")
-        db.text_factory = lambda raw: raw.decode("utf-8", "replace")  # then checked below
-        if not _columns(db, "sync_machine"):
-            return NoMachine.NONE
-        # First and on its own: damage in any other table must not hide the machine.
-        rows = _machine_rows(db)
-        if not rows:
-            return NoMachine.NONE
-        owner = _valid_owner(rows)
-        if owner is None:
-            return NoMachine.DAMAGED
-        sent, waiting = _sent_numbers(db), _waiting_numbers(db)
-        outgoing, is_outgoing_damaged = _outgoing_row(db, numbers=waiting)
-        waiting_number = 0
-        if outgoing is not None:
-            waiting_number = outgoing[0]
-        elif is_outgoing_damaged:  # a push records its number and the bundle together
-            waiting_number = max(waiting or sent, default=0)
-        return OfflineMachine(
-            owner,
-            sequence=max([*sent, *waiting, *_received_numbers(db, owner[0])], default=0),
-            outgoing=outgoing,
-            is_outgoing_damaged=is_outgoing_damaged,
-            waiting_number=waiting_number,
-            is_waiting_number_read=bool(waiting),
-        )
+def _offline_machine(db: sqlite3.Connection) -> OfflineMachine | NoMachine:
+    if not _columns(db, "sync_machine"):
+        return NoMachine.NONE
+    # First and on its own: damage in any other table must not hide the machine.
+    rows = _machine_rows(db)
+    if not rows:
+        return NoMachine.NONE
+    owner = _valid_owner(rows)
+    if owner is None:
+        return NoMachine.DAMAGED
+    sent, waiting = _sent_numbers(db), _waiting_numbers(db)
+    outgoing, is_outgoing_damaged = _outgoing_row(db, numbers=waiting)
+    waiting_number = 0
+    if outgoing is not None:
+        waiting_number = outgoing[0]
+    elif is_outgoing_damaged:  # a push records its number and the bundle together
+        waiting_number = max(waiting or sent, default=0)
+    return OfflineMachine(
+        owner,
+        sequence=max([*sent, *waiting, *_received_numbers(db, owner[0])], default=0),
+        outgoing=outgoing,
+        is_outgoing_damaged=is_outgoing_damaged,
+        waiting_number=waiting_number,
+        is_waiting_number_read=bool(waiting),
+    )
 
 
 def _valid_owner(rows: list[tuple[object, object]]) -> BackupOwner | None:

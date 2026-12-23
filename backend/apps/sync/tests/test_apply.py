@@ -531,6 +531,69 @@ def test_a_bundle_whose_file_is_gone_stops_that_machine(desktop: Path) -> None:
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
 
 
+@pytest.mark.django_db
+def test_a_bundle_applied_just_before_the_app_stops_leaves_no_problem(
+    desktop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    story = make_fiction()
+    _, edit = _laptop_edit(story.pk, rating=5)
+    deliver(desktop, [edit], [])
+    first = desktop / "laptop-000001.age"
+    data = first.read_bytes()
+    first.unlink()
+    services.apply_received(now=NOW)
+    assert SyncProblem.objects.get().sequence == 1
+    first.write_bytes(data)
+
+    class StopsAtTheSecond(adapters.SyncFolder):
+        def read(self, name: str) -> bytes:
+            if name == "laptop-000002.age":
+                raise KeyboardInterrupt
+            return super().read(name)
+
+    monkeypatch.setattr(adapters, "sync_folder", lambda: StopsAtTheSecond(desktop))
+    with pytest.raises(KeyboardInterrupt):
+        services.apply_received(now=NOW)
+
+    assert _applied() == [1]
+    assert not SyncProblem.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("given_up", [False, True])
+def test_a_problem_left_behind_by_a_finished_bundle_goes_at_the_next_run(
+    desktop: Path, given_up: bool
+) -> None:
+    """An older app removed the row after the bundle's transaction, and could stop between."""
+    ReceivedBundle.objects.create(
+        machine="laptop", sequence=1, received_at=NOW, applied_at=NOW,
+        given_up_at=NOW if given_up else None,
+    )  # fmt: skip
+    SyncProblem.objects.create(
+        machine="laptop", sequence=1, kind=ProblemKind.CANNOT_APPLY, seen_at=NOW
+    )
+    services.apply_received(now=NOW)
+    assert not SyncProblem.objects.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("machine", "sequence", "kind"),
+    [
+        ("laptop", 1, ProblemKind.UNREADABLE),  # another kind
+        ("laptop", 2, ProblemKind.CANNOT_APPLY),  # another number
+        ("tablet", 1, ProblemKind.CANNOT_APPLY),  # another machine
+    ],
+)
+def test_a_problem_that_is_not_about_a_finished_bundle_stays(
+    desktop: Path, machine: str, sequence: int, kind: ProblemKind
+) -> None:
+    ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW, applied_at=NOW)
+    SyncProblem.objects.create(machine=machine, sequence=sequence, kind=kind, seen_at=NOW)
+    services.apply_received(now=NOW)
+    assert SyncProblem.objects.get().machine == machine
+
+
 # --- held back --------------------------------------------------------------------
 
 

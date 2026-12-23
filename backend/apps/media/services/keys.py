@@ -7,6 +7,7 @@ They are the same bytes unless one was damaged or replaced; neither is ever over
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from hashlib import sha256
@@ -246,3 +247,22 @@ def keep_keys(*, now: datetime) -> None:
                 _put_back(row.pk, bytes(row.sealed), folder=folder)
         except (OSError, sync.SyncError) as error:
             logger.warning("image key %s not written (%s)", row.pk, type(error).__name__)
+
+
+def keep_old_keys(*, old: sqlite3.Connection, now: datetime) -> None:
+    """Before a restored copy is installed: add the keys that only the database it replaces
+    keeps, by the rule of a key file: only one that opens. SQLite reads damaged bytes without
+    an error, and once kept they would block the good copy of the file or of the other
+    machine. One left out is not lost: the replaced database is set aside, never deleted."""
+    already = set(MediaKey.objects.values_list("pk", flat=True))
+    for key_id, sealed in adapters.old_keys(old):
+        if key_id in already:
+            continue  # before it is opened, which is slow
+        if sealed is None or len(sealed) > MAX_KEY_FILE_SIZE:
+            logger.warning("image key %s not readable in the old database", key_id)
+            continue
+        try:
+            _unseal(sealed)
+            _keep(key_id, sealed, now=now)
+        except (OSError, DatabaseError, sync.SyncError, errors.MediaCannotOpen) as error:
+            logger.warning("old image key %s not kept (%s)", key_id, type(error).__name__)

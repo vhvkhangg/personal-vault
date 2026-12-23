@@ -91,6 +91,7 @@ def order(keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch) -> list[
     hooks.register(
         "synthetic",
         before_backup=lambda *, now: seen.append("backup"),
+        before_install=lambda *, old, now: None,
         after_sync=lambda: seen.append("after"),
         notes=lambda *, mode: [],
     )
@@ -144,7 +145,11 @@ def test_a_module_that_fails_never_ends_the_timer_nor_stops_the_next(
 
     fine = hooks._hooks.pop("synthetic")
     hooks.register(
-        "broken", before_backup=lambda *, now: None, after_sync=broken, notes=lambda *, mode: []
+        "broken",
+        before_backup=lambda *, now: None,
+        before_install=lambda *, old, now: None,
+        after_sync=broken,
+        notes=lambda *, mode: [],
     )
     hooks._hooks["synthetic"] = fine
     stops = _Stops(rounds=2)

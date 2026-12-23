@@ -1,10 +1,11 @@
-"""What a module does before each backup and after each automatic sync, and its lines on the
-sync page. `sync` may not import the modules, so they register here (Pattern: Registry, as
-`vault.delete_guards`)."""
+"""What a module does before each backup, before a restored copy is installed and after each
+automatic sync, and its lines on the sync page. `sync` may not import the modules, so they
+register here (Pattern: Registry, as `vault.delete_guards`)."""
 
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -20,6 +21,13 @@ class BeforeBackup(Protocol):
     def __call__(self, *, now: datetime) -> None: ...
 
 
+class BeforeInstall(Protocol):
+    """Runs in the restored copy, caught up. `old` is the database it replaces, read-only and
+    not through Django: any part of it may be damaged, or older than a table."""
+
+    def __call__(self, *, old: sqlite3.Connection, now: datetime) -> None: ...
+
+
 class AfterSync(Protocol):
     def __call__(self) -> None: ...
 
@@ -31,6 +39,7 @@ class Notes(Protocol):
 @dataclass(frozen=True)
 class _Hooks:
     before_backup: BeforeBackup
+    before_install: BeforeInstall
     after_sync: AfterSync
     notes: Notes
 
@@ -39,9 +48,19 @@ _hooks: dict[str, _Hooks] = {}
 
 
 def register(
-    name: str, *, before_backup: BeforeBackup, after_sync: AfterSync, notes: Notes
+    name: str,
+    *,
+    before_backup: BeforeBackup,
+    before_install: BeforeInstall,
+    after_sync: AfterSync,
+    notes: Notes,
 ) -> None:
-    _hooks[name] = _Hooks(before_backup=before_backup, after_sync=after_sync, notes=notes)
+    _hooks[name] = _Hooks(
+        before_backup=before_backup,
+        before_install=before_install,
+        after_sync=after_sync,
+        notes=notes,
+    )
 
 
 @contextmanager
@@ -58,6 +77,12 @@ def run_before_backup(*, now: datetime) -> None:
     for name, hook in _hooks.items():
         with _guarded(name, "before a backup"):
             hook.before_backup(now=now)
+
+
+def run_before_install(*, old: sqlite3.Connection, now: datetime) -> None:
+    for name, hook in _hooks.items():
+        with _guarded(name, "before a restore"):
+            hook.before_install(old=old, now=now)
 
 
 def run_after_sync() -> None:

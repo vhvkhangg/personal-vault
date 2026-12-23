@@ -2,8 +2,9 @@
 loses a picture."""
 
 import logging
+import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -106,6 +107,27 @@ def test_is_identity_accepts_only_an_image_key() -> None:
     assert cipher.is_identity(cipher.new_identity())
     for text in ("", "synthetic text", "AGE-SECRET-KEY-1", cipher.new_identity()[:-1]):
         assert not cipher.is_identity(text)
+
+
+def test_the_index_still_finds_the_old_keys_past_a_damaged_page(tmp_path: Path) -> None:
+    """A scan of the table ends at that page; each key here fills a page of its own."""
+    path = tmp_path / "old.sqlite3"
+    sealed = {UUID(int=number): bytes([number]) * 3000 for number in (1, 2, 3)}
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA page_size = 4096")
+        db.execute("CREATE TABLE media_mediakey (key char(32) PRIMARY KEY, sealed BLOB)")
+        db.executemany(
+            "INSERT INTO media_mediakey VALUES (?, ?)",
+            [(key.hex, data) for key, data in sealed.items()],
+        )
+    content = path.read_bytes()
+    start = content.index(sealed[UUID(int=1)]) // 4096 * 4096
+    path.write_bytes(content[:start] + b"\xff" * 4096 + content[start + 4096 :])
+
+    with closing(sqlite3.connect(path)) as db:
+        found = dict(adapters.old_keys(db))
+
+    assert found == {**sealed, UUID(int=1): None}
 
 
 # --- this machine's own key ---------------------------------------------------------------

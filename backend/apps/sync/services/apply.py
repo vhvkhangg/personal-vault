@@ -26,7 +26,7 @@ from typing import Any
 from uuid import UUID
 
 from django.db import DatabaseError, IntegrityError, transaction
-from django.db.models import ProtectedError, RestrictedError
+from django.db.models import Exists, OuterRef, ProtectedError, RestrictedError
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, bundle, selectors
@@ -254,6 +254,10 @@ def _decide(item: _Item, *, machine: str, sequence: int, own: str | None) -> Non
         item.earlier |= {item.base} | frozenset(UUID(rev) for rev in saved.get("earlier_revs", []))
         item.base = None if stored is None else UUID(stored)
         item.raw = dict(item.raw, base_rev=stored, earlier_revs=sorted(map(str, item.earlier)))
+        item.continues_held = True
+    elif saved is not None and UUID(saved["rev"]) in item.earlier:
+        # Sent again with its whole history, which holds the waiting one: that history already
+        # says where it started, so it stays as it came.
         item.continues_held = True
     same_held_own = _same_held_own(conflict, item, machine=machine, own=own, saved=saved)
     if same_held_own and saved is not None:
@@ -722,6 +726,11 @@ def _apply_bundle_with(
                             now=now, own=own)  # fmt: skip
         if received.machine != own and opened.gives_up is not None:
             note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
+        # In the same transaction: a finished bundle is never looked at again, so a notice left
+        # by a stop in between would stay for ever.
+        SyncProblem.objects.filter(
+            machine=received.machine, sequence=received.sequence, kind=ProblemKind.CANNOT_APPLY
+        ).delete()
         received.applied_at = now
         received.save(update_fields=["applied_at"])
     return _BundleOutcome.APPLIED
@@ -767,9 +776,19 @@ def _waiting_by_machine(own: str | None) -> Iterator[tuple[str, list[ReceivedBun
     yield from by_machine.items()
 
 
+def _remove_stranded_problems() -> None:
+    """Notices about a bundle that is applied or given up (which sets `applied_at` too), left
+    by a version that removed them after the bundle's own transaction."""
+    finished = ReceivedBundle.objects.filter(
+        machine=OuterRef("machine"), sequence=OuterRef("sequence"), applied_at__isnull=False
+    )
+    SyncProblem.objects.filter(Exists(finished), kind=ProblemKind.CANNOT_APPLY).delete()
+
+
 @sensitive_variables()
 def apply_received(*, now: datetime) -> int:
     """Replay own history first, then apply peer bundles in separate transactions."""
+    _remove_stranded_problems()
     loaded = load_keys()
     with folder_errors():
         folder = adapters.sync_folder()
@@ -804,10 +823,6 @@ def apply_received(*, now: datetime) -> int:
             continue
         if outcome == _BundleOutcome.HELD_FOR_SLOT:
             break  # The peer's conflict still holds the slot and nothing has applied.
-        SyncProblem.objects.filter(
-            machine=held_for_slot.machine, sequence=held_for_slot.sequence,
-            kind=ProblemKind.CANNOT_APPLY,
-        ).delete()  # fmt: skip
         if outcome == _BundleOutcome.APPLIED:
             applied += 1
             _try_retry_held(now=now)

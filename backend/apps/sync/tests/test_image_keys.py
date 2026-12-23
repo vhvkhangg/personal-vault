@@ -26,6 +26,7 @@ from apps.media.services import keys as image_keys
 from apps.media.tests.factories import drop_copies, picture_bytes, private_picture, upload
 from apps.sync import adapters, hooks, selectors, services
 from apps.sync.models import Machine
+from apps.sync.tests.damage import execute, overwrite_pages, save_test_db, writes_lost
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET
 from apps.vault import services as vault
@@ -48,9 +49,16 @@ def _register(
     name: str,
     *,
     before_backup: hooks.BeforeBackup = lambda *, now: None,
+    before_install: hooks.BeforeInstall = lambda *, old, now: None,
     notes: hooks.Notes = lambda *, mode: [],
 ) -> None:
-    hooks.register(name, before_backup=before_backup, after_sync=lambda: None, notes=notes)
+    hooks.register(
+        name,
+        before_backup=before_backup,
+        before_install=before_install,
+        after_sync=lambda: None,
+        notes=notes,
+    )
 
 
 @pytest.fixture
@@ -162,6 +170,267 @@ def test_a_restored_backup_opens_its_pictures_with_no_key_file(
         restored.backup(connection.connection)
     assert not list((base / "PV-Media" / "keys").iterdir())
     assert media.read_picture(row.pk, mode=PRIVATE, small=False).data == private_picture()
+
+
+# --- keys that only the database being replaced still has (N4b) ---------------------------------
+
+KEY_TABLE = "type = 'table' AND name = 'media_mediakey'"
+KEY_INDEX = "type = 'index' AND tbl_name = 'media_mediakey'"
+
+
+def _live(settings: Settings) -> Path:
+    return Path(settings.DATA_DIR) / "vault.sqlite3"
+
+
+def _kept_in(path: Path) -> dict[str, bytes]:
+    with closing(sqlite3.connect(path)) as db:
+        return dict(db.execute("SELECT key, sealed FROM media_mediakey").fetchall())
+
+
+@pytest.fixture
+def older(base: Path, settings: Settings) -> str:
+    """A backup made before this machine had a key; the database in use then got its own and
+    the laptop's, and no key file is left on Drive."""
+    name = services.backup_now(now=NOW)
+    _add()
+    _other_key(base)
+    media.keep_keys(now=NOW)
+    for file in (base / "PV-Media" / "keys").iterdir():
+        file.unlink()
+    save_test_db(_live(settings))
+    assert len(_kept_in(_live(settings))) == 2
+    return name
+
+
+def test_an_older_backup_opens_the_pictures_whose_key_only_the_old_database_has(
+    base: Path, settings: Settings
+) -> None:
+    name = services.backup_now(now=NOW)
+    row = _add()
+    _push(now=NOW + timedelta(minutes=1))
+    (base / "PV-Media" / media.key_path(row.key)).unlink()
+    image_keys._identities.clear()
+    drop_copies()
+    live = _live(settings)
+    save_test_db(live)
+    before = live.read_bytes()
+
+    assert services.restore_backup(name, now=NOW)
+
+    [aside] = live.parent.glob("vault.sqlite3.before-restore-*")
+    assert aside.read_bytes() == before
+    with closing(sqlite3.connect(live)) as restored:
+        restored.backup(connection.connection)
+    assert not list((base / "PV-Media" / "keys").iterdir())
+    assert media.read_picture(row.pk, mode=PRIVATE, small=False).data == private_picture()
+
+
+def test_a_key_in_both_databases_is_kept_as_the_backup_has_it(
+    base: Path, settings: Settings
+) -> None:
+    _add()
+    name = services.backup_now(now=NOW)
+    live = _live(settings)
+    save_test_db(live)
+
+    def rows() -> list[tuple[object, ...]]:
+        with closing(sqlite3.connect(live)) as db:
+            return db.execute("SELECT key, sealed, kept_at FROM media_mediakey").fetchall()
+
+    in_backup = rows()
+    assert len(in_backup) == 1
+    execute(live, "UPDATE media_mediakey SET sealed = ?", b"another copy")
+
+    assert services.restore_backup(name, now=NOW)
+
+    assert rows() == in_backup
+
+
+def test_a_damaged_index_does_not_hide_the_old_keys(older: str, settings: Settings) -> None:
+    live = _live(settings)
+    keys = _kept_in(live)
+    overwrite_pages(live, KEY_INDEX)
+    assert services.restore_backup(older, now=NOW)
+    assert _kept_in(live) == keys
+
+
+@pytest.mark.parametrize("state", ["missing", "garbage", "no table", "unreadable table"])
+def test_an_old_database_without_readable_keys_adds_nothing_and_the_restore_goes_on(
+    older: str, settings: Settings, state: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    live = _live(settings)
+    keys = _kept_in(live)
+    if state == "missing":
+        live.unlink()
+    elif state == "garbage":
+        live.write_bytes(b"not a database " * 500)
+    elif state == "no table":
+        execute(live, "DROP TABLE media_mediakey")
+    else:
+        overwrite_pages(live, KEY_TABLE)
+
+    assert services.restore_backup(older, now=NOW)
+
+    assert _kept_in(live) == {}
+    if state == "unreadable table":  # the index still names them
+        assert all(str(UUID(key)) in caplog.text for key in keys)
+
+
+def test_an_old_key_that_cannot_be_read_is_logged_by_id_and_the_others_are_added(
+    older: str, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    live = _live(settings)
+    (bad, _), (good, sealed) = _kept_in(live).items()
+    execute(live, "UPDATE media_mediakey SET sealed = 'CANARY-PRIVATE' WHERE key = ?", bad)
+
+    assert services.restore_backup(older, now=NOW)
+
+    assert _kept_in(live) == {good: sealed}
+    assert str(UUID(bad)) in caplog.text
+    assert "CANARY-PRIVATE" not in caplog.text
+
+
+def _go_on_with(path: Path) -> None:
+    """The app starts on this database, with nothing opened yet."""
+    with closing(sqlite3.connect(path)) as restored:
+        restored.backup(connection.connection)
+    image_keys._identities.clear()
+
+
+def _changed_inside(sealed: bytes) -> bytes:
+    return sealed[:-4] + bytes(byte ^ 0xFF for byte in sealed[-4:])
+
+
+@pytest.fixture
+def opened(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """Every sealed key given to `open_secret`, which takes about 2 s each in real use."""
+    seen: list[bytes] = []
+    real = services.open_secret
+
+    def counting(data: bytes) -> bytes:
+        seen.append(data)
+        return real(data)
+
+    monkeypatch.setattr(services, "open_secret", counting)
+    return seen
+
+
+@pytest.mark.parametrize("state", ["changed", "empty", "too big"])
+def test_a_damaged_old_key_is_not_kept_and_never_stands_in_the_way_of_the_good_file(
+    older: str,
+    base: Path,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+    opened: list[bytes],
+    state: str,
+) -> None:
+    live = _live(settings)
+    (bad, good_bytes), (other, other_bytes) = _kept_in(live).items()
+    damaged = {
+        "changed": _changed_inside(good_bytes),
+        "empty": b"",
+        "too big": good_bytes.ljust(image_keys.MAX_KEY_FILE_SIZE + 1, b"\0"),
+    }[state]
+    execute(live, "UPDATE media_mediakey SET sealed = ? WHERE key = ?", damaged, bad)
+    opened.clear()
+
+    assert services.restore_backup(older, now=NOW)
+
+    assert (damaged in opened) == (state != "too big")  # that one is refused by its size alone
+    assert _kept_in(live) == {other: other_bytes}
+    assert str(UUID(bad)) in caplog.text
+    _go_on_with(live)
+    file = base / "PV-Media" / media.key_path(UUID(bad))
+    media.keep_keys(now=NOW)
+    assert not file.exists()  # the other computer can still put its good copy there
+    file.write_bytes(good_bytes)
+    media.keep_keys(now=NOW)
+    assert bytes(MediaKey.objects.get(pk=UUID(bad)).sealed) == good_bytes
+
+
+def test_an_old_key_is_not_kept_while_no_sync_key_here_opens_it(
+    older: str, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    live = _live(settings)
+    (locked, _), (other, other_bytes) = _kept_in(live).items()
+    identity = media_adapters.key_cipher.new_identity()
+    sealed = adapters.seal(identity.encode("ascii"), SECRET.replace("A", "B"))
+    execute(live, "UPDATE media_mediakey SET sealed = ? WHERE key = ?", sealed, locked)
+
+    assert services.restore_backup(older, now=NOW)
+
+    assert _kept_in(live) == {other: other_bytes}
+    assert str(UUID(locked)) in caplog.text
+
+
+def test_only_the_keys_the_backup_lacks_are_opened(
+    base: Path, settings: Settings, opened: list[bytes]
+) -> None:
+    _add()
+    name = services.backup_now(now=NOW)
+    _, lacking = _other_key(base)
+    media.keep_keys(now=NOW)
+    save_test_db(_live(settings))
+    opened.clear()
+
+    assert services.restore_backup(name, now=NOW)
+
+    assert opened == [lacking]
+    assert len(_kept_in(_live(settings))) == 2
+
+
+def test_each_old_key_gets_its_own_bytes_when_the_index_points_at_another_row(
+    older: str, settings: Settings
+) -> None:
+    live = _live(settings)
+    (one, sealed_one), (two, sealed_two) = _kept_in(live).items()
+    with writes_lost(live, KEY_INDEX):  # the index still has the two rows the other way round
+        for before, after in ((one, "swap"), (two, one), ("swap", two)):
+            execute(live, "UPDATE media_mediakey SET key = ? WHERE key = ?", after, before)
+
+    assert services.restore_backup(older, now=NOW)
+
+    assert _kept_in(live) == {one: sealed_two, two: sealed_one}
+
+
+def test_an_old_key_that_only_the_index_names_never_gets_the_bytes_of_another(
+    older: str, settings: Settings, caplog: pytest.LogCaptureFixture
+) -> None:
+    live = _live(settings)
+    (gone, sealed), (other, other_bytes) = _kept_in(live).items()
+    renamed = uuid4().hex
+    with writes_lost(live, KEY_INDEX):
+        execute(live, "UPDATE media_mediakey SET key = ? WHERE key = ?", renamed, gone)
+
+    assert services.restore_backup(older, now=NOW)
+
+    assert _kept_in(live) == {renamed: sealed, other: other_bytes}
+    assert str(UUID(gone)) in caplog.text
+
+
+def test_a_failing_hook_stops_neither_the_restore_nor_the_next_hook(
+    base: Path,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ran: list[datetime] = []
+
+    def broken(*, old: sqlite3.Connection, now: datetime) -> None:
+        raise OSError(f"cannot read {base} with {SECRET}")
+
+    name = services.backup_now(now=NOW)
+    save_test_db(_live(settings))
+    monkeypatch.setattr(hooks, "_hooks", {})
+    _register("broken", before_install=broken)
+    _register("next", before_install=lambda *, old, now: ran.append(now))
+
+    assert services.restore_backup(name, now=NOW)
+
+    assert ran == [NOW]
+    assert "broken" in caplog.text
+    assert SECRET not in caplog.text
+    assert str(base) not in caplog.text
 
 
 def test_the_page_counts_the_images_whose_key_is_not_kept_until_a_backup_keeps_it(

@@ -536,6 +536,18 @@ def _catch_up_candidate(
         raise BackupError("Không cập nhật được dữ liệu trong bản sao lưu đã chọn.") from None
 
 
+def _add_from_old_database(candidate: Path, *, now: datetime) -> None:
+    """Let the modules bring into the copy what neither it nor the bundles have. The old
+    database may be the very reason for the restore, so nothing here stops it."""
+    try:
+        with adapters.offline_database() as old:
+            if old is not None:
+                with adapters.restore_connection(candidate):
+                    hooks.run_before_install(old=old, now=now)
+    except (OSError, sqlite3.Error) as error:
+        logger.warning("the old database could not be opened (%s)", type(error).__name__)
+
+
 def _refuse_incomplete(caught_up: _CaughtUp) -> None:
     result = caught_up.result
     if result.lost:
@@ -639,6 +651,7 @@ def _restore(
                 )
                 if confirm is not None and not confirm(choice):
                     return False
+                _add_from_old_database(candidate, now=now)
                 _require_stopped_app()
                 adapters.install_restore(candidate, stamp=_local(now).strftime("%Y%m%d-%H%M%S"))
         except OSError, DatabaseError:
