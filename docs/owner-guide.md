@@ -358,6 +358,11 @@ hai máy kịp đồng bộ. App không tự chọn hộ anh.
 
 Khi nào: ổ cứng hỏng, cài lại Windows, hoặc lỡ tay làm hỏng dữ liệu.
 
+Trên máy mới, hoặc khi file dữ liệu đã hỏng, không cần bấm **Bật đồng bộ** trước: cài app và
+Google Drive, đợi Drive tải xong, rồi làm như dưới. Lúc đó danh sách có bản của mọi máy. Chọn bản
+của máy nào thì máy này trở thành máy đó, nên chỉ chọn máy đã hỏng hoặc không dùng nữa. Nếu app
+chưa thấy thư mục, thêm `--folder "G:\My Drive\PersonalVault"` (đường dẫn thật trên máy) vào cuối lệnh.
+
 1. Tắt app. Xem các bản sao lưu của máy này:
    ```powershell
    scripts\restore.cmd --list

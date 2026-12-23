@@ -744,7 +744,20 @@ A restore must work exactly when the database is gone, so it does not need sync 
 - With none or damaged: the folder is the kept one, else the first Google Drive folder found that holds a backup,
   or the one named with `--folder` (then kept); the key comes from its file there; `--list` shows the backups of every machine; the chosen file
   names the machine, checked against the owner inside it and its identity file in `PV-Sync`.
-- The command never opens the live file through Django (its system checks would), so a damaged one cannot stop it.
+- A kept folder that is gone or cannot be read stops the command, which names `--folder`: Google Drive may only not be
+  running, so no other folder is taken by itself. A known machine refuses `--folder` while its kept folder can be used (it changes
+  on the Đồng bộ page); when it cannot, that page may not open either, so a folder with a backup and the identity file of this very
+  machine is accepted and kept.
+- Without a known machine every key file must be readable: a bundle no key opens would count as damaged.
+- A bundle still waiting in the old database is compared with Drive and with the copy only inside the copy, once migrated. It is
+  sent only when it opens as this machine's bundle of that number. When it cannot be read, the command says so before "yes" only
+  if the copy does not hold it, and a refusal for missing numbers adds that waiting for Drive will not bring this one.
+  A number that is only a guess (table and index both damaged) never advises against waiting.
+- A number read from the old database counts only from 1 to 2³¹−1, and is looked for in the table and in its indexes: a damaged
+  index can miss a row without an error.
+- The command never opens the live file through Django (its system checks would), so a damaged one cannot stop it. While it works in
+  the copy no background thread starts (`shared/background.py`): its own connection would be the live file. The chunks replayed get
+  their vectors when the app next fills them.
 - Before "yes" it says that this computer becomes that machine, to be done only when the old one is dead or no longer
   used (two computers with one name break sync), and that a database already here is set aside, never deleted.
 - Afterwards sync is on under the old name, the owner signs in with the account of the backup, and the next sync
@@ -1185,7 +1198,7 @@ page** (S5b).
   `sensitive_variables` covers it as it covered the passphrase.
 - Known limits: a key is lost only when its file and every machine holding it are lost. Credential
   Manager holds about 15 keys; more are read from the files each time. Restoring onto a new machine from
-  the page is S8 (C9); the command needs turning on first, as today.
+  the page is S8 (C9); the command does it without turning sync on first.
 
 ### Turning on from the page (S5b)
 
@@ -1303,5 +1316,5 @@ này" when the ring holds one, "trong thư mục" when every one the ring holds 
 - The harness guard finds the real sync folder through `sync-folder.txt` (`config.env.prod_sync_dir`) and denies
   reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager (Claude's part, not the implementer's).
 - Known limits: Windows installed again with the old folder still in Drive cannot take back its old name and
-  backups from the page yet; a sync folder deleted for good, with no copy anywhere, has no button yet; restoring on a new or
-  empty folder is S7–S8.
+  backups from the page yet (S8; the restore command does); a sync folder deleted for good, with no copy anywhere, has no
+  button yet.

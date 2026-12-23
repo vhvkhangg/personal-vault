@@ -51,7 +51,7 @@ bundles, the login password.
   the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
 - **N3 The NSFW section**, three plans: **N3a** the admin opens without the PIN (done 2026-12-23); **N3b** normal and NSFW collections
   (done 2026-12-23); **N3c** the section in the API and its export (done 2026-12-23).
-- **N4 Restore** (rest of S7): **N4a** damaged or missing database, new computer (`nsfw-4a-restore.md`); **N4b** picture keys and
+- **N4 Restore** (rest of S7): **N4a** damaged or missing database, new computer (done 2026-12-23); **N4b** picture keys and
   the rare cases (`nsfw-4b-rare-cases.md`).
 - Then S8–S11 of `sync-safety.md`, unchanged but simpler, and **choosing per field in a conflict** (owner, 2026-12-22): added beside
   "Giữ bản máy này" and "Lấy bản máy kia", which stay.

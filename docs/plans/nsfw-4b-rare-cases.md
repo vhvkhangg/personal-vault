@@ -1,4 +1,4 @@
-# N4b — Picture keys of the old database, and three rare cases
+# N4b — Picture keys of the old database, and two rare cases
 
 **Goal.** Restoring an older backup loses no picture, leaves no false notice and no conflict that never ends. Runs after N4a. Checked against the code by Codex (2026-12-23).
 
@@ -21,13 +21,8 @@ H is held, and the laptop sends T again with base none and history X, P, H. T ap
 - **Rule**: an incoming version continues the held one when its base is the held rev **or its `earlier_revs` contains the held rev**. The direct case stays as it is; in the history case keep the incoming base and history as they came.
 - Not changed: siblings, stale versions, the same rev again. Tests: the path above with T applying and with T conflicting (T then takes the slot); a sibling whose history lacks H leaves the slot as it is.
 
-## 3. A thread on the wrong database (`assistant/vectors.py`)
-Replaying bundles into the copy writes chunks, and their commit starts the vector thread. Connections belong to a thread, so it opens the live database and can hold it while the files are swapped.
-- One context flag in `shared/` (a small module, `ContextVar` and context manager) takes the place of `_DEFER_VECTORS`; `defer_vectors()` and `adapters.restore_connection` both use it, `start_vectors` reads it. `sync` still imports nothing of `assistant`.
-- The chunks get their vectors when the app next fills them, as after an import. Test with a configured model and a fake worker: no thread starts during a restore, one does after an ordinary apply.
+For each of the two: write the failing test first. If a case cannot be reproduced, change nothing for it and report how you tried.
 
-For each of the three: write the failing test first. If a case cannot be reproduced, change nothing for it and report how you tried.
-
-Run the tests of `sync`, `media`, `assistant` and `backend/tests`, then lint, format, types, imports, messages.
+Run the tests of `sync`, `media` and `backend/tests`, then lint, format, types, imports, messages.
 
 **Done when** the tests pass. **Ask-first**: none (no migration, no format change). **Never** run with the real settings or data dir.
