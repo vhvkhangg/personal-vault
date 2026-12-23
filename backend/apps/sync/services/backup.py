@@ -27,11 +27,14 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, backups, hooks
-from apps.sync.models import BackupProblem, Machine
+from apps.sync.models import BackupProblem, Machine, ReceivedBundle
 from apps.sync.services import transfer
-from apps.sync.services.lock import using_folder
-from apps.sync.services.secrets import Keys, NotSetUp, require_keys
+from apps.sync.services.folder import SetupError, accepted_folder, check_folder
+from apps.sync.services.lock import changing_folder, using_folder
+from apps.sync.services.secrets import Keys, NotSetUp, read_key_sources, require_keys
+from apps.sync.services.setup import NotThisMachineFolder
 from apps.sync.services.transfer import (
+    NoIdentityFile,
     SameMachineName,
     SyncError,
     SyncFolderFailed,
@@ -43,6 +46,32 @@ logger = logging.getLogger("sync.backup")
 _running = threading.Lock()
 _BUSY_MESSAGE = "Đang sao lưu hoặc khôi phục; thử lại sau ít giây."
 _MAX_CLOCK_AHEAD = timedelta(hours=1)
+_LOCKED_MESSAGE = (
+    "Chương trình khác đang giữ file dữ liệu của app. Tắt nó (hoặc khởi động lại máy) rồi thử lại."
+)
+_HAS_FOLDER_MESSAGE = "Máy này đã có thư mục đồng bộ. Đổi nó ở trang Đồng bộ."
+_FOLDER_UNREADABLE_MESSAGE = (
+    "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại, hoặc chỉ rõ "
+    "thư mục sao lưu bằng --folder."
+)
+_NO_BACKUPS_MESSAGE = (
+    "Chưa thấy thư mục Google Drive có bản sao lưu. Mở Google Drive, đợi nó tải xong rồi thử "
+    "lại, hoặc chỉ rõ bằng --folder."
+)
+_NOT_LISTED_MESSAGE = (
+    "Không thấy bản sao lưu này trong thư mục đồng bộ. Xem tên các bản sao lưu bằng --list."
+)
+_FOLDER_NOT_KEPT_MESSAGE = (
+    "Không lưu được thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi thử lại."
+)
+_NO_KEYS_MESSAGE = (
+    "Chưa thấy chìa khóa để mở bản sao lưu. Đợi Google Drive tải xong, hoặc chép các file "
+    "PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
+)
+_NO_KEYS_NEW_PC_MESSAGE = f"{_NO_KEYS_MESSAGE} Đừng bấm “Bật đồng bộ”: máy sẽ thành một máy mới."
+_KEYS_INCOMPLETE_MESSAGE = (
+    "Chưa đọc được hết các file PV-Chia-khoa. Đợi Google Drive tải xong rồi thử lại."
+)
 
 
 class BackupError(Exception):
@@ -56,14 +85,29 @@ class BackupError(Exception):
 @dataclass(frozen=True)
 class BackupFile:
     name: str
+    machine: str
     local_time: datetime
     size: int
 
 
 @dataclass(frozen=True)
 class RestoreChoice:
+    """What the owner is told before "yes"."""
+
     backup: BackupFile
     given_up: range
+    takes_over: bool  # this computer becomes the backup's machine: it was not that one
+    sets_aside: bool  # a database is here, whole or not
+    is_machine_known: bool  # False: no old database to compare the sync folder with
+    is_waiting_lost: bool  # the old database alone holds an unsent bundle: it cannot be read
+
+
+@dataclass(frozen=True)
+class _CaughtUp:
+    result: transfer.CatchUp
+    # About a bundle that waits in the old database and cannot be read:
+    is_waiting_lost: bool  # it is not in the copy either
+    is_waiting_missing: bool  # a missing number is its own, and Drive has no such file
 
 
 class _CatchUp(Protocol):
@@ -112,29 +156,147 @@ def _file(folder: adapters.BackupFolder, name: str) -> BackupFile:
     parsed = backups.parse_backup_name(name)
     if parsed is None or parsed[0] != folder.machine:
         raise BackupError("Tên bản sao lưu không hợp lệ hoặc không thuộc máy này.")
-    return BackupFile(name, parsed[1], folder.size(name))
+    return BackupFile(name, *parsed, folder.size(name))
 
 
-def list_backups() -> list[BackupFile]:
-    """List this machine's backups, newest first, without opening their content."""
-    machine = Machine.objects.first()
-    if machine is None:
-        raise _problem(BackupProblem.NOT_SET_UP)
-    folder = _folder(machine.name)
+def _backups_in(folder: adapters.SyncFolder, *, machine: str | None = None) -> list[BackupFile]:
+    """The backups of `machine`, or of every machine, in `folder`, newest first; an `OSError`
+    surfaces."""
+    found = [
+        BackupFile(name, *parsed, folder.size(name))
+        for name in folder.names()
+        if (parsed := backups.parse_backup_name(name)) is not None and machine in (None, parsed[0])
+    ]
+    return sorted(found, key=lambda backup: (backup.local_time, backup.name), reverse=True)
+
+
+def list_backups(*, folder: str | None = None) -> list[BackupFile]:
+    """The backups this computer can restore, newest first, without opening their content or
+    the live database: its own, or those of every machine when no old database says which
+    machine it was. `folder` names where to look then."""
+    live = _known_machine()
+    if live is None:
+        return _find_backups(folder)[1]
+    machine = live.owner[0]
+    if not _uses_kept_folder(folder):
+        return _find_backups(folder, machine=machine)[1]
     try:
-        return [
-            _file(folder, name)
-            for name in reversed(folder.names())
-            if (parsed := backups.parse_backup_name(name)) is not None and parsed[0] == machine.name
-        ]
+        return _backups_in(_folder(machine), machine=machine)
     except OSError:
         raise _problem(BackupProblem.FOLDER) from None
 
 
-@sensitive_variables()
-def _backup_keys(*, repair: bool = True) -> Keys:
+def _known_machine() -> adapters.OfflineMachine | None:
+    """The machine of the live database, or None when it has none to tell (a new computer, a
+    damaged file). One that another program holds stops everything."""
+    live = adapters.offline_machine()
+    if live is adapters.NoMachine.LOCKED:
+        raise BackupError(_LOCKED_MESSAGE)
+    return live if isinstance(live, adapters.OfflineMachine) else None
+
+
+def _uses_kept_folder(named: str | None) -> bool:
+    """Whether a known machine restores from the folder it keeps. The owner may name another
+    one only while that cannot be used: the page that changes it may not open, since the
+    database may be damaged everywhere but in the machine's row."""
+    if _can_use_kept_folder():
+        if named is not None:
+            raise BackupError(_HAS_FOLDER_MESSAGE)
+        return True
+    if named is None:
+        raise BackupError(_FOLDER_UNREADABLE_MESSAGE)
+    return False
+
+
+def _can_use_kept_folder() -> bool:
     try:
-        return require_keys(repair=repair)
+        base = adapters.sync_base_dir()
+        if base is None:
+            return False
+        next(base.iterdir(), None)
+        for part in (adapters.BACKUP_FOLDER_NAME, adapters.FOLDER_NAME):
+            adapters.SyncFolder(base / part).names()
+    except OSError:
+        return False
+    return True
+
+
+def _folders_to_search() -> Iterator[Path]:
+    """The kept folder, then the ones found. A kept one that is gone or cannot be read is an
+    `OSError`: Google Drive may only not be running, so no other is taken in its place."""
+    kept = adapters.sync_base_dir()
+    if kept is not None:
+        yield kept
+    if settings.SYNC_DIR is not None:
+        return
+    for found in adapters.drive_finder.candidates():
+        try:
+            check_folder(found)
+        except SetupError:
+            continue
+        yield found
+
+
+def _find_backups(
+    named: str | None, *, machine: str | None = None
+) -> tuple[Path, list[BackupFile]]:
+    """Where to restore from without the folder in use, and what is there (of `machine`, when
+    known): the folder the owner named, else the first one that holds a backup. Keeps nothing."""
+    try:
+        for base in _folders_to_search() if named is None else [accepted_folder(named)]:
+            found = _backups_in(
+                adapters.SyncFolder(base / adapters.BACKUP_FOLDER_NAME), machine=machine
+            )
+            if found:
+                return base, found
+    except SetupError as error:
+        raise BackupError(error.public_message) from None
+    except OSError:
+        raise BackupError(_FOLDER_UNREADABLE_MESSAGE) from None
+    raise BackupError(_NO_BACKUPS_MESSAGE)
+
+
+@sensitive_variables()
+def _check_own_folder(base: Path, *, live: adapters.OfflineMachine) -> None:
+    """Refuse a folder that does not know this machine, as changing the folder on the page
+    does: its waiting bundle would be delivered there."""
+    machine, machine_id = live.owner
+    secret = _restore_keys(live, base=base).ring
+    folder = adapters.SyncFolder(base / adapters.FOLDER_NAME)
+    try:
+        if not transfer.holds_machine(folder, machine, machine_id, secret=secret):
+            raise NoIdentityFile(machine)
+    except SameMachineName:
+        raise BackupError(NotThisMachineFolder.public_message) from None
+    except SyncError as error:
+        raise BackupError(error.public_message) from None
+    except OSError:
+        raise BackupError(_FOLDER_UNREADABLE_MESSAGE) from None
+
+
+def _keep_folder_of(name: str, *, live: adapters.OfflineMachine | None, named: str | None) -> str:
+    """Keep the folder that holds backup `name` as this computer's own; the machine that made
+    it. Call it before the restore uses the folder (lock.py)."""
+    base, found = _find_backups(named, machine=None if live is None else live.owner[0])
+    machine = next((backup.machine for backup in found if backup.name == name), None)
+    if machine is None:
+        raise BackupError(_NOT_LISTED_MESSAGE)
+    if live is not None:
+        _check_own_folder(base, live=live)
+    try:
+        with changing_folder():
+            adapters.keep_base_dir(base)
+    except SyncError as error:
+        raise BackupError(error.public_message) from None
+    except OSError:
+        raise BackupError(_FOLDER_NOT_KEPT_MESSAGE) from None
+    return machine
+
+
+@sensitive_variables()
+def _backup_keys() -> Keys:
+    try:
+        return require_keys()
     except NotSetUp:
         raise _problem(BackupProblem.NOT_SET_UP) from None
     except SyncFolderFailed:
@@ -284,16 +446,40 @@ def _require_stopped_app() -> None:
 
 
 @sensitive_variables()
-def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> tuple[bool, bool]:
+def _restore_keys(live: adapters.OfflineMachine | None, *, base: Path | None = None) -> Keys:
+    """The keys known here and in `base` (by default the folder in use); writes none.
+
+    Without the old database, or without keys of its own, every key file must be read: a bundle
+    that no key opens counts as damaged, and it may be the one that shows the copy is outdated."""
+    sources = read_key_sources(base)
+    loaded = sources.to_keys()
+    has_part_of_them = loaded is not None and not sources.ring_keys
+    if not sources.is_complete and (live is None or has_part_of_them):
+        raise BackupError(_KEYS_INCOMPLETE_MESSAGE)
+    if loaded is not None:
+        return loaded
+    if not sources.is_complete:
+        raise _problem(BackupProblem.FOLDER)
+    raise BackupError(_NO_KEYS_NEW_PC_MESSAGE if live is None else _NO_KEYS_MESSAGE)
+
+
+@sensitive_variables()
+def _check_schema(
+    path: Path, *, machine: str, live: adapters.OfflineMachine | None, secret: str
+) -> tuple[bool, bool]:
+    """Whether the copy needs migrating, and whether it is the machine of the old database."""
     if not adapters.database_copy.is_intact(path):
         raise _problem(BackupProblem.DAMAGED_COPY)
     try:
-        machine, local_id = live.owner
         applied, machine_id = adapters.prepare_restore(path, machine=machine)
-        if not check_restored_owner(machine, machine_id, secret=secret) and machine_id != local_id:
+        is_same_machine = live is not None and machine_id == live.owner[1]
+        if not check_restored_owner(machine, machine_id, secret=secret) and not is_same_machine:
+            if live is None:
+                raise NoIdentityFile(machine)
             raise BackupError("Chưa thấy file định danh của máy này trong thư mục đồng bộ.")
     except adapters.ForeignBackup, SameMachineName:
-        raise BackupError("Cơ sở dữ liệu trong bản sao lưu không thuộc máy này.") from None
+        owner = f"máy “{machine}”" if live is None else "máy này"
+        raise BackupError(f"Cơ sở dữ liệu trong bản sao lưu không thuộc {owner}.") from None
     except SyncError as error:
         raise BackupError(error.public_message) from None
     except sqlite3.DatabaseError, ValueError:
@@ -302,22 +488,77 @@ def _check_schema(path: Path, *, live: adapters.OfflineMachine, secret: str) -> 
     project_apps = {app.label for app in apps.get_app_configs() if app.name.startswith("apps.")}
     if any(key[0] in project_apps and key not in known for key in applied):
         raise BackupError("Bản sao lưu dùng phiên bản app mới hơn; hãy cập nhật app trước.")
-    return not known.keys() <= applied, machine_id == local_id
+    return not known.keys() <= applied, is_same_machine
 
 
 @sensitive_variables()
 def _catch_up_candidate(
-    path: Path, *, secret: str, now: datetime, through: int, migrate: bool, catch_up: _CatchUp
-) -> transfer.CatchUp:
+    path: Path,
+    *,
+    secret: str,
+    now: datetime,
+    old: adapters.OfflineMachine | None,
+    migrate: bool,
+    catch_up: _CatchUp,
+) -> _CaughtUp:
+    """Bring the copy up to date; `old` is the old database when it is the same machine's."""
     try:
         with adapters.restore_connection(path):
             if migrate:
                 call_command("migrate", interactive=False, verbosity=0)
-            return catch_up(secret=secret, now=now, through=through)
+            if old is None:
+                return _CaughtUp(catch_up(secret=secret, now=now, through=0), False, False)
+            machine, number = old.owner[0], old.waiting_number
+            is_damaged = old.is_outgoing_damaged
+            if old.outgoing is not None:
+                is_damaged = not transfer.deliver_offline_outgoing(
+                    machine, sequence=number, data=old.outgoing[1], secret=secret
+                )
+            # Asked first: catching up changes the copy's numbers. A copy at or past a number
+            # holds what that bundle carried.
+            is_in_copy = 0 < number <= Machine.objects.get().sequence
+            result = catch_up(secret=secret, now=now, through=old.sequence)
+            came_back = ReceivedBundle.objects.filter(
+                machine=machine, sequence=number, given_up_at__isnull=True
+            )
+            return _CaughtUp(
+                result,
+                is_waiting_lost=is_damaged and not is_in_copy and not came_back.exists(),
+                # Never on a guessed number: that bundle may have been delivered long ago.
+                is_waiting_missing=is_damaged
+                and old.is_waiting_number_read
+                and any(first <= number <= last for first, last in result.lost_runs)
+                and not transfer.has_own_file(machine, number),
+            )
     except SyncError as error:
         raise BackupError(error.public_message) from None
     except DatabaseError, CommandError, InconsistentMigrationHistory:
         raise BackupError("Không cập nhật được dữ liệu trong bản sao lưu đã chọn.") from None
+
+
+def _refuse_incomplete(caught_up: _CaughtUp) -> None:
+    result = caught_up.result
+    if result.lost:
+        numbers = ", ".join(result.lost)
+        message = (
+            f"Thiếu hoặc không đọc được gói đồng bộ của máy này: {numbers}. "
+            "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi "
+            "thử lại trước khi bỏ hẳn. "
+            "Nếu các gói này đã mất hẳn, chạy lại lệnh với --give-up."
+        )
+        if caught_up.is_waiting_missing:
+            message += (
+                " Có một gói đang chờ gửi trong dữ liệu cũ không đọc được và chưa lên Google "
+                "Drive: đợi cũng không có gói này."
+            )
+        raise BackupError(message)
+    if result.waiting:  # for a bundle of the other machine: giving up ours would not help
+        numbers = ", ".join(result.waiting)
+        raise BackupError(
+            f"Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: {numbers}. "
+            "Đợi hoặc khôi phục file của máy kia trên Google Drive, hoặc chọn bản sao lưu "
+            "mới hơn."
+        )
 
 
 def restore_backup(
@@ -325,8 +566,11 @@ def restore_backup(
     *,
     now: datetime,
     confirm: Callable[[RestoreChoice], bool] | None = None,
+    folder: str | None = None,
 ) -> bool:
-    return _restore(name, now=now, confirm=confirm, catch_up=transfer.restore_catchup)
+    return _restore(
+        name, now=now, confirm=confirm, folder=folder, catch_up=transfer.restore_catchup
+    )
 
 
 def restore_backup_giving_up(
@@ -334,8 +578,11 @@ def restore_backup_giving_up(
     *,
     now: datetime,
     confirm: Callable[[RestoreChoice], bool] | None = None,
+    folder: str | None = None,
 ) -> bool:
-    return _restore(name, now=now, confirm=confirm, catch_up=transfer.restore_catchup_giving_up)
+    return _restore(
+        name, now=now, confirm=confirm, folder=folder, catch_up=transfer.restore_catchup_giving_up
+    )
 
 
 @sensitive_variables()
@@ -344,20 +591,24 @@ def _restore(
     *,
     now: datetime,
     confirm: Callable[[RestoreChoice], bool] | None,
+    folder: str | None,
     catch_up: _CatchUp,
 ) -> bool:
     # Pattern: Strategy — choose how the offline copy handles a lost own bundle.
+    _require_stopped_app()
+    # Before anything can refuse: what a crash left is a plain copy, and may fill the disk.
+    _clear_staging(now=now)
+    live = _known_machine()
+    if live is not None and _uses_kept_folder(folder):
+        machine = live.owner[0]
+    else:
+        machine = _keep_folder_of(name, live=live, named=folder)
     with _one_backup_operation():
-        _require_stopped_app()
-        _clear_staging(now=now)
-        live = adapters.offline_machine()
-        if live is None:
-            raise _problem(BackupProblem.NOT_SET_UP)
-        folder = _folder(live.owner[0])  # first: a gone folder also hides the key files
-        secret = _backup_keys(repair=False).ring
+        source = _folder(machine)  # first: a gone folder also hides the key files
+        secret = _restore_keys(live).ring
         try:
-            found = _file(folder, name)
-            data = _opened(folder, name, secret=secret)
+            found = _file(source, name)
+            data = _opened(source, name, secret=secret)
         except OSError:
             raise BackupError("Không đọc được file sao lưu đã chọn.") from None
         try:
@@ -366,49 +617,27 @@ def _restore(
             ) as directory:
                 candidate = Path(directory) / "copy.sqlite3"
                 candidate.write_bytes(data)
-                migrate, same_machine = _check_schema(candidate, live=live, secret=secret)
-                through = live.sequence if same_machine else 0
-                if same_machine and live.outgoing is not None:
-                    copy_outgoing = adapters.offline_outgoing(candidate)
-                    if (
-                        copy_outgoing is not None
-                        and copy_outgoing[0] == live.outgoing[0]
-                        and copy_outgoing[1] != live.outgoing[1]
-                    ):
-                        raise BackupError(
-                            transfer.SupersededBackup(copy_outgoing[0]).public_message
-                        )
-                    try:
-                        transfer.deliver_offline_outgoing(
-                            live.owner[0],
-                            sequence=live.outgoing[0],
-                            data=live.outgoing[1],
-                            secret=secret,
-                        )
-                    except SyncError as error:
-                        raise BackupError(error.public_message) from None
-                result = _catch_up_candidate(
+                migrate, is_same_machine = _check_schema(
+                    candidate, machine=machine, live=live, secret=secret
+                )
+                caught_up = _catch_up_candidate(
                     candidate,
                     secret=secret,
                     now=now,
-                    through=through,
+                    old=live if is_same_machine else None,
                     migrate=migrate,
                     catch_up=catch_up,
                 )
-                if result.lost:
-                    numbers = ", ".join(result.lost)
-                    raise BackupError(
-                        f"Thiếu hoặc không đọc được gói đồng bộ của máy này: {numbers}. "
-                        "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi "
-                        "thử lại trước khi bỏ hẳn. "
-                        "Nếu các gói này đã mất hẳn, chạy lại lệnh với --give-up."
-                    )
-                if result.waiting:
-                    numbers = ", ".join(result.waiting)
-                    raise BackupError(
-                        f"Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: {numbers}."
-                    )
-                if confirm is not None and not confirm(RestoreChoice(found, result.given_up)):
+                _refuse_incomplete(caught_up)
+                choice = RestoreChoice(
+                    backup=found,
+                    given_up=caught_up.result.given_up,
+                    takes_over=not is_same_machine,
+                    sets_aside=adapters.has_live_database(),
+                    is_machine_known=live is not None,
+                    is_waiting_lost=caught_up.is_waiting_lost,
+                )
+                if confirm is not None and not confirm(choice):
                     return False
                 _require_stopped_app()
                 adapters.install_restore(candidate, stamp=_local(now).strftime("%Y%m%d-%H%M%S"))

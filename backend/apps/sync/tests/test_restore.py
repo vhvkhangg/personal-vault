@@ -380,8 +380,12 @@ def test_restore_waits_when_an_own_bundle_would_replace_a_peer_conflict(
     path = drive / bundle.bundle_file_name("laptop", 2)
     sealed = path.read_bytes()
     path.unlink()
-    with pytest.raises(CommandError, match=r"chưa xử lý được.*000003\.$"):
+    with pytest.raises(CommandError) as refused:
         call_command("restore_backup", name, "--yes", *flags, stdout=StringIO())
+    assert str(refused.value) == (
+        "Thiếu hoặc chưa xử lý được gói đồng bộ của máy này: 000003. Đợi hoặc khôi phục file của "
+        "máy kia trên Google Drive, hoặc chọn bản sao lưu mới hơn."
+    )
 
     path.write_bytes(sealed)
     assert services.restore_backup(name, now=NOW)

@@ -34,6 +34,10 @@ PRIVATE = PrivacyMode.PRIVATE
 PAGE = "/admin/sync/machine/"
 FOLDER_ERROR = "Không đọc hoặc ghi được thư mục đồng bộ."
 BACKUP_FOLDER_ERROR = "Không đọc, ghi hoặc dọn được thư mục sao lưu trong thư mục đồng bộ."
+RESTORE_FOLDER_ERROR = (
+    "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại, hoặc chỉ rõ "
+    "thư mục sao lưu bằng --folder."
+)
 
 
 @pytest.fixture
@@ -337,13 +341,12 @@ def test_an_unreadable_folder_without_a_local_key_is_not_called_not_turned_on(
     ):
         with pytest.raises(services.SyncFolderFailed):
             use()
-    for back_up in (
-        lambda: services.backup_now(now=NOW),
-        lambda: services.restore_backup(name, now=NOW),
-    ):
-        with pytest.raises(services.BackupError) as failed:
-            back_up()
-        assert str(failed.value) == BACKUP_FOLDER_ERROR
+    with pytest.raises(services.BackupError) as failed:
+        services.backup_now(now=NOW)
+    assert str(failed.value) == BACKUP_FOLDER_ERROR
+    with pytest.raises(services.BackupError) as failed:
+        services.restore_backup(name, now=NOW)
+    assert str(failed.value) == RESTORE_FOLDER_ERROR
 
 
 def _block_key_files(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
@@ -437,7 +440,7 @@ def test_restoring_with_the_folder_gone_is_the_folder_error(
     rmtree(on)
     with pytest.raises(services.BackupError) as failed:
         services.restore_backup(name, now=NOW)
-    assert str(failed.value) == BACKUP_FOLDER_ERROR
+    assert str(failed.value) == RESTORE_FOLDER_ERROR
 
 
 @pytest.mark.django_db(transaction=True)

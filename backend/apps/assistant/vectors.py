@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from math import hypot, isfinite
 from threading import Lock, Thread
@@ -31,12 +30,12 @@ from apps.assistant.adapters import (
 from apps.assistant.chunking import embed_text
 from apps.assistant.models import Chunk
 from apps.assistant.selectors import visible_chunks
+from shared.background import hold_background_work, is_background_work_held
 
 _LOG = logging.getLogger(__name__)
 _BATCH = 16
 _RUN = Lock()
 _STATE = Lock()
-_DEFER_VECTORS = ContextVar("defer_vectors", default=False)
 _problem: str | None = None
 _rescan = False
 
@@ -84,11 +83,8 @@ def embed_pending(*, embedder: Embedder) -> int:
 @contextmanager
 def defer_vectors() -> Iterator[None]:
     """Let the evaluation scan hand its work to the synchronous pass."""
-    token = _DEFER_VECTORS.set(True)
-    try:
+    with hold_background_work():
         yield
-    finally:
-        _DEFER_VECTORS.reset(token)
 
 
 def embed_now(*, embedder: Embedder) -> int:
@@ -172,7 +168,7 @@ def _worker() -> None:
 
 def start_vectors() -> Thread | None:
     global _rescan
-    if settings.OLLAMA_URL is None or _DEFER_VECTORS.get():
+    if settings.OLLAMA_URL is None or is_background_work_held():
         return None
     with _STATE:
         if not _RUN.acquire(blocking=False):

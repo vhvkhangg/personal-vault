@@ -1,4 +1,5 @@
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from email.message import Message
 from hashlib import sha256
 from http.client import HTTPException
@@ -6,6 +7,7 @@ from io import BytesIO
 from json import loads
 from pathlib import Path
 from socket import socket
+from sqlite3 import connect
 from threading import Event, Thread
 from typing import NoReturn
 from urllib.error import HTTPError, URLError
@@ -13,15 +15,24 @@ from urllib.request import Request
 from uuid import UUID
 
 import pytest
+from django.db import connection, transaction
 from django.test import override_settings
 
 from apps.assistant import adapters, indexing, vectors
 from apps.assistant.models import Chunk
-from apps.assistant.tests.entries import NOW, PRIVATE, STORY, entry, leftover_chunk
+from apps.assistant.tests.entries import (
+    NOW,
+    PRIVATE,
+    STORY,
+    entry,
+    leftover_chunk,
+    receive_mark,
+)
 from apps.assistant.tests.ollama import Endpoint, ollama_stub
 from apps.assistant.tests.test_retrieval import scan
 from apps.reader.models import Page
 from apps.reader.scan_hooks import ScannedText
+from apps.sync import adapters as sync_adapters
 from apps.vault.services import set_nsfw
 
 
@@ -522,6 +533,40 @@ def test_only_one_thread_runs_and_clean_run_clears_error(
         assert next_worker is not None
         next_worker.join(5)
         assert vectors.vector_status() == vectors.VectorStatus(False, None)
+
+
+def test_a_restore_into_a_copy_starts_no_worker_and_an_ordinary_apply_does(
+    monkeypatch: pytest.MonkeyPatch, vector_worker_db: Callable[[], None], tmp_path: Path
+) -> None:
+    """The worker's own connection would be the live database, not the copy."""
+    runs: list[int] = []
+
+    class Ready:
+        def __init__(self) -> None:
+            runs.append(1)
+
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            return [[1.0]] * len(texts)
+
+    monkeypatch.setattr(vectors, "default_embedder", Ready)
+    story = entry(STORY, "Truyện CANARY-PRIVATE", nsfw=True)
+    connection.ensure_connection()
+    assert connection.connection is not None
+    copy = tmp_path / "copy.sqlite3"
+    with closing(connect(copy)) as out:
+        connection.connection.backup(out)
+
+    with override_settings(OLLAMA_URL="http://127.0.0.1:11434"):
+        with sync_adapters.restore_connection(copy), transaction.atomic():
+            receive_mark(story, nsfw=False)
+            assert Chunk.objects.exists()
+        vector_worker_db()
+        assert runs == []
+
+        with transaction.atomic():
+            receive_mark(story, nsfw=False)
+        vector_worker_db()
+        assert runs == [1]
 
 
 @pytest.mark.usefixtures("vector_worker_db")

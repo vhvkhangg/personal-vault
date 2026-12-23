@@ -73,6 +73,22 @@ class SameMachineName(SyncError):
     public_message = "Một máy khác cũng dùng tên máy này: đổi tên khác ở trang Đồng bộ."
 
 
+class NoIdentityFile(SyncError):
+    """Without the old database only this file tells the machine of a backup from another
+    one of the same name."""
+
+    public_message = (
+        "Chưa thấy file {file} trong thư mục PV-Sync. Đợi Google Drive tải xong rồi thử lại; "
+        "nếu file đã bị xóa, lấy lại từ thùng rác của Google Drive."
+    )
+
+    def __init__(self, machine: str) -> None:
+        self.public_message = type(self).public_message.format(
+            file=bundle.machine_file_name(machine)
+        )
+        super().__init__(self.public_message)
+
+
 class PassphraseChanged(SyncError):
     public_message = (
         "Chưa mở được file nhận diện của máy này bằng các chìa khóa đang có. Google Drive "
@@ -124,6 +140,7 @@ class OutgoingFileState(StrEnum):
 @dataclass(frozen=True)
 class CatchUp:
     lost: tuple[str, ...] = ()
+    lost_runs: tuple[tuple[int, int], ...] = ()  # the same, as (first, last)
     waiting: tuple[str, ...] = ()
     given_up: range = range(0)
 
@@ -684,13 +701,45 @@ def inspect_outgoing_file(
 
 
 @sensitive_variables()
-def deliver_offline_outgoing(machine: str, *, sequence: int, data: bytes, secret: str) -> None:
+def _is_bundle_of(machine: str, sequence: int, data: bytes, *, secret: str) -> bool:
+    try:
+        _open_checked(data, machine=machine, sequence=sequence, secret=secret)
+    except bundle.BundleError:
+        return False
+    return True
+
+
+def has_own_file(machine: str, sequence: int) -> bool:
+    """Whether `PV-Sync` lists this bundle, readable or not."""
+    folder = require_folder()
+    with folder_errors():
+        return bundle.bundle_file_name(machine, sequence) in folder.names()
+
+
+@sensitive_variables()
+def deliver_offline_outgoing(machine: str, *, sequence: int, data: bytes, secret: str) -> bool:
     """Deliver a finished push left in the live DB to PV-Sync before restore catch-up.
 
-    Same bytes already present: no-op. Another bundle of ours at the same number: refuse
-    with SameMachineName. Unreadable file at the same number: leave it alone so catch-up
-    reports that number lost as usual.
+    Runs in the copy's connection, once migrated: telling one bundle from another reads the
+    applied migrations, and those of the live database may be damaged. False when `data` is
+    not known to be this machine's bundle `sequence` (SQLite reads a bad page inside a row
+    without an error): it is then neither compared nor sent.
+
+    Another bundle in the copy under this number: SupersededBackup. Same bytes already in
+    PV-Sync: no-op. Another bundle of ours there: SameMachineName. Unreadable file there:
+    leave it alone so catch-up reports that number lost as usual.
     """
+    if not _is_bundle_of(machine, sequence, data, secret=secret):
+        return False
+    in_copy = OutgoingBundle.objects.filter(sequence=sequence).first()
+    if in_copy is not None and bytes(in_copy.data) != data:
+        raise SupersededBackup(sequence)
+    _deliver(machine, sequence=sequence, data=data, secret=secret)
+    return True
+
+
+@sensitive_variables()
+def _deliver(machine: str, *, sequence: int, data: bytes, secret: str) -> None:
     folder = require_folder()
     state = inspect_outgoing_file(
         folder, machine=machine, sequence=sequence, data=data, secret=secret
@@ -738,7 +787,8 @@ def restore_catchup(*, secret: str, now: datetime, through: int) -> CatchUp:
     opened, lost = _scan_own(session, through=through)
     if lost:
         return CatchUp(
-            lost=_lost_ranges(lost, through=through, highest_opened=max(opened, default=0))
+            lost=_lost_ranges(lost, through=through, highest_opened=max(opened, default=0)),
+            lost_runs=tuple(lost),
         )
     waiting = _replay_restore(session, opened.values(), now=now)
     if waiting:

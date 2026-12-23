@@ -121,12 +121,6 @@ def store_ring(ring_keys: list[str], file_key_set: set[str]) -> None:
 
 
 @sensitive_variables()
-def known_keys() -> Keys | None:
-    """Read-only union of Credential Manager and readable key files, ordered."""
-    return read_key_sources().to_keys()
-
-
-@sensitive_variables()
 def load_keys() -> Keys | None:
     """Read known keys and, once a Machine exists, repair missing key files and the ring."""
     sources = read_key_sources()
@@ -154,10 +148,10 @@ def load_keys() -> Keys | None:
 
 
 @sensitive_variables()
-def require_keys(*, repair: bool = True) -> Keys:
+def require_keys() -> Keys:
     """The keys of a machine that is set up, or why there are none: a folder or a key file
     that could not be read is the folder error, never "not set up"."""
-    loaded = load_keys() if repair else known_keys()
+    loaded = load_keys()
     if loaded is not None:
         return loaded
     raise NotSetUp if read_key_sources().is_complete else SyncFolderFailed

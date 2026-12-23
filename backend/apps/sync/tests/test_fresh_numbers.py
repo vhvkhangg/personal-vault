@@ -650,9 +650,10 @@ def test_refused_or_waiting_restore_leaves_fresh_from_unchanged(
     # restore_backup_giving_up both refuse and leave fresh_from untouched.
     file_two = drive / bundle.bundle_file_name("laptop", 2)
     file_two.unlink()
-    with pytest.raises(services.BackupError, match=r"chưa xử lý được.*000003\.$"):
+    waits = r"chưa xử lý được.*000003\. Đợi hoặc khôi phục file của máy kia .* mới hơn\.$"
+    with pytest.raises(services.BackupError, match=waits):
         services.restore_backup(backup_name, now=NOW)
-    with pytest.raises(services.BackupError, match=r"chưa xử lý được.*000003\.$"):
+    with pytest.raises(services.BackupError, match=waits):
         services.restore_backup_giving_up(backup_name, now=NOW)
     assert restore_files.read_bytes() == before_bytes
     assert Machine.objects.get().fresh_from == 0

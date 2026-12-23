@@ -25,6 +25,7 @@ from apps.media.tests.factories import drop_copies, picture_bytes, private_pictu
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
 from apps.sync.models import Machine, SyncProblem
+from apps.sync.services.secrets import read_key_sources
 from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from shared.privacy import PrivacyMode
 
@@ -397,12 +398,12 @@ def test_opening_without_any_key_says_why(
 
 
 @pytest.mark.django_db
-def test_known_keys_uses_first_line_for_sealing_only_when_folder_is_unset(
+def test_reading_keys_uses_first_line_for_sealing_only_when_folder_is_unset(
     keys: FakeKeys, settings: Settings
 ) -> None:
     settings.SYNC_DIR = None
     keys.set(K1)
-    assert services.known_keys() == services.Keys(ring=K1, sealing=K1)
+    assert read_key_sources().to_keys() == services.Keys(ring=K1, sealing=K1)
     assert services.load_keys() == services.Keys(ring=K1, sealing=K1)
 
 
@@ -593,21 +594,21 @@ def test_key_file_helpers_refuse_non_generated_key_without_leaking_secret() -> N
 
 
 @pytest.mark.django_db
-def test_known_keys_reads_files_handles_unreadable_folder_and_returns_none_when_empty(
+def test_reading_keys_reads_files_handles_unreadable_folder_and_returns_none_when_empty(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
 ) -> None:
-    assert services.known_keys() is None
+    assert read_key_sources().to_keys() is None
     assert services.load_keys() is None
     adapters.write_key_file(drive.parent, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
-    assert services.known_keys() == services.Keys(ring=K1, sealing=K1)
+    assert read_key_sources().to_keys() == services.Keys(ring=K1, sealing=K1)
     assert keys.get() is None  # read-only: never writes Credential Manager
 
     blocked = tmp_path / "blocked-file"
     blocked.write_text("not a dir", encoding="utf-8")
     settings.SYNC_DIR = blocked
-    assert services.known_keys() is None
+    assert read_key_sources().to_keys() is None
     keys.set(K2)
-    assert services.known_keys() == services.Keys(ring=K2, sealing=None)
+    assert read_key_sources().to_keys() == services.Keys(ring=K2, sealing=None)
 
     settings.SYNC_DIR = None
     keys.stored = None

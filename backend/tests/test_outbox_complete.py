@@ -156,7 +156,7 @@ NOT_WRITES = {
     "recoverable_unsent_changes": "a read of unsent outbox rows that are not deliberate resends",
     "ask_resend": "records a local recovery request",
     "check_machine_name": "a check", "check_folder_passphrase": "a check",
-    "known_keys": "local key read", "load_keys": "local key read and repair",
+    "load_keys": "local key read and repair",
     "backup_if_due": "backs up the database and records local status",
     "backup_now": "same as backup_if_due",
     "list_backups": "a read", "note_unexpected_failure": "records a local sync problem",

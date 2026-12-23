@@ -1,0 +1,77 @@
+"""Database files as a bad disk or another program leaves them."""
+
+from __future__ import annotations
+
+import _winapi
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+from django.db import connection
+
+RECEIVED_TABLE = "type = 'table' AND name = 'sync_receivedbundle'"
+RECEIVED_INDEXES = "type = 'index' AND tbl_name = 'sync_receivedbundle'"
+OUTGOING_TABLE = "type = 'table' AND name = 'sync_outgoingbundle'"
+OUTGOING_INDEXES = "type = 'index' AND tbl_name = 'sync_outgoingbundle'"
+MACHINE_TABLE = "type = 'table' AND name = 'sync_machine'"
+
+
+def save_test_db(path: Path) -> None:
+    """The test database as a file of its own."""
+    connection.ensure_connection()
+    assert connection.connection is not None
+    with closing(sqlite3.connect(path)) as out:
+        connection.connection.backup(out)
+
+
+def execute(path: Path, sql: str, *values: object) -> None:
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute(sql, values)
+
+
+def _first_pages(path: Path, *conditions: str) -> tuple[int, list[int]]:
+    """The page size, and where the first page of each matching table or index starts."""
+    with closing(sqlite3.connect(path)) as db:
+        size = db.execute("PRAGMA page_size").fetchone()[0]
+        pages = [
+            row[0]
+            for condition in conditions
+            for row in db.execute(
+                f"SELECT rootpage FROM sqlite_master WHERE {condition}"  # noqa: S608 - constants
+            )
+        ]
+    assert len(pages) >= len(conditions)
+    return size, [(page - 1) * size for page in pages]
+
+
+def overwrite_pages(path: Path, *conditions: str) -> None:
+    """Fill the first page of each matching table or index with 0xFF, as a bad sector would."""
+    size, starts = _first_pages(path, *conditions)
+    with path.open("r+b") as file:
+        for start in starts:
+            file.seek(start)
+            file.write(b"\xff" * size)
+
+
+@contextmanager
+def writes_lost(path: Path, *conditions: str) -> Iterator[None]:
+    """What is written meanwhile never reaches these pages. Each stays well formed, so SQLite
+    reads the table or the index without the new row and without an error."""
+    size, starts = _first_pages(path, *conditions)
+    before = path.read_bytes()
+    yield
+    with path.open("r+b") as file:
+        for start in starts:
+            file.seek(start)
+            file.write(before[start : start + size])
+
+
+@contextmanager
+def held_without_sharing(path: Path) -> Iterator[None]:
+    """Another program has the file open and lets nobody else in."""
+    handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+    try:
+        yield
+    finally:
+        _winapi.CloseHandle(handle)

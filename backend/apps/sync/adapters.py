@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import socket
 import sqlite3
 import stat
 import sys
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -32,7 +33,7 @@ from enum import StrEnum
 from pathlib import Path
 from shutil import copyfile, rmtree
 from tempfile import TemporaryDirectory
-from typing import Protocol
+from typing import Protocol, TypeGuard
 
 import keyring
 from django.conf import settings
@@ -42,7 +43,8 @@ from django.views.decorators.debug import sensitive_variables
 from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 
 from apps.sync import keys as sync_keys
-from apps.sync.backups import parse_backup_name
+from apps.sync.backups import MACHINE_NAME_PATTERN, parse_backup_name
+from shared.background import hold_background_work
 from shared.files import write_new_file
 from shared.sync_folder import (
     folders_overlap,
@@ -425,6 +427,9 @@ class SyncFolder:
             next(self.path.parent.iterdir(), None)
         return []
 
+    def size(self, name: str) -> int:
+        return (self.path / name).stat().st_size
+
     def read(self, name: str) -> bytes:
         return (self.path / name).read_bytes()
 
@@ -447,9 +452,6 @@ class BackupFolder(SyncFolder):
     def __init__(self, path: Path, *, machine: str) -> None:
         super().__init__(path)
         self.machine = machine
-
-    def size(self, name: str) -> int:
-        return (self.path / name).stat().st_size
 
     def delete(self, name: str) -> None:
         parsed = parse_backup_name(name)
@@ -525,68 +527,211 @@ type BackupOwner = tuple[str, uuid.UUID]
 @dataclass(frozen=True)
 class OfflineMachine:
     owner: BackupOwner
-    sequence: int
+    sequence: int  # the highest own bundle number that can still be read
     outgoing: tuple[int, bytes] | None = field(default=None, repr=False)
+    is_outgoing_damaged: bool = False  # a bundle waits, or may wait, but it cannot be read
+    waiting_number: int = 0  # of the waiting bundle, damaged or not; 0: none, or not known
+    is_waiting_number_read: bool = False  # False: a guess, the last number sent
 
 
-def offline_machine() -> OfflineMachine | None:
+class NoMachine(StrEnum):
+    """Why the live database names no machine."""
+
+    NONE = "none"  # no file, or no machine in it
+    DAMAGED = "damaged"
+    LOCKED = "locked"  # another program holds it, or nobody can tell: never called damaged
+
+
+def has_live_database() -> bool:
+    return _is_there(_live_database())
+
+
+def offline_machine() -> OfflineMachine | NoMachine:
+    """The machine of the live database, read without Django and without changing a byte."""
     # Opening the live WAL can create or change shared-memory files. Read an offline
     # copy when a WAL survived shutdown so both it and the original DB stay untouched.
     live = _live_database()
     wal = live.with_name(live.name + "-wal")
     try:
-        if not wal.exists():
+        has_live, has_wal, _ = [
+            _can_open(live.with_name(live.name + suffix)) for suffix in ("", "-wal", "-shm")
+        ]
+        if not has_live:
+            return NoMachine.NONE
+        if not has_wal:
             return _offline_machine(f"{live.as_uri()}?immutable=1")
         with TemporaryDirectory(prefix=_IDENTITY_TEMP_PREFIX, dir=live.parent) as directory:
             copy = Path(directory) / live.name
             copyfile(live, copy)
             copyfile(wal, copy.with_name(wal.name))
             return _offline_machine(f"{copy.as_uri()}?mode=ro")
-    except OSError, sqlite3.DatabaseError, ValueError:
-        return None
+    except OSError:
+        return NoMachine.LOCKED
+    except sqlite3.Error as error:
+        return NoMachine.DAMAGED if _is_damage(error) else NoMachine.LOCKED
 
 
-def _offline_machine(uri: str) -> OfflineMachine | None:
+def _can_open(path: Path) -> bool:
+    """False when there is no such file; any other `OSError` surfaces (`Path.exists` hides it)."""
+    try:
+        with path.open("rb", buffering=0):
+            return True
+    except FileNotFoundError:
+        return False
+
+
+def _is_damage(error: sqlite3.Error) -> bool:
+    """By the code (its low byte), never the text; an error without one proves nothing."""
+    code = getattr(error, "sqlite_errorcode", None)
+    return code is not None and code & 0xFF in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+
+
+def _offline_machine(uri: str) -> OfflineMachine | NoMachine:
     with closing(sqlite3.connect(uri, uri=True)) as db:
-        owner = _database_owner(db)
-        if owner is None:
-            return None
-        columns = {column[1] for column in db.execute("PRAGMA table_info(sync_machine)")}
-        sent = (
-            int(db.execute("SELECT sequence FROM sync_machine").fetchone()[0])
-            if "sequence" in columns
-            else 0
-        )
-        received = 0
-        if db.execute("PRAGMA table_info(sync_receivedbundle)").fetchone() is not None:
-            received = int(
-                db.execute(
-                    "SELECT COALESCE(MAX(sequence), 0) FROM sync_receivedbundle WHERE machine = ?",
-                    [owner[0]],
-                ).fetchone()[0]
-            )
-        return OfflineMachine(owner, max(sent, received), _outgoing_row(db))
-
-
-def _outgoing_row(db: sqlite3.Connection) -> tuple[int, bytes] | None:
-    if db.execute("PRAGMA table_info(sync_outgoingbundle)").fetchone() is None:
-        return None
-    row = db.execute(
-        "SELECT sequence, data FROM sync_outgoingbundle ORDER BY sequence LIMIT 1"
-    ).fetchone()
-    return None if row is None else (int(row[0]), bytes(row[1]))
-
-
-def offline_outgoing(path: Path) -> tuple[int, bytes] | None:
-    """Read the single waiting OutgoingBundle row of an offline SQLite file, if any."""
-    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
-        return _outgoing_row(db)
+        db.text_factory = lambda raw: raw.decode("utf-8", "replace")  # then checked below
+        if not _columns(db, "sync_machine"):
+            return NoMachine.NONE
+        # First and on its own: damage in any other table must not hide the machine.
+        rows = _machine_rows(db)
+        if not rows:
+            return NoMachine.NONE
+        owner = _valid_owner(rows)
+        if owner is None:
+            return NoMachine.DAMAGED
+        sent, waiting = _sent_numbers(db), _waiting_numbers(db)
+        outgoing, is_outgoing_damaged = _outgoing_row(db, numbers=waiting)
+        waiting_number = 0
+        if outgoing is not None:
+            waiting_number = outgoing[0]
+        elif is_outgoing_damaged:  # a push records its number and the bundle together
+            waiting_number = max(waiting or sent, default=0)
+        return OfflineMachine(
+            owner,
+            sequence=max([*sent, *waiting, *_received_numbers(db, owner[0])], default=0),
+            outgoing=outgoing,
+            is_outgoing_damaged=is_outgoing_damaged,
+            waiting_number=waiting_number,
+            is_waiting_number_read=bool(waiting),
+        )
+
+
+def _valid_owner(rows: list[tuple[object, object]]) -> BackupOwner | None:
+    if len(rows) != 1:
+        return None
+    name, machine_id = rows[0]
+    if not isinstance(name, str) or re.fullmatch(MACHINE_NAME_PATTERN, name) is None:
+        return None
+    try:
+        return name, uuid.UUID(str(machine_id))
+    except ValueError:
+        return None
+
+
+def _columns(db: sqlite3.Connection, table: str) -> set[str]:
+    """Empty when the database, older than the table, has none."""
+    return {row[0] for row in db.execute("SELECT name FROM pragma_table_info(?)", [table])}
+
+
+# Real ones are counters, or seconds since 2026 after a restore (transfer.py).
+_MAX_BUNDLE_NUMBER = 2**31 - 1
+
+
+def _is_bundle_number(value: object) -> TypeGuard[int]:
+    return isinstance(value, int) and 1 <= value <= _MAX_BUNDLE_NUMBER
+
+
+def _readable_numbers(
+    db: sqlite3.Connection, *queries: str, values: Sequence[str] = ()
+) -> list[int]:
+    """Every number that can still be read. A damaged page ends a query, and an index or a
+    table that missed a write lacks a row without any error, so every side is asked: the
+    index and the table, from the end and from the start."""
+    found: list[int] = []
+    for query in queries:
+        try:
+            for (number,) in db.execute(query, values):
+                if _is_bundle_number(number):
+                    found.append(number)
+        except sqlite3.Error as error:
+            if not _is_damage(error):
+                raise
+    return found
+
+
+def _sent_numbers(db: sqlite3.Connection) -> list[int]:
+    if "sequence" not in _columns(db, "sync_machine"):
+        return []
+    return _readable_numbers(db, "SELECT sequence FROM sync_machine")
+
+
+def _received_numbers(db: sqlite3.Connection, machine: str) -> list[int]:
+    if not _columns(db, "sync_receivedbundle"):
+        return []
+    return _readable_numbers(
+        db,
+        "SELECT sequence FROM sync_receivedbundle WHERE machine = ? ORDER BY sequence DESC",
+        "SELECT sequence FROM sync_receivedbundle WHERE machine = ? ORDER BY sequence",
+        "SELECT sequence FROM sync_receivedbundle NOT INDEXED WHERE machine = ? "
+        "ORDER BY rowid DESC",
+        "SELECT sequence FROM sync_receivedbundle NOT INDEXED WHERE machine = ? ORDER BY rowid",
+        values=[machine],
+    )
+
+
+def _waiting_numbers(db: sqlite3.Connection) -> list[int]:
+    if not _columns(db, "sync_outgoingbundle"):
+        return []
+    return _readable_numbers(
+        db,
+        "SELECT sequence FROM sync_outgoingbundle ORDER BY sequence",
+        "SELECT sequence FROM sync_outgoingbundle NOT INDEXED",
+    )
+
+
+def _outgoing_row(
+    db: sqlite3.Connection, *, numbers: list[int]
+) -> tuple[tuple[int, bytes] | None, bool]:
+    """The one waiting bundle, if any, and whether one is or may be there that cannot be read.
+    Read from the table itself: a damaged index must not hide it. `numbers` are those found
+    anywhere."""
+    if not _columns(db, "sync_outgoingbundle"):
+        return None, False
+    try:
+        row = db.execute(
+            "SELECT sequence, data FROM sync_outgoingbundle NOT INDEXED LIMIT 1"
+        ).fetchone()
+    except sqlite3.Error as error:
+        if not _is_damage(error):
+            raise
+        # The table is nearly always empty, and then a whole index says so.
+        return None, bool(numbers) or not _is_waiting_index_empty(db)
+    if row is None:
+        return None, bool(numbers)  # the index still names one
+    sequence, data = row
+    if not _is_bundle_number(sequence) or not isinstance(data, bytes):
+        return None, True
+    return (sequence, data), False
+
+
+def _is_waiting_index_empty(db: sqlite3.Connection) -> bool:
+    """Read to its end and without a row, whatever number that would have; False when damaged."""
+    query = "SELECT sequence FROM sync_outgoingbundle ORDER BY sequence LIMIT 1"
+    try:
+        return db.execute(query).fetchone() is None
+    except sqlite3.Error as error:
+        if not _is_damage(error):
+            raise
+        return False
+
+
+def _machine_rows(db: sqlite3.Connection) -> list[tuple[object, object]]:
+    return db.execute("SELECT name, machine_id FROM sync_machine LIMIT 2").fetchall()
 
 
 def _database_owner(db: sqlite3.Connection) -> BackupOwner | None:
     db.execute("PRAGMA trusted_schema=OFF")
-    rows = db.execute("SELECT name, machine_id FROM sync_machine LIMIT 2").fetchall()
+    rows = _machine_rows(db)
     if len(rows) != 1:
         return None
     name, machine_id = rows[0]
@@ -619,7 +764,8 @@ class ForeignBackup(Exception):
 
 @contextmanager
 def restore_connection(path: Path) -> Iterator[None]:
-    """Route this thread's ORM calls to the staging copy."""
+    """Route this thread's ORM calls to the staging copy. No write there may start another
+    thread: its own connection would be the live database."""
     original = connections[DEFAULT_DB_ALIAS]
     config = {
         **original.settings_dict,
@@ -633,7 +779,8 @@ def restore_connection(path: Path) -> Iterator[None]:
     candidate = DatabaseWrapper(config, alias=DEFAULT_DB_ALIAS)
     connections[DEFAULT_DB_ALIAS] = candidate
     try:
-        yield
+        with hold_background_work():
+            yield
     finally:
         connections[DEFAULT_DB_ALIAS] = original
         candidate.close()
@@ -648,19 +795,30 @@ def install_restore(path: Path, *, stamp: str) -> None:
         (live.with_name(live.name + suffix), aside.with_name(aside.name + suffix))
         for suffix in ("", "-wal", "-shm")
     ]
-    if any(saved.exists() for _, saved in paths):
+    if any(_is_there(saved) for _, saved in paths):
         raise FileExistsError(aside)
     moved: list[tuple[Path, Path]] = []
     try:
         for source, saved in paths:
-            if source.exists():
+            # Only a file that is not there is skipped: SQLite would replay an old -wal left
+            # beside the new database.
+            with suppress(FileNotFoundError):
                 source.rename(saved)
                 moved.append((source, saved))
-        if live.exists():
+        if _is_there(live):
             raise FileExistsError(live)
         path.rename(live)
     except OSError:
         for source, saved in reversed(moved):
-            if not source.exists():
+            with suppress(OSError):  # put back all that can be; the first error is raised
                 saved.rename(source)
         raise
+
+
+def _is_there(path: Path) -> bool:
+    """`Path.exists` answers False on any error; here only a missing file does."""
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return False
+    return True
