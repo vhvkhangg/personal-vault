@@ -45,7 +45,7 @@ is not hidden by itself.
 - `save_with_stamp(entry, *, now, fields)`: saves the changed fields plus `updated_at`
   and a new `rev`; every write service of every module saves through it, so no write can
   skip the sync revision or its outbox row ([sync.md](sync.md) → Slice 1).
-- `set_nsfw(entry_id, *, mode, nsfw, now)` (PIN needed both ways; setting it only for the four kinds), `set_rating(...)`,
+- `set_nsfw(entry_id, *, mode, nsfw, now)` (PIN needed both ways; setting it only for the kinds that can have it; modules act on it through `mark_hooks`), `set_rating(...)`,
   `set_favorite(...)`: resolve the id through `visible(..., mode=mode)` first, so a
   hidden id raises `EntryNotFound` exactly like a missing one.
 

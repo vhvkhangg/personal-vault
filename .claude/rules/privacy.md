@@ -8,7 +8,7 @@ short checklist for writing code. Changing any rule here needs the owner's appro
   ends after 10 minutes without a user action, on the lock shortcut, and when the app
   process restarts. Polling requests never refresh the timer.
 - **Only an entry marked `nsfw` is hidden** (owner, 2026-12-22): PUBLIC mode leaves it out, PRIVATE
-  shows all. Only stories, films, people and accounts can get the mark, and only with the PIN.
+  shows all. Only stories, films, people, accounts and collections can get the mark, and only with the PIN.
 - Derived data (search rows, exports, backlinks, counts) is hidden when any record it draws
   from is; a link row is visible only if both ends are. The AI never reads an NSFW entry.
 - **Unknown mode means PUBLIC.**

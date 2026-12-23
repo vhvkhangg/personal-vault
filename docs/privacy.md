@@ -11,14 +11,15 @@ Someone looking at the screen must not see NSFW. It is a **display** rule, not e
 machines hold everything.
 
 - **An entry is hidden only when its `nsfw` mark is set.** Nothing else hides a record.
-- **Only stories, films, people and accounts can get the mark** (`kinds.register(kind, can_be_nsfw=True)`).
+- **Only stories, films, people, accounts and collections can get the mark** (`kinds.register(kind, can_be_nsfw=True)`). A collection
+  holds only entries of its own kind, normal or NSFW, and an entry that changes its mark leaves those of the other kind (owner, 2026-12-23).
   Clearing it always works, for any kind.
 - **The mark is set, cleared or given at creation only with the PIN**; the service refuses otherwise.
 - What belongs to an entry (names, pictures, episodes, decisions, history) is hidden with it. A row that
   links two entries (a relationship, a credit, a collection item, a source story) shows only if both ends do.
 - **The AI reads no NSFW entry**: it has no chunk, and marking one drops its chunks and hides kept answers that cite it.
   Known limit: a question is what the owner typed, so one that names such an entry stays in "Câu hỏi gần đây" until the app closes.
-- Reader pages, tags' groups, reference lists, platforms, finance, notes, places, collections, sources
+- Reader pages, tags' groups, reference lists, platforms, finance, notes, places, sources
   and articles are never NSFW themselves.
 - A **tag** that sits only on NSFW entries is left out of normal pages, with its count; a tag used nowhere
   shows, so a new tag does not seem lost. A group shows unless every tag in it is left out this way.
@@ -64,8 +65,7 @@ Special cases:
 - **Writes without the PIN**: an id resolves through a mode-aware selector, so an NSFW id gives the same 404 as a
   missing one. Constraint errors that hit an NSFW record return the fixed dedup message. Normal changes work without
   the PIN (owner, 2026-12-23): a new order of a work's people leaves hidden ones where they are; the holder of an account and the source
-  story of a film change unless the present one is NSFW ("Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."). Until N3b the order of
-  a collection's items needs the PIN. Purging an entry deletes its links to NSFW entries too, with the same answer as
+  story of a film change unless the present one is NSFW ("Ô này đang gắn với một mục NSFW. Nhập PIN rồi mở lại trang này để đổi."). Purging an entry deletes its links to NSFW entries too, with the same answer as
   when there are none (owner, 2026-11-27).
 - A **person typed on the page of an NSFW work** is created NSFW; the same in an import row marked NSFW, and later rows of that file
   that name the person use the same NSFW one.

@@ -84,7 +84,7 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 
 ### 4.1 Quy tắc
 
-- Đánh dấu NSFW được cho truyện, phim, người và tài khoản. Ảnh theo mục chứa nó.
+- Đánh dấu NSFW được cho truyện, phim, người, tài khoản và bộ sưu tập. Ảnh theo mục chứa nó.
 - Mục NSFW nằm trong **một phần riêng**, mở bằng **PIN 6 số** (khác mật khẩu đăng nhập). Tự khóa sau **10 phút** không thao tác. Có nút khóa ngay.
 - Trang thường không bao giờ hiện NSFW, dù đã nhập PIN: danh sách, chi tiết, tìm kiếm, gợi ý gõ, số đếm, thumbnail, export, câu trả lời AI, liên kết.
 - Phần NSFW có danh sách, tìm kiếm, thùng rác và export riêng, **không có hỏi AI**; AI không đọc, không lưu gì từ mục NSFW.

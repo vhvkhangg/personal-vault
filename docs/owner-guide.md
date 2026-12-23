@@ -34,7 +34,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 
 - **Mở app**: chạy `scripts\start.cmd`. Đăng nhập là dùng được mọi thứ bình thường, không cần PIN.
   Muốn xem hay thêm mục NSFW thì bấm **Mở NSFW** ở đầu trang rồi nhập PIN; bấm **Đóng NSFW** để giấu lại ngay, để yên 10 phút cũng tự đóng.
-- **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người và tài khoản; ảnh ẩn
+- **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người, tài khoản và bộ sưu tập; ảnh ẩn
   theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường.
 - **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
   **Đồng bộ → Máy này → Đồng bộ ngay**.
@@ -112,8 +112,9 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   (truyện hay phim đó vẫn còn).
 - Một mục chỉ có một lần trong mỗi bộ sưu tập, nhưng có thể nằm trong nhiều bộ sưu tập.
   Bộ sưu tập không chứa bộ sưu tập khác.
-- Khi chưa nhập PIN, mục NSFW bị ẩn hẳn: số mục và số thứ tự chỉ đếm các mục còn
-  lại. Mục bỏ vào thùng rác cũng biến khỏi bộ sưu tập; khôi phục thì nó trở lại gần chỗ
+- Bộ sưu tập thường và NSFW tách riêng: bộ thường chỉ chứa mục thường, bộ NSFW chỉ chứa mục NSFW. Muốn tạo bộ
+  NSFW thì bấm **Mở NSFW**, thêm bộ sưu tập và tick **NSFW**. Đổi dấu NSFW của một mục thì app tự lấy nó ra khỏi bộ
+  sưu tập khác loại và báo cho bạn. Mục bỏ vào thùng rác cũng biến khỏi bộ sưu tập; khôi phục thì nó trở lại gần chỗ
   cũ. Bộ sưu tập không có điểm, dùng ★ Yêu thích.
 
 ### Ảnh

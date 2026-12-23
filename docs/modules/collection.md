@@ -9,15 +9,20 @@ search, dedup, link rows: [vault.md](vault.md)) and the admin kit of notes
 The owner's ordered lists (Bộ sưu tập) of entries of any kind: "Top 10 truyện cổ trang",
 "Phim xem dịp Tết", "Tài khoản nấu ăn hay". A collection has a title, an optional
 description and items in the owner's order, each with an optional note; the same entry
-may sit in many collections. A collection is PUBLIC by default; an item the request may
-not see is left out, with no count, gap or placeholder (brief §6.1).
+may sit in many collections.
 
 ## NSFW
-Never: a collection shows, and leaves out the NSFW stories and films in it unless the PIN was entered. Rules: [privacy.md](../privacy.md).
+Normal and NSFW collections are separate (owner, 2026-12-23): a normal one holds only normal entries, an NSFW one only NSFW ones.
+An NSFW collection is made and seen only with the PIN. Rules: [privacy.md](../privacy.md).
+- Adding an entry of the other kind: "Bộ sưu tập thường chỉ chứa mục thường." / "Bộ sưu tập NSFW chỉ chứa mục NSFW."
+- **An entry that is marked NSFW, or cleared, leaves the collections of the other kind** in the same transaction (`vault.mark_hooks`),
+  each item a recorded delete; the admin says "Đã lấy mục này khỏi {n} bộ sưu tập." (those in the trash count too).
+- **A collection changes its mark only while its page shows no item**: "Lấy hết các mục ra trước khi đổi dấu NSFW của bộ sưu tập." Rows
+  the page does not show (the entry is in the trash) go with the change.
+- Two machines can leave a mixed row (one marks an entry while the other adds it). `item_rows` shows it in neither mode, so it is never
+  counted, ordered or exported; it shows again if both ends get the same mark.
 
 ## How the owner uses it (admin)
-The admin is a PRIVATE-mode tool (it asks for the PIN in PUBLIC mode); walk-through 4
-and 6 show PUBLIC mode through the API.
 1. **Tạo bộ sưu tập.** Bộ sưu tập → Thêm. Tên `Top truyện cổ trang`; Mô tả `Đọc lại
    được nhiều lần.`; under "Các mục", row 1: Mục `Truyện A (Truyện)`, Ghi chú `Hay nhất,
    đọc lại ba lần`; row 2: Mục `Phim B (Phim)`. Lưu → the list shows Tên "Top truyện cổ
@@ -30,16 +35,13 @@ and 6 show PUBLIC mode through the API.
    shows under that row "Mục này đã có trong bộ sưu tập."; picking a collection shows
    "Bộ sưu tập không chứa bộ sưu tập khác." (the Mục list does not offer collections;
    the API refuses them). Nothing is saved; the owner fixes the row and saves again.
-4. **Mục riêng tư.** `Truyện D` is NSFW (PRIVATE). In PRIVATE mode the owner adds it as
-   item 2 of the PUBLIC "Top truyện cổ trang" (3 items). In PUBLIC mode the API lists the
-   collection with `item_count` 2 and items numbered 1, 2: `Truyện D` leaves no name, gap
-   or count; search, export and the item's address act as if it were not there.
+4. **Bộ sưu tập NSFW.** With the PIN the owner adds a collection, ticks NSFW and picks `Truyện D`, which is NSFW. Picking a
+   normal story there is refused on its row. Later the owner clears the mark of `Truyện D`: "Đã lấy mục này khỏi 1 bộ sưu tập."
 5. **Mục vào thùng rác.** Deleting `Phim B` (to the trash) removes it from every
    collection's list and count; restoring it brings it back near its old place. Purging
    it from the trash removes its items for good.
-6. **Bộ sưu tập riêng tư.** A collection marked NSFW or Riêng tư is absent in PUBLIC mode
-   from every list, search, dedup answer, count and export, and its address answers 404,
-   whatever its items are.
+6. **Khi chưa nhập PIN** an NSFW collection is absent from every list, search, count and export, and its address answers 404; a dedup
+   match gives only the fixed text.
 
 ### Admin texts and layout
 Vietnamese, one message per rule, the same text in the API.
@@ -50,14 +52,15 @@ Vietnamese, one message per rule, the same text in the API.
     tên vẫn lưu được." Empty or invalid → the vault's name message (`InvalidName`).
   - **Mô tả** (a text box, 5 lines): help "Không bắt buộc, ví dụ: Đọc lại được nhiều
     lần." Too long → "Mô tả dài quá 2 000 ký tự."
-  - **Tag** (grouped check boxes), **Yêu thích**, NSFW and the override, as for notes.
+  - **Tag** (grouped check boxes), **Yêu thích**, and with the PIN **NSFW**.
   - **Các mục** (a table under the form, title "Các mục"): one row per item, in order,
     with **Thứ tự** (the number shown, 1, 2, 3…), **Mục** ("Tên (Loại)", read-only on
     saved rows), **Ghi chú** (a 2-line text box) and **Xóa**; three empty rows to add.
     Help above the table: "Thêm mục ở dòng trống. Đổi thứ tự bằng cách gõ số: mục gõ 1
     lên đầu. Để trống Thứ tự: mục mới đứng cuối." No item yet: the table shows only the
     empty rows.
-  - A new row's **Mục** lists every live entry except collections, as "Tên (Loại)"
+  - A new row's **Mục** lists every live entry with the collection's mark except collections (a new collection offers both kinds with
+    the PIN, since its box can still change; the box decides on save), as "Tên (Loại)"
     (Loại = the kind's model name with a capital: Truyện, Phim, Người, Tài khoản, Ví,
     Ghi chú), sorted by name in Vietnamese order; help "Mục cần có sẵn trong module của
     nó, ví dụ thêm truyện ở Truyện → Thêm."
@@ -101,32 +104,29 @@ order typed; rows with no number go last, in the order typed. The result is numb
 
 ## Use cases (services)
 `collection`:
-- `create_collection(*, mode, now, names, description, nsfw, sensitivity_override)` and
+- `create_collection(*, mode, now, names, description, nsfw)` and
   `update_collection(entry_id, *, mode, now, changes)` (only `description`; any other
   key → `InvalidCollectionChange`, "Bộ sưu tập chỉ đổi được mô tả."): as `create_note` / `update_note` (`InvalidCollection`
   "Mô tả dài quá 2 000 ký tự."; the PUBLIC-mode refusals; an empty or same change writes
   nothing).
-- `check_item_entry(entry)`: a collection → `NestedCollection` ("Bộ sưu tập không chứa
-  bộ sưu tập khác."). `clean_item_note(text)`: the text rule, too long →
+- `check_item_entry(entry, *, nsfw)`: a collection → `NestedCollection` ("Bộ sưu tập không chứa
+  bộ sưu tập khác."); the other mark → `NormalEntriesOnly` / `NsfwEntriesOnly`. `check_new_mark(collection_id)` and
+  `take_out_before_mark(entry, nsfw)`: the rules under NSFW. `clean_item_note(text)`: the text rule, too long →
   `InvalidItemNote` ("Ghi chú của mục dài quá 1 000 ký tự."). `check_rank(value)`: an int
   1–32 767, else `InvalidItemPosition` ("Thứ tự từ 1 đến 32 767."). The admin form calls
-  these three, so its messages are the services'.
+  these, so its messages are the services'.
 - `add_item(collection_id, *, mode, entry_id, note="", position=None) -> CollectionItem`:
   both ends resolve by mode (hidden, trashed or missing → not found, 404); the three
   checks; a duplicate → `DuplicateCollectionItem` (the constraint message). Goes after the
   last item this mode sees, or at `position` (a rank; a rank past the last means last).
-  As credits, any place but the last needs PRIVATE mode
-  (`CollectionOrderNeedsPrivateMode`, "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự mục."), because
-  PUBLIC mode cannot see the hidden items it would pass. Allowed in PUBLIC mode at the
-  end: both ends are visible, so the item is too.
+  Order needs no PIN: a collection has no hidden items.
 - `update_item(item_id, *, mode, changes) -> CollectionItem`: keys `note`, `position`
   (any other → `InvalidCollectionItem`, "Mục chỉ đổi được ghi chú và thứ tự."); resending
-  the rank shown writes nothing; a move needs PRIVATE mode and numbers the visible items
+  the rank shown writes nothing; a move numbers the shown items
   1, 2, 3… again (only rows whose number changes are written); a same note writes
   nothing.
-- `remove_item(item_id, *, mode)`: allowed in PUBLIC mode (both ends visible).
-- `reorder_items(collection_id, *, mode, item_ids)`: PRIVATE mode only
-  (`CollectionOrderNeedsPrivateMode`); `item_ids` must be exactly the collection's visible
+- `remove_item(item_id, *, mode)`.
+- `reorder_items(collection_id, *, mode, item_ids)`: `item_ids` must be exactly the collection's visible
   live items, else `ItemsChanged` ("Các mục vừa thay đổi ở nơi khác. Hãy tải lại trang
   rồi sửa lại."); numbers them 1, 2, 3… in that order; writes only changed rows.
 - `order_by_typed_numbers(rows)`: the pure rule above. Input rows carry a key, the typed
@@ -140,17 +140,17 @@ order typed; rows with no number go last, in the order typed. The result is numb
   each with its rank (1, 2, 3… among those this mode sees), the entry's id, primary name,
   kind and kind label, and the note. `get_item(item_id, *, mode)`: hidden end, trashed
   end or missing → not found.
-- `addable_entries(*, mode)`: what the admin's Mục list offers (live entries this mode
-  sees, collections excluded, Vietnamese name order).
+- `addable_entries(*, mode, nsfw)`: what the admin's Mục list offers (live entries this mode
+  sees with that mark, `None` for both, collections excluded, Vietnamese name order).
 - Search: module search `module="collection"`; the search source adds the description,
-  never an item's name or note (a hidden item's name would ride on a PUBLIC collection).
+  never an item's name or note.
   Dedup kind `collection.collection`.
 
 ## API
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/collections` | List (query `tags`, `favorite`), paged, with `item_count` |
-| POST | `/api/collections` | Create `{names, description, nsfw, sensitivity_override}` |
+| POST | `/api/collections` | Create `{names, description, nsfw}` |
 | GET | `/api/collections/{id}` | Detail: the entry fields, `description`, `item_count` |
 | PATCH | `/api/collections/{id}` | Change `{description}` |
 | GET | `/api/collections/{id}/items` | The visible items in order (answers whole): `{id, rank, note, entry: {id, name, kind, kind_label}}` |
@@ -165,40 +165,34 @@ trashed or missing id.
 `collections.md`, title "Bộ sưu tập": Tên · Tên khác · Tag · Yêu thích · Cập nhật
 (dd/mm/yyyy) · Số mục · Các mục · Mô tả (one line). Các mục lists the visible items in
 order on one line: "1. Truyện A (Truyện) — Hay nhất, đọc lại ba lần; 2. Phim B (Phim)"
-(the note after " — " when there is one; line breaks become spaces). In an export "gồm cả
-mục riêng tư", a row is marked riêng tư when the collection or any listed item's entry is
-PRIVATE (derived data takes the most restrictive sensitivity). Claude (2026-12-13): the
+(the note after " — " when there is one; line breaks become spaces). Claude (2026-12-13): the
 notes are exported now that they hold a paragraph.
 
 ## Privacy notes
-- An item is a link: shown, counted, ranked and exported only when both ends are visible
-  and live; a hidden end leaves no name, count, number gap or placeholder.
-- An item's note has the most restrictive sensitivity of its two ends; the canary puts
-  the marker in it.
+- An item is a link: shown, counted, ranked and exported only when both ends are visible,
+  live and of the same mark; anything else leaves no name, count, number gap or placeholder.
 - Ranks are computed among the items the mode sees, read and written (the credit rule,
   [people.md](people.md) → Slice 5 → Privacy notes).
 - A duplicate refusal tells nothing in PUBLIC mode: the existing item has the same two
   visible ends.
 - Known limit (as credits): an item whose entry is in the trash keeps its old position
   when the others move; restored, it returns near its old place.
-- Canary: a PUBLIC collection with a PRIVATE item (marker in the entry's name and the
-  item's note) and a trashed item; a PRIVATE collection (marker in name and description)
-  holding a PUBLIC item; probes for every endpoint, writes, module search, dedup and the
+- Canary: a normal collection with a leftover NSFW item (marker in the entry's name and the
+  item's note) and a trashed item; NSFW collections, live and trashed (marker in name and description); probes for every endpoint, writes, module search, dedup and the
   export; the PUBLIC `item_count` equals the number of visible items.
 
 ## Tests (written first)
 Description and note rules (NFC, CRLF → LF, trim, empty allowed, limits and messages);
-create and update (only `description`, no-op writes nothing, PUBLIC-mode refusals,
-hidden/trashed → 404); add (last by default, at a rank in PRIVATE mode, refused in PUBLIC
-mode, past the last means last, duplicate, a collection refused, a hidden entry → 404);
-update (resend writes nothing, move renumbers, PUBLIC refusal, other keys refused);
+create and update (only `description`, no-op writes nothing,
+hidden/trashed → 404); add (last by default, at a rank, past the last means last, every pair of marks, duplicate, a collection refused, a hidden entry → 404);
+update (resend writes nothing, move renumbers, other keys refused);
 remove (both modes); `reorder_items` (exact set, `ItemsChanged`, writes only changed
-rows, PUBLIC refusal); `order_by_typed_numbers` (walk-through 2, the D → 2 example, ties,
+rows); `order_by_typed_numbers` (walk-through 2, the D → 2 example, ties,
 new rows, empty numbers) with a hypothesis property (the result is a permutation of the
 input keys); `list_items` and `item_count` in both modes with a hypothesis property over
-item sensitivities (PUBLIC ranks are 1…k with no gap, k = visible items); trashed,
+item marks (PUBLIC ranks are 1…k with no gap, k = visible items); trashed,
 restored and purged ends; search by description, not by an item's name or note; dedup
-kind; export columns, the item line and the riêng tư mark; admin walk-throughs 1–3
+kind; export columns, the item line; admin walk-throughs 1–3
 through the services (the form errors before any write, `ItemsChanged` on a stale form);
 canary; `SYNC_TABLE` and the owner-text checks cover both models.
 

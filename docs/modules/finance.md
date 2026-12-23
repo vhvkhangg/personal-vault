@@ -324,7 +324,7 @@ English.
 ### Messages (class or constraint → text)
 - `vault`: VaultError "Yêu cầu bị từ chối."; NotFoundError "Không tìm thấy.";
   NsfwNeedsPin "Nhập PIN để thêm, đánh dấu hoặc bỏ dấu NSFW."; KindCannotBeNsfw "Chỉ truyện,
-  phim, người và tài khoản đánh dấu NSFW được."; InvalidRating and `vault_entry_rating_range` "Điểm là
+  phim, người, tài khoản và bộ sưu tập đánh dấu NSFW được."; InvalidRating and `vault_entry_rating_range` "Điểm là
   số nguyên từ 1 đến 10, hoặc để trống."; InvalidName "Tên cần có chữ hoặc số, tối
   đa 500 ký tự."; LastNameRequired "Mục cần giữ ít nhất một tên: thêm tên khác trước
   khi xóa tên này."; DuplicateName and `vault_entryname_unique_per_entry` "Mục này đã

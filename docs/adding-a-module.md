@@ -19,7 +19,7 @@ Two to four everyday walk-throughs with real-looking example values (what the ow
 opens, types and sees, the messages included). Each one becomes a test.
 
 ## NSFW
-Whether its records can be marked NSFW (only stories, films, people and accounts can; default no).
+Whether its records can be marked NSFW (only stories, films, people, accounts and collections can; default no).
 
 ## Models
 | Model | Inherits | Fields (name: type, constraint) | Notes |
