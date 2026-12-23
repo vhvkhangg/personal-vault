@@ -7,14 +7,16 @@ section of its own behind the PIN. Replaces `docs/privacy.md` slice by slice; th
 ## The rule
 1. **An entry is hidden only when it is marked NSFW.** No other level, no default per module, no "Riêng tư" on a
    picture, no level per Reader folder. Finance, people in real life, "Chính tôi" and the journal show like the rest.
-2. **Only stories, films, people and accounts can be NSFW.** What belongs to one (pictures, history) goes with it.
+2. **Only stories, films, people and accounts can be NSFW**, and collections (owner, 2026-12-23): a normal collection holds only normal
+   entries, an NSFW one only NSFW entries. What belongs to an entry (pictures, history) goes with it. A normal person may have an
+   NSFW account: their normal page then lists only the others.
 3. **A normal page is the same whether the PIN was entered or not.** It never shows, counts, suggests, links to or answers from
    an NSFW entry. NSFW entries have their own section with their own lists, search, trash and export.
    **The AI has no part in it** (owner, 2026-12-22): nothing NSFW is indexed for questions, and marking an entry drops its chunks.
    Inside it, links to normal entries work as usual.
 4. **The section opens with the PIN** and closes after 10 minutes without use, with the lock button and when the app
    restarts, as today.
-5. **NSFW is added, set and cleared only while the section is open** (owner). Without the PIN no form has the box, and
+5. **NSFW is added, set and cleared only while the section is open** (owner), and nothing else asks for the PIN but changing the PIN (owner, 2026-12-23). Without the PIN no form has the box, and
    the service refuses it.
 6. **Adding something already there as NSFW**: "Đã có trong mục NSFW", or "Có thể trùng với một mục NSFW", nothing else.
 7. A request that does not say it comes from the section, or comes after it closed, is a normal one.
@@ -47,8 +49,9 @@ bundles, the login password.
 - **N2 One rule** (N2a entries, pictures, exports: done 2026-12-23; N2b Reader and AI): `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
   Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN;
   the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
-- **N3 The NSFW section**: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export
-  follow it (questions to the AI exist only on normal pages); the admin opens without the PIN. The leak scan stays, with NSFW as its only case, and gets much smaller.
+- **N3 The NSFW section**, three plans: **N3a** the admin opens without the PIN (`nsfw-3a-admin.md`); **N3b** normal and NSFW collections
+  (`nsfw-3b-collections.md`); **N3c** the API: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export
+  follow it (questions to the AI exist only on normal pages). The leak scan stays, with NSFW as its only case, and gets much smaller.
 - **N4 Restore** (rest of S7): damaged or missing database, new computer, picture keys.
   Also two rare cases Codex found in the N1 review, older than N1 (inference from the code, not reproduced): a notice "bundle refused" stays when the app stops
   after applying that bundle and before clearing it (clear it in the transaction that sets `applied_at`); after a restore, a version held in a conflict
