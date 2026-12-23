@@ -734,8 +734,21 @@ and Codex never run it (the guard hook refuses it).
   nothing else is ever removed); each backup or restore first removes those not changed for
   an hour (left by a crash; one in use is newer). No lock between processes.
   An older backup is migrated by `start.cmd` as usual.
-- A new computer: install, `sync_setup --name <the same machine name>` (the key comes from its file), then
-  restore; the backup's machine id matches the machine file in `PV-Sync`.
+- A new computer, or a database that is gone or damaged: see the next heading.
+
+### Restore without the old database (N4a, C9 of `docs/plans/sync-safety.md`)
+A restore must work exactly when the database is gone, so it does not need sync to be set up first.
+- The live file is in one of four states: **known** (its machine row can be read: everything as above, also
+  when other parts are damaged), **none** (no file, or no machine row), **damaged** (not a database, or malformed),
+  **locked** (another program holds it: stop and say so; a locked file is never called damaged).
+- With none or damaged: the folder is the kept one, else the first Google Drive folder found that holds a backup,
+  or the one named with `--folder` (then kept); the key comes from its file there; `--list` shows the backups of every machine; the chosen file
+  names the machine, checked against the owner inside it and its identity file in `PV-Sync`.
+- The command never opens the live file through Django (its system checks would), so a damaged one cannot stop it.
+- Before "yes" it says that this computer becomes that machine, to be done only when the old one is dead or no longer
+  used (two computers with one name break sync), and that a database already here is set aside, never deleted.
+- Afterwards sync is on under the old name, the owner signs in with the account of the backup, and the next sync
+  brings what the other machine sent since.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the

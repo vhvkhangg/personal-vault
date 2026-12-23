@@ -17,7 +17,8 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 - The **implementer** writes tests, code and migrations for one plan in a throwaway copy: a
   separate headless Claude Code, or Antigravity CLI (Gemini); which one: `CLAUDE.md` → The loop.
   It never commits or pushes.
-- **Codex CLI** (GPT-6.3-Astra) only reviews, read-only, until its plan ends (2026-12-29).
+- **Codex CLI** (GPT-6.3-Astra) reviews, read-only: the diff of every slice, and the plan of a risky one (sync, restore, privacy,
+  money) before any code. On a Business account with double quota since 2026-12-23 (owner): use it freely.
 - The owner decides: approves specs and ask-first items. No prompts to copy between tools.
 Steps: `docs/workflow.md` → Slice steps. Superpowers applies with the overrides there.
 

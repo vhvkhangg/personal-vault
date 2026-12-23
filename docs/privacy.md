@@ -3,8 +3,7 @@
 Requirements: [PROJECT-BRIEF.md §4](PROJECT-BRIEF.md). Coding rules:
 [.claude/rules/privacy.md](../.claude/rules/privacy.md). Changing this file needs the owner's
 approval (the rule below: owner, 2026-12-22, [plans/nsfw-only.md](plans/nsfw-only.md), built in
-slices N1–N4). Where a module spec still names a sensitivity, an override, a default per module,
-a Riêng tư image, a level per Reader source or `include_private`, this file wins; those lines go in N3.
+slices N1–N4).
 
 ## The rule
 Someone looking at the screen must not see NSFW. It is a **display** rule, not encryption: both
@@ -36,8 +35,19 @@ stateDiagram-v2
   PRIVATE --> PUBLIC: logout / session lost
 ```
 
-`PrivacyMode.PUBLIC` is a normal request, without NSFW; `PRIVATE` is one with the PIN entered. (N3 replaces the
-mode by "normal page or NSFW section".)
+`PrivacyMode.PUBLIC` is a request that shows no NSFW; `PRIVATE` is one that may. The session holds whether the PIN is open;
+what a request may show then depends on its path (`PrivacyModeMiddleware`, N3c, 2026-12-23):
+
+| Path | PIN closed | PIN open |
+|:---|:---|:---|
+| `/api/nsfw/…` (the NSFW section) | 403 "Nhập PIN để mở phần NSFW.", the same for every path, before any view; not logged in: 401 | PRIVATE, and lists hold only NSFW entries |
+| the rest of `/api/…` | PUBLIC | PUBLIC: the same answers as with the PIN closed |
+| admin, `/privacy/…` | PUBLIC | PRIVATE |
+
+- The section has the same routes as the API, included once more, so nothing is written twice. `shared.privacy.nsfw_only(request)` is
+  true there: lists, search, trash, tag counts and export hold only NSFW entries, and what is created is NSFW. A detail and what hangs on it
+  show both kinds, so a normal entry opens there too, which is where it gets marked.
+  What is done there to one entry by its id (change, trash and restore it, add a picture) works for both kinds too, as in the admin with the PIN.
 
 - Stored in the Django session as `unlocked_at` plus the time of the last user action.
 - PRIVATE holds only if the session carries the id of the running process (random, made
@@ -74,7 +84,8 @@ Special cases:
   NSFW entries, and turning on "Chỉ chọn một" does not look at them. Neither says that a hidden entry uses the tag; such an
   entry with two tags of the group keeps both until its tags are next saved.
   Known limit: a used tag that vanishes when its last normal entry drops it must be on an NSFW one.
-- **Export** reads as PUBLIC, whatever the mode: a file never holds an NSFW entry (an NSFW export of its own comes with N3).
+- **Export**: the normal file reads as PUBLIC, whatever the mode, and never holds an NSFW entry. The NSFW section has its own files,
+  only with the PIN and only with NSFW entries (`fiction-nsfw.md`).
 - **Sync, backup and indexing** need every row (trash, tombstones, NSFW). Sync and
   indexing read through an internal scope in `vault` that `api` and `admin` cannot
   import directly (import-linter); a backup copies the whole database file and leaves the
@@ -120,8 +131,8 @@ Admin search keeps name fields out of `search_fields` where a dedicated search e
     in-memory state (2026-12-21, for speed; `test_canary.py` proves the isolation).
   - The test factory puts `CANARY-PRIVATE` into every NSFW entry (one of each kind that can be, live and in
     the trash) and into its child records, links and pictures.
-  - In PUBLIC mode it calls every registered endpoint with real inputs: detail with the
-    PRIVATE UUID, search and dedup with the PRIVATE name, POST endpoints with bodies.
+  - On the normal path (`/api/…`) it calls every registered endpoint with real inputs, with the PIN closed and open: detail with
+    the PRIVATE UUID, search and dedup with the PRIVATE name, POST endpoints with bodies.
     URL patterns that are neither scanned nor allow-listed fail the test.
   - It asserts that no body or header contains the canary or a PRIVATE UUID, that no log
     line contains the canary (logs may carry ids, AGENTS.md hard rule 2; Django echoes the
@@ -130,15 +141,14 @@ Admin search keeps name fields out of `search_fields` where a dedicated search e
     fixtures, which catches counts, totals, order and error answers. A probe may leave out
     named keys with a reason next to it (the request's own time; dedup's by-design private
     flags).
-  - Positive control: in PRIVATE mode the same scan finds the canary on every data
-    endpoint, so the test cannot pass by testing nothing.
-  - It runs under five session states: none, garbage, expired, unlocked before a
-    restart, PUBLIC. The full matrix (every name, ids also in bodies) runs in the PUBLIC
-    state: a probe sends every id of the records its route reads (every PRIVATE variant)
-    plus one PRIVATE id of every other kind and the unknown id, and a probe without a
+  - Positive control: in the NSFW section with the PIN the same scan finds the canary on every data
+    endpoint, so the test cannot pass by testing nothing; no list there holds a normal entry's id.
+  - With the PIN closed, the section answers every probe with the one 403, under every state of the session (none, garbage, expired,
+    unlocked before a restart). Pages outside the API are scanned under those states too.
+  - The full matrix (every name, ids also in bodies) sends, per probe, every id of the records its route reads (every
+    PRIVATE variant) plus one PRIVATE id of every other kind and the unknown id; a probe without a
     target sends every id (2026-11-27, so the scan grows per module, not per module
-    squared). The other states, which differ only in how `users` decides the mode
-    (test-enforced), run one PRIVATE id per role (live entry, trashed entry, name, tag,
+    squared). The other states send one PRIVATE id per role (live entry, trashed entry, name, tag,
     every entry type and child model, plus every model the probe's route reads) plus the
     unknown id, and one name, per probe.
   - It looks for PRIVATE text in every form: the canary as written and normalised,

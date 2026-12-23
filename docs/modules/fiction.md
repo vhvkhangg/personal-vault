@@ -21,16 +21,14 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
 `original_language`, not by the format.
 
 ## Use cases (services)
-- `create_fiction(*, mode, now, names, format, chapter_count, work, nsfw,
-  sensitivity_override)`: `vault.create_work` plus `format` and `chapter_count ≥ 0`. In
-  PUBLIC mode a story that would be PRIVATE (NSFW, an override) is refused with a fixed
-  message: PUBLIC mode never handles a PRIVATE record. Dedup is a warning the UI shows first
+- `create_fiction(*, mode, now, names, format, chapter_count, work, nsfw)`:
+  `vault.create_work` plus `format` and `chapter_count ≥ 0`. An NSFW story needs the PIN. Dedup is a warning the UI shows first
   (`POST /api/dedup` with kind `fiction.fiction`); create never refuses a similar name.
 - `update_fiction(entry_id, *, mode, now, changes)`: only the keys given; the same
   rules; a hidden or trashed id is "not found"; an empty change writes nothing.
-- Names, tags, rating, favourite, sensitivity and the trash: the vault endpoints and
+- Names, tags, rating, favourite, the NSFW mark and the trash: the vault endpoints and
   their rules ([vault.md](vault.md) → Phase 3 — writes on any entry).
-- Admin: add (with the primary name, Vietnamese, and NSFW / override), edit, and delete
+- Admin: add (with the primary name, Vietnamese; NSFW with the PIN), edit, and delete
   — which moves the story to the trash; it lists live stories only.
 
 ## Reads (selectors)
@@ -49,13 +47,13 @@ novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `cou
 | GET | `/api/fiction/{id}` | Detail: the work and story fields (names and tags: `/api/entries/{id}/names`, `/tags`) |
 | PATCH | `/api/fiction/{id}` | Change work or fiction fields |
 
-Admin (PRIVATE mode) lists, creates and edits through the same services.
+Admin lists, creates and edits through the same services.
 
 ## Privacy notes
 - Every read through `selectors.entry_rows` / `get_entry`; the canary factory gains
-  PRIVATE stories (NSFW, override) with the canary in their names and `review`, and probes for every endpoint above, writes included.
+  NSFW stories with the canary in their names and `review`, and probes for every endpoint above, writes included.
 - `country` and `original_language` are public reference rows; they reveal nothing.
-- `review` is the story's own text: it follows its sensitivity (search document,
+- `review` is the story's own text: it is hidden with it (search document,
   canary), never another entry's; a credited person's name is never in it.
 
 ## Tests (written first)
@@ -74,6 +72,5 @@ slice ends usable; `Work` is an abstract model in `vault` (no new app label); st
 and release statuses as in vault.md → Phase 3; formats Truyện chữ, Truyện tranh, Khác;
 authors as free text until Phase 4; poster with media (Phase 7); dedup warns, never
 blocks; search covers authors and the review.
-After review (owner, 2026-11-26): `PUT /api/entries/{id}/sensitivity` works in PUBLIC mode
-to hide (bare 204); modules may reuse `vault.schemas` `EntryOut`, `ErrorOut`,
+After review (owner, 2026-11-26): modules may reuse `vault.schemas` `EntryOut`, `ErrorOut`,
 `NameIn` (ADR-0005).

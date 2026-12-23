@@ -10,9 +10,9 @@ in `docs/plans/` and `docs/modules/`.
 | # | Step | Who | How |
 |:-|:-|:-|:-|
 | 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
-| 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; local commit | Claude | (same run) |
+| 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; Codex checks it against the code when it touches sync, restore, privacy or money; local commit | Claude | (same run) |
 | 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Implementer | `/implement` → `implement.py start` |
-| 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex for sync, privacy or money while it lasts | Claude | `/review` |
+| 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex | Claude | `/review` |
 | 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Implementer | `implement.py continue` |
 | 6 | **Gate** on the reviewed code, once; then apply, commit, push | Claude | `implement.py check`, `apply` |
 | 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of `/review`) |

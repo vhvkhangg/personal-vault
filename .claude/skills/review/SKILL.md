@@ -19,7 +19,7 @@ Follow `docs/workflow.md` → Review protocol.
    resumed, already knows the code.
    Run `/migration-review` yourself if migrations changed. Check the tests cover every
    rule the plan lists.
-   For sync, privacy or money, also ask Codex while the plan lasts (until 2026-12-29):
+   Also ask Codex, for every slice (owner, 2026-12-23; `xhigh` for sync, restore, privacy or money):
    `codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort=high -o <file> -`
    in the folder, prompt on stdin; too slow while the rest waits: `-c service_tier=fast` (1.5x speed, uses
    more quota; owner, 2026-12-23). A used-up quota: `CLAUDE.md` → The loop.

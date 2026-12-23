@@ -150,7 +150,7 @@ order typed; rows with no number go last, in the order typed. The result is numb
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/collections` | List (query `tags`, `favorite`), paged, with `item_count` |
-| POST | `/api/collections` | Create `{names, description, nsfw}` |
+| POST | `/api/collections` | Create `{names, description}`; under `/api/nsfw/` it is NSFW |
 | GET | `/api/collections/{id}` | Detail: the entry fields, `description`, `item_count` |
 | PATCH | `/api/collections/{id}` | Change `{description}` |
 | GET | `/api/collections/{id}/items` | The visible items in order (answers whole): `{id, rank, note, entry: {id, name, kind, kind_label}}` |

@@ -9,7 +9,8 @@ rest) to paste into an AI chat or keep as a readable copy: one table, the main f
 one row per entry (brief §6 → Export markdown cho AI).
 
 ## NSFW
-An export never holds an NSFW entry, with or without the PIN (an NSFW export of its own: slice N3). Rules: [privacy.md](../privacy.md).
+A normal export never holds an NSFW entry, with or without the PIN. The NSFW section has its own files (2026-12-23): only with the PIN, only NSFW
+entries, for the kinds that can be NSFW: title "Truyện (NSFW)", file `fiction-nsfw.md`. Rules: [privacy.md](../privacy.md).
 
 ## Models
 None. Nothing is stored: a file is built on each request.
@@ -24,7 +25,6 @@ one exporter in its `AppConfig.ready()`:
 @dataclass(frozen=True)
 class ExportRow:
     cells: tuple[str, ...]        # one text per column
-    private: bool                 # for the "Riêng tư" column
 
 @dataclass(frozen=True)
 class Exporter:
@@ -32,6 +32,7 @@ class Exporter:
     title: str                    # "Truyện", the file heading
     columns: tuple[str, ...]      # Vietnamese column headings, the primary name first
     rows: RowSource               # rows(*, mode) -> Iterable[ExportRow]
+    nsfw_rows: RowSource | None   # only the NSFW rows; None when the kind cannot be NSFW
 
 def register(exporter: Exporter) -> None: ...   # another one for a module is refused
 ```
@@ -67,10 +68,10 @@ Columns:
 - A person, source story or tag that is hidden (NSFW) is left out of the row that names it.
 
 ## Use cases
-- `export_module(module, *, mode, now, fetch_site) -> ExportFile` (file
+- `export_module(module, *, mode, only_nsfw, now, fetch_site) -> ExportFile` (file
   name and text; `fetch_site` is the request's `Sec-Fetch-Site`, with no default, see
-  Privacy). An unknown module is "not found". Rows are read in PUBLIC mode, also when the
-  PIN has been entered.
+  Privacy). An unknown module is "not found", and so is one that cannot be NSFW with `only_nsfw`. The normal
+  file is read in PUBLIC mode, also when the PIN has been entered; the section's in `mode`.
 
 ## API
 | Method | Path | Purpose |
@@ -78,14 +79,17 @@ Columns:
 | GET | `/api/export` | The modules that can be exported: `module`, `title` |
 | GET | `/api/export/{module}` | Download one file |
 
+Under `/api/nsfw/export` the same two give the NSFW files.
+
 The download answers `text/markdown; charset=utf-8` with
 `Content-Disposition: attachment; filename="fiction.md"` and the usual
 `Cache-Control: no-store`. The owner can open the link in the browser (logged in), and
-the admin home page shows a "Xuất dữ liệu" box with one link per module.
+the admin home page shows a "Xuất / nhập dữ liệu" box with one link per module, and with the PIN a second one, "Truyện (NSFW)",
+for each kind that can be NSFW.
 
 ## Privacy notes
-- Rows, names, tags and counts all come from mode-aware selectors in PUBLIC mode, so an
-  NSFW entry's names, tags and counts never reach a file.
+- Rows, names, tags and counts of a normal file all come from mode-aware selectors in PUBLIC mode, so an
+  NSFW entry's names, tags and counts never reach it. A row of an NSFW file names people, tags and source stories of both kinds.
 - The module name is the only thing in the URL; the file name never holds a title.
 - Logs carry the module and the row count, never a cell.
 - Only a request started in the app (a link here, or the address typed) is answered:
@@ -425,8 +429,8 @@ importers (owner, 2026-12-15), in every format (CSV, JSON and `.md`).
   it only labels the field, so it is left out.
 - The long text may come from the frontmatter key or the body, not both.
 - Unknown tags are row errors, as in CSV (tags are never created by an import).
-- **The app's own export** (every module, public or `-all`) is a table of many entries to
-  read, not one entry, and its "Riêng tư" column would be lost: a file whose body has the
+- **The app's own export** (every module, normal or NSFW) is a table of many entries to
+  read, not one entry: a file whose body has the
   export's summary line ("Xuất lúc … (giờ Việt Nam) · … mục · …", `render.py`) as a whole
   line is an error on that file's row (2026-12-21). The file name does not matter.
 - A problem with one file (not UTF-8, frontmatter syntax, shape, repeated key, an export) is

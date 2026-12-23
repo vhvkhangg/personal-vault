@@ -52,7 +52,7 @@ is not hidden by itself.
 ### API (read only in this slice)
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/entries` | Paginated list visible in the current mode: `id`, `kind`, `rating`, `favorite`, `nsfw` |
+| GET | `/api/entries` | Paginated list, only NSFW entries under `/api/nsfw/`: `id`, `kind`, `rating`, `favorite`, `nsfw` |
 | GET | `/api/entries/{id}` | One entry; 404 if missing **or** hidden (one exception handler in `config/api.py` maps `EntryNotFound`) |
 
 Writes through the API arrived with the first module: see "Phase 3 — writes on any
@@ -619,10 +619,10 @@ missing id answers the same 404.
 | PUT, DELETE | `/api/entries/{id}/tags/{tag_id}` | Put a tag on, take it off (204) |
 | PUT | `/api/entries/{id}/rating` | `rating` 1–10 or null |
 | PUT | `/api/entries/{id}/favorite` | `favorite` |
-| PUT | `/api/entries/{id}/nsfw` | `nsfw`; answers a bare 204 |
+| PUT | `/api/entries/{id}/nsfw` | `nsfw`; answers a bare 204; works only under `/api/nsfw/` |
 
-Creating a story, film, person or account takes `nsfw`, so an entry can be hidden from its first write. Every create call refuses
-an unknown key (422): a misspelt `nsfw` must not create a visible entry in silence (2026-12-21).
+The path says the mark of a new entry (2026-12-23): a story, film, person, account or collection created under `/api/nsfw/` is NSFW from its first
+write, elsewhere normal; another kind is refused there. Every create call refuses an unknown key (422), `nsfw` included.
 
 `nsfw` is set, cleared or given at creation only with the PIN (owner, 2026-12-22): "Nhập PIN để thêm, đánh dấu hoặc
 bỏ dấu NSFW." No other write changes whether an entry is hidden. Marking another kind: "Chỉ truyện, phim, người và tài khoản

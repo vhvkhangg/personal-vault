@@ -12,6 +12,8 @@ short checklist for writing code. Changing any rule here needs the owner's appro
 - Derived data (search rows, exports, backlinks, counts) is hidden when any record it draws
   from is; a link row is visible only if both ends are. The AI never reads an NSFW entry.
 - **Unknown mode means PUBLIC.**
+- In the API the path decides: `/api/nsfw/…` (only with the PIN) is PRIVATE and its lists hold only NSFW entries; the rest of `/api/` is
+  always PUBLIC. A list endpoint of a kind that can be NSFW passes `only_nsfw=nsfw_only(request)`; an architecture test checks it.
 
 ## Where the filter lives
 - Only the module's `selectors.py`, built on the shared visibility filter in `vault`.
@@ -32,7 +34,7 @@ dashboard, aggregate count, thumbnail, export, RAG answer or citation, conflict,
 - Links to NSFW entries vanish: no name, count or placeholder.
 - Dedup: the fixed constants "Đã có trong mục NSFW" (exact) and "Có thể trùng với
   một mục NSFW" (fuzzy), with no id, name or field.
-- An export never holds an NSFW entry, whatever the mode (its own export comes with N3).
+- A normal export never holds an NSFW entry, whatever the mode; the section's own export (`…-nsfw.md`) holds only those.
 - Media is served only through a mode-aware view, never as a static file.
 - Caches are keyed by mode.
 

@@ -16,16 +16,16 @@ session-start hook prints it every time.
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S6 done 2026-12-22;
   **now first: only NSFW is hidden** (owner, 2026-12-22), design `docs/plans/nsfw-only.md` approved;
-  N1 (sync without hides), N2a (one rule for entries, pictures, exports), N2b (Reader and AI), N3a (the admin opens without the PIN) and N3b (normal and NSFW collections) done 2026-12-23; now
-  N3c (the NSFW section in the API, `docs/plans/nsfw-3c-section.md`): implementing; then N4 (restore, what is left of S7)), reviewed by Codex while its plan lasts → 5. the
+  N1, N2, N3 (one rule, the admin without the PIN, separate collections, the NSFW section in the API) done 2026-12-23; **next: N4a**
+  (restore without the old database, `docs/plans/nsfw-4a-restore.md`: plan ready and checked by Codex, start `/implement`), then N4b
+  (`docs/plans/nsfw-4b-rare-cases.md`), then S8–S11 of `sync-safety.md` and the choice per field in a conflict) → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;
   `CLAUDE.md` → The loop).
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
   and models are set up. Phase 5 slice 10 (real run) waits for the owner actions below.
-- Gate: 13–17 min on the desktop (6 cores, 2026-12-21; ~35 before the canary scan shared one
-  synthetic vault per test process). `--fast` leaves the canary scan out.
+- Gate: 8–9 min on the desktop (6 cores, 2026-12-23). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or
   secret may ever reach a commit.
 

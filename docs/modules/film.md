@@ -31,10 +31,9 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
 - Status labels read "xem": Muốn xem, Đang xem, Đã xem, Tạm dừng, Bỏ dở.
 
 ## Use cases (services)
-- `create_film(*, mode, now, names, format, style, adapted_from, work, nsfw,
-  sensitivity_override)`: checks its own fields (format and style in their lists, the
-  source a story this mode sees) then `vault.create_work`. The PUBLIC-mode rules of
-  `create_work` apply unchanged.
+- `create_film(*, mode, now, names, format, style, adapted_from, work, nsfw)`:
+  checks its own fields (format and style in their lists, the
+  source a story this mode sees) then `vault.create_work`, whose rules apply unchanged.
 - `update_film(entry_id, *, mode, now, changes)`: the same through `vault.update_work`.
 - Episodes (each write stamps the film, so sync sees it; ids by mode):
   - `add_episodes(film_id, *, mode, now, season, first, last)`: adds the numbers
@@ -47,7 +46,7 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
     (earlier seasons, and this season up to `number`) becomes watched, today if unset.
   - `remove_episode(episode_id, *, mode, now)`.
 - `progress` stays the owner's own text; it is never overwritten from the episodes.
-- Names, tags, rating, favourite, sensitivity and the trash: the vault endpoints
+- Names, tags, rating, favourite, the NSFW mark and the trash: the vault endpoints
   ([vault.md](vault.md) → Phase 3 — writes on any entry).
 
 ## Reads, API, admin
@@ -70,7 +69,7 @@ only and shows the episodes read-only (episodes and watched per season).
 The same as fiction: every read through `entry_rows` / `get_entry`. Episodes are child
 records of their film and follow it (`visible_children`): a hidden or trashed film's
 episodes answer 404 like missing ones, and its counts never show. The canary factory
-gains a PUBLIC film and PRIVATE ones (NSFW, override, an animated series from Japan in
+gains a normal film and NSFW ones (an animated series from Japan in
 progress, a trashed one) with the canary in names, review and episode titles; probes for every endpoint and filter, writes included.
 
 ## Tests (written first)

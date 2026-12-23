@@ -40,21 +40,14 @@ in search and dedup; export them to markdown.
   là mẹ của tôi"). `in_contact` (Còn liên lạc) says whether the two still keep in touch
   (an old friend the owner lost touch with: no); the person's relationships can be
   filtered by it.
-- The kind's default reads the role: `register("people.person",
-  public_by_default=Q(person__role__in=["creator", "public_figure"]),
-  public_pin_allowed=Q(person__role__in=["creator", "public_figure", "acquaintance"]))`
-  (vault kinds registry; both positive conditions, so an unknown role stays PRIVATE).
 
 ### Use cases (services)
-- `create_person(*, mode, now, names, role, details, nsfw, sensitivity_override)`
+- `create_person(*, mode, now, names, role, details, nsfw)`
   (`details`: country, gender, birthday, height, weight, note): at least one name, the
   first primary; country by mode; every number in its range; a birthday needs both month
-  and day and must exist (31/4 is refused); note NFC and trimmed. In PUBLIC mode a person that would be
-  PRIVATE (an acquaintance, "Chính tôi", NSFW, an override) is refused, as for works.
+  and day and must exist (31/4 is refused); note NFC and trimmed. An NSFW person needs the PIN.
 - `update_person(entry_id, *, mode, now, changes)`: only the keys given; an empty change
-  writes nothing. In PUBLIC mode a change that would hide the person (role to
-  acquaintance) is refused and rolled back (`ensure_still_visible`); hiding on purpose is
-  `set_sensitivity`'s job.
+  writes nothing.
 - `add_relationship(person_id, *, mode, now, other_id, kind, in_contact, description)`,
   `update_relationship(relationship_id, …)`, `remove_relationship(relationship_id, …)`:
   both persons resolve by mode (a hidden one is "not found"); a relationship is a
@@ -90,7 +83,7 @@ in search and dedup; export them to markdown.
 | PATCH | `/api/relationships/{id}` | Change `kind`, `in_contact`, `description` |
 | DELETE | `/api/relationships/{id}` | Remove |
 
-Admin (PRIVATE mode): list, add, edit and delete-to-trash people through the services;
+Admin: list, add, edit and delete-to-trash people through the services;
 the person page shows the relationships; relationships are added and edited in their own
 admin page through the services. The admin code that fiction and film share (trash on
 delete, the primary-name field, live rows only) moves into one vault helper now that
@@ -103,19 +96,15 @@ Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu th�
 ### Privacy notes
 - Every read through `entry_rows` / `get_entry`; relationships through `visible_links`,
   so a link to a hidden person vanishes with no name, count or placeholder (brief §4.2.5).
-- In PUBLIC mode an acquaintance, "Chính tôi" and their relationships never show, count
-  or export; a public figure's relationship to an acquaintance shows on neither side.
 - `note` and relationship descriptions follow their records; the search document holds
   only the person's own text, never a linked person's name.
-- Canary: a PUBLIC creator and public figure; PRIVATE persons by role (acquaintance,
-  "Chính tôi"), NSFW and override, one trashed; relationships public–public,
-  public–private and private–private, with the canary in names, notes and descriptions;
+- Canary: normal people of every role; NSFW ones, one trashed; relationships normal–normal,
+  normal–NSFW and NSFW–NSFW, with the canary in names, notes and descriptions;
   probes for every endpoint and filter, writes included.
 
 ### Tests (written first)
-Roles and their default sensitivity (property test over role × NSFW × override); one
-"Chính tôi"; create and update rules (ranges, birthdays that exist), PUBLIC-mode
-refusals; relationships (no self link,
+One
+"Chính tôi"; create and update rules (ranges, birthdays that exist); NSFW only with the PIN; relationships (no self link,
 one order, duplicates refused, both ends by mode, its own rev); `visible_links`
 (property test: a link shows exactly when both ends do); hidden and trashed → 404 on
 every endpoint; search and dedup; export; admin through services; canary.
@@ -128,10 +117,8 @@ every endpoint; search and dedup; export; admin through services; canary.
   birthday and reminders (not planned yet).
 
 Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / Người của công
-chúng / Người quen / Chính tôi with defaults PUBLIC / PUBLIC / PRIVATE / PRIVATE;
-"Chính tôi" never PUBLIC, even with an override (a pin rule in the vault
-kinds registry); gender, birthday, height and weight added; relationships between any
-two people, with a "Còn liên lạc" mark; no direction or sensitivity of their own;
+chúng / Người quen / Chính tôi (they hide nothing since 2026-12-22); gender, birthday, height and weight added; relationships between any
+two people, with a "Còn liên lạc" mark; no direction or mark of their own;
 shared admin code extracted in this slice; "Chuyển thể từ" in slice 5.
 
 ## Slice 2 — Accounts and platforms
@@ -139,8 +126,7 @@ shared admin code extracted in this slice; "Chuyển thể từ" in slice 5.
 ### What the owner gets
 Social-media accounts in admin and the API: the platform, the handle, the platform's
 own id, a link, the names seen on it, and, when the owner knows, the person behind it.
-Every account is Công khai (shown in PUBLIC mode) unless the owner makes it Cá nhân
-(only the owner sees it). Platforms come seeded (Douyin, TikTok, Facebook, Instagram,
+Platforms come seeded (Douyin, TikTok, Facebook, Instagram,
 Weibo, Xiaohongshu, Bilibili, YouTube, X, Patreon, Pixiv, Pixiv Fanbox) and the owner
 can add more. The follow decisions come in slice 3, the quick check in slice 4.
 
@@ -150,13 +136,7 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
 | `Platform` | — (a list, not an entry) | `name` (text ≤ 50, unique normalised), `seeded` (bool, read-only) | Seeded rows have fixed ids (a data migration, as for tags) |
 | `Account` | `Entry` | `platform` (FK `Platform`, PROTECT), `handle` (text ≤ 100, null), `external_id` (text ≤ 100, null), `url` (text ≤ 500, null), `person` (FK `Person`, SET_NULL, null), `note` (text) | Names (display names, names seen in posts), tags, rating, favourite, trash from the vault |
 
-- Công khai / Cá nhân is the account's sensitivity, not a field of its own (owner,
-  2026-11-27): the kind is PUBLIC by default (`register("people.account",
-  public_by_default=True)`), whoever owns the account (a KOL, a relative); the owner
-  makes one Cá nhân with the vault's sensitivity (an override to PRIVATE), or ticks
-  NSFW for an 18+ account (a Pixiv drawing 18+, an Instagram of suggestive photos),
-  which is always PRIVATE. Hiding an account works from PUBLIC mode too; showing it
-  again needs PRIVATE mode (vault rules).
+- An account is NSFW by its own mark, whoever owns it: one person can have a normal Facebook and an NSFW X (owner, 2026-12-23).
 - Identity (kept from the old repository): an account has at least one of handle,
   external id and link; one account per (platform, external id). The handle is stored
   without a leading "@" and NFC; handle and id are compared case-insensitively. A second
@@ -164,20 +144,19 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
   handles change hands.
 - The link is `http(s)://` only, never rendered as HTML here.
 - `person` is a link between two entries (account and person): it is shown only when
-  both are visible (privacy.md → Derived data), so a PUBLIC account of a PRIVATE person
-  shows no person in PUBLIC mode. Deleting a person for good keeps the account and
+  both are visible (privacy.md → Derived data), so a normal account of an NSFW person
+  shows no person without the PIN. Deleting a person for good keeps the account and
   clears the link.
 
 ### Use cases (services)
-- `create_account(*, mode, now, names, platform_id, identity, person_id, note, nsfw,
-  sensitivity_override)`: the identity rules above; platform and person by mode (a
-  hidden one is "not found"); in PUBLIC mode a Cá nhân or NSFW account is refused, as
-  for every PRIVATE record. A clash on (platform, external id) answers "this account already
+- `create_account(*, mode, now, names, platform_id, identity, person_id, note, nsfw)`:
+  the identity rules above; platform and person by mode (a
+  hidden one is "not found"); an NSFW account needs the PIN. A clash on (platform, external id) answers "this account already
   exists" when the other account is visible (the quick check of slice 4 finds it), and
-  the fixed private message "Đã có trong mục riêng tư" when it is hidden (privacy.md →
+  the fixed message "Đã có trong mục NSFW" when it is hidden (privacy.md →
   Dedup).
 - `update_account(entry_id, *, mode, now, changes)`: only the keys given; the same
-  rules; an empty change writes nothing; sensitivity changes through the vault service.
+  rules; an empty change writes nothing; the mark changes through the vault service.
   The person is compared with the one this mode sees (a hidden one reads as none):
   sending back what is shown writes nothing and keeps a hidden link. The person changes without
   the PIN unless the present one is NSFW, which is refused: `vault.LinkedToNsfw`, text in
@@ -214,24 +193,22 @@ their accounts.
 
 ### Export
 `accounts.md`: Tên · Tên khác · Nền tảng · Handle · ID · Link · Người (only when
-visible) · Tag · Điểm · Yêu thích · Ghi chú (the "Riêng tư" column marks Cá nhân
-accounts in a `-all` file, and accounts that name a non-PUBLIC person, since the row
-shows that person).
+visible) · Tag · Điểm · Yêu thích · Ghi chú.
 
 ### Privacy notes
 - Every read through `entry_rows` / `get_entry`; the person link through the
   both-ends rule; platforms the owner added through the same rule as tags.
-- Handles, ids and links of a PRIVATE account are PRIVATE text: the canary puts the
+- Handles, ids and links of an NSFW account are hidden with it: the canary puts the
   marker in them, in names and in notes.
 - The identity clash answer follows the dedup rule: a hidden account is only "Đã có
-  trong mục riêng tư", never its id, name or platform.
-- Canary: Công khai accounts and Cá nhân ones (NSFW, override), one trashed; a PUBLIC account
-  of a PRIVATE person; an owner-added platform used only by PRIVATE accounts, named with
+  trong mục NSFW", never its id, name or platform.
+- Canary: normal accounts and NSFW ones, one trashed; a normal account
+  of an NSFW person; an owner-added platform used only by NSFW accounts, named with
   the canary; probes for every endpoint and filter, writes and the clash included.
 
 ### Tests (written first)
 Identity rules (one of three, handle cleaning, unique id per platform, the clash answer
-in both modes); default sensitivity, NSFW and override (property test); the person link
+in both modes); the person link
 in both modes; platform rules (seeded fixed ids, PRIVATE-only management, visibility of
 added ones); hidden and trashed → 404 on every endpoint; search by handle and id;
 export; admin through services; canary.
@@ -240,16 +217,12 @@ export; admin through services; canary.
 - Avatar or screenshot (media, Phase 7); follow decisions (slice 3); the quick check by
   handle, id or link (slice 4).
 
-Decisions (owner, 2026-11-27): Công khai / Cá nhân is the account's sensitivity (PUBLIC
-by default for every account; Cá nhân by override or NSFW), not a field; at least one
+Decisions (owner, 2026-11-27): at least one
 of handle, id, link, one account per (platform, id), the same handle twice only warns;
 twelve platforms seeded with fixed ids by a data migration (the nine of the brief plus
 Patreon, Pixiv, Pixiv Fanbox); platforms managed in PRIVATE mode, an added one shown
 in PUBLIC mode only when a PUBLIC account uses it; one person per account, kept when
 the person is purged; avatar and screenshot with media (Phase 7).
-After review (owner, 2026-11-29): changing an account's person needs PRIVATE mode
-(resending what PUBLIC mode shows writes nothing); accounts linked to "Chính tôi" stay
-Công khai by default, the owner makes one Cá nhân by hand.
 
 ## Slice 3 — Follow decision log
 
@@ -272,8 +245,7 @@ decision (the "Kiểm tra follow" flow, brief §6.3; the quick check itself is s
   day). Computed from the history, never stored twice (one fact in one place).
 - `decided_on` defaults to today (Vietnam time) and may be earlier, never later than
   today. `seen_at` (Nơi thấy) is free text: a post link or words ("nhóm Facebook…").
-- A decision is a child record: it follows its account's sensitivity (privacy.md →
-  Effective sensitivity), so a Cá nhân account's decisions never show in PUBLIC mode.
+- A decision is a child record: it is hidden with its account.
 
 ### Use cases (services)
 - `add_decision(account_id, *, mode, now, status, decided_on, reason, seen_at)`: the
@@ -311,10 +283,10 @@ Admin: the account page shows the history read-only and has fields for a new dec
 
 ### Privacy notes
 - Decisions are child records of their account (`visible_children`): no history, count
-  or current status of a Cá nhân, NSFW or trashed account shows in PUBLIC mode.
-- Reasons and places are the account's private text when the account is Cá nhân: the
+  or current status of an NSFW or trashed account shows without the PIN.
+- Reasons and places are hidden with an NSFW account: the
   canary puts the marker in them; they are not in the search document (open question 6).
-- Canary: decisions on Công khai and Cá nhân accounts (with the canary in reason and
+- Canary: decisions on normal and NSFW accounts (with the canary in reason and
   place), a trashed account with decisions; probes for every endpoint and the status
   filter.
 
@@ -367,9 +339,9 @@ handle, how it matched (link, handle, id, name, similar name), whether it is in 
 trash, and its current decision. Exact matches come first.
 
 ### Privacy (the dedup rule, privacy.md → Dedup)
-- In PUBLIC mode a match found only among hidden accounts (Cá nhân, NSFW, or one in the
-  hidden trash) answers only the fixed texts: "Đã có trong mục riêng tư" for an exact
-  match (link, handle, id or name) and "Có thể trùng với một mục riêng tư" for a
+- In PUBLIC mode a match found only among hidden accounts (NSFW, live or in the
+  trash) answers only the fixed texts: "Đã có trong mục NSFW" for an exact
+  match (link, handle, id or name) and "Có thể trùng với một mục NSFW" for a
   similar name; never its id, name, platform, decision or which reading matched.
 - The pasted text travels in a POST body only, is never logged, and the box has
   `autocomplete="off"`. The prefilled form echoes only what the owner pasted.
@@ -460,8 +432,8 @@ truyện". The authors and cast typed so far become people in one step.
   both ends are visible there, so the credit is too; so is the order (Privacy notes).
 - `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
   new name" path: a new Người sáng tác, then the credit, in one transaction. The new
-  person is PRIVATE (an override) when the work is not PUBLIC, so a hidden 18+ story's
-  author never appears in PUBLIC mode.
+  person is NSFW when the work is, so an NSFW story's
+  author never appears without the PIN.
 - `update_film(…, adapted_from=…)`: the source must be a story this mode sees. As with an
   account's person: compared with the source this mode sees; resending what is shown
   writes nothing; any other change works too, unless the present source is NSFW (refused without the PIN).
@@ -503,31 +475,19 @@ edits and removes them. The film page picks its source story by
 name. The person page lists their works. All through the services.
 
 ### Conversion (a data migration, owner approved)
-Each work's `creators_text` (role Tác giả for a story, Đạo diễn for a film) and
-`cast_text` (Diễn viên) is split on `,` `;` `、` `，` `/` and new lines; each name is
-trimmed and NFC. A name links to an existing live person with that exact name (any of
-their names, normalised) and the same visibility as the work (PUBLIC with PUBLIC, the
-rest with the rest) when exactly one exists; otherwise a new Người sáng tác is made,
-name language "Khác", with a PRIVATE override when the work is not PUBLIC. The migration
-calls plain functions (`/migration-review`), is reversible (names joined back into the
-text) and is tested forward and back. Then the two columns are dropped. A trashed
-work counts as not PUBLIC; one person is made per name and visibility in a run (two
-namesakes already there: neither is chosen). New people get their name-index and search
-rows, and each converted work's search document is rewritten without the typed names.
+Done in Phase 4 (2026-11-27): the typed `creators_text` and `cast_text` of each work were split into names, linked to an existing person
+of that exact name or a new Người sáng tác, and the two columns dropped.
 
 ### Export
 `fiction.md`: "Tác giả" lists the visible credits ("Tên"; other roles "Tên (Họa sĩ)").
 `film.md`: "Đạo diễn", "Diễn viên" ("Tên (vai X)"), "Người tham gia khác" ("Tên
-(Biên kịch)") and "Chuyển thể từ". In a
-`-all` file, "Riêng tư" also marks a row that names a non-PUBLIC person or source, as
-accounts do.
+(Biên kịch)") and "Chuyển thể từ".
 
 ### Privacy notes
 - A credit and a source are links between two entries (privacy.md → Derived data):
   shown, counted, filtered and exported only when both ends are visible and live; a
   hidden end leaves no name, count or placeholder.
-- `character` is the credit's own text, with the most restrictive sensitivity of its
-  two ends; the canary puts the marker in it.
+- `character` is the credit's own text, hidden when either end is; the canary puts the marker in it.
 - A position is shown and asked for as a rank among the credits this mode sees (1, 2, 3…):
   a gap would tell PUBLIC mode a hidden credit exists. A new credit is stored after the last
   of all. A move without the PIN gives the visible credits, in their new order, the positions they
@@ -535,16 +495,16 @@ accounts do.
   Resending the rank shown writes nothing.
 - Purging a work or a person removes its credits; purging a story clears its films'
   source (as for relationships and account persons, owner 2026-11-27).
-- Canary: credits public–public, PUBLIC work–PRIVATE person, PRIVATE work–PUBLIC person,
-  one with a trashed end; a PUBLIC film adapted from a PRIVATE story and one from a
+- Canary: credits normal–normal, normal work–NSFW person, NSFW work–normal person,
+  one with a trashed end; a normal film adapted from an NSFW story and one from a
   trashed story; probes for every endpoint, the `person` and `adapted` filters and the
   writes.
 
 ### Tests (written first)
 Roles per kind; unique credit; order; ends by mode and its own rev; the new-person
-path and its sensitivity; the source rules (a story only, PRIVATE-mode change, resend
+path and its mark; the source rules (a story only, an NSFW source kept, resend
 writes nothing); `visible_links` for credits (property test); the `person` and `adapted`
-filters in both modes; the conversion (splitting, matching, sensitivity, reverse);
+filters in both modes;
 hidden and trashed → 404 on every endpoint; export columns; admin through services;
 canary.
 

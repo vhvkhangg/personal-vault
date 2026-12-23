@@ -34,9 +34,6 @@ Never: notes always show. Rules: [privacy.md](../privacy.md).
 4. **Hai tag trong nhóm chỉ chọn một.** Ticking both `HE` and `BE` (group "Kết thúc",
    single choice) and saving shows, under the tag field: "Nhóm tag chỉ chọn một (như
    Kết thúc) chỉ nhận một tag cho mỗi mục." Nothing is saved; the owner unticks one.
-5. **Ghi chú riêng tư.** A note marked NSFW or Riêng tư (override PRIVATE) is saved only
-   in PRIVATE mode; in PUBLIC mode it is absent from every list, search, dedup answer,
-   count and export, and its address answers 404.
 
 ### Admin texts and layout
 Vietnamese, one message per rule, the same text in the API.
@@ -54,7 +51,6 @@ Vietnamese, one message per rule, the same text in the API.
     Nhóm chỉ chọn một (như Kết thúc) nhận một tag." Two tags of a single-choice group →
     the message in walk-through 4.
   - **Yêu thích** (check box).
-  - NSFW and the sensitivity override, as in every entry admin.
 - List columns: Tiêu đề · Trích đoạn (the first 80 characters of the body on one line,
   "…" when cut; empty body → "—") · Tag (comma-separated) · ★ (Yêu thích) · Cập nhật
   (dd/mm/yyyy HH:MM, Vietnam time). Filters: "tag" (one tag, listed as "Chủ đề · Ẩm
@@ -83,18 +79,16 @@ Vietnamese, one message per rule, the same text in the API.
 
 ## Use cases (services)
 `knowledge`:
-- `create_note(*, mode, now, names, body, nsfw, sensitivity_override)`: at least one
+- `create_note(*, mode, now, names, body)`: at least one
   name, the first primary; the body rules above (`InvalidNoteBody`); through
-  `vault.create_entry`, then `ensure_still_visible` and `add_names`, as `create_person`.
-  In PUBLIC mode a note that would be PRIVATE is refused
-  (`PrivateRecordNeedsPrivateMode`), as is a PUBLIC pin (`refuse_public_pin`).
+  `vault.create_entry`, then `add_names`, as `create_person`.
 - `update_note(entry_id, *, mode, now, changes)`: only the key `body` (any other key →
   `InvalidNoteBody`); the same rules; a hidden, trashed or missing id is "not found"; an
   empty change, or the same body, writes nothing; through `vault.save_with_stamp`.
 
 `vault` (shared by every entry admin): `rename_entry`, `set_entry_tags` and
 `check_tag_choice`, and the admin kit pieces (title on edit, grouped tags, tag filter,
-Yêu thích), in [vault.md](vault.md) → Phase 7. Names, tags, favourite, sensitivity and
+Yêu thích), in [vault.md](vault.md) → Phase 7. Names, tags, favourite and
 the trash keep their existing vault endpoints and services.
 
 ## Reads (selectors)
@@ -108,7 +102,7 @@ the trash keep their existing vault endpoints and services.
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/notes` | List (query `tags`, `favorite`), paged like the other lists |
-| POST | `/api/notes` | Create `{names, body, nsfw, sensitivity_override}` |
+| POST | `/api/notes` | Create `{names, body}`; refused under `/api/nsfw/` |
 | GET | `/api/notes/{id}` | Detail: the entry fields and `body` (raw markdown; names and tags via `/api/entries/{id}/…`) |
 | PATCH | `/api/notes/{id}` | Change `{body}` |
 
@@ -126,11 +120,10 @@ From CSV, JSON or `.md` files in admin (Phase 7 slice 7): columns and rules in
 [portability.md](portability.md) → Import from markdown files → Ghi chú columns.
 
 ## Privacy notes
-- Reads through `entry_rows` / `get_entry`; the body is the note's own text and follows
-  its sensitivity (search document, export row, canary), never another entry's.
+- Reads through `entry_rows` / `get_entry`; the body is the note's own text. A note is never NSFW.
 - `set_entry_tags` never removes or reveals a tag the mode cannot see; `rename_entry`
   resolves the entry through `get_entry` (hidden → not found).
-- Canary: PRIVATE notes (NSFW, override) with `CANARY-PRIVATE` in title and body; probes
+- Canary: probes
   for every endpoint above, writes included; the export and module search too.
 - No link to other entries in this slice, so no link rule applies.
 

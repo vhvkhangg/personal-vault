@@ -18,7 +18,6 @@ phê yên tĩnh ở Đà Lạt") come with RAG (Phase 8).
 Never: places always show. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
-The admin is a PRIVATE-mode tool; walk-through 7 shows PUBLIC mode through the API.
 Places and streets are made up; ward and province names come from the official list.
 1. **Thêm quán đã đến.** Địa điểm → Thêm. Tên `Phở Gió`; Loại `Quán ăn`; Trạng thái
    `Đã đến`; Số nhà, đường `12 Hoa Sữa`; Phường/xã: types `bến thành` and picks "Phường
@@ -44,12 +43,10 @@ Places and streets are made up; ward and province names come from the official l
 6. **Ảnh của địa điểm.** The place's edit page has a section "Ảnh" with its small
    pictures, the main one first, and the link "Thêm ảnh" that opens Ảnh → Thêm with Mục
    already set to "Phở Gió (Địa điểm)". No photo yet: "Chưa có ảnh."
-7. **Tìm lại, trùng tên, riêng tư.** The vault search with `bến thành` (module Địa
+7. **Tìm lại, trùng tên.** The vault search with `bến thành` (module Địa
    điểm) finds Phở Gió by its ward, `hoa sữa` by its street, `tái nạm` by its review.
    Adding a second place named `phở gió` (another branch): the dedup check answers "đã
-   có"; saving still works. A place `Nhà ngoại` marked Riêng tư is saved only in PRIVATE
-   mode; in PUBLIC mode it is absent from every list, search, dedup answer, count, filter
-   choice and export, and its address answers 404.
+   có"; saving still works.
 8. **Nước ngoài.** Tên `Ichiran Shibuya`, Quốc gia `Nhật Bản`, Số nhà, đường `1-22-7
    Jinnan, Shibuya, Tokyo`; Phường/xã and Tỉnh/thành empty. Địa chỉ in the list: "1-22-7
    Jinnan, Shibuya, Tokyo".
@@ -81,8 +78,7 @@ Vietnamese, one message per rule, the same text in the API.
   - **Điểm** (1–10, empty allowed): help "Chấm sau khi đã đến. Để trống nếu chưa."
   - **Nhận xét** (a large text box, 10 lines): help "Món nên gọi, giờ mở cửa, đi cùng
     ai… Để trống được." Too long → "Nhận xét dài quá 20 000 ký tự."
-  - **Tag** and **Yêu thích** (kit), NSFW and the sensitivity override as in every entry
-    admin.
+  - **Tag** and **Yêu thích** (kit).
   - Edit only: the "Ảnh" section of walk-through 6.
 - Place list: Tên · Loại · Trạng thái · Địa chỉ (the joined address, first 60
   characters, "…" when cut; empty → "—") · Điểm ("—" when empty) · ★ · Cập nhật
@@ -181,14 +177,12 @@ Vietnamese, one message per rule, the same text in the API.
   carry decimals as text (verified: `sync/bundle.py`).
 
 ## Use cases (services)
-- `create_place(*, mode, now, names, fields, nsfw, sensitivity_override)`: `fields`
+- `create_place(*, mode, now, names, fields)`: `fields`
   holds the place's own fields, named as in the API (`place_type`, `status`, `street`,
   `ward`, `province`, `country` as ids, `coordinates` as text, `review`); the Rules
   through one `clean_place_fields(fields, *, mode, current)`, which the admin form also
   calls (each error names its form field); country by `vault.selectors
-  .get_reference`; through `vault.create_entry`, then `ensure_still_visible` and
-  `add_names`, as `create_note`. PUBLIC mode: a place that would be PRIVATE, or a PUBLIC
-  pin, is refused as for notes.
+  .get_reference`; through `vault.create_entry`, then `add_names`, as `create_note`.
 - `update_place(entry_id, *, mode, now, changes)`: only those keys (another →
   `InvalidPlace`, "Không sửa được trường này của địa điểm."); hidden, trashed or missing
   → not found; the Rules on the merged result (changing only the ward re-checks the
@@ -220,7 +214,7 @@ Vietnamese, one message per rule, the same text in the API.
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/places` | List (query `type`, `status`, `province`, `country`, `tags`, `favorite`), paged |
-| POST | `/api/places` | Create `{names, place_type, status, street, ward, province, country, coordinates, review, nsfw, sensitivity_override}` |
+| POST | `/api/places` | Create `{names, place_type, status, street, ward, province, country, coordinates, review}`; refused under `/api/nsfw/` |
 | GET | `/api/places/{id}` | Detail: entry fields, own fields, `ward` and `province` `{id, name, closed}` or null, `address`, `latitude`, `longitude` (decimal text or null) |
 | PATCH | `/api/places/{id}` | Change own fields (`coordinates`: text, or "" to clear) |
 | GET | `/api/provinces` | The open provinces `{id, code, name}` (whole) |
@@ -234,15 +228,11 @@ Tọa độ · Điểm · Yêu thích · Tag · Cập nhật (dd/mm/yyyy) · Nh�
 by name in Vietnamese order.
 
 ## Privacy notes
-- Reads through `entry_rows` / `get_entry`; street, ward, province, coordinates and
-  review follow the place's sensitivity (search document, export row, filter choices,
-  canary).
-- The province and ward lists are the same in both modes and say nothing about places.
-- The map link sends only coordinates, only on the owner's click, from the PRIVATE-only
+- Reads through `entry_rows` / `get_entry`; a place is never NSFW.
+- The map link sends only coordinates, only on the owner's click, from the
   admin; `noreferrer` keeps the admin address from Google.
-- Photos through the media selectors only (their Riêng tư rule applies).
-- Canary: PRIVATE places (NSFW, override) with `CANARY-PRIVATE` in name, street and
-  review, one in a province no PUBLIC place uses; probes for every endpoint, writes
+- Photos through the media selectors only.
+- Canary: probes for every endpoint, writes
   included; export, module search and the filter choices.
 
 ## Tests (written first)

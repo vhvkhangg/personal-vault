@@ -173,6 +173,11 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Cột **Kết quả** ở Nguồn tin cho biết lần lấy gần nhất. "Trang từ chối…" nghĩa là trang
   không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó.
 
+### Xuất ra file
+
+Trang chủ admin → hộp **Xuất / nhập dữ liệu** → **Tải về (không có mục NSFW)** ở dòng cần xuất. Khi đã bấm **Mở NSFW** và nhập
+PIN, các dòng Truyện, Phim, Người, Tài khoản, Bộ sưu tập có thêm link thứ hai, ví dụ **Truyện (NSFW)**: file đó chỉ gồm mục NSFW.
+
 ### Nhập Truyện, Phim, Ghi chú từ file
 
 Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục.

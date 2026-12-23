@@ -16,7 +16,6 @@ link; the article itself opens on its site in the browser.
 Never: sources, new articles and saved articles always show. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
-The admin is a PRIVATE-mode tool; walk-through 7 shows PUBLIC mode through the API.
 Sites below are examples; tests use made-up feeds served by a fake fetcher.
 1. **Thêm nguồn tin.** Nguồn tin → Thêm. Tên `VnExpress – Mới nhất`; Địa chỉ RSS
    `https://vnexpress.net/rss/tin-moi-nhat.rss`; Lưu → the app fetches it at once:
@@ -42,12 +41,7 @@ Sites below are examples; tests use made-up feeds served by a fake fetcher.
    "Đã lấy 8 nguồn: 12 bài mới. 1 nguồn lỗi — Blog X: Trang từ chối cho app đọc RSS
    (lỗi 403). Hãy tìm địa chỉ RSS khác của trang." Kết quả on Nguồn tin shows the same
    message until a later fetch works. The other sources are fetched as usual.
-7. **Riêng tư.** A source marked NSFW or Riêng tư is saved only in PRIVATE mode. In
-   PUBLIC mode the source, its new articles and its fetch result are absent from every
-   list, count, search, dedup answer and export, `POST /api/feed/fetch` skips it, and
-   its addresses answer 404. Saving one of its articles in PRIVATE mode makes a PRIVATE
-   saved article.
-8. **Bỏ nguồn.** Deleting a source moves it to the trash: its new articles leave Bài
+7. **Bỏ nguồn.** Deleting a source moves it to the trash: its new articles leave Bài
    mới and fetching skips it; restoring brings them back. Purging it deletes its new
    articles too. Saved articles stay (they are copies).
 
@@ -58,8 +52,8 @@ Vietnamese, one message per rule, the same text in the API.
 - **Nguồn tin** form, in this order: **Tên** (kit title; help "Ví dụ: VnExpress – Mới
   nhất."), **Địa chỉ RSS** (help "Địa chỉ của RSS/Atom, không phải trang chủ. Ví dụ:
   https://vnexpress.net/rss/tin-moi-nhat.rss. Trên trang web, tìm biểu tượng RSS hoặc
-  link có chữ rss, feed, atom."), **Tag**, **Yêu thích** (kit), NSFW and the sensitivity
-  override. Edit only, read only below them: Lấy lần cuối, Kết quả, Số bài.
+  link có chữ rss, feed, atom."), **Tag**, **Yêu thích** (kit).
+  Edit only, read only below them: Lấy lần cuối, Kết quả, Số bài.
   List: Tên · Địa chỉ RSS (first 60 characters, "…" when cut) · Lấy lần cuối
   (dd/mm/yyyy HH:MM, Vietnam time; "Chưa lấy") · Kết quả · Số bài · ★. Filters: tag,
   yêu thích. Action "Lấy bài mới" (selected sources). Order: most recently updated
@@ -81,7 +75,7 @@ Vietnamese, one message per rule, the same text in the API.
 - **Bài đã lưu** form: **Tiêu đề** (kit title; help "Ví dụ: Cách SQLite lưu dữ
   liệu."), **Link** (help "Ví dụ: https://example.com/bai-viet."), **Tóm tắt** (text box,
   5 lines; help "Để trống được."), **Ngày đăng** (optional date and time), **Tag**,
-  **Yêu thích**, NSFW and the override. List: Tiêu đề · Trang · Mở (link "Mở bài",
+  **Yêu thích**. List: Tiêu đề · Trang · Mở (link "Mở bài",
   new tab) · Ngày đăng · Tag · ★ · Lưu lúc. Filters: tag, yêu thích. Order: newest
   saved first. Deleting moves it to the trash.
 
@@ -92,8 +86,7 @@ Vietnamese, one message per rule, the same text in the API.
   source) / "Link phải bắt đầu bằng http:// hoặc https://, ví dụ:
   https://example.com/bai-viet." (for an article). An article link is required.
 - **One source per address**: a live source with the same address (exact, after
-  trimming) → "Đã có nguồn tin với địa chỉ này." When that source is hidden from the
-  mode → the vault's fixed "Đã có trong mục riêng tư". Two machines may still add the
+  trimming) → "Đã có nguồn tin với địa chỉ này." Two machines may still add the
   same address before syncing; the owner deletes one.
 - **Fetching** (`adapters.UrlFeedFetcher`, stdlib `urllib`): GET with User-Agent
   `Mozilla/5.0 (compatible; PersonalVault feed reader)`, `If-None-Match` /
@@ -137,14 +130,11 @@ Vietnamese, one message per rule, the same text in the API.
   old address back before a fetch shows them again. Saved articles stay.
 - **Saving** (`save_items`): copies title (as the primary name, Vietnamese), link,
   summary and Ngày đăng into a new `Article`; `site` = the link's host without `www.`.
-  An item without a link is skipped and counted. A live article this mode sees with
-  the same link (exact) → skipped and counted; one hidden from the mode is not looked
-  at (a second copy is saved, as a manual article may share a link), so PUBLIC answers
-  say nothing about PRIVATE articles. The message: "Đã lưu {s} bài." (s = 0 → "Chưa lưu
+  An item without a link is skipped and counted. A live article with
+  the same link (exact) → skipped and counted. The message: "Đã lưu {s} bài." (s = 0 → "Chưa lưu
   bài nào."), then " {a} bài đã lưu từ trước, bỏ qua." and " {n} bài không có link nên
-  không lưu được." when a or n > 0. The source's NSFW is copied; a source PRIVATE by
-  override makes the article's override PRIVATE.
-- **Đã lưu** on an item: a live article this mode sees has its link.
+  không lưu được." when a or n > 0.
+- **Đã lưu** on an item: a live article has its link.
 
 ## Models
 | Model | Inherits | Fields | Notes |
@@ -161,10 +151,10 @@ Vietnamese, one message per rule, the same text in the API.
 - `__str__` of every model returns the id (privacy rules).
 
 ## Use cases (services)
-- `create_source(*, mode, now, names, url, nsfw, sensitivity_override)`,
+- `create_source(*, mode, now, names, url)`,
   `update_source(entry_id, *, mode, now, changes)` (only `url`): the address rules;
-  through `vault.create_entry` / `save_with_stamp`, `ensure_still_visible`, `add_names`,
-  as `create_note`; PUBLIC-mode refusals as for notes; no real change → no write.
+  through `vault.create_entry` / `save_with_stamp`, `add_names`,
+  as `create_note`; no real change → no write.
 - `fetch_sources(source_ids, *, mode, now, fetcher) -> FetchRun`: `source_ids` empty →
   every visible live source; an id the mode cannot see → not found, before any fetch.
   Writes only `FetchState` and `Item` (no outbox row). `FetchRun` holds one
@@ -172,8 +162,8 @@ Vietnamese, one message per rule, the same text in the API.
   source name (`shared.text.vietnamese_sort_key`), and `summary_text()`.
 - `save_items(item_ids, *, mode, now) -> SaveResult(saved, already_saved, no_link)`
   with `message()`: Rules → Saving; an item the mode cannot see → not found, before any write; one transaction.
-- `create_article(*, mode, now, names, url, summary, published_at, nsfw,
-  sensitivity_override)`, `update_article(entry_id, *, mode, now, changes)` (keys `url`,
+- `create_article(*, mode, now, names, url, summary, published_at)`,
+  `update_article(entry_id, *, mode, now, changes)` (keys `url`,
   `summary`, `published_at`): link rule, summary NFC and trimmed ≤ 600 ("Tóm tắt dài quá
   600 ký tự."), `site` recomputed from the link. A manual article may share a link with
   another (dedup by link is only for `save_items`).
@@ -193,7 +183,7 @@ Vietnamese, one message per rule, the same text in the API.
 ## API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET / POST | `/api/feed/sources` | List (query `tags`, `favorite`; paged) / create `{names, url, nsfw, sensitivity_override}` |
+| GET / POST | `/api/feed/sources` | List (query `tags`, `favorite`; paged) / create `{names, url}` |
 | GET / PATCH | `/api/feed/sources/{id}` | Detail (entry fields, `url`, `checked_at`, `outcome`, `message`, `item_count`) / change `{url}` |
 | POST | `/api/feed/fetch` | `{source_ids}` (empty = all) → `{summary, results: [{source_id, outcome, message, new_count}]}` |
 | GET | `/api/feed/items` | Paged, query `source`, `since` (date) → `{id, source_id, title, summary, url, published_at, saved}` |
@@ -209,14 +199,11 @@ not exported.
 
 ## Privacy notes
 - Sources and articles through `entry_rows` / `get_entry`; items and fetch states
-  through `visible_children(owner="source")`. A fetch run in PUBLIC mode reads, writes
-  and reports only visible sources, so its answer is the same with or without PRIVATE
-  sources.
+  through `visible_children(owner="source")`; none of them is ever NSFW.
 - Logs carry source and item ids and the outcome code only, never an address, a title
-  or a name (an address can tell what a PRIVATE source is).
+  or a name.
 - Admin links to articles use `noreferrer`, so a site never sees the admin address.
-- Canary: a PRIVATE source (NSFW, override) with `CANARY-PRIVATE` in name and address,
-  its items with it in title and summary, a PRIVATE article; probes for every endpoint,
+- Canary: probes for every endpoint,
   writes included (`fetch` with a fake fetcher), export and module search.
 
 ## Deferred

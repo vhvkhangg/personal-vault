@@ -132,11 +132,13 @@ the keys are present and parse; `privacy_process` is this process's id (compared
 constant time); `unlocked_at` ≤ `last_action` ≤ now; `now - last_action` is under 10 minutes. Anything else → PUBLIC.
 
 A middleware (`PrivacyModeMiddleware`) runs it once per request and:
+- lets the path decide for the API (2026-12-23; table in [privacy.md](../privacy.md) → Mode of a request): `/api/nsfw/…` runs only with the PIN
+  open, the rest of `/api/…` is always PUBLIC, every other page follows the session. The status API, unlock and lock speak of the session;
 - stores the result on the request; code reads it through `shared.privacy.request_mode`,
   which returns PUBLIC if the middleware did not run (unknown → PUBLIC);
 - clears the keys when the mode is not PRIVATE (expired or from an old process);
 - treats a request without a logged-in user as PUBLIC;
-- refreshes `last_action` for PRIVATE requests unless the request is **passive**: header
+- refreshes `last_action` while the PIN is open, whatever the path, unless the request is **passive**: header
   `X-PV-Passive: 1` (polling such as sync status or job progress), the status API, or
   a GET of the PIN page (where idle tabs go, so they cannot keep each other alive), or
   a path that matches no page (the browser's own `/favicon.ico` request).
