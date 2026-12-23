@@ -22,6 +22,8 @@ The mode keeps its name: PRIVATE = the PIN was entered and has not run out. Noth
 ## Entry pages (`vault.admin_kit`)
 - The NSFW box, the column "NSFW" (✓) and the filter "NSFW" (Có / Không) are there only in PRIVATE mode and only for kinds that can have the mark (the box also on
   an entry that has it). Create paths read `data.get("nsfw", False)`; a posted `nsfw` without the PIN is ignored by the form, because the field is not in it.
+  A page carries the mode it was made in: saved after the PIN ended, a page made with it writes nothing and leads to the PIN page; a page made without it is
+  handled without it even if the PIN was entered since, so what it did not show stays (review).
 - **Order needs no PIN any more** for the people of a story or film. A move in PUBLIC mode gives the visible rows, in their new order, the same set of
   positions they had; hidden rows keep theirs. In PRIVATE mode it renumbers all rows as now. `CreditOrderNeedsPrivateMode` goes. The answer never differs because of a hidden row.
   (Collection items: N3b.)
@@ -32,7 +34,7 @@ The mode keeps its name: PRIVATE = the PIN was entered and has not run out. Noth
 - Any other `request_mode(...) is PRIVATE` check that only repeats the old gate goes. Keep one only where this plan names it.
 
 ## Import (owner, 2026-12-23)
-- Works without the PIN. A row that says NSFW is then an error, "Mục NSFW: nhập PIN để nhập.", and shows only its row label, never its name or matches. Above the table:
+- Works without the PIN. A row that says NSFW is then an error, "Mục NSFW: nhập PIN để nhập.", and shows only its row label (a Markdown file: "File {n}", its name is the title), never its name or matches. Above the table:
   "File có {n} mục NSFW. Nhập PIN để nhập cả file." with the button "Nhập PIN" → PIN page, `next` = this import page, which on GET shows the waiting file's preview again, now with the PIN: nothing is
   uploaded twice. Taking those rows out of the file works too.
 - Dedup of a normal row against a hidden entry: "Đã có" with "Đã có trong mục NSFW", or "Có thể trùng" with "Có thể trùng với một mục NSFW", ticked as those states are today, no link or name.
