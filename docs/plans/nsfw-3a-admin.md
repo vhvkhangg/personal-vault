@@ -1,7 +1,7 @@
 # N3a — The admin opens without the PIN
 
 **Goal.** After the login the admin just works and shows everything but NSFW. "Mở NSFW" in the header asks for the PIN; from then on the
-admin also shows NSFW entries, with a column and a filter, until it is closed. Runs after N2b. The API sections come in N3b.
+admin also shows NSFW entries, with a column and a filter, until it is closed. Runs after N2b. The API sections come in N3c.
 
 **Read first.** `docs/privacy.md`, `docs/plans/nsfw-only.md` (The rule), `docs/modules/users.md` → Slice 2, `docs/modules/sync.md` where it describes the conflict
 page and "Máy này". Where a spec says "PRIVATE-mode tool", this plan wins.
