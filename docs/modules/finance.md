@@ -340,7 +340,7 @@ English.
 - `fiction`, `film`: `*_year_range` "Năm phải từ 1000 đến 2100, hoặc để trống.";
   InvalidFictionValue "Định dạng truyện không có trong danh sách, hoặc số chương nhỏ
   hơn 0."; InvalidFilmValue "Định dạng hoặc hình thức phim không có trong danh sách,
-  hoặc truyện gốc không đúng."; SourceChangeNeedsPrivateMode "Nhập PIN để đổi truyện gốc của phim."; InvalidEpisodeRange "Mùa và số tập bắt đầu từ 1;
+  hoặc truyện gốc không đúng."; InvalidEpisodeRange "Mùa và số tập bắt đầu từ 1;
   tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."; InvalidEpisodeValue
   "Tên tập tối đa 200 ký tự; ngày xem chỉ có khi tập đã xem.";
   `film_episode_unique_number` "Phim đã có tập này trong mùa này.";
@@ -361,11 +361,11 @@ English.
   đầu bằng http:// hoặc https://); handle và ID tối đa 100 ký tự, link tối đa 500.";
   `people_account_has_identity` "Cần ít nhất một trong handle, ID, link.";
   AccountExists and `people_account_unique_external_id` "Nền tảng này đã có tài khoản
-  mang ID này."; PersonChangeNeedsPrivateMode "Nhập PIN để đổi người sở hữu tài khoản."; InvalidPlatformName "Tên nền tảng cần có chữ hoặc số,
+  mang ID này."; InvalidPlatformName "Tên nền tảng cần có chữ hoặc số,
   tối đa 50 ký tự."; DuplicatePlatformName "Đã có nền tảng tên này."; InvalidCredit
   "Vai trò phải hợp với tác phẩm (truyện: tác giả, họa sĩ, khác; phim: đạo diễn, biên
   kịch, diễn viên, khác); chỉ diễn viên có nhân vật, tối đa 100 ký tự; thứ tự từ 1 trở
-  lên."; CreditOrderNeedsPrivateMode "Nhập PIN để đổi thứ tự người tham gia."; DuplicateCredit and `people_credit_unique` "Người này đã có vai trò này
+  lên."; DuplicateCredit and `people_credit_unique` "Người này đã có vai trò này
   trong tác phẩm."; `people_credit_character_only_for_actors` "Chỉ diễn viên mới có
   nhân vật."; InvalidDecision "Quyết định follow cần trạng thái trong danh sách và ngày
   không sau hôm nay; lý do và nơi thấy tối đa 500 ký tự."
@@ -421,8 +421,7 @@ canary scan unchanged.
   conflict confirmation button still reads "Xoá hẳn" (`conflict_confirm.html`, the spec
   spells "xóa"); the account and follow-decision forms show the date message for every
   `InvalidDecision` (a reason over 500 characters after normalisation reads as a date
-  error); `compile_messages.py --po` is unused; the tag-group admin filter reads
-  `TagGroup` without a selector (admin asks for the PIN until N3).
+  error); `compile_messages.py --po` is unused.
 
 Decisions (owner, 2026-12-13): the scope above; familiar English words stay where they
 read better; "Dữ liệu chung" and "Đăng nhập" on the

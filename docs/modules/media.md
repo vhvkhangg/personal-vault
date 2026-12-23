@@ -17,7 +17,6 @@ A picture has no mark of its own: it shows when its entry does. An image whose e
 does not have yet (a bundle ahead of its entry) is held by sync and never shown. Rules: [privacy.md](../privacy.md).
 
 ## How the owner uses it (admin)
-The admin is a PRIVATE-mode tool; walk-throughs 4 and 5 show PUBLIC mode through the API.
 Images are added on the separate "Ảnh" page (owner, 2026-12-14); on each entry's own page
 with the UI (Phase 9).
 1. **Thêm poster.** Ảnh → Thêm. Mục `Truyện A (Truyện)`; Tệp ảnh: `poster.jpg` (2,4 MB);
@@ -135,11 +134,8 @@ with the UI (Phase 9).
   key at most once a minute. A machine never makes a new key while any image row names
   its key id (after a restore, Drive may not have downloaded `keys/` yet): it answers
   "Ảnh chưa tải về máy này…" instead, so no second key can replace the one those
-  images need (Claude, 2026-12-14, review). A key is made only in PRIVATE mode: in PUBLIC
-  mode a missing key file always answers the one fixed message "Máy này chưa có khóa ảnh:
-  mở khóa chế độ riêng tư (PIN) để thêm ảnh đầu tiên, hoặc chờ Google Drive tải khóa về.",
-  so whether hidden images name the key never changes the answer (raised by Codex in
-  round 1; the admin is PRIVATE-only, so only the API sees it).
+  images need (Claude, 2026-12-14, review). The first picture needs no PIN (owner, 2026-12-23): the
+  key is made and answered alike in both modes, counting hidden images too; the answer says only that a file is missing.
 - Files are written whole under a temporary name, then renamed (the sync folder rule).
   The app never rewrites or deletes a media file: deleting an image removes its row only.
   So a restored backup always finds its files, and an upload that fails after writing
@@ -162,8 +158,7 @@ with the UI (Phase 9).
 
 ## Use cases (services)
 - `add_media(entry_id, *, mode, files, private, now) -> list[Media]`: the entry resolves
-  by mode (hidden, trashed, missing → 404); in PUBLIC mode a missing key file is answered
-  next (Storage and encryption); then every file is checked (the Rules, in this order:
+  by mode (hidden, trashed, missing → 404); then every file is checked (the Rules, in this order:
   size, type, pixels, opens fully, duplicate; the first failing file is reported), then
   the sealed files are written, then the rows in one transaction; errors carry the
   file's name and the message.
@@ -243,8 +238,8 @@ above, it wins once its slice is built.
 
 ### What the owner gets
 Nothing to press or remember. A picture still opens when its key file is gone from Google Drive, when
-Google Drive is not running, and with no internet. The sync page (admin → Đồng bộ → Máy này, PRIVATE
-mode only) has one line that says so:
+Google Drive is not running, and with no internet. The sync page (admin → Đồng bộ → Máy này) has one line that
+says so (these texts with the PIN; without it the ones under Privacy):
 1. **Everything is here.** "Ảnh: 120 ảnh, đã giữ đủ trên máy này."
 2. **Second machine, first day.** "Ảnh: 120 ảnh, 95 ảnh chưa có trên máy này. App tự tải dần khi đang mở; cần
    Google Drive đang chạy và có mạng." An hour later the number is smaller; the owner did nothing.
@@ -275,8 +270,7 @@ them. That cannot be built on Google Drive:
   every backup, for each file `PV-Media/keys/<uuid>.age` whose id has no copy yet, so each machine keeps
   the other's key too. A file is kept only if it opens and holds an image key; otherwise it is tried
   again at the next backup. Other names and files above 10 KB are ignored.
-- **Put back when**: at the start of a backup, and when this machine needs its own key for an upload in
-  PRIVATE mode, a kept key whose file is missing is written again, byte for byte.
+- **Put back when**: at the start of a backup, and when this machine needs its own key for an upload, a kept key whose file is missing is written again, byte for byte.
 - **Never replaced**: neither an existing key file nor a kept copy is ever overwritten, also when they
   differ. To open a picture the app tries the key in the file, then the kept one; the picture fails only
   when both do. A new picture is sealed with the key in the file, or with the kept one when the file does
@@ -284,8 +278,6 @@ them. That cannot be built on Google Drive:
 - A new key for this machine is made only when there is no file, no kept copy and no image row naming it.
 - Nothing about keys stops or fails a backup: a folder that cannot be listed or written is logged (ids
   only) and the backup goes on.
-- PUBLIC mode is unchanged: a missing key file answers the one fixed "Máy này chưa có khóa ảnh…" for an
-  upload, kept copy or not, and nothing is put back by that request.
 
 ### S6b: the pictures
 - Place: `<data dir>/media/<YYYY-MM>/`, the same names and the same sealed bytes as in `PV-Media`. No
@@ -330,7 +322,9 @@ backup, after an automatic sync and for the page (Pattern: Registry, as `vault.i
 logged by its error type and stops nothing: the page opens without its lines.
 
 ### Privacy
-- Both lines are shown in PRIVATE mode only: they count PRIVATE images. PUBLIC mode has no such number.
+- The numbers count NSFW images too, so without the PIN there are none: "Ảnh: đã giữ đủ trên máy này." / "Ảnh: còn ảnh chưa có trên
+  máy này. App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng." (or the low-disk sentence), and "Chưa sao lưu được chìa khóa
+  của một số ảnh: …" with its reason.
 - Every picture still goes through `get_media` first; where its bytes come from changes no answer for a
   hidden id (the same 404).
 - Names here carry ids only; logs carry ids and error types, never a path or a key.
@@ -339,14 +333,14 @@ logged by its error type and stops nothing: the page opens without its lines.
 - Keys: own key kept when made; the other machine's kept at a backup; one that does not open is not kept
   and is tried again; wrong names and big files ignored; a missing file put back with the same bytes; a
   different file or copy never replaced, and pictures of either key open; no new key while a copy exists;
-  a folder that fails does not fail the backup; PUBLIC answers the same with and without a kept copy; an
+  a folder that fails does not fail the backup; the same answers in both modes; an
   upload never replaces a different kept key.
 - Round trip: add an image, back up, empty `PV-Media/keys` and the key table, restore, open the image.
 - Pictures: kept on upload, on opening and in the background; upload succeeds when the copy fails; newest
   first; the 5 minutes; the room (just under, just over); an unreadable file skipped; a key that does not open:
   nothing read; a wrong `sha256` not kept; a damaged copy replaced; opened with the folder gone; changing
   folder during a run; same sealed bytes.
-- Page: each text above with its numbers, trashed entries counted, nothing in PUBLIC mode; canary.
+- Page: each text above with its numbers, trashed entries counted; no number in PUBLIC mode; canary.
 
 ### Limits and deferred
 - Until S7, restoring an older backup drops keys kept after it. They come back from their files at the

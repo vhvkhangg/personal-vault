@@ -16,8 +16,8 @@ session-start hook prints it every time.
   4. group 3 (backup, sync, restore; design approved 2026-12-21: `docs/plans/sync-safety.md`,
   slices S1–S11, S1–S6 done 2026-12-22;
   **now first: only NSFW is hidden** (owner, 2026-12-22), design `docs/plans/nsfw-only.md` approved;
-  N1 (sync without hides), N2a (one rule for entries, pictures, exports) and N2b (Reader and AI) done 2026-12-23; now
-  N3a (`docs/plans/nsfw-3a-admin.md`): implementing; then N3b (`docs/plans/nsfw-3b-collections.md`), N3c (the NSFW section in the API), N4 (restore, what is left of S7)), reviewed by Codex while its plan lasts → 5. the
+  N1 (sync without hides), N2a (one rule for entries, pictures, exports), N2b (Reader and AI) and N3a (the admin opens without the PIN) done 2026-12-23; now
+  N3b (`docs/plans/nsfw-3b-collections.md`): implementing; then N3c (the NSFW section in the API), N4 (restore, what is left of S7)), reviewed by Codex while its plan lasts → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;

@@ -82,8 +82,8 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
 ### Privacy
 - A change holds ids, revs and the record type, never a title or any field value; it is
   written in the same transaction as the record, whatever the mode.
-- No endpoint lists changes. Admin (PRIVATE mode only) shows them read-only; a change of
-  a PRIVATE record is shown there like any other, as admin shows PRIVATE records.
+- No endpoint lists changes. Admin shows them read-only; without the PIN every change that touches an
+  NSFW entry is left out (Pages without the PIN).
 - Logs: ids only, as everywhere.
 
 ### Tests (written first)
@@ -100,7 +100,7 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
 - `empty_trash`: one tombstone per entry.
 - The data migration: forward (one change per entry and per owner-made row; seeded rows
   with the fixed rev, no change) and back.
-- Admin list read-only, PRIVATE mode only.
+- Admin list read-only; without the PIN by the rule of Pages without the PIN.
 
 ### Deferred
 - Machine name and the bundle format (slice 2); sending, `sent_at` and pruning sent
@@ -290,7 +290,7 @@ For the other machine's files, in sequence order:
 - `push(*, now)`, `pull(*, now)`, `sync_now(*, now)` (push then pull) in `sync.services`;
   the command and the admin button call `sync_now`. Each needs `sync_setup` done (name
   and passphrase) and the folder set; otherwise one fixed message.
-- They run in PRIVATE mode only (admin is PRIVATE-only; the command is the owner's).
+- They run with or without the PIN (owner, 2026-12-23).
 - When automatic sync runs (at start and every 15 minutes): with slice 4, once applying
   exists.
 
@@ -319,7 +319,7 @@ For the other machine's files, in sequence order:
 - Two machines in one test: two databases are out of reach in one process, so the test
   plays "laptop" by writing its bundles with the bundle functions (a machine name and a
   passphrase), then pulls them on "desktop".
-- Admin button and command through the services; PUBLIC mode never reaches them.
+- Admin button and command through the services.
 
 ### Deferred
 - Applying received bundles and the conflict queue (slice 4); automatic sync timing
@@ -447,12 +447,24 @@ At app start and every 15 minutes while the app runs: one background
 thread in the real app process (the start script), never in development or tests,
 calling the same `sync_now`; a failed run is a problem in admin, never a crash.
 
+### Pages without the PIN (owner, 2026-12-23)
+One rule in the selectors (`_apart_from_nsfw`, `vault.records_apart_from_nsfw`) for the outbox page and the conflicts, fail closed.
+- **Hộp thư đi** leaves out a change when its record is an NSFW entry, belongs or links to one, or is gone.
+- **Xung đột** lists, opens and settles only conflicts that touch no NSFW entry. Hidden: this machine's or the incoming
+  version is an NSFW entry, belongs or links to one, names an entry unknown here or a tag or group hidden here, or has the
+  unique key of a hidden record (account id, tag name in its group, "Chính tôi"); a delete that would remove a hidden record or
+  empty its link; a record that is on neither machine or cannot be read. A hidden id is 404.
+  Known limit: a normal entry in the trash here with a hidden tag shows that tag's bare id.
+- When a hidden one is open, the list and Máy này say "Có xung đột trong mục NSFW, nhập PIN để xem.", no number.
+- **Máy này** works fully; without the PIN its texts count no records ("Có thay đổi chưa gửi." / "Đã gửi hết.", pictures and keys alike:
+  `media.md`), and the number of open conflicts is of those shown.
+- With the PIN: everything, as before.
+
 ### Privacy
 - `Conflict.incoming` holds a record's content (PRIVATE ones too), like the database
-  itself; it is read only through a PRIVATE-mode selector and shown only in admin
-  (PRIVATE-only). No count or name of conflicts appears in PUBLIC mode.
-- Applied records follow their own sensitivity at once (a record made PRIVATE on the
-  other machine is PRIVATE here after apply); search rows are rebuilt from them.
+  itself; it is read only through mode-aware selectors and shown only in admin.
+- Applied records follow their own NSFW mark at once (a record marked on the
+  other machine is hidden here after apply); search rows are rebuilt from them.
 - The writer is a new `vault` module (the write side of `vault.internal`) that only the
   sync apply may import (an import-linter allow-list), like the read scope.
 - Logs carry ids and numbers only.
@@ -467,7 +479,7 @@ calling the same `sync_now`; a failed run is a problem in admin, never a crash.
   shown, later bundles wait.
 - Held back: a same-name tag, a missing link; nothing else in the bundle is lost.
 - The search finds an applied entry; a PRIVATE applied entry stays out of PUBLIC mode
-  (canary); conflicts never appear in PUBLIC mode.
+  (canary); so does a conflict that touches one.
 - Automatic sync: the timer calls `sync_now` (a fake clock and timer); a failure is kept
   as a problem.
 
@@ -490,7 +502,7 @@ duplicates); a conflict is resolved on one machine only (admin says so).
 ## Slice 5 — Resolving conflicts in admin
 
 ### What the owner gets
-The conflict page (admin, PRIVATE only) gets two buttons: **"Giữ bản máy này"** and
+The conflict page (admin) gets two buttons: **"Giữ bản máy này"** and
 **"Lấy bản máy kia"**, for the whole record (per field later, if needed). The choice is
 applied here at once, the conflict closes with how it was resolved, and the next sync
 carries the result to the other machine, where the same record's conflict (if it has one)
@@ -578,8 +590,8 @@ sync does not know currencies, and amounts in VND read as they are.
 
 ### Code
 - `sync.services.resolve`: `keep_here(conflict_id, *, mode, seen, now)` and
-  `take_there(conflict_id, *, mode, seen, now)` (two functions, no flag); PRIVATE mode
-  only (`ConflictNotFound` otherwise, like a hidden id); domain errors with fixed texts.
+  `take_there(conflict_id, *, mode, seen, now)` (two functions, no flag); the
+  conflict is found by mode (`ConflictNotFound` for a hidden one); domain errors with fixed texts.
 - `vault.replica` gains the pieces it needs (a new rev on a record kept here, the other
   version written, links cut to records deleted here, the records a delete changed by its cascade) and the import-linter allow-list
   adds `sync.services.resolve`.
@@ -594,12 +606,11 @@ sync does not know currencies, and amounts in VND read as they are.
   endpoint (the UI comes in Phase 9).
 
 ### Privacy
-- Resolving is a PRIVATE-mode action: the views refuse PUBLIC mode on their own (not only
-  through admin's gate), and the services take `mode`.
+- A conflict that touches no NSFW entry is settled without the PIN; any other is not found without it.
 - Messages and logs carry ids, kinds and fixed texts only; the confirmation page shows
   the record's id and the conflict's kind. The views and services that hold both
   versions hide their locals from error reports.
-- The result is a normal record here: its own sensitivity decides what PUBLIC mode sees;
+- The result is a normal record here: its own NSFW mark decides what PUBLIC mode sees;
   search rows are rebuilt for every entry touched (a tag's entries for a tag).
 
 ### Tests (written first)
@@ -616,7 +627,7 @@ sync does not know currencies, and amounts in VND read as they are.
   cannot be taken; a protected delete cannot be taken; a stored version this app no
   longer reads.
 - Stale revs refused; a closed conflict cannot be resolved again.
-- PUBLIC mode: the views refuse, the services raise not found; the canary stays green.
+- PUBLIC mode: each rule of Pages without the PIN, list, detail and both choices; the canary stays green.
 - A clash held back applies by itself once the local record is renamed.
 - `record_resolution` is listed as a recorder in the outbox completeness test; the
   resolve tests check every change it writes.
@@ -685,7 +696,7 @@ minutes, estimate).
   disk lost: N is missing for the other machine, which asks for it as for any gap.
 - When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
   this machine has none dated today (local date); a failed sync does not stop it. Also
-  "Sao lưu ngay" in admin (PRIVATE only) and `manage.py backup_now`. One backup at a
+  "Sao lưu ngay" in admin and `manage.py backup_now`. One backup at a
   time per process, like sync.
 - Needs `sync_setup` done and the folder set; otherwise the fixed message, no file.
 
@@ -825,7 +836,7 @@ sent; its changes are all here already and are skipped.
 ### Privacy
 - Backups hold PRIVATE records like the database; only sealed files leave the machine.
   File names carry the machine name and a time only.
-- Admin shows times, file names and fixed messages only, PRIVATE mode only.
+- Admin shows times, file names and fixed messages only.
 - Logs carry file names and ids only. Claude and Codex never read the real backups (the
   guard hook covers the real sync folder, `PV-Backup` included).
 
@@ -855,7 +866,7 @@ sent; its changes are all here already and are skipped.
   shows a problem; a crash-leftover own file, then an edit
   of the same record, gives no conflict; own bundles are received once.
 - Architecture: `vault` imports no other app.
-- Admin button and status in PRIVATE mode only; the canary stays green.
+- The canary stays green.
 
 ### Deferred
 - Clearing old bundles in `PV-Sync` (after the real run, from real numbers; only bundles
@@ -982,7 +993,7 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 ### Privacy
 - Resend items are bundle items: sealed, PRIVATE records included, never logged.
   `AppliedChange` and `GiveUp` hold ids, revs and numbers only.
-- The button, confirmation page and status lines are admin (PRIVATE only) and show
+- The button, confirmation page and status lines are in admin and show
   machine names, numbers and fixed texts only.
 
 ### Tests (written first)
@@ -995,7 +1006,7 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
   false conflict.
 - An ask above the writer's highest number is ignored; a second loss (the resend bundle
   itself lost) is recovered by asking again from it.
-- The canary stays green; admin in PRIVATE mode only.
+- The canary stays green.
 
 ### Deferred
 - Giving up automatically after some time (the owner asks, by the button).
@@ -1273,8 +1284,7 @@ tới)" · "có trong thư mục đồng bộ, chưa có ở máy này (app tự
 này" when the ring holds one, "trong thư mục" when every one the ring holds has its file. It writes nothing.
 
 #### Privacy and guards
-- Every button is a POST in PRIVATE mode; in PUBLIC mode the services' previews and the folder path are not
-  shown. The page shows no key and no record value; a path is never in a URL or a log.
+- Every button is a POST and works without the PIN. The page shows no key and no record value; a path is never in a URL or a log.
 - `sync_setup` gains `--folder`; without it: the folder in use, else the first one found.
 - The harness guard finds the real sync folder through `sync-folder.txt` (`config.env.prod_sync_dir`) and denies
   reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager (Claude's part, not the implementer's).

@@ -95,21 +95,25 @@ UI (Django admin already has one); two-factor login (not needed for a local-only
 
 ## Slice 2 — Privacy mode
 
-The rules are fixed in [privacy.md](../privacy.md) (mode of a request, admin as a
-PRIVATE-mode tool, browser-side rules). This section is how `users` builds them.
+The rules are fixed in [privacy.md](../privacy.md) (mode of a request, Django admin,
+browser-side rules). This section is how `users` builds them.
 
 ### What the owner gets
 - Set the first **6-digit PIN** on a small page that asks for the account password.
   Changing it later needs PRIVATE mode (the current PIN) plus the password, so someone
   at a logged-in screen cannot replace it (owner decision 2026-11-25). A forgotten PIN
   is cleared by the owner in a terminal with `manage.py reset_pin` (owner guide → 7).
-- After login the app is in **PUBLIC** mode. Opening admin asks for the PIN first;
-  the right PIN switches to **PRIVATE** and opens admin.
-- PRIVATE ends when the owner presses **Khóa** (a button in the admin header), after
+- After login the app is in **PUBLIC** mode and the admin just works, without NSFW entries
+  (owner, 2026-12-23). **Mở NSFW** in the admin header asks for the PIN (or leads to setting the
+  first one); the right PIN switches to **PRIVATE** and goes back to the page the owner came from.
+- PRIVATE ends when the owner presses **Đóng NSFW** (admin header), after
   **10 minutes** without a click or keypress, when the app restarts, and on logout or a
-  new login. An idle admin tab moves to the PIN page after 10 minutes (also after sleep
-  or when restored with Back). Every admin tab also asks the server every 15 seconds and
-  when it is shown again, so Khóa in one tab clears the others.
+  new login. Only while it is open: an idle tab moves to the PIN page after 10 minutes (also after
+  sleep or when restored with Back), and every tab asks the server every 15 seconds and
+  when it is shown again, so Đóng NSFW in one tab clears the others. A normal page is never taken away.
+- Changing the PIN closes PRIVATE, so the next opening asks for the new PIN.
+- The login account's password changes only with the old one (Django's `password_change` page); wrong
+  old passwords count in the login limit.
 - After **5 wrong PINs in a row**, the PIN is locked for **15 minutes** (login is not
   affected).
 
@@ -138,8 +142,6 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
   a path that matches no page (the browser's own `/favicon.ico` request).
   Typing in an admin form pings the server at most once a minute, so the server's
   timer follows real keypresses;
-- redirects every `/admin/` page except login/logout to the PIN page when the mode is
-  PUBLIC (after the next page is checked to be a local `/admin/` path);
 - adds `Cache-Control: no-store` to every response for a logged-in user.
 
 ### Use cases (services)
@@ -151,7 +153,7 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
   limit as login (shared limiter, so the rule exists once); on success sets both keys.
 - `lock(session)`: removes both keys. Also called on every login (a `user_logged_in`
   receiver only wires it; the rule lives in the service).
-- `lock_now(session)`: the Khóa button and lock API: `lock` plus a new session key, so a
+- `lock_now(session)`: the Đóng NSFW button and lock API: `lock` plus a new session key, so a
   request still in flight in another tab cannot write the unlocked keys back.
 - The PIN hash is checked before the lock state, so a locked PIN answers as slowly as a
   wrong one.
@@ -159,9 +161,9 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
 ### Pages and API
 | Kind | Path | Purpose |
 |:---|:---|:---|
-| Page | `/privacy/unlock/` | PIN form (`autocomplete="one-time-code"`, so browsers never save it; numeric keypad); POST unlocks and returns to admin |
+| Page | `/privacy/unlock/` | PIN form (`autocomplete="one-time-code"`, so browsers never save it; numeric keypad); POST unlocks and returns to the admin page in `next` (a local `/admin/` path only); link "Về trang chính (không cần PIN)" |
 | Page | `/privacy/pin/` | Set the first PIN, or change it in PRIVATE mode (account password + new PIN twice) |
-| Page | `/privacy/lock/` | POST only; locks and shows the PIN page. Linked as **Khóa** in the admin header |
+| Page | `/privacy/lock/` | POST only; locks and goes to the admin home. **Đóng NSFW** in the admin header |
 | API | `GET /api/privacy/status` | `{mode}`; passive, never refreshes the timer |
 | API | `POST /api/privacy/unlock` | Body `{pin}`; 204, or 401 with one message for wrong or locked PIN |
 | API | `POST /api/privacy/lock` | 204 |
@@ -175,15 +177,11 @@ Pages extend the admin look; Vietnamese text. All need a logged-in session and C
 - Passive requests do not extend PRIVATE; normal requests do.
 - PIN: wrong 5 times → locked 15 minutes even with the right PIN; same 401 body; PIN
   never logged; trivial and non-6-digit PINs rejected; setting needs the password.
-- Admin: PUBLIC → redirect to the PIN page; PRIVATE → admin opens; login page still open.
+- Admin: every page opens in both modes after the login; anonymous → login. The admin canary
+  (`backend/tests/canary/test_admin_canary.py`) finds no NSFW entry on any page without the PIN.
 - `Cache-Control: no-store` on logged-in responses.
 - Hypothesis property test: for any session contents and times, the mode is PRIVATE
   only when every condition above holds.
-
-### Carried over to slice 3
-- The PIN page URL carries `next=<admin path>`, which can hold a record UUID (allowed:
-  UUIDs only). The canary scan's "no PRIVATE UUID in headers" check must allow-list the
-  admin gate's redirect.
 
 ### Carried over from the slice 1 review
 - Every login clears the privacy keys (see `lock`); tested on both login paths.

@@ -22,7 +22,8 @@ short checklist for writing code. Changing any rule here needs the owner's appro
   raw SQL); an architecture test enforces it.
 - Services that take an id resolve it through a mode-aware selector (hidden id → 404).
 - Sync, backup and indexing use the internal read scope in `vault`, never `api`/`admin`.
-- Django admin is a PRIVATE-mode tool: it redirects to the PIN screen in PUBLIC mode.
+- Django admin opens in both modes (owner, 2026-12-23): its pages read with `request_mode(request)`, and every add or change
+  page uses `StaleFormMixin`, which keeps the mode the page was made in.
 
 ## What PUBLIC mode must never expose
 NSFW data must not appear in any list, detail, search, autocomplete, dedup result,

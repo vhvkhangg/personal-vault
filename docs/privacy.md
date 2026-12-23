@@ -62,12 +62,14 @@ Special cases:
 - **Dedup** on a normal page: an exact match on an NSFW entry returns only "Đã có trong mục NSFW", a
   similar one only "Có thể trùng với một mục NSFW": no id, name or field.
 - **Writes without the PIN**: an id resolves through a mode-aware selector, so an NSFW id gives the same 404 as a
-  missing one. Constraint errors that hit an NSFW record return the fixed dedup message. Only a change that could pass or replace
-  a link to a hidden entry needs the PIN: the order of a work's people and of a collection's items, the holder of an account,
-  the source story of a film. Purging an entry deletes its links to NSFW entries too, with the same answer as
+  missing one. Constraint errors that hit an NSFW record return the fixed dedup message. Normal changes work without
+  the PIN (owner, 2026-12-23): a new order of a work's people leaves hidden ones where they are; the holder of an account and the source
+  story of a film change unless the present one is NSFW ("Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."). Until N3b the order of
+  a collection's items needs the PIN. Purging an entry deletes its links to NSFW entries too, with the same answer as
   when there are none (owner, 2026-11-27).
 - A **person typed on the page of an NSFW work** is created NSFW; the same in an import row marked NSFW, and later rows of that file
   that name the person use the same NSFW one.
+- **Import** works without the PIN; a row that says NSFW is then an error without its name (`modules/portability.md` → Privacy notes (import)).
 - **Tags are shared** by normal and NSFW entries: renaming or deleting a visible tag without the PIN also changes it on
   NSFW entries, and turning on "Chỉ chọn một" does not look at them. Neither says that a hidden entry uses the tag; such an
   entry with two tags of the group keeps both until its tags are next saved.
@@ -77,7 +79,8 @@ Special cases:
   indexing read through an internal scope in `vault` that `api` and `admin` cannot
   import directly (import-linter); a backup copies the whole database file and leaves the
   machine only sealed. Sync apply writes through `vault.replica`, which only apply and resolve may
-  import. Conflicts are shown with the PIN only (N3: only those with an NSFW version need it). A mark made on the other machine
+  import. Without the PIN the conflict page and the outbox page leave out whatever touches an NSFW entry (one rule, fail
+  closed: `modules/sync.md` → Pages without the PIN); a hidden conflict is told by a yes or no, never a number. A mark made on the other machine
   shows here once its change applies (owner, 2026-12-22).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path, and never written to disk unsealed.
@@ -88,7 +91,14 @@ Special cases:
 
 ## Django admin
 
-Admin is the only UI until Phase 9. Until N3 it asks for the PIN on every page and shows everything, NSFW included.
+Admin is the only UI until Phase 9. After the login every page opens without the PIN and shows everything but NSFW (owner, 2026-12-23).
+"Mở NSFW" in the header asks for the PIN; until "Đóng NSFW" or the 10 minutes, entry pages also show NSFW entries, with the box, column
+and filter "NSFW".
+- An add or change page carries the mode it was made in (`pv_mode`). Made with the PIN and saved after it ended: nothing is saved and the PIN page
+  opens. Made without the PIN and saved with it open: handled without it, so what the page did not show stays as it is.
+- Lists take only the filters they offer; the history page names the changed fields only with the PIN.
+- "Các hành động gần đây" lists ids only, in both modes.
+
 Admin search keeps name fields out of `search_fields` where a dedicated search endpoint exists.
 
 ## Browser-side rules

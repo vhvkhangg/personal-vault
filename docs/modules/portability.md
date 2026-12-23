@@ -242,7 +242,7 @@ Phim rows.
 | Hủy | "Đã hủy, chưa ghi gì." |
 | Changed meanwhile | "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). Xem lại rồi bấm Nhập." |
 | Waiting file gone | "Hết thời gian chờ (30 phút) hoặc file đã được nhập. Tải file lên lại." |
-| PUBLIC mode (service) | "Nhập PIN để nhập dữ liệu." |
+| NSFW row without the PIN | "Mục NSFW: nhập PIN để nhập."; above the table "File có {n} mục NSFW. Nhập PIN để nhập cả file." with the button "Nhập PIN" |
 | Wrong extension | See "Texts (markdown)" (`.md` added) |
 | Too large | "File quá lớn: tối đa 2 MB và 1.000 dòng. Chia thành nhiều file." |
 | Not UTF-8 | walk-through 3 |
@@ -302,8 +302,11 @@ Phim rows.
   after writing, on "Hủy" and on a new upload.
 
 ### Privacy notes (import)
-- Admin only, so PRIVATE mode only (the admin gate); the services refuse PUBLIC mode, so
-  the preview may show every match. An API with PUBLIC-mode dedup comes with the UI.
+- Works without the PIN (owner, 2026-12-23). A row that says NSFW, or that could not be laid out, then shows only its
+  row label (a Markdown file: "File {n}", since its name is the title) and its error. After "Nhập PIN" the same waiting file is previewed
+  again with the PIN; nothing is uploaded twice. If the PIN ends before "Nhập", those rows are errors again and nothing is written.
+- Without the PIN a normal row that matches an NSFW entry reads "Đã có" with "Đã có trong mục NSFW", or "Có thể trùng" with
+  "Có thể trùng với một mục NSFW": no link or name. A person name that matches only an NSFW person counts as no match.
 - The upload is a POST body; URLs carry the module name only; pages send `no-store`.
 - Logs: module, file kind and counts; never a cell or the file name.
 - The waiting file sits in the `django_session` row of the same database (no new place
@@ -476,8 +479,7 @@ files in one upload is refused by Django before the page runs ("Bad Request (400
 known limit, accepted: the help states the limit and the file picker makes it rare.
 
 ### Privacy notes (markdown)
-As the CSV/JSON import: admin only, so PRIVATE mode only; the services refuse PUBLIC
-mode; the upload is a POST body and URLs carry the module name only. File names are
+As the CSV/JSON import; the upload is a POST body and URLs carry the module name only. File names are
 usually titles: they appear only on the admin page, never in logs or URLs. The waiting
 upload (every file) sits in the session as in slice 6, with the same limits.
 

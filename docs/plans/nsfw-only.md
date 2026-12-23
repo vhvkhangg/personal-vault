@@ -49,7 +49,7 @@ bundles, the login password.
 - **N2 One rule** (done 2026-12-23: `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
   Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN;
   the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
-- **N3 The NSFW section**, three plans: **N3a** the admin opens without the PIN (`nsfw-3a-admin.md`); **N3b** normal and NSFW collections
+- **N3 The NSFW section**, three plans: **N3a** the admin opens without the PIN (done 2026-12-23); **N3b** normal and NSFW collections
   (`nsfw-3b-collections.md`); **N3c** the API: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export
   follow it (questions to the AI exist only on normal pages). The leak scan stays, with NSFW as its only case, and gets much smaller.
   Direction for N3c (Claude, 2026-12-23): the section is a path, `/api/nsfw/…`, the same routes mounted a second time, because pictures and downloads

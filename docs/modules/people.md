@@ -179,11 +179,11 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
 - `update_account(entry_id, *, mode, now, changes)`: only the keys given; the same
   rules; an empty change writes nothing; sensitivity changes through the vault service.
   The person is compared with the one this mode sees (a hidden one reads as none):
-  sending back what is shown writes nothing and keeps a hidden link; any other change of
-  the person needs PRIVATE mode, with the same answer whether a hidden link exists
-  (owner, 2026-11-29).
-- `create_platform(*, mode, name)`, `rename_platform(platform_id, *, mode, name)`:
-  PRIVATE mode only, like tag management; a seeded platform can be renamed but never
+  sending back what is shown writes nothing and keeps a hidden link. The person changes without
+  the PIN unless the present one is NSFW, which is refused: `vault.LinkedToNsfw`, text in
+  [privacy.md](../privacy.md) → Special cases (owner, 2026-12-23).
+- `create_platform(*, name)`, `rename_platform(platform_id, *, mode, name)`:
+  no PIN needed, like tag management; a seeded platform can be renamed but never
   deleted; a platform with accounts is never deleted.
 
 ### Reads (selectors)
@@ -205,8 +205,8 @@ can add more. The follow decisions come in slice 3, the quick check in slice 4.
 | PATCH | `/api/accounts/{id}` | Change |
 | GET | `/api/people/{id}/accounts` | A person's visible accounts |
 | GET | `/api/platforms` | Platforms this mode may see |
-| POST | `/api/platforms` | Add a platform (PRIVATE mode) |
-| PATCH | `/api/platforms/{id}` | Rename (PRIVATE mode) |
+| POST | `/api/platforms` | Add a platform |
+| PATCH | `/api/platforms/{id}` | Rename |
 
 Admin: accounts through the services (trash on delete, via the shared admin kit) with
 the person picked by name; platforms added and renamed there; the person page lists
@@ -457,16 +457,14 @@ truyện". The authors and cast typed so far become people in one step.
   `update_credit(credit_id, …)` (role, character, position), `remove_credit(credit_id,
   …)`: work and person resolve by mode (a hidden one is "not found"); a credit has its
   own `rev` and leaves both ends alone, as relationships do ([sync.md](sync.md) → Slice 1). Allowed in PUBLIC mode:
-  both ends are visible there, so the credit is too; but the order changes in PRIVATE
-  mode only (Privacy notes).
+  both ends are visible there, so the credit is too; so is the order (Privacy notes).
 - `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
   new name" path: a new Người sáng tác, then the credit, in one transaction. The new
   person is PRIVATE (an override) when the work is not PUBLIC, so a hidden 18+ story's
   author never appears in PUBLIC mode.
 - `update_film(…, adapted_from=…)`: the source must be a story this mode sees. As with an
   account's person: compared with the source this mode sees; resending what is shown
-  writes nothing; any other change needs PRIVATE mode, with the same answer whether a
-  hidden source exists.
+  writes nothing; any other change works too, unless the present source is NSFW (refused without the PIN).
 
 ### Reads (selectors)
 - `list_credits(work_id, *, mode)`: the work's credits whose both ends are visible and
@@ -530,11 +528,11 @@ accounts do.
   hidden end leaves no name, count or placeholder.
 - `character` is the credit's own text, with the most restrictive sensitivity of its
   two ends; the canary puts the marker in it.
-- A position is a rank among the credits this mode sees (1, 2, 3…), read and written:
-  a gap would tell PUBLIC mode a hidden credit exists. A new credit goes after the last
-  one this mode sees; resending the rank shown writes nothing; any other place, new or
-  moved, needs PRIVATE mode (PUBLIC mode cannot see the hidden credits it would pass),
-  which numbers the work's credits again in the new order.
+- A position is shown and asked for as a rank among the credits this mode sees (1, 2, 3…):
+  a gap would tell PUBLIC mode a hidden credit exists. A new credit is stored after the last
+  of all. A move without the PIN gives the visible credits, in their new order, the positions they
+  had; hidden ones keep theirs (owner, 2026-12-23). With the PIN it numbers all of them again.
+  Resending the rank shown writes nothing.
 - Purging a work or a person removes its credits; purging a story clears its films'
   source (as for relationships and account persons, owner 2026-11-27).
 - Canary: credits public–public, PUBLIC work–PRIVATE person, PRIVATE work–PUBLIC person,

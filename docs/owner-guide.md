@@ -22,7 +22,7 @@ Làm một lần cho laptop, một lần cho máy bàn.
    $env:DJANGO_SETTINGS_MODULE = "config.settings.prod"; uv run python backend/manage.py migrate; uv run python backend/manage.py createsuperuser
    ```
 3. Mở app bằng `scripts\start.cmd`. Trình duyệt mở `http://127.0.0.1:8765/admin/`; đăng
-   nhập. Lần đầu app hỏi một **PIN 6 số** (khác mật khẩu đăng nhập).
+   nhập. Muốn dùng phần NSFW thì bấm **Mở NSFW** ở đầu trang; lần đầu app mời đặt **PIN 6 số** (khác mật khẩu đăng nhập).
 4. Vào **Đồng bộ → Máy này**, bấm **Bật đồng bộ**. App đã tự tìm thấy Google Drive và chọn
    sẵn thư mục, tên máy; không phải điền gì.
 
@@ -32,8 +32,8 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 
 ## 2. Dùng hằng ngày
 
-- **Mở app**: chạy `scripts\start.cmd`. Hiện giờ vào trang admin cần nhập PIN.
-  Bấm **Khóa** ở đầu trang để khóa ngay; để yên 10 phút cũng tự khóa.
+- **Mở app**: chạy `scripts\start.cmd`. Đăng nhập là dùng được mọi thứ bình thường, không cần PIN.
+  Muốn xem hay thêm mục NSFW thì bấm **Mở NSFW** ở đầu trang rồi nhập PIN; bấm **Đóng NSFW** để giấu lại ngay, để yên 10 phút cũng tự đóng.
 - **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người và tài khoản; ảnh ẩn
   theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường.
 - **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
@@ -45,7 +45,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 
 ### Ví và danh mục
 
-- Mở khóa bằng PIN rồi vào **Tài chính → Ví → Thêm**. Tiền tệ mặc định là VND. Nhập số
+- Vào **Tài chính → Ví → Thêm**. Tiền tệ mặc định là VND. Nhập số
   dư đầu như 1500000 hoặc -12.34, không dùng dấu ngăn hàng nghìn. Khi thêm ví, ngày
   bắt đầu để trống sẽ dùng hôm nay; khi sửa ví thì phải có ngày.
 - Danh sách ví có bộ lọc loại ví, tiền tệ và trạng thái **Đã đóng**. Bộ lọc tiền tệ
@@ -143,7 +143,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   Phường/xã và Tỉnh/thành.
 - **Tọa độ**: trên Google Maps, nhấn giữ (hoặc chuột phải) vào điểm rồi chép dòng số,
   dán vào, ví dụ `10.772300, 106.698000`. Có tọa độ thì có link **Mở trên Google Maps**.
-  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và bấm Khóa
+  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và bấm Đóng NSFW
   không che tab Google Maps; với nhà riêng, nhà người thân nên mở ở cửa sổ ẩn danh. Bài báo mở từ Nguồn tin cũng vậy.
 - **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag và Yêu thích
   dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
