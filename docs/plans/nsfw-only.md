@@ -46,12 +46,15 @@ bundles, the login password.
 
 ## Slices (each with its own short spec part and plan)
 - **N1 Sync without hides**: done 2026-12-23.
-- **N2 One rule** (N2a entries, pictures, exports: done 2026-12-23; N2b Reader and AI): `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
+- **N2 One rule** (done 2026-12-23: `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
   Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN;
   the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
 - **N3 The NSFW section**, three plans: **N3a** the admin opens without the PIN (`nsfw-3a-admin.md`); **N3b** normal and NSFW collections
   (`nsfw-3b-collections.md`); **N3c** the API: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export
   follow it (questions to the AI exist only on normal pages). The leak scan stays, with NSFW as its only case, and gets much smaller.
+  Direction for N3c (Claude, 2026-12-23): the section is a path, `/api/nsfw/…`, the same routes mounted a second time, because pictures and downloads
+  cannot send a header. The PIN counts only there (and in the admin); closed, that path answers "nhập PIN". Lists, search, trash and export there hold only NSFW
+  entries; a detail page and its links hold both. In the admin, the export page offers the NSFW entries as a separate file, only with the PIN.
 - **N4 Restore** (rest of S7): damaged or missing database, new computer, picture keys.
   Also two rare cases Codex found in the N1 review, older than N1 (inference from the code, not reproduced): a notice "bundle refused" stays when the app stops
   after applying that bundle and before clearing it (clear it in the transaction that sets `applied_at`); after a restore, a version held in a conflict
