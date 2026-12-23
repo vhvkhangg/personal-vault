@@ -1,11 +1,11 @@
 <div class="module" id="export-module">
   <table>
     <caption>Xuất / nhập dữ liệu</caption>
-    {% for title, url, import_url in links %}
+    {% for link in links %}
     <tr>
-      <th scope="row">{{ title }}</th>
-      <td><a href="{{ url }}">Tải về (không có mục NSFW)</a></td>
-      <td>{% if import_url %}<a href="{{ import_url }}">Nhập từ file</a>{% endif %}</td>
+      <th scope="row">{{ link.title }}</th>
+      <td><a href="{{ link.url }}">Tải về (không có mục NSFW)</a>{% if link.nsfw_url %} · <a href="{{ link.nsfw_url }}">{{ link.nsfw_title }}</a>{% endif %}</td>
+      <td>{% if link.import_url %}<a href="{{ link.import_url }}">Nhập từ file</a>{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

@@ -1,6 +1,7 @@
 """Films and episodes over HTTP (docs/modules/film.md → Reads, API, admin)."""
 
 import json
+from itertools import product
 from typing import Any
 
 import pytest
@@ -11,7 +12,6 @@ from apps.film.models import Episode, Film
 from apps.film.tests.factories import T0, make_film
 from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NotFoundError
-from apps.vault.services import NsfwNeedsPin
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
@@ -70,10 +70,9 @@ def test_public_mode_cannot_add_an_nsfw_film(client_public: Client) -> None:
         "names": [{"text": "Riêng", "language": "vi"}],
         "format": "movie",
         "style": "other",
-        "nsfw": True,
     }
-    response = send(client_public, "post", "/api/film", body)
-    assert response.status_code == 400
+    response = send(client_public, "post", "/api/nsfw/film", body)
+    assert response.status_code == 403
     assert "Riêng" not in response.content.decode()
     assert not Film.objects.exists()
 
@@ -139,20 +138,20 @@ def test_a_trashed_film_answers_like_a_missing_one(client_public: Client) -> Non
 
 
 @pytest.mark.django_db
-def test_create_accepts_nsfw_with_the_pin_and_refuses_unknown_keys(client_public: Client) -> None:
+def test_the_section_creates_an_nsfw_film_and_refuses_unknown_keys(client_public: Client) -> None:
     base = {
         "names": [{"text": "Phim CANARY-PRIVATE", "language": "vi"}],
         "format": "movie",
         "style": "other",
     }
-    refused = send(client_public, "post", "/api/film", {**base, "nsfw": True})
-    assert (refused.status_code, refused.json()) == (400, {"detail": NsfwNeedsPin.public_message})
-    typo = send(client_public, "post", "/api/film", {**base, "nsfww": True})
-    assert typo.status_code == 422
+    for key in ("nsfw", "nsfww"):  # the path says the mark, the body cannot
+        assert send(client_public, "post", "/api/film", {**base, key: True}).status_code == 422
+    unlock(client_public)
+    for path, key in product(("/api/film", "/api/nsfw/film"), ("nsfw", "nsfww")):
+        assert send(client_public, "post", path, {**base, key: True}).status_code == 422
     assert not Film.objects.exists()
 
-    unlock(client_public)
-    created = send(client_public, "post", "/api/film", {**base, "nsfw": True})
+    created = send(client_public, "post", "/api/nsfw/film", base)
     assert created.status_code == 201
     film_id = created.json()["id"]
     assert created.json()["nsfw"] is True

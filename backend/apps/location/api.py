@@ -12,7 +12,7 @@ from apps.location.models import Place, Province, Ward
 from apps.location.schemas import PlaceFilters, PlaceIn, PlaceOut, PlacePatch, UnitOut
 from apps.vault import services as vault
 from apps.vault.schemas import ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["places"])
 provinces_router = Router(tags=["provinces"])
@@ -34,8 +34,10 @@ def list_places(request: HttpRequest, filters: Query[PlaceFilters]) -> QuerySet[
 
 @router.post("", response={201: PlaceOut, 400: ErrorOut, 404: ErrorOut}, summary="Add a place")
 def create_place(request: HttpRequest, payload: PlaceIn) -> Status[Place]:
+    mode = request_mode(request)
+    vault.check_nsfw(Place.entry_kind(), mode=mode, nsfw=nsfw_only(request))
     place = services.create_place(
-        mode=request_mode(request),
+        mode=mode,
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         fields=payload.model_dump(include=set(services.PLACE_FIELDS), exclude_unset=True),

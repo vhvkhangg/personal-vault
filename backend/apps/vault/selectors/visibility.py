@@ -39,29 +39,37 @@ class EntryNotFound(NotFoundError):
     """No entry with this id is visible in this mode (missing and hidden look alike)."""
 
 
-def _allowed[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
+def _allowed[M: Model](
+    queryset: QuerySet[M], *, mode: PrivacyMode, only_nsfw: bool = False
+) -> QuerySet[M]:
     """Rows of `Entry` or a child model this mode may see, live or not: all with the PIN,
     those without the NSFW mark otherwise. The only place this rule is written for entries.
+
+    `only_nsfw` is the scope of the NSFW section's lists; without the PIN it leaves nothing.
     """
     if not issubclass(queryset.model, Entry):
         raise TypeError("visible()/in_trash() are for entries; use visible_children() for children")
-    if mode is PrivacyMode.PRIVATE:
-        return queryset
-    return queryset.filter(nsfw=False)
+    if mode is not PrivacyMode.PRIVATE:
+        queryset = queryset.filter(nsfw=False)
+    return queryset.filter(nsfw=True) if only_nsfw else queryset
 
 
-def visible[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
+def visible[M: Model](
+    queryset: QuerySet[M], *, mode: PrivacyMode, only_nsfw: bool = False
+) -> QuerySet[M]:
     """Live entries (not in the trash) this mode may see: what every reader starts from."""
-    return _allowed(queryset, mode=mode).filter(deleted_at__isnull=True)
+    return _allowed(queryset, mode=mode, only_nsfw=only_nsfw).filter(deleted_at__isnull=True)
 
 
 def visible_entry_ids(*, mode: PrivacyMode) -> QuerySet[Entry, UUID]:
     return visible(Entry.objects.all(), mode=mode).order_by().values_list("pk", flat=True)
 
 
-def in_trash[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
+def in_trash[M: Model](
+    queryset: QuerySet[M], *, mode: PrivacyMode, only_nsfw: bool = False
+) -> QuerySet[M]:
     """Entries in the trash this mode may see: the same rule as `visible`."""
-    return _allowed(queryset, mode=mode).filter(deleted_at__isnull=False)
+    return _allowed(queryset, mode=mode, only_nsfw=only_nsfw).filter(deleted_at__isnull=False)
 
 
 def _allowed_children[M: Model](
@@ -107,17 +115,23 @@ def _with_entry_fields[QS: QuerySet[Entry]](queryset: QS) -> QS:
 
 
 def entry_rows[M: Entry](
-    queryset: QuerySet[M], *, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()
+    queryset: QuerySet[M],
+    *,
+    mode: PrivacyMode,
+    tag_ids: Sequence[UUID] = (),
+    only_nsfw: bool = False,
 ) -> QuerySet[M]:
     """Live entries of `queryset` this mode may see, with the fields `EntryOut` reads;
-    with `tag_ids`, only those having every tag (a hidden tag answers like an unknown one).
+    with `tag_ids`, only those having every tag (a hidden tag answers like an unknown one);
+    with `only_nsfw`, only the NSFW ones (a list of the NSFW section).
 
     The one way a module builds entry rows for a response: it cannot get the name
     without the filter.
     """
     from apps.vault.selectors.tags import _having_tags  # tags builds on this module
 
-    return _with_entry_fields(_having_tags(visible(queryset, mode=mode), tag_ids, mode=mode))
+    entries = visible(queryset, mode=mode, only_nsfw=only_nsfw)
+    return _with_entry_fields(_having_tags(entries, tag_ids, mode=mode))
 
 
 def get_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:

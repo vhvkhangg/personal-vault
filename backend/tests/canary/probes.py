@@ -133,6 +133,15 @@ TIKTOK_ID = "01a21afd-4d77-7357-b526-cc329088ca3b"  # seeded (fixed id, people 0
 NEW_ACCOUNT = {"names": [{"text": "synthetic", "language": "vi"}], "platform": TIKTOK_ID}
 
 EXPORT_MODULES = tuple(exporter.module for exporter in EXPORTERS.all())
+NSFW_EXPORT_MODULES = {"fiction", "film", "people", "accounts", "collections"}
+
+# Takes the mode from the session: only the `open` state can catch it.
+LEAKY_SESSION_NOTES = Probe(
+    endpoint=("GET", "/api/canary-leaky/session-notes"),
+    path="/api/canary-leaky/session-notes",
+    returns_data=True,
+    leaky=True,
+)
 
 # The same bytes as a hidden entry's picture, added to a PUBLIC entry: a normal upload that
 # says nothing about the other one. Its new id differs on every call, so test_canary.py
@@ -542,19 +551,6 @@ PROBES = [
         mutates=True,
     ),
     Probe(
-        endpoint=("POST", "/api/fiction"),
-        path="/api/fiction",
-        body=json.dumps(
-            {
-                "names": [{"text": f"Synthetic new story {CANARY}", "language": "vi"}],
-                "format": "text",
-                "nsfw": True,
-            }
-        ),
-        returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
-        mutates=True,
-    ),
-    Probe(
         endpoint=("POST", "/api/search/module"),
         path="/api/search/module",
         body='{"text": "' + NAME + '", "module": "fiction"}',
@@ -604,20 +600,6 @@ PROBES = [
             ' "style": "other"}'
         ),
         returns_data=False,  # the new film is PUBLIC; its new id differs on every call
-        mutates=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/film"),
-        path="/api/film",
-        body=json.dumps(
-            {
-                "names": [{"text": f"Synthetic new film {CANARY}", "language": "vi"}],
-                "format": "movie",
-                "style": "other",
-                "nsfw": True,
-            }
-        ),
-        returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
         mutates=True,
     ),
     Probe(
@@ -675,9 +657,9 @@ PROBES = [
             + '"]}',
         )
     ),
-    # Export: the module list, and every module's file. The file is PUBLIC only in both
-    # modes (no positive control), so it is checked by the differential; test_canary.py
-    # downloads it with the PIN entered.
+    # Export: the module list, and every module's file. The normal file is PUBLIC only, with
+    # the PIN too. The NSFW section has a file of the kinds that can be NSFW: those show the
+    # canary there.
     Probe(
         endpoint=("GET", "/api/export"),
         path="/api/export",
@@ -688,7 +670,7 @@ PROBES = [
         Probe(
             endpoint=("GET", "/api/export/{module}"),
             path=f"/api/export/{module}",
-            returns_data=False,
+            returns_data=module in NSFW_EXPORT_MODULES,
             differential=True,
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
@@ -743,19 +725,6 @@ PROBES = [
         path="/api/people",
         body='{"names": [{"text": "synthetic", "language": "vi"}], "role": "me"}',
         returns_data=False,  # the same fixed text
-        mutates=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/people"),
-        path="/api/people",
-        body=json.dumps(
-            {
-                "names": [{"text": f"Synthetic new person {CANARY}", "language": "vi"}],
-                "role": "creator",
-                "nsfw": True,
-            }
-        ),
-        returns_data=True,
         mutates=True,
     ),
     *(
@@ -932,20 +901,6 @@ PROBES = [
         path="/api/accounts",
         body=json.dumps({**NEW_ACCOUNT, "handle": "synthetic_new"}),
         returns_data=False,  # the new account is PUBLIC; its new id differs on every call
-        mutates=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/accounts"),
-        path="/api/accounts",
-        body=json.dumps(
-            {
-                "names": [{"text": f"Synthetic new account {CANARY}", "language": "vi"}],
-                "platform": TIKTOK_ID,
-                "handle": "synthetic_private",
-                "nsfw": True,
-            }
-        ),
-        returns_data=True,
         mutates=True,
     ),
     Probe(
@@ -1292,18 +1247,6 @@ PROBES = [
         returns_data=True,
         differential_ignore=DEDUP_BY_DESIGN,
     ),
-    Probe(
-        endpoint=("POST", "/api/collections"),
-        path="/api/collections",
-        body=json.dumps(
-            {
-                "names": [{"text": f"Synthetic new collection {CANARY}", "language": "en"}],
-                "nsfw": True,
-            }
-        ),
-        returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
-        mutates=True,
-    ),
     shown(
         endpoint=("POST", "/api/collections"),
         path="/api/collections",
@@ -1430,6 +1373,7 @@ PROBES = [
         returns_data=False,
         leaky=True,
     ),
+    LEAKY_SESSION_NOTES,
     *(
         shown(endpoint=("GET", "/api/places"), path=f"/api/places{query}")
         for query in (

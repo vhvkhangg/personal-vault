@@ -298,10 +298,10 @@ def test_locked_confirmation_cannot_replay_the_waiting_private_preview(
     done = confirm(owner, shown, [1])
     assert "Đã nhập 1 truyện." in done.content.decode()
     story = Fiction.objects.get()
-    detail = f"/api/fiction/{story.pk}"
-    assert owner.get(detail).status_code == 200
+    assert owner.get(f"/api/nsfw/fiction/{story.pk}").status_code == 200
+    assert owner.get(f"/api/fiction/{story.pk}").status_code == 404
     assert owner.post("/api/privacy/lock").status_code == 204
-    assert owner.get(detail).status_code == 404
+    assert owner.get(f"/api/nsfw/fiction/{story.pk}").status_code == 403
 
 
 def test_admin_refuses_posts_without_csrf(owner: Client) -> None:

@@ -52,7 +52,7 @@ def test_admin_adds_poster_then_adds_batch_and_can_change_or_delete(
         "Truyện A (Truyện)",
         "1200 \N{MULTIPLICATION SIGN} 1800",
         "14/12/2026 10:05",
-        f"/api/media/{first.pk}/small",
+        f"/api/nsfw/media/{first.pk}/small",
     ):
         assert text in html
     response = owner.post(
@@ -110,6 +110,25 @@ def test_admin_has_no_mark_on_a_picture_and_says_whose_it_is(owner: Client, driv
     assert "Ảnh thuộc về mục này và ẩn theo mục." in owner.get(ADD).content.decode()
 
 
+def test_a_picture_is_linked_where_the_page_can_load_it(owner: Client, drive: Path) -> None:
+    normal = make_fiction("Synthetic normal owner")
+    hidden = make_fiction("CANARY-PRIVATE picture owner", nsfw=True)
+    [shown], [private] = (
+        services.add_media(entry.pk, mode=PrivacyMode.PRIVATE, files=[file])
+        for entry, file in ((normal, upload()), (hidden, upload(data=picture_bytes(color="blue"))))
+    )
+    for page in (LIST, f"{LIST}{private.pk}/change/"):  # with the PIN
+        address = f"/api/nsfw/media/{private.pk}/small"
+        assert f'<img src="{address}"' in owner.get(page).content.decode()
+        assert owner.get(address).status_code == 200
+    owner.post("/privacy/lock/")
+    html = owner.get(LIST).content.decode()
+    assert f'<img src="/api/media/{shown.pk}/small"' in html
+    assert str(private.pk) not in html
+    assert "/api/nsfw/" not in html
+    assert owner.get(f"/api/media/{shown.pk}/small").status_code == 200
+
+
 def test_admin_shows_missing_picture_and_setup_messages(
     owner: Client, drive: Path, settings: Any
 ) -> None:
@@ -121,9 +140,9 @@ def test_admin_shows_missing_picture_and_setup_messages(
     drop_copies()
     assert errors.MediaFileMissing.public_message in owner.get(LIST).content.decode()
     small.write_bytes(encrypted)
-    assert f"/api/media/{row.pk}/small" in owner.get(LIST).content.decode()
+    assert f"/api/nsfw/media/{row.pk}/small" in owner.get(LIST).content.decode()
     settings.SYNC_DIR = None
-    assert f"/api/media/{row.pk}/small" in owner.get(LIST).content.decode()  # kept by the view
+    assert f"/api/nsfw/media/{row.pk}/small" in owner.get(LIST).content.decode()  # kept: the view
     drop_copies()
     assert sync.NoSyncFolder.public_message in owner.get(LIST).content.decode()
     form = owner.post(ADD, {"entry": entry.pk, "pictures": upload(data=private_picture())})

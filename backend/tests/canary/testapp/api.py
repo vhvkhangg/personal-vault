@@ -11,11 +11,13 @@ from ninja import Router, Schema, Status
 from ninja.errors import HttpError
 from ninja.pagination import LimitOffsetPagination, paginate
 
+from apps.users.selectors import privacy_mode
+from apps.users.services import clock
 from apps.vault.models import ENTRY_ENTITY, Entry
 from apps.vault.selectors import visible, visible_children
 from apps.vault.services import record_change
 from shared.ids import new_id
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
 
@@ -37,7 +39,8 @@ leaky_router = Router(tags=["canary-test"])
 @router.get("/notes", response=list[NoteOut])
 @paginate(LimitOffsetPagination)
 def list_notes(request: HttpRequest) -> QuerySet[CanaryNote]:
-    return visible(CanaryNote.objects.order_by("id"), mode=request_mode(request))
+    notes = CanaryNote.objects.order_by("id")
+    return visible(notes, mode=request_mode(request), only_nsfw=nsfw_only(request))
 
 
 @router.get("/notes/{note_id}", response=NoteOut)
@@ -68,6 +71,14 @@ def leaky_hidden_note(request: HttpRequest, note_id: UUID) -> CanaryNote:
 def leaky_count(request: HttpRequest) -> CountOut:
     # WRONG ON PURPOSE: counts PRIVATE notes too. The differential self-test must flag it.
     return CountOut(count=CanaryNote.objects.count())
+
+
+@leaky_router.get("/session-notes", response=list[NoteOut])
+def leaky_session_notes(request: HttpRequest) -> QuerySet[CanaryNote]:
+    # WRONG ON PURPOSE: takes the mode from the session and not from the path, so it shows
+    # PRIVATE notes on the normal path once the PIN is open.
+    mode = privacy_mode(request.session, now=clock.now())
+    return visible(CanaryNote.objects.order_by("id"), mode=mode)
 
 
 @leaky_router.get("/notes/{note_id}", response=NoteOut)

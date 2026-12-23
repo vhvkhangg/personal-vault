@@ -20,7 +20,7 @@ from apps.collection.schemas import (
 )
 from apps.vault import services as vault
 from apps.vault.schemas import ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["collections"])
 items_router = Router(tags=["collections"])
@@ -33,6 +33,7 @@ def list_collections(
 ) -> QuerySet[Collection]:
     return selectors.list_collections(
         mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
         tag_ids=filters.tags,
         favorite=filters.favorite,
     )
@@ -45,7 +46,7 @@ def create_collection(request: HttpRequest, payload: CollectionIn) -> Status[Col
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         description=payload.description,
-        nsfw=payload.nsfw,
+        nsfw=nsfw_only(request),
     )
     return Status(201, row)
 

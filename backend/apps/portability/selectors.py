@@ -1,5 +1,6 @@
 """The export read (docs/modules/portability.md → Use cases). Rows come from each
-module's exporter, which reads through its selectors, always in PUBLIC mode."""
+module's exporter, which reads through its selectors: the normal file always in PUBLIC
+mode, the NSFW section's file in the mode of the request."""
 
 from __future__ import annotations
 
@@ -57,32 +58,41 @@ class ExportFile:
     text: str
 
 
-def list_exports(*, mode: PrivacyMode) -> list[Exporter]:
-    """Every module that can be exported. The list is the same in both modes; `mode`
-    stays because every selector takes it (an architecture test)."""
-    return EXPORTERS.all()
+def list_exports(*, mode: PrivacyMode, only_nsfw: bool = False) -> list[Exporter]:
+    """Every module that can be exported, or those of the NSFW section, with the title of
+    its files. The list is the same in both modes; `mode` stays because every selector takes
+    it (an architecture test)."""
+    if not only_nsfw:
+        return EXPORTERS.all()
+    return [exporter.in_section() for exporter in EXPORTERS.all() if exporter.nsfw_rows is not None]
 
 
 def export_module(
     module: str,
     *,
     mode: PrivacyMode,
+    only_nsfw: bool = False,
     now: datetime,
     fetch_site: str | None,  # no default: every caller says where the request came from
 ) -> ExportFile:
     """The module's file, for a request that came from this app (`fetch_site`, the
-    `Sec-Fetch-Site` header). It is read in PUBLIC mode whatever `mode` is, so it never
-    holds an NSFW entry; `mode` stays for the same reason as in `list_exports`."""
+    `Sec-Fetch-Site` header). The normal one is read in PUBLIC mode whatever `mode` is, so it
+    never holds an NSFW entry. The one of the NSFW section holds only those, and its links
+    name both kinds; it is read in `mode`, so without the PIN it has no row."""
     exporter = EXPORTERS.get(module)
+    file_name, read_as = f"{module}.md", PrivacyMode.PUBLIC
+    if only_nsfw:
+        exporter = exporter.in_section()
+        file_name, read_as = f"{module}-nsfw.md", mode
     if fetch_site is not None and fetch_site not in OWN_REQUEST_SITES:
         raise CrossSiteExportRefused
-    rows = list(exporter.rows(mode=PrivacyMode.PUBLIC))
+    rows = list(exporter.rows(mode=read_as))
     if exporter.sort_key is not None:
         rows.sort(key=exporter.sort_key)
     stamp = timezone.localtime(now).strftime("%Y-%m-%d %H:%M")
     logger.info("export module=%s", module)
     return ExportFile(
-        file_name=f"{module}.md",
+        file_name=file_name,
         text=markdown_file(
             title=exporter.title,
             summary=summary_line(stamp=stamp, count=len(rows)),

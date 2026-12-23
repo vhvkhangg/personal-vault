@@ -67,9 +67,9 @@ def _search_rank(
 
 
 def _search_ranked_ids(
-    text: str, *, mode: PrivacyMode, tag_ids: Sequence[UUID], module: str | None
+    text: str, *, mode: PrivacyMode, only_nsfw: bool, tag_ids: Sequence[UUID], module: str | None
 ) -> list[UUID]:
-    """Ids of every visible match, best first. Filtered (mode, live, module, tags) before
+    """Ids of every visible match, best first. Filtered (mode, scope, live, module, tags) before
     anything is ranked or cut, so hidden entries change neither the results nor their
     order. Ranks from light rows (id, time, names) read with subqueries, so a short query
     matching many entries never loads them whole or hits SQLite's parameter limit."""
@@ -83,7 +83,7 @@ def _search_ranked_ids(
     entries = Entry.objects.filter(pk__in=matched)
     if module is not None:
         entries = entries.filter(kind__startswith=f"{module}.")
-    entries = _having_tags(visible(entries, mode=mode), tag_ids, mode=mode)
+    entries = _having_tags(visible(entries, mode=mode, only_nsfw=only_nsfw), tag_ids, mode=mode)
     names: dict[UUID, list[str]] = {}
     rows = EntryName.objects.filter(entry__in=entries.values("pk"))
     for entry_id, normalized in rows.values_list("entry_id", "normalized"):
@@ -95,15 +95,14 @@ def _search_ranked_ids(
     return sorted(keys, key=keys.__getitem__)
 
 
-def _load_in_order(entry_ids: list[UUID], *, mode: PrivacyMode) -> list[Entry]:
+def _load_in_order(entry_ids: list[UUID], *, mode: PrivacyMode, only_nsfw: bool) -> list[Entry]:
     """The kept entries (at most a cap's worth), with the fields `EntryOut` reads.
 
     Filtered again: ranking and loading are two statements in autocommit, and an entry
-    marked NSFW, trashed or purged in between (another tab, sync) must simply drop out.
+    marked or unmarked, trashed or purged in between (another tab, sync) must simply drop out.
     """
-    by_id = {
-        entry.pk: entry for entry in entry_rows(Entry.objects.filter(pk__in=entry_ids), mode=mode)
-    }
+    kept = entry_rows(Entry.objects.filter(pk__in=entry_ids), mode=mode, only_nsfw=only_nsfw)
+    by_id = {entry.pk: entry for entry in kept}
     return [by_id[entry_id] for entry_id in entry_ids if entry_id in by_id]
 
 
@@ -118,12 +117,14 @@ def _module_label(module: str) -> str:
         return module
 
 
-def search_global(text: str, *, mode: PrivacyMode, tag_ids: Sequence[UUID]) -> GlobalResults:
+def search_global(
+    text: str, *, mode: PrivacyMode, tag_ids: Sequence[UUID], only_nsfw: bool = False
+) -> GlobalResults:
     """The best 50 over every module, grouped by module in the order of each group's
     best result (docs/modules/vault.md → Slice 7)."""
-    ranked = _search_ranked_ids(text, mode=mode, tag_ids=tag_ids, module=None)
+    ranked = _search_ranked_ids(text, mode=mode, only_nsfw=only_nsfw, tag_ids=tag_ids, module=None)
     by_module: dict[str, list[Entry]] = {}
-    for entry in _load_in_order(ranked[:GLOBAL_SEARCH_MAX], mode=mode):
+    for entry in _load_in_order(ranked[:GLOBAL_SEARCH_MAX], mode=mode, only_nsfw=only_nsfw):
         by_module.setdefault(_module_of(entry), []).append(entry)
     groups = [SearchGroup(m, _module_label(m), items) for m, items in by_module.items()]
     return GlobalResults(groups=groups, more=len(ranked) > GLOBAL_SEARCH_MAX)
@@ -137,12 +138,15 @@ def search_module(
     tag_ids: Sequence[UUID],
     limit: int,
     offset: int = 0,
+    only_nsfw: bool = False,
 ) -> SearchPage:
     """One page of the best 100 results within one module."""
-    ranked = _search_ranked_ids(text, mode=mode, tag_ids=tag_ids, module=module)
+    ranked = _search_ranked_ids(
+        text, mode=mode, only_nsfw=only_nsfw, tag_ids=tag_ids, module=module
+    )
     kept = ranked[:MODULE_SEARCH_MAX]
     return SearchPage(
-        items=_load_in_order(kept[offset : offset + limit], mode=mode),
+        items=_load_in_order(kept[offset : offset + limit], mode=mode, only_nsfw=only_nsfw),
         count=len(kept),
         more=len(ranked) > MODULE_SEARCH_MAX,
     )

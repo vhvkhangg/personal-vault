@@ -16,7 +16,7 @@ from apps.fiction.schemas import FictionIn, FictionOut, FictionPatch
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["fiction"])
 
@@ -33,6 +33,7 @@ def list_fiction(
 ) -> QuerySet[Fiction]:
     return selectors.list_fiction(
         mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
         status=status,
         format=format,
         country_id=country,
@@ -49,7 +50,7 @@ def create_fiction(request: HttpRequest, payload: FictionIn) -> Status[Fiction]:
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         format=payload.format,
         chapter_count=payload.chapter_count,
-        nsfw=payload.nsfw,
+        nsfw=nsfw_only(request),
         work=vault.work_data(payload.dict()),
     )
     return Status(201, story)

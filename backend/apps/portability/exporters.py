@@ -8,7 +8,7 @@ and builds its rows from its own selectors with the mode it is given.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 from apps.vault.selectors import NotFoundError
@@ -38,10 +38,18 @@ class Exporter:
     columns: tuple[str, ...]  # Vietnamese headings
     rows: RowSource
     sort_key: Callable[[ExportRow], tuple[object, ...]] | None = _primary_name_order
+    # Only the NSFW rows, for the file of the NSFW section: None when the kind cannot be NSFW.
+    nsfw_rows: RowSource | None = None
+
+    def in_section(self) -> Exporter:
+        """This export as the NSFW section offers it."""
+        if self.nsfw_rows is None:
+            raise UnknownModule
+        return replace(self, title=f"{self.title} (NSFW)", rows=self.nsfw_rows)
 
 
 class UnknownModule(NotFoundError):
-    """No module with this name can be exported."""
+    """No module with this name can be exported (there)."""
 
 
 class Registry:

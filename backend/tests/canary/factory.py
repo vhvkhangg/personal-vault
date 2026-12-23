@@ -583,7 +583,7 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
         (False, tiktok, hidden_person.pk, False),  # its person never shows in PUBLIC
         (True, added_platform, None, False),
         (True, tiktok, fixtures.purgeable_person, False),
-        (True, facebook, None, False),
+        (True, facebook, hidden_person.pk, False),
         (True, tiktok, None, True),
     ):
         marker = f" {CANARY}" if private else ""
@@ -654,6 +654,7 @@ def _credits(fixtures: Fixtures) -> None:
         first(fixtures.public_ids, "film.film"),
     )
     hidden_story = first(fixtures.private_ids, "fiction.fiction")
+    hidden_film = first(fixtures.private_ids, "film.film")  # for the filters of the section
     trashed_story = entries.filter(pk__in=fixtures.private_ids, kind="fiction.fiction").values_list(
         "pk", flat=True
     )[2]  # the NSFW one that goes to the trash
@@ -669,13 +670,15 @@ def _credits(fixtures: Fixtures) -> None:
         (story, friend, CreditRole.ARTIST, True),
         (film, friend, CreditRole.ACTOR, True),
         (hidden_story, creator, CreditRole.AUTHOR, True),
+        (hidden_film, creator, CreditRole.DIRECTOR, True),
         (film, fixtures.purgeable_person, CreditRole.DIRECTOR, True),  # a trashed end
     ):
         marker = f" {CANARY}" if private else ""
         character = f"synthetic character{marker}" if role == CreditRole.ACTOR else ""
         made = add_credit(work, mode=mode, person_id=person, role=role, character=character)
         (fixtures.private_ids if private else fixtures.public_ids).append(made.pk)
-    update_film(film, mode=mode, now=now, changes={"adapted_from": hidden_story})
+    for adapted_id in (film, hidden_film):
+        update_film(adapted_id, mode=mode, now=now, changes={"adapted_from": hidden_story})
     for number, source in enumerate((story, trashed_story)):
         adapted = create_film(
             mode=mode, now=now, format=FilmFormat.MOVIE, style=FilmStyle.LIVE_ACTION,

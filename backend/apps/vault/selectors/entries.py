@@ -35,15 +35,18 @@ def picker_entries(*, mode: PrivacyMode, exclude_kinds: Sequence[str] = ()) -> l
     )
 
 
-def list_entries(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Entry]:
+def list_entries(
+    *, mode: PrivacyMode, tag_ids: Sequence[UUID] = (), only_nsfw: bool = False
+) -> QuerySet[Entry]:
     """Entries visible in `mode`, newest first; with `tag_ids`, only entries having all."""
-    return entry_rows(Entry.objects.order_by("-created_at", "-id"), mode=mode, tag_ids=tag_ids)
+    entries = Entry.objects.order_by("-created_at", "-id")
+    return entry_rows(entries, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
 
 
-def list_trash(*, mode: PrivacyMode) -> QuerySet[Entry]:
+def list_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> QuerySet[Entry]:
     """Trashed entries visible in `mode`, newest deletion first."""
-    entries = in_trash(Entry.objects.order_by("-deleted_at", "-id"), mode=mode)
-    return _with_entry_fields(entries)
+    entries = Entry.objects.order_by("-deleted_at", "-id")
+    return _with_entry_fields(in_trash(entries, mode=mode, only_nsfw=only_nsfw))
 
 
 def get_trashed_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:

@@ -12,7 +12,7 @@ from apps.media.tests.factories import configure_drive, drop_copies, picture_byt
 from apps.vault import services as vault
 from apps.vault.models import RATING_MESSAGE, Tag
 from shared.ids import new_id
-from tests.helpers import change_token, form_token, make_owner_client
+from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 LIST = "/admin/location/place/"
 ADD = f"{LIST}add/"
@@ -294,6 +294,10 @@ def test_place_photos_show_main_first_and_media_add_preset(
     assert html.index(f"/api/media/{primary.pk}/small") < html.index(
         f"/api/media/{secondary.pk}/small"
     )
+    unlock(owner)
+    address = f"/api/nsfw/media/{primary.pk}/small"
+    assert f'<img src="{address}" width="80" alt="">' in owner.get(edit).content.decode()
+    assert owner.get(address).status_code == 200
     for blob in media_dir.rglob("*"):
         if blob.is_file():
             blob.unlink()

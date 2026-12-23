@@ -60,6 +60,7 @@ ALLOWED_NAMES = {
         "TagFilter",
         "TaggedEntryForm",
         "TitledEntryForm",
+        "api_address",  # pictures and exports: the normal path or the NSFW section
         "entry_tag_choices",
     },
     "apps.vault.admin_filters": {
@@ -542,15 +543,15 @@ def _mode_strings() -> set[str]:
         user_selectors.LAST_ACTION_KEY,
         user_selectors.PROCESS_KEY,
     }
-    return {*keys, privacy.REQUEST_MODE_ATTR, "privacy_mode", "session"}
+    return {*keys, privacy.REQUEST_MODE_ATTR, privacy.NSFW_ONLY_ATTR, "privacy_mode", "session"}
 
 
 MODE_STRINGS = _mode_strings()  # `getattr(request, "session")` and the like
 
 
 def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
-    """What in `source` could decide the privacy mode: the session, the mode function, the
-    session keys or the request attribute that carries the mode."""
+    """What in `source` could decide the privacy mode or the scope of the NSFW section: the
+    session, the mode function, the session keys or the request attributes that carry them."""
     tree = ast.parse(source)
     allowed_sessions: set[ast.AST] = set()
     # The import view stores only its waiting file in the session. Limit the
@@ -583,7 +584,13 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
                 allowed_sessions.add(node.value)
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in {"session", "privacy_mode"}:
+        if isinstance(node, ast.Attribute) and node.attr in {
+            "session",
+            "privacy_mode",
+            "privacy_nsfw_only",
+            "REQUEST_MODE_ATTR",
+            "NSFW_ONLY_ATTR",
+        }:
             if node.attr != "session" or node not in allowed_sessions:
                 found.append(node.attr)
         elif isinstance(node, ast.Name) and node.id in {
@@ -592,9 +599,14 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
             "LAST_ACTION_KEY",
             "PROCESS_KEY",
             "REQUEST_MODE_ATTR",
+            "NSFW_ONLY_ATTR",
         }:
             found.append(node.id)
-        elif isinstance(node, ast.alias) and node.name in {"privacy_mode", "REQUEST_MODE_ATTR"}:
+        elif isinstance(node, ast.alias) and node.name in {
+            "privacy_mode",
+            "REQUEST_MODE_ATTR",
+            "NSFW_ONLY_ATTR",
+        }:
             found.append(node.name)
         elif isinstance(node, ast.Constant) and node.value in MODE_STRINGS:
             found.append(repr(node.value))
@@ -607,12 +619,19 @@ def test_checker_finds_mode_deciders() -> None:
         "from apps.users.selectors import privacy_mode\n"
         "setattr(request, REQUEST_MODE_ATTR, m)\n"
         "x = LAST_ACTION_KEY\n"
+        "setattr(request, privacy.NSFW_ONLY_ATTR, True)\n"
+        "request.privacy_nsfw_only = True\n"
+        "setattr(request, 'privacy_nsfw_only', True)\n"
+        "nsfw_only(request)\n"  # reading the scope decides nothing
     )
     assert set(mode_deciders(source)) == {
         "session",
         "privacy_mode",
         "REQUEST_MODE_ATTR",
         "LAST_ACTION_KEY",
+        "NSFW_ONLY_ATTR",
+        "privacy_nsfw_only",
+        "'privacy_nsfw_only'",
     }
 
 
@@ -652,6 +671,171 @@ def test_only_users_decides_the_privacy_mode() -> None:
         if found
     ]
     assert deciders == []
+
+
+def attribute_setters(source: str) -> list[str]:
+    """`setattr` calls in `source` that set the mode or the scope of a request."""
+    return [
+        node.args[1].id
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "setattr"
+        and isinstance(node.args[1], ast.Name)
+        and node.args[1].id in {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR"}
+    ]
+
+
+def test_only_the_middleware_opens_the_nsfw_section() -> None:
+    backend = APPS_DIR.parent
+    setters = {
+        path.relative_to(backend).as_posix(): found
+        for path in [*(APPS_DIR / "users").glob("*.py"), backend / "shared" / "privacy.py"]
+        if (found := set(attribute_setters(path.read_text(encoding="utf-8"))))
+    }
+    assert setters == {
+        "apps/users/middleware.py": {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR"},
+        "shared/privacy.py": {"REQUEST_MODE_ATTR"},  # `handle_as_public` only hides
+    }
+
+
+SCOPE = "only_nsfw"
+
+
+def functions_with_a_scope(source: str) -> set[str]:
+    """Functions whose lists can be narrowed to the NSFW section."""
+    return {
+        node.name
+        for node in ast.parse(source).body
+        if isinstance(node, ast.FunctionDef) and SCOPE in {arg.arg for arg in node.args.kwonlyargs}
+    }
+
+
+def handlers_without_the_scope(
+    source: str, *, scoped: set[str], markable: set[str]
+) -> tuple[list[str], int]:
+    """Handlers of an `api.py` that call a function of `scoped` without
+    `only_nsfw=nsfw_only(request)`, or answer a page of `markable` models with no such call;
+    and how many calls pass it."""
+    problems, passed = [], 0
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        calls = [
+            {keyword.arg: ast.unparse(keyword.value) for keyword in call.keywords}
+            for call in ast.walk(node)
+            if isinstance(call, ast.Call) and ast.unparse(call.func).split(".")[-1] in scoped
+        ]
+        right = [call for call in calls if call.get(SCOPE) == "nsfw_only(request)"]
+        passed += len(right)
+        paged = any(ast.unparse(one).startswith("paginate(") for one in node.decorator_list)
+        answers = ast.unparse(node.returns) if node.returns else ""
+        lists_markable = paged and any(answers == f"QuerySet[{name}]" for name in markable)
+        if len(right) < len(calls) or (lists_markable and not right):
+            problems.append(node.name)
+    return problems, passed
+
+
+def test_scope_checker_finds_a_list_that_forgets_the_section() -> None:
+    source = (
+        "@router.get('')\n@paginate(P)\n"
+        "def good(request) -> QuerySet[Fiction]:\n"
+        "    return selectors.list_fiction(mode=m, only_nsfw=nsfw_only(request))\n"
+        "@router.get('')\n@paginate(P)\n"
+        "def forgets(request) -> QuerySet[Fiction]:\n"
+        "    return selectors.list_fiction(mode=m)\n"
+        "@router.get('')\n@paginate(P)\n"
+        "def other_way(request) -> QuerySet[Fiction]:\n    return selectors.rows(mode=m)\n"
+        "@router.get('')\ndef fixed(request) -> None:\n"
+        "    selectors.list_fiction(mode=m, only_nsfw=True)\n"
+        "@router.get('')\n@paginate(P)\n"
+        "def places(request) -> QuerySet[Place]:\n    return selectors.list_places(mode=m)\n"
+    )
+    found = handlers_without_the_scope(source, scoped={"list_fiction"}, markable={"Fiction"})
+    assert found == (["forgets", "other_way", "fixed"], 1)
+
+
+def test_every_api_list_of_a_kind_that_can_be_nsfw_passes_the_scope() -> None:
+    from apps.vault.kinds import can_be_nsfw
+
+    markable = {"Entry"} | {
+        model.__name__
+        for model in django_apps.get_models()
+        if issubclass(model, Entry) and model is not Entry and can_be_nsfw(model.entry_kind())
+    }
+    assert {"Fiction", "Film", "Person", "Account", "Collection"} <= markable
+    scoped = {
+        name
+        for layer in ("selectors", "services")
+        for path in layer_files(layer)
+        for name in functions_with_a_scope(path.read_text(encoding="utf-8"))
+    }
+    problems, passed = [], 0
+    for path in layer_files("api"):
+        found, right = handlers_without_the_scope(
+            path.read_text(encoding="utf-8"), scoped=scoped, markable=markable
+        )
+        problems += [f"{path.parent.name}: {name}" for name in found]
+        passed += right
+    assert problems == []
+    # The five kinds, entries, tags, the trash (list and empty), two searches, two exports.
+    assert passed == 13
+
+
+def creators_without_the_mark(source: str, *, creators: set[str]) -> tuple[list[str], set[str]]:
+    """Handlers of an `api.py` that call a service of `creators` and give the mark of the path,
+    `nsfw=nsfw_only(request)`, neither to it nor to `vault.check_nsfw`; and the services called."""
+    problems, called = [], set()
+    for node in ast.parse(source).body:
+        if not isinstance(node, ast.FunctionDef):
+            continue
+        calls = [call for call in ast.walk(node) if isinstance(call, ast.Call)]
+        names = {ast.unparse(call.func).split(".")[-1] for call in calls} & creators
+        marked = any(
+            ast.unparse(call.func).split(".")[-1] in {*creators, "check_nsfw"}
+            and keyword.arg == "nsfw"
+            and ast.unparse(keyword.value) == "nsfw_only(request)"
+            for call in calls
+            for keyword in call.keywords
+        )
+        called |= names
+        if names and not marked:
+            problems.append(node.name)
+    return problems, called
+
+
+def test_mark_checker_finds_a_create_that_forgets_the_section() -> None:
+    source = (
+        "def gives(request):\n    services.create_film(mode=m, nsfw=nsfw_only(request))\n"
+        "def checks(request):\n    vault.check_nsfw(k, mode=m, nsfw=nsfw_only(request))\n"
+        "    services.create_note(mode=m)\n"
+        "def forgets(request):\n    services.create_note(mode=m)\n"
+        "def fixed(request):\n    services.create_film(mode=m, nsfw=False)\n"
+        "def elsewhere(request):\n    log(nsfw=nsfw_only(request))\n    save_items(ids, mode=m)\n"
+        "def no_entry(request):\n    services.create_tag(mode=m)\n"
+    )
+    creators = {"create_film", "create_note", "save_items"}
+    assert creators_without_the_mark(source, creators=creators) == (
+        ["forgets", "fixed", "elsewhere"],
+        creators,
+    )
+
+
+def test_every_api_create_of_an_entry_takes_the_mark_from_the_path() -> None:
+    creators = {"save_items"} | {  # a saved feed item becomes an article
+        f"create_{model._meta.model_name}"
+        for model in django_apps.get_models()
+        if issubclass(model, Entry) and model is not Entry and model.__module__.startswith("apps.")
+    }
+    problems, called = [], set()
+    for path in layer_files("api"):
+        found, names = creators_without_the_mark(
+            path.read_text(encoding="utf-8"), creators=creators
+        )
+        problems += [f"{path.parent.name}: {name}" for name in found]
+        called |= names
+    assert problems == []
+    assert called == creators  # a create under another name would escape the check above
 
 
 # Cross-cutting apps sit beside the feature apps; feature apps register into them

@@ -1,6 +1,7 @@
 """People and relationships over HTTP (docs/modules/people.md → API)."""
 
 import json
+from itertools import product
 from typing import Any
 
 import pytest
@@ -10,7 +11,6 @@ from apps.people.models import Person, PersonRole
 from apps.people.tests.factories import link, make_person
 from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NSFW_EXACT_MESSAGE, NotFoundError
-from apps.vault.services import NsfwNeedsPin
 from shared.ids import new_id
 from tests.helpers import make_owner_client, unlock
 
@@ -143,16 +143,16 @@ def test_a_trashed_person_answers_like_a_missing_one(client_public: Client) -> N
 
 
 @pytest.mark.django_db
-def test_create_takes_nsfw_with_the_pin_and_refuses_unknown_keys(client_public: Client) -> None:
+def test_the_section_creates_an_nsfw_person_and_refuses_unknown_keys(client_public: Client) -> None:
     base = {"names": [{"text": "Người CANARY-PRIVATE", "language": "vi"}], "role": "creator"}
-    refused = send(client_public, "post", "/api/people", {**base, "nsfw": True})
-    assert (refused.status_code, refused.json()) == (400, {"detail": NsfwNeedsPin.public_message})
-    typo = send(client_public, "post", "/api/people", {**base, "nfsw": True})
-    assert typo.status_code == 422
+    for key in ("nsfw", "nfsw"):  # the path says the mark, the body cannot
+        assert send(client_public, "post", "/api/people", {**base, key: True}).status_code == 422
+    unlock(client_public)
+    for path, key in product(("/api/people", "/api/nsfw/people"), ("nsfw", "nfsw")):
+        assert send(client_public, "post", path, {**base, key: True}).status_code == 422
     assert not Person.objects.exists()
 
-    unlock(client_public)
-    created = send(client_public, "post", "/api/people", {**base, "nsfw": True})
+    created = send(client_public, "post", "/api/nsfw/people", base)
     assert created.status_code == 201
     person_id = created.json()["id"]
     assert created.json()["nsfw"] is True

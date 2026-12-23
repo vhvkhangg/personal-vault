@@ -36,7 +36,7 @@ from apps.people.schemas import (
 from apps.people.selectors import CheckResult, CreditView, RelationshipView
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["people"])
 relationships_router = Router(tags=["people"])
@@ -51,7 +51,11 @@ def list_people(
     tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
 ) -> QuerySet[Person]:
     return selectors.list_people(
-        mode=request_mode(request), role=role, country_id=country, tag_ids=tags
+        mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
+        role=role,
+        country_id=country,
+        tag_ids=tags,
     )
 
 
@@ -62,7 +66,7 @@ def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         role=payload.role,
-        nsfw=payload.nsfw,
+        nsfw=nsfw_only(request),
         details=services.PersonDetails(
             country_id=payload.country,
             gender=payload.gender or "",
@@ -168,6 +172,7 @@ def list_accounts(
 ) -> QuerySet[Account]:
     return selectors.list_accounts(
         mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
         platform_id=platform,
         person_id=person,
         status=status,
@@ -187,7 +192,7 @@ def create_account(request: HttpRequest, payload: AccountIn) -> Status[Account]:
         ),
         person_id=payload.person,
         note=payload.note,
-        nsfw=payload.nsfw,
+        nsfw=nsfw_only(request),
         decision=None
         if payload.decision is None
         else services.DecisionData(**payload.decision.dict()),

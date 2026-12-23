@@ -20,7 +20,7 @@ from apps.media import selectors as media_reads
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm
+from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm, api_address
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -218,9 +218,12 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
     ) -> Place | None:
         place = super().get_object(request, object_id, from_field)
         if place is not None:
-            setattr(
-                place, PHOTOS_ATTR, media_reads.list_media(place.pk, mode=request_mode(request))
-            )
+            mode = request_mode(request)
+            photos = [
+                (picture, api_address("media_small", picture.pk, mode=mode))
+                for picture in media_reads.list_media(place.pk, mode=mode)
+            ]
+            setattr(place, PHOTOS_ATTR, photos)
         return place
 
     @admin.display(description="Tên")
@@ -263,12 +266,9 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
         images = (
             (
                 media.picture_problem(picture)
-                or format_html(
-                    '<img src="{}" width="80" alt="">',
-                    reverse("api:media_small", args=[picture.pk]),
-                ),
+                or format_html('<img src="{}" width="80" alt="">', address),
             )
-            for picture in getattr(obj, PHOTOS_ATTR, ())
+            for picture, address in getattr(obj, PHOTOS_ATTR, ())
         )
         thumbnails = format_html_join("", "<span>{}</span> ", images)
         add = reverse("admin:media_media_add") + f"?entry={obj.pk}"

@@ -101,10 +101,11 @@ def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
 
 
 @transaction.atomic
-def empty_trash(*, mode: PrivacyMode) -> None:
-    """Purge every trashed entry this mode can see; returns nothing, so PUBLIC mode never
-    learns how many NSFW entries stay behind."""
-    for entry in in_trash(Entry.objects.all(), mode=mode):  # one tombstone each (sync)
+def empty_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> None:
+    """Purge every trashed entry this mode can see, or only the NSFW ones (the NSFW section);
+    returns nothing, so PUBLIC mode never learns how many NSFW entries stay behind."""
+    # one tombstone each (sync)
+    for entry in in_trash(Entry.objects.all(), mode=mode, only_nsfw=only_nsfw):
         try:
             delete_guards.check_delete(entry.kind, entry.pk)
         except VaultError:

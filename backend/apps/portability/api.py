@@ -8,7 +8,7 @@ from ninja import Router, Schema
 from apps.portability import selectors
 from apps.vault import services as vault
 from apps.vault.schemas import ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["export"])
 
@@ -20,7 +20,7 @@ class ExportModuleOut(Schema):
 
 @router.get("", response=list[ExportModuleOut], summary="Modules that can be exported")
 def list_exports(request: HttpRequest) -> list[ExportModuleOut]:
-    exporters = selectors.list_exports(mode=request_mode(request))
+    exporters = selectors.list_exports(mode=request_mode(request), only_nsfw=nsfw_only(request))
     return [ExportModuleOut(module=e.module, title=e.title) for e in exporters]
 
 
@@ -34,6 +34,7 @@ def export_module(request: HttpRequest, module: str) -> HttpResponse:
     exported = selectors.export_module(
         module,
         mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
         now=vault.clock.now(),
         fetch_site=request.headers.get("Sec-Fetch-Site"),
     )

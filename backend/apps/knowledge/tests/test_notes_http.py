@@ -115,9 +115,9 @@ def test_module_search_finds_the_body_and_current_title(owner: Client) -> None:
         == 200
     )
 
-    def found(term: str) -> list[str]:
+    def found(term: str, api: str = "/api") -> list[str]:
         response = owner.post(
-            "/api/search/module", {"module": "knowledge", "text": term}, content_type=JSON
+            f"{api}/search/module", {"module": "knowledge", "text": term}, content_type=JSON
         )
         assert response.status_code == 200
         return [row["id"] for row in response.json()["items"]]
@@ -129,7 +129,8 @@ def test_module_search_finds_the_body_and_current_title(owner: Client) -> None:
     force_nsfw(Entry.objects.get(pk=hidden))
     assert found("sổ tay bí mật") == []
     unlock(owner)
-    assert found("sổ tay bí mật") == [hidden]
+    assert found("sổ tay bí mật") == []
+    assert found("sổ tay bí mật", "/api/nsfw") == [hidden]
 
 
 def test_dedup_warns_for_the_note_kind_but_duplicate_titles_can_be_saved(owner: Client) -> None:

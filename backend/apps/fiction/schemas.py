@@ -9,12 +9,13 @@ from apps.vault.schemas import EntryOut, NameIn
 
 
 class FictionIn(Schema):
+    """No `nsfw` key: the path says the mark (`/api/nsfw/…` creates NSFW ones)."""
+
     model_config = ConfigDict(extra="forbid")
 
     names: list[NameIn] = Field(max_length=20)
     format: FictionFormat
     chapter_count: int | None = Field(None, ge=0, le=CHAPTERS_MAX)
-    nsfw: bool = False
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None

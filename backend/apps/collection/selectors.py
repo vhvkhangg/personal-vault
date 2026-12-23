@@ -59,7 +59,11 @@ def items_in_order(collection_id: UUID, *, mode: PrivacyMode) -> QuerySet[Collec
 
 
 def list_collections(
-    *, mode: PrivacyMode, tag_ids: Sequence[UUID] = (), favorite: bool | None = None
+    *,
+    mode: PrivacyMode,
+    tag_ids: Sequence[UUID] = (),
+    favorite: bool | None = None,
+    only_nsfw: bool = False,
 ) -> QuerySet[Collection]:
     rows = Collection.objects.order_by("-updated_at", "-created_at", "-id")
     if favorite is not None:
@@ -72,7 +76,7 @@ def list_collections(
         .annotate(total=Count("pk"))
         .values("total")
     )
-    return vault.entry_rows(rows, mode=mode, tag_ids=tag_ids).annotate(
+    return vault.entry_rows(rows, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw).annotate(
         **{ITEM_COUNT: Coalesce(Subquery(count, output_field=IntegerField()), 0)}
     )
 

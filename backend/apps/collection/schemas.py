@@ -12,11 +12,12 @@ class CollectionFilters(Schema):
 
 
 class CollectionIn(Schema):
+    """No `nsfw` key: the path says the mark (`/api/nsfw/…` creates NSFW ones)."""
+
     model_config = ConfigDict(extra="forbid")
 
     names: list[NameIn] = Field(max_length=20)
     description: SkipValidation[str] = ""
-    nsfw: bool = False
 
 
 class CollectionPatch(BaseModel):

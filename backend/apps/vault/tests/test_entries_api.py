@@ -38,15 +38,16 @@ def test_list_shows_only_public_entries_in_public_mode(client_public: Client) ->
 
 
 @pytest.mark.django_db
-def test_list_shows_everything_in_private_mode(client_public: Client) -> None:
-    make_entry()
+def test_with_the_pin_each_path_lists_its_own_kind(client_public: Client) -> None:
+    shown = make_entry()
     hidden = make_entry(nsfw=True)
     unlock(client_public)
-    body = client_public.get("/api/entries").json()
-    assert body["count"] == 2
-    assert {"id": str(hidden.pk), "nsfw": True}.items() <= next(
-        item for item in body["items"] if item["id"] == str(hidden.pk)
-    ).items()
+    for path, entry in (("/api/entries", shown), ("/api/nsfw/entries", hidden)):
+        body = client_public.get(path).json()
+        assert body["count"] == 1
+        assert [(item["id"], item["nsfw"]) for item in body["items"]] == [
+            (str(entry.pk), entry.nsfw)
+        ]
 
 
 @pytest.mark.django_db
@@ -57,7 +58,8 @@ def test_detail_of_a_hidden_entry_is_a_plain_404(client_public: Client) -> None:
     assert hidden_response.status_code == missing_response.status_code == 404
     assert hidden_response.json() == missing_response.json()
     unlock(client_public)
-    assert client_public.get(f"/api/entries/{hidden.pk}").status_code == 200
+    assert client_public.get(f"/api/entries/{hidden.pk}").json() == missing_response.json()
+    assert client_public.get(f"/api/nsfw/entries/{hidden.pk}").status_code == 200
 
 
 @pytest.mark.django_db

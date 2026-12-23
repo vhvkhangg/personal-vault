@@ -4,6 +4,7 @@ this app's selectors with the mode the export chose; episodes only as counts."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import partial
 
 from apps.film import selectors
 from apps.film.models import STATUS_LABELS, FilmFormat, FilmStyle
@@ -40,8 +41,9 @@ def _others(credits: list[people.CreditView]) -> str:
     )
 
 
-def film_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
-    films = selectors.list_film(mode=mode).select_related("country", "original_language")
+def film_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[ExportRow]:
+    listed = selectors.list_film(mode=mode, only_nsfw=only_nsfw)
+    films = listed.select_related("country", "original_language")
     other_names = vault.other_names_by_entry(films, mode=mode)
     tags = vault.tags_by_entry(films, mode=mode)
     credits = people.credits_by_work(films, mode=mode)
@@ -75,4 +77,10 @@ def film_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
         )
 
 
-EXPORTER = Exporter(module="film", title="Phim", columns=COLUMNS, rows=film_rows)
+EXPORTER = Exporter(
+    module="film",
+    title="Phim",
+    columns=COLUMNS,
+    rows=film_rows,
+    nsfw_rows=partial(film_rows, only_nsfw=True),
+)

@@ -12,7 +12,7 @@ from apps.knowledge.models import Note
 from apps.knowledge.schemas import NoteIn, NoteOut, NotePatch
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["notes"])
 
@@ -29,8 +29,10 @@ def list_notes(
 
 @router.post("", response={201: NoteOut, 400: ErrorOut}, summary="Add a note")
 def create_note(request: HttpRequest, payload: NoteIn) -> Status[Note]:
+    mode = request_mode(request)
+    vault.check_nsfw(Note.entry_kind(), mode=mode, nsfw=nsfw_only(request))
     note = services.create_note(
-        mode=request_mode(request),
+        mode=mode,
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         body=payload.body,

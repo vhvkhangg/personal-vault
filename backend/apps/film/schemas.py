@@ -11,13 +11,14 @@ from apps.vault.schemas import EntryOut, NameIn
 
 
 class FilmIn(Schema):
+    """No `nsfw` key: the path says the mark (`/api/nsfw/…` creates NSFW ones)."""
+
     model_config = ConfigDict(extra="forbid")
 
     names: list[NameIn] = Field(max_length=20)
     format: FilmFormat
     style: FilmStyle
     adapted_from: UUID | None = None  # a story this mode sees
-    nsfw: bool = False
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None

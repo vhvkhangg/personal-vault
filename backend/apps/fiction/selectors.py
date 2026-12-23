@@ -22,6 +22,7 @@ def list_fiction(
     country_id: UUID | None = None,
     person_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
+    only_nsfw: bool = False,
 ) -> QuerySet[Fiction]:
     """Visible live stories, newest first, narrowed by the filters that are given."""
     stories = Fiction.objects.order_by("-created_at", "-id")
@@ -33,7 +34,7 @@ def list_fiction(
         stories = stories.filter(country_id=country_id)
     if person_id is not None:  # through the credits this mode sees
         stories = stories.filter(pk__in=people.credited_work_ids(person_id, mode=mode))
-    return vault.entry_rows(stories, mode=mode, tag_ids=tag_ids)
+    return vault.entry_rows(stories, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
 
 
 def get_fiction(entry_id: UUID, *, mode: PrivacyMode) -> Fiction:

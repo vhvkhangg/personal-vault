@@ -26,7 +26,7 @@ from apps.finance.schemas import (
 )
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 wallets_router = Router(tags=["finance"])
 categories_router = Router(tags=["finance"])
@@ -52,6 +52,7 @@ def list_wallets(
 )
 def create_wallet(request: HttpRequest, payload: WalletIn) -> Status[Wallet]:
     mode = request_mode(request)
+    vault.check_nsfw(Wallet.entry_kind(), mode=mode, nsfw=nsfw_only(request))
     wallet = services.create_wallet(
         mode=mode, now=vault.clock.now(),
         names=[vault.NewName(n.text, n.language) for n in payload.names],

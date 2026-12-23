@@ -8,7 +8,7 @@ from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Value
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.response import TemplateResponse
 from django.urls import reverse
@@ -19,7 +19,7 @@ from apps.media import errors, selectors, services
 from apps.media.models import Media
 from apps.sync.services import SyncError
 from apps.vault import selectors as vault
-from apps.vault.admin_kit import EntryKindChoiceField, StaleFormMixin
+from apps.vault.admin_kit import EntryKindChoiceField, StaleFormMixin, api_address
 from apps.vault.models import Entry
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 else:
     AdminBase = admin.ModelAdmin
     EditFormBase = forms.ModelForm
+
+PAGE_MODE_ATTR = "pv_page_mode"
 
 
 class MultipleFileInput(forms.ClearableFileInput):
@@ -106,15 +108,18 @@ class MediaAdmin(StaleFormMixin, AdminBase):
     ordering = ("-created_at", "-id")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Media]:
-        return selectors.admin_rows(mode=request_mode(request))
+        mode = request_mode(request)
+        # A column gets the row and not the request, so each row carries the page's mode.
+        return selectors.admin_rows(mode=mode).annotate(**{PAGE_MODE_ATTR: Value(mode.value)})
 
     @admin.display(description="Ảnh")
     def thumbnail(self, obj: Media) -> str:
         problem = services.picture_problem(obj)
         if problem is not None:
             return problem
+        mode = PrivacyMode(getattr(obj, PAGE_MODE_ATTR, PrivacyMode.PUBLIC))
         return format_html(
-            '<img src="{}" width="80" alt="">', reverse("api:media_small", args=[obj.pk])
+            '<img src="{}" width="80" alt="">', api_address("media_small", obj.pk, mode=mode)
         )
 
     @admin.display(description="Mục")

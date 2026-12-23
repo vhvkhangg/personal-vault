@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import date
+from functools import partial
 
 from apps.people import selectors
 from apps.people.models import FollowStatus, Gender, Person, PersonRole
@@ -30,8 +31,8 @@ def _birthday(person: Person) -> str:
     return day if person.birth_year is None else f"{day}/{person.birth_year}"
 
 
-def people_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
-    people = selectors.list_people(mode=mode).select_related("country")
+def people_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[ExportRow]:
+    people = selectors.list_people(mode=mode, only_nsfw=only_nsfw).select_related("country")
     other_names = vault.other_names_by_entry(people, mode=mode)
     tags = vault.tags_by_entry(people, mode=mode)
     for person in people:
@@ -53,7 +54,13 @@ def people_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
         )
 
 
-EXPORTER = Exporter(module="people", title="Người", columns=COLUMNS, rows=people_rows)
+EXPORTER = Exporter(
+    module="people",
+    title="Người",
+    columns=COLUMNS,
+    rows=people_rows,
+    nsfw_rows=partial(people_rows, only_nsfw=True),
+)
 
 
 ACCOUNT_COLUMNS = (
@@ -69,8 +76,8 @@ def _day(value: object) -> str:
     return f"{value.day}/{value.month}/{value.year}"
 
 
-def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
-    accounts = selectors.list_accounts(mode=mode)
+def account_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[ExportRow]:
+    accounts = selectors.list_accounts(mode=mode, only_nsfw=only_nsfw)
     other_names = vault.other_names_by_entry(accounts, mode=mode)
     tags = vault.tags_by_entry(accounts, mode=mode)
     for account in accounts:
@@ -99,5 +106,9 @@ def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
 
 
 ACCOUNT_EXPORTER = Exporter(
-    module="accounts", title="Tài khoản", columns=ACCOUNT_COLUMNS, rows=account_rows
+    module="accounts",
+    title="Tài khoản",
+    columns=ACCOUNT_COLUMNS,
+    rows=account_rows,
+    nsfw_rows=partial(account_rows, only_nsfw=True),
 )

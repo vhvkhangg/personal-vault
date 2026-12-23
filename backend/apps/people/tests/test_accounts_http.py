@@ -2,6 +2,7 @@
 Slice 2)."""
 
 import json
+from itertools import product
 from typing import Any
 
 import pytest
@@ -12,7 +13,6 @@ from apps.people.models import Account, PersonRole
 from apps.people.tests.factories import make_account, make_person, tiktok
 from apps.vault.models import SyncChange
 from apps.vault.selectors import NSFW_EXACT_MESSAGE, NotFoundError
-from apps.vault.services import NsfwNeedsPin
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
@@ -158,7 +158,7 @@ def test_the_export_names_an_acquaintance_and_leaves_out_an_nsfw_account() -> No
 
 
 @pytest.mark.django_db
-def test_create_account_takes_nsfw_with_the_pin_and_refuses_unknown_keys(
+def test_the_section_creates_an_nsfw_account_and_refuses_unknown_keys(
     client_public: Client,
 ) -> None:
     base = {
@@ -166,14 +166,14 @@ def test_create_account_takes_nsfw_with_the_pin_and_refuses_unknown_keys(
         "platform": str(tiktok().pk),
         "handle": "kenh_rieng",
     }
-    refused = send(client_public, "post", "/api/accounts", {**base, "nsfw": True})
-    assert (refused.status_code, refused.json()) == (400, {"detail": NsfwNeedsPin.public_message})
-    typo = send(client_public, "post", "/api/accounts", {**base, "nfsw": True})
-    assert typo.status_code == 422
+    for key in ("nsfw", "nfsw"):  # the path says the mark, the body cannot
+        assert send(client_public, "post", "/api/accounts", {**base, key: True}).status_code == 422
+    unlock(client_public)
+    for path, key in product(("/api/accounts", "/api/nsfw/accounts"), ("nsfw", "nfsw")):
+        assert send(client_public, "post", path, {**base, key: True}).status_code == 422
     assert not Account.objects.exists()
 
-    unlock(client_public)
-    created = send(client_public, "post", "/api/accounts", {**base, "nsfw": True})
+    created = send(client_public, "post", "/api/nsfw/accounts", base)
     assert created.status_code == 201
     account_id = created.json()["id"]
     assert created.json()["nsfw"] is True

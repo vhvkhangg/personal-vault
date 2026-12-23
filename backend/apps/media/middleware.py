@@ -31,7 +31,7 @@ class MediaUploadLimitMiddleware:
         except ValueError:
             return None  # The HTTP stack rejects malformed lengths.
         except errors.UploadTooLarge as error:
-            if request.path == reverse("api:media_add"):
+            if request.path in (reverse("api:media_add"), reverse("api-nsfw:media_add")):
                 return JsonResponse({"detail": error.public_message}, status=400)
             if request.path == reverse("admin:media_media_add") and request.user.has_perm(
                 "media.add_media"

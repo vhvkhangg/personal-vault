@@ -48,6 +48,7 @@ from apps.media.tests.factories import (
     upload,
 )
 from apps.portability.exporters import EXPORTERS
+from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import Entry
 from apps.vault.services import LinkedToNsfw, set_nsfw
 from shared.clock import SystemClock
@@ -64,18 +65,24 @@ from tests.canary.probes import (
     ASSISTANT_ENTRY_WORDS,
     ASSISTANT_MEANING,
     ASSISTANT_PAGE_ANSWER,
+    CHECK_BY_DESIGN,
     ID,
+    LEAKY_SESSION_NOTES,
     NAME,
     PRIVATE_IMAGE_DUPLICATE,
     PROBES,
     Probe,
 )
 from tests.canary.scan import (
+    API_PATH,
+    SECTION_PATH,
+    SESSION_STATES,
     WRITE_LEAK,
     _secrets,
     all_requests,
     comparable,
     endpoints,
+    in_section,
     marker_control,
     positive_control,
     requests,
@@ -83,7 +90,9 @@ from tests.canary.scan import (
     sampled_requests,
     scan_public,
     send,
+    set_state,
     snapshot_public,
+    url_patterns,
     warm_probe_ids,
 )
 from tests.helpers import make_owner_client, unlock
@@ -392,7 +401,7 @@ def test_entry_word_probe_finds_only_the_normal_entry_without_ollama(
     for private in (False, True):
         if private:
             unlock(owner)
-        data = send(owner, probe, request).json()
+        data = send(owner, probe, in_section(request) if private else request).json()
         assert data["results"]
         assert {hit["id"] for hit in data["results"]} <= {str(i) for i in fixtures.public_ids}
         assert data["words_only"] == "not_configured"
@@ -416,7 +425,8 @@ def test_reader_and_assistant_answer_the_same_with_the_pin(
     assert problems == []
     unlock(owner)
     assert owner.get("/api/privacy/status").json()["mode"] == PrivacyMode.PRIVATE
-    assert marker_control(probe, fixtures, owner) == (public, [])
+    for section in (False, True):
+        assert marker_control(probe, fixtures, owner, section=section) == (public, [])
     assert CANARY not in caplog.text
     assert normalize_name(CANARY) not in caplog.text
 
@@ -447,6 +457,92 @@ def test_every_endpoint_is_probed_or_allowlisted() -> None:
     assert stale == set(), "these probes or allow-list entries no longer match an endpoint"
 
 
+def test_the_nsfw_section_has_the_same_addresses_as_the_api() -> None:
+    # `endpoints()` lists the normal ones only, so nothing may exist in the section alone.
+    api = {f"/{pattern}" for pattern in url_patterns() if f"/{pattern}".startswith(API_PATH)}
+    section = {path for path in api if path.startswith(SECTION_PATH)}
+    assert section
+    assert {API_PATH + path.removeprefix(SECTION_PATH) for path in section} == api - section
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("state", SESSION_STATES)
+def test_the_closed_section_answers_every_probe_the_same(
+    state: str, owner: Client, fixtures: Fixtures
+) -> None:
+    # Before any view: with an id that exists, hidden or not, or none, known path or not.
+    answers_seen, asked = set(), 0
+    for probe in REAL_PROBES:
+        for request in sampled_requests(probe, fixtures):
+            path = in_section(request).path
+            if not path.startswith(SECTION_PATH):
+                continue
+            client = set_state(state, owner)
+            response = client.generic(
+                probe.endpoint[0], path, request.body or "", content_type="application/json"
+            )
+            answers_seen.add((response.status_code, response.content.decode()))
+            asked += 1
+    assert asked > len(REAL_PROBES)
+    [(status, body)] = answers_seen
+    assert (status, json.loads(body)) == (
+        (401, {"detail": "Unauthorized"})
+        if state == "anonymous"
+        else (403, {"detail": "Nhập PIN để mở phần NSFW."})
+    )
+
+
+# Reads that list entries (a page, a search), with every filter the probes know.
+LIST_ENDPOINTS = {("POST", "/api/search"), ("POST", "/api/search/module")}
+LIST_PROBES = [
+    probe
+    for probe in CONTROL_PROBES
+    if probe.endpoint in LIST_ENDPOINTS
+    or (
+        probe.endpoint[0] == "GET"
+        and probe.endpoint[1].startswith(API_PATH)
+        and "{" not in probe.endpoint[1]
+        and probe.endpoint[1] != "/api/media"  # the pictures of one entry, 404 without it
+    )
+]
+# These list every kind; the list of a kind that cannot be NSFW is the same in the section.
+LISTS_OF_ALL_KINDS = LIST_ENDPOINTS | {("GET", "/api/entries"), ("GET", "/api/trash")}
+
+
+def _listed_ids(data: Any) -> set[str]:
+    """The ids of a list answer: its `items`, the `items` of its `groups`, or its rows."""
+    if isinstance(data, list):
+        return {str(row["id"]) for row in data if "id" in row}
+    found = _listed_ids(data.get("items", []))
+    for group in data.get("groups", []):
+        found |= _listed_ids(group)
+    return found
+
+
+@pytest.mark.django_db
+@each(LIST_PROBES)
+def test_no_list_of_the_section_holds_a_normal_entry(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    unlock(owner)
+    shown: set[str] = set()
+    for request in all_requests(probe, fixtures):
+        response = send(owner, probe, in_section(request))
+        assert response.status_code == 200
+        shown |= _listed_ids(response.json())
+    normal = Entry.objects.filter(pk__in=shown, nsfw=False)
+    kinds = set(normal.values_list("kind", flat=True))
+    if probe.endpoint not in LISTS_OF_ALL_KINDS:
+        kinds = {kind for kind in kinds if can_be_nsfw(kind)}
+    assert kinds == set()
+
+
+def test_the_section_lists_of_every_kind_are_probed() -> None:
+    probed = {probe.endpoint for probe in LIST_PROBES}
+    kinds = {f"/api/{name}" for name in ("fiction", "film", "people", "accounts", "collections")}
+    assert probed >= LISTS_OF_ALL_KINDS | {("GET", path) for path in kinds}
+
+
 DOWNLOADS = [probe for probe in REAL_PROBES if probe.endpoint == ("GET", "/api/export/{module}")]
 
 
@@ -455,22 +551,6 @@ def test_every_export_has_a_differential_probe() -> None:
     assert {probe.path for probe in DOWNLOADS if probe.differential} == {
         f"/api/export/{module}" for module in modules | {"nothing"}
     }
-
-
-@pytest.mark.django_db
-@each(DOWNLOADS)
-def test_an_export_with_the_pin_is_the_public_file(
-    probe: Probe, owner: Client, fixtures: Fixtures
-) -> None:
-    # No NSFW entry, name, link or count, whatever the mode that asks (docs/privacy.md).
-    public = snapshot_public([probe], fixtures, owner)
-    unlock(owner)
-    [request] = all_requests(probe, fixtures)
-    response = send(owner, probe, request)
-    text = response.content.decode()
-    assert [secret for secret in _secrets(fixtures) if secret in text] == []
-    content = comparable(response.content, ignore=(), masks=probe.differential_masks)
-    assert [(response.status_code, content)] == list(public.values())
 
 
 @pytest.mark.django_db
@@ -572,6 +652,38 @@ def test_public_responses_ignore_private_data(
         assert (status, json.loads(body)) == (400, {"detail": LinkedToNsfw.public_message})
 
 
+def _answers_by_pin(
+    probe: Probe, fixtures: Fixtures, owner: Client
+) -> list[dict[str, tuple[int, bytes]]]:
+    """The answers of the normal path with the PIN closed and open. What dedup and the quick
+    check say of hidden matches is compared too; only the ids and times that are new on every
+    request are left out."""
+    whole = probe.returns_data or probe.differential
+    if by_design := set(probe.differential_ignore) & set(CHECK_BY_DESIGN):
+        kept = tuple(key for key in probe.differential_ignore if key not in by_design)
+        probe = replace(probe, differential_ignore=kept)
+    return [
+        {
+            # Of another write: its status and any refusal. The new record has its own ids.
+            request: (status, body if whole or status >= 400 else b"")
+            for request, (status, body) in snapshot_public(
+                [probe], fixtures, owner, state=state
+            ).items()
+        }
+        for state in ("public", "open")
+    ]
+
+
+@pytest.mark.django_db
+@each([p for p in REAL_PROBES if p.path.startswith(API_PATH) and (p in DATA_PROBES or p.mutates)])
+def test_the_pin_changes_nothing_on_the_normal_path(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    closed, opened = _answers_by_pin(probe, fixtures, owner)
+    assert closed
+    assert opened == closed
+
+
 def _normal_records_linked_to_nsfw(probe: Probe) -> set[UUID]:
     if probe.changes_link is None:
         return set()
@@ -665,9 +777,10 @@ def test_write_probes_leave_the_fixtures_as_they_were(
 
     before = state()
     scan_public([probe], fixtures, owner, states=("public",))  # the main scan does all states
-    unlock(owner)  # PRIVATE mode: purge and empty really delete PRIVATE rows here
+    unlock(owner)  # the NSFW section: purge and empty really delete PRIVATE rows here
     statuses = {
-        send(owner, probe, request).status_code for request in all_requests(probe, fixtures)
+        send(owner, probe, in_section(request)).status_code
+        for request in all_requests(probe, fixtures)
     }
     if probe.endpoint in PURGES:
         # Purge and empty really ran (and were rolled back), not only answered "not found".
@@ -720,6 +833,18 @@ def test_scan_catches_a_leaky_endpoint(owner: Client, fixtures: Fixtures) -> Non
     assert any(leak.reason == WRITE_LEAK and "empty-trash" in leak.request for leak in leaks)
     # A sync change naming a PRIVATE record, with no row changed (docs/modules/sync.md).
     assert any(leak.reason == WRITE_LEAK and "record-change" in leak.request for leak in leaks)
+
+
+@pytest.mark.django_db
+def test_the_open_state_catches_a_handler_that_reads_the_session(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    probe = LEAKY_SESSION_NOTES
+    assert scan_public([probe], fixtures, owner, states=("public",)) == []
+    leaks = scan_public([probe], fixtures, owner, states=("open",))
+    assert any(CANARY in leak.reason for leak in leaks)
+    closed, opened = _answers_by_pin(probe, fixtures, owner)
+    assert opened != closed
 
 
 def test_routes_hidden_from_the_schema_are_still_listed() -> None:
@@ -790,7 +915,8 @@ def test_the_trash_shows_a_trashed_nsfw_collection_only_with_the_pin(
     )
     assert str(trashed.pk) not in owner.get("/api/trash").content.decode()
     unlock(owner)
-    assert str(trashed.pk) in owner.get("/api/trash").content.decode()
+    assert str(trashed.pk) not in owner.get("/api/trash").content.decode()
+    assert str(trashed.pk) in owner.get("/api/nsfw/trash").content.decode()
 
 
 @pytest.mark.django_db

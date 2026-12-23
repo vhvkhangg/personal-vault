@@ -20,7 +20,7 @@ from apps.vault.selectors import EntryNotFound, VaultError
 from shared.privacy import PrivacyMode
 from tests.helpers import change_token, make_owner_client, unlock
 
-COLLECTIONS = "/api/collections"
+API = {PUBLIC: "/api", PRIVATE: "/api/nsfw"}  # the path that answers in each mode
 JSON = "application/json"
 NORMAL_ONLY = "Bộ sưu tập thường chỉ chứa mục thường."
 NSFW_ONLY = "Bộ sưu tập NSFW chỉ chứa mục NSFW."
@@ -65,7 +65,7 @@ def test_only_an_entry_with_the_mark_of_the_collection_is_added(
     row_nsfw: bool, entry_nsfw: bool, mode: PrivacyMode
 ) -> None:
     row, entry = _pair(row_nsfw, entry_nsfw)
-    url = f"{COLLECTIONS}/{row.pk}/items"
+    url = f"{API[mode]}/collections/{row.pk}/items"
     before = SyncChange.objects.count()
     if mode is PUBLIC and (row_nsfw or entry_nsfw):
         refusal: type[VaultError] | None = EntryNotFound
@@ -97,12 +97,12 @@ def test_an_item_shows_only_when_both_ends_are_visible_and_have_the_same_mark(
     listed = {one.pk: one.item_count for one in selectors.list_collections(mode=mode)}
     assert listed == ({row.pk: int(shown)} if row_visible else {})
     assert [one.pk for one in selectors.item_rows(mode=mode)] == [item.pk] * shown
-    items = client.get(f"{COLLECTIONS}/{row.pk}/items")
-    one = client.patch(f"/api/collection-items/{item.pk}", {}, content_type=JSON)
+    items = client.get(f"{API[mode]}/collections/{row.pk}/items")
+    one = client.patch(f"{API[mode]}/collection-items/{item.pk}", {}, content_type=JSON)
     if row_visible:
         assert [view.id for view in selectors.list_items(row.pk, mode=mode)] == [item.pk] * shown
         assert [found["id"] for found in items.json()] == [str(item.pk)] * shown
-        detail = client.get(f"{COLLECTIONS}/{row.pk}").json()
+        detail = client.get(f"{API[mode]}/collections/{row.pk}").json()
         assert (detail["nsfw"], detail["item_count"]) == (row_nsfw, int(shown))
     else:
         assert items.status_code == 404
@@ -121,14 +121,12 @@ def test_an_nsfw_collection_is_made_only_with_the_pin() -> None:
     with pytest.raises(vault.NsfwNeedsPin):
         services.create_collection(mode=PUBLIC, now=T0, names=[], nsfw=True)
     client = make_owner_client()
-    payload = {"names": [{"text": "Bộ CANARY-PRIVATE", "language": "vi"}], "nsfw": True}
-    refused = client.post(COLLECTIONS, payload, content_type=JSON)
-    assert (refused.status_code, refused.json()["detail"]) == (
-        400, vault.NsfwNeedsPin.public_message,
-    )  # fmt: skip
+    url = f"{API[PRIVATE]}/collections"
+    payload = {"names": [{"text": "Bộ CANARY-PRIVATE", "language": "vi"}]}
+    assert client.post(url, payload, content_type=JSON).status_code == 403
     assert not Entry.objects.exists()
     unlock(client)
-    made = client.post(COLLECTIONS, payload, content_type=JSON)
+    made = client.post(url, payload, content_type=JSON)
     assert (made.status_code, made.json()["nsfw"]) == (201, True)
 
 
@@ -216,7 +214,8 @@ def test_a_collection_that_shows_an_item_keeps_its_mark(nsfw: bool) -> None:
     assert not _deleted(item)
     assert SyncChange.objects.count() == before
     client = _client(PRIVATE)
-    answer = client.put(f"/api/entries/{row.pk}/nsfw", {"nsfw": not nsfw}, content_type=JSON)
+    url = f"{API[PRIVATE]}/entries/{row.pk}/nsfw"
+    answer = client.put(url, {"nsfw": not nsfw}, content_type=JSON)
     assert (answer.status_code, answer.json()) == (400, {"detail": TAKE_OUT_FIRST})
 
 

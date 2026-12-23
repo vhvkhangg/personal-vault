@@ -27,11 +27,12 @@ from apps.vault.schemas import EntryOut, NameIn
 
 
 class PersonIn(Schema):
+    """No `nsfw` key: the path says the mark (`/api/nsfw/…` creates NSFW ones)."""
+
     model_config = ConfigDict(extra="forbid")
 
     names: list[NameIn] = Field(max_length=20)
     role: PersonRole
-    nsfw: bool = False
     country: UUID | None = None
     gender: Gender | None = None
     birth_year: int | None = None
@@ -127,6 +128,8 @@ class CurrentDecisionOut(Schema):
 
 
 class AccountIn(Schema):
+    """No `nsfw` key: the path says the mark (`/api/nsfw/…` creates NSFW ones)."""
+
     model_config = ConfigDict(extra="forbid")
 
     names: list[NameIn] = Field(max_length=20)
@@ -136,7 +139,6 @@ class AccountIn(Schema):
     url: str = ""
     person: UUID | None = None
     note: str = ""
-    nsfw: bool = False
     decision: DecisionIn | None = None  # the first follow decision, in the same step
 
 

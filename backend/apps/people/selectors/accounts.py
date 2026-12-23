@@ -70,6 +70,7 @@ def list_accounts(
     person_id: UUID | None = None,
     status: str | None = None,
     tag_ids: Sequence[UUID] = (),
+    only_nsfw: bool = False,
 ) -> QuerySet[Account]:
     """Visible live accounts, newest first, narrowed by the filters that are given; a
     hidden person as a filter answers like an unknown one (no accounts)."""
@@ -79,9 +80,8 @@ def list_accounts(
     if person_id is not None:
         seen = vault.visible(Person.objects.filter(pk=person_id), mode=mode).values("pk")
         accounts = accounts.filter(holder__in=seen)
-    rows = _with_decision(
-        _with_holder(vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids), mode=mode), mode=mode
-    )
+    shown = vault.entry_rows(accounts, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
+    rows = _with_decision(_with_holder(shown, mode=mode), mode=mode)
     if status is not None:
         rows = rows.filter(**{ACCOUNT_STATUS: status})  # by the current decision
     return rows

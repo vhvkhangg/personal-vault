@@ -18,7 +18,7 @@ from shared.text import normalize_name, vietnamese_sort_key
 class TagView:
     id: UUID
     name: str
-    count: int  # entries visible in the mode that have this tag
+    count: int  # entries visible in the mode (and the section) that have this tag
 
 
 @dataclass(frozen=True)
@@ -65,9 +65,10 @@ def group_rows(*, mode: PrivacyMode) -> QuerySet[TagGroup]:
     return _visible_groups(mode=mode)
 
 
-def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
-    """Groups the mode may see, in order, with their visible tags and visible counts."""
-    visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
+def list_tag_groups(*, mode: PrivacyMode, only_nsfw: bool = False) -> list[TagGroupView]:
+    """Groups the mode may see, in order, with their visible tags and visible counts;
+    `only_nsfw` narrows the counts, not the tags."""
+    visible_ids = visible(Entry.objects.all(), mode=mode, only_nsfw=only_nsfw).values("pk")
     tags = sorted(
         _visible_tags(mode=mode).annotate(
             visible_count=Count("entry_tags", filter=Q(entry_tags__entry__in=visible_ids))

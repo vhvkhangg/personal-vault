@@ -10,6 +10,7 @@ from tests.helpers import make_owner_client, unlock
 
 JSON = "application/json"
 URL = "/api/places"
+SECTION_URL = "/api/nsfw/places"
 TITLE = "Phở Gió"
 pytestmark = pytest.mark.django_db
 
@@ -94,12 +95,13 @@ def test_hidden_places_and_missing_ids_have_identical_public_responses(owner: Cl
             assert (response.status_code, response.json()) == (404, {"detail": "Không tìm thấy."})
     assert owner.get(URL).json() == {"count": 0, "items": []}
     unlock(owner)
-    detail = f"{URL}/{hidden.pk}"
+    detail = f"{SECTION_URL}/{hidden.pk}"
     assert owner.get(detail).status_code == 200
     assert (
         owner.patch(detail, {"review": "Mới CANARY-PRIVATE"}, content_type=JSON).status_code == 200
     )
-    assert owner.get(URL).json()["count"] == 1
+    assert owner.get(SECTION_URL).json()["count"] == 1
+    assert owner.get(URL).json()["count"] == 0
 
 
 def test_http_address_validation_returns_the_public_ward_message(owner: Client) -> None:
@@ -178,9 +180,9 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
     vault.set_favorite(place.pk, mode=PRIVATE, favorite=True, now=T0)
     vault.tag_entry(place.pk, Tag.objects.get(name="HE").pk, mode=PRIVATE, now=T0)
 
-    def found(term: str) -> set[str]:
+    def found(term: str, api: str = "/api") -> set[str]:
         answer = owner.post(
-            "/api/search/module", {"module": "location", "text": term}, content_type=JSON
+            f"{api}/search/module", {"module": "location", "text": term}, content_type=JSON
         )
         assert answer.status_code == 200
         return {row["id"] for row in answer.json()["items"]}
@@ -208,7 +210,8 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
     assert md.index("| Ánh Sáng |") < md.index("| Phở Gió |")
     assert "CANARY-PRIVATE" not in md
     unlock(owner)
-    assert found("bến thành") == {str(place.pk), str(hidden.pk)}
+    assert found("bến thành") == {str(place.pk)}
+    assert found("bến thành", "/api/nsfw") == {str(hidden.pk)}
     assert "CANARY-PRIVATE" not in owner.get("/api/export/places").content.decode()
 
 

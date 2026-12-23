@@ -71,6 +71,7 @@ def list_film(
     adapted: bool | None = None,
     source_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
+    only_nsfw: bool = False,
 ) -> QuerySet[Film]:
     """Visible live films, newest first, narrowed by the filters that are given. A film
     whose source this mode cannot see counts as not adapted: the link vanishes, and so
@@ -86,9 +87,8 @@ def list_film(
         films = films.filter(country_id=country_id)
     if person_id is not None:  # through the credits this mode sees
         films = films.filter(pk__in=people.credited_work_ids(person_id, mode=mode))
-    rows = _with_source(
-        _with_counts(vault.entry_rows(films, mode=mode, tag_ids=tag_ids)), mode=mode
-    )
+    shown = vault.entry_rows(films, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
+    rows = _with_source(_with_counts(shown), mode=mode)
     if adapted is not None:
         rows = rows.filter(**{f"{SOURCE}__isnull": not adapted})
     if source_id is not None:

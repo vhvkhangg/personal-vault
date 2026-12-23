@@ -31,6 +31,10 @@ NAMES = [{"text": "Mục thử", "language": "vi"}]
 pytestmark = pytest.mark.django_db
 
 
+def in_section(path: str) -> str:
+    return path.replace("/api/", "/api/nsfw/", 1)
+
+
 @pytest.fixture
 def owner() -> Client:
     return make_owner_client()
@@ -80,13 +84,15 @@ def test_sources_and_articles_create_detail_patch_and_page(
 
 
 @pytest.mark.parametrize("private_mode", [False, True])
-def test_fetch_items_since_source_and_save_use_the_session_mode(
+def test_fetch_items_since_source_and_save_use_the_mode_of_the_path(
     owner: Client,
     monkeypatch: pytest.MonkeyPatch,
     private_mode: bool,
 ) -> None:
+    fetch, sources, items = FETCH, SOURCES, ITEMS
     if private_mode:
         unlock(owner)
+        fetch, sources, items = (in_section(path) for path in (FETCH, SOURCES, ITEMS))
         feed = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
         title = "Tin CANARY-PRIVATE"
     else:
@@ -97,7 +103,7 @@ def test_fetch_items_since_source_and_save_use_the_session_mode(
     )
     fake = FakeFetcher({feed.url: FetchAnswer(200, rss(item))})
     monkeypatch.setattr(adapters, "feed_fetcher", lambda: fake)
-    result = owner.post(FETCH, {"source_ids": [str(feed.pk)]}, content_type=JSON)
+    result = owner.post(fetch, {"source_ids": [str(feed.pk)]}, content_type=JSON)
     assert result.status_code == 200
     assert result.json() == {
         "summary": "Đã lấy 1 nguồn: 1 bài mới.",
@@ -105,11 +111,11 @@ def test_fetch_items_since_source_and_save_use_the_session_mode(
             "source_id": str(feed.pk), "outcome": "new", "message": "1 bài mới", "new_count": 1,
         }],
     }  # fmt: skip
-    data = owner.get(f"{SOURCES}/{feed.pk}").json()
+    data = owner.get(f"{sources}/{feed.pk}").json()
     assert data["item_count"] == 1
     assert data["outcome"] == "new"
     assert data["checked_at"]
-    page = owner.get(ITEMS, {"since": "2026-12-15", "source": str(feed.pk), "limit": "1"}).json()
+    page = owner.get(items, {"since": "2026-12-15", "source": str(feed.pk), "limit": "1"}).json()
     assert page["count"] == 1
     (item_data,) = page["items"]
     assert item_data == {
@@ -117,8 +123,15 @@ def test_fetch_items_since_source_and_save_use_the_session_mode(
         "summary": "Tóm tắt thử", "url": ARTICLE_URL,
         "published_at": "2026-12-14T18:00:00Z", "saved": False,
     }  # fmt: skip
-    assert owner.get(ITEMS, {"since": "2026-12-16"}).json()["count"] == 0
-    saved = owner.post(f"{ITEMS}/save", {"item_ids": [item_data["id"]]}, content_type=JSON)
+    assert owner.get(items, {"since": "2026-12-16"}).json()["count"] == 0
+    saved = owner.post(f"{items}/save", {"item_ids": [item_data["id"]]}, content_type=JSON)
+    if private_mode:  # a saved item becomes an article, which cannot be NSFW
+        assert (saved.status_code, saved.json()) == (
+            400,
+            {"detail": vault.KindCannotBeNsfw.public_message},
+        )
+        assert not Article.objects.exists()
+        return
     assert saved.status_code == 200
     (article_id,) = saved.json()["saved"]
     assert saved.json() == {
@@ -145,7 +158,9 @@ def test_public_fetch_is_identical_with_hidden_sources_and_hidden_ids_look_missi
     assert fake.calls == [(public.url, "", ""), (public.url, "", "")]
     unlock(owner)
     fake.answers[hidden.url] = FetchAnswer(200, rss(rss_item("hidden", title="Bài CANARY-PRIVATE")))
-    assert owner.post(FETCH, {"source_ids": [str(hidden.pk)]}, content_type=JSON).status_code == 200
+    wanted = {"source_ids": [str(hidden.pk)]}
+    assert owner.post(FETCH, wanted, content_type=JSON).status_code == 404
+    assert owner.post(in_section(FETCH), wanted, content_type=JSON).status_code == 200
     assert owner.post("/api/privacy/lock").status_code == 204
     item_id = str(Item.objects.get(source=hidden).pk)
     for endpoint, record in ((SOURCES, hidden), (ARTICLES, saved)):

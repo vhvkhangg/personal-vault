@@ -106,22 +106,26 @@ def test_hidden_entries_answer_like_missing_ones(client_public: Client) -> None:
 def test_the_nsfw_mark_is_set_and_cleared_only_with_the_pin(client_public: Client) -> None:
     entry = make_entry()
     path = f"/api/entries/{entry.pk}/nsfw"
-    for nsfw in (True, False):
-        refused = send(client_public, "put", path, {"nsfw": nsfw})
-        assert (refused.status_code, refused.json()) == (
-            400,
-            {"detail": NsfwNeedsPin.public_message},
-        )
+    in_section = f"/api/nsfw/entries/{entry.pk}/nsfw"
+    for unlocked in (False, True):  # the normal path refuses with the PIN too
+        if unlocked:
+            unlock(client_public)
+        for nsfw in (True, False):
+            refused = send(client_public, "put", path, {"nsfw": nsfw})
+            assert (refused.status_code, refused.json()) == (
+                400,
+                {"detail": NsfwNeedsPin.public_message},
+            )
     assert Entry.objects.get(pk=entry.pk).rev == entry.rev  # nothing was written
-    unlock(client_public)
-    marked = send(client_public, "put", path, {"nsfw": True})
+    marked = send(client_public, "put", in_section, {"nsfw": True})
     assert (marked.status_code, marked.content) == (204, b"")
     client_public.post("/privacy/lock/")
     assert client_public.get(f"/api/entries/{entry.pk}").status_code == 404
     again = send(client_public, "put", path, {"nsfw": False})
     assert (again.status_code, again.json()) == (404, {"detail": NotFoundError.public_message})
+    assert send(client_public, "put", in_section, {"nsfw": False}).status_code == 403
     unlock(client_public)
-    assert send(client_public, "put", path, {"nsfw": False}).status_code == 204
+    assert send(client_public, "put", in_section, {"nsfw": False}).status_code == 204
     client_public.post("/privacy/lock/")
     assert client_public.get(f"/api/entries/{entry.pk}").status_code == 200
 
@@ -130,7 +134,7 @@ def test_the_nsfw_mark_is_set_and_cleared_only_with_the_pin(client_public: Clien
 def test_a_kind_that_cannot_be_nsfw_refuses_the_mark(client_public: Client) -> None:
     entry = make_entry(kind=PLAIN_KIND)
     unlock(client_public)
-    refused = send(client_public, "put", f"/api/entries/{entry.pk}/nsfw", {"nsfw": True})
+    refused = send(client_public, "put", f"/api/nsfw/entries/{entry.pk}/nsfw", {"nsfw": True})
     assert (refused.status_code, refused.json()) == (
         400,
         {"detail": KindCannotBeNsfw.public_message},

@@ -45,6 +45,7 @@ def list_people(
     role: str | None = None,
     country_id: UUID | None = None,
     tag_ids: Sequence[UUID] = (),
+    only_nsfw: bool = False,
 ) -> QuerySet[Person]:
     """Visible live people, newest first, narrowed by the filters that are given."""
     people = Person.objects.order_by("-created_at", "-id")
@@ -52,7 +53,7 @@ def list_people(
         people = people.filter(role=role)
     if country_id is not None:
         people = people.filter(country_id=country_id)
-    return vault.entry_rows(people, mode=mode, tag_ids=tag_ids)
+    return vault.entry_rows(people, mode=mode, tag_ids=tag_ids, only_nsfw=only_nsfw)
 
 
 def get_person(entry_id: UUID, *, mode: PrivacyMode) -> Person:

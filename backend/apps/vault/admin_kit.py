@@ -52,6 +52,13 @@ PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lư
 FILTER_GONE_MESSAGE = "Bộ lọc này không dùng được nữa nên chưa làm gì. Chọn lại rồi làm lại."
 
 
+def api_address(name: str, *args: object, mode: PrivacyMode) -> str:
+    """The API address of a picture or an export for a page drawn in `mode`: with the PIN,
+    the one of the NSFW section, since the normal one never answers with NSFW."""
+    namespace = "api-nsfw" if mode is PrivacyMode.PRIVATE else "api"
+    return reverse(f"{namespace}:{name}", args=args)
+
+
 def record_token(rows: Iterable[Model]) -> str:
     """Hash the id and revision of the rows a change form shows."""
     parts = [[str(row.pk), str(getattr(row, "rev", ""))] for row in rows]

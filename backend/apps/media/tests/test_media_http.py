@@ -18,6 +18,7 @@ from shared.sync_folder import write_sync_folder
 from tests.helpers import make_owner_client, unlock
 
 URL = "/api/media"
+SECTION_URL = "/api/nsfw/media"
 pytestmark = pytest.mark.django_db
 
 
@@ -52,9 +53,11 @@ def test_file_routes_and_listing_respect_mode_and_return_picture_headers(drive: 
         assert (unseen.status_code, unseen.content) == (404, absent.content)
     assert owner.get(f"{URL}/{public.pk}/file").content == original
     unlock(owner)
-    assert len(owner.get(URL, {"entry": str(hidden_entry.pk)}).json()) == 1
-    assert b"CANARY-PRIVATE" in owner.get(f"{URL}/{hidden.pk}/file").content
-    assert owner.get(f"{URL}/{hidden.pk}/small").status_code == 200
+    assert len(owner.get(SECTION_URL, {"entry": str(hidden_entry.pk)}).json()) == 1
+    assert b"CANARY-PRIVATE" in owner.get(f"{SECTION_URL}/{hidden.pk}/file").content
+    assert owner.get(f"{SECTION_URL}/{hidden.pk}/small").status_code == 200
+    for suffix in ("file", "small"):  # the normal path stays closed
+        assert owner.get(f"{URL}/{hidden.pk}/{suffix}").status_code == 404
 
 
 def test_multipart_errors_and_changes_without_the_pin(drive: Path) -> None:
@@ -74,7 +77,7 @@ def test_multipart_errors_and_changes_without_the_pin(drive: Path) -> None:
     assert created.status_code == 201
     first, second = (row["id"] for row in created.json())
     [hidden] = owner.post(
-        URL, {"entry": hidden_entry.pk, "files": upload(data=private_picture())}
+        SECTION_URL, {"entry": hidden_entry.pk, "files": upload(data=private_picture())}
     ).json()
     owner.post("/api/privacy/lock")
     promoted = owner.patch(f"{URL}/{second}", {"is_primary": True}, content_type="application/json")
@@ -91,7 +94,8 @@ def test_multipart_errors_and_changes_without_the_pin(drive: Path) -> None:
     assert (gone.status_code, gone.content) == (404, owner.delete(f"{URL}/{missing}").content)
     assert owner.delete(f"{URL}/{first}").status_code == 204
     unlock(owner)
-    assert owner.delete(f"{URL}/{hidden['id']}").status_code == 204
+    assert owner.delete(f"{URL}/{hidden['id']}").status_code == 404
+    assert owner.delete(f"{SECTION_URL}/{hidden['id']}").status_code == 204
 
 
 def test_a_picture_of_a_hidden_entry_is_no_duplicate_elsewhere(drive: Path) -> None:
@@ -169,10 +173,11 @@ def test_an_upload_without_the_key_file_works_the_same_with_and_without_the_pin(
     assert owner.get(URL, {"entry": str(target.pk)}).json() == listing
 
 
-def test_large_multipart_request_is_refused_before_parsing() -> None:
+@pytest.mark.parametrize("url", [URL, SECTION_URL])
+def test_large_multipart_request_is_refused_before_parsing(url: str) -> None:
     owner = make_owner_client()
     unlock(owner)
-    response = owner.post(URL, {}, CONTENT_LENGTH=str(200 * 1024**2 + 1))
+    response = owner.post(url, {}, CONTENT_LENGTH=str(200 * 1024**2 + 1))
     assert response.status_code == 400
     assert response.json() == {"detail": errors.UploadTooLarge.public_message}
 
@@ -244,8 +249,8 @@ def test_loading_thumbnail_does_not_extend_private_mode(
     [row] = services.add_media(
         entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())]
     )
-    url = f"{URL}/{row.pk}/small"
+    url = f"{SECTION_URL}/{row.pk}/small"
     clock.current += timedelta(minutes=9)
     assert owner.get(url).status_code == 200
     clock.current += timedelta(minutes=2)
-    assert owner.get(url).status_code == 404
+    assert owner.get(url).status_code == 403

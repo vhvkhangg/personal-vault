@@ -4,6 +4,7 @@ from this app's selectors with the mode the export chose."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from functools import partial
 
 from apps.fiction import selectors
 from apps.fiction.models import STATUS_LABELS, FictionFormat
@@ -31,8 +32,9 @@ def _creators(credits: list[people.CreditView]) -> str:
     )
 
 
-def fiction_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
-    stories = selectors.list_fiction(mode=mode).select_related("country", "original_language")
+def fiction_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[ExportRow]:
+    listed = selectors.list_fiction(mode=mode, only_nsfw=only_nsfw)
+    stories = listed.select_related("country", "original_language")
     other_names = vault.other_names_by_entry(stories, mode=mode)
     tags = vault.tags_by_entry(stories, mode=mode)
     credits = people.credits_by_work(stories, mode=mode)
@@ -59,4 +61,10 @@ def fiction_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
         )
 
 
-EXPORTER = Exporter(module="fiction", title="Truyện", columns=COLUMNS, rows=fiction_rows)
+EXPORTER = Exporter(
+    module="fiction",
+    title="Truyện",
+    columns=COLUMNS,
+    rows=fiction_rows,
+    nsfw_rows=partial(fiction_rows, only_nsfw=True),
+)

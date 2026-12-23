@@ -6,9 +6,12 @@ normalised, PRIVATE aliases) or a PRIVATE id, where a PRIVATE id answers differe
 an id that matches nothing, or where a write changed a PRIVATE row.
 
 The full matrix (every id, every name) runs in the logged-in PUBLIC state. The other states
-(anonymous, garbage, expired, restart) differ only in how the users middleware decides the mode,
-so they run one PRIVATE id and one name per probe (an architecture test keeps the session
-keys inside `users`).
+differ only in how the users middleware decides the mode, so they run one PRIVATE id and one
+name per probe (an architecture test keeps the session keys inside `users`).
+
+A path under `/api/` is PUBLIC whatever the session says, so its probes run logged out, with the
+PIN closed and with the PIN open. The broken sessions (garbage, expired, restart) decide only the
+other pages, and whether the NSFW section (`/api/nsfw/`, the same operations) is closed.
 """
 
 from __future__ import annotations
@@ -63,6 +66,8 @@ from tests.canary.probes import (
 from tests.helpers import unlock
 
 SESSION_STATES = ("anonymous", "garbage", "expired", "restart", "public")
+API_STATES = ("anonymous", "public", "open")
+API_PATH, SECTION_PATH = "/api/", "/api/nsfw/"
 WRITE_LEAK = "PUBLIC write changed a PRIVATE record"
 # Django pages under /api/ that are not API operations (the schema lists those).
 NON_OPERATION_API_PAGES = {"api/", "api/docs", "api/openapi.json"}
@@ -82,11 +87,14 @@ def url_patterns() -> set[str]:
 def endpoints() -> set[tuple[str, str]]:
     """Every (METHOD, path) the app answers: API operations from the OpenAPI schema
     (one per method), API routes hidden from the schema and other pages from the URL
-    resolver (as GET)."""
+    resolver (as GET). The NSFW section has the same operations (`test_canary.py` compares
+    the two), so each is listed once, by its normal path."""
     schema_paths = api.get_openapi_schema()["paths"]
     operations = {(method.upper(), path) for path, item in schema_paths.items() for method in item}
     pages = set()
     for pattern in url_patterns():
+        if f"/{pattern}".startswith(SECTION_PATH):
+            continue
         if not pattern.startswith("api/") or pattern in NON_OPERATION_API_PAGES:
             pages.add(("GET", f"/{pattern}"))
             continue
@@ -99,8 +107,8 @@ def endpoints() -> set[tuple[str, str]]:
 
 
 def set_state(state: str, owner: Client) -> Client:
-    """Put the owner's session into one PUBLIC-mode state (before every request: the
-    middleware clears stale keys after the first one)."""
+    """Put the owner's session into one state (before every request: the middleware clears
+    stale keys after the first one). Every state is PUBLIC but `open`, the PIN entered."""
     if state == "anonymous":
         return Client()
     session = owner.session
@@ -108,11 +116,13 @@ def set_state(state: str, owner: Client) -> Client:
         session[user_selectors.UNLOCKED_AT_KEY] = "not a time"
         session[user_selectors.LAST_ACTION_KEY] = ["garbage"]
         session[user_selectors.PROCESS_KEY] = 123
-    elif state == "restart":  # unlocked and active, but in another app process
+    elif state in ("open", "restart"):  # unlocked and active, here or in another app process
         now_iso = user_services.clock.now().isoformat()
         session[user_selectors.UNLOCKED_AT_KEY] = now_iso
         session[user_selectors.LAST_ACTION_KEY] = now_iso
-        session[user_selectors.PROCESS_KEY] = "previous-process-id"
+        session[user_selectors.PROCESS_KEY] = (
+            user_selectors.PROCESS_ID if state == "open" else "previous-process-id"
+        )
     elif state == "expired":  # unlocked in this process, idle for 11 minutes
         idle = (user_services.clock.now() - timedelta(minutes=11)).isoformat()
         session[user_selectors.UNLOCKED_AT_KEY] = idle
@@ -131,6 +141,13 @@ class Request:
     path: str
     body: str | None
     probe_id: UUID | None  # the id put into the path or body, if the probe takes one
+
+
+def in_section(request: Request) -> Request:
+    """The same request to the NSFW section. A page outside the API has no such address."""
+    if not request.path.startswith(API_PATH):
+        return request
+    return replace(request, path=SECTION_PATH + request.path.removeprefix(API_PATH))
 
 
 def all_ids(fixtures: Fixtures) -> list[UUID]:
@@ -559,13 +576,18 @@ def scan_public(
     fixtures: Fixtures,
     owner: Client,
     *,
-    states: Sequence[str] = SESSION_STATES,
+    states: Sequence[str] | None = None,
 ) -> list[Leak]:
+    """`states`: those of each probe's own path when left out."""
     leaks: list[Leak] = []
     secrets = _secrets(fixtures)
-    for state in states:
+    probes = list(probes)
+    for state in states or dict.fromkeys([*SESSION_STATES, *API_STATES]):
         build = all_requests if state == "public" else sampled_requests
         for probe in probes:
+            own = API_STATES if probe.path.startswith(API_PATH) else SESSION_STATES
+            if states is None and state not in own:
+                continue
             answers: dict[UUID, tuple[int, bytes]] = {}
             for request in build(probe, fixtures):
                 client = set_state(state, owner)
@@ -607,13 +629,13 @@ def comparable(content: bytes, *, ignore: Sequence[str], masks: Sequence[str]) -
 
 
 def snapshot_public(
-    probes: Iterable[Probe], fixtures: Fixtures, owner: Client
+    probes: Iterable[Probe], fixtures: Fixtures, owner: Client, *, state: str = "public"
 ) -> dict[str, tuple[int, bytes]]:
     """PUBLIC responses (logged in) keyed by request, PRIVATE-id requests included."""
     snapshot = {}
     for probe in probes:
         for request in all_requests(probe, fixtures):
-            response = send(set_state("public", owner), probe, request)
+            response = send(set_state(state, owner), probe, request)
             content = comparable(
                 response.content,
                 ignore=probe.differential_ignore,
@@ -625,9 +647,10 @@ def snapshot_public(
 
 
 def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client) -> list[str]:
-    """In PRIVATE mode every data endpoint must show PRIVATE data, or the scan proves
-    nothing. Returns the endpoints that showed none (stops at the first hit). Reader and the
-    assistant never do: their probes carry a `marker` instead (`marker_control`)."""
+    """With the PIN every data endpoint must show PRIVATE data at its address in the NSFW
+    section (a page: at its own), or the scan proves nothing. Returns the endpoints that
+    showed none (stops at the first hit). Reader and the assistant never do: their probes
+    carry a `marker` instead (`marker_control`)."""
     unlock(owner)
     secrets = _secrets(fixtures)
     blind = []
@@ -635,7 +658,7 @@ def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client)
         if not probe.returns_data:
             continue
         texts = (
-            _scanned(probe, request, send(owner, probe, request))
+            _scanned(probe, request, send(owner, probe, in_section(request)))
             for request in all_requests(probe, fixtures)
         )
         if not any(secret.encode() in text for text in texts for secret in secrets):
@@ -644,13 +667,14 @@ def positive_control(probes: Iterable[Probe], fixtures: Fixtures, owner: Client)
 
 
 def marker_control(
-    probe: Probe, fixtures: Fixtures, client: Client
+    probe: Probe, fixtures: Fixtures, client: Client, *, section: bool = False
 ) -> tuple[list[tuple[int, bytes]], list[str]]:
     """For a probe with a `marker`, in the client's current mode: its answers as the
     differential check compares them, and what is wrong with them (a secret in one of them,
     or the marker in none)."""
     secrets, compared, texts = _secrets(fixtures), [], []
     for request in all_requests(probe, fixtures):
+        request = in_section(request) if section else request
         response = send(client, probe, request)
         texts.append(_scanned(probe, request, response))
         content = comparable(

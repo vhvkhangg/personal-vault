@@ -28,7 +28,7 @@ from apps.feed.schemas import (
 )
 from apps.vault import services as vault
 from apps.vault.schemas import ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 feed_router = Router(tags=["feed"])
 
@@ -43,8 +43,10 @@ def list_sources(request: HttpRequest, filters: Query[EntryFilters]) -> QuerySet
 
 @feed_router.post("/sources", response={201: SourceOut, 400: ErrorOut}, summary="Add a feed source")
 def create_source(request: HttpRequest, payload: SourceIn) -> Status[Source]:
+    mode = request_mode(request)
+    vault.check_nsfw(Source.entry_kind(), mode=mode, nsfw=nsfw_only(request))
     source = services.create_source(
-        mode=request_mode(request), now=vault.clock.now(), url=payload.url,
+        mode=mode, now=vault.clock.now(), url=payload.url,
         names=[vault.NewName(name.text, name.language) for name in payload.names],
     )  # fmt: skip
     return Status(201, source)
@@ -91,11 +93,11 @@ def list_items(
     return selectors.list_items(mode=request_mode(request), source_id=source, since=since)
 
 
-@feed_router.post("/items/save", response={200: SaveOut, 404: ErrorOut})
+@feed_router.post("/items/save", response={200: SaveOut, 400: ErrorOut, 404: ErrorOut})
 def save_items(request: HttpRequest, payload: SaveIn) -> SaveOut:
-    result = services.save_items(
-        payload.item_ids, mode=request_mode(request), now=vault.clock.now()
-    )
+    mode = request_mode(request)
+    vault.check_nsfw(Article.entry_kind(), mode=mode, nsfw=nsfw_only(request))  # it adds articles
+    result = services.save_items(payload.item_ids, mode=mode, now=vault.clock.now())
     return SaveOut(
         saved=list(result.saved), already_saved=result.already_saved, no_link=result.no_link,
         message=result.message(),
@@ -114,8 +116,10 @@ def list_articles(request: HttpRequest, filters: Query[EntryFilters]) -> QuerySe
 
 @feed_router.post("/articles", response={201: ArticleOut, 400: ErrorOut}, summary="Save an article")
 def create_article(request: HttpRequest, payload: ArticleIn) -> Status[Article]:
+    mode = request_mode(request)
+    vault.check_nsfw(Article.entry_kind(), mode=mode, nsfw=nsfw_only(request))
     article = services.create_article(
-        mode=request_mode(request), now=vault.clock.now(), url=payload.url,
+        mode=mode, now=vault.clock.now(), url=payload.url,
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         summary=payload.summary, published_at=payload.published_at,
     )  # fmt: skip

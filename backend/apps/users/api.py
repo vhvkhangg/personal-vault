@@ -11,8 +11,7 @@ from ninja.utils import check_csrf
 
 from apps.users import services
 from apps.users.schemas import ErrorOut, LoginIn, PrivacyStatusOut, SessionAccountOut, UnlockIn
-from apps.users.selectors import get_account
-from shared.privacy import request_mode
+from apps.users.selectors import get_account, privacy_mode
 
 router = Router(tags=["auth"])
 
@@ -67,8 +66,9 @@ privacy_router = Router(tags=["privacy"])
 
 @privacy_router.get("/status", response=PrivacyStatusOut, summary="Current privacy mode")
 def privacy_status(request: HttpRequest) -> PrivacyStatusOut:
-    # Passive: the middleware never refreshes the idle timer for this path.
-    return PrivacyStatusOut(mode=request_mode(request))
+    # The session's mode, not the request's: that one follows the path. Passive: the
+    # middleware never refreshes the idle timer for this path.
+    return PrivacyStatusOut(mode=privacy_mode(request.session, now=services.clock.now()))
 
 
 @privacy_router.post("/unlock", response={204: None, 401: ErrorOut}, summary="Enter the PIN")

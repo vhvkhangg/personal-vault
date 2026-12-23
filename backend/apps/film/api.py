@@ -24,7 +24,7 @@ from apps.film.schemas import (
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["film"])
 episodes_router = Router(tags=["film"])
@@ -45,6 +45,7 @@ def list_film(
 ) -> QuerySet[Film]:
     return selectors.list_film(
         mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
         status=status,
         format=format,
         style=style,
@@ -65,7 +66,7 @@ def create_film(request: HttpRequest, payload: FilmIn) -> Status[Film]:
         format=payload.format,
         style=payload.style,
         adapted_from=payload.adapted_from,
-        nsfw=payload.nsfw,
+        nsfw=nsfw_only(request),
         work=vault.work_data(payload.dict()),
     )
     return Status(201, film)

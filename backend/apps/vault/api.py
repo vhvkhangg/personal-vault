@@ -41,7 +41,7 @@ from apps.vault.schemas import (
     TrashItemOut,
 )
 from apps.vault.selectors import ReferenceList
-from shared.privacy import request_mode
+from shared.privacy import nsfw_only, request_mode
 
 router = Router(tags=["entries"])
 
@@ -53,7 +53,9 @@ def list_entries(
     tags: list[UUID] = Query([], max_length=MAX_TAG_FILTER),  # type: ignore[type-arg]  # noqa: B008
 ) -> QuerySet[Entry]:
     # `tags`: tag ids (UUIDs, never names); entries must have all of them.
-    return selectors.list_entries(mode=request_mode(request), tag_ids=tags)
+    return selectors.list_entries(
+        mode=request_mode(request), only_nsfw=nsfw_only(request), tag_ids=tags
+    )
 
 
 @router.get("/{entry_id}", response={200: EntryOut, 404: ErrorOut}, summary="One entry")
@@ -94,6 +96,7 @@ tags_router = Router(tags=["tags"])
 
 @tags_router.get("", response=list[TagGroupOut], summary="Tag groups and visible tags")
 def list_tag_groups(request: HttpRequest) -> list[TagGroupOut]:
+    groups = selectors.list_tag_groups(mode=request_mode(request), only_nsfw=nsfw_only(request))
     return [
         TagGroupOut(
             id=group.id,
@@ -101,7 +104,7 @@ def list_tag_groups(request: HttpRequest) -> list[TagGroupOut]:
             single_choice=group.single_choice,
             tags=[TagOut(**vars(tag)) for tag in group.tags],
         )
-        for group in selectors.list_tag_groups(mode=request_mode(request))
+        for group in groups
     ]
 
 
@@ -120,15 +123,15 @@ trash_router = Router(tags=["trash"])
 @trash_router.get("", response=list[TrashItemOut], summary="Trashed entries in this mode")
 @paginate(LimitOffsetPagination)
 def list_trash(request: HttpRequest) -> QuerySet[Entry]:
-    return selectors.list_trash(mode=request_mode(request))
+    return selectors.list_trash(mode=request_mode(request), only_nsfw=nsfw_only(request))
 
 
-@trash_router.post("/empty", response={204: None}, summary="Empty the trash (this mode)")
+@trash_router.post("/empty", response={204: None}, summary="Empty the trash (what it lists)")
 def empty_trash(request: HttpRequest) -> Status[None]:
     # Registered before "/{entry_id}": the other way round, "/trash/empty" matched that
     # route and answered 405 (seen in test_trash_api).
     # No count in the answer: PUBLIC mode must not learn how many NSFW entries remain.
-    services.empty_trash(mode=request_mode(request))
+    services.empty_trash(mode=request_mode(request), only_nsfw=nsfw_only(request))
     return Status(204, None)
 
 
@@ -153,7 +156,12 @@ search_router = Router(tags=["search"])
 # POST, so the words never reach a URL, browser history or server log (docs/privacy.md).
 @search_router.post("", response=GlobalSearchOut, summary="Search every module (grouped)")
 def search_global(request: HttpRequest, payload: SearchIn) -> selectors.GlobalResults:
-    return selectors.search_global(payload.text, mode=request_mode(request), tag_ids=payload.tags)
+    return selectors.search_global(
+        payload.text,
+        mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
+        tag_ids=payload.tags,
+    )
 
 
 @search_router.post("/module", response=ModuleSearchOut, summary="Search one module (a page)")
@@ -161,6 +169,7 @@ def search_module(request: HttpRequest, payload: ModuleSearchIn) -> selectors.Se
     return selectors.search_module(
         payload.text,
         mode=request_mode(request),
+        only_nsfw=nsfw_only(request),
         module=payload.module,
         tag_ids=payload.tags,
         limit=payload.limit,
