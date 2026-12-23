@@ -1,6 +1,5 @@
 """Tag groups, tags and tagging (docs/modules/vault.md → Slice 5)."""
 
-from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from apps.vault import services
 from apps.vault.models import EntryTag, Tag, TagGroup
 from apps.vault.selectors import EntryNotFound, list_entry_tags, list_tag_groups
-from apps.vault.tests.factories import PRIVATE_KIND, make_entry
+from apps.vault.tests.factories import make_entry
 from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
@@ -128,7 +127,7 @@ def test_deleting_a_tag_untags_entries_without_stamping_them() -> None:
 
 @pytest.mark.django_db
 def test_hidden_entry_cannot_be_tagged_or_read_in_public_mode() -> None:
-    hidden = make_entry(kind=PRIVATE_KIND)
+    hidden = make_entry(nsfw=True)
     t = tag("Sủng")
     with pytest.raises(EntryNotFound):
         services.tag_entry(hidden.pk, t.pk, mode=PUBLIC, now=T0)
@@ -160,25 +159,17 @@ def test_seed_ids_are_fixed_so_both_machines_agree() -> None:
 
 
 @pytest.mark.django_db
-def test_group_and_tag_management_refuses_public_mode() -> None:
-    # A duplicate-name error would reveal a private-only tag, so these never run in PUBLIC.
-    g = group()
-    t = tag("Sủng", in_group=g)
-    calls: list[Callable[[], object]] = [
-        lambda: services.clean_group_name("X", mode=PUBLIC),
-        lambda: services.clean_tag_name(g.pk, "X", mode=PUBLIC),
-        lambda: services.group_has_multi_tag_entries(g.pk, mode=PUBLIC),
-        lambda: services.create_group(mode=PUBLIC, name="X"),
-        lambda: services.update_group(g.pk, mode=PUBLIC, name="X", single_choice=False, position=0),
-        lambda: services.delete_group(g.pk, mode=PUBLIC),
-        lambda: services.create_tag(g.pk, mode=PUBLIC, name="X"),
-        lambda: services.rename_tag(t.pk, mode=PUBLIC, name="X"),
-        lambda: services.delete_tag(t.pk, mode=PUBLIC),
-    ]
-    for call in calls:
-        with pytest.raises(services.PrivateModeRequired):
-            call()
-    assert Tag.objects.filter(pk=t.pk, name="Sủng").exists()
+def test_groups_and_tags_are_managed_without_the_pin() -> None:
+    g = services.create_group(mode=PUBLIC, name="Nhóm")
+    renamed = services.update_group(
+        g.pk, mode=PUBLIC, name="Nhóm mới", single_choice=True, position=3
+    )
+    assert (renamed.name, renamed.single_choice, renamed.position) == ("Nhóm mới", True, 3)
+    t = services.create_tag(g.pk, mode=PUBLIC, name="Sủng")
+    assert services.rename_tag(t.pk, mode=PUBLIC, name="Ngược").name == "Ngược"
+    services.delete_tag(t.pk, mode=PUBLIC)
+    services.delete_group(g.pk, mode=PUBLIC)
+    assert not TagGroup.objects.filter(pk=g.pk).exists()
 
 
 @pytest.mark.django_db

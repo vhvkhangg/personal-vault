@@ -1,4 +1,4 @@
-"""Edit entry fields and all items in a single PRIVATE admin transaction."""
+"""Edit entry fields and all items in a single admin transaction."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from apps.collection.models import Collection, CollectionItem
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
-    SENSITIVITY_FIELDS,
     EntryAdminMixin,
     EntryKindChoiceField,
     TagFilter,
@@ -43,7 +42,7 @@ else:
     ItemFormBase = forms.ModelForm
     ItemFormSetBase = forms.BaseInlineFormSet
 
-FORM_FIELDS = ("name", "description", "tags", "favorite", *SENSITIVITY_FIELDS)
+FORM_FIELDS = ("name", "description", "tags", "favorite")
 ITEM_SNAPSHOT = "ITEM_SNAPSHOT"
 
 
@@ -283,8 +282,6 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
             now=vault.clock.now(),
             names=[vault.NewName(data["name"], NameLanguage.VI)],
             description=data["description"],
-            nsfw=data["nsfw"],
-            sensitivity_override=data["sensitivity_override"] or None,
         )
 
     def save_formset(

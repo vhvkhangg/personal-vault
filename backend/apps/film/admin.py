@@ -1,5 +1,5 @@
-"""Film admin (PRIVATE-mode tool). Every write goes through the services: film's own for
-the film's fields, vault's for sensitivity and the trash (AGENTS.md hard rule 4).
+"""Film admin. Every write goes through the services: film's own for the film's fields,
+vault's for the NSFW mark and the trash (AGENTS.md hard rule 4).
 Episodes are shown read-only, as a count per season; they change through the API."""
 
 from __future__ import annotations
@@ -19,12 +19,7 @@ from apps.film import selectors, services
 from apps.film.models import STATUS_LABELS, Film
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
-from apps.vault.admin_kit import (
-    SENSITIVITY_FIELDS,
-    EntryAdminMixin,
-    EntryChoiceField,
-    NamedEntryForm,
-)
+from apps.vault.admin_kit import EntryAdminMixin, EntryChoiceField, NamedEntryForm
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
@@ -36,7 +31,7 @@ else:
     AdminBase = admin.ModelAdmin
 
 FILM_FIELDS = ("format", "style", "adapted_from")
-FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
+FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER]
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 
@@ -170,7 +165,7 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
         if change:
             changes = {key: values[key] for key in form.changed_data if key in values}
             saved = services.update_film(obj.pk, mode=mode, now=now, changes=changes)
-            self.save_sensitivity(request, obj, form)
+            self.save_nsfw(request, obj, form)
         else:
             saved = services.create_film(
                 mode=mode,
@@ -180,7 +175,6 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
                 style=values["style"],
                 adapted_from=values["adapted_from"],
                 nsfw=data["nsfw"],
-                sensitivity_override=data.get("sensitivity_override") or None,
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk

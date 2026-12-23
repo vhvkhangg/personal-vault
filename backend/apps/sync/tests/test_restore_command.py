@@ -19,7 +19,7 @@ from apps.sync.models import GiveUp, ReceivedBundle
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, PRIVATE, SECRET
 from apps.vault import services as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -220,13 +220,13 @@ def _rewind_backup_migration(backup: Path, copy: Path) -> None:
 def test_restore_keeps_a_later_hide_out_of_public_view_before_start(
     older_schema: bool, live_db: Path, drive: Path, tmp_path: Path
 ) -> None:
-    story = make_fiction("Public at backup CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Public at backup CANARY-PRIVATE")
     assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     assert services.sync_now(now=NOW).sent == 1
     name = services.backup_now(now=NOW)
     if older_schema:
         _rewind_backup_migration(drive.parent / "PV-Backup" / name, tmp_path / "prior.sqlite3")
-    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW)
     assert services.sync_now(now=NOW).sent == 2
     adapters.database_copy.copy_to(live_db)
     shared = _files(drive.parent)

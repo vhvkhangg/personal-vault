@@ -12,7 +12,7 @@ from apps.people.services import add_credit
 from apps.people.tests.factories import make_person
 from apps.vault.models import Country, ProgressStatus
 from apps.vault.services import WorkData
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -59,22 +59,20 @@ def test_a_film_row_has_its_own_columns_and_episode_counts() -> None:
 
 @pytest.mark.django_db
 def test_hidden_films_are_left_out_in_public_mode() -> None:
-    make_film("Công khai")
+    make_film("Thường")
     make_film("Riêng CANARY-PRIVATE", nsfw=True)
-    assert [row.cells[0] for row in film_rows(mode=PUBLIC)] == ["Công khai"]
-    assert {row.cells[0]: row.private for row in film_rows(mode=PRIVATE)} == {
-        "Công khai": False,
-        "Riêng CANARY-PRIVATE": True,
-    }
+    assert [row.cells[0] for row in film_rows(mode=PUBLIC)] == ["Thường"]
+    assert {row.cells[0] for row in film_rows(mode=PRIVATE)} == {"Thường", "Riêng CANARY-PRIVATE"}
 
 
 @pytest.mark.django_db
-def test_a_row_naming_a_hidden_source_hides_it_and_is_marked_private() -> None:
-    film = make_film("Phim công khai")
-    hidden = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+def test_a_row_hides_the_name_of_an_nsfw_source() -> None:
+    film = make_film("Phim thường")
+    hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     services.update_film(film.pk, mode=PRIVATE, now=T0, changes={"adapted_from": hidden.pk})
     [public_row] = film_rows(mode=PUBLIC)
     assert dict(zip(COLUMNS, public_row.cells, strict=True))["Chuyển thể từ"] == ""
-    assert public_row.private is False
-    by_name = {row.cells[0]: row for row in film_rows(mode=PRIVATE)}
-    assert by_name["Phim công khai"].private is True  # the row shows a PRIVATE story
+    [private_row] = film_rows(mode=PRIVATE)
+    assert dict(zip(COLUMNS, private_row.cells, strict=True))["Chuyển thể từ"] == (
+        "Truyện CANARY-PRIVATE"
+    )

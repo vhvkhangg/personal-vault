@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters, errors, selectors, services
 from apps.media.models import ContentType, Media
-from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
+from apps.media.tests.factories import T0, picture_bytes, upload
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Entry, SyncChange
@@ -20,8 +20,8 @@ PUBLIC = PrivacyMode.PUBLIC
 pytestmark = pytest.mark.django_db
 
 
-def add(entry: Entry, *files: SimpleUploadedFile, private: bool = False) -> list[Media]:
-    return services.add_media(entry.pk, mode=PRIVATE, files=files, private=private, now=T0)
+def add(entry: Entry, *files: SimpleUploadedFile) -> list[Media]:
+    return services.add_media(entry.pk, mode=PRIVATE, files=files, now=T0)
 
 
 def test_accepts_exactly_30_mib_and_leaves_entry_revision_unchanged(drive: Path) -> None:
@@ -80,18 +80,14 @@ def test_duplicate_is_rejected_within_a_batch_and_on_the_same_entry(drive: Path)
     assert len(add(other, upload())) == 1
 
 
-@pytest.mark.parametrize(
-    ("private", "expected"),
-    [(False, errors.DuplicatePicture.public_message), (True, vault_reads.PRIVATE_EXACT_MESSAGE)],
-)
 def test_duplicate_at_insert_uses_the_same_message_and_rolls_back_the_batch(
-    drive: Path, monkeypatch: pytest.MonkeyPatch, private: bool, expected: str
+    drive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entry = make_fiction("Synthetic concurrent upload entry")
-    [seed] = add(make_fiction("Synthetic earlier picture set up in private mode"), upload())
-    data = private_picture() if private else picture_bytes(color="blue")
+    [seed] = add(make_fiction("Synthetic earlier picture added with the PIN"), upload())
+    data = picture_bytes(color="blue")
     existing = Media(
-        entry=entry, is_private=private, key=seed.key, content_type=ContentType.PNG,
+        entry=entry, key=seed.key, content_type=ContentType.PNG,
         size=len(data), width=24, height=18, sha256=sha256(data).hexdigest(), created_at=T0,
     )  # fmt: skip
 
@@ -103,15 +99,10 @@ def test_duplicate_at_insert_uses_the_same_message_and_rolls_back_the_batch(
 
     monkeypatch.setattr(adapters, "media_folder", lambda: FolderWithConcurrentUpload(drive))
     initial = SyncChange.objects.count()
-    with pytest.raises(errors.FileError) as caught:
+    with pytest.raises(errors.DuplicatePicture) as caught:
         services.add_media(
-            entry.pk,
-            mode=PUBLIC,
-            files=[upload(), upload("late.png", data=data)],
-            private=False,
-            now=T0,
+            entry.pk, mode=PUBLIC, files=[upload(), upload("late.png", data=data)], now=T0
         )
-    assert caught.value.public_message == expected
     assert caught.value.file_name == "late.png"
     assert Media.objects.get(entry=entry).pk == existing.pk
     assert SyncChange.objects.count() == initial + 1  # the competing row only
@@ -123,13 +114,11 @@ def test_missing_hidden_and_trashed_entries_are_not_found() -> None:
     vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
     for entry_id in (hidden.pk, trashed.pk, uuid4()):
         with pytest.raises(vault_reads.EntryNotFound):
-            services.add_media(entry_id, mode=PUBLIC, files=[upload()], private=False, now=T0)
+            services.add_media(entry_id, mode=PUBLIC, files=[upload()], now=T0)
 
 
 def test_main_image_selection_and_order(drive: Path) -> None:
     entry = make_fiction("Synthetic main picture entry")
-    [hidden] = add(entry, upload(data=private_picture()), private=True)
-    assert not hidden.is_primary
     [first, second] = add(entry, upload(), upload("blue.png", data=picture_bytes(color="blue")))
     assert first.is_primary
     assert not second.is_primary
@@ -137,7 +126,6 @@ def test_main_image_selection_and_order(drive: Path) -> None:
     assert not third.is_primary
     assert [row.pk for row in selectors.list_media(entry.pk, mode=PRIVATE)] == [
         first.pk,
-        hidden.pk,
         second.pk,
         third.pk,
     ]
@@ -150,32 +138,21 @@ def test_main_image_selection_and_order(drive: Path) -> None:
     assert not any(row.is_primary for row in selectors.list_media(entry.pk, mode=PRIVATE))
 
 
-def test_hiding_main_drops_primary_and_same_value_does_not_record(drive: Path) -> None:
-    entry = make_fiction("Synthetic image to hide")
-    [image] = add(entry, upload(data=private_picture()))
-    same_primary = services.set_primary(image.pk, mode=PRIVATE, primary=True)
-    same_privacy = services.set_private(image.pk, mode=PRIVATE, private=False)
-    assert same_primary.rev == same_privacy.rev == image.rev
-    hidden = services.set_private(image.pk, mode=PUBLIC, private=True)
-    assert hidden.is_private
-    assert not hidden.is_primary
-    assert hidden.rev != image.rev
-    with pytest.raises(errors.MediaNotFound):
-        services.set_private(image.pk, mode=PUBLIC, private=False)
-    with pytest.raises(errors.PrivateNotPrimary):
-        services.set_primary(image.pk, mode=PRIVATE, primary=True)
-    assert not services.set_private(image.pk, mode=PRIVATE, private=False).is_private
+def test_the_same_main_value_does_not_record(drive: Path) -> None:
+    [image] = add(make_fiction("Synthetic image kept as main"), upload())
+    changes = SyncChange.objects.count()
+    assert services.set_primary(image.pk, mode=PRIVATE, primary=True).rev == image.rev
+    assert SyncChange.objects.count() == changes
+    assert services.set_primary(image.pk, mode=PRIVATE, primary=False).rev != image.rev
 
 
-@pytest.mark.parametrize("rule", ["duplicate", "one_main", "private_not_main"])
+@pytest.mark.parametrize("rule", ["duplicate", "one_main"])
 def test_database_constraints_protect_every_image_invariant(drive: Path, rule: str) -> None:
     entry = make_fiction("Synthetic constrained image")
-    [first, second] = add(entry, upload(), upload(data=private_picture()))
+    [first, second] = add(entry, upload(), upload(data=picture_bytes(color="blue")))
     updates: dict[str, dict[str, object]] = {
         "duplicate": {"sha256": first.sha256},
         "one_main": {"is_primary": True},
-        "private_not_main": {"is_primary": True, "is_private": True},
     }
-    target = first if rule == "private_not_main" else second
     with pytest.raises(IntegrityError), transaction.atomic():
-        Media.objects.filter(pk=target.pk).update(**updates[rule])
+        Media.objects.filter(pk=second.pk).update(**updates[rule])

@@ -28,11 +28,12 @@ def test_a_file_without_rows_says_so() -> None:
 
 
 def test_summary_line_round_trips_with_export_detection() -> None:
-    public = summary_line(stamp="2026-11-26 14:05", count=3, include_private=False)
-    private = summary_line(stamp="2026-11-26 14:05", count=0, include_private=True)
-    assert public == "Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục · chỉ mục công khai"
-    assert private == "Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 0 mục · gồm cả mục riêng tư"
-    assert has_export_summary(f"# Ghi chú\n\n{public}\n\n| Tên |\n")
-    assert has_export_summary(f"{private} \t\n")
-    assert not has_export_summary(f"Trong bài có nhắc {public} như một ví dụ.\n")
+    line = summary_line(stamp="2026-11-26 14:05", count=3)
+    assert line == "Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục"
+    # A file exported before the scope went is still told apart from the owner's own text.
+    for scope in ("", " · chỉ mục công khai", " · gồm cả mục riêng tư"):
+        assert has_export_summary(f"# Ghi chú\n\n{line}{scope}\n\n| Tên |\n")
+        assert has_export_summary(f"{line}{scope} \t\n")
+        assert not has_export_summary(f"Trong bài có nhắc {line}{scope} như một ví dụ.\n")
+    assert not has_export_summary(f"{line} · phạm vi khác\n")
     assert not has_export_summary("Xuất lúc sáng nay, ghi lại bảng:\n\n| A | B |\n|:---|:---|\n")

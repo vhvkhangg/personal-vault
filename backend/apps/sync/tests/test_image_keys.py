@@ -84,7 +84,6 @@ def _add() -> Media:
         make_fiction("Truyện CANARY-PRIVATE", nsfw=True).pk,
         mode=PRIVATE,
         files=[upload(data=private_picture())],
-        private=False,
         now=NOW,
     )
     return row
@@ -174,7 +173,6 @@ def test_the_page_counts_the_images_whose_key_is_not_kept_until_a_backup_keeps_i
             entry.pk,
             mode=PRIVATE,
             files=[upload(data=picture_bytes(color=color))],
-            private=False,
             now=NOW,
         )
     client = make_owner_client()

@@ -18,7 +18,7 @@ class FictionConfig(AppConfig):
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
-        register_kind(Fiction.entry_kind(), public_by_default=True)  # brief §6.1: PUBLIC
+        register_kind(Fiction.entry_kind(), can_be_nsfw=True)
         register_source(Fiction.entry_kind(), fiction_text)
         register_chunks(Fiction.entry_kind(), fiction_chunks)
         register_export(EXPORTER)

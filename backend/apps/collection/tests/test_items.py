@@ -7,10 +7,12 @@ from hypothesis.extra.django import TestCase
 
 from apps.collection import selectors, services
 from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
+from apps.fiction.tests.factories import make_fiction
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from apps.vault.selectors import EntryNotFound, get_entry
+from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 
@@ -56,9 +58,9 @@ def test_add_appends_or_inserts_at_private_rank_without_stamping_either_end() ->
 def test_public_add_uses_visible_last_and_refuses_insertion() -> None:
     row = make_collection()
     shared, hidden, extra, past = [
-        make_note(title, nsfw=nsfw)
+        make_fiction(title, nsfw=nsfw)
         for title, nsfw in [
-            ("Công khai", False),
+            ("Mục thường", False),
             ("Mục CANARY-PRIVATE", True),
             ("Thêm", False),
             ("Sau cùng", False),
@@ -80,7 +82,7 @@ def test_public_add_uses_visible_last_and_refuses_insertion() -> None:
 @pytest.mark.django_db
 def test_public_append_accepts_a_stored_position_beyond_the_input_rank_limit() -> None:
     row = make_collection()
-    visible = make_note("Mục công khai")
+    visible = make_note("Mục thường")
     extra = make_note("Mục mới")
     item = services.add_item(row.pk, mode=PRIVATE, entry_id=visible.pk)
     # Simulate the stored order after many appends and removals.
@@ -110,26 +112,27 @@ def test_duplicate_and_nested_items_are_refused_without_writes() -> None:
 @pytest.mark.django_db
 def test_add_uses_visible_live_ends() -> None:
     row, note = make_collection(), make_note()
-    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
-    hidden_note = make_note("Mục CANARY-PRIVATE", nsfw=True)
+    hidden_row = make_collection("Bộ CANARY-PRIVATE")
+    force_nsfw(hidden_row)
+    hidden_entry = make_fiction("Mục CANARY-PRIVATE", nsfw=True)
     trashed_row, trashed_note = make_collection("Bộ cũ"), make_note("Mục cũ")
-    for entry in (trashed_row, trashed_note):
-        vault.trash_entry(entry.pk, mode=PRIVATE, now=T0)
-    for collection, entry, mode in (
-        (hidden_row, note, PUBLIC),
-        (row, hidden_note, PUBLIC),
-        (trashed_row, note, PRIVATE),
-        (row, trashed_note, PRIVATE),
+    for trashed_id in (trashed_row.pk, trashed_note.pk):
+        vault.trash_entry(trashed_id, mode=PRIVATE, now=T0)
+    for collection, entry_id, mode in (
+        (hidden_row, note.pk, PUBLIC),
+        (row, hidden_entry.pk, PUBLIC),
+        (trashed_row, note.pk, PRIVATE),
+        (row, trashed_note.pk, PRIVATE),
     ):
         with pytest.raises(EntryNotFound):
-            services.add_item(collection.pk, mode=mode, entry_id=entry.pk)
+            services.add_item(collection.pk, mode=mode, entry_id=entry_id)
 
 
 @pytest.mark.django_db
 def test_update_checks_shown_rank_and_stamps_only_changed_positions() -> None:
     row = make_collection()
     a, hidden, b, c = [
-        services.add_item(row.pk, mode=PRIVATE, entry_id=make_note(title, nsfw=nsfw).pk)
+        services.add_item(row.pk, mode=PRIVATE, entry_id=make_fiction(title, nsfw=nsfw).pk)
         for title, nsfw in [("A", False), ("CANARY-PRIVATE", True), ("B", False), ("C", False)]
     ]
     before = SyncChange.objects.count()
@@ -152,8 +155,8 @@ def test_update_checks_shown_rank_and_stamps_only_changed_positions() -> None:
 def test_remove_unlinks_the_item_and_hides_inaccessible_ids(mode: PrivacyMode) -> None:
     row, note = make_collection(), make_note()
     item = services.add_item(row.pk, mode=mode, entry_id=note.pk)
-    hidden_note = make_note("Mục CANARY-PRIVATE", nsfw=True)
-    hidden = services.add_item(row.pk, mode=PRIVATE, entry_id=hidden_note.pk)
+    hidden_entry = make_fiction("Mục CANARY-PRIVATE", nsfw=True)
+    hidden = services.add_item(row.pk, mode=PRIVATE, entry_id=hidden_entry.pk)
     with pytest.raises(selectors.CollectionItemNotFound):
         services.remove_item(hidden.pk, mode=PUBLIC)
     services.remove_item(item.pk, mode=mode)
@@ -214,8 +217,8 @@ class ItemVisibilityTest(TestCase):
         row = make_collection()
         for index, nsfw in enumerate(hidden):
             name = f"Mục {index}" + (" CANARY-PRIVATE" if nsfw else "")
-            note = make_note(name, nsfw=nsfw)
-            services.add_item(row.pk, mode=PRIVATE, entry_id=note.pk)
+            entry = make_fiction(name, nsfw=nsfw)
+            services.add_item(row.pk, mode=PRIVATE, entry_id=entry.pk)
         private = selectors.list_items(row.pk, mode=PRIVATE)
         expected = [item.id for item, nsfw in zip(private, hidden, strict=True) if not nsfw]
         public = selectors.list_items(row.pk, mode=PUBLIC)

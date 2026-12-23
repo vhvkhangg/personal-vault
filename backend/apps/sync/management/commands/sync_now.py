@@ -28,6 +28,6 @@ class Command(BaseCommand):
         # The owner's own command in their own terminal: the PRIVATE status view.
         status = selectors.machine_status(mode=PrivacyMode.PRIVATE)
         if status.open_conflicts:  # no number: it counts records that may be PRIVATE
-            self.stdout.write("Có xung đột đang chờ: xem trong admin (chế độ riêng tư).")
+            self.stdout.write("Có xung đột đang chờ: xem trong admin.")
         for problem in status.problems:
             self.stdout.write(f"{problem.machine}: {problem.message}")

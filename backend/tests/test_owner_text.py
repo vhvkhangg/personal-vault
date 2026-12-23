@@ -1,9 +1,11 @@
 """Guard owner-facing text across apps, including future modules."""
 
+import ast
 import inspect
 import re
 from collections.abc import Iterator
 from importlib import import_module
+from pathlib import Path
 from pkgutil import iter_modules
 from types import ModuleType
 from typing import Any
@@ -114,10 +116,10 @@ def test_models_name_owner_visible_fields_and_constraints(model: Any) -> None:
     ids=lambda cls: f"{cls.__module__}.{cls.__name__}",
 )
 def test_public_messages_are_vietnamese(cls: Any) -> None:
-    from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, PRIVATE_SIMILAR_MESSAGE
+    from apps.vault.selectors import NSFW_EXACT_MESSAGE, NSFW_SIMILAR_MESSAGE
 
     # These fixed responses are part of the privacy contract, including punctuation.
-    if cls.public_message in (PRIVATE_EXACT_MESSAGE, PRIVATE_SIMILAR_MESSAGE):
+    if cls.public_message in (NSFW_EXACT_MESSAGE, NSFW_SIMILAR_MESSAGE):
         assert DIACRITIC.search(cls.public_message)
     else:
         _assert_sentence(cls.public_message)
@@ -217,8 +219,7 @@ finance.Category|name|tên|Ví dụ: Cà phê. Tối đa 50 ký tự, không tr�
 feed.Article|url|link|Ví dụ: https://example.com/bai-viet.
 feed.Article|summary|tóm tắt|
 feed.Article|published_at|ngày đăng|
-vault.Entry|sensitivity_override|mức nhạy cảm|Trống: theo mặc định của phần này. NSFW luôn riêng tư.
-vault.Entry|nsfw|NSFW|Bật: mục này luôn riêng tư.
+vault.Entry|nsfw|NSFW|Bật: mục này bị ẩn, chỉ thấy sau khi nhập PIN.
 vault.Entry|rating|điểm|Từ 1 đến 10; để trống nếu chưa chấm.
 vault.Entry|favorite|yêu thích
 vault.Entry|updated_at|sửa lần cuối
@@ -364,7 +365,6 @@ def test_model_field_text_matches_the_spec(
 @pytest.mark.parametrize(
     ("model", "name", "expected"),
     [
-        ("vault.Entry", "sensitivity_override", [("PUBLIC", "Công khai"), ("PRIVATE", "Riêng tư")]),
         ("vault.SyncChange", "operation", [("upsert", "tạo / sửa"), ("tombstone", "xóa hẳn")]),
     ],
 )
@@ -466,12 +466,48 @@ def test_assistant_lookup_has_the_specified_reason_and_direction_texts() -> None
     }
 
 
+MODE_NAMES = re.compile(r"riêng tư|công khai", re.IGNORECASE)
+# Not on screen: `render.py` reads the summary line older exports carry.
+MODE_NAME_EXEMPT = {("portability/render.py", "chỉ mục công khai|gồm cả mục riêng tư")}
+
+
+def _python_texts(root: Path) -> Iterator[tuple[str, str]]:
+    """Every string in the code under `root`, so labels, help texts and messages too."""
+    for path in sorted(root.rglob("*.py")):
+        where = path.relative_to(root).as_posix()
+        if {"tests", "migrations"}.isdisjoint(path.relative_to(root).parts):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    yield where, node.value
+
+
+def test_no_text_names_a_display_mode_private_or_public() -> None:
+    """The owner sees "NSFW" and "Nhập PIN", never a level or a mode. `assistant` keeps its
+    own level until plan N2b."""
+    assert MODE_NAMES.search("Mở khóa Riêng tư")
+    assert MODE_NAMES.search("Chỉ mục công khai")
+    backend = Path(__file__).resolve().parents[1]
+    texts = [
+        *_owner_texts(),
+        *_python_texts(backend / "apps"),
+        *_python_texts(backend / "config"),
+        *_python_texts(backend / "shared"),
+    ]
+    assert ("vault/services/core.py", "Nhập PIN để thêm, đánh dấu hoặc bỏ dấu NSFW.") in texts
+    offenders = [
+        (where, text)
+        for where, text in texts
+        if MODE_NAMES.search(text)
+        and not where.startswith("assistant")
+        and (where, text) not in MODE_NAME_EXEMPT
+    ]
+    assert offenders == []
+
+
 FORBIDDEN_OWNER_TERMS = re.compile(r"passphrase|sync_setup|PV_SYNC_DIR", re.IGNORECASE)
 
 
 def _owner_texts() -> Iterator[tuple[str, str]]:
-    from pathlib import Path
-
     from apps.sync.selectors import PROBLEM_MESSAGES
 
     for config in APP_CONFIGS:

@@ -19,8 +19,8 @@ from apps.feed.tests.factories import (
 )
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
-from apps.vault.selectors import PRIMARY_NAME, annotated_sensitivity
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.selectors import PRIMARY_NAME
+from shared.privacy import PrivacyMode
 
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
 pytestmark = pytest.mark.django_db
@@ -49,7 +49,7 @@ def test_save_copies_article_fields_and_reports_repeats_and_missing_links() -> N
         linked.summary,
         linked.published_at,
     )
-    assert annotated_sensitivity(saved) is Sensitivity.PUBLIC
+    assert saved.nsfw is False
     assert selectors.list_items(mode=PUBLIC).get(pk=linked.pk).saved
     second = services.save_items([linked.pk], mode=PUBLIC, now=T0)
     assert second.message() == "Chưa lưu bài nào. 1 bài đã lưu từ trước, bỏ qua."
@@ -82,7 +82,7 @@ def test_visibility_of_saved_flag_and_save_dedup_ignore_hidden_and_trashed_artic
     fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one")))})
     services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
     item_id = Item.objects.get(source=feed).pk
-    hidden = article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    hidden = article(name="Bài CANARY-PRIVATE", nsfw=True)
     assert selectors.list_items(mode=PRIVATE).get(pk=item_id).saved
     assert not selectors.list_items(mode=PUBLIC).get(pk=item_id).saved
     (copy,) = services.save_items([item_id], mode=PUBLIC, now=T0).saved
@@ -93,15 +93,9 @@ def test_visibility_of_saved_flag_and_save_dedup_ignore_hidden_and_trashed_artic
     assert services.save_items([item_id], mode=PUBLIC, now=T0).saved
 
 
-@pytest.mark.parametrize(("nsfw", "override"), [(True, None), (False, Sensitivity.PRIVATE)])
-def test_save_carries_source_sensitivity_and_public_batch_is_atomic(
-    nsfw: bool, override: Sensitivity | None
-) -> None:
+def test_save_copies_no_mark_and_the_public_batch_is_atomic() -> None:
     public = source()
-    hidden = source(
-        url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=nsfw,
-        override=override,
-    )  # fmt: skip
+    hidden = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
     fetcher = FakeFetcher({
         public.url: FetchAnswer(200, rss(rss_item("public"))),
         hidden.url: FetchAnswer(200, rss(rss_item(
@@ -118,8 +112,8 @@ def test_save_carries_source_sensitivity_and_public_batch_is_atomic(
     assert SyncChange.objects.count() == before
     (saved_id,) = services.save_items([private_item], mode=PRIVATE, now=T0).saved
     saved = selectors.get_article(saved_id, mode=PRIVATE)
-    assert (saved.nsfw, saved.sensitivity_override) == (nsfw, override)
-    assert not selectors.list_articles(mode=PUBLIC).exists()
+    assert saved.nsfw is False
+    assert selectors.list_articles(mode=PUBLIC).get().pk == saved_id
 
 
 def test_source_trash_restore_purge_controls_items_and_state_but_not_saved_copy() -> None:
@@ -150,7 +144,7 @@ def test_item_search_across_title_and_summary_cannot_return_private_rows_in_publ
         ))),
     })  # fmt: skip
     services.fetch_sources([], mode=PRIVATE, now=T0, fetcher=fetcher)
-    article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    article(name="Bài CANARY-PRIVATE", nsfw=True)
     items = selectors.list_items(mode=PRIVATE)
 
     public_result = selectors.search_items(items, "nẵng đón", mode=PUBLIC)
@@ -167,22 +161,15 @@ def test_item_search_across_title_and_summary_cannot_return_private_rows_in_publ
 
 
 @settings(max_examples=12, deadline=None)
-@given(
-    nsfw=st.booleans(),
-    override=st.sampled_from([None, Sensitivity.PRIVATE, Sensitivity.PUBLIC]),
-    trashed=st.booleans(),
-)
-def test_items_are_visible_in_public_exactly_for_live_public_sources(
-    nsfw: bool, override: Sensitivity | None, trashed: bool
+@given(hidden=st.booleans(), trashed=st.booleans())
+def test_items_are_visible_in_public_exactly_for_live_sources_without_the_mark(
+    hidden: bool, trashed: bool
 ) -> None:
     from django.db import transaction
 
     with transaction.atomic():
-        hidden = nsfw or override == Sensitivity.PRIVATE
         marker = "CANARY-PRIVATE" if hidden else "public"
-        feed = source(
-            url=f"{FEED_URL}/{marker}", name=f"Nguồn {marker}", nsfw=nsfw, override=override,
-        )  # fmt: skip
+        feed = source(url=f"{FEED_URL}/{marker}", name=f"Nguồn {marker}", nsfw=hidden)
         body = rss(rss_item(
             "one", title=f"Bài {marker}", summary=f"Tóm tắt {marker}",
             url=f"{ARTICLE_URL}/{marker}",

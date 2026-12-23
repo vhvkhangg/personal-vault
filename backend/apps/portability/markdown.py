@@ -27,6 +27,7 @@ from apps.portability.parse import (
     UploadFile,
     clean_text,
     heading_key,
+    parse_yes_no,
     read_file,
 )
 from apps.portability.render import has_export_summary
@@ -40,6 +41,10 @@ _OWN_EXPORT = (
 _NOT_CLOSED = "Frontmatter: thiếu dòng --- đóng phần đầu file."
 _NOT_MAPPING = "Frontmatter: mỗi dòng ghi “Cột: giá trị”."
 _YAML_SYNTAX = "Frontmatter: lỗi cú pháp ở dòng {line} của file. Mỗi dòng ghi “Cột: giá trị”."
+_CANNOT_BE_NSFW = (
+    "NSFW: loại mục này không đánh dấu NSFW được. Bỏ dòng NSFW trong file nếu muốn nhập như "
+    "mục thường."
+)
 _TAG = "tag:yaml.org,2002:"
 _SCALAR_TAGS = {_TAG + name for name in ("str", "int", "float", "bool", "timestamp")}
 _CLOSE = re.compile(r"^(?:---|\.\.\.)(?:\n|\Z)", re.MULTILINE)
@@ -99,6 +104,16 @@ def _scalar(node: Node) -> str | None:
         if node.tag in _SCALAR_TAGS:
             return text
     raise ValueError
+
+
+def _says_no(node: Node) -> bool:
+    """A "no" as every yes/no column reads it, or YAML's own `no`. Anything else, readable
+    or not, may be the owner's mark."""
+    try:
+        text = _scalar(node) or ""
+    except ValueError:
+        return False
+    return parse_yes_no(text) is False or heading_key(text) == "no"
 
 
 def _cell(node: Node) -> Cell:
@@ -187,6 +202,9 @@ def _row(
             continue
         seen.add(identity)
         if column is None:
+            # Kept as text, the mark would be lost and the entry would show without the PIN.
+            if heading_key(name) == "nsfw" and not _says_no(value):
+                problems.append(_CANNOT_BE_NSFW)
             kept.append(_written(text, key, value))
         else:
             try:

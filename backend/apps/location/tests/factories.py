@@ -4,7 +4,8 @@ from apps.location import selectors, services
 from apps.location.models import Place
 from apps.vault import services as vault
 from apps.vault.models import NameLanguage
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.tests.factories import force_nsfw
+from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 12, 14, 9, 20, tzinfo=UTC)
 PRIVATE = PrivacyMode.PRIVATE
@@ -18,19 +19,13 @@ def country_id(code: str) -> str:
 
 
 def make_place(
-    name: str = "Phở Gió",
-    *,
-    now: datetime = T0,
-    mode: PrivacyMode = PRIVATE,
-    nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
+    name: str = "Phở Gió", *, now: datetime = T0, mode: PrivacyMode = PUBLIC, nsfw: bool = False,
     **fields: object,
-) -> Place:
-    return services.create_place(
-        mode=mode,
-        now=now,
-        names=[vault.NewName(name, NameLanguage.VI)],
-        fields=fields,
-        nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
+) -> Place:  # fmt: skip
+    """`nsfw` forces the mark on the row: no service gives it to a place."""
+    place = services.create_place(
+        mode=mode, now=now, names=[vault.NewName(name, NameLanguage.VI)], fields=fields
     )
+    if nsfw:
+        force_nsfw(place)
+    return place

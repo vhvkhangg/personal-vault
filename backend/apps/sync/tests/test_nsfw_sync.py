@@ -1,4 +1,4 @@
-"""Sensitivity travels as a field like any other: nothing hides a record before its change
+"""The NSFW mark travels as a field like any other: nothing hides a record before its change
 applies, and a chosen version is exactly that version (docs/modules/sync.md)."""
 
 from __future__ import annotations
@@ -33,18 +33,14 @@ from apps.sync.tests.laptop import (
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
 MEDIA_ENTITY = "media.media"
 
-# (override, nsfw) of an entry; (is_private, is_primary) of an image.
-STATES: dict[str, tuple[Sensitivity, bool]] = {
-    "public": (Sensitivity.PUBLIC, False),
-    "private": (Sensitivity.PRIVATE, False),
-    "nsfw": (Sensitivity.PUBLIC, True),
-}
-IMAGE_STATES = {"main": (False, True), "public": (False, False), "private": (True, False)}
+# `nsfw` of an entry; `is_primary` of an image.
+STATES = {"public": False, "nsfw": True}
+IMAGE_STATES = {"main": True, "plain": False}
 _ORDERED_PAIRS = [(a, b) for a in STATES for b in STATES if a != b]
 _IMAGE_PAIRS = [(a, b) for a in IMAGE_STATES for b in IMAGE_STATES if a != b]
 
@@ -67,13 +63,11 @@ def machines(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) ->
 
 
 def _set_state(entry_id: UUID, state: str) -> None:
-    override, nsfw = STATES[state]
-    vault.set_sensitivity(entry_id, mode=PRIVATE, override=override, nsfw=nsfw, now=NOW)
+    vault.set_nsfw(entry_id, mode=PRIVATE, nsfw=STATES[state], now=NOW)
 
 
-def _state(entry_id: UUID) -> tuple[str | None, bool]:
-    entry = Entry.objects.get(pk=entry_id)
-    return entry.sensitivity_override, entry.nsfw
+def _state(entry_id: UUID) -> bool:
+    return Entry.objects.get(pk=entry_id).nsfw
 
 
 def _record(entity: str, entity_id: UUID) -> dict[str, Any]:
@@ -129,8 +123,7 @@ def _edit(entry_id: UUID, *, base: UUID | None, earlier: tuple[UUID, ...] = (),
 def test_both_edited_entry_ends_as_exactly_the_chosen_version(
     machines: TwoMachines, here: str, there: str, choice: str
 ) -> None:
-    override, nsfw = STATES[here]
-    story = make_fiction("Truyện CANARY-PRIVATE", override=override, nsfw=nsfw)
+    story = make_fiction("Truyện CANARY-PRIVATE", nsfw=STATES[here])
     machines.sync_both()
 
     vault.set_rating(story.pk, mode=PRIVATE, rating=3, now=NOW)
@@ -160,20 +153,20 @@ def test_both_edited_entry_ends_as_exactly_the_chosen_version(
 
 def _set_image(media_id: UUID, state: str) -> None:
     """Reach `state` through at least one real change, so the image always has a new rev."""
-    private, primary = IMAGE_STATES[state]
-    media_services.change_media(media_id, mode=PRIVATE, primary=False, private=not private)
-    media_services.change_media(media_id, mode=PRIVATE, primary=primary, private=private)
+    primary = IMAGE_STATES[state]
+    media_services.set_primary(media_id, mode=PRIVATE, primary=not primary)
+    media_services.set_primary(media_id, mode=PRIVATE, primary=primary)
 
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("choice", ["keep", "take"])
 @pytest.mark.parametrize(("here", "there"), _IMAGE_PAIRS)
-def test_both_edited_image_keeps_both_marks_of_the_chosen_version(
+def test_both_edited_image_keeps_the_mark_of_the_chosen_version(
     machines: TwoMachines, here: str, there: str, choice: str
 ) -> None:
-    story = make_fiction("Truyện có ảnh CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
     [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     machines.sync_both()
 
@@ -189,8 +182,7 @@ def test_both_edited_image_keeps_both_marks_of_the_chosen_version(
 
     _choose(photo.pk, choice)
     chosen = _record(MEDIA_ENTITY, photo.pk)
-    marks = (chosen["row"]["is_private"], chosen["row"]["is_primary"])
-    assert marks == IMAGE_STATES[here if choice == "keep" else there]
+    assert chosen["row"]["is_primary"] == IMAGE_STATES[here if choice == "keep" else there]
 
     machines.sync_both()
     assert _record(MEDIA_ENTITY, photo.pk) == chosen
@@ -205,13 +197,11 @@ def test_both_edited_image_keeps_both_marks_of_the_chosen_version(
 def test_a_record_deleted_there_stays_as_it_is_and_comes_back_as_kept(
     machines: TwoMachines, state: str
 ) -> None:
-    override, nsfw = STATES[state]
-    story = make_fiction("Truyện xóa bên kia CANARY-PRIVATE", override=override, nsfw=nsfw)
+    story = make_fiction("Truyện xóa bên kia CANARY-PRIVATE", nsfw=STATES[state])
     [main, plain] = media_services.add_media(
         story.pk,
         mode=PRIVATE,
         files=[upload(), upload(data=private_picture(color="blue"))],
-        private=False,
     )
     machines.sync_both()
 
@@ -249,8 +239,7 @@ def test_a_record_deleted_there_stays_as_it_is_and_comes_back_as_kept(
 def test_a_record_deleted_here_comes_back_as_exactly_their_version(
     machines: TwoMachines, state: str
 ) -> None:
-    override, nsfw = STATES[state]
-    story = make_fiction("Truyện xóa ở đây CANARY-PRIVATE", override=override, nsfw=nsfw)
+    story = make_fiction("Truyện xóa ở đây CANARY-PRIVATE", nsfw=STATES[state])
     machines.sync_both()
 
     vault.set_rating(story.pk, mode=PRIVATE, rating=3, now=NOW)
@@ -279,7 +268,7 @@ def test_a_record_deleted_here_comes_back_as_exactly_their_version(
 def test_a_waiting_bundle_changes_nothing_here(
     desktop: Path, waits: str, edited_here: bool
 ) -> None:
-    story = make_fiction("Truyện chờ gói CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    story = make_fiction("Truyện chờ gói CANARY-PRIVATE")
     marked = _edit(story.pk, base=story.rev, nsfw=True)
     deliver(desktop, [])
     identity = desktop / "laptop.machine.age"
@@ -308,9 +297,9 @@ def test_a_waiting_bundle_changes_nothing_here(
     assert _record(ENTRY_ENTITY, story.pk) == before
     assert SyncChange.objects.count() == changes
 
-    if edited_here:  # toward showing it: accepted, nothing waits for the other machine's mark
-        _set_state(story.pk, "public")
-        assert list_fiction(mode=PUBLIC).filter(pk=story.pk).exists()
+    if edited_here:  # accepted: nothing waits for the other machine's mark
+        vault.set_rating(story.pk, mode=PUBLIC, rating=4, now=NOW)
+    assert list_fiction(mode=PUBLIC).filter(pk=story.pk).exists()
     here = _record(ENTRY_ENTITY, story.pk)
 
     if waits == "gap":
@@ -327,13 +316,13 @@ def test_a_waiting_bundle_changes_nothing_here(
     else:
         assert not Conflict.objects.exists()
         assert Entry.objects.get(pk=story.pk).rev == marked["rev"]
-        assert _state(story.pk) == (Sensitivity.PRIVATE, True)
+        assert _state(story.pk) == STATES["nsfw"]
         assert SyncChange.objects.count() == changes
 
 
 @pytest.mark.django_db
 def test_a_marked_version_our_later_edit_continues_is_skipped(desktop: Path) -> None:
-    story = make_fiction("Truyện bỏ dấu NSFW CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện bỏ dấu NSFW CANARY-PRIVATE")
     marked = _edit(story.pk, base=story.rev, nsfw=True)
     deliver(desktop, [marked])
     assert services.apply_received(now=NOW) == 1
@@ -363,7 +352,7 @@ def test_a_marked_version_our_later_edit_continues_is_skipped(desktop: Path) -> 
 def test_a_mark_in_a_given_up_bundle_arrives_with_the_resend(
     desktop: Path, edited_here: bool
 ) -> None:
-    story = make_fiction("Truyện gửi lại CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện gửi lại CANARY-PRIVATE")
     marked = _edit(story.pk, base=story.rev, nsfw=True)
     deliver(desktop, [], [marked, {}])
     assert services.apply_received(now=NOW) == 1
@@ -398,7 +387,7 @@ def test_a_mark_in_a_given_up_bundle_arrives_with_the_resend(
 def test_a_mark_in_a_given_up_own_file_comes_back_only_from_the_other_machine(
     machines: TwoMachines, drive: Path, peer_had_it: bool
 ) -> None:
-    story = make_fiction("Truyện khôi phục CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện khôi phục CANARY-PRIVATE")
     machines.sync_both()
     machines.on("desktop")
     before = _record(ENTRY_ENTITY, story.pk)
@@ -432,7 +421,7 @@ def test_a_mark_in_a_given_up_own_file_comes_back_only_from_the_other_machine(
 
 @pytest.mark.django_db(transaction=True)
 def test_a_normal_restore_replays_an_own_mark_without_a_new_change(machines: TwoMachines) -> None:
-    story = make_fiction("Truyện chạy lại CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện chạy lại CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
     name = services.backup_now(now=NOW)
     _set_state(story.pk, "nsfw")

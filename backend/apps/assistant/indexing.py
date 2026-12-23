@@ -116,7 +116,7 @@ def index_entry_chunks(entry: IndexedEntry) -> None:
             title=entry.title or label,
             sections=entry_sections(entry, label, text),
             old=old,
-            sensitivity=entry.sensitivity,
+            sensitivity=Sensitivity.PRIVATE if entry.nsfw else Sensitivity.PUBLIC,
             number=Chunk.objects.aggregate(last=Max("number"))["last"] or 0,
         )
         transaction.on_commit(start_vectors)

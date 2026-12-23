@@ -15,8 +15,8 @@ from apps.vault.selectors import (
     list_names,
     list_trash,
 )
-from apps.vault.tests.factories import PRIVATE_KIND, make_entry
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.tests.factories import make_entry
+from shared.privacy import PrivacyMode
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
@@ -24,8 +24,8 @@ PUBLIC = PrivacyMode.PUBLIC
 PRIVATE = PrivacyMode.PRIVATE
 
 
-def named_and_tagged(name: str = "Truyện thử", *, override: Sensitivity | None = None) -> Entry:
-    entry = make_entry(override=override)
+def named_and_tagged(name: str = "Truyện thử", *, nsfw: bool = False) -> Entry:
+    entry = make_entry(nsfw=nsfw)
     services.add_name(
         entry.pk, mode=PRIVATE, text=name, language=NameLanguage.VI, primary=True, now=T0
     )
@@ -68,12 +68,12 @@ def test_trashing_stamps_the_entry() -> None:
 
 
 @pytest.mark.django_db
-def test_restore_brings_back_names_tags_and_sensitivity() -> None:
-    entry = named_and_tagged("Truyện thử CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+def test_restore_brings_back_names_tags_and_the_nsfw_mark() -> None:
+    entry = named_and_tagged("Truyện thử CANARY-PRIVATE", nsfw=True)
     trash(entry.pk)
     restored = services.restore_entry(entry.pk, mode=PRIVATE, now=T0)
     assert restored.deleted_at is None
-    assert restored.sensitivity_override == Sensitivity.PRIVATE
+    assert restored.nsfw is True
     names = [n.text for n in list_names(entry.pk, mode=PRIVATE)]
     assert names == ["Truyện thử CANARY-PRIVATE"]
     assert EntryTag.objects.filter(entry=entry).count() == 1
@@ -119,7 +119,7 @@ def test_purge_removes_the_entry_its_children_and_its_name_index() -> None:
 @pytest.mark.django_db
 def test_empty_trash_in_public_mode_keeps_private_entries() -> None:
     shown = make_entry()
-    hidden = make_entry(kind=PRIVATE_KIND)
+    hidden = make_entry(nsfw=True)
     live = make_entry()
     trash(shown.pk)
     trash(hidden.pk)

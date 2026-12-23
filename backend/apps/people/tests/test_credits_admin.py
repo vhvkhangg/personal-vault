@@ -15,7 +15,7 @@ from tests.helpers import change_token, form_token, make_owner_client, unlock
 FILM_FORM = {
     "format": "series", "style": "live_action", "country": "",
     "original_language": "", "year": "", "release_status": "", "status": "", "progress": "",
-    "review": "", "sensitivity_override": "",
+    "review": "",
 }  # fmt: skip
 
 

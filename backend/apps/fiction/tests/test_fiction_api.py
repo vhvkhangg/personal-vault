@@ -10,9 +10,8 @@ from apps.fiction.models import Fiction
 from apps.fiction.tests.factories import make_fiction
 from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NotFoundError
-from apps.vault.services import PublicModeCanOnlyHide
+from apps.vault.services import NsfwNeedsPin
 from shared.ids import new_id
-from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 
@@ -59,7 +58,7 @@ def test_bad_input_is_refused(client_public: Client) -> None:
 
 
 @pytest.mark.django_db
-def test_public_mode_cannot_add_a_private_story(client_public: Client) -> None:
+def test_public_mode_cannot_add_an_nsfw_story(client_public: Client) -> None:
     body = {"names": [{"text": "Riêng", "language": "vi"}], "format": "text", "nsfw": True}
     response = send(client_public, "post", "/api/fiction", body)
     assert response.status_code == 400
@@ -90,31 +89,25 @@ def test_a_trashed_story_answers_like_a_missing_one(client_public: Client) -> No
 
 
 @pytest.mark.django_db
-def test_create_accepts_sensitivity_override_and_refuses_unknown_keys(
-    client_public: Client,
-) -> None:
+def test_create_accepts_nsfw_with_the_pin_and_refuses_unknown_keys(client_public: Client) -> None:
     base = {"names": [{"text": "Truyện CANARY-PRIVATE", "language": "vi"}], "format": "text"}
-    pin = send(client_public, "post", "/api/fiction", {**base, "sensitivity_override": "PUBLIC"})
-    assert (pin.status_code, pin.json()) == (400, {"detail": PublicModeCanOnlyHide.public_message})
-    typo = send(client_public, "post", "/api/fiction", {**base, "sensitivity_overide": "PRIVATE"})
+    refused = send(client_public, "post", "/api/fiction", {**base, "nsfw": True})
+    assert (refused.status_code, refused.json()) == (400, {"detail": NsfwNeedsPin.public_message})
+    typo = send(client_public, "post", "/api/fiction", {**base, "nsfww": True})
     assert typo.status_code == 422
     assert not Fiction.objects.exists()
 
     unlock(client_public)
-    typo_priv = send(
-        client_public, "post", "/api/fiction", {**base, "sensitivity_overide": "PRIVATE"}
-    )
+    typo_priv = send(client_public, "post", "/api/fiction", {**base, "nsfww": True})
     assert typo_priv.status_code == 422
     assert not Fiction.objects.exists()
 
-    created = send(
-        client_public, "post", "/api/fiction", {**base, "sensitivity_override": "PRIVATE"}
-    )
+    created = send(client_public, "post", "/api/fiction", {**base, "nsfw": True})
     assert created.status_code == 201
     story_id = created.json()["id"]
-    assert created.json()["sensitivity"] == "PRIVATE"
+    assert created.json()["nsfw"] is True
     story = Fiction.objects.get(pk=story_id)
-    assert story.sensitivity_override == Sensitivity.PRIVATE
+    assert story.nsfw is True
     assert SyncChange.objects.filter(entity_id=story.pk).count() == 2  # create + primary name only
     assert client_public.post("/api/privacy/lock").status_code == 204
     assert client_public.get(f"/api/fiction/{story_id}").status_code == 404

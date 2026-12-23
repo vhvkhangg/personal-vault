@@ -49,14 +49,13 @@ ALLOWED_NAMES = {
         "NameIn",
         "NameOut",
     },
-    "apps.vault.kinds": {"NO_PUBLIC_PIN", "register"},
+    "apps.vault.kinds": {"register"},
     # A module's entry admin reuses the shared admin pieces (trash on delete, names).
     "apps.vault.admin_kit": {
         "EntryAdminMixin",
         "EntryChoiceField",
         "EntryKindChoiceField",
         "NamedEntryForm",
-        "SENSITIVITY_FIELDS",
         "StaleFormMixin",
         "TagFilter",
         "TaggedEntryForm",
@@ -120,7 +119,7 @@ ALLOWED_NAMES = {
     },
     "apps.portability.parse": {"Cell", "match_label", "split_credit", "split_several"},
     "apps.portability.entry_columns": {
-        "FLAG_COLUMNS",
+        "FAVORITE_COLUMN",
         "NAME_COLUMNS",
         "TAG_COLUMN",
         "EntryValues",
@@ -386,6 +385,17 @@ OFFICIAL_UNIT_SELECTORS = {
         "get_ward", "list_provinces", "province_wards", "search_wards", "search_provinces",
     )
 }  # fmt: skip
+# Finance has no hidden record (docs/privacy.md: only the NSFW mark hides, and a wallet
+# cannot have it), and a category or a transaction is no entry: both modes read the same.
+FINANCE_SELECTORS_OF_BOTH_MODES = {
+    ("finance/selectors.py", name)
+    for name in (
+        "category_rows", "list_categories", "ordered_category_rows", "get_category",
+        "wallet_currency", "wallet_has_entries", "wallet_entry_dates",
+        "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_category",
+        "ledger_category_options",
+    )
+}  # fmt: skip
 
 
 def selector_functions_missing_mode(source: str) -> list[str]:
@@ -466,7 +476,7 @@ def test_selectors_take_the_privacy_mode() -> None:
         if path.relative_to(APPS_DIR).parts[0] not in SELECTOR_MODE_EXEMPT
         for name in selector_functions_missing_mode(path.read_text(encoding="utf-8"))
         if (path.relative_to(APPS_DIR).as_posix(), name)
-        not in PURE_SELECTOR_HELPERS | OFFICIAL_UNIT_SELECTORS
+        not in PURE_SELECTOR_HELPERS | OFFICIAL_UNIT_SELECTORS | FINANCE_SELECTORS_OF_BOTH_MODES
     ]
     assert problems == []
 

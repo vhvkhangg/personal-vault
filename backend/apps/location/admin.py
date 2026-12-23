@@ -1,4 +1,4 @@
-"""The PRIVATE-mode place editor and public reference catalogue."""
+"""The place editor and the reference catalogue."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from apps.media import selectors as media_reads
 from apps.media import services as media
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, TagFilter, TaggedEntryForm
+from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry, NameLanguage
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -33,7 +33,7 @@ else:
 
 FORM_FIELDS = (
     "name", "place_type", "status", "street", "ward", "province", "country",
-    "coordinates", "rating", "review", "tags", "favorite", *SENSITIVITY_FIELDS,
+    "coordinates", "rating", "review", "tags", "favorite",
 )  # fmt: skip
 PHOTOS_ATTR = "pv_location_photos"
 RATING_ERRORS = dict.fromkeys(("invalid", "min_value", "max_value"), RATING_MESSAGE)
@@ -290,8 +290,6 @@ class PlaceAdmin(EntryAdminMixin, AdminBase):
             now=vault.clock.now(),
             names=[vault.NewName(data["name"], NameLanguage.VI)],
             fields=form.place_fields(),
-            nsfw=data["nsfw"],
-            sensitivity_override=data["sensitivity_override"] or None,
         )
 
 

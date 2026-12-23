@@ -30,11 +30,10 @@ def list_exports(request: HttpRequest) -> list[ExportModuleOut]:
     summary="Download one module as a markdown file",
     url_name="export_module",
 )
-def export_module(request: HttpRequest, module: str, include_private: bool = False) -> HttpResponse:
+def export_module(request: HttpRequest, module: str) -> HttpResponse:
     exported = selectors.export_module(
         module,
         mode=request_mode(request),
-        include_private=include_private,
         now=vault.clock.now(),
         fetch_site=request.headers.get("Sec-Fetch-Site"),
     )

@@ -7,7 +7,7 @@ from django.db import IntegrityError, transaction
 from apps.finance import selectors, services
 from apps.finance.models import CategoryFlow, LedgerEntry, LedgerFlow
 from apps.finance.tests.factories import (
-    CANARY,
+    MARK,
     NOW,
     PRIVATE,
     PUBLIC,
@@ -34,7 +34,7 @@ def expense() -> dict[str, Any]:
         "wallet_id": make_wallet(opened_on=YESTERDAY).pk,
         "category_id": make_category().pk,
         "amount": "45000",
-        "note": f"Chi thử {CANARY}",
+        "note": f"Chi thử {MARK}",
     }
 
 
@@ -51,8 +51,8 @@ def _edit(entry: LedgerEntry, **changes: object) -> LedgerEntry:
 
 
 def test_ledger_defaults_to_vietnam_today_and_normalizes_note(expense: dict[str, Any]) -> None:
-    entry = _add(expense, note=f"  Ca\u0300 phê {CANARY}  ")
-    assert (entry.amount, entry.occurred_on, entry.note) == (45000, TODAY, f"Cà phê {CANARY}")
+    entry = _add(expense, note=f"  Ca\u0300 phê {MARK}  ")
+    assert (entry.amount, entry.occurred_on, entry.note) == (45000, TODAY, f"Cà phê {MARK}")
     assert entry.pk.version == 7
     assert str(entry) == str(entry.pk)
     assert vault_reads.record_label("finance.ledgerentry") == "Giao dịch"
@@ -140,7 +140,7 @@ def test_closed_wallet_blocks_create_change_and_delete(expense: dict[str, Any], 
     with pytest.raises(services.WalletClosed):
         _transfer(expense, to_wallet_id=other.pk)
     with pytest.raises(services.WalletClosed):
-        _edit(entry, note=f"Thử {CANARY}")
+        _edit(entry, note=f"Thử {MARK}")
     with pytest.raises(services.WalletClosed):
         services.delete_ledger_entry(entry.pk, mode=PRIVATE)
     replacement = make_wallet("Ví khác")
@@ -265,13 +265,13 @@ def test_category_children_take_precedence_over_entries(expense: dict[str, Any])
     child = make_category("Con thử", parent_id=parent)
     entry = _add(expense)
     with pytest.raises(services.CategoryInUse):
-        services.delete_category(parent, mode=PRIVATE)
-    services.delete_category(child.pk, mode=PRIVATE)
+        services.delete_category(parent)
+    services.delete_category(child.pk)
     with pytest.raises(services.CategoryHasEntries):
-        services.delete_category(parent, mode=PRIVATE)
+        services.delete_category(parent)
     another = make_category("Nhóm mới")
     renamed = services.update_category(
-        parent, mode=PRIVATE, changes={"name": f"Đổi tên {CANARY}", "parent": another.pk}
+        parent, changes={"name": f"Đổi tên {MARK}", "parent": another.pk}
     )
     assert renamed.parent_id == another.pk
     assert selectors.get_ledger_entry(entry.pk, mode=PRIVATE).category_id == renamed.pk
@@ -332,7 +332,7 @@ def test_patch_checks_merged_fields_and_empty_patch_does_not_write(expense: dict
         None,
     )
     assert _edit(changed, wallet=usd.pk, amount="1.25").amount == 125
-    assert _edit(changed, note=f"Chỉ sửa ghi chú {CANARY}").wallet_id == usd.pk
+    assert _edit(changed, note=f"Chỉ sửa ghi chú {MARK}").wallet_id == usd.pk
 
 
 def test_balance_uses_live_entries_and_restores_transfers_on_both_sides(
@@ -391,26 +391,16 @@ def test_ledger_list_order_and_filters(expense: dict[str, Any]) -> None:
     assert entries(date_to=YESTERDAY) == [older]
 
 
-def test_public_has_no_ledger_or_balances_and_refuses_before_lookup(
-    expense: dict[str, Any],
-) -> None:
+def test_the_ledger_reads_the_same_without_the_pin(expense: dict[str, Any]) -> None:
     entry = _add(expense)
-    assert not selectors.ledger_rows(mode=PUBLIC).exists()
-    assert not selectors.wallet_rows(mode=PUBLIC).exists()
-    scoped = selectors.ledger_rows(mode=PRIVATE)
-    assert not selectors.filter_ledger_wallet(scoped, expense["wallet_id"], mode=PUBLIC).exists()
-    assert not selectors.filter_ledger_category(
-        scoped, expense["category_id"], mode=PUBLIC
-    ).exists()
-    for pk in (entry.pk, new_id()):
+    for mode in (PUBLIC, PRIVATE):
+        rows = selectors.ledger_rows(mode=mode)
+        assert list(rows) == [entry]
+        assert list(selectors.filter_ledger_wallet(rows, expense["wallet_id"])) == [entry]
+        assert list(selectors.filter_ledger_category(rows, expense["category_id"])) == [entry]
+        assert selectors.wallet_rows(mode=mode).count() == 1
         with pytest.raises(selectors.LedgerEntryNotFound):
-            selectors.get_ledger_entry(pk, mode=PUBLIC)
-        with pytest.raises(services.FinanceNeedsPrivateMode):
-            services.update_ledger_entry(pk, mode=PUBLIC, now=NOW, changes={"wallet": new_id()})
-        with pytest.raises(services.FinanceNeedsPrivateMode):
-            services.delete_ledger_entry(pk, mode=PUBLIC)
-    with pytest.raises(services.FinanceNeedsPrivateMode):
-        services.create_ledger_entry(mode=PUBLIC, now=NOW, **(expense | {"wallet_id": new_id()}))
+            selectors.get_ledger_entry(new_id(), mode=mode)
 
 
 def test_ledger_has_its_own_revision_chain(expense: dict[str, Any]) -> None:
@@ -433,7 +423,7 @@ def test_ledger_visibility_requires_all_named_wallets(
     expense: dict[str, Any], mode: PrivacyMode, source_trashed: bool, target: str
 ) -> None:
     wallet = selectors.get_wallet(expense["wallet_id"], mode=PRIVATE)
-    category = selectors.get_category(expense["category_id"], mode=PRIVATE)
+    category = selectors.get_category(expense["category_id"])
     other = None if target == "none" else make_wallet("Ví nhận")
     if source_trashed:
         vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
@@ -457,7 +447,7 @@ def test_ledger_visibility_requires_all_named_wallets(
             occurred_on=TODAY,
         )
     assert selectors.ledger_rows(mode=mode).filter(pk=entry.pk).exists() == (
-        mode is PRIVATE and not source_trashed and target != "trashed"
+        not source_trashed and target != "trashed"
     )
 
 

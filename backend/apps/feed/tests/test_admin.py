@@ -73,7 +73,7 @@ def test_source_add_and_new_address_fetch_after_save_and_keep_failure_warning(
     )
     monkeypatch.setattr(adapters, "feed_fetcher", lambda: fetcher)
     form = owner.get(f"{SOURCES}add/").context["adminform"].form
-    assert list(form.fields) == ["name", "url", "tags", "favorite", "nsfw", "sensitivity_override"]
+    assert list(form.fields) == ["name", "url", "tags", "favorite"]
     assert form.fields["name"].label == "Tên"
     assert form.fields["name"].help_text == "Ví dụ: VnExpress \N{EN DASH} Mới nhất."
 
@@ -261,8 +261,6 @@ def test_manual_article_form_shows_exact_errors_and_saves_tags_and_favourite(own
         "published_at",
         "tags",
         "favorite",
-        "nsfw",
-        "sensitivity_override",
     ]
     assert form.fields["name"].help_text == "Ví dụ: Cách SQLite lưu dữ liệu."
     assert form.fields["summary"].widget.attrs["rows"] == 5

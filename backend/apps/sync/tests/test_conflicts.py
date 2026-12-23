@@ -30,7 +30,7 @@ from apps.sync.tests.laptop import NOW, SECRET, deliver, item, record_now, with_
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, Tag
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
@@ -39,7 +39,7 @@ PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 def _a_conflict(keys: FakeKeys, drive: Path) -> Conflict:
     keys.set(SECRET)
     services.set_machine_name("desktop")
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     record = record_now(ENTRY_ENTITY, story.pk) or {}
     base, rev = record["entry"]["rev"], new_id()
     record["entry"]["rating"] = 5
@@ -106,14 +106,14 @@ def test_ledger_conflict_shows_names_choices_and_missing_wallet(
 ) -> None:
     keys.set(SECRET)
     services.set_machine_name("desktop")
-    wallet = make_wallet()
+    wallet, other = make_wallet("Ví một"), make_wallet("Ví hai")
     category = make_category()
     ledger = book(wallet, category, "15000", occurred_on=date(2026, 12, 13))
     entity = "finance.ledgerentry"
     record = record_now(entity, ledger.pk)
     assert record is not None
     rev = new_id()
-    record["row"]["wallet_id"] = new_id() if missing else make_wallet().pk
+    record["row"]["wallet_id"] = new_id() if missing else other.pk
     deliver(
         drive, [item(entity, ledger.pk, base=ledger.rev, rev=rev, record=with_rev(record, rev))]
     )
@@ -124,8 +124,9 @@ def test_ledger_conflict_shows_names_choices_and_missing_wallet(
     conflict = Conflict.objects.get()
     page = _private_client().get(f"/admin/sync/conflict/{conflict.pk}/change/").content.decode()
     comparison = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
-    expected = "(chưa có ở máy này)" if missing else "Ví thử CANARY-PRIVATE"
-    assert f"<td>Ví</td><td>Ví thử CANARY-PRIVATE</td><td>{expected}</td>" in comparison
+    here, there = (row.names.get().text for row in (wallet, other))
+    expected = "(chưa có ở máy này)" if missing else there
+    assert f"<td>Ví</td><td>{here}</td><td>{expected}</td>" in comparison
     detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
     assert detail is not None
     assert next(row for row in detail.rows if row.field == "Ví").differs
@@ -226,7 +227,7 @@ def test_keeping_from_admin_resolves_it_and_says_so(keys: FakeKeys, drive: Path)
 def test_a_choice_that_deletes_asks_first(keys: FakeKeys, drive: Path) -> None:
     keys.set(SECRET)
     services.set_machine_name("desktop")
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     gone = item(ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None,
                 operation="tombstone")  # fmt: skip
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)

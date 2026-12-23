@@ -16,7 +16,7 @@ class LocationConfig(AppConfig):
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
-        register_kind(Place.entry_kind(), public_by_default=True)
+        register_kind(Place.entry_kind())
         register_source(Place.entry_kind(), place_text)
         register_chunks(Place.entry_kind(), place_chunks)
         register_export(EXPORTER)

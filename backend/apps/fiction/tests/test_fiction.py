@@ -14,7 +14,7 @@ from apps.people.tests.factories import make_person
 from apps.vault import services as vault_services
 from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, ReleaseStatus, Tag
 from apps.vault.selectors import EntryNotFound, ReferenceNotFound, search_module
-from apps.vault.services import InvalidWorkValue, NewName, PrivateRecordNeedsPrivateMode, WorkData
+from apps.vault.services import InvalidWorkValue, NewName, NsfwNeedsPin, WorkData
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 
@@ -103,8 +103,8 @@ def test_a_negative_chapter_count_is_refused() -> None:
 
 
 @pytest.mark.django_db
-def test_public_mode_cannot_add_a_private_story() -> None:
-    with pytest.raises(PrivateRecordNeedsPrivateMode):
+def test_public_mode_cannot_add_an_nsfw_story() -> None:
+    with pytest.raises(NsfwNeedsPin):
         services.create_fiction(
             mode=PUBLIC, now=T0, names=[NewName("Truyện CANARY-PRIVATE", NameLanguage.VI)],
             format=FictionFormat.TEXT, nsfw=True,

@@ -13,19 +13,18 @@ from apps.vault.models import Entry, ProgressStatus
 from apps.vault.selectors import EntryNotFound, visible
 from apps.vault.services import InvalidWorkValue, WorkData
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
 
 
 @pytest.mark.django_db
-def test_public_mode_sees_only_public_stories() -> None:
-    shown = make_fiction("Công khai")
+def test_public_mode_sees_every_story_but_the_nsfw_ones() -> None:
+    shown = make_fiction("Thường")
     make_fiction("Riêng CANARY-PRIVATE", nsfw=True)
-    make_fiction("Ghi đè CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     assert [s.pk for s in selectors.list_fiction(mode=PUBLIC)] == [shown.pk]
-    assert len(selectors.list_fiction(mode=PRIVATE)) == 3
+    assert len(selectors.list_fiction(mode=PRIVATE)) == 2
 
 
 @pytest.mark.django_db
@@ -41,8 +40,8 @@ def test_hidden_stories_look_missing_everywhere() -> None:
 
 
 @pytest.mark.django_db
-def test_public_mode_cannot_make_a_story_private_by_updating_it() -> None:
-    # The sensitivity fields are not part of a story's update (vault.set_sensitivity).
+def test_updating_a_story_cannot_mark_it_nsfw() -> None:
+    # The mark is not part of a story's update (vault.set_nsfw).
     story = make_fiction()
     with pytest.raises(InvalidWorkValue):
         services.update_fiction(story.pk, mode=PUBLIC, now=T0, changes={"nsfw": True})
@@ -53,7 +52,6 @@ def test_public_mode_cannot_make_a_story_private_by_updating_it() -> None:
 specs = st.lists(
     st.tuples(
         st.booleans(),  # nsfw
-        st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
         st.sampled_from([FictionFormat.TEXT, FictionFormat.COMIC]),
         st.sampled_from(["", ProgressStatus.IN_PROGRESS]),
     ),
@@ -67,15 +65,13 @@ specs = st.lists(
 )
 @given(specs=specs, format=st.sampled_from([None, FictionFormat.COMIC]))
 def test_public_list_equals_the_list_without_hidden_stories(
-    specs: list[tuple[bool, Sensitivity | None, FictionFormat, str]],
+    specs: list[tuple[bool, FictionFormat, str]],
     format: FictionFormat | None,
 ) -> None:
     Entry.objects.all().delete()
-    for number, (nsfw, override, fmt, status) in enumerate(specs):
-        name = f"Truyện {number} CANARY-PRIVATE" if nsfw or override else f"Truyện {number}"
-        make_fiction(
-            name, format=fmt, nsfw=nsfw, override=override, work=WorkData(status=status or None)
-        )
+    for number, (nsfw, fmt, status) in enumerate(specs):
+        name = f"Truyện {number} CANARY-PRIVATE" if nsfw else f"Truyện {number}"
+        make_fiction(name, format=fmt, nsfw=nsfw, work=WorkData(status=status or None))
 
     def listed(mode: PrivacyMode) -> list[UUID]:
         return [s.pk for s in selectors.list_fiction(mode=mode, format=format)]

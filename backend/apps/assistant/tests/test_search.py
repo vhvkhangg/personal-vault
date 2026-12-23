@@ -407,7 +407,7 @@ def test_hide_during_embedding_recomputes_rank_and_vector_status(public_vector: 
 
     class HideDuringEmbedding:
         def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
-            vault.set_sensitivity(hidden.pk, mode=PRIVATE, override=None, nsfw=True, now=NOW)
+            vault.set_nsfw(hidden.pk, mode=PRIVATE, nsfw=True, now=NOW)
             return [[1.0, 0.0]]
 
     result = search("unmatchedquery", mode=PUBLIC, embedder=HideDuringEmbedding())

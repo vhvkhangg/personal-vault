@@ -13,7 +13,7 @@ from apps.vault.selectors import (
     search_global,
     search_module,
 )
-from apps.vault.tests.factories import PUBLIC_KIND
+from apps.vault.tests.factories import MARKABLE_KIND
 from apps.vault.tests.search_helpers import OTHER_MODULE_KIND, T0, named
 from shared.privacy import PrivacyMode
 
@@ -105,7 +105,7 @@ def test_global_search_groups_by_module_in_order_of_best_result() -> None:
 @pytest.mark.django_db
 def test_global_search_keeps_the_best_50_across_groups() -> None:
     for number in range(GLOBAL_SEARCH_MAX + 1):
-        named(f"Hoa rơi {number}", kind=PUBLIC_KIND if number % 2 else OTHER_MODULE_KIND)
+        named(f"Hoa rơi {number}", kind=MARKABLE_KIND if number % 2 else OTHER_MODULE_KIND)
     result = search_global("hoa rơi", mode=PRIVATE, tag_ids=[])
     assert sum(g.count for g in result.groups) == GLOBAL_SEARCH_MAX
     assert result.more is True

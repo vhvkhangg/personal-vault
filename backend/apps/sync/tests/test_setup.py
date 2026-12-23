@@ -512,7 +512,6 @@ def test_services_refuse_sealing_when_peer_identity_does_not_open_then_recover(
             story.pk,
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
-            private=False,
             now=NOW,
         )
     assert not media_dir.exists() or not list(media_dir.rglob("*"))
@@ -536,7 +535,6 @@ def test_services_refuse_sealing_when_peer_identity_does_not_open_then_recover(
                 story.pk,
                 mode=PrivacyMode.PRIVATE,
                 files=[upload(data=picture_bytes())],
-                private=False,
                 now=NOW,
             )
         )
@@ -562,7 +560,6 @@ def test_first_image_refuses_when_own_identity_file_does_not_open(
             story.pk,
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
-            private=False,
             now=NOW,
         )
     assert not media_dir.exists() or not list(media_dir.rglob("*"))
@@ -576,7 +573,6 @@ def test_first_image_refuses_when_own_identity_file_does_not_open(
                 story.pk,
                 mode=PrivacyMode.PRIVATE,
                 files=[upload(data=picture_bytes())],
-                private=False,
                 now=NOW,
             )
         )
@@ -634,7 +630,6 @@ def test_services_refuse_sealing_when_peer_identity_file_is_unreadable(
             story.pk,
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
-            private=False,
             now=NOW,
         )
     assert media_exc.value.public_message == expected

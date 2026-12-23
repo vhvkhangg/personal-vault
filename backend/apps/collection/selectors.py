@@ -12,7 +12,7 @@ from django.db.models.functions import Coalesce
 from apps.collection.models import Collection, CollectionItem
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 ITEM_ENDS = ("collection", "entry")
 ITEM_COUNT = "item_count"
@@ -45,7 +45,6 @@ class ItemView:
     rank: int
     note: str
     entry: EntryRef
-    entry_sensitivity: Sensitivity
 
 
 def item_rows(*, mode: PrivacyMode) -> QuerySet[CollectionItem]:
@@ -109,15 +108,7 @@ def list_items(collection_id: UUID, *, mode: PrivacyMode) -> list[ItemView]:
         entry = by_id.get(row.entry_id)
         if entry is None:
             continue
-        shown.append(
-            ItemView(
-                row.pk,
-                len(shown) + 1,
-                row.note,
-                EntryRef.from_entry(entry),
-                vault.annotated_sensitivity(entry),
-            )
-        )
+        shown.append(ItemView(row.pk, len(shown) + 1, row.note, EntryRef.from_entry(entry)))
     return shown
 
 

@@ -18,8 +18,8 @@ from apps.feed.tests.factories import (
     source,
 )
 from apps.vault import services as vault
-from apps.vault.models import SyncChange, Tag
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.models import Tag
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 JSON = "application/json"
@@ -43,13 +43,8 @@ def test_sources_and_articles_create_detail_patch_and_page(
     if private_mode:
         unlock(owner)
     mode = PrivacyMode.PRIVATE if private_mode else PrivacyMode.PUBLIC
-    access = {"sensitivity_override": "PRIVATE"} if private_mode else {}
-    source_data = {"names": NAMES, "url": FEED_URL, **access}
-    article_data = {"names": NAMES, "url": ARTICLE_URL, "summary": "Dữ liệu thử", **access}
-    if private_mode:
-        source_data["names"] = article_data["names"] = [
-            {"text": "Mục CANARY-PRIVATE", "language": "vi"}
-        ]
+    source_data = {"names": NAMES, "url": FEED_URL}
+    article_data = {"names": NAMES, "url": ARTICLE_URL, "summary": "Dữ liệu thử"}
     for path, payload, patch in (
         (SOURCES, source_data, {"url": f"{FEED_URL}/new"}),
         (ARTICLES, article_data, {"summary": " Tóm tắt mới ", "published_at": T0.isoformat()}),
@@ -92,14 +87,11 @@ def test_fetch_items_since_source_and_save_use_the_session_mode(
 ) -> None:
     if private_mode:
         unlock(owner)
-        feed = source(
-            url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE",
-            override=Sensitivity.PRIVATE,
-        )  # fmt: skip
+        feed = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
         title = "Tin CANARY-PRIVATE"
     else:
         feed = source()
-        title = "Tin công khai"
+        title = "Tin thường"
     item = rss_item("one", title=title).replace(
         "</item>", "<pubDate>Mon, 14 Dec 2026 18:00:00 GMT</pubDate></item>"
     )
@@ -148,7 +140,7 @@ def test_public_fetch_is_identical_with_hidden_sources_and_hidden_ids_look_missi
     monkeypatch.setattr(adapters, "feed_fetcher", lambda: fake)
     baseline = owner.post(FETCH, {"source_ids": []}, content_type=JSON).json()
     hidden = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
-    saved = article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    saved = article(name="Bài CANARY-PRIVATE", nsfw=True)
     assert owner.post(FETCH, {"source_ids": []}, content_type=JSON).json() == baseline
     assert fake.calls == [(public.url, "", ""), (public.url, "", "")]
     unlock(owner)
@@ -180,9 +172,7 @@ def test_public_fetch_is_identical_with_hidden_sources_and_hidden_ids_look_missi
 def test_feed_module_search_and_dedup_find_names_summary_and_site(owner: Client) -> None:
     feed = source(name="Nguồn thực vật")
     saved = article(name="Bài thực vật", summary="Cẩm nang hoa tím", url="https://hoatim.test/a")
-    article(
-        name="Bài CANARY-PRIVATE", summary="Cẩm nang CANARY-PRIVATE", override=Sensitivity.PRIVATE
-    )
+    article(name="Bài CANARY-PRIVATE", summary="Cẩm nang CANARY-PRIVATE", nsfw=True)
     for term, entry in (
         ("nguồn thực vật", feed),
         ("bài thực vật", saved),
@@ -213,7 +203,7 @@ def test_feed_exports_have_exact_columns_vietnamese_order_and_visible_saved_rows
     from apps.feed import services
 
     services.update_article(saved.pk, mode=PrivacyMode.PUBLIC, now=T0, changes={"published_at": T0})
-    article(name="Tiêu đề CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    article(name="Tiêu đề CANARY-PRIVATE", nsfw=True)
 
     def download(module: str) -> str:
         response = owner.get(f"/api/export/{module}")
@@ -238,29 +228,16 @@ def test_feed_exports_have_exact_columns_vietnamese_order_and_visible_saved_rows
     ("path", "model", "url"),
     [(SOURCES, Source, FEED_URL), (ARTICLES, Article, ARTICLE_URL)],
 )
-def test_create_feed_entries_refuse_unknown_keys_and_create_private_in_one_step(
+def test_create_feed_entries_refuse_unknown_keys_and_the_nsfw_mark(
     owner: Client, path: str, model: type[Source] | type[Article], url: str
 ) -> None:
-    base = {"names": [{"text": "Mục CANARY-PRIVATE", "language": "vi"}], "url": url}
-    pin = owner.post(path, {**base, "sensitivity_override": "PUBLIC"}, content_type=JSON)
-    assert (pin.status_code, pin.json()) == (
-        400,
-        {"detail": vault.PublicModeCanOnlyHide.public_message},
-    )
-    typo = owner.post(path, {**base, "sensitivity_overide": "PRIVATE"}, content_type=JSON)
-    assert typo.status_code == 422
+    for unlocked in (False, True):
+        if unlocked:
+            unlock(owner)
+        for key in ("nsfw", "urls"):
+            body = {"names": NAMES, "url": url, key: True}
+            assert owner.post(path, body, content_type=JSON).status_code == 422
     assert not model.objects.exists()
-
-    unlock(owner)
-    created = owner.post(path, {**base, "sensitivity_override": "PRIVATE"}, content_type=JSON)
-    assert created.status_code == 201
-    entry_id = created.json()["id"]
-    assert created.json()["sensitivity"] == "PRIVATE"
-    record = model.objects.get(pk=entry_id)
-    assert record.sensitivity_override == Sensitivity.PRIVATE
-    assert SyncChange.objects.filter(entity_id=record.pk).count() == 2
-    assert owner.post("/api/privacy/lock").status_code == 204
-    assert owner.get(f"{path}/{entry_id}").status_code == 404
 
 
 def test_http_hides_old_items_after_address_change_until_restored(

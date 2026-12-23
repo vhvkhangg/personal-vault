@@ -1,4 +1,5 @@
-"""Mode-aware reads for wallets, categories and ledger entries."""
+"""Reads for wallets, categories and ledger entries. Finance is never NSFW: wallets and the
+ledger still go through the vault's filter, and a read that touches neither takes no mode."""
 
 from collections import defaultdict
 from collections.abc import Sequence
@@ -18,7 +19,7 @@ _WALLET_TYPE_ORDER = {kind: order for order, kind in enumerate(WalletType.values
 
 
 class CategoryNotFound(vault.NotFoundError):
-    """No category this mode can see with this id."""
+    """No category with this id."""
 
 
 class LedgerEntryNotFound(vault.NotFoundError):
@@ -27,8 +28,6 @@ class LedgerEntryNotFound(vault.NotFoundError):
 
 def wallet_rows(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Wallet]:
     rows = vault.entry_rows(Wallet.objects.select_related("currency"), mode=mode, tag_ids=tag_ids)
-    if mode is not PrivacyMode.PRIVATE:
-        return rows.none()
     entries = ledger_rows(mode=mode)
     return rows.annotate(
         **{
@@ -100,13 +99,12 @@ def currency_options(*, mode: PrivacyMode) -> QuerySet[Currency]:
     return Currency.objects.filter(pk__in=[row.pk for row in visible]).order_by("-common", "code")
 
 
-def category_rows(*, mode: PrivacyMode) -> QuerySet[Category]:
-    rows = Category.objects.all()
-    return rows if mode is PrivacyMode.PRIVATE else rows.none()
+def category_rows() -> QuerySet[Category]:
+    return Category.objects.all()
 
 
-def list_categories(*, mode: PrivacyMode, flow: CategoryFlow | None = None) -> list[Category]:
-    rows = category_rows(mode=mode)
+def list_categories(*, flow: CategoryFlow | None = None) -> list[Category]:
+    rows = category_rows()
     if flow is not None:
         rows = rows.filter(flow=flow)
     by_parent: dict[UUID | None, list[Category]] = defaultdict(list)
@@ -118,18 +116,18 @@ def list_categories(*, mode: PrivacyMode, flow: CategoryFlow | None = None) -> l
     return ordered
 
 
-def ordered_category_rows(*, mode: PrivacyMode) -> QuerySet[Category]:
+def ordered_category_rows() -> QuerySet[Category]:
     """The tree's display order for callers that still need a queryset."""
-    categories = list_categories(mode=mode)
+    categories = list_categories()
     rank = Case(
         *(When(pk=category.pk, then=position) for position, category in enumerate(categories)),
         default=len(categories),
     )
-    return category_rows(mode=mode).alias(tree_order=rank).order_by("tree_order", "pk")
+    return category_rows().alias(tree_order=rank).order_by("tree_order", "pk")
 
 
-def get_category(category_id: UUID, *, mode: PrivacyMode) -> Category:
-    category = category_rows(mode=mode).filter(pk=category_id).first()
+def get_category(category_id: UUID) -> Category:
+    category = category_rows().filter(pk=category_id).first()
     if category is None:
         raise CategoryNotFound
     return category
@@ -139,8 +137,6 @@ def ledger_rows(*, mode: PrivacyMode) -> QuerySet[LedgerEntry]:
     rows = LedgerEntry.objects.select_related(
         "wallet__currency", "to_wallet__currency", "category__parent"
     )
-    if mode is not PrivacyMode.PRIVATE:
-        return rows.none()
     return vault.visible_links(rows, mode=mode, ends=("wallet", "to_wallet"))
 
 
@@ -150,11 +146,11 @@ def list_ledger_entries(
 ) -> QuerySet[LedgerEntry]:  # fmt: skip
     rows = ledger_rows(mode=mode)
     if wallet_id is not None:
-        rows = filter_ledger_wallet(rows, wallet_id, mode=mode)
+        rows = filter_ledger_wallet(rows, wallet_id)
     if flow is not None:
         rows = rows.filter(flow=flow)
     if category_id is not None:
-        rows = filter_ledger_category(rows, category_id, mode=mode)
+        rows = filter_ledger_category(rows, category_id)
     if date_from is not None:
         rows = rows.filter(occurred_on__gte=date_from)
     if date_to is not None:
@@ -169,24 +165,18 @@ def get_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> LedgerEntry:
     return entry
 
 
-def wallet_currency(wallet_id: UUID, *, mode: PrivacyMode) -> UUID | None:
+def wallet_currency(wallet_id: UUID) -> UUID | None:
     """Stored currency for sync checks, including trashed wallets."""
-    if mode is not PrivacyMode.PRIVATE:
-        return None
     return Wallet.objects.filter(pk=wallet_id).values_list("currency_id", flat=True).first()
 
 
-def wallet_has_entries(wallet_id: UUID, *, mode: PrivacyMode) -> bool:
+def wallet_has_entries(wallet_id: UUID) -> bool:
     """Whether any transaction names this wallet on either side, visible or not."""
-    if mode is not PrivacyMode.PRIVATE:
-        return False
     return LedgerEntry.objects.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id)).exists()
 
 
-def wallet_entry_dates(wallet_id: UUID, *, mode: PrivacyMode) -> date | None:
+def wallet_entry_dates(wallet_id: UUID) -> date | None:
     """Earliest transaction for guards, including transfers to or from trashed wallets."""
-    if mode is not PrivacyMode.PRIVATE:
-        return None
     return (
         LedgerEntry.objects.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id))
         .order_by("occurred_on")
@@ -195,10 +185,8 @@ def wallet_entry_dates(wallet_id: UUID, *, mode: PrivacyMode) -> date | None:
     )
 
 
-def categories_with_ledger_entries(category_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[UUID]:
-    """Include hidden entries because their category is protected too."""
-    if mode is not PrivacyMode.PRIVATE:
-        return set()
+def categories_with_ledger_entries(category_ids: Sequence[UUID]) -> set[UUID]:
+    """Entries of trashed wallets count too: their category is protected as well."""
     return {
         category_id
         for category_id in LedgerEntry.objects.filter(category_id__in=category_ids)
@@ -226,8 +214,6 @@ def _ledger_sum(
 def with_ledger_wallet_names(
     rows: QuerySet[LedgerEntry], *, mode: PrivacyMode
 ) -> QuerySet[LedgerEntry]:
-    if mode is not PrivacyMode.PRIVATE:
-        return rows.none()
     wallets = wallet_rows(mode=mode)
     return rows.annotate(
         **{
@@ -241,25 +227,13 @@ def with_ledger_wallet_names(
     )
 
 
-def filter_ledger_wallet(
-    rows: QuerySet[LedgerEntry], wallet_id: UUID, *, mode: PrivacyMode
-) -> QuerySet[LedgerEntry]:
-    if mode is not PrivacyMode.PRIVATE:
-        return rows.none()
+def filter_ledger_wallet(rows: QuerySet[LedgerEntry], wallet_id: UUID) -> QuerySet[LedgerEntry]:
     return rows.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id))
 
 
-def filter_ledger_category(
-    rows: QuerySet[LedgerEntry], category_id: UUID, *, mode: PrivacyMode
-) -> QuerySet[LedgerEntry]:
-    if mode is not PrivacyMode.PRIVATE:
-        return rows.none()
+def filter_ledger_category(rows: QuerySet[LedgerEntry], category_id: UUID) -> QuerySet[LedgerEntry]:
     return rows.filter(Q(category_id=category_id) | Q(category__parent_id=category_id))
 
 
-def ledger_category_options(*, mode: PrivacyMode) -> QuerySet[Category]:
-    return (
-        ordered_category_rows(mode=mode)
-        .select_related("parent")
-        .order_by("flow", F("tree_order"), "pk")
-    )
+def ledger_category_options() -> QuerySet[Category]:
+    return ordered_category_rows().select_related("parent").order_by("flow", F("tree_order"), "pk")

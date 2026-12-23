@@ -49,7 +49,7 @@ from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -143,7 +143,7 @@ def _push_four_and_backup(
     _setup_laptop(peer_db)
     _load_db(empty_db)
 
-    story = make_fiction("Truyện gốc CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện gốc CANARY-PRIVATE")
     day_before = NOW - timedelta(days=1)
     assert services.sync_now(now=day_before - timedelta(hours=1)).sent == 1
     for number in range(2, 5):
@@ -743,7 +743,7 @@ def test_late_pull_does_not_bring_a_closed_number_back(
     monkeypatch: pytest.MonkeyPatch,
     race: str,
 ) -> None:
-    story = make_fiction("Truyện kéo trễ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện kéo trễ CANARY-PRIVATE")
     record = record_now(ENTRY_ENTITY, story.pk)
     assert record is not None
     record["entry"]["nsfw"] = True
@@ -803,10 +803,8 @@ def test_restore_copy_whose_sequence_was_given_up_resends_records_to_laptop(
     _setup_laptop(peer_db)
     _load_db(empty_db)
 
-    story_x = make_fiction(
-        "Truyện X gửi lại từ bản sao lưu CANARY-PRIVATE", override=Sensitivity.PUBLIC
-    )
-    story_y = make_fiction("Truyện Y ẩn ở nhánh cũ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X gửi lại từ bản sao lưu CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y ẩn ở nhánh cũ CANARY-PRIVATE")
     two_days_ago = NOW - timedelta(days=2)
     yesterday = NOW - timedelta(days=1)
     assert services.sync_now(now=two_days_ago).sent == 1
@@ -832,7 +830,7 @@ def test_restore_copy_whose_sequence_was_given_up_resends_records_to_laptop(
     _lose_live_db(restore_files, empty_db)
     assert services.restore_backup(k0, now=NOW)
     _load_db(restore_files)
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
     fresh_one = fresh_sequence(NOW, known=1)
     assert services.sync_now(now=NOW).sent == fresh_one
     assert _read_bundle(drive, "desktop", fresh_one).gives_up == 2
@@ -930,15 +928,13 @@ def test_concurrent_pull_receiving_five_prevents_other_pull_giving_up_five_unapp
     monkeypatch: pytest.MonkeyPatch,
     phase: str,
 ) -> None:
-    story_five = make_fiction(
-        "Truyện gói năm đồng thời CANARY-PRIVATE", override=Sensitivity.PUBLIC
-    )
+    story_five = make_fiction("Truyện gói năm đồng thời CANARY-PRIVATE")
     record_five = record_now(ENTRY_ENTITY, story_five.pk)
     assert record_five is not None
     item_five = item(ENTRY_ENTITY, story_five.pk, base=None, rev=story_five.rev, record=record_five)
     forget(story_five.pk)
 
-    story_six = make_fiction("Truyện gói sáu đồng thời CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_six = make_fiction("Truyện gói sáu đồng thời CANARY-PRIVATE")
     record_six = record_now(ENTRY_ENTITY, story_six.pk)
     assert record_six is not None
     item_six = item(ENTRY_ENTITY, story_six.pk, base=None, rev=story_six.rev, record=record_six)
@@ -1234,8 +1230,8 @@ def test_restore_k1_with_absent_waiting_two_while_drive_hides_f_resends_x_under_
     _setup_laptop(peer_db)
     _load_db(empty_db)
 
-    story_x = make_fiction("Truyện X chờ gửi bị che F CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y ẩn trong F CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X chờ gửi bị che F CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y ẩn trong F CANARY-PRIVATE")
     earlier = NOW - timedelta(days=1)
     assert services.sync_now(now=earlier).sent == 1
     k0 = services.list_backups()[0].name
@@ -1266,7 +1262,7 @@ def test_restore_k1_with_absent_waiting_two_while_drive_hides_f_resends_x_under_
     _lose_live_db(restore_files, empty_db)
     assert services.restore_backup(k0, now=NOW)
     _load_db(restore_files)
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
     f1 = fresh_sequence(NOW, known=1)
     assert services.sync_now(now=NOW).sent == f1
     f1_path = drive / bundle.bundle_file_name("desktop", f1)
@@ -1317,12 +1313,10 @@ def test_restore_k1_with_absent_waiting_two_while_drive_hides_f_resends_x_under_
     assert not SyncProblem.objects.exists()
 
 
-@pytest.mark.parametrize("how", ["nsfw", "private"])
 def test_dropped_waiting_bundle_carrying_hide_delivers_record_hidden_to_laptop(
     restore_files: Path,
     drive: Path,
     monkeypatch: pytest.MonkeyPatch,
-    how: str,
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
     peer_db = restore_files.with_name("peer.sqlite3")
@@ -1331,7 +1325,7 @@ def test_dropped_waiting_bundle_carrying_hide_delivers_record_hidden_to_laptop(
     _setup_laptop(peer_db)
     _load_db(empty_db)
 
-    story = make_fiction("Truyện ẩn trong gói chờ CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện ẩn trong gói chờ CANARY-PRIVATE")
     assert services.sync_now(now=NOW - timedelta(days=1)).sent == 1
     _save_db(restore_files)
 
@@ -1341,14 +1335,7 @@ def test_dropped_waiting_bundle_carrying_hide_delivers_record_hidden_to_laptop(
     _save_db(peer_db)
 
     _load_db(restore_files)
-    if how == "nsfw":
-        vault.set_sensitivity(
-            story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW
-        )
-    else:
-        vault.set_sensitivity(
-            story.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=NOW
-        )
+    vault.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW)
 
     class RefuseTwo(adapters.SyncFolder):
         def write_new(self, name: str, data: bytes) -> None:
@@ -1377,11 +1364,7 @@ def test_dropped_waiting_bundle_carrying_hide_delivers_record_hidden_to_laptop(
     _load_db(peer_db)
     assert services.sync_now(now=NOW).applied == 1
     assert not list_fiction(mode=PUBLIC).filter(pk=story.pk).exists()
-    peer_story = Entry.objects.get(pk=story.pk)
-    assert peer_story.nsfw is (how == "nsfw")
-    assert peer_story.sensitivity_override == (
-        Sensitivity.PUBLIC if how == "nsfw" else Sensitivity.PRIVATE
-    )
+    assert Entry.objects.get(pk=story.pk).nsfw
     assert _synced_snapshot() == expected_synced
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
     assert not SyncProblem.objects.exists()
@@ -1449,9 +1432,8 @@ def test_restore_newest_backup_with_absent_n_causes_no_conflict_when_laptop_edit
     assert not SyncProblem.objects.exists()
 
 
-@pytest.mark.parametrize("how", ["private", "nsfw"])
 def test_send_back_of_a_hidden_ancestor_after_a_local_unhide_is_skipped(
-    restore_files: Path, drive: Path, how: str
+    restore_files: Path, drive: Path
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
     peer_db = restore_files.with_name("peer.sqlite3")
@@ -1461,11 +1443,7 @@ def test_send_back_of_a_hidden_ancestor_after_a_local_unhide_is_skipped(
     _load_db(empty_db)
 
     # Desktop creates hidden X (r1) and pushes bundle 1: newest push backup holds waiting 1.
-    story_x = make_fiction(
-        "Truyện X ẩn gửi lại sau khi bỏ ẩn CANARY-PRIVATE",
-        override=Sensitivity.PRIVATE if how == "private" else Sensitivity.PUBLIC,
-        nsfw=how == "nsfw",
-    )
+    story_x = make_fiction("Truyện X ẩn gửi lại sau khi bỏ ẩn CANARY-PRIVATE", nsfw=True)
     r1 = story_x.rev
     assert services.sync_now(now=NOW).sent == 1
     newest = services.list_backups()[0].name
@@ -1489,7 +1467,7 @@ def test_send_back_of_a_hidden_ancestor_after_a_local_unhide_is_skipped(
     assert services.sync_now(now=t1).sent == fresh_seq
     _save_db(restore_files)
 
-    # Laptop applies fresh_seq (gives_up=1) and sends back r1 (PRIVATE or NSFW).
+    # Laptop applies fresh_seq (gives_up=1) and sends back r1 (NSFW).
     _load_db(peer_db)
     assert services.sync_now(now=t1).applied == 1
     assert services.sync_now(now=t1).sent == 1
@@ -1498,7 +1476,7 @@ def test_send_back_of_a_hidden_ancestor_after_a_local_unhide_is_skipped(
     # Before pulling the send-back, desktop unhides X (r2, PUBLIC) and pushes r2.
     t2 = NOW + timedelta(seconds=10)
     _load_db(restore_files)
-    vault.set_sensitivity(story_x.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=t2)
+    vault.set_nsfw(story_x.pk, mode=PRIVATE, nsfw=False, now=t2)
     r2 = Entry.objects.get(pk=story_x.pk).rev
     assert r2 != r1
     assert services.push(now=t2) == fresh_seq + 1
@@ -1513,6 +1491,6 @@ def test_send_back_of_a_hidden_ancestor_after_a_local_unhide_is_skipped(
     for database in (restore_files, peer_db):
         _load_db(database)
         here = Entry.objects.get(pk=story_x.pk)
-        assert (here.rev, here.sensitivity_override, here.nsfw) == (r2, Sensitivity.PUBLIC, False)
+        assert (here.rev, here.nsfw) == (r2, False)
         assert not Conflict.objects.exists()
         assert not SyncProblem.objects.exists()

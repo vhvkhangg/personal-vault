@@ -54,7 +54,7 @@ from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryTag, NameLanguage, SyncChange, Tag
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 PUBLIC = PrivacyMode.PUBLIC
@@ -157,10 +157,10 @@ def test_peer_story_delete_with_new_or_edited_image_is_held_and_resolves(
     _, desktop_db, laptop_db = two_machines
 
     # Shared starting state: a public story (and an image for edited_both_knew).
-    story = make_fiction("Truyện có ảnh mới CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện có ảnh mới CANARY-PRIVATE")
     if case == "edited_both_knew":
         [photo] = media_services.add_media(
-            story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+            story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
         )
     else:
         photo = None
@@ -177,11 +177,11 @@ def test_peer_story_delete_with_new_or_edited_image_is_held_and_resolves(
     _switch(laptop_db, desktop_db)
     if case == "edited_both_knew":
         assert photo is not None
-        media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
         assert services.push(now=NOW) == 2
     else:
         [photo] = media_services.add_media(
-            story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+            story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
         )
         if case == "sent_not_received":
             assert services.push(now=NOW) == 2
@@ -204,9 +204,8 @@ def test_peer_story_delete_with_new_or_edited_image_is_held_and_resolves(
     assert Entry.objects.filter(pk=story.pk).exists()
     assert Media.objects.filter(pk=photo.pk).exists()
     assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    made_private_here = case == "edited_both_knew"
     shown = [shown.pk for shown in media_selectors.list_media(story.pk, mode=PUBLIC)]
-    assert shown == ([] if made_private_here else [photo.pk])
+    assert shown == [photo.pk]
 
     if resolution == "keep":
         services.keep_here(conflict.pk, mode=PRIVATE, seen=_seen(conflict), now=NOW)
@@ -258,7 +257,7 @@ def test_peer_story_delete_with_new_or_edited_image_is_held_and_resolves(
 def test_peer_resolution_closing_deleted_with_new_resends_dependents(desktop: Path) -> None:
     story = make_fiction("Truyện gửi lại ảnh khi máy kia giải quyết CANARY-PRIVATE")
     [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     gone = item(
         ENTRY_ENTITY,
@@ -310,15 +309,13 @@ def test_delete_of_story_with_image_both_know_or_edited_on_laptop_applies(
     _, desktop_db, laptop_db = two_machines
 
     story = make_fiction("Truyện hai máy đều biết ảnh")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     assert services.sync_now(now=NOW).sent == 1
 
     _switch(desktop_db, laptop_db)
     assert services.sync_now(now=NOW).applied == 1
     if edited_on_laptop:
-        media_services.set_private(photo.pk, mode=PRIVATE, private=True)  # never pushed
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)  # never pushed
     vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
     vault.purge_entry(story.pk, mode=PRIVATE)
     assert services.sync_now(now=NOW).sent == 1
@@ -339,9 +336,7 @@ def test_image_and_story_deleted_in_one_bundle_apply_without_a_hold(
     desktop: Path, story_first: bool
 ) -> None:
     story = make_fiction("Truyện và ảnh xóa cùng gói")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     photo_del = item(
         MEDIA_ENTITY, photo.pk, base=photo.rev, rev=new_id(), record=None,
         operation="tombstone", took=[],
@@ -366,7 +361,7 @@ def test_image_moved_to_another_entry_and_old_story_deleted_in_one_bundle(
     old_story = make_fiction("Truyện cũ")
     new_story = make_fiction("Truyện mới")
     [photo] = media_services.add_media(
-        old_story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
+        old_story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())]
     )
     moved_record = record_now(MEDIA_ENTITY, photo.pk)
     assert moved_record is not None
@@ -459,7 +454,7 @@ def test_account_given_a_holder_deleted_on_laptop_has_no_conflict_on_either_mach
 ) -> None:
     _, desktop_db, laptop_db = two_machines
 
-    platform = people.create_platform(mode=PRIVATE, name="Nền tảng thử")
+    platform = people.create_platform(name="Nền tảng thử")
     person = make_person("Chủ tài khoản sẽ xóa")
     account = people.create_account(
         mode=PRIVATE,
@@ -554,7 +549,7 @@ def test_restore_after_holder_delete_when_peer_kept_holder_preserves_holder_on_b
 ) -> None:
     _, desktop_db, laptop_db = two_machines
 
-    platform = people.create_platform(mode=PRIVATE, name="Nền tảng khôi phục")
+    platform = people.create_platform(name="Nền tảng khôi phục")
     person = make_person("Người giữ lại")
     account = people.create_account(
         mode=PRIVATE,
@@ -611,7 +606,7 @@ def test_two_deletes_with_different_lists_resend_and_send_back_carry_current_lis
     # Delete 1 on desktop: takes photo_a.
     story = make_fiction("Truyện xóa hai lần")
     [photo_a] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="red"))], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="red"))]
     )
     assert services.sync_now(now=NOW).sent == 1
 
@@ -631,7 +626,7 @@ def test_two_deletes_with_different_lists_resend_and_send_back_carry_current_lis
     services.keep_here(conflict.pk, mode=PRIVATE, seen=_seen(conflict), now=NOW)
     media_services.delete_media(photo_a.pk, mode=PRIVATE)
     [photo_b] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="blue"))], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="blue"))]
     )
     assert services.sync_now(now=NOW).sent is not None
 
@@ -663,7 +658,7 @@ def test_send_back_uses_sync_tombstone_before_older_outbox_and_keeps_received_re
     # Local delete 1 in outbox took photo_a.
     story = make_fiction("Truyện send-back")
     [photo_a] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="red"))], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="red"))]
     )
     story_saved = record_now(ENTRY_ENTITY, story.pk)
     assert story_saved is not None
@@ -734,9 +729,7 @@ def test_send_back_uses_sync_tombstone_before_older_outbox_and_keeps_received_re
 @pytest.mark.django_db
 def test_keep_here_of_absent_record_reuses_current_tombstone_list(desktop: Path) -> None:
     story = make_fiction("Truyện giữ xóa vắng mặt")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     saved = record_now(ENTRY_ENTITY, story.pk)
     assert saved is not None
     base_rev = story.rev
@@ -780,7 +773,7 @@ def test_keep_here_of_absent_record_reuses_sync_tombstone_over_older_outbox(
     # Outbox has older T1 (took photo_a); sync.Tombstone has current T2 (took photo_b).
     story = make_fiction("Truyện giữ xóa từ Tombstone")
     [photo_a] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="red"))], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="red"))]
     )
     saved = record_now(ENTRY_ENTITY, story.pk)
     assert saved is not None
@@ -888,9 +881,7 @@ def test_restore_goes_through_when_laptop_deleted_image_and_we_deleted_story(
     drive, desktop_db, laptop_db = two_machines
 
     story = make_fiction("Truyện khôi phục sau xóa ảnh bên kia")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     assert services.sync_now(now=NOW).sent == 1
     backup_name = services.backup_now(now=NOW)
 
@@ -927,9 +918,7 @@ def test_restore_between_unsent_image_and_story_delete_goes_through_and_sends_no
 
     story = make_fiction("Truyện có ảnh chưa gửi trước khi xóa")
     assert services.sync_now(now=NOW).sent == 1
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     # Backup taken while image is unsent.
     backup_name = services.backup_now(now=NOW)
 
@@ -1001,7 +990,7 @@ def test_restore_holds_waiting_own_delete_when_image_added_after_restore(
 
     # After restore, owner adds a new image to the story (unsent or already pushed in desktop-3).
     [new_photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     if send_new_image:
         pushed = services.push(now=NOW)
@@ -1034,7 +1023,7 @@ def test_confirmation_page_shows_counts_and_is_stale_when_new_here_changes(
     person = make_person("Người có ảnh và quan hệ CANARY-PRIVATE", role=PersonRole.CREATOR)
     friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.CREATOR)
     [photo] = media_services.add_media(
-        person.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        person.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
     gone = item(
@@ -1078,17 +1067,15 @@ def test_confirmation_page_shows_counts_and_is_stale_when_new_here_changes(
             person.pk,
             mode=PRIVATE,
             files=[upload(data=picture_bytes(color="green"))],
-            private=False,
         )
     elif mutation == "edited":
-        media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
     else:  # swapped: same count (1 image), different image
         media_services.delete_media(photo.pk, mode=PRIVATE)
         media_services.add_media(
             person.pk,
             mode=PRIVATE,
             files=[upload(data=picture_bytes(color="yellow"))],
-            private=False,
         )
 
     with pytest.raises(services.ConflictStale):
@@ -1106,9 +1093,7 @@ def test_legacy_conflict_without_took_key_is_retried_and_resolved(desktop: Path)
         ENTRY_ENTITY, story.pk, base=story.rev, rev=new_id(), record=None,
         operation="tombstone", took=[],
     )  # fmt: skip
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     deliver(desktop, [gone])
     services.apply_received(now=NOW)
     conflict = _open_conflict(story.pk)
@@ -1269,7 +1254,7 @@ def test_malformed_took_lists_refuse_the_bundle(
 def test_took_list_never_appears_in_logs(desktop: Path, caplog: pytest.LogCaptureFixture) -> None:
     story = make_fiction("Truyện kiểm tra log CANARY-PRIVATE")
     [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     photo_id, photo_rev = str(photo.pk), str(photo.rev)
     gone = item(
@@ -1307,7 +1292,6 @@ def test_deleting_a_record_that_took_300_others_uses_bounded_queries(desktop: Pa
             Media(
                 entry_id=story.pk,
                 is_primary=False,
-                is_private=False,
                 key=new_id(),
                 content_type=ContentType.PNG,
                 size=100,
@@ -1501,9 +1485,7 @@ def test_held_image_whose_rev_is_not_in_delete_list_stays_open(
 ) -> None:
     """Finding 3(b): a tombstone's took list only closes conflicts whose held rev is listed."""
     story = make_fiction("Truyện giữ xung đột ảnh khác rev")
-    [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-    )
+    [photo] = media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     photo_record = record_now(MEDIA_ENTITY, photo.pk)
     assert photo_record is not None
     listed_rev = photo.rev
@@ -1668,9 +1650,7 @@ def test_held_peer_delete_closes_after_owner_purges_story_here(
     if kind == ConflictKind.DELETED_THERE:
         vault.set_rating(story.pk, mode=PRIVATE, rating=6, now=NOW)
     else:
-        media_services.add_media(
-            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
-        )
+        media_services.add_media(story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())])
     assert services.pull(now=NOW) == 1
     assert services.apply_received(now=NOW) == 1
     assert _open_conflict(story.pk).kind == kind
@@ -1698,14 +1678,14 @@ def test_taking_story_delete_closes_both_edited_image_conflict(
 
     story = make_fiction("Truyện có ảnh cả hai sửa CANARY-PRIVATE")
     [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     assert services.sync_now(now=NOW).sent == 1
 
     # Laptop edits photo (pushes laptop-1), then deletes story (pushes laptop-2).
     _switch(desktop_db, laptop_db)
     assert services.sync_now(now=NOW).applied == 1
-    media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+    media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
     assert services.sync_now(now=NOW).sent == 1
     vault.trash_entry(story.pk, mode=PRIVATE, now=NOW)
     vault.purge_entry(story.pk, mode=PRIVATE)
@@ -1744,13 +1724,12 @@ def test_delete_list_does_not_close_conflict_of_record_still_present_here(
     old_story = make_fiction("Truyện cũ sẽ xóa")
     new_story = make_fiction("Truyện giữ ảnh")
     [photo] = media_services.add_media(
-        old_story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())], private=False
+        old_story.pk, mode=PRIVATE, files=[upload(data=picture_bytes())]
     )
     base_photo_rev = photo.rev
     peer_photo_rec = record_now(MEDIA_ENTITY, photo.pk)
     assert peer_photo_rec is not None
     peer_photo_rev = new_id()
-    peer_photo_rec["row"]["is_private"] = True
     peer_photo_rec["row"]["is_primary"] = False
 
     # Move photo to new_story here (and edit rev) so it is NOT deleted with old_story.

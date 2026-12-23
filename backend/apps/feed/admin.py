@@ -1,4 +1,4 @@
-"""The PRIVATE-mode feed reader and editors."""
+"""The feed reader and editors."""
 
 from __future__ import annotations
 
@@ -131,8 +131,6 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
             now=vault.clock.now(),
             names=[vault.NewName(data["name"], NameLanguage.VI)],
             url=data["url"],
-            nsfw=data["nsfw"],
-            sensitivity_override=data["sensitivity_override"] or None,
         )
 
     def _fetch_saved(self, request: HttpRequest, source_id: UUID) -> None:
@@ -371,6 +369,4 @@ class ArticleAdmin(EntryAdminMixin, ArticleAdminBase):
             url=data["url"],
             summary=data["summary"],
             published_at=data["published_at"],
-            nsfw=data["nsfw"],
-            sensitivity_override=data["sensitivity_override"] or None,
         )

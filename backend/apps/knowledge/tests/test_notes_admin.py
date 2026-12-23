@@ -7,6 +7,7 @@ from django.test import Client, RequestFactory
 from apps.vault import services as vault
 from apps.vault.models import NAME_MAX_LENGTH, Entry, SyncChange, Tag, TagGroup
 from apps.vault.services import InvalidName
+from apps.vault.tests.factories import force_nsfw
 from shared.privacy import PrivacyMode
 from tests.helpers import change_token, form_token, make_owner_client, unlock
 
@@ -31,7 +32,7 @@ def test_admin_create_and_edit_walkthrough(owner: Client) -> None:
     group = TagGroup.objects.get(name="Chủ đề")
     food = vault.create_tag(group.pk, mode=PRIVATE, name="ẩm thực")
     form = owner.get(ADD).context["adminform"].form
-    assert list(form.fields) == ["name", "body", "tags", "favorite", "nsfw", "sensitivity_override"]
+    assert list(form.fields) == ["name", "body", "tags", "favorite"]
     assert form.fields["name"].label == "Tiêu đề"
     assert form.fields["name"].widget.attrs["maxlength"] == NAME_MAX_LENGTH
     assert form.fields["body"].widget.attrs["rows"] == 20
@@ -149,7 +150,8 @@ def test_tag_filter_only_offers_visible_ids_and_invalid_values_give_no_rows(owne
     from apps.vault.admin_kit import TagFilter
 
     visible = make_note()
-    hidden = make_note("Ghi chú CANARY-PRIVATE", nsfw=True)
+    hidden = make_note("Ghi chú CANARY-PRIVATE")
+    force_nsfw(hidden)
     he, be = [Tag.objects.get(name=name).pk for name in ("HE", "BE")]
     vault.tag_entry(visible.pk, he, mode=PRIVATE, now=T0)
     vault.tag_entry(hidden.pk, be, mode=PRIVATE, now=T0)
@@ -159,7 +161,9 @@ def test_tag_filter_only_offers_visible_ids_and_invalid_values_give_no_rows(owne
     notes = NoteAdmin(Note, admin.site)
     for tag_id, expected in [(str(he), [visible]), (str(be), []), ("invalid", [])]:
         tag_filter = TagFilter(request, {"tag": [tag_id]}, Note, notes)
-        assert list(tag_filter.lookup_choices) == [(str(he), "Kết thúc · HE")]
+        offered = dict(tag_filter.lookup_choices)
+        assert offered[str(he)] == "Kết thúc · HE"
+        assert str(be) not in offered  # only on an NSFW entry
         assert list(tag_filter.queryset(request, notes.get_queryset(request))) == expected
     assert "Kết thúc · BE" in owner.get(LIST, {"tag": str(be)}).content.decode()
     assert "Ghi chú CANARY-PRIVATE" not in owner.get(LIST, {"tag": str(he)}).content.decode()

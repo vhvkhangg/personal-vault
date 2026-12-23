@@ -9,7 +9,7 @@ from uuid import UUID
 from django.db.models import Count, Q, QuerySet
 
 from apps.vault.models import Entry, EntryTag, Tag, TagGroup
-from apps.vault.selectors.visibility import NotFoundError, get_entry, visible
+from apps.vault.selectors.visibility import NotFoundError, get_entry, visible, visible_children
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name, vietnamese_sort_key
 
@@ -32,23 +32,31 @@ class TagGroupView:
 def _visible_tags(*, mode: PrivacyMode) -> QuerySet[Tag]:
     """The one place that decides which tags a mode may see.
 
-    PRIVATE: every tag. PUBLIC: only tags a visible entry has, because a tag's name
-    alone could say something private (derived-data rule, docs/privacy.md).
+    PRIVATE: every tag. PUBLIC: all but those that sit only on NSFW entries, in the trash
+    or not, because such a name alone could say what they are (docs/privacy.md → The
+    rule). A tag used nowhere shows, so a new tag does not seem lost.
     """
     if mode is PrivacyMode.PRIVATE:
         return Tag.objects.all()
-    visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
+    shown = visible_children(EntryTag.objects.all(), mode=mode)
+    on_nsfw = EntryTag.objects.filter(entry__nsfw=True)
     return Tag.objects.filter(
-        pk__in=EntryTag.objects.filter(entry__in=visible_ids).values("tag_id")
+        Q(pk__in=shown.values("tag_id")) | ~Q(pk__in=on_nsfw.values("tag_id"))
+    )
+
+
+def _visible_groups(*, mode: PrivacyMode) -> QuerySet[TagGroup]:
+    """PRIVATE: every group. PUBLIC: all but those that have tags and none it may see."""
+    if mode is PrivacyMode.PRIVATE:
+        return TagGroup.objects.all()
+    return TagGroup.objects.filter(
+        Q(pk__in=_visible_tags(mode=mode).values("group_id"))
+        | ~Q(pk__in=Tag.objects.values("group_id"))
     )
 
 
 def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
-    """Groups in order, with the tags the mode may see and their visible counts.
-
-    PRIVATE lists every group. PUBLIC lists only groups with a tag it may see: a group
-    name can be private too (owner, 2026-11-25).
-    """
+    """Groups the mode may see, in order, with their visible tags and visible counts."""
     visible_ids = visible(Entry.objects.all(), mode=mode).values("pk")
     tags = sorted(
         _visible_tags(mode=mode).annotate(
@@ -59,10 +67,9 @@ def list_tag_groups(*, mode: PrivacyMode) -> list[TagGroupView]:
     by_group: dict[UUID, list[TagView]] = {}
     for tag in tags:
         by_group.setdefault(tag.group_id, []).append(TagView(tag.id, tag.name, tag.visible_count))
-    groups = TagGroup.objects.all()
-    if mode is not PrivacyMode.PRIVATE:
-        groups = groups.filter(pk__in=_visible_tags(mode=mode).values("group_id"))
-    ordered = sorted(groups, key=lambda g: (g.position, vietnamese_sort_key(g.name)))
+    ordered = sorted(
+        _visible_groups(mode=mode), key=lambda g: (g.position, vietnamese_sort_key(g.name))
+    )
     return [
         TagGroupView(group.id, group.name, group.single_choice, by_group.get(group.id, []))
         for group in ordered
@@ -108,6 +115,17 @@ def get_tag(tag_id: UUID, *, mode: PrivacyMode) -> Tag:
     if tag is None:
         raise TagNotFound
     return tag
+
+
+class GroupNotFound(NotFoundError):
+    """No tag group with this id is visible in this mode (hidden and missing look alike)."""
+
+
+def get_tag_group(group_id: UUID, *, mode: PrivacyMode) -> TagGroup:
+    group = _visible_groups(mode=mode).filter(pk=group_id).first()
+    if group is None:
+        raise GroupNotFound
+    return group
 
 
 def _having_tags[M: Entry](

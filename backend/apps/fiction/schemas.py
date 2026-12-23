@@ -6,7 +6,6 @@ from pydantic import ConfigDict, Field
 from apps.fiction.models import CHAPTERS_MAX, Fiction, FictionFormat
 from apps.vault.models import ProgressStatus, ReleaseStatus
 from apps.vault.schemas import EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class FictionIn(Schema):
@@ -16,7 +15,6 @@ class FictionIn(Schema):
     format: FictionFormat
     chapter_count: int | None = Field(None, ge=0, le=CHAPTERS_MAX)
     nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None
@@ -27,7 +25,7 @@ class FictionIn(Schema):
 
 
 class FictionPatch(Schema):
-    """Only the keys sent are changed; sensitivity has its own vault service."""
+    """Only the keys sent are changed; the NSFW mark has its own vault service."""
 
     format: FictionFormat | None = None
     chapter_count: int | None = Field(None, ge=0, le=CHAPTERS_MAX)

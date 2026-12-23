@@ -24,7 +24,6 @@ from apps.people.selectors import (
     Prefill,
 )
 from apps.vault.schemas import EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class PersonIn(Schema):
@@ -33,7 +32,6 @@ class PersonIn(Schema):
     names: list[NameIn] = Field(max_length=20)
     role: PersonRole
     nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
     country: UUID | None = None
     gender: Gender | None = None
     birth_year: int | None = None
@@ -45,7 +43,7 @@ class PersonIn(Schema):
 
 
 class PersonPatch(Schema):
-    """Only the keys sent are changed; sensitivity has its own vault service."""
+    """Only the keys sent are changed; the NSFW mark has its own vault service."""
 
     role: PersonRole | None = None
     country: UUID | None = None
@@ -139,12 +137,11 @@ class AccountIn(Schema):
     person: UUID | None = None
     note: str = ""
     nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
     decision: DecisionIn | None = None  # the first follow decision, in the same step
 
 
 class AccountPatch(Schema):
-    """Only the keys sent are changed; sensitivity has its own vault service."""
+    """Only the keys sent are changed; the NSFW mark has its own vault service."""
 
     platform: UUID | None = None
     handle: str | None = None
@@ -235,8 +232,8 @@ class PrefillOut(Schema):
 
 class CheckOut(Schema):
     matches: list[AccountMatchOut]
-    private_exact: bool
-    private_similar: bool
+    nsfw_exact: bool
+    nsfw_similar: bool
     message: str | None
     prefill: PrefillOut | None
 
@@ -246,7 +243,7 @@ class CreditIn(Schema):
     role: CreditRole
     character: str = Field("", max_length=CHARACTER_MAX_LENGTH * 2)  # the rule: the service's
     # A rank among the credits this mode sees (1 is the first), as answers show it;
-    # after the last one when left out or past the end. Another place needs PRIVATE mode.
+    # after the last one when left out or past the end. Another place needs the PIN.
     position: int | None = None
 
 
@@ -255,7 +252,7 @@ class CreditPatch(Schema):
 
     role: CreditRole | None = None
     character: str | None = Field(None, max_length=CHARACTER_MAX_LENGTH * 2)
-    position: int | None = None  # a rank, as answers show it; a move needs PRIVATE mode
+    position: int | None = None  # a rank, as answers show it; a move needs the PIN
 
 
 class WorkRefOut(Schema):

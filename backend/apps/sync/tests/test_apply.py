@@ -50,7 +50,7 @@ from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
@@ -90,9 +90,7 @@ def _applied() -> list[int]:
 def test_fetch_after_a_synced_source_move_keeps_validators_with_the_old_address(
     desktop: Path,
 ) -> None:
-    original = source(
-        url="https://before.test/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True
-    )
+    original = source(url="https://before.test/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE")
     prior = FakeFetcher(
         {
             original.url: FetchAnswer(200, rss(rss_item("old")), '"CANARY-PRIVATE"', "old date"),
@@ -213,12 +211,12 @@ def test_a_peer_upsert_that_is_an_ancestor_of_the_local_rev_is_stale(desktop: Pa
 @pytest.mark.django_db
 def test_a_conflict_without_a_hide_changes_nothing_here(desktop: Path) -> None:
     story = make_fiction()
-    _, edit = _laptop_edit(story.pk, rating=5, sensitivity_override=Sensitivity.PUBLIC)
-    vault.set_sensitivity(story.pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=T0)
+    _, edit = _laptop_edit(story.pk, rating=5, nsfw=False)
+    vault.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=T0)
     deliver(desktop, [edit])
     services.apply_received(now=NOW)
     here = Entry.objects.get(pk=story.pk)
-    assert here.sensitivity_override == Sensitivity.PRIVATE  # never un-hidden by a conflict
+    assert here.nsfw  # never un-hidden by a conflict
     assert story.pk not in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
 
 
@@ -431,20 +429,13 @@ def test_an_edit_of_a_record_never_here_is_a_conflict(desktop: Path) -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    "mark",
-    [{"nsfw": True}, {"sensitivity_override": Sensitivity.PRIVATE}],
-    ids=["nsfw", "private-override"],
-)
-def test_a_sensitivity_change_applies_and_hides_the_record_everywhere_in_public_mode(
-    desktop: Path, mark: dict[str, Any]
-) -> None:
+def test_a_received_nsfw_mark_hides_the_record_everywhere_in_public_mode(desktop: Path) -> None:
     client = make_owner_client()
     person = make_person("Nghệ sĩ Thử CANARY-PRIVATE", role=PersonRole.CREATOR)
     friend = make_person("Bạn Công Khai", role=PersonRole.CREATOR)
     movie = make_film("Phim Công Khai")
     [photo] = media_services.add_media(
-        person.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        person.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
     people.add_credit(movie.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.ACTOR)
@@ -465,7 +456,7 @@ def test_a_sensitivity_change_applies_and_hides_the_record_everywhere_in_public_
     assert all(shown().values())
     assert image_answers() == [200, 200]
 
-    _, edit = _laptop_edit(person.pk, **mark)
+    _, edit = _laptop_edit(person.pk, nsfw=True)
     deliver(desktop, [edit])
     assert services.apply_received(now=NOW) == 1
 
@@ -677,12 +668,10 @@ def test_an_image_edited_there_that_cannot_apply_waits_and_changes_nothing_here(
         story.pk,
         mode=PRIVATE,
         files=[upload(data=private_picture()), upload(data=picture_bytes(color="blue"))],
-        private=False,
     )
     record = record_now(MEDIA_ENTITY, photo.pk)
     assert record is not None
     rev = new_id()
-    record["row"]["is_private"] = True
     edit = item(MEDIA_ENTITY, photo.pk, base=photo.rev, rev=rev, record=with_rev(record, rev))
     if kind == ConflictKind.BOTH_EDITED:
         media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
@@ -738,7 +727,7 @@ def test_peer_ledger_applies_and_used_category_tombstone_is_held(desktop: Path) 
     services.apply_received(now=NOW)
     conflict = _open_conflict(category.pk)
     assert conflict.entity == "finance.category"
-    assert finance_reads.get_category(category.pk, mode=PRIVATE) == category
+    assert finance_reads.get_category(category.pk) == category
     assert finance_reads.get_ledger_entry(entry.pk, mode=PRIVATE) == saved
 
 
@@ -864,7 +853,6 @@ def test_clean_delete_applies_without_hiding_other_records(desktop: Path) -> Non
         kept_story.pk,
         mode=PRIVATE,
         files=[upload(), upload(data=picture_bytes(color="yellow"))],
-        private=False,
     )
     assert kept_photo.is_primary
 
@@ -894,7 +882,7 @@ def test_clean_delete_applies_without_hiding_other_records(desktop: Path) -> Non
     assert not Media.objects.filter(pk=gone_photo.pk).exists()
     assert vault_selectors.list_entries(mode=PUBLIC).filter(pk=kept_story.pk).exists()
     kept_photo.refresh_from_db()
-    assert (kept_photo.is_private, kept_photo.is_primary) == (False, True)
+    assert kept_photo.is_primary
     assert [row.pk for row in media_selectors.list_media(kept_story.pk, mode=PUBLIC)] == [
         kept_photo.pk
     ]
@@ -906,13 +894,12 @@ def test_clean_delete_applies_without_hiding_other_records(desktop: Path) -> Non
 @pytest.mark.django_db
 @pytest.mark.parametrize("choice", ["keep", "take"])
 def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, choice: str) -> None:
-    story = make_fiction("Truyện xóa xung đột CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    host = make_fiction("Truyện chứa ảnh", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện xóa xung đột CANARY-PRIVATE")
+    host = make_fiction("Truyện chứa ảnh")
     [first, photo] = media_services.add_media(
         host.pk,
         mode=PRIVATE,
         files=[upload(), upload(data=private_picture(color="blue"))],
-        private=False,
     )
     story_base, photo_base = story.rev, photo.rev
     vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=T0)
@@ -950,9 +937,9 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
             photo_conflict.pk, mode=PRIVATE, seen=_resolve_seen(photo_conflict), now=NOW
         )
         story.refresh_from_db()
-        assert (story.rating, story.sensitivity_override) == (4, Sensitivity.PUBLIC)
+        assert (story.rating, story.nsfw) == (4, False)
         photo.refresh_from_db()
-        assert (photo.is_private, photo.is_primary) == (False, True)
+        assert photo.is_primary
     else:
         services.take_there(
             story_conflict.pk, mode=PRIVATE, seen=_resolve_seen(story_conflict), now=NOW
@@ -963,15 +950,15 @@ def test_waiting_delete_becomes_conflict_and_resolves_each_way(desktop: Path, ch
         assert not Entry.objects.filter(pk=story.pk).exists()
         assert not Media.objects.filter(pk=photo.pk).exists()
     first.refresh_from_db()
-    assert not first.is_private
+    assert not first.is_primary
 
 
 @pytest.mark.django_db
 def test_clean_delete_changes_nothing_until_it_applies_without_a_conflict(desktop: Path) -> None:
-    story = make_fiction("Truyện xóa sạch", override=Sensitivity.PUBLIC)
-    host = make_fiction("Truyện giữ lại", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện xóa sạch")
+    host = make_fiction("Truyện giữ lại")
     [photo] = media_services.add_media(
-        host.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+        host.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))]
     )
     deliver(
         desktop,
@@ -990,14 +977,14 @@ def test_clean_delete_changes_nothing_until_it_applies_without_a_conflict(deskto
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("peer_override", [Sensitivity.PUBLIC, Sensitivity.PRIVATE])
-def test_delete_in_two_then_record_back_in_three_keeps_peer_sensitivity(
-    desktop: Path, peer_override: Sensitivity
+@pytest.mark.parametrize("peer_nsfw", [False, True])
+def test_delete_in_two_then_record_back_in_three_keeps_the_peer_mark(
+    desktop: Path, peer_nsfw: bool
 ) -> None:
-    story = make_fiction("Truyện xóa rồi quay lại CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện xóa rồi quay lại CANARY-PRIVATE")
     saved = record_now(ENTRY_ENTITY, story.pk)
     assert saved is not None
-    saved["entry"]["sensitivity_override"] = peer_override
+    saved["entry"]["nsfw"] = peer_nsfw
     tombstone_rev = new_id()
     back_rev = new_id()
     gone = item(
@@ -1015,4 +1002,4 @@ def test_delete_in_two_then_record_back_in_three_keeps_peer_sensitivity(
     assert not Conflict.objects.exists()
     assert Entry.objects.get(pk=story.pk).rev == back_rev
     is_public = vault_selectors.list_entries(mode=PUBLIC).filter(pk=story.pk).exists()
-    assert is_public == (peer_override == Sensitivity.PUBLIC)
+    assert is_public is not peer_nsfw

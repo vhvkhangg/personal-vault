@@ -19,7 +19,7 @@ from apps.people.tests.factories import PRIVATE, T0, make_person
 from apps.vault import services as vault
 from apps.vault.models import Entry
 from apps.vault.selectors import EntryNotFound
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
 
@@ -121,7 +121,7 @@ def test_update_and_remove() -> None:
 @pytest.mark.django_db
 def test_hidden_ends_are_not_found_in_public_mode() -> None:
     story = make_fiction()
-    secret = make_person("Người quen CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    secret = make_person("Người quen CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     hidden_story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     writer = make_person("Tác giả")
     with pytest.raises(EntryNotFound):
@@ -144,7 +144,7 @@ def test_hidden_ends_are_not_found_in_public_mode() -> None:
 @pytest.mark.django_db
 def test_a_new_position_counts_only_the_credits_this_mode_sees() -> None:
     movie = make_film()
-    credit(movie, make_person("Bí mật CANARY-PRIVATE", override=Sensitivity.PRIVATE), "actor")
+    credit(movie, make_person("Bí mật CANARY-PRIVATE", nsfw=True), "actor")
     seen = services.add_credit(
         movie.pk, mode=PUBLIC, person_id=make_person("Công khai").pk, role=CreditRole.ACTOR
     )
@@ -156,7 +156,7 @@ def test_a_new_position_counts_only_the_credits_this_mode_sees() -> None:
 def test_public_credit_add_refuses_a_rank_past_the_visible_end(with_hidden: bool) -> None:
     movie = make_film()
     if with_hidden:
-        credit(movie, make_person("CANARY-PRIVATE actor", override=Sensitivity.PRIVATE), "actor")
+        credit(movie, make_person("CANARY-PRIVATE actor", nsfw=True), "actor")
     actor = make_person("Public actor")
 
     with pytest.raises(services.InvalidCredit):
@@ -166,7 +166,7 @@ def test_public_credit_add_refuses_a_rank_past_the_visible_end(with_hidden: bool
 @pytest.mark.django_db
 def test_resending_the_shown_rank_writes_nothing_and_a_move_needs_private_mode() -> None:
     movie = make_film()
-    credit(movie, make_person("Bí mật CANARY-PRIVATE", override=Sensitivity.PRIVATE), "actor")
+    credit(movie, make_person("Bí mật CANARY-PRIVATE", nsfw=True), "actor")
     first, second = make_person("A"), make_person("B")
     shown_first = credit(movie, first, CreditRole.ACTOR)  # stored 2, shown 1 in PUBLIC
     credit(movie, second, CreditRole.ACTOR)
@@ -195,7 +195,7 @@ def test_resending_the_shown_rank_writes_nothing_and_a_move_needs_private_mode()
 @pytest.mark.django_db
 def test_positions_read_are_ranks_among_the_credits_this_mode_sees() -> None:
     movie = make_film()
-    hidden = make_person("Bí mật CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    hidden = make_person("Bí mật CANARY-PRIVATE", nsfw=True)
     credit(movie, hidden, CreditRole.ACTOR)  # stored position 1
     credit(movie, make_person("Công khai"), CreditRole.ACTOR)  # stored position 2
     # No gap: a PUBLIC answer of 2 would tell that a hidden credit comes first.
@@ -207,8 +207,8 @@ def test_positions_read_are_ranks_among_the_credits_this_mode_sees() -> None:
 def test_credits_show_only_when_both_ends_do() -> None:
     story, movie = make_fiction("Truyện"), make_film("Phim")
     writer = make_person("Tác giả")
-    secret = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
-    hidden_movie = make_film("Phim CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    secret = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
+    hidden_movie = make_film("Phim CANARY-PRIVATE", nsfw=True)
     credit(story, writer, CreditRole.AUTHOR)
     credit(story, secret, CreditRole.ARTIST)
     credit(movie, secret, CreditRole.ACTOR, character="Vai CANARY-PRIVATE")
@@ -244,7 +244,7 @@ def test_purging_a_person_or_a_work_removes_its_credits() -> None:
 
 
 @pytest.mark.django_db
-def test_a_person_typed_for_a_hidden_work_is_private() -> None:
+def test_a_person_typed_for_an_nsfw_work_is_nsfw() -> None:
     public_story = make_fiction("Truyện")
     hidden_story = make_fiction("Truyện 18+ CANARY-PRIVATE", nsfw=True)
     shown_credit = services.credit_new_person(
@@ -254,7 +254,13 @@ def test_a_person_typed_for_a_hidden_work_is_private() -> None:
         hidden_story.pk, mode=PRIVATE, now=T0, name="Tác giả CANARY-PRIVATE",
         role=CreditRole.AUTHOR,
     )  # fmt: skip
-    assert selectors.get_person(shown_credit.person_id, mode=PUBLIC).role == PersonRole.CREATOR
+    typed = selectors.get_person(shown_credit.person_id, mode=PUBLIC)
+    assert (typed.role, typed.nsfw) == (PersonRole.CREATOR, False)
+    assert selectors.get_person(hidden_credit.person_id, mode=PRIVATE).nsfw
+    with pytest.raises(EntryNotFound):  # without the PIN the work looks missing
+        services.credit_new_person(
+            hidden_story.pk, mode=PUBLIC, now=T0, name="Ai đó", role=CreditRole.AUTHOR
+        )
     with pytest.raises(EntryNotFound):  # never shown in PUBLIC mode
         selectors.get_person(hidden_credit.person_id, mode=PUBLIC)
     with pytest.raises(InvalidCredit):  # the credit is checked before the person is made
@@ -268,7 +274,6 @@ def test_a_person_typed_for_a_hidden_work_is_private() -> None:
 
 ends = st.tuples(
     st.booleans(),  # nsfw
-    st.sampled_from([None, Sensitivity.PRIVATE, Sensitivity.PUBLIC]),
     st.booleans(),  # trashed
 )
 
@@ -283,31 +288,21 @@ ends = st.tuples(
     role=st.sampled_from(list(PersonRole)),
 )
 def test_a_credit_shows_exactly_when_both_ends_do(
-    work_end: tuple[bool, Sensitivity | None, bool],
-    person_end: tuple[bool, Sensitivity | None, bool],
+    work_end: tuple[bool, bool],
+    person_end: tuple[bool, bool],
     role: PersonRole,
 ) -> None:
     Entry.objects.all().delete()
-    nsfw, override, work_trashed = work_end
-    movie = make_film("Phim CANARY-PRIVATE", nsfw=nsfw, override=override)
-    p_nsfw, p_override, person_trashed = person_end
-    if role == PersonRole.ME and p_override is Sensitivity.PUBLIC:
-        p_override = None  # "Chính tôi" may never be pinned PUBLIC
-    person = make_person("Người CANARY-PRIVATE", role=role, nsfw=p_nsfw, override=p_override)
+    nsfw, work_trashed = work_end
+    movie = make_film("Phim CANARY-PRIVATE", nsfw=nsfw)
+    p_nsfw, person_trashed = person_end
+    person = make_person("Người CANARY-PRIVATE", role=role, nsfw=p_nsfw)
     made = credit(movie, person, CreditRole.ACTOR, character="Vai CANARY-PRIVATE")
     for entry, trashed in ((movie, work_trashed), (person, person_trashed)):
         if trashed:
             vault.trash_entry(entry.pk, mode=PRIVATE, now=T0)
 
-    def public(nsfw: bool, override: Sensitivity | None, default: bool) -> bool:
-        return not nsfw and (override is Sensitivity.PUBLIC or (override is None and default))
-
-    expected = (
-        not work_trashed
-        and not person_trashed
-        and public(nsfw, override, True)
-        and public(p_nsfw, p_override, role in (PersonRole.CREATOR, PersonRole.PUBLIC_FIGURE))
-    )
+    expected = not (nsfw or p_nsfw or work_trashed or person_trashed)  # whatever the role
     seen = Credit.objects.filter(pk__in=[c.id for c in _public_credits(movie, person)])
     assert seen.filter(pk=made.pk).exists() is expected
 

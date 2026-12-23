@@ -53,7 +53,7 @@ from apps.sync.timer import SyncTimer
 from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -264,7 +264,7 @@ def test_ask_alone_writes_one_backup_before_its_bundle(
 
 
 def _deliver_laptop_story(drive: Path, *, title: str = "Truyện máy kia CANARY-PRIVATE") -> UUID:
-    temp = make_fiction(title, override=Sensitivity.PRIVATE)
+    temp = make_fiction(title, nsfw=True)
     rec = record_now(ENTRY_ENTITY, temp.pk)
     assert rec is not None
     story_id, rev = temp.pk, temp.rev
@@ -293,7 +293,7 @@ def test_restore_from_newest_push_backup_matches_live_database(
     t = NOW
 
     if scenario == "ordinary_edits":
-        story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+        story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
         vault.add_name(
             story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN, primary=False, now=t
         )
@@ -301,7 +301,7 @@ def test_restore_from_newest_push_backup_matches_live_database(
         tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag thử")
         vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=t)
         update_fiction(story.pk, mode=PRIVATE, now=t, changes={"chapter_count": 7})
-        make_note("Ghi chú CANARY-PRIVATE", body="Nội dung CANARY-PRIVATE", nsfw=True, at=t)
+        make_note("Ghi chú CANARY-PRIVATE", body="Nội dung CANARY-PRIVATE", at=t)
         make_person("Người thử CANARY-PRIVATE")
         assert services.sync_now(now=t).sent == 1
 
@@ -325,12 +325,11 @@ def test_restore_from_newest_push_backup_matches_live_database(
         assert services.sync_now(now=t + timedelta(seconds=2)).sent == 3
 
     elif scenario == "deleted_there_story_with_images_kept_here":
-        story = make_fiction("Truyện có ảnh CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+        story = make_fiction("Truyện có ảnh CANARY-PRIVATE")
         pics = media_services.add_media(
             story.pk,
             mode=PRIVATE,
             files=[upload(data=picture_bytes()), upload(data=private_picture())],
-            private=False,
             now=t,
         )
         pic_revs = {pic.pk: pic.rev for pic in pics}
@@ -370,14 +369,10 @@ def test_restore_from_newest_push_backup_matches_live_database(
         assert sent_pics == {str(pk): str(rev) for pk, rev in pic_revs.items()}
         for sent_pic in pics:
             pic = Media.objects.get(pk=sent_pic.pk)
-            assert (pic.rev, pic.is_private, pic.is_primary) == (
-                sent_pic.rev,
-                False,
-                sent_pic.is_primary,
-            )
+            assert (pic.rev, pic.is_primary) == (sent_pic.rev, sent_pic.is_primary)
 
     elif scenario == "both_edited_open_conflict":
-        story = make_fiction("Truyện xung đột CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+        story = make_fiction("Truyện xung đột CANARY-PRIVATE")
         assert services.sync_now(now=t).sent == 1
         shared = record_now(ENTRY_ENTITY, story.pk)
         assert shared is not None
@@ -481,8 +476,8 @@ def test_blocker_refused_bundle_then_hide_keeps_every_backup_consistent(
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
     _save_test_db(empty_db)
-    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
 
     update_fiction(story_x.pk, mode=PRIVATE, now=NOW, changes={"chapter_count": 5})
@@ -500,7 +495,7 @@ def test_blocker_refused_bundle_then_hide_keeps_every_backup_consistent(
 
     backup_after_refusal = Machine.objects.get().last_backup_name
     assert OutgoingBundle.objects.get().sequence == 2
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
 
     class RefusingBackupFolder(adapters.BackupFolder):
         def write_new(self, name: str, data: bytes) -> None:
@@ -1281,8 +1276,8 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_bundle(
     _save_test_db(empty_db)
     _save_test_db(peer_db)
 
-    story = make_fiction("Truyện sửa CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    peer_story = make_fiction("Truyện máy kia ẩn CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("Truyện sửa CANARY-PRIVATE")
+    peer_story = make_fiction("Truyện máy kia ẩn CANARY-PRIVATE")
     assert services.push(now=NOW) == 1
     _save_test_db(restore_files)
 
@@ -1305,9 +1300,7 @@ def test_damaged_bundle_n_heals_self_sends_n_plus_1_and_receives_peer_bundle(
     # Laptop hides peer_story and pushes laptop-000003.age.
     _load_test_db(peer_db)
     Machine.objects.update(sequence=2)
-    vault.set_sensitivity(
-        peer_story.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW
-    )
+    vault.set_nsfw(peer_story.pk, mode=PRIVATE, nsfw=True, now=NOW)
     assert services.push(now=NOW) == 3
     _save_test_db(peer_db)
     _load_test_db(restore_files)
@@ -1410,8 +1403,8 @@ def test_restore_k1_after_k0_restore_gave_up_two_resends_x_to_laptop(
     _save_test_db(peer_db)
     _load_test_db(empty_db)
 
-    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE")
     earlier = NOW - timedelta(days=1)
     assert services.sync_now(now=earlier).sent == 1
     k0 = services.list_backups()[0].name
@@ -1440,7 +1433,7 @@ def test_restore_k1_after_k0_restore_gave_up_two_resends_x_to_laptop(
     _lose_live_db(restore_files, empty_db)
     assert services.restore_backup(k0, now=NOW)
     _load_test_db(restore_files)
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
     fresh_one = fresh_sequence(NOW, known=1)
     assert services.sync_now(now=NOW).sent == fresh_one
     _save_test_db(restore_files)
@@ -1487,8 +1480,8 @@ def test_superseded_copy_refuses_restore_in_both_modes_and_keeps_live_hide(
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
     _save_test_db(empty_db)
-    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE")
     earlier = NOW - timedelta(days=1)
     assert services.sync_now(now=earlier).sent == 1
     k0 = services.list_backups()[0].name
@@ -1510,7 +1503,7 @@ def test_superseded_copy_refuses_restore_in_both_modes_and_keeps_live_hide(
     # Simulate an older copy put back manually (or before pre9-10) pushing another bundle 2.
     _unpack_backup(drive, k0, restore_files)
     _load_test_db(restore_files)
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
     assert services.sync_now(now=NOW).sent == 2
     _save_test_db(restore_files)
     live_bytes = restore_files.read_bytes()
@@ -1755,8 +1748,8 @@ def test_restore_k1_delivers_live_waiting_fresh_bundle_and_resends_x_to_laptop(
     _save_test_db(peer_db)
     _load_test_db(empty_db)
 
-    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE")
     earlier = NOW - timedelta(days=1)
     assert services.sync_now(now=earlier).sent == 1
     k0 = services.list_backups()[0].name
@@ -1787,7 +1780,7 @@ def test_restore_k1_delivers_live_waiting_fresh_bundle_and_resends_x_to_laptop(
     _lose_live_db(restore_files, empty_db)
     assert services.restore_backup(k0, now=NOW)
     _load_test_db(restore_files)
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
     with monkeypatch.context() as patch:
         patch.setattr(adapters, "sync_folder", lambda: RefuseOutgoing(drive))
         with pytest.raises(services.SyncFolderFailed):
@@ -1832,8 +1825,8 @@ def test_restore_refuses_when_live_and_copy_hold_different_waiting_rows_with_sam
 ) -> None:
     empty_db = restore_files.with_name("empty.sqlite3")
     _save_test_db(empty_db)
-    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE")
     assert services.sync_now(now=NOW - timedelta(days=1)).sent == 1
     k0 = services.list_backups()[0].name
 
@@ -1853,7 +1846,7 @@ def test_restore_refuses_when_live_and_copy_hold_different_waiting_rows_with_sam
     # Simulate an older copy put back manually (or before pre9-10) failing to push another 2.
     _unpack_backup(drive, k0, restore_files)
     _load_test_db(restore_files)
-    vault.set_sensitivity(story_y.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_y.pk, mode=PRIVATE, nsfw=True, now=NOW)
     with monkeypatch.context() as patch:
         patch.setattr(adapters, "sync_folder", lambda: RefuseTwo(drive))
         with pytest.raises(services.SyncFolderFailed):
@@ -1934,8 +1927,8 @@ def test_damaged_n_and_newer_own_bundle_during_write_takes_in_newer_hide_next_sy
     peer_db = restore_files.with_name("peer.sqlite3")
     _save_test_db(peer_db)
 
-    story_x = make_fiction("Truyện X CANARY-PRIVATE", override=Sensitivity.PUBLIC)
-    story_y = make_fiction("Truyện Y CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story_x = make_fiction("Truyện X CANARY-PRIVATE")
+    story_y = make_fiction("Truyện Y CANARY-PRIVATE")
     assert services.sync_now(now=NOW).sent == 1
     _save_test_db(restore_files)
 
@@ -1975,7 +1968,7 @@ def test_damaged_n_and_newer_own_bundle_during_write_takes_in_newer_hide_next_sy
         gives_up=three_gives_up,
     )
 
-    vault.set_sensitivity(story_x.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=True, now=NOW)
+    vault.set_nsfw(story_x.pk, mode=PRIVATE, nsfw=True, now=NOW)
 
     class DropDamagedTwoAndGoodThree(adapters.SyncFolder):
         def write_new(self, name: str, data: bytes) -> None:

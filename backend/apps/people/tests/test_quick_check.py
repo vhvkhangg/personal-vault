@@ -15,8 +15,8 @@ from apps.people.selectors import check_account
 from apps.people.tests.factories import PRIVATE, T0, make_account, make_person, tiktok
 from apps.vault import services as vault
 from apps.vault.models import Entry, NameLanguage
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.selectors import NSFW_EXACT_MESSAGE
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 PUBLIC = PrivacyMode.PUBLIC
@@ -94,7 +94,7 @@ def test_quick_check_drops_a_trashed_account_hidden_before_account_load() -> Non
         result = execute(sql, params, many, context)
         if not hid and '"deleted_at" IS NOT NULL' in sql and "pv_primary_name" in sql:
             hid = True
-            Entry.objects.filter(pk=account.pk).update(sensitivity_override=Sensitivity.PRIVATE)
+            Entry.objects.filter(pk=account.pk).update(nsfw=True)
         return result
 
     with connection.execute_wrapper(hide_after_trash_query):
@@ -115,7 +115,7 @@ def test_at_most_ten_results() -> None:
 def test_hidden_matches_answer_only_the_fixed_text_whatever_matched() -> None:
     make_account(
         "Riêng CANARY-PRIVATE", handle="bi_mat", external_id="999",
-        url="https://tiktok.com/@bi_mat", override=Sensitivity.PRIVATE,
+        url="https://tiktok.com/@bi_mat", nsfw=True,
     )  # fmt: skip
     answers = [
         check_account(text, mode=PUBLIC, platform_id=None)
@@ -123,7 +123,7 @@ def test_hidden_matches_answer_only_the_fixed_text_whatever_matched() -> None:
     ]
     for answer in answers:
         assert answer.matches == []
-        assert (answer.private_exact, answer.message) == (True, PRIVATE_EXACT_MESSAGE)
+        assert (answer.nsfw_exact, answer.message) == (True, NSFW_EXACT_MESSAGE)
         # No "Thêm": the fixed text already says an exact match exists.
         assert answer.prefill is None
     assert len(check_account("@bi_mat", mode=PRIVATE, platform_id=None).matches) == 1
@@ -195,11 +195,11 @@ def test_a_hidden_match_beside_a_visible_one_raises_no_flag() -> None:
     shown = make_account("Công khai", handle="lan")
     make_account(
         "Riêng CANARY-PRIVATE", platform=Platform.objects.get(name="Instagram"), handle="lan",
-        override=Sensitivity.PRIVATE,
+        nsfw=True,
     )  # fmt: skip
     answer = check_account("@lan", mode=PUBLIC, platform_id=None)
     assert [m.account_id for m in answer.matches] == [shown.pk]
-    assert (answer.private_exact, answer.message) == (False, None)  # nothing more is told
+    assert (answer.nsfw_exact, answer.message) == (False, None)  # nothing more is told
 
 
 @pytest.mark.django_db
@@ -207,15 +207,15 @@ def test_a_hidden_account_in_the_trash_answers_the_fixed_text() -> None:
     hidden = make_account("Riêng CANARY-PRIVATE", handle="da_xoa", nsfw=True)
     vault.trash_entry(hidden.pk, mode=PRIVATE, now=T0)
     answer = check_account("@da_xoa", mode=PUBLIC, platform_id=None)
-    assert (answer.matches, answer.private_exact) == ([], True)
+    assert (answer.matches, answer.nsfw_exact) == ([], True)
 
 
 @pytest.mark.django_db
 def test_a_hidden_similar_name_answers_its_fixed_text_and_keeps_the_form() -> None:
-    make_account("Bí mật riêng CANARY-PRIVATE", handle="bm", override=Sensitivity.PRIVATE)
+    make_account("Bí mật riêng CANARY-PRIVATE", handle="bm", nsfw=True)
     answer = check_account("bí mật", mode=PUBLIC, platform_id=None)
-    assert (answer.matches, answer.private_exact, answer.private_similar) == ([], False, True)
-    assert answer.message == "Có thể trùng với một mục riêng tư"
+    assert (answer.matches, answer.nsfw_exact, answer.nsfw_similar) == ([], False, True)
+    assert answer.message == "Có thể trùng với một mục NSFW"
     assert answer.prefill is not None  # no exact match: adding stays one step
 
 
@@ -225,19 +225,19 @@ def test_a_hidden_similar_name_answers_its_fixed_text_and_keeps_the_form() -> No
 def test_hidden_name_flags_only_cover_accounts_in_scope(source: str, exact: bool) -> None:
     name = "Mây xanh CANARY-PRIVATE"
     if source == "person":
-        make_person(name, override=Sensitivity.PRIVATE)
+        make_person(name, nsfw=True)
     elif source == "story":
-        make_fiction(name, override=Sensitivity.PRIVATE)
+        make_fiction(name, nsfw=True)
     else:
-        make_account(name, override=Sensitivity.PRIVATE)
+        make_account(name, nsfw=True)
 
     text = name if exact else "Mây xanh"
     for platform in (None, tiktok(), Platform.objects.get(name="Douyin")):
         hidden_match = source == "account" and (platform is None or platform.name == "TikTok")
         result = check_account(text, mode=PUBLIC, platform_id=platform.pk if platform else None)
         assert result.matches == []
-        assert result.private_exact is (hidden_match and exact)
-        assert result.private_similar is (hidden_match and not exact)
+        assert result.nsfw_exact is (hidden_match and exact)
+        assert result.nsfw_similar is (hidden_match and not exact)
         assert (result.prefill is None) is (hidden_match and exact)
 
 
@@ -245,13 +245,13 @@ def test_hidden_name_flags_only_cover_accounts_in_scope(source: str, exact: bool
 def test_hidden_account_name_does_not_change_visible_cross_platform_results() -> None:
     exact = make_account("Mây xanh")
     similar = make_account("Mây xanh Mới", handle="moi")
-    make_account("Mây xanh CANARY-PRIVATE", handle="rieng", override=Sensitivity.PRIVATE)
+    make_account("Mây xanh CANARY-PRIVATE", handle="rieng", nsfw=True)
 
     platform = Platform.objects.get(name="Douyin")
     answer = check_account("Mây xanh", mode=PUBLIC, platform_id=platform.pk)
     assert [m.account_id for m in answer.matches] == [exact.pk, similar.pk]
-    assert not answer.private_exact
-    assert not answer.private_similar
+    assert not answer.nsfw_exact
+    assert not answer.nsfw_similar
 
 
 @pytest.mark.django_db
@@ -295,8 +295,7 @@ def test_public_answer_is_the_visible_part_of_the_private_one(
     made = []
     for number, (handle, hidden) in enumerate(accounts):
         name = f"Kênh {number} CANARY-PRIVATE" if hidden else f"Kênh {number}"
-        override = Sensitivity.PRIVATE if hidden else None
-        made.append((make_account(name, handle=handle, override=override), handle, hidden))
+        made.append((make_account(name, handle=handle, nsfw=hidden), handle, hidden))
     for handle in ("a", "b"):
         public = check_account(f"@{handle}", mode=PUBLIC, platform_id=None)
         private = check_account(f"@{handle}", mode=PRIVATE, platform_id=None)
@@ -304,7 +303,7 @@ def test_public_answer_is_the_visible_part_of_the_private_one(
         any_hidden = any(h == handle and hidden for _a, h, hidden in made)
         assert {m.account_id for m in public.matches} == visible
         assert {m.account_id for m in private.matches} == {a.pk for a, h, _x in made if h == handle}
-        assert public.private_exact is (any_hidden and not visible)
+        assert public.nsfw_exact is (any_hidden and not visible)
         assert (public.prefill is None) is bool(visible or any_hidden)
 
 
@@ -391,21 +390,21 @@ def test_hidden_profile_id_match_answers_only_the_fixed_text() -> None:
         platform=facebook,
         handle="",
         external_id="777",
-        override=Sensitivity.PRIVATE,
+        nsfw=True,
     )
     hit = check_account(
         "https://www.facebook.com/profile.php?id=777&ref=share", mode=PUBLIC, platform_id=None
     )
-    assert (hit.matches, hit.private_exact, hit.message, hit.prefill) == (
+    assert (hit.matches, hit.nsfw_exact, hit.message, hit.prefill) == (
         [],
         True,
-        PRIVATE_EXACT_MESSAGE,
+        NSFW_EXACT_MESSAGE,
         None,
     )
     other = check_account(
         "https://www.facebook.com/profile.php?id=888", mode=PUBLIC, platform_id=None
     )
-    assert (other.matches, other.private_exact, other.message) == ([], False, None)
+    assert (other.matches, other.nsfw_exact, other.message) == ([], False, None)
     assert other.prefill is not None
     assert other.prefill.external_id == "888"
 

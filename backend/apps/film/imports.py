@@ -87,8 +87,7 @@ def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportCo
         style=values.style,
         adapted_from=values.source,
         work=common.work,
-        nsfw=common.entry.nsfw,
-        sensitivity_override=common.entry.sensitivity_override,
+        nsfw=common.nsfw,
     )
     write_work_extras(film.pk, common, mode=mode, now=now)
     write_credits(film.pk, values.credits, mode=mode, now=now, context=context)

@@ -4,15 +4,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
-from shared.privacy import Sensitivity
-
 
 @dataclass(frozen=True)
 class IndexedEntry:
     id: UUID
     kind: str
     live: bool
-    sensitivity: Sensitivity
+    nsfw: bool
     title: str
     other_names: tuple[str, ...]
     tags: tuple[str, ...]

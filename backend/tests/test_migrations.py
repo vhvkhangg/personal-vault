@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 from django.core.management import call_command
-from django.db import connection
+from django.db import IntegrityError, connection
 from django.db.migrations.executor import MigrationExecutor
 
 from apps.vault import services
@@ -444,6 +444,7 @@ BEFORE_CONVERSION = [
     ("fiction", "0001_initial"),
     ("film", "0002_adapted_from"),
 ]
+CONVERTED = [("people", "0006_convert_typed_credits")]
 
 
 def _typed_work(apps: Any, app: str, model: str, *, nsfw: bool = False, **fields: str) -> Any:
@@ -504,6 +505,16 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
     apps.get_model("vault", "Entry").objects.filter(pk=trashed.pk).update(
         deleted_at=datetime(2026, 6, 1, tzinfo=UTC)
     )
+    call_command("migrate", "people", "0006", verbosity=0)
+    converted = MigrationExecutor(connection).loader.project_state(CONVERTED).apps
+
+    def level(work_id: UUID) -> str | None:
+        credit = converted.get_model("people", "Credit").objects.get(work_id=work_id)
+        found: str | None = credit.person.sensitivity_override
+        return found
+
+    # A trashed or hidden work's names made PRIVATE people; vault 0022 drops that level.
+    assert (level(trashed.pk), level(hidden.pk)) == ("PRIVATE", "PRIVATE")
     call_command("migrate", verbosity=0)
 
     def credited(work_id: UUID, mode: PrivacyMode = PrivacyMode.PRIVATE) -> list[tuple[str, str]]:
@@ -514,18 +525,12 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
         ("Đạo diễn C", "director"), ("Diễn viên D", "actor"), ("Diễn viên E", "actor"),
     ]  # fmt: skip
     assert Person.objects.filter(names__normalized=normalize_name("Nguyễn Văn A")).count() == 3
-    trashed_author = Credit.objects.get(work_id=trashed.pk)
-    with pytest.raises(vault.EntryNotFound):  # a trashed work's names make PRIVATE people
-        people.get_person(trashed_author.person_id, mode=PrivacyMode.PUBLIC)
     assert Credit.objects.get(work_id=film.pk, role="director").person_id == known.pk  # reused
-    # The same name on a hidden story is another, PRIVATE person: never shown in PUBLIC.
-    [(_, secret_id)] = [
-        (c.person.name, c.person.id)
-        for c in people.list_credits(hidden.pk, mode=PrivacyMode.PRIVATE)
-    ]
+    # The same name on a hidden story is another person, whose credit stays hidden with it.
     assert Person.objects.filter(names__normalized="tác giả a").count() == 2
+    assert credited(hidden.pk) == [("Tác giả A", "author")]
     with pytest.raises(vault.EntryNotFound):
-        people.get_person(secret_id, mode=PrivacyMode.PUBLIC)
+        credited(hidden.pk, PrivacyMode.PUBLIC)
     # New people are in the name index (dedup) and the search index, as services would do.
     exact = vault.find_duplicates("Tác giả B", mode=PrivacyMode.PUBLIC, kind="people.person")
     assert len(exact.exact) == 1
@@ -548,9 +553,101 @@ def test_typed_authors_and_cast_become_credits_and_come_back() -> None:
     assert _typed("fiction_fiction", story.pk) == ("Tác giả A, Tác giả B",)
     assert _typed("film_film", film.pk) == ("Đạo diễn C", "Diễn viên D, Diễn viên E")
     call_command("migrate", verbosity=0)  # and forward again: the same people, no copies,
-    # except for the name three people now share (docstring: a known limit of a re-run)
-    assert Person.objects.count() == people_before + 1
+    # except for a name several people share (docstring: a known limit of a re-run). The way
+    # back brings no level back, so the two hidden works' people are PUBLIC to the re-run:
+    # one new person each for them, and one for "Tác giả A", now on two PUBLIC people.
+    assert Person.objects.count() == people_before + 4
     assert credited(story.pk) == [("Tác giả A", "author"), ("Tác giả B", "author")]
+
+
+def _triggers(table: str) -> dict[str, str]:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = %s", [table]
+        )
+        return dict(cursor.fetchall())
+
+
+def _columns(table: str) -> set[str]:
+    with connection.cursor() as cursor:
+        return {c.name for c in connection.introspection.get_table_description(cursor, table)}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dropping_the_entry_level_keeps_rows_and_triggers_both_ways() -> None:
+    from apps.vault.models import Entry
+
+    previous = ("vault", "0021_sync_change_took")
+    triggers = _triggers("vault_entry")
+    assert {"vault_search_cleanup", "assistant_entry_cleanup"} <= set(triggers)
+    call_command("migrate", *previous, verbosity=0)
+    assert _triggers("vault_entry") == triggers
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old = old_apps.get_model("vault", "Entry")
+    old_name = old_apps.get_model("vault", "EntryName")
+    rows: tuple[dict[str, object], ...] = (
+        {"nsfw": True, "rating": 9},
+        {"sensitivity_override": "PRIVATE", "favorite": True},
+        {"sensitivity_override": "PUBLIC", "nsfw": True},
+        {"deleted_at": datetime(2026, 12, 22, tzinfo=UTC)},
+    )
+    for number, fields in enumerate(rows):
+        row = old.objects.create(kind="fiction.fiction", **fields)
+        old_name.objects.create(
+            entry_id=row.pk, text=f"Mục thử {number}", normalized=f"mục thử {number}",
+            language="vi", is_primary=True,
+        )  # fmt: skip
+    kept = ("id", "kind", "nsfw", "rating", "favorite", "deleted_at", "rev", "created_at",
+            "updated_at", "names__text")  # fmt: skip
+    before = list(old.objects.order_by("pk").values(*kept))
+    try:
+        call_command("migrate", "vault", verbosity=0)
+        assert "sensitivity_override" not in _columns("vault_entry")
+        assert list(Entry.objects.order_by("pk").values(*kept)) == before
+        assert _triggers("vault_entry") == triggers
+
+        call_command("migrate", *previous, verbosity=0)
+        assert list(old.objects.order_by("pk").values(*kept)) == before
+        assert not old.objects.filter(sensitivity_override__isnull=False).exists()
+        assert _triggers("vault_entry") == triggers
+        with pytest.raises(IntegrityError):  # the constraint is back too
+            old.objects.update(sensitivity_override="other")
+    finally:
+        call_command("migrate", verbosity=0)
+    assert list(Entry.objects.order_by("pk").values(*kept)) == before
+    assert _triggers("vault_entry") == triggers
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dropping_the_picture_mark_keeps_every_picture_both_ways() -> None:
+    from apps.media.models import Media
+
+    previous = ("media", "0002_mediakey")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old = old_apps.get_model("media", "Media")
+    entry = make_entry()
+    for number, (primary, private) in enumerate(((True, False), (False, True), (False, False))):
+        old.objects.create(
+            entry_id=entry.pk, is_primary=primary, is_private=private, key=new_id(),
+            content_type="image/png", size=100, width=24, height=18, sha256=f"{number:064x}",
+            created_at=datetime(2026, 12, 22, tzinfo=UTC),
+        )  # fmt: skip
+    kept = [f.name for f in Media._meta.fields]
+    before = list(old.objects.order_by("pk").values(*kept))
+    try:
+        call_command("migrate", "media", verbosity=0)
+        assert "is_private" not in _columns("media_media")
+        assert list(Media.objects.order_by("pk").values(*kept)) == before
+
+        call_command("migrate", *previous, verbosity=0)
+        assert list(old.objects.order_by("pk").values(*kept)) == before
+        assert not old.objects.filter(is_private=True).exists()
+        with pytest.raises(IntegrityError):  # the constraint is back too
+            old.objects.update(is_private=True)
+    finally:
+        call_command("migrate", verbosity=0)
+    assert list(Media.objects.order_by("pk").values(*kept)) == before
 
 
 BEFORE_FIRST_CHANGES = [("vault", "0013_sync_changes"), ("people", "0007_sync_revs")]
@@ -586,7 +683,7 @@ def test_first_changes_record_every_existing_record_but_seeded_rows() -> None:
         work_id=entry.pk, person=a, role="author", position=1
     )
     # An entry made after vault 0015 ran (as people 0006 can): people 0008 records it.
-    call_command("migrate", "vault", verbosity=0)
+    call_command("migrate", "vault", "0021", verbosity=0)  # `apps` still knows the old columns
     late = apps.get_model("vault", "Entry").objects.create(kind="fiction.fiction")
     call_command("migrate", verbosity=0)
 

@@ -17,6 +17,8 @@ from apps.fiction.imports import FictionValues
 from apps.fiction.models import Fiction, FictionFormat
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.models import Film, FilmFormat, FilmStyle
+from apps.film.tests.factories import make_film
+from apps.knowledge.models import Note
 from apps.knowledge.tests.factories import make_note
 from apps.people import services as people
 from apps.people.models import Credit, Person, PersonRole
@@ -36,7 +38,7 @@ from apps.portability.services import (
 from apps.vault import selectors as reads
 from apps.vault import services as vault
 from apps.vault.models import EntryName, NameLanguage, SyncChange, Tag
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 pytestmark = pytest.mark.django_db
 PRIVATE = PrivacyMode.PRIVATE
@@ -96,8 +98,68 @@ def test_unknown_heading_lists_the_template_columns() -> None:
     assert caught.value.message == (
         "Cột “Tập” không có trong mẫu Phim. Các cột: Tên, Tên khác, Định dạng, Hình thức, "
         "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Đạo diễn, Diễn viên, "
-        "Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Riêng tư, Nhận xét."
+        "Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Nhận xét."
     )
+
+
+@pytest.mark.parametrize("module", [importer.module for importer in IMPORTERS.all()])
+def test_only_the_three_modules_that_can_be_nsfw_take_that_column(module: str) -> None:
+    headings = [column.heading for column in IMPORTERS.get(module).columns]
+    assert ("NSFW" in headings) is (module in {"fiction", "film", "people"})
+    # A file exported before the mark was the only rule had this column: unknown now.
+    old = "Riêng tư"
+    refused = {old} if "NSFW" in headings else {old, "NSFW"}
+    for heading in refused:
+        for data, file_kind in (
+            (json_file({"Tên": "Thử", heading: True}), FileKind.JSON),
+            (f"Tên,{heading}\nThử,✓".encode(), FileKind.CSV),
+        ):
+            with pytest.raises(FileError) as caught:
+                preview(data, module=module, file_kind=file_kind)
+            assert caught.value.message.startswith(f"Cột “{heading}” không có trong mẫu ")
+
+
+def import_markdown(frontmatter: str, *, module: str) -> ImportResult:
+    data = f"---\n{frontmatter}\n---\n# Mục CANARY-PRIVATE\n\nNội dung CANARY-PRIVATE."
+    upload = Upload(FileKind.MARKDOWN, (UploadFile("thử.md", data.encode()),))
+    seen = preview_import(module, mode=PRIVATE, upload=upload)
+    return run_import(
+        module, mode=PRIVATE, now=T0, upload=upload, chosen={1}, fingerprint=seen.fingerprint
+    )
+
+
+@pytest.mark.parametrize(
+    "line", ["NSFW: true", "nsfw: ✓", "Nsfw: có", "NSFW: maybe", "NSFW: [true]", "NSFW: !x true"]
+)
+def test_a_markdown_note_marked_nsfw_is_refused_and_nothing_is_written(line: str) -> None:
+    before = SyncChange.objects.count()
+    with pytest.raises(ImportHasErrors) as caught:
+        import_markdown(line, module="notes")
+    assert [error.message for error in caught.value.preview.rows[0].errors] == [
+        "NSFW: loại mục này không đánh dấu NSFW được. Bỏ dòng NSFW trong file nếu muốn nhập "
+        "như mục thường."
+    ]
+    assert not Note.objects.exists()
+    assert SyncChange.objects.count() == before
+
+
+@pytest.mark.parametrize(
+    "line", ["NSFW:", "NSFW: false", "nsfw: không", "NSFW: no", "NSFW: 0", 'NSFW: ""']
+)
+def test_a_markdown_note_that_says_it_is_not_nsfw_keeps_the_line_as_text(line: str) -> None:
+    import_markdown(line, module="notes")
+    assert Note.objects.get().body == f"---\n{line}\n---\n\nNội dung CANARY-PRIVATE."
+
+
+@pytest.mark.parametrize(("module", "model"), [("fiction", Fiction), ("film", Film)])
+@pytest.mark.parametrize(("value", "nsfw"), [("true", True), ("false", False)])
+def test_a_markdown_work_uses_its_nsfw_column(
+    module: str, model: type[Fiction | Film], value: str, nsfw: bool
+) -> None:
+    required = "Định dạng: Phim lẻ\nHình thức: Người đóng\n" if module == "film" else ""
+    import_markdown(f"{required}NSFW: {value}", module=module)
+    work = model.objects.get()
+    assert (work.nsfw, work.review) == (nsfw, "Nội dung CANARY-PRIVATE.")
 
 
 @pytest.mark.parametrize(
@@ -182,7 +244,9 @@ def test_rows_report_all_errors_including_bad_types_and_whole_numbers() -> None:
 def test_tags_resolve_groups_and_refuse_unavailable_or_incompatible_tags() -> None:
     profile = vault.create_group(mode=PRIVATE, name="CANARY-PRIVATE Hồ sơ")
     first = Tag.objects.get(group__normalized="kết thúc", normalized="he")
-    vault.create_tag(profile.pk, mode=PRIVATE, name="HE")
+    hidden = vault.create_tag(profile.pk, mode=PRIVATE, name="HE")
+    movie = make_film("Phim CANARY-PRIVATE", nsfw=True)
+    vault.tag_entry(movie.pk, hidden.pk, mode=PRIVATE, now=T0)  # only there: hidden in PUBLIC
     data = json_file(
         {"Tên": "A", "Tag": "he; Võ Hiệp, Gì đó: BE"},
         {"Tên": "B", "Tag": ["Kết thúc: HE", "BE"]},
@@ -285,7 +349,7 @@ def test_same_name_in_an_earlier_row(
 @pytest.mark.parametrize("mode", [PrivacyMode.PUBLIC, "PRIVATE", None])
 def test_import_refuses_public_or_unknown_mode(mode: Any) -> None:
     data = json_file({"Tên": "CANARY-PRIVATE"})
-    with pytest.raises(ImportNeedsPrivateMode, match="Mở khóa chế độ riêng tư"):
+    with pytest.raises(ImportNeedsPrivateMode, match=r"Nhập PIN để nhập dữ liệu\."):
         preview_import(
             "fiction", mode=mode, upload=Upload(FileKind.JSON, (UploadFile("test", data),))
         )
@@ -386,10 +450,10 @@ def test_film_role_name_over_the_limit_has_a_specific_error() -> None:
     ) == ["Diễn viên: tên vai tối đa 100 ký tự."]
 
 
-def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person() -> None:
+def test_writes_only_chosen_rows_in_file_order_and_reuses_an_nsfw_new_person() -> None:
     tag = Tag.objects.get(normalized="cổ trang")
     data = json_file(
-        {"Tên": "Bỏ qua", "Tác giả": "Cây CANARY-PRIVATE", "Riêng tư": True},
+        {"Tên": "Bỏ qua", "Tác giả": "Cây CANARY-PRIVATE", "NSFW": True},
         {
             "  TÊN  ": "Một CANARY-PRIVATE",
             "Tên khác": "  Một khác; Một nữa ",
@@ -407,7 +471,7 @@ def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person()
             "Nhận xét": "A\nB",
         },
         {"Tên": "Một phim", "Tác giả": "cây CANARY-PRIVATE"},
-        {"Tên": "Ba CANARY-PRIVATE", "Riêng tư": "x"},
+        {"Tên": "Ba CANARY-PRIVATE", "NSFW": "x"},
     )
     before = SyncChange.objects.count()
     result = write(data, chosen={4, 2, 3})
@@ -430,7 +494,7 @@ def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person()
     assert (first.year, first.chapter_count, first.original_language.code) == (2015, 1200, "en")
     assert (first.rating, first.favorite, first.review, first.nsfw) == (9, True, "A\nB", True)
     assert reads.list_entry_tags(first.pk, mode=PRIVATE) == [tag]
-    assert third.sensitivity_override == Sensitivity.PRIVATE
+    assert (second.nsfw, third.nsfw) == (False, True)
     assert (
         reads.find_live_entries(
             "Ba CANARY-PRIVATE", kind="fiction.fiction", mode=PrivacyMode.PUBLIC
@@ -439,7 +503,7 @@ def test_writes_only_chosen_rows_in_file_order_and_reuses_a_private_new_person()
     )
     person = Person.objects.get()
     assert person.role == PersonRole.CREATOR
-    assert person.sensitivity_override == Sensitivity.PRIVATE
+    assert person.nsfw  # typed first on an NSFW work
     assert Credit.objects.filter(person=person, work__in=[first, second]).count() == 2
     assert (
         reads.find_live_entries(
@@ -517,29 +581,19 @@ OWN_EXPORT_MESSAGE = (
 
 @pytest.mark.parametrize("module", [importer.module for importer in IMPORTERS.all()])
 def test_own_markdown_exports_are_refused_for_every_importer(module: str) -> None:
-    empty_export = portability_reads.export_module(
-        "notes", mode=PRIVATE, include_private=False, now=T0, fetch_site=None
-    )
-    make_note("Ghi chú công khai", body="Bình thường")
-    make_note(
-        "Ghi chú CANARY-PRIVATE", body="Riêng tư CANARY-PRIVATE", override=Sensitivity.PRIVATE
-    )
-    public_export = portability_reads.export_module(
-        "notes", mode=PRIVATE, include_private=False, now=T0, fetch_site=None
-    )
-    all_export = portability_reads.export_module(
-        "notes", mode=PRIVATE, include_private=True, now=T0, fetch_site=None
-    )
+    empty_export = portability_reads.export_module("notes", mode=PRIVATE, now=T0, fetch_site=None)
+    make_note("Ghi chú thử", body="Bình thường")
+    text = portability_reads.export_module("notes", mode=PRIVATE, now=T0, fetch_site=None).text
+    assert " · 1 mục\n" in text
     variants = (
         ("empty.md", empty_export.text.encode()),
-        ("public.md", public_export.text.encode()),
-        ("all.md", all_export.text.encode()),
-        (
-            "trailing.md",
-            all_export.text.replace("gồm cả mục riêng tư\n", "gồm cả mục riêng tư \t\n").encode(),
-        ),
-        ("frontmatter.md", f"---\nTên: Tên khác\n---\n{all_export.text}".encode()),
-        ("prefixed.md", f"Dòng thêm ở đầu\n\n{all_export.text}".encode()),
+        ("notes.md", text.encode()),
+        # Files exported before 2026-12 say which entries they hold.
+        ("old.md", text.replace(" · 1 mục\n", " · 1 mục · chỉ mục công khai\n").encode()),
+        ("old-all.md", text.replace(" · 1 mục\n", " · 1 mục · gồm cả mục riêng tư\n").encode()),
+        ("trailing.md", text.replace(" · 1 mục\n", " · 1 mục \t\n").encode()),
+        ("frontmatter.md", f"---\nTên: Tên khác\n---\n{text}".encode()),
+        ("prefixed.md", f"Dòng thêm ở đầu\n\n{text}".encode()),
     )
     for name, payload in variants:
         upload = Upload(

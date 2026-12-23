@@ -18,15 +18,12 @@ class FinanceConfig(AppConfig):
         )
         from apps.portability.exporters import register as register_export
         from apps.vault.delete_guards import register as register_delete_guard
-        from apps.vault.kinds import NO_PUBLIC_PIN
         from apps.vault.kinds import register as register_kind
         from apps.vault.record_checks import register as register_check
         from apps.vault.record_checks import register_delete as register_delete_check
         from apps.vault.search_sources import register as register_source
 
-        register_kind(
-            Wallet.entry_kind(), public_by_default=False, public_pin_allowed=NO_PUBLIC_PIN
-        )
+        register_kind(Wallet.entry_kind())
         register_source(Wallet.entry_kind(), wallet_text)
         register_export(EXPORTER)
         register_export(LEDGER_EXPORTER)

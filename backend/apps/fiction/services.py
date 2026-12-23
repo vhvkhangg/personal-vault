@@ -13,7 +13,7 @@ from uuid import UUID
 from apps.fiction.models import CHAPTERS_MAX, Fiction, FictionFormat
 from apps.vault import services as vault
 from apps.vault.selectors import VaultError
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 FICTION_FIELDS = frozenset({"format", "chapter_count"})
 
@@ -41,7 +41,6 @@ def create_fiction(
     chapter_count: int | None = None,
     work: vault.WorkData = vault.WorkData(),  # noqa: B008 - frozen, never mutated
     nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
 ) -> Fiction:
     _checked_own({"format": format, "chapter_count": chapter_count})
     return vault.create_work(
@@ -51,7 +50,6 @@ def create_fiction(
         names=names,
         work=work,
         nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
         format=format,
         chapter_count=chapter_count,
     )

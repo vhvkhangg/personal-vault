@@ -5,12 +5,7 @@ from shared.ids import new_id
 
 DUPLICATE_PICTURE_MESSAGE = "Ảnh này đã có trong mục."
 ONE_PRIMARY_MESSAGE = "Mục này đã có ảnh chính."
-PRIVATE_NOT_PRIMARY_MESSAGE = "Ảnh riêng tư không làm ảnh chính được."
-PRIMARY_HELP = (
-    "Mỗi mục có một ảnh chính, ví dụ poster hoặc ảnh đại diện. "
-    "Ảnh riêng tư không làm ảnh chính được."
-)
-PRIVATE_HELP = "Ẩn ảnh này ở chế độ công khai, kể cả khi mục là công khai."
+PRIMARY_HELP = "Mỗi mục có một ảnh chính, ví dụ poster hoặc ảnh đại diện."
 
 
 class ContentType(models.TextChoices):
@@ -24,7 +19,6 @@ class Media(models.Model):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="+", verbose_name="mục")
     is_primary = models.BooleanField("ảnh chính", default=False, help_text=PRIMARY_HELP)
-    is_private = models.BooleanField("riêng tư", default=False, help_text=PRIVATE_HELP)
     key = models.UUIDField("khóa", editable=False)
     content_type = models.CharField("định dạng", max_length=10, choices=ContentType, editable=False)
     size = models.PositiveIntegerField("dung lượng", editable=False)
@@ -49,11 +43,6 @@ class Media(models.Model):
                 condition=models.Q(is_primary=True),
                 name="media_one_primary",
                 violation_error_message=ONE_PRIMARY_MESSAGE,
-            ),
-            models.CheckConstraint(
-                condition=~models.Q(is_primary=True, is_private=True),
-                name="media_primary_not_private",
-                violation_error_message=PRIVATE_NOT_PRIMARY_MESSAGE,
             ),
         ]
 

@@ -8,7 +8,6 @@ from apps.location import selectors
 from apps.location.displays import format_coordinate
 from apps.location.models import Place, PlaceStatus, PlaceType
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class PlaceFilters(Schema):
@@ -35,8 +34,6 @@ class PlacePatch(Schema):
 
 class PlaceIn(PlacePatch):
     names: list[NameIn] = Field(max_length=20)
-    nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
 
 
 class UnitRef(Schema):

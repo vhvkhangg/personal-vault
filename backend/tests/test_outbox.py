@@ -170,7 +170,7 @@ def test_an_edit_of_a_seeded_row_starts_from_the_seed_rev() -> None:
 
 @pytest.mark.django_db
 def test_platforms_record_their_own_changes() -> None:
-    added = create_platform(mode=PRIVATE, name="Nền tảng thử")
+    added = create_platform(name="Nền tảng thử")
     rename_platform(added.pk, mode=PRIVATE, name="Nền tảng đổi")
     tiktok = Platform.objects.get(name="TikTok")
     rename_platform(tiktok.pk, mode=PRIVATE, name="TikTok VN")

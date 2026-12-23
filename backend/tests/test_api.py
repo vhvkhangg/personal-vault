@@ -138,7 +138,6 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
     assert set(multipart["multipart/form-data"]["schema"]["properties"]) == {
         "entry",
         "files",
-        "private",
     }
     assert {item["name"] for item in paths["/api/collections"]["get"]["parameters"]} == {
         "tags",

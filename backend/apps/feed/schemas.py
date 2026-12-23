@@ -7,7 +7,6 @@ from pydantic import ConfigDict, Field
 from apps.feed.models import NEVER_FETCHED, FetchOutcome, Source
 from apps.feed.services import fetch_message
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class EntryFilters(Schema):
@@ -20,8 +19,6 @@ class _EntryIn(Schema):
 
     names: list[NameIn] = Field(max_length=20)
     url: str
-    nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
 
 
 class SourceIn(_EntryIn):

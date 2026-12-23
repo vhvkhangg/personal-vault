@@ -239,7 +239,6 @@ def test_unwritable_key_file_refuses_push_backup_and_image_key_but_keeps_opening
             story.pk,
             mode=PrivacyMode.PRIVATE,
             files=[upload(data=picture_bytes())],
-            private=False,
             now=T1,
         )
     assert not media_dir.exists() or not list(media_dir.rglob("*"))
@@ -501,7 +500,6 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
         story.pk,
         mode=PrivacyMode.PRIVATE,
         files=[upload(data=private_picture())],
-        private=True,
         now=T1,
     )
     assert services.sync_now(now=T1).sent == 1

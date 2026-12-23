@@ -13,7 +13,6 @@ from uuid import UUID
 from django.db.models import Model, OuterRef, QuerySet, Subquery
 
 from apps.vault.models import Entry, EntryName
-from apps.vault.sensitivity import public_entries, with_sensitivity
 from shared.privacy import PrivacyMode
 
 
@@ -21,7 +20,7 @@ class VaultError(Exception):
     """Base of `vault`'s domain errors. `config/api.py` maps them to HTTP in one place.
 
     `public_message` is what the API answers: a fixed text per class, never a value of a
-    record, so an error on a PRIVATE record says nothing about it (docs/privacy.md).
+    record, so an error on an NSFW record says nothing about it (docs/privacy.md).
     """
 
     public_message = "Yêu cầu bị từ chối."
@@ -41,16 +40,14 @@ class EntryNotFound(NotFoundError):
 
 
 def _allowed[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
-    """Rows of `Entry` or a child model whose sensitivity this mode may see, live or not.
-
-    Filters by entry id (child rows share their entry's id), so counts, pagination and
-    aggregates on the result are filtered too.
+    """Rows of `Entry` or a child model this mode may see, live or not: all with the PIN,
+    those without the NSFW mark otherwise. The only place this rule is written for entries.
     """
     if not issubclass(queryset.model, Entry):
         raise TypeError("visible()/in_trash() are for entries; use visible_children() for children")
     if mode is PrivacyMode.PRIVATE:
         return queryset
-    return queryset.filter(pk__in=public_entries().values("pk"))
+    return queryset.filter(nsfw=False)
 
 
 def visible[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
@@ -63,16 +60,18 @@ def visible_entry_ids(*, mode: PrivacyMode) -> QuerySet[Entry, UUID]:
 
 
 def in_trash[M: Model](queryset: QuerySet[M], *, mode: PrivacyMode) -> QuerySet[M]:
-    """Entries in the trash this mode may see: the same sensitivity rule as `visible`."""
+    """Entries in the trash this mode may see: the same rule as `visible`."""
     return _allowed(queryset, mode=mode).filter(deleted_at__isnull=False)
 
 
 def _allowed_children[M: Model](
     queryset: QuerySet[M], *, mode: PrivacyMode, owner: str
 ) -> QuerySet[M]:
+    """Child records whose owner entry this mode may see, live or not. A row that names no
+    entry at that end (an expense has no "to" wallet) is not hidden by it."""
     if mode is PrivacyMode.PRIVATE:
         return queryset
-    return queryset.filter(**{f"{owner}__in": public_entries().values("pk")})
+    return queryset.exclude(**{f"{owner}__nsfw": True})
 
 
 def visible_children[M: Model](
@@ -99,12 +98,12 @@ PRIMARY_NAME = "pv_primary_name"  # annotation read by `schemas.EntryOut`
 
 
 def _with_entry_fields[QS: QuerySet[Entry]](queryset: QS) -> QS:
-    """Add what `schemas.EntryOut` reads (sensitivity flag, primary name) in one query.
+    """Add the primary name, which `schemas.EntryOut` reads, in the same query.
 
     Callers pass an already filtered queryset; other apps use `entry_rows`, which filters.
     """
     primary = EntryName.objects.filter(entry=OuterRef("pk"), is_primary=True).values("text")
-    return with_sensitivity(queryset).annotate(**{PRIMARY_NAME: Subquery(primary[:1])})
+    return queryset.annotate(**{PRIMARY_NAME: Subquery(primary[:1])})
 
 
 def entry_rows[M: Entry](
@@ -113,8 +112,8 @@ def entry_rows[M: Entry](
     """Live entries of `queryset` this mode may see, with the fields `EntryOut` reads;
     with `tag_ids`, only those having every tag (a hidden tag answers like an unknown one).
 
-    The one way a module builds entry rows for a response: it cannot get the fields
-    without the filter (a row without them shows as PRIVATE with no name, fail-closed).
+    The one way a module builds entry rows for a response: it cannot get the name
+    without the filter.
     """
     from apps.vault.selectors.tags import _having_tags  # tags builds on this module
 

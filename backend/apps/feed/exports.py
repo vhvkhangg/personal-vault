@@ -5,7 +5,7 @@ from django.utils import timezone
 from apps.feed import selectors
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 
 def source_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
@@ -19,7 +19,6 @@ def source_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 ", ".join(tags.get(source.pk, [])),
                 "★" if source.favorite else "",
             ),
-            private=vault.annotated_sensitivity(source) is not Sensitivity.PUBLIC,
         )
 
 
@@ -40,7 +39,6 @@ def article_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 timezone.localtime(article.created_at).strftime("%d/%m/%Y"),
                 " ".join(article.summary.split()),
             ),
-            private=vault.annotated_sensitivity(article) is not Sensitivity.PUBLIC,
         )
 
 

@@ -6,8 +6,6 @@ from pydantic import Field, model_validator
 
 from apps.vault.models import NAME_MAX_LENGTH, RATING_MAX, RATING_MIN, Entry, NameLanguage
 from apps.vault.selectors import MODULE_SEARCH_MAX, PRIMARY_NAME
-from apps.vault.sensitivity import annotated_sensitivity
-from shared.privacy import Sensitivity
 
 MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
 MODULE_PAGE_DEFAULT = 20  # owner: fits a 4- or 5-column grid; final size with the UI
@@ -18,16 +16,12 @@ class EntryOut(Schema):
     kind: str
     rating: int | None
     favorite: bool
-    sensitivity: Sensitivity
+    nsfw: bool
     name: str
 
     @staticmethod
-    def resolve_sensitivity(entry: Entry) -> Sensitivity:
-        # Read from the annotation the selector added: no database query per row.
-        return annotated_sensitivity(entry)
-
-    @staticmethod
     def resolve_name(entry: Entry) -> str:
+        # Read from the annotation the selector added: no database query per row.
         return getattr(entry, PRIMARY_NAME, None) or ""
 
 
@@ -56,15 +50,8 @@ class FavoriteIn(Schema):
     favorite: bool
 
 
-class SensitivityIn(Schema):
+class NsfwIn(Schema):
     nsfw: bool
-    override: Sensitivity | None = None  # null: the module's default
-
-
-class SensitivityOut(Schema):
-    nsfw: bool
-    override: Sensitivity | None
-    sensitivity: Sensitivity
 
 
 class NameOut(Schema):
@@ -98,8 +85,8 @@ class NameMatchOut(Schema):
 class DedupOut(Schema):
     exact: list[NameMatchOut]
     similar: list[NameMatchOut]
-    private_exact: bool
-    private_similar: bool
+    nsfw_exact: bool
+    nsfw_similar: bool
     message: str | None
 
 

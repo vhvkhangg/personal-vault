@@ -9,52 +9,35 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from django.db.models import Q
-
 from apps.vault import kinds
 from apps.vault.models import Entry
-from shared.privacy import Sensitivity
 
-PUBLIC_KIND = "test.public_kind"
-PRIVATE_KIND = "test.private_kind"
-CONDITIONAL_KIND = "test.conditional_kind"  # PUBLIC by default only when rating >= 5
-# PUBLIC by default only when the (test-app) child row says so: covers entries that have
-# no child row at all, where the LEFT JOIN gives NULL.
-JOINED_KIND = "test.joined_kind"
+MARKABLE_KIND = "test.markable_kind"  # may be marked NSFW, like a story
+PLAIN_KIND = "test.plain_kind"  # may not, like a note
 UNKNOWN_KIND = "test.unregistered_kind"
-# PRIVATE by default; a PUBLIC override counts only when rating >= 5 (like "Chính tôi",
-# which may never be pinned PUBLIC).
-PIN_LIMITED_KIND = "test.pin_limited_kind"
 
-TEST_KINDS: dict[str, bool | Q] = {
-    PUBLIC_KIND: True,
-    PRIVATE_KIND: False,
-    CONDITIONAL_KIND: Q(rating__gte=5),
-    JOINED_KIND: Q(canarynote__body__startswith="shown"),
-    PIN_LIMITED_KIND: False,
-}
-TEST_PIN_RULES: dict[str, Q] = {PIN_LIMITED_KIND: Q(rating__gte=5)}
+TEST_KINDS = {MARKABLE_KIND: True, PLAIN_KIND: False}
 
 
 @contextmanager
 def registered_test_kinds() -> Iterator[None]:
-    saved, saved_pins = dict(kinds.REGISTRY), dict(kinds.PUBLIC_PIN_RULES)
+    saved = dict(kinds.REGISTRY)
     kinds.REGISTRY.update(TEST_KINDS)
-    kinds.PUBLIC_PIN_RULES.update(TEST_PIN_RULES)
     try:
         yield
     finally:
         kinds.REGISTRY.clear()
         kinds.REGISTRY.update(saved)
-        kinds.PUBLIC_PIN_RULES.clear()
-        kinds.PUBLIC_PIN_RULES.update(saved_pins)
+
+
+def force_nsfw(entry: Entry) -> None:
+    """Put the mark on a row of any kind, past the services: reads hide it by the mark
+    alone, whatever the kind."""
+    Entry.objects.filter(pk=entry.pk).update(nsfw=True)
+    entry.nsfw = True
 
 
 def make_entry(
-    *,
-    kind: str = PUBLIC_KIND,
-    override: Sensitivity | None = None,
-    nsfw: bool = False,
-    rating: int | None = None,
+    *, kind: str = MARKABLE_KIND, nsfw: bool = False, rating: int | None = None
 ) -> Entry:
-    return Entry.objects.create(kind=kind, sensitivity_override=override, nsfw=nsfw, rating=rating)
+    return Entry.objects.create(kind=kind, nsfw=nsfw, rating=rating)

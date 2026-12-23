@@ -32,8 +32,8 @@ from apps.feed.parsing import clean_url as clean_url
 from apps.feed.selectors import ItemNotFound as ItemNotFound
 from apps.vault import services as vault
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
-from apps.vault.selectors import PRIMARY_NAME, PRIVATE_EXACT_MESSAGE, EntryNotFound, VaultError
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, PRIMARY_NAME, EntryNotFound, VaultError
+from shared.privacy import PrivacyMode
 from shared.text import clean_multiline, vietnamese_sort_key
 
 logger = logging.getLogger(__name__)
@@ -59,8 +59,8 @@ class SourceExists(VaultError, ValueError):
     public_message = "Đã có nguồn tin với địa chỉ này."
 
 
-class PrivateSourceExists(SourceExists):
-    public_message = PRIVATE_EXACT_MESSAGE
+class HiddenSourceExists(SourceExists):
+    public_message = NSFW_EXACT_MESSAGE
 
 
 def check_source_url(text: object, *, mode: PrivacyMode, excluding: UUID | None = None) -> str:
@@ -69,7 +69,7 @@ def check_source_url(text: object, *, mode: PrivacyMode, excluding: UUID | None 
         raise InvalidFeedUrl
     match = selectors.source_address_match(url, mode=mode, excluding=excluding)
     if match == "hidden":
-        raise PrivateSourceExists
+        raise HiddenSourceExists
     if match is not None:
         raise SourceExists
     return url
@@ -99,13 +99,11 @@ def _published_at(value: datetime | None) -> datetime | None:
 
 @transaction.atomic
 def create_source(
-    *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], url: str,
-    nsfw: bool = False, sensitivity_override: Sensitivity | None = None,
+    *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], url: str
 ) -> Source:  # fmt: skip
     entry_id = vault.create_named_entry(
-        Source, mode=mode, now=now, names=names, url=check_source_url(url, mode=mode),
-        nsfw=nsfw, sensitivity_override=sensitivity_override,
-    )  # fmt: skip
+        Source, mode=mode, now=now, names=names, url=check_source_url(url, mode=mode)
+    )
     return selectors.get_source(entry_id, mode=mode)
 
 
@@ -118,22 +116,18 @@ def update_source(
         return source
     source.url = check_source_url(changes["url"], mode=mode, excluding=entry_id)
     vault.save_with_stamp(source, now=now, fields=["url"])
-    vault.ensure_still_visible(entry_id, mode=mode)
     return selectors.get_source(entry_id, mode=mode)
 
 
 @transaction.atomic
 def create_article(
     *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], url: str,
-    summary: str = "", published_at: datetime | None = None, nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
+    summary: str = "", published_at: datetime | None = None,
 ) -> Article:  # fmt: skip
     url = check_article_url(url)
     entry_id = vault.create_named_entry(
         Article, mode=mode, now=now, names=names, url=url, site=_site(url),
-        summary=clean_summary(summary),
-        published_at=_published_at(published_at), nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
+        summary=clean_summary(summary), published_at=_published_at(published_at),
     )  # fmt: skip
     return selectors.get_article(entry_id, mode=mode)
 
@@ -162,7 +156,6 @@ def update_article(
         for field in changed:
             setattr(article, field, fields[field])
         vault.save_with_stamp(article, now=now, fields=changed)
-        vault.ensure_still_visible(entry_id, mode=mode)
     return article
 
 
@@ -392,14 +385,9 @@ def save_items(item_ids: Sequence[UUID], *, mode: PrivacyMode, now: datetime) ->
         elif item.saved or item.url in links:
             already_saved += 1
         else:
-            source = item.source
-            override = (
-                Sensitivity.PRIVATE if source.sensitivity_override == Sensitivity.PRIVATE else None
-            )
             copied = create_article(
                 mode=mode, now=now, names=[vault.NewName(_saved_title(item), NameLanguage.VI)],
                 url=item.url, summary=item.summary, published_at=item.published_at,
-                nsfw=source.nsfw, sensitivity_override=override,
             )  # fmt: skip
             saved.append(copied.pk)
             links.add(item.url)

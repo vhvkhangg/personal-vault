@@ -1,12 +1,12 @@
 from datetime import date
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from apps.finance import selectors, services
-from apps.finance.models import Wallet, WalletType
+from apps.finance.models import LedgerFlow, Wallet, WalletType
 from apps.finance.tests.factories import (
-    CANARY,
+    MARK,
     NOW,
     PRIVATE,
     PUBLIC,
@@ -16,35 +16,37 @@ from apps.finance.tests.factories import (
 )
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
-from apps.vault.models import Entry, SyncChange
-from apps.vault.sensitivity import effective_sensitivity
-from apps.vault.services.entries import PublicPinNotAllowed
+from apps.vault.models import SyncChange
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
 
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize("override", [None, Sensitivity.PUBLIC, Sensitivity.PRIVATE])
-@pytest.mark.parametrize("nsfw", [False, True])
-def test_wallet_is_always_private(override: Sensitivity | None, nsfw: bool) -> None:
-    wallet = make_wallet()
-    Entry.objects.filter(pk=wallet.pk).update(sensitivity_override=override, nsfw=nsfw)
-    wallet.refresh_from_db()
-    assert effective_sensitivity(wallet) is Sensitivity.PRIVATE
-    assert selectors.list_wallets(mode=PUBLIC) == []
-    with pytest.raises(vault_selectors.EntryNotFound):
-        vault_selectors.get_entry(wallet.pk, mode=PUBLIC)
+def test_finance_works_in_full_without_the_pin() -> None:
+    cash = services.create_wallet(mode=PUBLIC, **wallet_args())
+    bank = services.create_wallet(mode=PUBLIC, **wallet_args("Ngân hàng"))
+    assert selectors.list_wallets(mode=PUBLIC) == [bank, cash]
+    category = services.create_category(name=f"Chi {MARK}", flow="expense")
+    entry = services.create_ledger_entry(
+        mode=PUBLIC, now=NOW, flow=LedgerFlow.EXPENSE, wallet_id=cash.pk,
+        category_id=category.pk, amount="1000",
+    )  # fmt: skip
+    services.update_ledger_entry(entry.pk, mode=PUBLIC, now=NOW, changes={"amount": "2000"})
+    assert selectors.get_ledger_entry(entry.pk, mode=PUBLIC).amount == 2000
+    assert selectors.get_wallet(cash.pk, mode=PUBLIC).balance == 1498000
+    services.delete_ledger_entry(entry.pk, mode=PUBLIC)
+    closed = services.update_wallet(bank.pk, mode=PUBLIC, now=NOW, changes={"closed": True})
+    assert closed.closed
+    vault.trash_entry(cash.pk, mode=PUBLIC, now=NOW)
+    assert selectors.list_wallets(mode=PUBLIC) == [bank]
 
 
-def test_wallet_refuses_public_pin() -> None:
+def test_a_wallet_cannot_be_nsfw() -> None:
     wallet = make_wallet()
-    with pytest.raises(PublicPinNotAllowed):
-        vault.set_sensitivity(
-            wallet.pk, mode=PRIVATE, override=Sensitivity.PUBLIC, nsfw=False, now=NOW
-        )
+    with pytest.raises(vault.KindCannotBeNsfw):
+        vault.set_nsfw(wallet.pk, mode=PRIVATE, nsfw=True, now=NOW)
     wallet.refresh_from_db()
-    assert wallet.sensitivity_override is None
+    assert wallet.nsfw is False
 
 
 def test_create_wallet_validates_names_amount_date_and_text() -> None:
@@ -60,12 +62,12 @@ def test_create_wallet_validates_names_amount_date_and_text() -> None:
         make_wallet(opened_on=date(1899, 12, 31))
     assert not Wallet.objects.exists()
     wallet = make_wallet(
-        currency_id=currency_id("USD"), opening_balance=" -12.3 ", note=f"  Vi\u0301 {CANARY}  "
+        currency_id=currency_id("USD"), opening_balance=" -12.3 ", note=f"  Vi\u0301 {MARK}  "
     )
     assert (wallet.opening_balance, wallet.opened_on, wallet.note) == (
         -1230,
         date(2026, 12, 13),
-        f"Ví {CANARY}",
+        f"Ví {MARK}",
     )
     assert vault_selectors.list_names(wallet.pk, mode=PRIVATE).get().is_primary
     assert str(wallet) == str(wallet.pk)
@@ -90,7 +92,7 @@ def test_wallet_currency_is_fixed_with_and_without_entries() -> None:
     same = services.update_wallet(wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd})
     assert same.currency_id == vnd
 
-    category = services.create_category(mode=PRIVATE, name=f"Chi {CANARY}", flow="expense")
+    category = services.create_category(name=f"Chi {MARK}", flow="expense")
     services.create_ledger_entry(
         mode=PRIVATE,
         now=NOW,
@@ -98,7 +100,7 @@ def test_wallet_currency_is_fixed_with_and_without_entries() -> None:
         wallet_id=wallet.pk,
         category_id=category.pk,
         amount="1000",
-        note=CANARY,
+        note=MARK,
     )
     before_with_entry, rev_with_entry = SyncChange.objects.count(), same.rev
     with pytest.raises(services.WalletCurrencyFixed):
@@ -108,7 +110,7 @@ def test_wallet_currency_is_fixed_with_and_without_entries() -> None:
     assert SyncChange.objects.count() == before_with_entry
     assert (
         services.update_wallet(
-            wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd, "note": f"Mới {CANARY}"}
+            wallet.pk, mode=PRIVATE, now=NOW, changes={"currency": vnd, "note": f"Mới {MARK}"}
         ).currency_id
         == vnd
     )
@@ -152,28 +154,22 @@ def test_wallet_order_and_filters_use_visible_live_rows() -> None:
     vault.trash_entry(trashed.pk, mode=PRIVATE, now=NOW)
     with pytest.raises(vault_selectors.EntryNotFound):
         selectors.get_wallet(trashed.pk, mode=PRIVATE)
-    group = vault.create_group(mode=PRIVATE, name=f"Nhóm {CANARY}")
-    tag = vault.create_tag(group.pk, mode=PRIVATE, name=f"Tag {CANARY}")
+    group = vault.create_group(mode=PRIVATE, name=f"Nhóm {MARK}")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name=f"Tag {MARK}")
     vault.tag_entry(bank.pk, tag.pk, mode=PRIVATE, now=NOW)
     assert selectors.list_wallets(mode=PRIVATE) == [a, d, da, bank, old]
     assert selectors.list_wallets(mode=PRIVATE, wallet_type=WalletType.BANK) == [bank]
     assert selectors.list_wallets(mode=PRIVATE, currency_id=bank.currency_id) == [bank]
     assert selectors.list_wallets(mode=PRIVATE, closed=True) == [old]
     assert selectors.list_wallets(mode=PRIVATE, tag_ids=[tag.pk]) == [bank]
-    unknown = cast(PrivacyMode, "PRIVATE")  # only a resolved enum enables PRIVATE
-    assert selectors.list_wallets(mode=unknown, tag_ids=[tag.pk]) == []
-    with pytest.raises(vault_selectors.EntryNotFound):
-        selectors.get_wallet(a.pk, mode=PUBLIC)
+    assert selectors.list_wallets(mode=PUBLIC, tag_ids=[tag.pk]) == [bank]
 
 
-def test_public_wallet_writes_refuse_before_resolving_currency_or_wallet_id() -> None:
-    live, trashed = make_wallet(), make_wallet()
+def test_writes_to_a_trashed_or_unknown_wallet_change_nothing() -> None:
+    trashed = make_wallet()
     vault.trash_entry(trashed.pk, mode=PRIVATE, now=NOW)
     changes = SyncChange.objects.count()
-    for identifier in (live.pk, trashed.pk, new_id()):
-        with pytest.raises(services.FinanceNeedsPrivateMode):
-            services.update_wallet(identifier, mode=PUBLIC, now=NOW, changes={"currency": new_id()})
-    for identifier in (live.currency_id, new_id()):
-        with pytest.raises(services.FinanceNeedsPrivateMode):
-            services.create_wallet(mode=PUBLIC, **wallet_args(currency_id=identifier))
+    for identifier in (trashed.pk, new_id()):
+        with pytest.raises(vault_selectors.EntryNotFound):
+            services.update_wallet(identifier, mode=PUBLIC, now=NOW, changes={"closed": True})
     assert SyncChange.objects.count() == changes

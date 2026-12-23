@@ -30,7 +30,6 @@ from apps.vault.models import (
     Tag,
 )
 from apps.vault.selectors import visible
-from apps.vault.sensitivity import effective_sensitivity
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
 
@@ -217,22 +216,16 @@ def test_unregistered_and_missing_module_rows_are_not_indexed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "nsfw", "override", "trashed"),
-    list(product(KINDS, (False, True), (None, *Sensitivity), (False, True))),
+    ("kind", "nsfw", "trashed"),
+    list(product(KINDS, (False, True), (False, True))),
 )
-def test_entry_chunks_follow_vault_visibility(
-    kind: str,
-    nsfw: bool,
-    override: Sensitivity | None,
-    trashed: bool,
-) -> None:
-    title = "CANARY-PRIVATE sample" if nsfw or override == Sensitivity.PRIVATE else "Public sample"
-    row = entry(kind, title, nsfw=nsfw, override=override)
+def test_entry_chunks_follow_vault_visibility(kind: str, nsfw: bool, trashed: bool) -> None:
+    title = "CANARY-PRIVATE sample" if nsfw else "Public sample"
+    row = entry(kind, title, nsfw=nsfw)
     if trashed:
         services.trash_entry(row.pk, mode=PRIVATE, now=NOW)
-    row.refresh_from_db()
     stored = chunks(row.pk)
-    sensitivity = effective_sensitivity(row)
+    sensitivity = Sensitivity.PRIVATE if nsfw else Sensitivity.PUBLIC
     assert bool(stored) is not trashed
     assert all(part.sensitivity == sensitivity for part in stored)
     numbers = {part.number for part in stored}
@@ -249,23 +242,17 @@ def test_entry_chunks_follow_vault_visibility(
         )
 
 
-@pytest.mark.parametrize("method", ["nsfw", "override", "received", "chosen"])
+@pytest.mark.parametrize("method", ["nsfw", "received", "chosen"])
 def test_hide_paths_remove_public_words_immediately(method: str) -> None:
     row = entry(STORY, "CANARY-PRIVATE Sample", review="Hidden review")
     assert word_rows("public")
     assert index_counts(mode=PUBLIC).entries == 1
-    if method in {"nsfw", "override"}:
-        services.set_sensitivity(
-            row.pk,
-            mode=PRIVATE,
-            now=NOW,
-            nsfw=method == "nsfw",
-            override=Sensitivity.PRIVATE if method == "override" else None,
-        )
+    if method == "nsfw":
+        services.set_nsfw(row.pk, mode=PRIVATE, now=NOW, nsfw=True)
     elif method == "received":
-        replica.write_received(received(row, override=Sensitivity.PRIVATE))
+        replica.write_received(received(row, nsfw=True))
     else:
-        replica.write_chosen(received(row, override=Sensitivity.PRIVATE), rev=new_id())
+        replica.write_chosen(received(row, nsfw=True), rev=new_id())
     assert not word_rows("public")
     assert len(word_rows("all")) == len(chunks(row.pk)) == 2
     assert not visible_chunks(mode=PUBLIC).filter(page_id=row.pk).exists()

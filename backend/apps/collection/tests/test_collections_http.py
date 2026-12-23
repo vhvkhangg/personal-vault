@@ -6,11 +6,12 @@ from django.test import Client
 from apps.collection import selectors, services
 from apps.collection.models import Collection
 from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
+from apps.fiction.tests.factories import make_fiction
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, SyncChange, Tag
+from apps.vault.models import NameLanguage, Tag
+from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
-from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 COLLECTIONS = "/api/collections"
@@ -37,7 +38,7 @@ def test_create_list_detail_patch_and_filters(owner: Client) -> None:
     assert response.status_code == 201
     created = response.json()
     assert created["item_count"] == 0
-    assert created["sensitivity"] == "PUBLIC"
+    assert created["nsfw"] is False
     assert created["description"] == "Giới thiệu"
     entry_id = created["id"]
     url = f"{COLLECTIONS}/{entry_id}"
@@ -63,8 +64,9 @@ def test_create_list_detail_patch_and_filters(owner: Client) -> None:
 
 def test_items_return_visible_ranks_and_private_and_missing_ids_answer_alike(owner: Client) -> None:
     row = make_collection()
-    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
-    hidden = make_note("Mục CANARY-PRIVATE", nsfw=True)
+    hidden_row = make_collection("Bộ CANARY-PRIVATE")
+    force_nsfw(hidden_row)
+    hidden = make_fiction("Mục CANARY-PRIVATE", nsfw=True)
     first = services.add_item(row.pk, mode=PRIVATE, entry_id=hidden.pk, note="CANARY-PRIVATE")
     public = make_note("Mục thử")
     url = f"{COLLECTIONS}/{row.pk}/items"
@@ -141,11 +143,10 @@ def test_module_search_only_indexes_collection_text_and_dedup_uses_kind(owner: C
     assert [item["entry_id"] for item in dedup.json()["exact"]] == [str(row.pk)]
 
 
-def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Client) -> None:
+def test_export_formats_items_and_never_names_an_nsfw_one(owner: Client) -> None:
     row = make_collection("Bản thử", description="Dòng một\nDòng hai")
-    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
-    public_row = make_collection("Bộ công khai")
-    shown, hidden = make_note("Mục A"), make_note("Mục CANARY-PRIVATE", nsfw=True)
+    other_row = make_collection("Bộ khác")
+    shown, hidden = make_note("Mục A"), make_fiction("Mục CANARY-PRIVATE", nsfw=True)
     vault.add_name(
         row.pk, mode=PRIVATE, text="Draft", language=NameLanguage.EN, primary=False, now=T0
     )
@@ -153,8 +154,7 @@ def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Cli
     vault.set_favorite(row.pk, mode=PRIVATE, favorite=True, now=T0)
     services.add_item(row.pk, mode=PRIVATE, entry_id=hidden.pk, note="CANARY-PRIVATE")
     services.add_item(row.pk, mode=PRIVATE, entry_id=shown.pk, note="Nhớ đọc\nlại")
-    services.add_item(hidden_row.pk, mode=PRIVATE, entry_id=shown.pk)
-    services.add_item(public_row.pk, mode=PUBLIC, entry_id=shown.pk)
+    services.add_item(other_row.pk, mode=PUBLIC, entry_id=shown.pk)
     response = owner.get("/api/export/collections")
     assert response.status_code == 200
     assert response["Content-Disposition"] == 'attachment; filename="collections.md"'
@@ -165,39 +165,20 @@ def test_export_formats_visible_items_and_marks_their_derived_privacy(owner: Cli
         "| Bản thử | Draft | HE | ★ | 13/12/2026 | 1 | "
         "1. Mục A (Ghi chú) — Nhớ đọc lại | Dòng một Dòng hai |" in public
     )
+    assert "| Bộ khác |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  |" in public
     assert "CANARY-PRIVATE" not in public
     unlock(owner)
-    private = owner.get("/api/export/collections", {"include_private": "true"}).content.decode()
-    assert (
-        "1. Mục CANARY-PRIVATE (Ghi chú) — CANARY-PRIVATE; "
-        "2. Mục A (Ghi chú) — Nhớ đọc lại | Dòng một Dòng hai | ✓ |" in private
-    )
-    assert "| Bộ CANARY-PRIVATE |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  | ✓ |" in private
-    assert "| Bộ công khai |  |  |  | 13/12/2026 | 1 | 1. Mục A (Ghi chú) |  |  |" in private
+    with_pin = owner.get("/api/export/collections").content.decode()
+    assert "CANARY-PRIVATE" not in with_pin
+    assert "1. Mục A (Ghi chú) — Nhớ đọc lại | Dòng một Dòng hai |" in with_pin
 
 
-def test_create_collection_refuses_unknown_keys_and_creates_private_in_one_step(
-    owner: Client,
-) -> None:
-    base = {"names": [{"text": "Bộ CANARY-PRIVATE", "language": "vi"}]}
-    pin = owner.post(COLLECTIONS, {**base, "sensitivity_override": "PUBLIC"}, content_type=JSON)
-    assert (pin.status_code, pin.json()) == (
-        400,
-        {"detail": vault.PublicModeCanOnlyHide.public_message},
-    )
-    typo = owner.post(COLLECTIONS, {**base, "sensitivity_overide": "PRIVATE"}, content_type=JSON)
-    assert typo.status_code == 422
+def test_create_collection_refuses_unknown_keys_and_the_nsfw_mark(owner: Client) -> None:
+    base = {"names": [{"text": "Bộ thử", "language": "vi"}]}
+    for unlocked in (False, True):
+        if unlocked:
+            unlock(owner)
+        for key in ("nsfw", "descriptionn"):
+            refused = owner.post(COLLECTIONS, {**base, key: True}, content_type=JSON)
+            assert refused.status_code == 422
     assert not Collection.objects.exists()
-
-    unlock(owner)
-    created = owner.post(
-        COLLECTIONS, {**base, "sensitivity_override": "PRIVATE"}, content_type=JSON
-    )
-    assert created.status_code == 201
-    collection_id = created.json()["id"]
-    assert created.json()["sensitivity"] == "PRIVATE"
-    collection = Collection.objects.get(pk=collection_id)
-    assert collection.sensitivity_override == Sensitivity.PRIVATE
-    assert SyncChange.objects.filter(entity_id=collection.pk).count() == 2
-    assert owner.post("/api/privacy/lock").status_code == 204
-    assert owner.get(f"{COLLECTIONS}/{collection_id}").status_code == 404

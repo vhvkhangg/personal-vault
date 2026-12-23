@@ -1,6 +1,6 @@
-"""What every module's entry admin shares (PRIVATE-mode tool; docs/modules/people.md →
-API): the primary-name field when adding, the name column, sensitivity changes, and
-deleting by moving to the trash. Extracted when people made the third copy.
+"""What every module's entry admin shares (docs/modules/people.md → API): the
+primary-name field when adding, the name column, the NSFW box, and deleting by moving to
+the trash. Extracted when people made the third copy.
 
 The architecture test lists the shared pieces other apps may import (ADR-0005).
 """
@@ -23,6 +23,7 @@ from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 
 from apps.vault import delete_guards, selectors, services
+from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import NAME_MAX_LENGTH, Entry
 from apps.vault.selectors import PRIMARY_NAME
 from shared.privacy import PrivacyMode, request_mode
@@ -34,7 +35,7 @@ else:
     FormBase = forms.ModelForm
     _EntryAdminBase = object
 
-SENSITIVITY_FIELDS = ("nsfw", "sensitivity_override")
+NSFW_FIELD = "nsfw"
 _OTHER_NAMES_HELP = "Tên khác thêm sau."
 TAG_NAMES = "pv_tag_names"
 STALE_CHECK_FIELD = "pv_state"
@@ -253,13 +254,22 @@ class FormModeMixin(_EntryAdminBase):
 class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     """Mixed into a module's `ModelAdmin` before it (`class X(EntryAdminMixin, Base)`)."""
 
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        """The module's fields, then the NSFW box: for a kind that can have the mark, or to
+        take the mark off an entry that has it. A module never lists the box itself."""
+        fieldsets = list(super().get_fieldsets(request, obj))
+        if can_be_nsfw(self.model.entry_kind()) or (obj is not None and obj.nsfw):
+            title, options = fieldsets[-1]
+            fieldsets[-1] = (title, {**options, "fields": (*options["fields"], NSFW_FIELD)})
+        return fieldsets
+
     # Pattern: Template Method — the module writes its own fields, then the kit writes the extras.
     def save_model(self, request: HttpRequest, obj: Any, form: Any, change: bool) -> None:
         mode = request_mode(request)
         if change:
             saved = self.update_from_form(request, obj, form, mode=mode)
             self.save_entry_extras(request, saved, form)
-            self.save_sensitivity(request, saved, form)
+            self.save_nsfw(request, saved, form)
         else:
             saved = self.create_from_form(request, obj, form, mode=mode)
             self.save_entry_extras(request, saved, form)
@@ -296,15 +306,13 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     def primary_name(self, obj: Entry) -> str:
         return getattr(obj, PRIMARY_NAME, None) or "—"
 
-    def save_sensitivity(self, request: HttpRequest, obj: Entry, form: Any) -> None:
-        """After an edit: NSFW and the override change only through the vault service."""
-        if set(form.changed_data) & set(SENSITIVITY_FIELDS):
-            data = form.cleaned_data
-            services.set_sensitivity(
+    def save_nsfw(self, request: HttpRequest, obj: Entry, form: Any) -> None:
+        """After an edit: the mark changes only through the vault service."""
+        if NSFW_FIELD in form.changed_data:
+            services.set_nsfw(
                 obj.pk,
                 mode=request_mode(request),
-                override=data.get("sensitivity_override") or None,
-                nsfw=data["nsfw"],
+                nsfw=form.cleaned_data[NSFW_FIELD],
                 now=services.clock.now(),
             )
 

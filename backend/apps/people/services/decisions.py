@@ -88,20 +88,11 @@ def check_decision(decision: DecisionData, *, now: datetime) -> None:
     _new_values(decision, now=now)
 
 
-def _stamp(account: Account, *, mode: PrivacyMode, now: datetime) -> None:
-    vault.save_with_stamp(account, now=now, fields=[])
-    # Cannot fail today (no rule reads decisions); kept so every PUBLIC-mode write ends
-    # with it and a later rule cannot silently break that (vault.md → Phase 3).
-    vault.ensure_still_visible(account.pk, mode=mode)
-
-
-def record_decision(
-    account: Account, decision: DecisionData, *, mode: PrivacyMode, now: datetime
-) -> FollowDecision:
+def record_decision(account: Account, decision: DecisionData, *, now: datetime) -> FollowDecision:
     """Add a decision to an account already resolved by mode (create_account's first
     decision, and `add_decision`)."""
     created = FollowDecision.objects.create(account=account, **_new_values(decision, now=now))
-    _stamp(account, mode=mode, now=now)
+    vault.save_with_stamp(account, now=now, fields=[])
     return created
 
 
@@ -118,7 +109,7 @@ def add_decision(
 ) -> FollowDecision:
     account = selectors.get_account(account_id, mode=mode)
     decision = DecisionData(status=status, decided_on=decided_on, reason=reason, seen_at=seen_at)
-    return record_decision(account, decision, mode=mode, now=now)
+    return record_decision(account, decision, now=now)
 
 
 @transaction.atomic
@@ -133,7 +124,7 @@ def update_decision(
     for key in changed:
         setattr(decision, key, values[key])
     decision.save(update_fields=changed)
-    _stamp(decision.account, mode=mode, now=now)
+    vault.save_with_stamp(decision.account, now=now, fields=[])
     return decision
 
 
@@ -142,4 +133,4 @@ def remove_decision(decision_id: UUID, *, mode: PrivacyMode, now: datetime) -> N
     decision = selectors.get_decision(decision_id, mode=mode)
     account = decision.account
     decision.delete()
-    _stamp(account, mode=mode, now=now)
+    vault.save_with_stamp(account, now=now, fields=[])

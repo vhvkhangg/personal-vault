@@ -12,19 +12,13 @@ from hypothesis import strategies as st
 from apps.vault import selectors, services
 from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import (
-    PRIVATE_EXACT_MESSAGE,
-    PRIVATE_SIMILAR_MESSAGE,
+    NSFW_EXACT_MESSAGE,
+    NSFW_SIMILAR_MESSAGE,
     NameMatch,
     find_duplicates,
     visible,
 )
-from apps.vault.tests.factories import (
-    CONDITIONAL_KIND,
-    PRIVATE_KIND,
-    PUBLIC_KIND,
-    UNKNOWN_KIND,
-    make_entry,
-)
+from apps.vault.tests.factories import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND, make_entry
 from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
@@ -33,12 +27,12 @@ PRIVATE = PrivacyMode.PRIVATE
 
 
 def named(
-    text: str, *, kind: str = PUBLIC_KIND, language: NameLanguage = NameLanguage.VI,
+    text: str, *, kind: str = MARKABLE_KIND, language: NameLanguage = NameLanguage.VI,
     nsfw: bool = False,
 ) -> UUID:  # fmt: skip
     entry = make_entry(kind=kind, nsfw=nsfw)
     services.add_name(entry.pk, mode=PRIVATE, text=text, language=language, primary=False, now=T0)
-    if kind != PUBLIC_KIND or nsfw:  # every PRIVATE test record carries the canary
+    if nsfw:  # every hidden test record carries the canary
         services.add_name(
             entry.pk, mode=PRIVATE, text="CANARY-PRIVATE", language=NameLanguage.EN,
             primary=False, now=T0,
@@ -100,47 +94,47 @@ def test_at_most_five_similar_names() -> None:
 
 @pytest.mark.django_db
 def test_kind_limits_the_scope() -> None:
-    same = named("Tên chung", kind=PUBLIC_KIND)
-    other = named("Tên chung", kind=CONDITIONAL_KIND)
-    assert exact_ids("Tên chung", kind=PUBLIC_KIND) == {same}
+    same = named("Tên chung", kind=MARKABLE_KIND)
+    other = named("Tên chung", kind=PLAIN_KIND)
+    assert exact_ids("Tên chung", kind=MARKABLE_KIND) == {same}
     assert exact_ids("Tên chung") == {same, other}
 
 
 @pytest.mark.django_db
 def test_public_mode_only_says_a_private_entry_has_the_name() -> None:
-    named("Bí mật riêng CANARY-PRIVATE", kind=PRIVATE_KIND)
+    named("Bí mật riêng CANARY-PRIVATE", nsfw=True)
     result = find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PUBLIC, kind=None)
     assert result.exact == []
     assert result.similar == []
-    assert result.private_exact is True
-    assert result.message == PRIVATE_EXACT_MESSAGE == "Đã có trong mục riêng tư"
+    assert result.nsfw_exact is True
+    assert result.message == NSFW_EXACT_MESSAGE == "Đã có trong mục NSFW"
 
 
 @pytest.mark.django_db
 def test_public_mode_similar_private_name() -> None:
-    named("Bí mật riêng tư CANARY-PRIVATE", kind=PRIVATE_KIND)
+    named("Bí mật riêng tư CANARY-PRIVATE", nsfw=True)
     result = find_duplicates("bí mật", mode=PUBLIC, kind=None)
     assert result.similar == []
-    assert result.private_similar is True
-    assert result.message == PRIVATE_SIMILAR_MESSAGE == "Có thể trùng với một mục riêng tư"
+    assert result.nsfw_similar is True
+    assert result.message == NSFW_SIMILAR_MESSAGE == "Có thể trùng với một mục NSFW"
 
 
 @pytest.mark.django_db
 def test_visible_match_wins_over_the_private_flag() -> None:
-    shown = named("Tên chung", kind=PUBLIC_KIND)
-    named("Tên chung", kind=PRIVATE_KIND)
+    shown = named("Tên chung")
+    named("Tên chung", nsfw=True)
     result = find_duplicates("Tên chung", mode=PUBLIC, kind=None)
     assert {m.entry_id for m in result.exact} == {shown}
-    assert result.private_exact is False
+    assert result.nsfw_exact is False
     assert result.message is None
 
 
 @pytest.mark.django_db
 def test_private_mode_sees_private_matches_directly() -> None:
-    hidden = named("Bí mật riêng CANARY-PRIVATE", kind=PRIVATE_KIND)
+    hidden = named("Bí mật riêng CANARY-PRIVATE", nsfw=True)
     result = find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PRIVATE, kind=None)
     assert {m.entry_id for m in result.exact} == {hidden}
-    assert result.private_exact is False
+    assert result.nsfw_exact is False
 
 
 @pytest.mark.django_db
@@ -164,22 +158,20 @@ def index_rows() -> int:
 def test_many_hidden_names_do_not_crowd_out_visible_ones() -> None:
     # The PUBLIC answer must not depend on how many PRIVATE names match.
     for i in range(250):
-        named(f"Đại lục bí mật {i}", kind=PRIVATE_KIND)
-    shown = named("Đại lục công khai", kind=PUBLIC_KIND)
+        named(f"Đại lục bí mật {i}", nsfw=True)
+    shown = named("Đại lục công khai")
     result = find_duplicates("đại lục", mode=PUBLIC, kind=None)
     assert [m.entry_id for m in result.similar] == [shown]
-    assert result.private_similar is False
+    assert result.nsfw_similar is False
 
 
 @pytest.mark.django_db
 def test_private_flag_ignores_kind_scope() -> None:
     # A kind-scoped question must not reveal the kind of the hidden entry.
-    named("Bí mật riêng CANARY-PRIVATE", kind=PRIVATE_KIND)
-    for kind in (PUBLIC_KIND, PRIVATE_KIND, None):
-        assert (
-            find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PUBLIC, kind=kind).private_exact
-            is True
-        )
+    named("Bí mật riêng CANARY-PRIVATE", nsfw=True)
+    for kind in (MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND, None):
+        result = find_duplicates("Bí mật riêng CANARY-PRIVATE", mode=PUBLIC, kind=kind)
+        assert result.nsfw_exact is True
 
 
 @pytest.mark.django_db
@@ -213,7 +205,7 @@ WORDS = ["đại", "lục", "tiên", "hiệp", "ma", "đạo", "斗罗", "大陆
 name_texts = st.lists(st.sampled_from(WORDS), min_size=1, max_size=3).map(" ".join)
 entry_specs = st.lists(
     st.tuples(
-        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, UNKNOWN_KIND]),
+        st.sampled_from([MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND]),
         st.lists(name_texts, min_size=1, max_size=2, unique=True),  # exact + similar
         st.booleans(),
     ),
@@ -238,7 +230,7 @@ def test_public_answer_ignores_hidden_entries(
                     entry_id, mode=PRIVATE, text=extra, language=NameLanguage.VI,
                     primary=False, now=T0,
                 )  # fmt: skip
-    scope: str | None = PUBLIC_KIND if scoped else None
+    scope: str | None = MARKABLE_KIND if scoped else None
     public = find_duplicates(query, mode=PUBLIC, kind=scope)
     everything = find_duplicates(query, mode=PRIVATE, kind=None)
     # Every similar candidate, not only the top 5, for the flag oracle.
@@ -251,8 +243,8 @@ def test_public_answer_ignores_hidden_entries(
     assert public.similar == without_hidden.similar
     hidden_exact = {m.entry_id for m in everything.exact} & hidden_ids
     hidden_similar = {m.entry_id for m in everything_similar} & hidden_ids
-    assert public.private_exact == (not public.exact and bool(hidden_exact))
-    assert public.private_similar == (not public.similar and bool(hidden_similar - hidden_exact))
+    assert public.nsfw_exact == (not public.exact and bool(hidden_exact))
+    assert public.nsfw_similar == (not public.similar and bool(hidden_similar - hidden_exact))
 
 
 @pytest.mark.django_db
@@ -277,11 +269,11 @@ def all_similar(query: str) -> list[NameMatch]:
 
 @pytest.mark.django_db
 def test_exact_matched_private_entry_does_not_also_count_as_similar() -> None:
-    hidden = make_entry(kind=PRIVATE_KIND)
+    hidden = make_entry(nsfw=True)
     for text in ("Tên riêng CANARY-PRIVATE", "Tên khác"):
         services.add_name(
             hidden.pk, mode=PRIVATE, text=text, language=NameLanguage.VI, primary=False, now=T0
         )
     result = find_duplicates("Tên riêng CANARY-PRIVATE", mode=PUBLIC, kind=None)
-    assert result.private_exact is True
-    assert result.private_similar is False
+    assert result.nsfw_exact is True
+    assert result.nsfw_similar is False

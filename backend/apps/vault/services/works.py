@@ -26,12 +26,9 @@ from apps.vault.models import (
     ReleaseStatus,
 )
 from apps.vault.selectors import EntryNotFound, ReferenceList, VaultError, entry_rows, get_reference
-from apps.vault.services.core import (
-    ensure_still_visible,
-    save_with_stamp,
-)
+from apps.vault.services.core import check_nsfw, save_with_stamp
 from apps.vault.services.names import NewName, create_named_entry
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 
 class InvalidWorkValue(VaultError, ValueError):
@@ -82,7 +79,7 @@ def work_data(values: Mapping[str, Any]) -> WorkData:
 
 def _refuse_reserved(keys: Collection[str]) -> None:
     """A module's own fields may not be a shared work field or an `Entry` field: its
-    unchecked value would replace the checked one (or skip the sensitivity rules)."""
+    unchecked value would replace the checked one (or skip the NSFW rules)."""
     reserved = {name for f in Entry._meta.concrete_fields for name in (f.name, f.attname)}
     reserved |= WORK_FIELDS | {"country_id", "original_language_id"}
     taken = set(keys) & reserved
@@ -142,16 +139,14 @@ def create_work[M: Entry](
     names: Sequence[NewName],
     work: WorkData,
     nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
     **own: object,
 ) -> M:
     """Insert a work: shared fields checked, names added (the first is primary), indexed.
 
-    `own` are the module's fields, already checked by the module. In PUBLIC mode a work
-    that would be PRIVATE (NSFW, an override, a PRIVATE kind) is refused: PUBLIC mode
-    never handles a PRIVATE record.
+    `own` are the module's fields, already checked by the module.
     """
     _refuse_reserved(own)
+    check_nsfw(model.entry_kind(), mode=mode, nsfw=nsfw)
     if not names:
         raise InvalidWorkValue
     values = _work_values(work.as_changes(), mode=mode)
@@ -161,7 +156,6 @@ def create_work[M: Entry](
         now=now,
         names=names,
         nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
         **values,
         **own,
     )
@@ -180,7 +174,7 @@ def update_work[M: Entry](
 ) -> M:
     """Change shared and module fields of a visible, live work; hidden, trashed and
     missing ids look alike. `own_fields` are the module's keys, already checked by it;
-    any other key is refused (sensitivity has its own service, `set_sensitivity`)."""
+    any other key is refused (the NSFW mark has its own service, `set_nsfw`)."""
     _refuse_reserved(own_fields)
     entry = entry_rows(model.objects.filter(pk=entry_id), mode=mode).first()
     if entry is None:
@@ -196,5 +190,4 @@ def update_work[M: Entry](
     for key, value in values.items():
         setattr(entry, key, value)
     save_with_stamp(entry, now=now, fields=list(values))
-    ensure_still_visible(entry.pk, mode=mode)
     return entry

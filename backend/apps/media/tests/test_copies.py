@@ -61,7 +61,6 @@ def _add(*, color: str = "red", now: datetime = T0) -> Media:
         make_fiction(f"Synthetic {color} picture").pk,
         mode=PRIVATE,
         files=[upload(data=picture_bytes(color=color))],
-        private=False,
         now=now,
     )
     return row
@@ -172,7 +171,6 @@ def test_an_upload_keeps_both_files_byte_for_byte_and_nothing_plain(
         make_fiction("Synthetic CANARY-PRIVATE entry", nsfw=True).pk,
         mode=PRIVATE,
         files=[upload(data=private_picture())],
-        private=False,
         now=T0,
     )
     assert _files(here).keys() == _paths(row)
@@ -348,7 +346,6 @@ def test_a_hidden_picture_stays_hidden_with_a_copy_here(drive: Path, here: Path)
         make_fiction("Synthetic CANARY-PRIVATE entry", nsfw=True).pk,
         mode=PRIVATE,
         files=[upload(data=private_picture())],
-        private=False,
         now=T0,
     )
     assert _files(here).keys() == _paths(row)

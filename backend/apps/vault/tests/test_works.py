@@ -20,14 +20,13 @@ from apps.vault.selectors import ReferenceNotFound, search_global
 from apps.vault.services import (
     InvalidWorkValue,
     NewName,
-    PrivateRecordNeedsPrivateMode,
-    PublicModeCanOnlyHide,
+    NsfwNeedsPin,
     WorkData,
     create_work,
     update_work,
 )
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -71,9 +70,9 @@ def test_references_are_set_cleared_and_checked_on_update() -> None:
 
 @pytest.mark.django_db
 def test_only_known_fields_can_change() -> None:
-    # A module passes its own keys; anything else (kind, sensitivity, ids) is refused.
+    # A module passes its own keys; anything else (kind, the NSFW mark, ids) is refused.
     story = make_fiction()
-    for key in ("kind", "nsfw", "sensitivity_override", "rev", "format"):
+    for key in ("kind", "nsfw", "rev", "format"):
         with pytest.raises(InvalidWorkValue):
             update(story, **{key: "x"})
 
@@ -118,20 +117,9 @@ def test_resending_every_work_value_writes_nothing(kind: str) -> None:
     assert (entry.rev, entry.updated_at, outbox.count()) == (rev, updated_at, count)
 
 
-@pytest.mark.parametrize(
-    ("nsfw", "override", "refused_with"),
-    [
-        (True, None, PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PRIVATE, PrivateRecordNeedsPrivateMode),
-        (True, Sensitivity.PUBLIC, PublicModeCanOnlyHide),  # never a new PUBLIC pin
-        (False, Sensitivity.PUBLIC, PublicModeCanOnlyHide),
-        (False, None, None),
-    ],
-)
+@pytest.mark.parametrize("nsfw", [False, True])
 @pytest.mark.django_db
-def test_public_mode_creates_only_public_works(
-    nsfw: bool, override: Sensitivity | None, refused_with: type[Exception] | None
-) -> None:
+def test_public_mode_creates_only_works_without_the_nsfw_mark(nsfw: bool) -> None:
     def create() -> Fiction:
         return create_work(
             Fiction,
@@ -140,12 +128,11 @@ def test_public_mode_creates_only_public_works(
             names=[NewName("Truyện tên riêng CANARY-PRIVATE", NameLanguage.VI)],
             work=WorkData(review="lời riêng CANARY-PRIVATE"),
             nsfw=nsfw,
-            sensitivity_override=override,
             format=FictionFormat.TEXT,
         )
 
-    if refused_with is not None:
-        with pytest.raises(refused_with):
+    if nsfw:
+        with pytest.raises(NsfwNeedsPin):
             create()
         # Rolled back completely: no entry, no name, no search document.
         assert not Fiction.objects.exists()
@@ -156,25 +143,10 @@ def test_public_mode_creates_only_public_works(
 
 
 @pytest.mark.django_db
-def test_public_mode_cannot_create_a_work_pinned_public() -> None:
-    with pytest.raises(PublicModeCanOnlyHide):
-        create_work(
-            Fiction,
-            mode=PUBLIC,
-            now=T0,
-            names=[NewName("Truyện ghim", NameLanguage.VI)],
-            work=WorkData(),
-            sensitivity_override=Sensitivity.PUBLIC,
-            format=FictionFormat.TEXT,
-        )
-    assert not Fiction.objects.exists()
-
-
-@pytest.mark.django_db
 def test_a_module_cannot_claim_a_shared_or_entry_field() -> None:
-    # Its unchecked value would replace the checked one (year, texts) or skip the
-    # sensitivity rules (override, nsfw): a programming error, refused at once.
-    for own in (("year",), ("sensitivity_override",), ("country_id",)):
+    # Its unchecked value would replace the checked one (year, texts) or skip the NSFW
+    # rule: a programming error, refused at once.
+    for own in (("year",), ("nsfw",), ("country_id",)):
         with pytest.raises(TypeError):
             update_work(Fiction, new_id(), mode=PRIVATE, now=T0, changes={}, own_fields=own)
     with pytest.raises(TypeError):

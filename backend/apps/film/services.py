@@ -30,7 +30,7 @@ from apps.film.models import (
 from apps.vault import services as vault
 from apps.vault.models import Entry
 from apps.vault.selectors import VaultError
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 FILM_FIELDS = frozenset({"format", "style", "adapted_from"})
 EPISODE_FIELDS = frozenset({"title", "watched", "watched_on"})
@@ -50,7 +50,7 @@ class SourceChangeNeedsPrivateMode(VaultError):
     hidden story, so it could neither keep nor replace that link without telling (as for
     an account's person)."""
 
-    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi truyện gốc của phim."
+    public_message = "Nhập PIN để đổi truyện gốc của phim."
 
 
 class InvalidEpisodeRange(VaultError, ValueError):
@@ -99,8 +99,9 @@ def create_film(
     adapted_from: UUID | None = None,
     work: vault.WorkData = vault.WorkData(),  # noqa: B008 - frozen, never mutated
     nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
 ) -> Film:
+    # Before the source is looked up: the refusal is the same whatever the source is.
+    vault.check_nsfw(Film.entry_kind(), mode=mode, nsfw=nsfw)
     own = _cleaned_own(
         {"format": format, "style": style, "adapted_from": adapted_from},
         mode=mode,
@@ -112,7 +113,6 @@ def create_film(
         names=names,
         work=work,
         nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
         **own,
     )
     return selectors.get_film(film.pk, mode=mode)
@@ -152,13 +152,6 @@ def _is_number(value: object) -> bool:
     return type(value) is int and 1 <= value <= EPISODE_NUMBER_MAX
 
 
-def _stamp(film: Film, *, mode: PrivacyMode, now: datetime) -> None:
-    # No film rule reads episodes today, so the check is cheap insurance: every PUBLIC-mode
-    # write ends with it (vault.md → Phase 3), and a later rule cannot silently break that.
-    vault.save_with_stamp(film, now=now, fields=[])
-    vault.ensure_still_visible(film.pk, mode=mode)
-
-
 @transaction.atomic
 def add_episodes(
     film_id: UUID, *, mode: PrivacyMode, now: datetime, season: int, first: int, last: int
@@ -182,7 +175,7 @@ def add_episodes(
     ]
     if added:  # nothing new: no write, no sync churn
         Episode.objects.bulk_create(added)
-        _stamp(film, mode=mode, now=now)
+        vault.save_with_stamp(film, now=now, fields=[])
     return added
 
 
@@ -230,7 +223,7 @@ def update_episode(
     for key in changed:
         setattr(episode, key, values[key])
     episode.save(update_fields=changed)
-    _stamp(episode.film, mode=mode, now=now)
+    vault.save_with_stamp(episode.film, now=now, fields=[])
     return episode
 
 
@@ -248,7 +241,7 @@ def mark_watched_up_to(
         watched=True, watched_on=timezone.localdate(now)
     )
     if marked:
-        _stamp(film, mode=mode, now=now)
+        vault.save_with_stamp(film, now=now, fields=[])
     return selectors.get_film(film.pk, mode=mode)
 
 
@@ -257,4 +250,4 @@ def remove_episode(episode_id: UUID, *, mode: PrivacyMode, now: datetime) -> Non
     episode = selectors.get_episode(episode_id, mode=mode)
     film = episode.film
     episode.delete()
-    _stamp(film, mode=mode, now=now)
+    vault.save_with_stamp(film, now=now, fields=[])

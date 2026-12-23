@@ -14,7 +14,7 @@ from apps.people.tests.factories import make_person
 from apps.vault import services as vault
 from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, Tag
 from apps.vault.services import WorkData
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -61,16 +61,14 @@ def test_a_story_row_has_every_column() -> None:
         "Yêu thích": "★",
         "Nhận xét": "Hay\nlắm",  # the renderer puts it on one line
     }
-    assert row.private is False
 
 
 @pytest.mark.django_db
-def test_rows_follow_the_mode_and_mark_private_ones() -> None:
-    make_fiction("Công khai")
-    make_fiction("Riêng CANARY-PRIVATE", override=Sensitivity.PRIVATE)
-    assert [r.cells[0] for r in fiction_rows(mode=PUBLIC)] == ["Công khai"]
-    marks = {r.cells[0]: r.private for r in fiction_rows(mode=PRIVATE)}
-    assert marks == {"Công khai": False, "Riêng CANARY-PRIVATE": True}
+def test_rows_follow_the_mode() -> None:
+    make_fiction("Thường")
+    make_fiction("Riêng CANARY-PRIVATE", nsfw=True)
+    assert [r.cells[0] for r in fiction_rows(mode=PUBLIC)] == ["Thường"]
+    assert {r.cells[0] for r in fiction_rows(mode=PRIVATE)} == {"Thường", "Riêng CANARY-PRIVATE"}
 
 
 @pytest.mark.django_db
@@ -81,12 +79,15 @@ def test_an_empty_story_has_empty_cells() -> None:
 
 
 @pytest.mark.django_db
-def test_a_row_naming_a_hidden_author_hides_the_name_and_is_marked_private() -> None:
-    story = make_fiction("Truyện công khai")
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
-    add_credit(story.pk, mode=PRIVATE, person_id=friend.pk, role=CreditRole.AUTHOR)
+def test_a_row_hides_the_name_of_an_nsfw_author_only() -> None:
+    story = make_fiction("Truyện thường")
+    hidden = make_person("Bút danh CANARY-PRIVATE", nsfw=True)
+    friend = make_person("Bạn thử", role=PersonRole.ACQUAINTANCE)
+    for person in (hidden, friend):
+        add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.AUTHOR)
     [public_row] = fiction_rows(mode=PUBLIC)
-    assert dict(zip(COLUMNS, public_row.cells, strict=True))["Tác giả"] == ""
+    assert dict(zip(COLUMNS, public_row.cells, strict=True))["Tác giả"] == "Bạn thử"
     [private_row] = fiction_rows(mode=PRIVATE)
-    assert dict(zip(COLUMNS, private_row.cells, strict=True))["Tác giả"] == "Bạn CANARY-PRIVATE"
-    assert private_row.private is True  # the row shows a PRIVATE person
+    assert dict(zip(COLUMNS, private_row.cells, strict=True))["Tác giả"] == (
+        "Bút danh CANARY-PRIVATE; Bạn thử"
+    )

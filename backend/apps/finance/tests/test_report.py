@@ -7,7 +7,7 @@ from pytest_django.fixtures import DjangoAssertNumQueries
 from apps.finance import reports, selectors, services
 from apps.finance.models import CategoryFlow, LedgerFlow, WalletType
 from apps.finance.tests.factories import (
-    CANARY,
+    MARK,
     NOW,
     PRIVATE,
     PUBLIC,
@@ -19,7 +19,6 @@ from apps.finance.tests.factories import (
     transfer,
 )
 from apps.vault import services as vault
-from shared.privacy import PrivacyMode
 
 DEC, NOV = date(2026, 12, 1), date(2026, 11, 1)
 TODAY = date(2026, 12, 13)
@@ -126,7 +125,7 @@ def test_wallets_use_opening_dates_month_boundaries_list_order_and_column_sums()
     ]  # fmt: skip
     _, cash_line, _, bank_line, _, settled_line = block.wallets
     assert cash_line == reports.WalletLine(
-        cash.pk, f"C tiền mặt {CANARY}", 1800, 200, 1200, 2000, 0, 2800
+        cash.pk, f"C tiền mặt {MARK}", 1800, 200, 1200, 2000, 0, 2800
     )
     assert (bank_line.start, bank_line.transfer_out, bank_line.end) == (5000, 2000, 3000)
     assert settled_line.end == 0
@@ -196,7 +195,7 @@ def test_trash_omits_entries_and_both_transfer_sides_and_restore_brings_them_bac
     assert not keep.income
     assert all(line.income == line.expense == line.net == 0 for line in keep.months)
     assert keep.wallets == (
-        reports.WalletLine(visible.pk, f"Thấy {CANARY}", 1500000, 0, 0, 0, 0, 1500000),
+        reports.WalletLine(visible.pk, f"Thấy {MARK}", 1500000, 0, 0, 0, 0, 1500000),
     )
 
     vault.restore_entry(hidden.pk, mode=PRIVATE, now=NOW)
@@ -204,10 +203,10 @@ def test_trash_omits_entries_and_both_transfer_sides_and_restore_brings_them_bac
     assert (vnd_block.code, usd_block.code) == ("VND", "USD")
     assert usd_block.totals == reports.MonthTotals(DEC, 0, 250, -250)
     assert usd_block.expense == (
-        reports.CategoryLine(expense.pk, f"Danh mục thử {CANARY}", 250, "100%", ()),
+        reports.CategoryLine(expense.pk, f"Danh mục thử {MARK}", 250, "100%", ()),
     )
     assert usd_block.wallets == (
-        reports.WalletLine(hidden.pk, f"Ẩn {CANARY}", 149999880, 0, 250, 1000, 1000, 149999630),
+        reports.WalletLine(hidden.pk, f"Ẩn {MARK}", 149999880, 0, 250, 1000, 1000, 149999630),
     )
     assert usd_block.months[:2] == (
         reports.MonthTotals(DEC, 0, 250, -250),
@@ -215,13 +214,13 @@ def test_trash_omits_entries_and_both_transfer_sides_and_restore_brings_them_bac
     )
     assert all(line.income == line.expense == line.net == 0 for line in usd_block.months[2:])
     assert vnd_block.wallets == (
-        reports.WalletLine(visible.pk, f"Thấy {CANARY}", 1500000, 0, 0, 254000, 254000, 1500000),
+        reports.WalletLine(visible.pk, f"Thấy {MARK}", 1500000, 0, 0, 254000, 254000, 1500000),
     )
     _, nov_usd = reports.monthly_report(mode=PRIVATE, month=NOV).currencies
     assert nov_usd.code == "USD"
     assert nov_usd.totals == reports.MonthTotals(NOV, 0, 120, -120)
     assert nov_usd.wallets == (
-        reports.WalletLine(hidden.pk, f"Ẩn {CANARY}", 150000000, 0, 120, 0, 0, 149999880),
+        reports.WalletLine(hidden.pk, f"Ẩn {MARK}", 150000000, 0, 120, 0, 0, 149999880),
     )
 
 
@@ -247,16 +246,13 @@ def test_report_month_defaults_to_local_month_and_accepts_inclusive_bounds() -> 
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("mode", [PUBLIC, "unrecognised"])
-def test_public_and_unknown_modes_return_identical_empty_reports_without_reads(
-    mode: PrivacyMode, django_assert_num_queries: DjangoAssertNumQueries
-) -> None:
-    before = reports.monthly_report(mode=mode, month=NOV)
+def test_the_report_is_the_same_without_the_pin() -> None:
     wallet = make_wallet(opened_on=NOV)
     book(wallet, make_category(), "100", occurred_on=DEC)
-    with django_assert_num_queries(0):
-        assert reports.monthly_report(mode=mode, month=DEC) == before
-    assert not before.currencies
+    public = reports.monthly_report(mode=PUBLIC, month=DEC)
+    assert public.month == DEC
+    assert public.currencies[0].totals.expense == 100
+    assert public == reports.monthly_report(mode=PRIVATE, month=DEC)
 
 
 @pytest.mark.django_db

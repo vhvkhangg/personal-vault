@@ -8,18 +8,17 @@ import unicodedata
 from collections.abc import Sequence
 
 EMPTY = "Không có mục nào."
-_PUBLIC_SCOPE = "chỉ mục công khai"
-_PRIVATE_SCOPE = "gồm cả mục riêng tư"
+# Files exported before 2026-12 end the summary with one of these scopes.
+_OLD_SCOPES = "chỉ mục công khai|gồm cả mục riêng tư"
 _EXPORT_SUMMARY_RE = re.compile(
-    rf"^Xuất lúc \d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}} \(giờ Việt Nam\) · \d+ mục · "
-    rf"(?:{_PUBLIC_SCOPE}|{_PRIVATE_SCOPE})[ \t]*$",
+    rf"^Xuất lúc \d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}} \(giờ Việt Nam\) · \d+ mục"
+    rf"(?: · (?:{_OLD_SCOPES}))?[ \t]*$",
     re.MULTILINE,
 )
 
 
-def summary_line(*, stamp: str, count: int, include_private: bool) -> str:
-    scope = _PRIVATE_SCOPE if include_private else _PUBLIC_SCOPE
-    return f"Xuất lúc {stamp} (giờ Việt Nam) · {count} mục · {scope}"
+def summary_line(*, stamp: str, count: int) -> str:
+    return f"Xuất lúc {stamp} (giờ Việt Nam) · {count} mục"
 
 
 def has_export_summary(body: str) -> bool:

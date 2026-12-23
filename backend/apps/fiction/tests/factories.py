@@ -8,7 +8,7 @@ from apps.fiction import services
 from apps.fiction.models import Fiction, FictionFormat
 from apps.vault.models import NameLanguage
 from apps.vault.services import NewName, WorkData
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 
@@ -19,10 +19,9 @@ def make_fiction(
     format: FictionFormat = FictionFormat.TEXT,
     work: WorkData | None = None,
     nsfw: bool = False,
-    override: Sensitivity | None = None,
     at: datetime = T0,
 ) -> Fiction:
-    """A story created in PRIVATE mode (any sensitivity is allowed there)."""
+    """A story created with the PIN entered (an NSFW one needs it)."""
     return services.create_fiction(
         mode=PrivacyMode.PRIVATE,
         now=at,
@@ -30,5 +29,4 @@ def make_fiction(
         format=format,
         work=work or WorkData(),
         nsfw=nsfw,
-        sensitivity_override=override,
     )

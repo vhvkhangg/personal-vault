@@ -1,5 +1,5 @@
-"""Stories API (docs/modules/fiction.md → API). Names, tags, rating, sensitivity and the
-trash use the vault endpoints."""
+"""Stories API (docs/modules/fiction.md → API). Names, tags, rating, the NSFW mark and
+the trash use the vault endpoints."""
 
 # No `from __future__ import annotations`: ninja builds query-parameter models from the
 # real types.
@@ -50,7 +50,6 @@ def create_fiction(request: HttpRequest, payload: FictionIn) -> Status[Fiction]:
         format=payload.format,
         chapter_count=payload.chapter_count,
         nsfw=payload.nsfw,
-        sensitivity_override=payload.sensitivity_override,
         work=vault.work_data(payload.dict()),
     )
     return Status(201, story)

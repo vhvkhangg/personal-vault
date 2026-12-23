@@ -10,13 +10,10 @@ T0 = datetime(2026, 12, 13, 8, 10, tzinfo=UTC)
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 
 
-def make_collection(
-    title: str = "Tuyển tập thử", *, description: str = "", nsfw: bool = False
-) -> Collection:
+def make_collection(title: str = "Tuyển tập thử", *, description: str = "") -> Collection:
     return create_collection(
-        mode=PRIVATE,
+        mode=PUBLIC,
         now=T0,
         names=[NewName(title, NameLanguage.VI)],
         description=description,
-        nsfw=nsfw,
     )

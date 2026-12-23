@@ -2,7 +2,7 @@
 
 An account is created and named through `vault.create_named_entry` and updated through
 `vault.save_with_stamp`. Its identity (handle, platform id, link) is checked
-here; one account per (platform, id). Platforms are managed in PRIVATE mode only.
+here; one account per (platform, id).
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ from apps.people.models import (
 )
 from apps.people.services.decisions import DecisionData, check_decision, record_decision
 from apps.vault import services as vault
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, VaultError
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, VaultError
+from shared.privacy import PrivacyMode
 
 ACCOUNT_FIELDS = frozenset({"platform", "handle", "external_id", "url", "person", "note"})
 
@@ -53,20 +53,14 @@ class AccountExists(VaultError):
 class HiddenAccountExists(VaultError):
     """The clash is with a hidden account: only the fixed dedup text (privacy.md)."""
 
-    public_message = PRIVATE_EXACT_MESSAGE
+    public_message = NSFW_EXACT_MESSAGE
 
 
 class PersonChangeNeedsPrivateMode(VaultError):
     """Who holds an account changes in PRIVATE mode only: PUBLIC mode cannot see a hidden
     person, so it could neither keep nor replace that link without telling."""
 
-    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi người sở hữu tài khoản."
-
-
-class PlatformsNeedPrivateMode(VaultError):
-    """Platforms are added and renamed in PRIVATE mode only (like tags)."""
-
-    public_message = "Thêm và đổi tên nền tảng chỉ làm được ở chế độ riêng tư (PIN)."
+    public_message = "Nhập PIN để đổi người sở hữu tài khoản."
 
 
 class InvalidPlatformName(VaultError, ValueError):
@@ -168,17 +162,14 @@ def create_account(
     person_id: UUID | None = None,
     note: str = "",
     nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
     decision: DecisionData | None = None,
 ) -> Account:
     """Add an account, with its first follow decision when given (one step, one
     transaction: a bad decision saves nothing)."""
+    # Before the person and the clash check: the refusal is the same whatever they are.
+    vault.check_nsfw(Account.entry_kind(), mode=mode, nsfw=nsfw)
     if not names:
         raise InvalidAccountValue
-    if mode is not PrivacyMode.PRIVATE and (nsfw or sensitivity_override == Sensitivity.PRIVATE):
-        # Before the clash check, so PUBLIC mode never learns about a hidden account.
-        raise vault.PrivateRecordNeedsPrivateMode
-    vault.refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
     values = _account_values(
         {"platform": platform_id, "person": person_id, "handle": identity.handle,
          "external_id": identity.external_id, "url": identity.url, "note": note},
@@ -196,7 +187,6 @@ def create_account(
                 now=now,
                 names=names,
                 nsfw=nsfw,
-                sensitivity_override=sensitivity_override,
                 **values,
             )
     except IntegrityError:
@@ -204,7 +194,7 @@ def create_account(
         raise
     if decision is not None:
         # A fresh copy: the names above stamped the account, so this one carries its rev.
-        record_decision(selectors.get_account(entry_id, mode=mode), decision, mode=mode, now=now)
+        record_decision(selectors.get_account(entry_id, mode=mode), decision, now=now)
     return selectors.get_account(entry_id, mode=mode)
 
 
@@ -212,8 +202,8 @@ def create_account(
 def update_account(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Account:
-    """Change only the keys given; an empty change writes nothing. Sensitivity has its
-    own vault service, `set_sensitivity`."""
+    """Change only the keys given; an empty change writes nothing. The NSFW mark has its
+    own vault service, `set_nsfw`."""
     account = selectors.get_account(entry_id, mode=mode)
     if set(changes) - ACCOUNT_FIELDS:
         raise InvalidAccountValue
@@ -241,7 +231,6 @@ def update_account(
     except IntegrityError:
         _refuse_clash(account.platform, account.external_id, mode=mode, exclude=account.pk)
         raise
-    vault.ensure_still_visible(account.pk, mode=mode)
     return selectors.get_account(account.pk, mode=mode)
 
 
@@ -268,11 +257,6 @@ def check_platform_name(name: str, *, exclude: UUID | None = None) -> str:
     return cleaned
 
 
-def _require_private(mode: PrivacyMode) -> None:
-    if mode is not PrivacyMode.PRIVATE:
-        raise PlatformsNeedPrivateMode
-
-
 @contextmanager
 def _unique_platform_name() -> Iterator[None]:
     try:
@@ -283,8 +267,7 @@ def _unique_platform_name() -> Iterator[None]:
 
 
 @transaction.atomic
-def create_platform(*, mode: PrivacyMode, name: str) -> Platform:
-    _require_private(mode)
+def create_platform(*, name: str) -> Platform:
     cleaned, normalized = _platform_name(name)
     platform = Platform(name=cleaned, normalized=normalized)
     with _unique_platform_name():
@@ -294,7 +277,6 @@ def create_platform(*, mode: PrivacyMode, name: str) -> Platform:
 
 @transaction.atomic
 def rename_platform(platform_id: UUID, *, mode: PrivacyMode, name: str) -> Platform:
-    _require_private(mode)
     platform = selectors.get_platform(platform_id, mode=mode)
     cleaned, normalized = _platform_name(name)
     if platform.name == cleaned:

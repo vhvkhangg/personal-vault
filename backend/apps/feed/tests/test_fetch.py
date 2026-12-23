@@ -13,6 +13,7 @@ from apps.feed.tests.factories import FEED_URL, T0, FakeFetcher, rss, rss_item, 
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from apps.vault.selectors import EntryNotFound
+from apps.vault.tests.factories import force_nsfw
 from shared.privacy import PrivacyMode
 
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
@@ -311,9 +312,7 @@ def test_fetch_run_drops_a_source_hidden_after_its_result_was_recorded() -> None
     class HideAfterResult(logging.Handler):
         def emit(self, record: logging.LogRecord) -> None:
             if isinstance(record.args, tuple) and record.args[0] == first.pk:
-                transaction.on_commit(lambda: vault.set_sensitivity(
-                    first.pk, mode=PRIVATE, now=T0, nsfw=True, override=None,
-                ))  # fmt: skip
+                transaction.on_commit(lambda: force_nsfw(first))
 
     handler = HideAfterResult()
     logger.addHandler(handler)

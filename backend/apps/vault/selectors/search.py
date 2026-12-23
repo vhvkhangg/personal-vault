@@ -99,7 +99,7 @@ def _load_in_order(entry_ids: list[UUID], *, mode: PrivacyMode) -> list[Entry]:
     """The kept entries (at most a cap's worth), with the fields `EntryOut` reads.
 
     Filtered again: ranking and loading are two statements in autocommit, and an entry
-    made PRIVATE, trashed or purged in between (another tab, sync) must simply drop out.
+    marked NSFW, trashed or purged in between (another tab, sync) must simply drop out.
     """
     by_id = {
         entry.pk: entry for entry in entry_rows(Entry.objects.filter(pk__in=entry_ids), mode=mode)

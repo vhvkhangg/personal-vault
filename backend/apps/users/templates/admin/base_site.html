@@ -77,7 +77,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 {% block userlinks %}
 <form method="post" action="{% url 'privacy-lock' %}" style="display:inline">
   {% csrf_token %}
-  <button type="submit" class="button" title="Về chế độ công khai ngay">Khóa</button>
+  <button type="submit" class="button" title="Khóa ngay">Khóa</button>
 </form>
 / <a href="{% url 'privacy-set-pin' %}">Đổi PIN</a> /
 {{ block.super }}

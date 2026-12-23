@@ -5,7 +5,7 @@ from django.utils import timezone
 from apps.collection import selectors
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 COLUMNS = ("Tên", "Tên khác", "Tag", "Yêu thích", "Cập nhật", "Số mục", "Các mục", "Mô tả")
 
@@ -32,8 +32,6 @@ def collection_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 "; ".join(_item_line(item) for item in items),
                 row.description,
             ),
-            private=vault.annotated_sensitivity(row) is not Sensitivity.PUBLIC
-            or any(item.entry_sensitivity is not Sensitivity.PUBLIC for item in items),
         )
 
 

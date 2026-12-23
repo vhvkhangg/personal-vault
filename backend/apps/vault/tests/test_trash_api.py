@@ -7,7 +7,7 @@ from django.test import Client
 
 from apps.vault import services
 from apps.vault.models import Entry
-from apps.vault.tests.factories import PRIVATE_KIND, make_entry
+from apps.vault.tests.factories import make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client
@@ -50,8 +50,8 @@ def test_purge_and_empty_answer_204(client_public: Client) -> None:
 
 @pytest.mark.django_db
 def test_hidden_entries_answer_like_missing_ones(client_public: Client) -> None:
-    live_hidden = make_entry(kind=PRIVATE_KIND)
-    trashed_hidden = make_entry(kind=PRIVATE_KIND)
+    live_hidden = make_entry(nsfw=True)
+    trashed_hidden = make_entry(nsfw=True)
     services.trash_entry(trashed_hidden.pk, mode=PrivacyMode.PRIVATE, now=T0)
     missing = new_id()
     for path, method, hidden in (

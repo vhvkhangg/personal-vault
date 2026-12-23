@@ -1,5 +1,5 @@
 """Films and episodes API (docs/modules/film.md → Reads, API, admin). Names, tags,
-rating, sensitivity and the trash use the vault endpoints."""
+rating, the NSFW mark and the trash use the vault endpoints."""
 
 # No `from __future__ import annotations`: ninja builds query-parameter models from the
 # real types.
@@ -66,7 +66,6 @@ def create_film(request: HttpRequest, payload: FilmIn) -> Status[Film]:
         style=payload.style,
         adapted_from=payload.adapted_from,
         nsfw=payload.nsfw,
-        sensitivity_override=payload.sensitivity_override,
         work=vault.work_data(payload.dict()),
     )
     return Status(201, film)

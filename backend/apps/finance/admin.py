@@ -50,8 +50,6 @@ else:
 
 
 class WalletForm(NamedEntryForm):
-    finance_mode = PrivacyMode.PUBLIC
-
     opening_balance_text = forms.CharField(
         label="số dư đầu",
         widget=forms.TextInput(attrs={"inputmode": "decimal"}),
@@ -109,9 +107,10 @@ class WalletForm(NamedEntryForm):
                     return data
             try:
                 services.check_wallet_entry_guards(
-                    self.instance, mode=self.finance_mode, currency_id=currency_id,
+                    self.instance,
+                    currency_id=currency_id,
                     opened_on=data.get("opened_on") or self.instance.opened_on,
-                )  # fmt: skip
+                )
             except services.WalletCurrencyFixed as error:
                 self.add_error(None, error.public_message)
                 return data
@@ -195,13 +194,6 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
     ) -> tuple[str, ...]:
         return ("currency_display", "current_balance") if obj is not None else ()
 
-    def get_form(
-        self, request: HttpRequest, obj: Wallet | None = None, change: bool = False, **kwargs: Any
-    ) -> type[WalletForm]:
-        form_class = cast(type[WalletForm], super().get_form(request, obj, change, **kwargs))
-        form_class.finance_mode = request_mode(request)
-        return form_class
-
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
     ) -> forms.ModelChoiceField[Any]:
@@ -243,6 +235,7 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
                 in form.changed_data
             }
             saved = services.update_wallet(obj.pk, mode=mode, now=now, changes=changes)
+            self.save_nsfw(request, saved, form)
         else:
             saved = services.create_wallet(
                 mode=mode, now=now, names=[vault.NewName(data['name'], NameLanguage.VI)],
@@ -300,10 +293,9 @@ class CategoryForm(CategoryFormBase):
     class Media:
         js = ("finance/category-parent.js",)
 
-    def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.mode = mode
-        rows = selectors.ordered_category_rows(mode=mode)
+        rows = selectors.ordered_category_rows()
         choices = rows.filter(parent__isnull=True)
         if not self.instance._state.adding:
             choices = (
@@ -321,7 +313,7 @@ class CategoryForm(CategoryFormBase):
             exclude = None if self.instance._state.adding else self.instance.pk
             try:
                 data['name'] = services.check_category_name(
-                    data['name'], mode=self.mode, flow=flow,
+                    data['name'], flow=flow,
                     parent_id=parent.pk if parent is not None else None, exclude=exclude,
                 )  # fmt: skip
             except vault_reads.VaultError as error:
@@ -337,41 +329,29 @@ class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
     actions = None  # Delete one category at a time; a parent blocks until its children move.
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Category]:
-        return selectors.ordered_category_rows(mode=request_mode(request)).select_related("parent")
+        return selectors.ordered_category_rows().select_related("parent")
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: Category | None = None
     ) -> tuple[str, ...]:
         return ("seeded",) if obj is None else ("flow", "seeded")
 
-    def get_form(
-        self, request: HttpRequest, obj: Category | None = None, change: bool = False, **kwargs: Any
-    ) -> type[CategoryForm]:
-        form_class = cast(type[CategoryForm], super().get_form(request, obj, change, **kwargs))
-        mode = request_mode(request)
-
-        class RequestCategoryForm(form_class):  # type: ignore[valid-type, misc]
-            def __init__(self, *args: Any, **kwargs: Any) -> None:
-                super().__init__(*args, mode=mode, **kwargs)
-
-        return cast(type[CategoryForm], RequestCategoryForm)
-
     @admin.display(description="danh mục cha")
     def parent_name(self, obj: Category) -> str:
         return obj.parent.name if obj.parent is not None else ""
 
     def save_model(self, request: HttpRequest, obj: Category, form: Any, change: bool) -> None:
-        data, mode = form.cleaned_data, request_mode(request)
+        data = form.cleaned_data
         parent_id = data["parent"].pk if data["parent"] is not None else None
         if change:
             values = {"name": data["name"], "parent": parent_id}
             changes = {
                 key: values[key] for key in services.CATEGORY_FIELDS if key in form.changed_data
             }
-            saved = services.update_category(obj.pk, mode=mode, changes=changes)
+            saved = services.update_category(obj.pk, changes=changes)
         else:
             saved = services.create_category(
-                mode=mode, name=data["name"], flow=data["flow"], parent_id=parent_id
+                name=data["name"], flow=data["flow"], parent_id=parent_id
             )
         obj.pk = saved.pk
 
@@ -381,10 +361,9 @@ class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
         objects = list(objs)
         deleted, counts, permissions, protected = super().get_deleted_objects(objects, request)
         if protected:
-            mode = request_mode(request)
             ids = [obj.pk for obj in objects]
-            children = selectors.ordered_category_rows(mode=mode).filter(parent_id__in=ids)
-            blocked = selectors.categories_with_ledger_entries(ids, mode=mode)
+            children = selectors.ordered_category_rows().filter(parent_id__in=ids)
+            blocked = selectors.categories_with_ledger_entries(ids)
             protected = list(children.values_list("name", flat=True))
             protected.extend(
                 format_html(
@@ -398,7 +377,7 @@ class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
         return deleted, counts, permissions, protected
 
     def delete_model(self, request: HttpRequest, obj: Category) -> None:
-        services.delete_category(obj.pk, mode=request_mode(request))
+        services.delete_category(obj.pk)
 
 
 def _ledger_link(parameter: str, pk: UUID) -> str:
@@ -508,9 +487,8 @@ class LedgerForm(LedgerFormBase):
                 ("", field.empty_label),
                 *((wallet.pk, field.label_from_instance(wallet)) for wallet in offered_wallets),
             ]
-        cast(
-            LedgerCategoryChoice, self.fields["category"]
-        ).queryset = selectors.ledger_category_options(mode=mode)
+        categories = selectors.ledger_category_options()
+        cast(LedgerCategoryChoice, self.fields["category"]).queryset = categories
 
     def values(self) -> dict[str, Any]:
         data = self.cleaned_data
@@ -561,9 +539,7 @@ class LedgerWalletFilter(admin.SimpleListFilter):
         if selected is None:
             return queryset
         try:
-            return selectors.filter_ledger_wallet(
-                queryset, UUID(selected), mode=request_mode(request)
-            )
+            return selectors.filter_ledger_wallet(queryset, UUID(selected))
         except ValueError:
             return queryset.none()
 
@@ -575,7 +551,7 @@ class LedgerCategoryFilter(admin.SimpleListFilter):
     def lookups(
         self, request: HttpRequest, model_admin: admin.ModelAdmin[Any]
     ) -> list[tuple[str, str]]:
-        categories = selectors.ledger_category_options(mode=request_mode(request))
+        categories = selectors.ledger_category_options()
         return [
             (str(category.pk), f"{category.get_flow_display()} · {category_path(category)}")
             for category in categories
@@ -588,9 +564,7 @@ class LedgerCategoryFilter(admin.SimpleListFilter):
         if selected is None:
             return queryset
         try:
-            return selectors.filter_ledger_category(
-                queryset, UUID(selected), mode=request_mode(request)
-            )
+            return selectors.filter_ledger_category(queryset, UUID(selected))
         except ValueError:
             return queryset.none()
 
@@ -716,7 +690,7 @@ class LedgerEntryAdmin(StaleFormMixin, LedgerAdminBase):
         deleted, counts, permissions, protected = super().get_deleted_objects(entries, request)
         for entry in entries:
             try:
-                services.check_ledger_delete(entry, mode=request_mode(request))
+                services.check_ledger_delete(entry)
             except services.WalletClosed as error:
                 protected.append(error.public_message)
                 break

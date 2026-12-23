@@ -2,7 +2,7 @@
 
 {% block content %}
 <div id="content-main">
-  <h1>Nhập PIN để mở chế độ riêng tư</h1>
+  <h1>Nhập PIN</h1>
   <form method="post" action="{% url 'privacy-unlock' %}" autocomplete="off">
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">

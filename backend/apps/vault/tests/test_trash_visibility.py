@@ -18,24 +18,16 @@ from apps.vault.selectors import (
     list_trash,
     visible,
 )
-from apps.vault.sensitivity import public_entries
-from apps.vault.tests.factories import (
-    CONDITIONAL_KIND,
-    JOINED_KIND,
-    PRIVATE_KIND,
-    PUBLIC_KIND,
-    UNKNOWN_KIND,
-    make_entry,
-)
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.tests.factories import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND, make_entry
+from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 PUBLIC = PrivacyMode.PUBLIC
 PRIVATE = PrivacyMode.PRIVATE
 
 
-def trashed(*, kind: str = PUBLIC_KIND, name: str | None = None) -> Entry:
-    entry = make_entry(kind=kind)
+def trashed(*, nsfw: bool = False, name: str | None = None) -> Entry:
+    entry = make_entry(nsfw=nsfw)
     if name is not None:
         services.add_name(
             entry.pk, mode=PRIVATE, text=name, language=NameLanguage.VI, primary=True, now=T0
@@ -47,15 +39,15 @@ def trashed(*, kind: str = PUBLIC_KIND, name: str | None = None) -> Entry:
 @pytest.mark.django_db
 def test_public_trash_lists_only_public_entries() -> None:
     shown = trashed()
-    trashed(kind=PRIVATE_KIND)
+    trashed(nsfw=True)
     assert [e.pk for e in list_trash(mode=PUBLIC)] == [shown.pk]
     assert len(list_trash(mode=PRIVATE)) == 2
 
 
 @pytest.mark.django_db
 def test_hidden_entries_look_missing_to_every_trash_service() -> None:
-    live_hidden = make_entry(kind=PRIVATE_KIND)
-    trashed_hidden = trashed(kind=PRIVATE_KIND)
+    live_hidden = make_entry(nsfw=True)
+    trashed_hidden = trashed(nsfw=True)
     with pytest.raises(EntryNotFound):
         services.trash_entry(live_hidden.pk, mode=PUBLIC, now=T0)
     with pytest.raises(EntryNotFound):
@@ -90,10 +82,10 @@ def test_dedup_finds_a_trashed_match_and_says_so() -> None:
 
 @pytest.mark.django_db
 def test_dedup_shows_a_trashed_private_match_only_as_the_fixed_message() -> None:
-    entry = trashed(kind=PRIVATE_KIND, name="Truyện riêng CANARY-PRIVATE")
+    entry = trashed(nsfw=True, name="Truyện riêng CANARY-PRIVATE")
     public = find_duplicates("Truyện riêng CANARY-PRIVATE", mode=PUBLIC, kind=None)
     assert public.exact == []
-    assert public.private_exact is True
+    assert public.nsfw_exact is True
     private = find_duplicates("Truyện riêng CANARY-PRIVATE", mode=PRIVATE, kind=None)
     assert [(m.entry_id, m.in_trash) for m in private.exact] == [(entry.pk, True)]
 
@@ -115,7 +107,7 @@ def test_import_lookups_split_live_and_trashed_matches_by_visibility(mode: Priva
     for private in (False, True):
         for gone in (False, True):
             name = "Mục CANARY-PRIVATE" if private else "Mục chung"
-            entry = make_entry(kind=PUBLIC_KIND, nsfw=private)
+            entry = make_entry(nsfw=private)
             services.add_name(
                 entry.pk,
                 mode=PRIVATE,
@@ -134,17 +126,15 @@ def test_import_lookups_split_live_and_trashed_matches_by_visibility(mode: Priva
     assert dedup_primary_names({pk for pk, _ in names.values()}, mode=mode) == allowed
     for private in (False, True):
         pk, name = names[(private, False)]
-        matches = find_live_entries(name, kind=PUBLIC_KIND, mode=mode)
+        matches = find_live_entries(name, kind=MARKABLE_KIND, mode=mode)
         assert [entry.pk for entry in matches] == ([pk] if pk in allowed else [])
 
 
 # --- property: the two scopes split exactly what the mode may see ---------------------
 
 entry_specs = st.lists(
-    st.tuples(  # kind, rating, override, nsfw, trashed
-        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, CONDITIONAL_KIND, JOINED_KIND, UNKNOWN_KIND]),
-        st.none() | st.integers(1, 10),
-        st.none() | st.sampled_from(list(Sensitivity)),
+    st.tuples(  # kind, nsfw, trashed
+        st.sampled_from([MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND]),
         st.booleans(),
         st.booleans(),
     ),
@@ -157,16 +147,14 @@ entry_specs = st.lists(
     max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
 @given(specs=entry_specs)
-def test_live_and_trash_scopes_split_the_mode(
-    specs: list[tuple[str, int | None, Sensitivity | None, bool, bool]],
-) -> None:
+def test_live_and_trash_scopes_split_the_mode(specs: list[tuple[str, bool, bool]]) -> None:
     Entry.objects.all().delete()
-    for kind, rating, override, nsfw, in_the_trash in specs:
-        entry = make_entry(kind=kind, rating=rating, override=override, nsfw=nsfw)
+    for kind, nsfw, in_the_trash in specs:
+        entry = make_entry(kind=kind, nsfw=nsfw)
         if in_the_trash:
             services.trash_entry(entry.pk, mode=PRIVATE, now=T0)
     everything = Entry.objects.all()
-    for mode, allowed in ((PUBLIC, public_entries()), (PRIVATE, everything)):
+    for mode, allowed in ((PUBLIC, everything.filter(nsfw=False)), (PRIVATE, everything)):
         live = set(visible(everything, mode=mode).values_list("pk", flat=True))
         gone = set(in_trash(everything, mode=mode).values_list("pk", flat=True))
         assert live & gone == set()

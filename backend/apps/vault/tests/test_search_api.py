@@ -6,7 +6,6 @@ from typing import Any
 import pytest
 from django.test import Client
 
-from apps.vault.tests.factories import PRIVATE_KIND
 from apps.vault.tests.search_helpers import named
 from tests.helpers import make_owner_client
 
@@ -23,7 +22,7 @@ def post(client: Client, path: str, body: dict[str, Any]) -> Any:
 @pytest.mark.django_db
 def test_global_search_answers_groups(client_public: Client) -> None:
     entry = named("Hoa rơi")
-    named("Hoa rơi CANARY-PRIVATE", kind=PRIVATE_KIND)
+    named("Hoa rơi CANARY-PRIVATE", nsfw=True)
     body = post(client_public, "/api/search", {"text": "hoa rơi"}).json()
     assert body["more"] is False
     [group] = body["groups"]

@@ -24,7 +24,7 @@ def read(*files: tuple[str, bytes], notes: bool = False) -> parse.RawFile:
         "tag": "Tag",
         "tags": "Tag",
         "điểm": "Điểm",
-        "riêng tư": "Riêng tư",
+        "yêu thích": "Yêu thích",
         parse.heading_key(long_text): long_text,
     }
     if notes:
@@ -71,7 +71,7 @@ def test_notes_use_title_alias_and_drop_a_leading_body_label() -> None:
 def test_frontmatter_keeps_scalar_spelling_lists_and_nulls() -> None:
     source = (
         "---\n TiTLE : Tựa\n aliases: A; B\n tags: [một, 2026-03-01, null, true]\n"
-        " '  ĐIỂM ': 9.5\n Riêng   tư: true\n Nhận xét: ~\n---"
+        " '  ĐIỂM ': 9.5\n Yêu   thích: true\n Nhận xét: ~\n---"
     )
     (row,) = read(("m.md", source.encode())).rows
     assert row.cells == {
@@ -79,7 +79,7 @@ def test_frontmatter_keeps_scalar_spelling_lists_and_nulls() -> None:
         "Tên khác": "A; B",
         "Tag": ["một", "2026-03-01", "true"],
         "Điểm": "9.5",
-        "Riêng tư": "true",
+        "Yêu thích": "true",
         "Nhận xét": "",
     }
     assert not row.issues

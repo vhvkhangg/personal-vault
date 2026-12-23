@@ -1,8 +1,5 @@
-from apps.media.models import (
-    DUPLICATE_PICTURE_MESSAGE,
-    PRIVATE_NOT_PRIMARY_MESSAGE,
-)
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, NotFoundError, VaultError
+from apps.media.models import DUPLICATE_PICTURE_MESSAGE
+from apps.vault.selectors import NotFoundError, VaultError
 
 
 class FileError(VaultError):
@@ -43,21 +40,13 @@ class DuplicatePicture(FileError):
     public_message = DUPLICATE_PICTURE_MESSAGE
 
 
-class PrivateDuplicatePicture(DuplicatePicture):
-    public_message = PRIVATE_EXACT_MESSAGE
-
-
-class PrivateNotPrimary(VaultError):
-    public_message = PRIVATE_NOT_PRIMARY_MESSAGE
-
-
 class MediaFileMissing(VaultError):
     public_message = "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong."
 
 
 class MediaKeyMissing(VaultError):
     public_message = (
-        "Máy này chưa có khóa ảnh: mở khóa chế độ riêng tư (PIN) để thêm ảnh đầu tiên, "
+        "Máy này chưa có khóa ảnh: nhập PIN để thêm ảnh đầu tiên, "
         "hoặc chờ Google Drive tải khóa về."
     )
 

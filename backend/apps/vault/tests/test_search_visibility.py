@@ -9,7 +9,7 @@ from hypothesis import strategies as st
 from apps.vault import services
 from apps.vault.models import Entry, Tag
 from apps.vault.selectors import search, search_global, search_module, visible
-from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND
+from apps.vault.tests.factories import MARKABLE_KIND, PLAIN_KIND
 from apps.vault.tests.search_helpers import OTHER_MODULE_KIND, T0, named
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
@@ -25,7 +25,7 @@ def global_ids(text: str, *, mode: PrivacyMode) -> list[UUID]:
 @pytest.mark.django_db
 def test_public_mode_never_finds_a_private_entry() -> None:
     shown = named("Hoa rơi công khai")
-    hidden = named("Hoa rơi CANARY-PRIVATE", kind=PRIVATE_KIND)
+    hidden = named("Hoa rơi CANARY-PRIVATE", nsfw=True)
     assert global_ids("hoa rơi", mode=PUBLIC) == [shown.pk]
     assert set(global_ids("hoa rơi", mode=PRIVATE)) == {shown.pk, hidden.pk}
     assert global_ids("canary private", mode=PUBLIC) == []
@@ -45,7 +45,7 @@ def test_trashed_entries_are_not_found() -> None:
 def test_public_counts_and_more_ignore_private_entries() -> None:
     named("Hoa rơi một")
     for number in range(3):
-        named(f"Hoa rơi CANARY-PRIVATE {number}", kind=PRIVATE_KIND)
+        named(f"Hoa rơi CANARY-PRIVATE {number}", nsfw=True)
     page = search_module("hoa rơi", mode=PUBLIC, module="test", tag_ids=[], limit=1)
     assert (page.count, page.more) == (1, False)
 
@@ -57,7 +57,7 @@ def test_an_entry_hidden_or_purged_after_ranking_drops_out(
     # Ranking and loading are two statements: whatever changed in between is filtered
     # again (made PRIVATE: dropped; purged: dropped, never a 500).
     shown = named("Hoa rơi")
-    hidden = named("Hoa rơi CANARY-PRIVATE", kind=PRIVATE_KIND)
+    hidden = named("Hoa rơi CANARY-PRIVATE", nsfw=True)
     ranked = [hidden.pk, shown.pk, new_id()]
     monkeypatch.setattr(search, "_search_ranked_ids", lambda *args, **kwargs: ranked)
     assert global_ids("hoa", mode=PUBLIC) == [shown.pk]
@@ -70,7 +70,8 @@ def test_an_entry_hidden_or_purged_after_ranking_drops_out(
 WORDS = ["hoa", "rơi", "trăng", "hoa rơi", "trăng hoa rơi", "花园日记", "花园日落"]
 entry_specs = st.lists(
     st.tuples(
-        st.sampled_from([PUBLIC_KIND, PRIVATE_KIND, OTHER_MODULE_KIND]),
+        st.sampled_from([MARKABLE_KIND, PLAIN_KIND, OTHER_MODULE_KIND]),
+        st.booleans(),  # nsfw
         st.lists(st.sampled_from(WORDS), min_size=1, max_size=2, unique=True),
         st.booleans(),  # tagged HE
         st.booleans(),  # trashed
@@ -100,7 +101,7 @@ def answers(query: str, *, mode: PrivacyMode, tag_ids: list[UUID]) -> tuple[obje
 )
 def test_public_results_equal_results_without_hidden_entries(
     monkeypatch: pytest.MonkeyPatch,
-    specs: list[tuple[str, list[str], bool, bool]],
+    specs: list[tuple[str, bool, list[str], bool, bool]],
     query: str,
     with_tag: bool,
 ) -> None:
@@ -110,10 +111,10 @@ def test_public_results_equal_results_without_hidden_entries(
     monkeypatch.setattr(search, "MODULE_SEARCH_MAX", 3)
     Entry.objects.all().delete()
     he = Tag.objects.get(name="HE")
-    for number, (kind, names, tagged, trashed) in enumerate(specs):
-        marked = [f"{n} CANARY-PRIVATE" if kind == PRIVATE_KIND else n for n in names]
+    for number, (kind, nsfw, names, tagged, trashed) in enumerate(specs):
+        marked = [f"{n} CANARY-PRIVATE" if nsfw else n for n in names]
         at = T0.replace(minute=number)
-        entry = named(*marked, kind=kind, at=at)
+        entry = named(*marked, kind=kind, nsfw=nsfw, at=at)
         if tagged:
             services.tag_entry(entry.pk, he.pk, mode=PRIVATE, now=at)
         if trashed:

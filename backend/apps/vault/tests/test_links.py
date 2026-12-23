@@ -8,7 +8,7 @@ import pytest
 from apps.vault import services
 from apps.vault.models import EntryName
 from apps.vault.selectors import visible_links
-from apps.vault.tests.factories import PRIVATE_KIND, PUBLIC_KIND, make_entry
+from apps.vault.tests.factories import make_entry
 from shared.privacy import PrivacyMode
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -17,7 +17,7 @@ NOW = datetime(2026, 6, 1, tzinfo=UTC)
 @pytest.mark.django_db
 def test_a_link_needs_every_end_visible_and_live() -> None:
     # EntryName stands in for a link row with one end: the rule is the same per end.
-    shown, hidden, trashed = (make_entry(kind=k) for k in (PUBLIC_KIND, PRIVATE_KIND, PUBLIC_KIND))
+    shown, hidden, trashed = (make_entry(nsfw=nsfw) for nsfw in (False, True, False))
     services.trash_entry(trashed.pk, mode=PrivacyMode.PRIVATE, now=NOW)
     for entry in (shown, hidden, trashed):
         EntryName.objects.create(entry=entry, text="x", normalized=f"x{entry.pk}", language="vi")

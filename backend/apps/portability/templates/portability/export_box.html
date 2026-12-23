@@ -4,8 +4,7 @@
     {% for title, url, import_url in links %}
     <tr>
       <th scope="row">{{ title }}</th>
-      <td><a href="{{ url }}">Chỉ mục công khai</a></td>
-      <td><a href="{{ url }}?include_private=true">Gồm cả mục riêng tư</a></td>
+      <td><a href="{{ url }}">Tải về (không có mục NSFW)</a></td>
       <td>{% if import_url %}<a href="{{ import_url }}">Nhập từ file</a>{% endif %}</td>
     </tr>
     {% endfor %}

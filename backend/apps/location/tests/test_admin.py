@@ -46,8 +46,6 @@ def test_add_visited_place_and_show_address_rating_and_map(owner: Client) -> Non
         "review",
         "tags",
         "favorite",
-        "nsfw",
-        "sensitivity_override",
     ]
     assert form["name"].label == "Tên"
     assert str(form["country"].value()) == country_id("VN")
@@ -293,7 +291,6 @@ def test_place_photos_show_main_first_and_media_add_preset(
         place.pk,
         mode=PRIVATE,
         files=[upload(), upload(data=picture_bytes(color="blue"), name="second.png")],
-        private=False,
     )
     html = owner.get(edit).content.decode()
     assert f'<img src="/api/media/{primary.pk}/small" width="80" alt="">' in html

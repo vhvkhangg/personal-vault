@@ -65,8 +65,6 @@ def test_admin_add_edit_and_reorder_walkthrough(
         "description",
         "tags",
         "favorite",
-        "nsfw",
-        "sensitivity_override",
     ]
     assert form.fields["name"].label == "Tên"
     assert form.fields["description"].widget.attrs["rows"] == 5

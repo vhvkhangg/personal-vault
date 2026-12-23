@@ -481,7 +481,7 @@ def test_a_picture_keeps_the_folder_until_the_folder_is_gone(
     keys: FakeKeys, google: Path, tmp_path: Path, settings: Settings
 ) -> None:
     services.turn_on(name="desktop", now=NOW)
-    media.add_media(make_fiction().pk, mode=PRIVATE, files=[upload()], private=False)
+    media.add_media(make_fiction().pk, mode=PRIVATE, files=[upload()])
     other = google.with_name("Other")
     before = _world(keys, tmp_path)
     with pytest.raises(services.PicturesInOldFolder) as refused:

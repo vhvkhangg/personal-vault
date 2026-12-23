@@ -1,4 +1,4 @@
-"""The PRIVATE-mode note editor. Every edit goes through the entry services."""
+"""The note editor. Every edit goes through the entry services."""
 
 from __future__ import annotations
 
@@ -14,12 +14,7 @@ from apps.knowledge import selectors, services
 from apps.knowledge.displays import excerpt
 from apps.knowledge.models import Note
 from apps.vault import services as vault
-from apps.vault.admin_kit import (
-    SENSITIVITY_FIELDS,
-    EntryAdminMixin,
-    TagFilter,
-    TaggedEntryForm,
-)
+from apps.vault.admin_kit import EntryAdminMixin, TagFilter, TaggedEntryForm
 from apps.vault.models import Entry, NameLanguage
 from shared.clock import local_text
 from shared.privacy import PrivacyMode, request_mode
@@ -29,7 +24,7 @@ if TYPE_CHECKING:
 else:
     AdminBase = admin.ModelAdmin
 
-FORM_FIELDS = ("name", "body", "tags", "favorite", *SENSITIVITY_FIELDS)
+FORM_FIELDS = ("name", "body", "tags", "favorite")
 
 
 class NoteForm(TaggedEntryForm):
@@ -100,6 +95,4 @@ class NoteAdmin(EntryAdminMixin, AdminBase):
             now=vault.clock.now(),
             names=[vault.NewName(data["name"], NameLanguage.VI)],
             body=data["body"],
-            nsfw=data["nsfw"],
-            sensitivity_override=data["sensitivity_override"] or None,
         )

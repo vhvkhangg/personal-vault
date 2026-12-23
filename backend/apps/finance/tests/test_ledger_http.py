@@ -11,7 +11,7 @@ from django.utils import timezone
 from apps.finance import selectors, services
 from apps.finance.models import CategoryFlow, LedgerEntry, LedgerFlow, Wallet
 from apps.finance.tests.factories import (
-    CANARY,
+    MARK,
     NOW,
     PRIVATE,
     currency_id,
@@ -48,16 +48,14 @@ def _values(**overrides: Any) -> dict[str, Any]:
         "wallet": str(wallet.pk),
         "amount": "45000",
         "category": str(child.pk),
-        "note": f"Cà phê sáng {CANARY}",
+        "note": f"Cà phê sáng {MARK}",
     } | overrides
 
 
-def test_ledger_http_paging_write_statuses_and_wallet_balance() -> None:
+def test_ledger_http_paging_write_statuses_and_wallet_balance_without_the_pin() -> None:
     client = make_owner_client()
     values = _values()
     assert client.get(LEDGER).json() == {"items": [], "count": 0}
-    assert client.post(LEDGER, values, content_type=FORMAT).status_code == 400
-    unlock(client)
     made = client.post(LEDGER, values, content_type=FORMAT)
     assert made.status_code == 201, made.content
     row = made.json()
@@ -98,27 +96,16 @@ def test_ledger_http_paging_write_statuses_and_wallet_balance() -> None:
         client.post(LEDGER, values | {"wallet": str(new_id())}, content_type=FORMAT).status_code
         == 404
     )
-
-    assert client.post("/api/privacy/lock").status_code == 204
-    public = client
-    assert public.get(LEDGER).json() == {"items": [], "count": 0}
-    assert public.get("/api/wallets").json() == []
-    for payload in (
-        values,
-        values | {"category": str(new_id())},
-        values | {"flow": "transfer", "to_wallet": values["wallet"]},
-        values | {"flow": "transfer", "category": None, "to_wallet": values["wallet"]},
-        values | {"flow": "transfer", "category": None, "to_wallet": str(new_id())},
+    for payload, status in (
+        (values | {"category": str(new_id())}, 404),
+        (values | {"flow": "transfer", "category": None, "to_wallet": values["wallet"]}, 400),
+        (values | {"flow": "transfer", "category": None, "to_wallet": str(new_id())}, 404),
     ):
-        denied = public.post(LEDGER, payload, content_type=FORMAT)
-        assert denied.status_code == 400
-        assert denied.json() == {"detail": services.FinanceNeedsPrivateMode.public_message}
-    for pk in (another["id"], new_id()):
-        url = f"{LEDGER}/{pk}"
-        assert public.get(url).status_code == 404
-        for denied in (public.patch(url, {"amount": "1"}, content_type=FORMAT), public.delete(url)):
-            assert denied.status_code == 400
-            assert denied.json() == {"detail": services.FinanceNeedsPrivateMode.public_message}
+        assert client.post(LEDGER, payload, content_type=FORMAT).status_code == status
+
+    shown = client.get(LEDGER).json()
+    unlock(client)
+    assert client.get(LEDGER).json() == shown == {"items": [another], "count": 1}
 
 
 def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
@@ -144,8 +131,8 @@ def test_admin_expense_defaults_options_validation_and_wallet_link() -> None:
     assert form["occurred_on"].help_text == "Để trống: hôm nay. Không sau hôm nay."
     assert form["category"].help_text == "Không biết chọn gì thì chọn Khác."
     html = client.get(add).content.decode()
-    assert f"Tiền mặt {CANARY} · VND" in html
-    assert f"Chi · Ăn uống thử {CANARY} \u203a Cà phê thử {CANARY}" in html
+    assert f"Tiền mặt {MARK} · VND" in html
+    assert f"Chi · Ăn uống thử {MARK} \u203a Cà phê thử {MARK}" in html
     assert 'data-flow="expense"' in html
     assert "finance/ledger-form.js" in html
     wrong = client.post(add, values | {"amount": "1.500.000"})
@@ -194,7 +181,7 @@ def test_admin_income_transfer_rate_and_service_deletes() -> None:
     usd = make_wallet("Ví USD", currency_id=currency_id("USD"), opened_on=START)
     income = make_category("Lương thử", flow=CategoryFlow.INCOME)
     add = ADMIN + "add/"
-    common = {"note": f"Thử {CANARY}", "occurred_on": timezone.localdate().isoformat()}
+    common = {"note": f"Thử {MARK}", "occurred_on": timezone.localdate().isoformat()}
     assert (
         client.post(
             add,
@@ -265,7 +252,7 @@ def test_patch_same_currency_transfer_updates_both_wallets() -> None:
             "wallet": str(source.pk),
             "to_wallet": str(target.pk),
             "amount": "200000",
-            "note": f"Chuyển thử {CANARY}",
+            "note": f"Chuyển thử {MARK}",
         },
         content_type=FORMAT,
     )
@@ -291,7 +278,7 @@ def test_admin_change_saves_ledger_edits_and_records_each_once() -> None:
         "wallet": source.pk,
         "to_wallet": target.pk,
         "amount": "10.00",
-        "note": f"Chuyển thử {CANARY}",
+        "note": f"Chuyển thử {MARK}",
         "occurred_on": START.isoformat(),
     }
     assert client.post(ADMIN + "add/", transfer, follow=True).status_code == 200
@@ -339,7 +326,7 @@ def test_admin_change_keeps_the_amount_typed_for_a_new_destination_currency() ->
         "to_wallet": usd.pk,
         "amount": "450000",
         "to_amount": "12.50",
-        "note": f"Đổi thử {CANARY}",
+        "note": f"Đổi thử {MARK}",
         "occurred_on": START.isoformat(),
     }
     assert client.post(ADMIN + "add/", transfer, follow=True).status_code == 200
@@ -411,7 +398,7 @@ def test_wallet_delete_refused_in_api_and_admin_when_wallet_has_entries() -> Non
         flow=LedgerFlow.EXPENSE,
         wallet=trashed,
         amount=10000,
-        category=selectors.get_category(UUID(values["category"]), mode=PRIVATE),
+        category=selectors.get_category(UUID(values["category"])),
         occurred_on=START,
     )
     purge_refused = client.delete(f"/api/trash/{trashed.pk}")
@@ -465,8 +452,8 @@ def test_wallet_delete_refused_in_api_and_admin_when_wallet_has_entries() -> Non
         assert SyncChange.objects.count() == changes_before
 
 
-def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
-    client = _ready()
+def test_ledger_markdown_exports_the_live_rows_in_order_without_the_pin() -> None:
+    client = make_owner_client()
     values = _values()
     expense = client.post(
         LEDGER, values | {"occurred_on": START.isoformat()}, content_type=FORMAT
@@ -478,12 +465,12 @@ def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
         "to_wallet": values["wallet"],
         "amount": "100",
         "to_amount": "2540000",
-        "note": f"Đổi thử {CANARY}",
+        "note": f"Đổi thử {MARK}",
     }
     assert client.post(LEDGER, transfer, content_type=FORMAT).status_code == 201
     trashed_usd = make_wallet("Ví USD ẩn", currency_id=currency_id("USD"), opened_on=START)
     vault.trash_entry(trashed_usd.pk, mode=PRIVATE, now=NOW)
-    hidden_note = f"Giao dịch ví ẩn {CANARY}"
+    hidden_note = f"Giao dịch ví ẩn {MARK}"
     receive_ledger_entry(
         flow=LedgerFlow.TRANSFER,
         wallet=trashed_usd,
@@ -494,25 +481,18 @@ def test_ledger_markdown_exports_only_live_private_rows_in_order() -> None:
         note=hidden_note,
     )
     url = "/api/export/ledger"
-    exported = client.get(url + "?include_private=true")
-    assert exported["Content-Disposition"] == 'attachment; filename="ledger-all.md"'
-    assert client.get(url)["Content-Disposition"] == 'attachment; filename="ledger.md"'
+    exported = client.get(url)
+    assert exported["Content-Disposition"] == 'attachment; filename="ledger.md"'
     markdown = exported.content.decode()
     assert (
         "| Ngày | Loại | Ví | Danh mục | Số tiền | Đến ví | Số tiền nhận | Tỷ giá | Ghi chú |"
         in markdown
     )
-    assert f"Ăn uống thử {CANARY} \u203a Cà phê thử {CANARY}" in markdown
+    assert f"Ăn uống thử {MARK} \u203a Cà phê thử {MARK}" in markdown
     assert "45000 VND" in markdown
     assert "1 USD = 25 400 VND" in markdown
     assert markdown.index(transfer["note"]) < markdown.index(expense["note"])
     assert hidden_note not in markdown
-    assert CANARY not in client.get(url).content.decode()
-    assert client.post("/api/privacy/lock").status_code == 204
-    public = client
-    assert CANARY not in public.get(url).content.decode()
-    assert public.get(url + "?include_private=true").status_code == 400
-    unlock(client)
-    wallets = client.get("/api/export/wallets?include_private=true").content.decode()
+    wallets = client.get("/api/export/wallets").content.decode()
     assert "| Số dư đầu | Số dư |" in wallets
     assert "3995000 VND" in wallets

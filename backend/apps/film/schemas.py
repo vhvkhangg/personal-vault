@@ -8,7 +8,6 @@ from apps.film import selectors
 from apps.film.models import EPISODE_NUMBER_MAX, Film, FilmFormat, FilmStyle
 from apps.vault.models import ProgressStatus, ReleaseStatus
 from apps.vault.schemas import EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class FilmIn(Schema):
@@ -19,7 +18,6 @@ class FilmIn(Schema):
     style: FilmStyle
     adapted_from: UUID | None = None  # a story this mode sees
     nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
     country: UUID | None = None
     original_language: UUID | None = None
     year: int | None = None
@@ -30,7 +28,7 @@ class FilmIn(Schema):
 
 
 class FilmPatch(Schema):
-    """Only the keys sent are changed; sensitivity has its own vault service."""
+    """Only the keys sent are changed; the NSFW mark has its own vault service."""
 
     format: FilmFormat | None = None
     style: FilmStyle | None = None

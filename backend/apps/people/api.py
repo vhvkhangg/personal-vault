@@ -1,5 +1,5 @@
 """People and relationships API (docs/modules/people.md → API). Names, tags, rating,
-sensitivity and the trash use the vault endpoints."""
+the NSFW mark and the trash use the vault endpoints."""
 
 # No `from __future__ import annotations`: ninja builds query-parameter models from the
 # real types.
@@ -63,7 +63,6 @@ def create_person(request: HttpRequest, payload: PersonIn) -> Status[Person]:
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         role=payload.role,
         nsfw=payload.nsfw,
-        sensitivity_override=payload.sensitivity_override,
         details=services.PersonDetails(
             country_id=payload.country,
             gender=payload.gender or "",
@@ -189,7 +188,6 @@ def create_account(request: HttpRequest, payload: AccountIn) -> Status[Account]:
         person_id=payload.person,
         note=payload.note,
         nsfw=payload.nsfw,
-        sensitivity_override=payload.sensitivity_override,
         decision=None
         if payload.decision is None
         else services.DecisionData(**payload.decision.dict()),
@@ -233,20 +231,20 @@ def list_person_accounts(request: HttpRequest, entry_id: UUID) -> QuerySet[Accou
     return selectors.list_person_accounts(entry_id, mode=request_mode(request))
 
 
-@platforms_router.get("", response=list[PlatformOut], summary="Platforms this mode may see")
+@platforms_router.get("", response=list[PlatformOut], summary="Every platform")
 def list_platforms(request: HttpRequest) -> list[Platform]:
     return selectors.list_platforms(mode=request_mode(request))
 
 
-@platforms_router.post("", response={201: PlatformOut, 400: ErrorOut}, summary="Add (PRIVATE)")
+@platforms_router.post("", response={201: PlatformOut, 400: ErrorOut}, summary="Add")
 def create_platform(request: HttpRequest, payload: PlatformIn) -> Status[Platform]:
-    return Status(201, services.create_platform(mode=request_mode(request), name=payload.name))
+    return Status(201, services.create_platform(name=payload.name))
 
 
 @platforms_router.patch(
     "/{platform_id}",
     response={200: PlatformOut, 400: ErrorOut, 404: ErrorOut},
-    summary="Rename (PRIVATE)",
+    summary="Rename",
 )
 def rename_platform(request: HttpRequest, platform_id: UUID, payload: PlatformIn) -> Platform:
     return services.rename_platform(platform_id, mode=request_mode(request), name=payload.name)

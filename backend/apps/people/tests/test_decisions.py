@@ -21,7 +21,7 @@ from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import EntryNotFound, NotFoundError, visible
 from apps.vault.services import NewName
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 PUBLIC = PrivacyMode.PUBLIC
@@ -136,7 +136,7 @@ def test_the_list_filters_by_the_current_decision() -> None:
 
 @pytest.mark.django_db
 def test_decisions_of_hidden_and_trashed_accounts_look_missing() -> None:
-    hidden = make_account("Riêng CANARY-PRIVATE", handle="rieng", override=Sensitivity.PRIVATE)
+    hidden = make_account("Riêng CANARY-PRIVATE", handle="rieng", nsfw=True)
     secret = decide(hidden, FollowStatus.FOLLOWED, reason="Lý do CANARY-PRIVATE")
     for account_id in (hidden.pk, new_id()):
         with pytest.raises(EntryNotFound):
@@ -241,7 +241,6 @@ def test_admin_records_a_decision_from_the_account_page() -> None:
 specs = st.lists(
     st.tuples(
         st.booleans(),  # nsfw
-        st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
         st.booleans(),  # trashed
     ),
     max_size=5,
@@ -254,14 +253,12 @@ specs = st.lists(
 )
 @given(specs=specs)
 def test_a_decision_shows_exactly_when_its_account_does(
-    specs: list[tuple[bool, Sensitivity | None, bool]],
+    specs: list[tuple[bool, bool]],
 ) -> None:
     Entry.objects.all().delete()
     made = []
-    for number, (nsfw, override, trashed) in enumerate(specs):
-        account = make_account(
-            f"Kênh {number} CANARY-PRIVATE", handle=f"k{number}", nsfw=nsfw, override=override
-        )
+    for number, (nsfw, trashed) in enumerate(specs):
+        account = make_account(f"Kênh {number} CANARY-PRIVATE", handle=f"k{number}", nsfw=nsfw)
         decision = decide(account, FollowStatus.FOLLOWED)
         if trashed:
             vault.trash_entry(account.pk, mode=PRIVATE, now=T0)

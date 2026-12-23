@@ -8,7 +8,7 @@ from django.core.management import call_command
 from apps.vault import services
 from apps.vault.indexing import rebuild_index
 from apps.vault.models import Entry, Tag
-from apps.vault.tests.factories import PUBLIC_KIND, make_entry
+from apps.vault.tests.factories import MARKABLE_KIND, make_entry
 from apps.vault.tests.search_helpers import (
     T0,
     all_index_rows,
@@ -92,7 +92,7 @@ def test_a_module_source_adds_its_text() -> None:
     def summary(entry: Entry) -> list[str]:
         return ["Tóm tắt riêng"]
 
-    with registered_source(PUBLIC_KIND, summary):
+    with registered_source(MARKABLE_KIND, summary):
         entry = named("Truyện thử")
         assert index_rows(entry.pk) == [("truyện thử", "tóm tắt riêng")]
         other = named("Phim thử", kind="canarytest.canarynote")

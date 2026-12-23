@@ -13,8 +13,6 @@ from apps.media.tests.factories import T0, drop_copies, picture_bytes, private_p
 from apps.sync import services as sync
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
-from apps.vault import services as vault
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
 from shared.privacy import PrivacyMode
 from shared.sync_folder import write_sync_folder
 from tests.helpers import make_owner_client, unlock
@@ -25,23 +23,15 @@ pytestmark = pytest.mark.django_db
 
 def test_file_routes_and_listing_respect_mode_and_return_picture_headers(drive: Path) -> None:
     owner = make_owner_client()
-    entry = make_fiction("Synthetic entry with public and private pictures")
+    entry = make_fiction("Synthetic entry with a picture")
     hidden_entry = make_fiction("Synthetic CANARY-PRIVATE entry", nsfw=True)
     original = picture_bytes()
     [public] = services.add_media(
-        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=original)], private=False, now=T0
-    )
-    [private] = services.add_media(
-        entry.pk,
-        mode=PrivacyMode.PRIVATE,
-        files=[upload(data=private_picture())],
-        private=True,
-        now=T0,
+        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=original)], now=T0
     )
     [hidden] = services.add_media(
-        hidden_entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())],
-        private=False, now=T0,
-    )  # fmt: skip
+        hidden_entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())], now=T0
+    )
     missing = uuid4()
     assert [row["id"] for row in owner.get(URL, {"entry": str(entry.pk)}).json()] == [
         str(public.pk)
@@ -58,23 +48,19 @@ def test_file_routes_and_listing_respect_mode_and_return_picture_headers(drive: 
         assert response["X-Content-Type-Options"] == "nosniff"
         assert "no-store" in response["Cache-Control"]
         absent = owner.get(f"{URL}/{missing}/{suffix}")
-        for row in (private, hidden):
-            unseen = owner.get(f"{URL}/{row.pk}/{suffix}")
-            assert (unseen.status_code, unseen.content) == (404, absent.content)
+        unseen = owner.get(f"{URL}/{hidden.pk}/{suffix}")
+        assert (unseen.status_code, unseen.content) == (404, absent.content)
     assert owner.get(f"{URL}/{public.pk}/file").content == original
     unlock(owner)
-    assert len(owner.get(URL, {"entry": str(entry.pk)}).json()) == 2
-    assert b"CANARY-PRIVATE" in owner.get(f"{URL}/{private.pk}/file").content
+    assert len(owner.get(URL, {"entry": str(hidden_entry.pk)}).json()) == 1
+    assert b"CANARY-PRIVATE" in owner.get(f"{URL}/{hidden.pk}/file").content
     assert owner.get(f"{URL}/{hidden.pk}/small").status_code == 200
 
 
-def test_multipart_errors_and_public_hide_answer(drive: Path) -> None:
+def test_multipart_errors_and_changes_without_the_pin(drive: Path) -> None:
     owner = make_owner_client()
     entry = make_fiction("Synthetic HTTP upload")
-    refused = owner.post(URL, {"entry": entry.pk, "private": "true", "files": upload()})
-    assert (refused.status_code, refused.json()) == (
-        400, {"detail": vault.PrivateRecordNeedsPrivateMode.public_message}
-    )  # fmt: skip
+    hidden_entry = make_fiction("Synthetic CANARY-PRIVATE HTTP upload", nsfw=True)
     unlock(owner)
     assert owner.post(URL, {"entry": entry.pk}).json() == {
         "detail": errors.NoPicture.public_message
@@ -83,68 +69,51 @@ def test_multipart_errors_and_public_hide_answer(drive: Path) -> None:
     assert invalid.status_code == 400
     assert invalid.json() == {"detail": errors.NotAPicture.public_message, "file": "bad.jpg"}
     created = owner.post(
-        URL, {"entry": entry.pk, "files": [upload(), upload(data=private_picture())]}
+        URL, {"entry": entry.pk, "files": [upload(), upload(data=picture_bytes(color="blue"))]}
     )
     assert created.status_code == 201
     first, second = (row["id"] for row in created.json())
-    assert (
-        owner.patch(
-            f"{URL}/{second}",
-            {"is_primary": True, "is_private": True},
-            content_type="application/json",
-        ).status_code
-        == 400
-    )
+    [hidden] = owner.post(
+        URL, {"entry": hidden_entry.pk, "files": upload(data=private_picture())}
+    ).json()
     owner.post("/api/privacy/lock")
     promoted = owner.patch(f"{URL}/{second}", {"is_primary": True}, content_type="application/json")
     assert promoted.status_code == 200
     assert promoted.json()["is_primary"]
-    hidden = owner.patch(f"{URL}/{second}", {"is_private": True}, content_type="application/json")
-    assert (hidden.status_code, hidden.content) == (204, b"")
+    empty = owner.patch(f"{URL}/{second}", {}, content_type="application/json")
+    assert empty.status_code == 422  # whether it is the main picture is all there is to change
     missing = uuid4()
-    patch = {"is_private": False}
-    private_reply = owner.patch(f"{URL}/{second}", patch, content_type="application/json")
+    patch = {"is_primary": False}
+    hidden_reply = owner.patch(f"{URL}/{hidden['id']}", patch, content_type="application/json")
     missing_reply = owner.patch(f"{URL}/{missing}", patch, content_type="application/json")
-    assert (private_reply.status_code, private_reply.content) == (404, missing_reply.content)
-    assert owner.delete(f"{URL}/{second}").content == owner.delete(f"{URL}/{missing}").content
+    assert (hidden_reply.status_code, hidden_reply.content) == (404, missing_reply.content)
+    gone = owner.delete(f"{URL}/{hidden['id']}")
+    assert (gone.status_code, gone.content) == (404, owner.delete(f"{URL}/{missing}").content)
     assert owner.delete(f"{URL}/{first}").status_code == 204
     unlock(owner)
-    assert owner.delete(f"{URL}/{second}").status_code == 204
+    assert owner.delete(f"{URL}/{hidden['id']}").status_code == 204
 
 
-def test_public_upload_uses_different_messages_for_visible_and_hidden_duplicates(
-    drive: Path,
-) -> None:
+def test_a_picture_of_a_hidden_entry_is_no_duplicate_elsewhere(drive: Path) -> None:
     owner = make_owner_client()
-    entry = make_fiction("Synthetic entry with a hidden picture")
-    other = make_fiction("Synthetic entry without pictures")
-    hidden_data = private_picture()
-    services.add_media(
-        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=hidden_data)], private=True, now=T0
-    )
+    entry = make_fiction("Synthetic entry without pictures")
+    hidden = make_fiction("Synthetic CANARY-PRIVATE entry with a picture", nsfw=True)
+    data = private_picture()
+    services.add_media(hidden.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], now=T0)
 
-    added = owner.post(URL, {"entry": entry.pk, "files": upload()})
+    added = owner.post(URL, {"entry": entry.pk, "files": upload(data=data)})
     assert added.status_code == 201
     assert added.json()[0]["is_primary"] is True
-    assert added.json()[0]["is_private"] is False
-    for data, message in (
-        (hidden_data, PRIVATE_EXACT_MESSAGE),
-        (picture_bytes(), errors.DuplicatePicture.public_message),
-    ):
-        repeated = owner.post(URL, {"entry": entry.pk, "files": upload("retry.png", data=data)})
-        assert (repeated.status_code, repeated.json()) == (
-            400,
-            {"detail": message, "file": "retry.png"},
-        )
+    repeated = owner.post(URL, {"entry": entry.pk, "files": upload("retry.png", data=data)})
+    assert (repeated.status_code, repeated.json()) == (
+        400,
+        {"detail": errors.DuplicatePicture.public_message, "file": "retry.png"},
+    )
     assert owner.get(URL, {"entry": str(entry.pk)}).json() == added.json()
-    accepted_elsewhere = owner.post(URL, {"entry": other.pk, "files": upload(data=hidden_data)})
-    assert accepted_elsewhere.status_code == 201
 
 
 @pytest.mark.parametrize("kept", [True, False])
-@pytest.mark.parametrize(
-    "reference", ["empty", "hidden", "visible", "hidden-match", "visible-match"]
-)
+@pytest.mark.parametrize("reference", ["empty", "hidden", "visible", "visible-match"])
 def test_public_upload_with_missing_key_answers_the_same_whatever_names_or_keeps_it(
     drive: Path, reference: str, kept: bool
 ) -> None:
@@ -154,15 +123,15 @@ def test_public_upload_with_missing_key_answers_the_same_whatever_names_or_keeps
     submitted = private_picture()
     if reference != "empty":
         same_entry = reference.endswith("-match")
-        other = target if same_entry else make_fiction("Synthetic entry with a key reference")
-        data = submitted if same_entry else private_picture(color="blue")
-        services.add_media(
-            other.pk,
-            mode=PrivacyMode.PRIVATE,
-            files=[upload(data=data)],
-            private=reference.startswith("hidden"),
-            now=T0,
+        other = (
+            target
+            if same_entry
+            else make_fiction(
+                "Synthetic CANARY-PRIVATE entry with a key reference", nsfw=reference == "hidden"
+            )
         )
+        data = submitted if same_entry else private_picture(color="blue")
+        services.add_media(other.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], now=T0)
         key_file.unlink()  # Drive has the encrypted images, but the key file is absent.
     MediaKey.objects.all().delete()
     if kept:
@@ -179,7 +148,7 @@ def test_public_upload_with_missing_key_answers_the_same_whatever_names_or_keeps
     assert response.status_code == 400
     assert response.json() == {
         "detail": (
-            "Máy này chưa có khóa ảnh: mở khóa chế độ riêng tư (PIN) để thêm ảnh đầu tiên, "
+            "Máy này chưa có khóa ảnh: nhập PIN để thêm ảnh đầu tiên, "
             "hoặc chờ Google Drive tải khóa về."
         )
     }
@@ -203,9 +172,7 @@ def test_upload_and_picture_requests_report_setup_and_missing_file(
     owner = make_owner_client()
     unlock(owner)
     entry = make_fiction("Synthetic unconfigured folder")
-    [image] = services.add_media(
-        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False, now=T0
-    )
+    [image] = services.add_media(entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=T0)
     original = drive / services.original_path(image)
     original.unlink()
     drop_copies()
@@ -231,9 +198,7 @@ def test_a_gone_sync_folder_answers_the_folder_error_and_is_not_made_again(
     owner = make_owner_client()
     unlock(owner)
     entry = make_fiction("Synthetic entry with a gone folder")
-    [image] = services.add_media(
-        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False, now=T0
-    )
+    [image] = services.add_media(entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=T0)
     settings.SYNC_DIR = None
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
@@ -266,7 +231,7 @@ def test_loading_thumbnail_does_not_extend_private_mode(
     unlock(owner)
     entry = make_fiction("Synthetic entry with idle CANARY-PRIVATE picture", nsfw=True)
     [row] = services.add_media(
-        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())], private=True
+        entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())]
     )
     url = f"{URL}/{row.pk}/small"
     clock.current += timedelta(minutes=9)

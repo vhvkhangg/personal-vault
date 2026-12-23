@@ -15,7 +15,7 @@ from apps.people.models import (
 )
 from apps.vault.models import NameLanguage
 from apps.vault.services import NewName
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 PRIVATE = PrivacyMode.PRIVATE
@@ -27,10 +27,9 @@ def make_person(
     role: PersonRole = PersonRole.CREATOR,
     details: services.PersonDetails | None = None,
     nsfw: bool = False,
-    override: Sensitivity | None = None,
     at: datetime = T0,
 ) -> Person:
-    """A person created in PRIVATE mode (any sensitivity is allowed there)."""
+    """A person created with the PIN entered (an NSFW one needs it)."""
     return services.create_person(
         mode=PRIVATE,
         now=at,
@@ -38,7 +37,6 @@ def make_person(
         role=role,
         details=details or services.PersonDetails(),
         nsfw=nsfw,
-        sensitivity_override=override,
     )
 
 
@@ -74,10 +72,9 @@ def make_account(
     person: Person | None = None,
     note: str = "",
     nsfw: bool = False,
-    override: Sensitivity | None = None,
     at: datetime = T0,
 ) -> Account:
-    """An account created in PRIVATE mode (any sensitivity is allowed there)."""
+    """An account created with the PIN entered (an NSFW one needs it)."""
     return services.create_account(
         mode=PRIVATE,
         now=at,
@@ -87,5 +84,4 @@ def make_account(
         person_id=person.pk if person else None,
         note=note,
         nsfw=nsfw,
-        sensitivity_override=override,
     )

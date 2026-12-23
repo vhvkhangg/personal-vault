@@ -6,7 +6,7 @@ from apps.vault import services
 from apps.vault.models import Entry, NameLanguage, SyncChange
 from apps.vault.selectors import list_names
 from apps.vault.tests.search_helpers import index_rows
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.canary.testapp.models import CanaryNote
 
 
@@ -28,32 +28,6 @@ def test_create_entry_sets_kind_and_times_and_indexes_it() -> None:
     assert note.kind == CanaryNote.entry_kind()
     assert (note.created_at, note.updated_at) == (at, at)
     assert index_rows(note.pk) == [("", "synthetic body")]  # the canary app's body source
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("nsfw", "override", "error"),
-    [
-        (False, Sensitivity.PUBLIC, services.PublicModeCanOnlyHide),
-        (True, None, services.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PRIVATE, services.PrivateRecordNeedsPrivateMode),
-    ],
-)
-def test_create_named_entry_refuses_private_create_without_writes(
-    nsfw: bool, override: Sensitivity | None, error: type[Exception]
-) -> None:
-    with pytest.raises(error):
-        services.create_named_entry(
-            CanaryNote,
-            mode=PrivacyMode.PUBLIC,
-            now=datetime.now(UTC),
-            names=[services.NewName("CANARY-PRIVATE", NameLanguage.VI)],
-            nsfw=nsfw,
-            sensitivity_override=override,
-            title="CANARY-PRIVATE",
-        )
-    assert not Entry.objects.exists()
-    assert not SyncChange.objects.exists()
 
 
 @pytest.mark.django_db

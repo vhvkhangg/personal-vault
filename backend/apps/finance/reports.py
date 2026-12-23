@@ -75,7 +75,7 @@ class CurrencyBlock:
 
 @dataclass(frozen=True, slots=True)
 class MonthlyReport:
-    month: date | None
+    month: date
     currencies: tuple[CurrencyBlock, ...]
 
     @property
@@ -114,9 +114,6 @@ def share_text(part: int, whole: int) -> str:
 
 
 def monthly_report(*, mode: PrivacyMode, month: date) -> MonthlyReport:
-    if mode is not PrivacyMode.PRIVATE:
-        return MonthlyReport(None, ())
-
     months = tuple(_offset_month(month, -offset) for offset in range(12))
     end = _offset_month(month, 1)
     # Sync may update the ledger while the owner opens the report.
@@ -126,7 +123,7 @@ def monthly_report(*, mode: PrivacyMode, month: date) -> MonthlyReport:
         history = _history_sums(entries, start=months[-1])
         monthly_categories = _category_sums(entries, start=month)
         wallets = _wallet_lines(ledger, mode=mode, month=month, end=end)
-        categories = {row.pk: row for row in selectors.category_rows(mode=mode)}
+        categories = {row.pk: row for row in selectors.category_rows()}
 
     blocks = []
     for (code, minor_units), lines in sorted(

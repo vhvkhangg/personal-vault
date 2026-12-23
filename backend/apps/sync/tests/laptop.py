@@ -43,7 +43,7 @@ from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import Country, Entry, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -110,7 +110,7 @@ def fresh_sequence(now: datetime, *, known: int = 0) -> int:
 
 
 def populate() -> UUID:
-    """At least one row of every synced model, with the canary in PRIVATE text."""
+    """At least one row of every synced model, with the canary in the text a bundle must seal."""
     wallet = make_wallet()
     category = make_category()
     finance.create_ledger_entry(
@@ -118,23 +118,18 @@ def populate() -> UUID:
         category_id=category.pk, amount="45000", note="Chi thử CANARY-PRIVATE",
     )  # fmt: skip
     make_category("Con", parent_id=category.pk)
-    story = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
-    [picture] = add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=True, now=T0
-    )
+    story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+    [picture] = add_media(story.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0)
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
                    primary=False, now=T0)  # fmt: skip
     group = vault.create_group(mode=PRIVATE, name="Nhóm")
     tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag")
     vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
-    note = make_note(
-        "Ghi chú CANARY-PRIVATE", body="Công thức pha lạnh CANARY-PRIVATE", nsfw=True, at=NOW
-    )
+    note = make_note("Ghi chú CANARY-PRIVATE", body="Công thức pha lạnh CANARY-PRIVATE", at=NOW)
     vault.tag_entry(note.pk, tag.pk, mode=PRIVATE, now=NOW)
     make_place(
         "Địa điểm CANARY-PRIVATE",
         now=NOW,
-        nsfw=True,
         ward=Ward.objects.get(name="Phường Bến Thành").pk,
         street="Đường CANARY-PRIVATE",
         coordinates="10.772300, 106.698000",
@@ -149,15 +144,13 @@ def populate() -> UUID:
     a, b = make_person("A"), make_person("B")
     people.add_relationship(a.pk, mode=PRIVATE, other_id=b.pk, kind="friend")
     people.add_credit(movie.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.DIRECTOR)
-    platform = people.create_platform(mode=PRIVATE, name="Nền tảng")
+    platform = people.create_platform(name="Nền tảng")
     account = people.create_account(
         mode=PRIVATE, now=T0, names=[vault.NewName("Kênh", NameLanguage.VI)],
         platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
         person_id=a.pk,
     )  # fmt: skip
-    make_source(
-        url="https://bundle-feed.test/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True
-    )
+    make_source(url="https://bundle-feed.test/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE")
     make_article(summary="Bản đọc đã lưu trong bundle")
     people.add_decision(account.pk, mode=PRIVATE, now=T0, status=FollowStatus.FOLLOWED)
     vault.set_reference_common(

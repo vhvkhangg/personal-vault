@@ -13,7 +13,6 @@ from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import NameLanguage, SyncChange
 from shared.ids import new_id
-from shared.privacy import Sensitivity
 
 
 def _make_with_fields(fields: dict[str, object]) -> Place:
@@ -159,13 +158,11 @@ def test_update_owns_its_fields_and_only_records_real_changes() -> None:
 
 
 @pytest.mark.django_db
-def test_public_writes_refuse_private_places_and_pins() -> None:
-    for override in (Sensitivity.PRIVATE, Sensitivity.PUBLIC):
-        with pytest.raises(vault_reads.VaultError):
-            make_place("CANARY-PRIVATE quán thử", mode=PUBLIC, sensitivity_override=override)
-    with pytest.raises(vault_reads.VaultError):
-        make_place("CANARY-PRIVATE quán thử", mode=PUBLIC, nsfw=True)
-    assert not Place.objects.exists()
+def test_a_place_cannot_be_nsfw() -> None:
+    place = make_place()
+    with pytest.raises(vault.KindCannotBeNsfw):
+        vault.set_nsfw(place.pk, mode=PRIVATE, nsfw=True, now=T0)
+    assert [row.pk for row in selectors.list_places(mode=PUBLIC)] == [place.pk]
 
 
 @pytest.mark.django_db
@@ -193,16 +190,15 @@ def test_database_coordinates_and_ward_checks() -> None:
 
 @pytest.mark.django_db
 @settings(max_examples=12, deadline=None)
-@given(st.lists(st.sampled_from(["shown", "nsfw", "override", "trash"]), max_size=8))
+@given(st.lists(st.sampled_from(["shown", "nsfw", "trash"]), max_size=8))
 def test_public_list_is_private_list_with_hidden_places_removed(states: list[str]) -> None:
     with transaction.atomic():
         expected = []
         for position, state in enumerate(states):
             place = make_place(
-                f"Synthetic {position} CANARY-PRIVATE" if state in {"nsfw", "override"} else "Quán",
+                f"Synthetic {position} CANARY-PRIVATE" if state == "nsfw" else "Quán",
                 now=T0 + timedelta(seconds=position),
                 nsfw=state == "nsfw",
-                sensitivity_override=Sensitivity.PRIVATE if state == "override" else None,
                 place_type="food",
                 status="visited",
             )

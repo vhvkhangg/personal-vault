@@ -1,5 +1,4 @@
-"""Admin for accounts, platforms and the quick check (PRIVATE-mode tool); writes
-through the services."""
+"""Admin for accounts, platforms and the quick check; writes through the services."""
 
 from __future__ import annotations
 
@@ -25,7 +24,6 @@ from apps.people.models import (
 )
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
-    SENSITIVITY_FIELDS,
     EntryAdminMixin,
     EntryChoiceField,
     NamedEntryForm,
@@ -47,9 +45,7 @@ else:
 ACCOUNT_FIELDS = ("platform", "handle", "external_id", "url", "person", "note")
 NEW_DECISION_FIELDS = ("new_status", "new_decided_on", "new_reason", "new_seen_at")
 DECISIONS_ATTR = "pv_decisions"  # set by `get_object`, read by `decisions`
-ACCOUNT_FORM_FIELDS = [
-    "platform", "handle", "external_id", "url", "holder", "note", *SENSITIVITY_FIELDS,
-]  # fmt: skip
+ACCOUNT_FORM_FIELDS = ["platform", "handle", "external_id", "url", "holder", "note"]
 
 
 class PlatformChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
@@ -252,7 +248,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
                 except services.AccountExists:
                     add_form.add_error(None, services.AccountExists.public_message)
                 except services.HiddenAccountExists as clash:
-                    add_form.add_error(None, clash.public_message)  # the fixed private text
+                    add_form.add_error(None, clash.public_message)  # the fixed dedup text
                 else:
                     url = reverse("admin:people_account_change", args=[account.pk])
                     return HttpResponseRedirect(url)
@@ -355,7 +351,7 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
                 if ("holder" if key == "person" else key) in form.changed_data
             }
             saved = services.update_account(obj.pk, mode=mode, now=now, changes=changes)
-            self.save_sensitivity(request, obj, form)
+            self.save_nsfw(request, obj, form)
             decision = form.new_decision()
             if decision is not None:
                 services.add_decision(saved.pk, mode=mode, now=now, **vars(decision))
@@ -371,7 +367,6 @@ class AccountAdmin(EntryAdminMixin, AccountAdminBase):
                 person_id=values["person"],
                 note=values["note"],
                 nsfw=data["nsfw"],
-                sensitivity_override=data.get("sensitivity_override") or None,
                 decision=form.new_decision(),
             )
         obj.pk = saved.pk
@@ -381,10 +376,6 @@ class PlatformForm(forms.ModelForm):  # type: ignore[type-arg]
     class Meta:
         model = Platform
         fields = ["name"]
-        help_texts = {
-            "name": "Nền tảng có sẵn luôn hiện ở chế độ công khai; nền tảng bạn thêm chỉ hiện "
-            "khi có tài khoản công khai dùng nó."
-        }
 
     def clean_name(self) -> str:
         exclude = None if self.instance._state.adding else self.instance.pk
@@ -413,5 +404,5 @@ class PlatformAdmin(StaleFormMixin, PlatformAdminBase):
         if change:
             saved = services.rename_platform(obj.pk, mode=mode, name=name)
         else:
-            saved = services.create_platform(mode=mode, name=name)
+            saved = services.create_platform(name=name)
         obj.pk = saved.pk

@@ -9,12 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 from shared.ids import new_id
-from shared.privacy import Sensitivity
 
-SENSITIVITY_CHOICES = [
-    (Sensitivity.PUBLIC.value, "Công khai"),
-    (Sensitivity.PRIVATE.value, "Riêng tư"),
-]
 RATING_MIN = 1
 RATING_MAX = 10
 
@@ -25,19 +20,13 @@ WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
 
 class Entry(models.Model):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
-    # "<app_label>.<model>" of the child; an unregistered kind is PRIVATE.
+    # "<app_label>.<model>" of the child.
     kind = models.CharField(max_length=100, db_index=True, default="", editable=False)
-    # null = "use the module default"; the check constraint below rules out "".
-    sensitivity_override = models.CharField(  # noqa: DJ001
-        verbose_name="mức nhạy cảm",
-        help_text="Trống: theo mặc định của phần này. NSFW luôn riêng tư.",
-        max_length=7,
-        choices=SENSITIVITY_CHOICES,
-        null=True,
-        blank=True,
-    )
+    # The only thing that hides an entry (docs/privacy.md → The rule).
     nsfw = models.BooleanField(
-        verbose_name="NSFW", help_text="Bật: mục này luôn riêng tư.", default=False
+        verbose_name="NSFW",
+        help_text="Bật: mục này bị ẩn, chỉ thấy sau khi nhập PIN.",
+        default=False,
     )
     rating = models.PositiveSmallIntegerField(
         verbose_name="điểm", help_text="Từ 1 đến 10; để trống nếu chưa chấm.", null=True, blank=True
@@ -62,16 +51,10 @@ class Entry(models.Model):
                 name="vault_entry_rating_range",
                 violation_error_message=RATING_MESSAGE,
             ),
-            models.CheckConstraint(
-                condition=models.Q(sensitivity_override__isnull=True)
-                | models.Q(sensitivity_override__in=[level.value for level in Sensitivity]),
-                name="vault_entry_sensitivity_valid",
-                violation_error_message="Mức nhạy cảm chỉ là Công khai, Riêng tư hoặc để trống.",
-            ),
         ]
 
     def __str__(self) -> str:
-        # The id only: titles of PRIVATE records must never reach logs (hard rule 2).
+        # The id only: titles must never reach logs (hard rule 2).
         return str(self.id)
 
     @classmethod
@@ -95,7 +78,7 @@ NAME_MAX_LENGTH = 500
 class EntryName(models.Model):
     """A name of an entry: the main one, other languages, aliases (docs/modules/vault.md).
 
-    A child record: it follows its entry's sensitivity. `normalized` is what matching
+    A child record: it is hidden with its entry. `normalized` is what matching
     uses; `vault.services` adds a name's FTS5 rows and a database trigger removes them.
     """
 
@@ -135,7 +118,8 @@ TAG_NAME_MAX_LENGTH = 100
 
 
 class TagGroup(models.Model):
-    """A family of tags (Kết thúc, Cặp đôi…). Groups are structure, always listed."""
+    """A family of tags (Kết thúc, Cặp đôi…). PUBLIC mode leaves out one whose every tag
+    it leaves out (`selectors.tags`)."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     name = models.CharField(
@@ -166,8 +150,8 @@ class TagGroup(models.Model):
 
 
 class Tag(models.Model):
-    """A label the owner puts on entries. Its name may itself be private, so PUBLIC mode
-    lists a tag only when a visible entry has it (docs/modules/vault.md → Slice 5)."""
+    """A label the owner puts on entries. PUBLIC mode leaves out a tag that sits only on
+    NSFW entries (docs/privacy.md → The rule)."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     group = models.ForeignKey(
@@ -229,7 +213,7 @@ REFERENCE_NAME_MAX_LENGTH = 100
 class ReferenceItem(models.Model):
     """A row of a public standard list (ISO), loaded from `reference_data.json`.
 
-    Not an entry: it holds no owner data, so it has no sensitivity. The owner may rename
+    Not an entry: it holds no owner data and is never hidden. The owner may rename
     it and mark it common; the code and the standard's other facts are read-only.
     """
 
@@ -432,7 +416,7 @@ class SyncOperation(models.TextChoices):
 class SyncChange(models.Model):
     """Hộp thư đi: one write to one synced record, waiting to be sent (slice 3).
 
-    Ids and revs only, never a field value, so it can say nothing about a PRIVATE record
+    Ids and revs only, never a field value, so it can say nothing about an NSFW record
     beyond its id. Written in the writer's transaction; only delivery fields can change.
     """
 

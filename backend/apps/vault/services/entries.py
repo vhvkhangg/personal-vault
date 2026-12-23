@@ -13,17 +13,11 @@ from uuid import UUID
 from django.db import transaction
 
 from apps.vault import delete_guards
-from apps.vault.kinds import NO_PUBLIC_PIN, PUBLIC_PIN_RULES
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
-from apps.vault.services.core import (
-    PublicModeCanOnlyHide,
-    ensure_still_visible,
-    refuse_public_pin,
-    save_with_stamp,
-)
+from apps.vault.services.core import NsfwNeedsPin, check_nsfw, save_with_stamp
 from apps.vault.services.outbox import delete_record
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 
 class InvalidRating(VaultError, ValueError):
@@ -32,34 +26,18 @@ class InvalidRating(VaultError, ValueError):
     public_message = RATING_MESSAGE
 
 
-class PublicPinNotAllowed(VaultError):
-    public_message = "Loại mục này không ghim công khai được."
-
-
 @transaction.atomic
-def set_sensitivity(
-    entry_id: UUID,
-    *,
-    mode: PrivacyMode,
-    override: Sensitivity | None,
-    nsfw: bool,
-    now: datetime,
-) -> Entry:
-    """Change NSFW and the override. In PUBLIC mode only toward hiding (owner,
-    2026-11-26): an override to PUBLIC would outrank a module's rule (an account's
-    audience) and keep the entry PUBLIC after the owner makes it private there."""
+def set_nsfw(entry_id: UUID, *, mode: PrivacyMode, nsfw: bool, now: datetime) -> Entry:
+    """Mark an entry NSFW or take the mark off, only with the PIN. Taking it off works for
+    any kind; a hidden id is "not found" before the PIN is asked for."""
     entry = get_entry(entry_id, mode=mode)
-    if override == Sensitivity.PUBLIC and PUBLIC_PIN_RULES.get(entry.kind) == NO_PUBLIC_PIN:
-        raise PublicPinNotAllowed
-    hides = nsfw or override == Sensitivity.PRIVATE
-    if (entry.sensitivity_override, entry.nsfw) == (override, nsfw):
+    if mode is not PrivacyMode.PRIVATE:
+        raise NsfwNeedsPin
+    check_nsfw(entry.kind, mode=mode, nsfw=nsfw)
+    if entry.nsfw == nsfw:
         return entry  # nothing to change: no write, no sync churn
-    if mode is not PrivacyMode.PRIVATE and not hides:
-        raise PublicModeCanOnlyHide
-    refuse_public_pin(mode=mode, current=entry.sensitivity_override, new=override)
-    entry.sensitivity_override = override
     entry.nsfw = nsfw
-    save_with_stamp(entry, now=now, fields=["sensitivity_override", "nsfw"])
+    save_with_stamp(entry, now=now, fields=["nsfw"])
     return entry
 
 
@@ -72,7 +50,6 @@ def set_rating(entry_id: UUID, *, mode: PrivacyMode, rating: int | None, now: da
         return entry  # nothing to change: no write, no sync churn
     entry.rating = rating
     save_with_stamp(entry, now=now, fields=["rating"])
-    ensure_still_visible(entry.pk, mode=mode)
     return entry
 
 
@@ -83,7 +60,6 @@ def set_favorite(entry_id: UUID, *, mode: PrivacyMode, favorite: bool, now: date
         return entry  # nothing to change: no write, no sync churn
     entry.favorite = favorite
     save_with_stamp(entry, now=now, fields=["favorite"])
-    ensure_still_visible(entry.pk, mode=mode)
     return entry
 
 
@@ -119,7 +95,7 @@ def purge_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
 @transaction.atomic
 def empty_trash(*, mode: PrivacyMode) -> None:
     """Purge every trashed entry this mode can see; returns nothing, so PUBLIC mode never
-    learns how many PRIVATE entries stay behind."""
+    learns how many NSFW entries stay behind."""
     for entry in in_trash(Entry.objects.all(), mode=mode):  # one tombstone each (sync)
         try:
             delete_guards.check_delete(entry.kind, entry.pk)

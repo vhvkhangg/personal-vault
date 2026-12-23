@@ -13,7 +13,7 @@ from apps.vault import services as vault
 from apps.vault.models import Entry
 from apps.vault.selectors import EntryNotFound, NotFoundError, visible
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -26,12 +26,11 @@ def hidden_film_with_episodes() -> tuple[Film, list[Episode]]:
 
 
 @pytest.mark.django_db
-def test_public_mode_sees_only_public_films() -> None:
-    shown = make_film("Công khai")
+def test_public_mode_sees_every_film_but_the_nsfw_ones() -> None:
+    shown = make_film("Thường")
     make_film("Riêng CANARY-PRIVATE", nsfw=True)
-    make_film("Ghi đè CANARY-PRIVATE", override=Sensitivity.PRIVATE)
     assert [f.pk for f in selectors.list_film(mode=PUBLIC)] == [shown.pk]
-    assert len(selectors.list_film(mode=PRIVATE)) == 3
+    assert len(selectors.list_film(mode=PRIVATE)) == 2
 
 
 @pytest.mark.django_db
@@ -102,7 +101,6 @@ def test_public_mode_can_tick_episodes_of_a_public_film() -> None:
 specs = st.lists(
     st.tuples(
         st.booleans(),  # nsfw
-        st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
         st.sampled_from([FilmFormat.MOVIE, FilmFormat.SERIES]),
         st.sampled_from([FilmStyle.LIVE_ACTION, FilmStyle.ANIMATION]),
     ),
@@ -116,13 +114,13 @@ specs = st.lists(
 )
 @given(specs=specs, style=st.sampled_from([None, FilmStyle.ANIMATION]))
 def test_public_list_equals_the_list_without_hidden_films(
-    specs: list[tuple[bool, Sensitivity | None, FilmFormat, FilmStyle]],
+    specs: list[tuple[bool, FilmFormat, FilmStyle]],
     style: FilmStyle | None,
 ) -> None:
     Entry.objects.all().delete()
-    for number, (nsfw, override, fmt, film_style) in enumerate(specs):
-        name = f"Phim {number} CANARY-PRIVATE" if nsfw or override else f"Phim {number}"
-        make_film(name, format=fmt, style=film_style, nsfw=nsfw, override=override)
+    for number, (nsfw, fmt, film_style) in enumerate(specs):
+        name = f"Phim {number} CANARY-PRIVATE" if nsfw else f"Phim {number}"
+        make_film(name, format=fmt, style=film_style, nsfw=nsfw)
 
     def listed(mode: PrivacyMode) -> list[UUID]:
         return [f.pk for f in selectors.list_film(mode=mode, style=style)]

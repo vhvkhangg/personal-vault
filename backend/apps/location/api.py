@@ -39,8 +39,6 @@ def create_place(request: HttpRequest, payload: PlaceIn) -> Status[Place]:
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         fields=payload.model_dump(include=set(services.PLACE_FIELDS), exclude_unset=True),
-        nsfw=payload.nsfw,
-        sensitivity_override=payload.sensitivity_override,
     )
     return Status(201, place)
 

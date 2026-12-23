@@ -20,8 +20,8 @@ from apps.vault.selectors.visibility import (
 from shared.privacy import PrivacyMode
 from shared.text import has_cjk, normalize_name
 
-PRIVATE_EXACT_MESSAGE = "Đã có trong mục riêng tư"
-PRIVATE_SIMILAR_MESSAGE = "Có thể trùng với một mục riêng tư"
+NSFW_EXACT_MESSAGE = "Đã có trong mục NSFW"
+NSFW_SIMILAR_MESSAGE = "Có thể trùng với một mục NSFW"
 MAX_SIMILAR = 5
 
 
@@ -39,15 +39,15 @@ class Duplicates:
     exact: list[NameMatch] = field(default_factory=list)
     similar: list[NameMatch] = field(default_factory=list)
     # PUBLIC mode only: a match exists among hidden entries, with no visible match.
-    private_exact: bool = False
-    private_similar: bool = False
+    nsfw_exact: bool = False
+    nsfw_similar: bool = False
 
     @property
     def message(self) -> str | None:
-        if self.private_exact:
-            return PRIVATE_EXACT_MESSAGE
-        if self.private_similar:
-            return PRIVATE_SIMILAR_MESSAGE
+        if self.nsfw_exact:
+            return NSFW_EXACT_MESSAGE
+        if self.nsfw_similar:
+            return NSFW_SIMILAR_MESSAGE
         return None
 
 
@@ -59,7 +59,7 @@ def _match(name: EntryName) -> NameMatch:
 
 
 def _rank_key(query: str, name: EntryName) -> tuple[int, int, str]:
-    """Score from the query and the name alone, never from other rows, so PRIVATE names
+    """Score from the query and the name alone, never from other rows, so NSFW names
     cannot change which visible names are shown or their order."""
     if has_cjk(query):
         closeness = 0 if query in name.normalized else 1
@@ -69,8 +69,8 @@ def _rank_key(query: str, name: EntryName) -> tuple[int, int, str]:
 
 
 def _dedup_scope(names: QuerySet[EntryName], *, mode: PrivacyMode) -> QuerySet[EntryName]:
-    # Dedup reads live and trashed entries alike (owner, slice 6), with the same
-    # sensitivity rule; only sensitivity, never the trash, makes a match "hidden".
+    # Dedup reads live and trashed entries alike (owner, slice 6): only the NSFW mark,
+    # never the trash, makes a match "hidden".
     return _allowed_children(names, mode=mode, owner="entry")
 
 
@@ -117,8 +117,8 @@ def find_duplicates(
     return Duplicates(
         exact=[_match(name) for name in exact],
         similar=[_match(name) for name in similar],
-        private_exact=not exact and _has_hidden(exact_for_flag, mode=mode),
-        private_similar=not similar and _has_hidden(similar_for_flag, mode=mode),
+        nsfw_exact=not exact and _has_hidden(exact_for_flag, mode=mode),
+        nsfw_similar=not similar and _has_hidden(similar_for_flag, mode=mode),
     )
 
 

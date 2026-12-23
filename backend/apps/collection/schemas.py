@@ -4,7 +4,6 @@ from ninja import Schema
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class CollectionFilters(Schema):
@@ -17,8 +16,6 @@ class CollectionIn(Schema):
 
     names: list[NameIn] = Field(max_length=20)
     description: SkipValidation[str] = ""
-    nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
 
 
 class CollectionPatch(BaseModel):

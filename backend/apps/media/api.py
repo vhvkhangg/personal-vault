@@ -7,7 +7,7 @@ from apps.media import selectors, services
 from apps.media.models import ContentType, Media
 from apps.media.schemas import MediaErrorOut, MediaOut, MediaPatch
 from apps.vault.schemas import ErrorOut
-from shared.privacy import PrivacyMode, request_mode
+from shared.privacy import request_mode
 
 router = Router(tags=["media"])
 EXTENSIONS = {
@@ -31,23 +31,13 @@ def add_media(
     request: HttpRequest,
     entry: Form[UUID],
     files: File[list[UploadedFile] | None] = None,
-    private: Form[bool] = False,
 ) -> Status[list[Media]]:
-    return Status(
-        201,
-        services.add_media(entry, mode=request_mode(request), files=files or [], private=private),
-    )
+    return Status(201, services.add_media(entry, mode=request_mode(request), files=files or []))
 
 
-@router.patch("/{media_id}", response={200: MediaOut, 204: None, 400: ErrorOut, 404: ErrorOut})
-def change_media(request: HttpRequest, media_id: UUID, payload: MediaPatch) -> Status[Media | None]:
-    mode = request_mode(request)
-    row = services.change_media(
-        media_id, mode=mode, primary=payload.is_primary, private=payload.is_private
-    )
-    if mode is not PrivacyMode.PRIVATE and row.is_private:
-        return Status(204, None)
-    return Status(200, row)
+@router.patch("/{media_id}", response={200: MediaOut, 400: ErrorOut, 404: ErrorOut})
+def set_primary(request: HttpRequest, media_id: UUID, payload: MediaPatch) -> Media:
+    return services.set_primary(media_id, mode=request_mode(request), primary=payload.is_primary)
 
 
 @router.delete("/{media_id}", response={204: None, 404: ErrorOut})

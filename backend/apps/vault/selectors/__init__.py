@@ -6,18 +6,16 @@ selectors`), never from a submodule. Every function takes the privacy mode keywo
 """
 
 from apps.vault.selectors.entries import (
-    SensitivitySettings,
     get_trashed_entry,
     kind_label,
     list_entries,
     list_trash,
     picker_entries,
-    sensitivity_settings,
 )
 from apps.vault.selectors.names import (
     MAX_SIMILAR,
-    PRIVATE_EXACT_MESSAGE,
-    PRIVATE_SIMILAR_MESSAGE,
+    NSFW_EXACT_MESSAGE,
+    NSFW_SIMILAR_MESSAGE,
     Duplicates,
     NameMatch,
     dedup_primary_names,
@@ -54,11 +52,13 @@ from apps.vault.selectors.search import (
     search_module,
 )
 from apps.vault.selectors.tags import (
+    GroupNotFound,
     TagGroupView,
     TagNotFound,
     TagView,
     find_tags,
     get_tag,
+    get_tag_group,
     list_entry_tags,
     list_tag_groups,
     tags_by_entry,
@@ -77,22 +77,22 @@ from apps.vault.selectors.visibility import (
     visible_links,
 )
 from apps.vault.selectors.works import work_lines
-from apps.vault.sensitivity import annotated_sensitivity  # the row's flag, fail-closed
 
 __all__ = [
     "ENTRY_ENTITY",
     "GLOBAL_SEARCH_MAX",
     "MAX_SIMILAR",
     "MODULE_SEARCH_MAX",
+    "NSFW_EXACT_MESSAGE",
+    "NSFW_SIMILAR_MESSAGE",
     "PRIMARY_NAME",
-    "PRIVATE_EXACT_MESSAGE",
-    "PRIVATE_SIMILAR_MESSAGE",
     "RECORD_LABELS",
     "REFERENCE_MODELS",
     "Dependent",
     "Duplicates",
     "EntryNotFound",
     "GlobalResults",
+    "GroupNotFound",
     "NameMatch",
     "NotFoundError",
     "ReferenceCache",
@@ -100,12 +100,10 @@ __all__ = [
     "ReferenceNotFound",
     "SearchGroup",
     "SearchPage",
-    "SensitivitySettings",
     "TagGroupView",
     "TagNotFound",
     "TagView",
     "VaultError",
-    "annotated_sensitivity",
     "dedup_primary_names",
     "deleted_dependents",
     "entry_rows",
@@ -117,6 +115,7 @@ __all__ = [
     "get_name",
     "get_reference",
     "get_tag",
+    "get_tag_group",
     "get_trashed_entry",
     "in_trash",
     "kind_label",
@@ -132,7 +131,6 @@ __all__ = [
     "record_label",
     "search_global",
     "search_module",
-    "sensitivity_settings",
     "tags_by_entry",
     "visible",
     "visible_children",

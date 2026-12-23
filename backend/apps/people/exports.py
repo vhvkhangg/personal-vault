@@ -10,7 +10,7 @@ from apps.people import selectors
 from apps.people.models import FollowStatus, Gender, Person, PersonRole
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 COLUMNS = (
     "Tên", "Tên khác", "Loại", "Giới tính", "Sinh nhật", "Quốc gia", "Chiều cao (cm)",
@@ -50,7 +50,6 @@ def people_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 "★" if person.favorite else "",
                 person.note,
             ),
-            private=vault.annotated_sensitivity(person) is not Sensitivity.PUBLIC,
         )
 
 
@@ -95,12 +94,6 @@ def account_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 _number(account.rating),
                 "★" if account.favorite else "",
                 account.note,
-            ),
-            # Its own sensitivity, or its person's when the row names a non-PUBLIC person.
-            private=vault.annotated_sensitivity(account) is not Sensitivity.PUBLIC
-            or (
-                getattr(account, selectors.ACCOUNT_PERSON, None) is not None
-                and not getattr(account, selectors.ACCOUNT_PERSON_PUBLIC, False)
             ),
         )
 

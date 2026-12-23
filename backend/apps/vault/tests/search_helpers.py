@@ -11,16 +11,16 @@ from django.db import connection
 
 from apps.vault import search_sources, services
 from apps.vault.models import Entry, NameLanguage
-from apps.vault.tests.factories import PUBLIC_KIND, make_entry
+from apps.vault.tests.factories import MARKABLE_KIND, make_entry
 from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
-OTHER_MODULE_KIND = "canarytest.canarynote"  # a PUBLIC kind in a second module
+OTHER_MODULE_KIND = "canarytest.canarynote"  # a kind in a second module
 
 
-def named(*names: str, kind: str = PUBLIC_KIND, at: datetime = T0) -> Entry:
+def named(*names: str, kind: str = MARKABLE_KIND, nsfw: bool = False, at: datetime = T0) -> Entry:
     """An entry with these names (the first is primary); adding names indexes it."""
-    entry = make_entry(kind=kind)
+    entry = make_entry(kind=kind, nsfw=nsfw)
     for position, name in enumerate(names):
         services.add_name(
             entry.pk,

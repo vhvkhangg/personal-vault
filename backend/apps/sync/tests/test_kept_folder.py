@@ -180,7 +180,7 @@ def test_a_push_copy_and_a_waiting_bundle_wait_for_the_folder(
 @pytest.mark.django_db
 def test_pictures_stop_with_the_folder_error(on: Path, settings: Settings, lose: Loss) -> None:
     story = make_fiction()
-    [picture] = media.add_media(story.pk, mode=PRIVATE, files=[upload()], private=False)
+    [picture] = media.add_media(story.pk, mode=PRIVATE, files=[upload()])
     drop_copies()
     lose(on, Path(settings.DATA_DIR))
     before = _files(on)
@@ -189,7 +189,7 @@ def test_pictures_stop_with_the_folder_error(on: Path, settings: Settings, lose:
     assert media.picture_problem(picture) == FOLDER_ERROR
     other = make_fiction("Truyện khác")
     with pytest.raises(services.SyncFolderFailed):
-        media.add_media(other.pk, mode=PRIVATE, files=[upload()], private=False)
+        media.add_media(other.pk, mode=PRIVATE, files=[upload()])
     assert Media.objects.count() == 1
     assert _files(on) == before
 
@@ -273,7 +273,7 @@ def test_a_kept_folder_now_in_the_vault_or_the_data_dir_is_not_used(
     with pytest.raises(services.BackupError, match="thư mục sao lưu"):
         services.backup_now(now=NOW)
     with pytest.raises(services.SyncFolderFailed):
-        media.add_media(make_fiction().pk, mode=PRIVATE, files=[upload()], private=False)
+        media.add_media(make_fiction().pk, mode=PRIVATE, files=[upload()])
     services.load_keys()  # repairs no key file there
     assert _files(tmp_path) == before
 

@@ -27,11 +27,10 @@ from apps.people.models import (
     PersonRole,
 )
 from apps.people.services.people import create_person
-from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import NameLanguage
 from apps.vault.selectors import VaultError
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 CREDIT_FIELDS = frozenset({"role", "character", "position"})
 POSITION_MAX = 32767  # PositiveSmallIntegerField
@@ -52,7 +51,7 @@ class CreditOrderNeedsPrivateMode(VaultError):
     the hidden credits, so a move there would reorder them without telling (as for a
     film's source)."""
 
-    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự người tham gia."
+    public_message = "Nhập PIN để đổi thứ tự người tham gia."
 
 
 class DuplicateCredit(VaultError):
@@ -153,17 +152,15 @@ def credit_new_person(
     position: int | None = None,
 ) -> Credit:
     """A new Người sáng tác typed on the work's page, then the credit. The person is
-    PRIVATE when the work is not PUBLIC, so a hidden work's author never shows in PUBLIC
-    mode (owner, 2026-11-30)."""
+    NSFW when the work is, so a hidden work's author never shows on a normal page."""
     work = selectors.get_work(work_id, mode=mode)
     check_credit(kind=work.kind, role=role, character=character)
-    hidden_work = vault_selectors.annotated_sensitivity(work) is not Sensitivity.PUBLIC
     person = create_person(
         mode=mode,
         now=now,
         names=[vault.NewName(name, NameLanguage.OTHER)],
         role=PersonRole.CREATOR,
-        sensitivity_override=Sensitivity.PRIVATE if hidden_work else None,
+        nsfw=work.nsfw,
     )
     return add_credit(
         work.pk, mode=mode, person_id=person.pk, role=role, character=character,

@@ -79,7 +79,7 @@ def test_upload_preview_adjust_ticks_and_write(
     shown = upload(
         owner,
         json.dumps(
-            [{"Tên": "Thử CANARY-PRIVATE"}, {"Tên": "Khác", "Riêng tư": False}],
+            [{"Tên": "Thử CANARY-PRIVATE"}, {"Tên": "Khác", "NSFW": False}],
             ensure_ascii=False,
         ).encode(),
     )
@@ -211,8 +211,8 @@ def test_public_mode_redirects_to_pin_for_all_import_urls(path: str) -> None:
 @pytest.mark.parametrize(
     ("name", "data"),
     [
-        ("private.json", '[{"Tên":"Sách CANARY-PRIVATE","Riêng tư":true}]'),
-        ("CANARY-PRIVATE.md", "---\nRiêng tư: true\n---\n# Sách CANARY-PRIVATE"),
+        ("private.json", '[{"Tên":"Sách CANARY-PRIVATE","NSFW":true}]'),
+        ("CANARY-PRIVATE.md", "---\nNSFW: true\n---\n# Sách CANARY-PRIVATE"),
     ],
 )
 def test_locked_confirmation_cannot_replay_the_waiting_private_preview(
@@ -329,10 +329,7 @@ def test_note_markdown_walkthrough_and_admin_navigation(owner: Client) -> None:
     assert f'href="{NOTES}">Nhập từ file' in owner.get("/admin/").content.decode()
     template = owner.get(NOTES + "template.csv")
     assert template["Content-Disposition"] == 'attachment; filename="notes-template.csv"'
-    assert (
-        template.content.decode("utf-8-sig")
-        == "Tên,Tên khác,Tag,Yêu thích,NSFW,Riêng tư,Nội dung\r\n"
-    )
+    assert template.content.decode("utf-8-sig") == "Tên,Tên khác,Tag,Yêu thích,Nội dung\r\n"
     first = ("Cách pha cà phê phin.md", "Tráng phin.\nChờ nước sôi.".encode())
     second = (
         "Đọc sách nhanh.md",
@@ -363,20 +360,13 @@ def test_notes_import_page_shows_the_available_aliases(owner: Client) -> None:
     assert "Tag (hoặc tags)" in page
 
 
-@pytest.mark.parametrize("flag", ["Riêng tư: true", "NSFW: x"])
-def test_imported_markdown_note_is_hidden_after_lock(owner: Client, flag: str) -> None:
-    data = f"---\n{flag}\n---\n# Ghi chú CANARY-PRIVATE".encode()
-    shown = upload(owner, data, "note.md", NOTES)
+def test_an_imported_markdown_note_shows_after_lock(owner: Client) -> None:
+    shown = upload(owner, "# Ghi chú thử\n\nToàn bộ nội dung.".encode(), "note.md", NOTES)
     done = confirm(owner, shown, [1], url=NOTES)
     assert "Đã nhập 1 ghi chú." in done.content.decode()
-    detail = f"/api/notes/{Note.objects.get().pk}"
-    private = owner.get(detail)
-    assert private.status_code == 200
-    assert b"CANARY-PRIVATE" in private.content
     assert owner.post("/api/privacy/lock").status_code == 204
-    public = owner.get(detail)
-    assert public.status_code == 404
-    assert b"CANARY-PRIVATE" not in public.content
+    body = owner.get(f"/api/notes/{Note.objects.get().pk}").json()
+    assert (body["name"], body["body"]) == ("Ghi chú thử", "Toàn bộ nội dung.")
 
 
 def test_markdown_duplicate_uses_the_earlier_filename(owner: Client) -> None:
@@ -446,23 +436,17 @@ def test_markdown_film_uses_the_default_actor_role_for_empty_parentheses(owner: 
 
 
 @pytest.mark.parametrize(
-    ("name", "data", "privacy"),
+    ("name", "data"),
     [
-        (
-            "notes.csv",
-            "Tiêu đề;tags;Yêu thích;NSFW;Nội dung\nCà phê CANARY-PRIVATE;Cổ Trang;true;1;Nội dung.",
-            "nsfw",
-        ),
+        ("notes.csv", "Tiêu đề;tags;Yêu thích;Nội dung\nCà phê;Cổ Trang;true;Nội dung."),
         (
             "notes.json",
-            '[{"title":"Cà phê CANARY-PRIVATE","tags":["Cổ Trang"],'
-            '"Yêu thích":true,"Riêng tư":true,"Nội dung":"Nội dung."}]',
-            "override",
+            '[{"title":"Cà phê","tags":["Cổ Trang"],"Yêu thích":true,"Nội dung":"Nội dung."}]',
         ),
     ],
 )
 def test_notes_imports_tabular_formats_through_services(
-    owner: Client, name: str, data: str, privacy: str
+    owner: Client, name: str, data: str
 ) -> None:
     shown = upload(owner, data.encode(), name, NOTES)
     assert (
@@ -472,13 +456,9 @@ def test_notes_imports_tabular_formats_through_services(
         ).content.decode()
     )
     note = Note.objects.get()
-    assert (note.favorite, note.body, note.nsfw) == (True, "Nội dung.", privacy == "nsfw")
-    assert (
-        reads.find_live_entries(
-            "Cà phê CANARY-PRIVATE", kind=Note.entry_kind(), mode=PrivacyMode.PUBLIC
-        )
-        == []
-    )
+    assert (note.favorite, note.body, note.nsfw) == (True, "Nội dung.", False)
+    found = reads.find_live_entries("Cà phê", kind=Note.entry_kind(), mode=PrivacyMode.PUBLIC)
+    assert len(found) == 1
     assert [tag.name for tag in reads.list_entry_tags(note.pk, mode=PrivacyMode.PRIVATE)] == [
         "Cổ Trang"
     ]

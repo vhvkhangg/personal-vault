@@ -51,7 +51,6 @@ from apps.portability.exporters import EXPORTERS
 from apps.reader import sources as reader_sources
 from apps.reader.models import Page
 from apps.vault.models import Entry
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE
 from shared.clock import SystemClock
 from shared.privacy import PrivacyMode, Sensitivity
 from shared.text import normalize_name
@@ -72,6 +71,7 @@ from tests.canary.probes import (
 )
 from tests.canary.scan import (
     WRITE_LEAK,
+    _secrets,
     all_requests,
     comparable,
     endpoints,
@@ -322,10 +322,7 @@ def _assert_baseline_clean_then_mutate(world: Fixtures) -> None:
     delete_private(world)
     assert not Entry.objects.filter(pk__in=world.private_ids).exists()
     media_services.add_media(
-        world.public_ids[0],
-        mode=PrivacyMode.PRIVATE,
-        files=[upload(data=extra_image)],
-        private=False,
+        world.public_ids[0], mode=PrivacyMode.PRIVATE, files=[upload(data=extra_image)]
     )
     (media_dir / _MUTATION_FILE).write_bytes(b"synthetic mess")
     world.private_ids.append(_MUTATION_ID)
@@ -431,17 +428,30 @@ def test_every_endpoint_is_probed_or_allowlisted() -> None:
     assert stale == set(), "these probes or allow-list entries no longer match an endpoint"
 
 
-def test_every_export_has_public_and_private_probes() -> None:
+DOWNLOADS = [probe for probe in REAL_PROBES if probe.endpoint == ("GET", "/api/export/{module}")]
+
+
+def test_every_export_has_a_differential_probe() -> None:
     modules = {exporter.module for exporter in EXPORTERS.all()}
-    downloads = [
-        probe for probe in REAL_PROBES if probe.endpoint == ("GET", "/api/export/{module}")
-    ]
-    assert {probe.path for probe in downloads if probe.differential} == {
+    assert {probe.path for probe in DOWNLOADS if probe.differential} == {
         f"/api/export/{module}" for module in modules | {"nothing"}
     }
-    assert {probe.path for probe in downloads if probe.returns_data} == {
-        f"/api/export/{module}?include_private=true" for module in modules
-    }
+
+
+@pytest.mark.django_db
+@each(DOWNLOADS)
+def test_an_export_with_the_pin_is_the_public_file(
+    probe: Probe, owner: Client, fixtures: Fixtures
+) -> None:
+    # No NSFW entry, name, link or count, whatever the mode that asks (docs/privacy.md).
+    public = snapshot_public([probe], fixtures, owner)
+    unlock(owner)
+    [request] = all_requests(probe, fixtures)
+    response = send(owner, probe, request)
+    text = response.content.decode()
+    assert [secret for secret in _secrets(fixtures) if secret in text] == []
+    content = comparable(response.content, ignore=(), masks=probe.differential_masks)
+    assert [(response.status_code, content)] == list(public.values())
 
 
 @pytest.mark.django_db
@@ -452,8 +462,8 @@ def test_every_export_has_public_and_private_probes() -> None:
         ("film", "synthetic film", "json"),
         ("fiction", "synthetic story", "md"),
         ("film", "synthetic film", "md"),
-        ("notes", "Synthetic kitchen note nsfw", "md"),
-        ("notes", "Synthetic kitchen note override", "csv"),
+        ("notes", "Synthetic kitchen note plain", "md"),
+        ("notes", "Synthetic kitchen note aliased", "csv"),
     ],
 )
 def test_import_preview_and_template_are_private_admin_tools(
@@ -484,7 +494,7 @@ def test_import_preview_and_template_are_private_admin_tools(
     preview = Probe(
         endpoint=("POST", path),
         path=path,
-        returns_data=True,
+        returns_data=module != "notes",  # a note is never NSFW: nothing hidden to show
         body='{"action":"preview"}',
         multipart_files=files,
     )
@@ -567,21 +577,26 @@ def test_assistant_probe_ignores_private_vectors_when_public_has_none(
 
 
 @pytest.mark.django_db
-def test_public_upload_of_a_hidden_duplicate_reports_only_the_fixed_error(
+def test_public_upload_of_a_hidden_entrys_picture_says_nothing_about_it(
     owner: Client, fixtures: Fixtures
 ) -> None:
     probe = PRIVATE_IMAGE_DUPLICATE
     [request] = all_requests(probe, fixtures)
-    with_private = send(owner, probe, request)
-    assert (with_private.status_code, with_private.json()) == (
-        400,
-        {"detail": PRIVATE_EXACT_MESSAGE, "file": "probe.png"},
-    )
+    [data] = [content for _, _, content in probe.multipart_files]
+    hidden = Media.objects.filter(pk__in=fixtures.private_ids, sha256=sha256(data).hexdigest())
+    assert hidden.filter(entry__nsfw=True).exists()
+
+    def answer() -> tuple[int, list[dict[str, Any]]]:
+        response = send(owner, probe, request)
+        rows = response.json()
+        for row in rows:
+            del row["id"], row["created_at"]  # new on every upload
+        return response.status_code, rows
+
+    with_private = answer()
+    assert with_private[0] == 201
     delete_private(fixtures)
-    without_private = send(owner, probe, request)
-    assert without_private.status_code == 201
-    [image] = without_private.json()
-    assert image["is_private"] is False
+    assert answer() == with_private
 
 
 @pytest.mark.django_db
@@ -698,7 +713,7 @@ def test_differential_check_ignores_how_long_an_answer_took() -> None:
 def test_scan_finds_private_text_in_every_form(owner: Client, fixtures: Fixtures) -> None:
     # The normalised canary (how names and search documents store it) and a PRIVATE alias
     # without the canary, escaped as \\uXXXX in JSON, both count as leaks.
-    from tests.canary.scan import _secrets, _text
+    from tests.canary.scan import _text
 
     secrets = _secrets(fixtures)
     assert "canary private" in secrets
@@ -737,7 +752,7 @@ def test_public_trash_hides_its_images_and_purge_can_remove_them(
     images = list(
         Media.objects.filter(entry_id__in=fixtures.public_ids, entry__deleted_at__isnull=False)
     )
-    assert sorted(image.is_private for image in images) == [False, True]
+    assert len(images) == 2
     entry_id = images[0].entry_id
     assert all(image.entry_id == entry_id for image in images)
     for suffix in ("file", "small"):

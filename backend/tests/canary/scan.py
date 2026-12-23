@@ -31,10 +31,8 @@ from django.urls import URLResolver, get_resolver
 
 from apps.assistant import answers
 from apps.assistant.selectors import SearchScope
-from apps.finance.models import Category, CategoryFlow, Wallet
 from apps.media.models import Media
 from apps.people.links import read
-from apps.people.models import Platform
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault.models import Entry, EntryName, SyncChange, Tag, TagGroup
@@ -52,10 +50,11 @@ from tests.canary.probes import (
     ASSISTANT_ANSWER_PROBES,
     ID,
     NAME,
-    PRIVATE_WALLET,
+    NEVER_HIDDEN,
     PUBLIC_COLLECTION,
     PUBLIC_ENTRY,
     PUBLIC_PERSON,
+    PUBLIC_WALLET,
     PUBLIC_WORK,
     Probe,
 )
@@ -151,9 +150,6 @@ def _base_sample_ids(fixtures: Fixtures) -> list[UUID]:
         .first(),
         EntryName.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
         Tag.objects.filter(pk__in=private).values_list("pk", flat=True).first(),
-        Category.objects.filter(pk__in=private, flow=CategoryFlow.EXPENSE, parent__isnull=True)
-        .values_list("pk", flat=True)
-        .first(),
     ]
     if None in picks:
         raise ValueError("the fixtures lack a PRIVATE id for one of the sampled roles")
@@ -168,8 +164,8 @@ def _base_sample_ids(fixtures: Fixtures) -> list[UUID]:
 
 def sample_ids(fixtures: Fixtures, *, targets: Sequence[type[models.Model]] = ()) -> list[UUID]:
     """One PRIVATE id per role (a live entry, a trashed entry, a name, a tag, a live row
-    of every entry type and child model, a finance category, and the first PRIVATE id of
-    each target model) plus the unknown id, cached on `fixtures.probe_ids`."""
+    of every entry type and child model that has one, and the first PRIVATE id of each
+    target model) plus the unknown id, cached on `fixtures.probe_ids`."""
     if () not in fixtures.probe_ids:
         fixtures.probe_ids[()] = _base_sample_ids(fixtures)
     base = fixtures.probe_ids[()]
@@ -200,7 +196,7 @@ def requests(
     public_entry: UUID,
     public_person: UUID | None,
     public_work: UUID | None = None,
-    private_wallet: UUID | None = None,
+    public_wallet: UUID | None = None,
     public_collection: UUID | None = None,
 ) -> list[Request]:
     """One request per id when the path or body takes one, one per name when the body
@@ -217,9 +213,9 @@ def requests(
         work = str(public_work)  # `{public_work}`: one fixed PUBLIC story
         body = probe.body.replace(PUBLIC_WORK, work) if probe.body else None
         probe = replace(probe, path=probe.path.replace(PUBLIC_WORK, work), body=body)
-    if probe.body is not None and PRIVATE_WALLET in probe.body:
-        assert private_wallet is not None
-        probe = replace(probe, body=probe.body.replace(PRIVATE_WALLET, str(private_wallet)))
+    if probe.body is not None and PUBLIC_WALLET in probe.body:
+        assert public_wallet is not None
+        probe = replace(probe, body=probe.body.replace(PUBLIC_WALLET, str(public_wallet)))
     if PUBLIC_COLLECTION in probe.path:
         assert public_collection is not None
         probe = replace(probe, path=probe.path.replace(PUBLIC_COLLECTION, str(public_collection)))
@@ -250,7 +246,8 @@ def requests(
 
 def probe_ids(probe: Probe, fixtures: Fixtures) -> list[UUID]:
     """Every id for a probe without targets; for one with targets, every id of those
-    models (each PRIVATE variant) plus one of every other kind and the unknown id."""
+    models (each PRIVATE variant) plus one of every other kind and the unknown id. A route
+    must reach a PRIVATE id of its models, or any fixture for models nothing hides."""
     everything = all_ids(fixtures)
     if not probe.targets:
         return everything
@@ -261,8 +258,9 @@ def probe_ids(probe: Probe, fixtures: Fixtures) -> list[UUID]:
             for model in probe.targets
             for pk in model._default_manager.filter(pk__in=everything).values_list("pk", flat=True)
         }
-        if not own & set(fixtures.private_ids):
-            raise ValueError(f"targets {key} reach no PRIVATE fixture: wrong route mapping?")
+        never_hidden = set(probe.targets) <= NEVER_HIDDEN
+        if not own & set(fixtures.public_ids if never_hidden else fixtures.private_ids):
+            raise ValueError(f"targets {key} reach no fixture they should: wrong route mapping?")
         chosen = [i for i in everything if i in own] + sample_ids(fixtures)
         fixtures.probe_ids[key] = list(dict.fromkeys(chosen))
     return fixtures.probe_ids[key]
@@ -286,7 +284,7 @@ def all_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_entry=fixtures.public_ids[0],
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
-        private_wallet=fixtures.private_wallet,
+        public_wallet=fixtures.public_wallet,
         public_collection=fixtures.public_collection,
     )
 
@@ -299,7 +297,7 @@ def sampled_requests(probe: Probe, fixtures: Fixtures) -> list[Request]:
         public_entry=fixtures.public_ids[0],
         public_person=fixtures.public_person,
         public_work=fixtures.public_work,
-        private_wallet=fixtures.private_wallet,
+        public_wallet=fixtures.public_wallet,
         public_collection=fixtures.public_collection,
     )
 
@@ -336,10 +334,8 @@ def _entry_owned_models() -> list[tuple[type[models.Model], str]]:
 def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any]]]:
     """Every column of every row that belongs to a PRIVATE fixture entry (in every app, so
     a module's tables are watched with no change here), plus the PRIVATE-only groups and
-    their tags. Wallets and categories are always PRIVATE, including any new rows."""
-    entries = Entry.objects.filter(
-        Q(pk__in=fixtures.private_ids) | Q(kind=Wallet.entry_kind())
-    ).values("pk")
+    their tags."""
+    entries = Entry.objects.filter(pk__in=fixtures.private_ids).values("pk")
     groups = TagGroup.objects.filter(pk__in=fixtures.private_ids).values("pk")
     snapshots: list[tuple[type[models.Model], list[Any]]] = []
     for model, lookup in _entry_owned_models():
@@ -351,12 +347,9 @@ def _private_rows(fixtures: Fixtures) -> list[tuple[type[models.Model], list[Any
         else:
             snapshots.append((model, list(rows.values())))
     tags = Tag.objects.filter(Q(group__in=groups) | Q(pk__in=fixtures.private_ids))
-    platforms = Platform.objects.filter(pk__in=fixtures.private_ids)  # owner-added, PRIVATE
     for queryset in (
         TagGroup.objects.filter(pk__in=groups),
         tags,
-        platforms,
-        Category.objects.all(),
         Media.objects.filter(pk__in=fixtures.private_ids),
     ):
         snapshots.append((queryset.model, list(queryset.order_by("pk").values())))

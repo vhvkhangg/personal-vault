@@ -6,7 +6,7 @@ import pytest
 
 from apps.fiction.tests.factories import make_fiction
 from apps.media import errors, selectors, services
-from apps.media.tests.factories import T0, private_picture, upload
+from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
@@ -16,37 +16,49 @@ PUBLIC = PrivacyMode.PUBLIC
 pytestmark = pytest.mark.django_db
 
 
-@pytest.mark.parametrize(("nsfw", "trashed", "private"), list(product([False, True], repeat=3)))
-def test_visibility_for_every_entry_and_picture_state(
-    drive: Path, nsfw: bool, trashed: bool, private: bool
+@pytest.mark.parametrize(("nsfw", "trashed"), list(product([False, True], repeat=2)))
+def test_a_picture_shows_exactly_when_its_entry_does(
+    drive: Path, nsfw: bool, trashed: bool
 ) -> None:
     entry = make_fiction("Synthetic CANARY-PRIVATE story" if nsfw else "Synthetic story", nsfw=nsfw)
-    [image] = services.add_media(
-        entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=private, now=T0
-    )
+    data = private_picture() if nsfw else picture_bytes()
+    [image] = services.add_media(entry.pk, mode=PRIVATE, files=[upload(data=data)], now=T0)
     if trashed:
         vault.trash_entry(entry.pk, mode=PRIVATE, now=T0)
     for mode in (PUBLIC, PRIVATE, cast("PrivacyMode", "unknown")):
-        entry_visible = not trashed and (mode is PRIVATE or not nsfw)
-        image_visible = entry_visible and (mode is PRIVATE or not private)
-        assert selectors.media_rows(mode=mode).filter(pk=image.pk).exists() == image_visible
-        if entry_visible:
-            assert [row.pk for row in selectors.list_media(entry.pk, mode=mode)] == (
-                [image.pk] if image_visible else []
-            )
+        shown = not trashed and (mode is PRIVATE or not nsfw)
+        assert selectors.media_rows(mode=mode).filter(pk=image.pk).exists() == shown
+        if shown:
+            assert [row.pk for row in selectors.list_media(entry.pk, mode=mode)] == [image.pk]
+            assert selectors.get_media(image.pk, mode=mode).pk == image.pk
+            assert services.read_picture(image.pk, mode=mode, small=False).data == data
         else:
             with pytest.raises(vault_reads.EntryNotFound):
                 selectors.list_media(entry.pk, mode=mode)
-        if image_visible:
-            assert selectors.get_media(image.pk, mode=mode).pk == image.pk
-        else:
             with pytest.raises(errors.MediaNotFound):
                 selectors.get_media(image.pk, mode=mode)
+            for small in (False, True):
+                with pytest.raises(errors.MediaNotFound):
+                    services.read_picture(image.pk, mode=mode, small=small)
+
+
+def test_marking_an_entry_hides_its_pictures_and_unmarking_shows_them(drive: Path) -> None:
+    entry = make_fiction("Synthetic CANARY-PRIVATE story marked later")
+    [image] = services.add_media(
+        entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0
+    )
+    assert selectors.get_media(image.pk, mode=PUBLIC).is_primary
+    vault.set_nsfw(entry.pk, mode=PRIVATE, nsfw=True, now=T0)
+    with pytest.raises(errors.MediaNotFound):
+        selectors.get_media(image.pk, mode=PUBLIC)
+    vault.set_nsfw(entry.pk, mode=PRIVATE, nsfw=False, now=T0)
+    shown = selectors.get_media(image.pk, mode=PUBLIC)
+    assert (shown.is_primary, shown.rev) == (True, image.rev)  # the picture itself is untouched
 
 
 def test_restore_recovers_main_image_and_purge_cascades_to_its_row(drive: Path) -> None:
     entry = make_fiction("Synthetic restored story")
-    [image] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], private=False, now=T0)
+    [image] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
     vault.trash_entry(entry.pk, mode=PRIVATE, now=T0)
     with pytest.raises(errors.MediaNotFound):
         selectors.get_media(image.pk, mode=PRIVATE)

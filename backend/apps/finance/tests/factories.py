@@ -10,7 +10,7 @@ from shared.privacy import PrivacyMode
 
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
 NOW = datetime(2026, 12, 12, 18, tzinfo=UTC)  # already the 13th in Vietnam
-CANARY = "CANARY-PRIVATE"
+MARK = "mẫu"  # in every synthetic text; Finance is never hidden
 
 
 def currency_id(code: str) -> UUID:
@@ -19,9 +19,9 @@ def currency_id(code: str) -> UUID:
 
 def wallet_args(name: str = "Ví thử", **overrides: Any) -> dict[str, Any]:
     return {
-        'now': NOW, 'names': [NewName(f'{name} {CANARY}', NameLanguage.VI)],
+        'now': NOW, 'names': [NewName(f'{name} {MARK}', NameLanguage.VI)],
         'wallet_type': WalletType.CASH, 'currency_id': currency_id('VND'),
-        'opening_balance': '1500000', 'note': f'Ghi chú {CANARY}', **overrides,
+        'opening_balance': '1500000', 'note': f'Ghi chú {MARK}', **overrides,
     }  # fmt: skip
 
 
@@ -33,15 +33,13 @@ def make_category(
     name: str = 'Danh mục thử', *, flow: CategoryFlow = CategoryFlow.EXPENSE,
     parent_id: UUID | None = None,
 ) -> Category:  # fmt: skip
-    return services.create_category(
-        mode=PRIVATE, name=f"{name} {CANARY}", flow=flow, parent_id=parent_id
-    )
+    return services.create_category(name=f"{name} {MARK}", flow=flow, parent_id=parent_id)
 
 
 def book(wallet: Wallet, category: Category, amount: str, *, occurred_on: date) -> LedgerEntry:
     return services.create_ledger_entry(
         mode=PRIVATE, now=NOW, flow=LedgerFlow(category.flow), wallet_id=wallet.pk,
-        category_id=category.pk, amount=amount, occurred_on=occurred_on, note=CANARY,
+        category_id=category.pk, amount=amount, occurred_on=occurred_on, note=MARK,
     )  # fmt: skip
 
 
@@ -52,7 +50,7 @@ def transfer(
     return services.create_ledger_entry(
         mode=PRIVATE, now=NOW, flow=LedgerFlow.TRANSFER, wallet_id=wallet.pk,
         to_wallet_id=to_wallet.pk, amount=amount, to_amount=to_amount,
-        occurred_on=occurred_on, note=CANARY,
+        occurred_on=occurred_on, note=MARK,
     )  # fmt: skip
 
 
@@ -65,7 +63,7 @@ def receive_ledger_entry(
     category: Category | None = None,
     to_wallet: Wallet | None = None,
     to_amount: int | None = None,
-    note: str = CANARY,
+    note: str = MARK,
 ) -> LedgerEntry:
     """Simulate a peer transaction arriving after one of its wallets was trashed locally."""
     return LedgerEntry.objects.create(

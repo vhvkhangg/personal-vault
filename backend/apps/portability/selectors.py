@@ -1,5 +1,5 @@
 """The export read (docs/modules/portability.md → Use cases). Rows come from each
-module's exporter, which reads through its selectors with the mode chosen here."""
+module's exporter, which reads through its selectors, always in PUBLIC mode."""
 
 from __future__ import annotations
 
@@ -35,21 +35,12 @@ from shared.text import normalize_name
 
 logger = logging.getLogger(__name__)
 
-PRIVATE_COLUMN = "Riêng tư"
-PRIVATE_MARK = "✓"
-
-
-class IncludePrivateNeedsPrivateMode(VaultError):
-    """Private entries are exported only from PRIVATE mode."""
-
-    public_message = "Mở khóa chế độ riêng tư (PIN) để xuất cả mục riêng tư."
-
 
 class CrossSiteExportRefused(VaultError):
-    """Another site may not make the browser download PRIVATE entries (they would land
+    """Another site may not make the browser download the owner's records (they would land
     in the download folder in plain text)."""
 
-    public_message = "Mở trang xuất từ chính app này để xuất cả mục riêng tư."
+    public_message = "Mở trang xuất từ chính app này để xuất dữ liệu."
 
 
 # `Sec-Fetch-Site` values of a request the owner started here: a link in the app, or the
@@ -73,37 +64,33 @@ def export_module(
     module: str,
     *,
     mode: PrivacyMode,
-    include_private: bool,
     now: datetime,
     fetch_site: str | None,  # no default: every caller says where the request came from
 ) -> ExportFile:
-    """The module's file: PUBLIC entries only, unless `include_private` in PRIVATE mode
-    and the request came from this app (`fetch_site`, the `Sec-Fetch-Site` header)."""
+    """The module's file, for a request that came from this app (`fetch_site`, the
+    `Sec-Fetch-Site` header). It is read in PUBLIC mode whatever `mode` is, so it never
+    holds an NSFW entry; `mode` stays for the same reason as in `list_exports`."""
     exporter = EXPORTERS.get(module)
-    if include_private and mode is not PrivacyMode.PRIVATE:
-        raise IncludePrivateNeedsPrivateMode
-    if include_private and fetch_site is not None and fetch_site not in OWN_REQUEST_SITES:
+    if fetch_site is not None and fetch_site not in OWN_REQUEST_SITES:
         raise CrossSiteExportRefused
-    export_mode = PrivacyMode.PRIVATE if include_private else PrivacyMode.PUBLIC
-    rows = list(exporter.rows(mode=export_mode))
+    rows = list(exporter.rows(mode=PrivacyMode.PUBLIC))
     if exporter.sort_key is not None:
         rows.sort(key=exporter.sort_key)
-    columns, cells = exporter.columns, [row.cells for row in rows]
-    if include_private:
-        columns = (*columns, PRIVATE_COLUMN)
-        cells = [(*row.cells, PRIVATE_MARK if row.private else "") for row in rows]
     stamp = timezone.localtime(now).strftime("%Y-%m-%d %H:%M")
-    summary = summary_line(stamp=stamp, count=len(rows), include_private=include_private)
-    logger.info("export module=%s include_private=%s", module, include_private)
-    suffix = "-all" if include_private else ""
+    logger.info("export module=%s", module)
     return ExportFile(
-        file_name=f"{module}{suffix}.md",
-        text=markdown_file(title=exporter.title, summary=summary, columns=columns, rows=cells),
+        file_name=f"{module}.md",
+        text=markdown_file(
+            title=exporter.title,
+            summary=summary_line(stamp=stamp, count=len(rows)),
+            columns=exporter.columns,
+            rows=[row.cells for row in rows],
+        ),
     )
 
 
 class ImportNeedsPrivateMode(VaultError):
-    public_message = "Mở khóa chế độ riêng tư (PIN) để nhập dữ liệu."
+    public_message = "Nhập PIN để nhập dữ liệu."
 
 
 class RowStatus(StrEnum):

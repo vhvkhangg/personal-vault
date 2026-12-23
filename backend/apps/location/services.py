@@ -27,7 +27,7 @@ from apps.location.models import (
 )
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import clean_multiline
 
 PLACE_FIELDS = (
@@ -208,18 +208,11 @@ def create_place(
     now: datetime,
     names: Sequence[vault.NewName],
     fields: Mapping[str, object],
-    nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
 ) -> Place:
     values = clean_place_fields(fields, mode=mode, current=None)
+    # `nsfw` is named for mypy: `values` is typed `object` and could otherwise fill it.
     entry_id = vault.create_named_entry(
-        Place,
-        mode=mode,
-        now=now,
-        names=names,
-        nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
-        **values,
+        Place, mode=mode, now=now, names=names, nsfw=False, **values
     )
     return selectors.get_place(entry_id, mode=mode)
 
@@ -235,7 +228,6 @@ def update_place(
         for key, value in changed.items():
             setattr(place, key, value)
         vault.save_with_stamp(place, now=now, fields=changed)
-        vault.ensure_still_visible(entry_id, mode=mode)
         return selectors.get_place(entry_id, mode=mode)
     return place
 

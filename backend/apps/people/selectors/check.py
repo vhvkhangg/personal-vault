@@ -61,16 +61,16 @@ class Prefill:
 class CheckResult:
     matches: list[AccountMatch]
     # PUBLIC mode only: an exact or a similar match exists, but only among hidden entries.
-    private_exact: bool
-    private_similar: bool
+    nsfw_exact: bool
+    nsfw_similar: bool
     prefill: Prefill | None
 
     @property
     def message(self) -> str | None:
-        if self.private_exact:
-            return vault.PRIVATE_EXACT_MESSAGE
-        if self.private_similar:
-            return vault.PRIVATE_SIMILAR_MESSAGE
+        if self.nsfw_exact:
+            return vault.NSFW_EXACT_MESSAGE
+        if self.nsfw_similar:
+            return vault.NSFW_SIMILAR_MESSAGE
         return None
 
 
@@ -122,7 +122,7 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
     the prefill comes only when nothing matches exactly."""
     reading = links.read(text)
     if platform_id is not None:
-        get_platform(platform_id, mode=mode)  # a hidden or unknown one is not found
+        get_platform(platform_id, mode=mode)  # an unknown one is not found
     platform = platform_id or reading.platform_id
     hits: dict[UUID, MatchedBy] = {}  # account id -> the first reading that matched it
     hidden_exact = False
@@ -154,7 +154,7 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
     if reading.external_id is not None:
         same_id = scope.filter(external_id__iexact=reading.external_id)
         consider(list(same_id.values_list("pk", flat=True)), MatchedBy.ID)
-    private_similar = False
+    nsfw_similar = False
     if reading.name is not None:
         names = vault.find_duplicates(
             reading.name, mode=mode, kind=Account.entry_kind(), hidden_among=scope
@@ -163,19 +163,19 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
             hits.setdefault(match.entry_id, MatchedBy.NAME)
         for match in names.similar:
             hits.setdefault(match.entry_id, MatchedBy.SIMILAR_NAME)
-        hidden_exact = hidden_exact or names.private_exact
-        private_similar = names.private_similar
+        hidden_exact = hidden_exact or names.nsfw_exact
+        nsfw_similar = names.nsfw_similar
     matches = _matches(hits, mode=mode)
     exact_visible = any(m.matched_by in EXACT_READINGS for m in matches)
     # Like dedup: the flag only when the exact matches are hidden ones alone, so it never
     # tells about a hidden account beside a visible one, nor which reading found it.
-    private_exact = mode is not PrivacyMode.PRIVATE and hidden_exact and not exact_visible
-    private_similar = mode is not PrivacyMode.PRIVATE and private_similar
+    nsfw_exact = mode is not PrivacyMode.PRIVATE and hidden_exact and not exact_visible
+    nsfw_similar = mode is not PrivacyMode.PRIVATE and nsfw_similar
     nothing_read = reading.link is None and reading.handle is None and reading.name is None
     # No "Thêm" when an exact match exists, visible or hidden (the fixed text already says
     # so: leaving the form out tells nothing more), or when nothing could be read.
     prefill = None
-    if not (exact_visible or private_exact or nothing_read):
+    if not (exact_visible or nsfw_exact or nothing_read):
         # An id from a known-platform link, or a plain digit token, fills the id field.
         as_id = (
             reading.external_id is not None
@@ -191,7 +191,7 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
         )
     return CheckResult(
         matches=matches,
-        private_exact=private_exact,
-        private_similar=private_similar,
+        nsfw_exact=nsfw_exact,
+        nsfw_similar=nsfw_similar,
         prefill=prefill,
     )

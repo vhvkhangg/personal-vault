@@ -1,4 +1,4 @@
-"""Admin for credits (PRIVATE-mode tool); writes through the services. A credit is added
+"""Admin for credits; writes through the services. A credit is added
 here (the work pages link to this form with the work chosen) and edited or removed here."""
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class CreditForm(CreditFormBase):
     new_person_name = forms.CharField(
         max_length=NAME_MAX_LENGTH, required=False, label="hoặc tên người mới",
         widget=forms.TextInput(attrs=NO_AUTOFILL),
-        help_text="Một Người sáng tác mới; riêng tư nếu tác phẩm không công khai.",
+        help_text="Một Người sáng tác mới; là NSFW nếu tác phẩm là NSFW.",
     )  # fmt: skip
     position = forms.IntegerField(
         required=False, min_value=1, max_value=services.POSITION_MAX, label="thứ tự",

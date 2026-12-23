@@ -1,4 +1,3 @@
-import json
 from datetime import date
 from urllib.parse import unquote_plus
 
@@ -10,7 +9,7 @@ from apps.finance import selectors, services
 from apps.finance.admin import WALLET_DATE_REQUIRED
 from apps.finance.models import Category, CategoryFlow, Wallet, WalletType
 from apps.finance.tests.factories import (
-    CANARY,
+    MARK,
     NOW,
     PRIVATE,
     currency_id,
@@ -19,49 +18,37 @@ from apps.finance.tests.factories import (
 )
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
+from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
 from tests.helpers import change_token, form_token, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
-REFUSAL = {"detail": "Mở khóa chế độ riêng tư (PIN) để dùng phần Tài chính."}
 
 
 def _wallet_payload() -> dict[str, object]:
     return {
         'names': [
-            {'text': f'Ví web {CANARY}', 'language': 'vi'},
-            {'text': f'Alias {CANARY}', 'language': 'en'},
+            {'text': f'Ví web {MARK}', 'language': 'vi'},
+            {'text': f'Alias {MARK}', 'language': 'en'},
         ],
         'wallet_type': 'cash', 'currency': str(currency_id('USD')), 'opening_balance': '-12.3',
-        'note': f'Ghi chú {CANARY}',
+        'note': f'Ghi chú {MARK}',
     }  # fmt: skip
 
 
-def test_wallet_http_contract() -> None:
+def test_wallet_http_contract_without_the_pin() -> None:
     client = make_owner_client()
     wallet = make_wallet()
-    detail = f"/api/wallets/{wallet.pk}"
-    assert (
-        client.get(detail).status_code == client.get(f"/api/wallets/{new_id()}").status_code == 404
-    )
-    for query in (
-        "",
-        "?type=cash",
-        f"?currency={wallet.currency_id}",
-        "?closed=false",
-        f"?tags={new_id()}",
-    ):
-        assert client.get(f"/api/wallets{query}").json() == []
-    before = SyncChange.objects.count()
-    denied = client.post("/api/wallets", _wallet_payload(), content_type=FORMAT)
-    assert (denied.status_code, denied.json()) == (400, REFUSAL)
-    for url in (detail, f"/api/wallets/{new_id()}"):
-        denied = client.patch(url, {"closed": True}, content_type=FORMAT)
-        assert (denied.status_code, denied.json()) == (400, REFUSAL)
-    assert SyncChange.objects.count() == before
+    missing = f"/api/wallets/{new_id()}"
+    assert client.get(f"/api/wallets/{wallet.pk}").status_code == 200
+    assert client.get(missing).status_code == 404
+    assert client.patch(missing, {"closed": True}, content_type=FORMAT).status_code == 404
+    for query in ("", "?type=cash", f"?currency={wallet.currency_id}", "?closed=false"):
+        rows = client.get(f"/api/wallets{query}").json()
+        assert [row["id"] for row in rows] == [str(wallet.pk)]
+    assert client.get(f"/api/wallets?tags={new_id()}").json() == []
 
-    unlock(client)
     made = client.post("/api/wallets", _wallet_payload(), content_type=FORMAT)
     assert made.status_code == 201, made.content
     wallet_id = made.json()["id"]
@@ -73,7 +60,7 @@ def test_wallet_http_contract() -> None:
     assert data["tags"] == []
     assert data["favorite"] is False
     assert data["created_at"] == data["updated_at"]
-    assert data["sensitivity"] == "PRIVATE"
+    assert data["nsfw"] is False
     wrong = client.patch(detail, {"opening_balance": 1.5}, content_type=FORMAT)
     assert wrong.status_code == 422
     changed = client.patch(detail, {"closed": True}, content_type=FORMAT)
@@ -92,7 +79,6 @@ def test_wallet_patch_refuses_null_date_without_a_write() -> None:
     opened_on = date(2024, 3, 1)
     wallet = make_wallet(opened_on=opened_on)
     client = make_owner_client()
-    unlock(client)
     before = SyncChange.objects.count()
     result = client.patch(f"/api/wallets/{wallet.pk}", {"opened_on": None}, content_type=FORMAT)
     assert result.status_code == 400
@@ -102,21 +88,16 @@ def test_wallet_patch_refuses_null_date_without_a_write() -> None:
     assert SyncChange.objects.count() == before
 
 
-def test_category_http_contract() -> None:
+def test_category_http_contract_without_the_pin() -> None:
     client = make_owner_client()
     parent = make_category("Cha")
     child = make_category("Con", parent_id=parent.pk)
-    payload = {"name": f"Nhóm web {CANARY}", "flow": "expense", "parent": str(parent.pk)}
-    assert client.get("/api/categories?flow=expense").json() == []
-    denied = client.post("/api/categories", payload, content_type=FORMAT)
-    assert (denied.status_code, denied.json()) == (400, REFUSAL)
-    for identifier in (child.pk, new_id()):
-        url = f"/api/categories/{identifier}"
-        denied = client.patch(url, {"parent": None}, content_type=FORMAT)
-        assert (denied.status_code, denied.json()) == (400, REFUSAL)
-        denied = client.delete(url)
-        assert (denied.status_code, denied.json()) == (400, REFUSAL)
-    unlock(client)
+    payload = {"name": f"Nhóm web {MARK}", "flow": "expense", "parent": str(parent.pk)}
+    listed = {row["id"] for row in client.get("/api/categories?flow=expense").json()}
+    assert {str(parent.pk), str(child.pk)} <= listed
+    unknown = f"/api/categories/{new_id()}"
+    assert client.patch(unknown, {"parent": None}, content_type=FORMAT).status_code == 404
+    assert client.delete(unknown).status_code == 404
     created = client.post("/api/categories", payload, content_type=FORMAT)
     assert created.status_code == 201
     data = created.json()
@@ -133,35 +114,25 @@ def test_category_http_contract() -> None:
     assert client.delete(detail).status_code == 404
 
 
-def test_wallet_search_dedup_and_export() -> None:
+def test_wallet_search_dedup_and_export_without_the_pin() -> None:
     client = make_owner_client()
     wallet = make_wallet(
         "Ví hổ phách",
         currency_id=currency_id("USD"),
         opening_balance="-0.05",
-        note=f"Mã ngọc lam {CANARY}",
+        note=f"Mã ngọc lam {MARK}",
     )
     search = {"text": "ngọc lam", "module": "finance"}
-    dedup = {"text": f"Ví hổ phách {CANARY}", "kind": "finance.wallet"}
-    assert client.post("/api/search/module", search, content_type=FORMAT).json()["items"] == []
-    public = client.post("/api/dedup", dedup, content_type=FORMAT).json()
-    assert public["exact"] == public["similar"] == []
-    assert public["message"] == "Đã có trong mục riêng tư"  # shared dedup contract
-    assert str(wallet.pk) not in json.dumps(public)
-    url = "/api/export/wallets"
-    out = client.get(url)
-    assert out.status_code == 200
-    assert out["Content-Disposition"] == 'attachment; filename="wallets.md"'
-    assert CANARY.encode() not in out.content
-    assert client.get(url + "?include_private=true").status_code == 400
-    unlock(client)
+    dedup = {"text": f"Ví hổ phách {MARK}", "kind": "finance.wallet"}
     found = client.post("/api/search/module", search, content_type=FORMAT).json()
     assert [item["id"] for item in found["items"]] == [str(wallet.pk)]
     found = client.post("/api/dedup", dedup, content_type=FORMAT).json()
     assert [item["entry_id"] for item in found["exact"]] == [str(wallet.pk)]
-    assert CANARY.encode() not in client.get(url).content
-    exported = client.get(url + "?include_private=true").content.decode()
-    assert f"Ví hổ phách {CANARY}" in exported
+    out = client.get("/api/export/wallets")
+    assert out.status_code == 200
+    assert out["Content-Disposition"] == 'attachment; filename="wallets.md"'
+    exported = out.content.decode()
+    assert f"Ví hổ phách {MARK}" in exported
     assert "-0.05 USD" in exported
 
 
@@ -176,12 +147,12 @@ def test_wallet_admin_parses_currency_and_trashes() -> None:
     client = _private_admin()
     url = "/admin/finance/wallet/"
     payload = {
-        "name": f"Admin {CANARY}",
+        "name": f"Admin {MARK}",
         "wallet_type": "bank",
         "currency": currency_id("USD"),
         "opening_balance_text": "12.34",
         "opened_on": "2026-12-13",
-        "note": f"Bản thử {CANARY}",
+        "note": f"Bản thử {MARK}",
     }
     invalid = client.post(url + "add/", {**payload, "opening_balance_text": "12.345"})
     assert invalid.status_code == 200
@@ -208,12 +179,32 @@ def test_wallet_admin_parses_currency_and_trashes() -> None:
     assert selectors.list_wallets(mode=PRIVATE) == []
 
 
+def test_wallet_admin_takes_the_nsfw_mark_off_a_wallet_that_has_it() -> None:
+    client = _private_admin()
+    wallet = make_wallet("Ví CANARY-PRIVATE")
+    force_nsfw(wallet)
+    url = f"/admin/finance/wallet/{wallet.pk}/change/"
+    page = client.get(url)
+    assert page.context["adminform"].form["nsfw"].value() is True
+    unticked = {
+        **form_token(page),
+        "wallet_type": "cash",
+        "opening_balance_text": "1500000",
+        "opened_on": wallet.opened_on.isoformat(),
+        "note": wallet.note,
+    }
+    assert client.post(url, unticked).status_code == 302
+    wallet.refresh_from_db()
+    assert wallet.nsfw is False
+    assert SyncChange.objects.filter(entity_id=wallet.pk, rev=wallet.rev).count() == 1
+
+
 def test_category_admin_uses_services_for_tree_writes() -> None:
     client = _private_admin()
     top = make_category("Cha")
     income = make_category("Thu", flow=CategoryFlow.INCOME)
     url = "/admin/finance/category/"
-    payload = {"name": f"Con admin {CANARY}", "parent": top.pk, "flow": "expense"}
+    payload = {"name": f"Con admin {MARK}", "parent": top.pk, "flow": "expense"}
     invalid = client.post(url + "add/", {**payload, "parent": income.pk})
     assert invalid.status_code == 200
     assert not Category.objects.filter(name=payload["name"]).exists()
@@ -228,12 +219,12 @@ def test_category_admin_uses_services_for_tree_writes() -> None:
     assert str(income.pk).encode() not in response.content
     assert (
         client.post(
-            change, {**form_token(response), "name": f"Đã đổi {CANARY}", "parent": ""}
+            change, {**form_token(response), "name": f"Đã đổi {MARK}", "parent": ""}
         ).status_code
         == 302
     )
     child.refresh_from_db()
-    assert child.name == f"Đã đổi {CANARY}"
+    assert child.name == f"Đã đổi {MARK}"
     assert child.parent_id is None
     assert client.post(delete_top, {"post": "yes"}).status_code == 302
     assert SyncChange.objects.filter(entity_id=top.pk, operation="tombstone").exists()
@@ -251,7 +242,7 @@ def test_wallet_admin_add_defaults_and_shows_service_validation() -> None:
         "không dùng dấu ngăn hàng nghìn"
     )
     values = {
-        "name": f"Admin {CANARY}",
+        "name": f"Admin {MARK}",
         "wallet_type": "cash",
         "currency": currency_id("VND"),
         "opening_balance_text": "1.500.000",
@@ -323,7 +314,7 @@ def test_wallet_currency_is_fixed_in_api_and_admin() -> None:
                 wallet_id=wallet.pk,
                 category_id=category.pk,
                 amount="1.00",
-                note=CANARY,
+                note=MARK,
             )
         before_try, rev = SyncChange.objects.count(), wallet.rev
         forged = client.post(url, {**change_token(client, url), **values, "currency": str(vnd)})
@@ -410,7 +401,7 @@ def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> Non
     income = make_category("Thu", flow=CategoryFlow.INCOME)
     url = "/admin/finance/category/"
     response = client.get(url)
-    expected = selectors.list_categories(mode=PRIVATE)
+    expected = selectors.list_categories()
     assert list(response.context["cl"].result_list) == expected
     filtered = client.get(url, {"flow__exact": "income"})
     assert list(filtered.context["cl"].result_list) == [c for c in expected if c.flow == "income"]
@@ -431,17 +422,14 @@ def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> Non
     assert not root_form.fields["parent"].queryset.exists()
 
 
-def test_category_admin_delete_confirmation_names_children_only_in_private() -> None:
+def test_category_admin_delete_confirmation_names_children_after_the_pin() -> None:
     top = make_category("Cha")
     child = make_category("Con <b>thử</b>", parent_id=top.pk)
-    assert CANARY in child.name  # make_category adds the marker to the stored name
     url = f"/admin/finance/category/{top.pk}/delete/"
     client = make_owner_client()
     public = client.get(url)
     assert public.status_code == 302
-    assert CANARY.encode() not in public.content
     location = unquote_plus(public["Location"])
-    assert CANARY not in location
     assert top.name not in location
     assert child.name not in location
     unlock(client)
@@ -488,11 +476,7 @@ def test_wallet_admin_explains_a_cleared_start_date_and_names_the_currency_filte
 
 def test_create_wallet_refuses_unknown_keys() -> None:
     client = make_owner_client()
-    unlock(client)
-    typo = client.post(
-        "/api/wallets",
-        {**_wallet_payload(), "sensitivity_overide": "PRIVATE"},
-        content_type=FORMAT,
-    )
-    assert typo.status_code == 422
+    for key in ("closedd", "nsfw"):  # a wallet has no NSFW mark
+        refused = client.post("/api/wallets", {**_wallet_payload(), key: True}, content_type=FORMAT)
+        assert refused.status_code == 422
     assert not Wallet.objects.exists()

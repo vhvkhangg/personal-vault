@@ -15,7 +15,7 @@ from apps.people.tests.factories import make_person
 from apps.vault import services as vault
 from apps.vault.models import NameLanguage
 from apps.vault.selectors import EntryNotFound
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
 
@@ -59,7 +59,7 @@ def test_the_source_is_always_a_story_this_mode_sees() -> None:
 @pytest.mark.django_db
 def test_changing_the_source_needs_private_mode() -> None:
     story, movie = make_fiction("Truyện"), make_film()
-    hidden = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     with pytest.raises(SourceChangeNeedsPrivateMode):
         adapt(movie, story.pk, mode=PUBLIC)
     adapt(movie, story.pk)

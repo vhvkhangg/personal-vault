@@ -12,6 +12,7 @@ from django.db.models import OuterRef, Q, QuerySet, Subquery
 
 from apps.people.models import Person, Relationship, RelationshipKind
 from apps.vault import selectors as vault
+from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
 from shared.text import vietnamese_sort_key
 
@@ -59,6 +60,12 @@ def get_person(entry_id: UUID, *, mode: PrivacyMode) -> Person:
     if person is None:
         raise vault.EntryNotFound
     return person
+
+
+def any_seen[M: Entry](entries: QuerySet[M], *, mode: PrivacyMode) -> bool:
+    """Whether this mode may see any of these entries, live or in the trash (what a unique
+    rule may answer when it hits one of them)."""
+    return vault.visible(entries, mode=mode).exists() or vault.in_trash(entries, mode=mode).exists()
 
 
 def _visible_relationships(*, mode: PrivacyMode) -> QuerySet[Relationship]:

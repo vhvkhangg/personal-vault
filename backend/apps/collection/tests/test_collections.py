@@ -3,9 +3,9 @@ import pytest
 from apps.collection import selectors, services
 from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, SyncChange
+from apps.vault.models import SyncChange
 from apps.vault.selectors import EntryNotFound
-from shared.privacy import Sensitivity
+from apps.vault.tests.factories import force_nsfw
 from shared.text import clean_multiline
 
 
@@ -41,27 +41,12 @@ def test_create_needs_names() -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("nsfw", "override", "error"),
-    [
-        (True, None, vault.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PRIVATE, vault.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PUBLIC, vault.PublicModeCanOnlyHide),
-    ],
-)
-def test_public_create_refusals_leave_no_collection(
-    nsfw: bool, override: Sensitivity | None, error: type[Exception]
-) -> None:
+def test_a_collection_cannot_be_nsfw() -> None:
+    row = make_collection()
     before = SyncChange.objects.count()
-    with pytest.raises(error):
-        services.create_collection(
-            mode=PUBLIC,
-            now=T0,
-            names=[vault.NewName("Sưu tập thử", NameLanguage.VI)],
-            nsfw=nsfw,
-            sensitivity_override=override,
-        )
-    assert not selectors.list_collections(mode=PRIVATE).exists()
+    with pytest.raises(vault.KindCannotBeNsfw):
+        vault.set_nsfw(row.pk, mode=PRIVATE, nsfw=True, now=T0)
+    assert list(selectors.list_collections(mode=PUBLIC)) == [row]
     assert SyncChange.objects.count() == before
 
 
@@ -91,7 +76,8 @@ def test_update_refuses_fields_other_than_description() -> None:
 
 @pytest.mark.django_db
 def test_update_resolves_hidden_and_trashed_collections() -> None:
-    hidden = make_collection("Tuyển tập CANARY-PRIVATE", nsfw=True)
+    hidden = make_collection("Tuyển tập CANARY-PRIVATE")
+    force_nsfw(hidden)
     trashed = make_collection("Tuyển tập vào thùng rác")
     vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
     for row, mode in ((hidden, PUBLIC), (trashed, PRIVATE)):

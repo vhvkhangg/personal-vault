@@ -46,7 +46,6 @@ def create_source(request: HttpRequest, payload: SourceIn) -> Status[Source]:
     source = services.create_source(
         mode=request_mode(request), now=vault.clock.now(), url=payload.url,
         names=[vault.NewName(name.text, name.language) for name in payload.names],
-        nsfw=payload.nsfw, sensitivity_override=payload.sensitivity_override,
     )  # fmt: skip
     return Status(201, source)
 
@@ -119,7 +118,6 @@ def create_article(request: HttpRequest, payload: ArticleIn) -> Status[Article]:
         mode=request_mode(request), now=vault.clock.now(), url=payload.url,
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         summary=payload.summary, published_at=payload.published_at,
-        nsfw=payload.nsfw, sensitivity_override=payload.sensitivity_override,
     )  # fmt: skip
     return Status(201, article)
 

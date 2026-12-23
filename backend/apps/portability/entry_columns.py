@@ -11,7 +11,7 @@ from apps.portability.importers import Column, ImportContext, RowError
 from apps.portability.parse import Cell, match_label, parse_int, parse_yes_no, split_several
 from apps.vault import selectors, services
 from apps.vault.models import NAME_MAX_LENGTH, NameLanguage
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import has_letter_or_digit, normalize_name
 
 NAME_COLUMNS = (
@@ -34,11 +34,8 @@ TAG_COLUMN = Column(
     aliases=("tags",),
 )
 YES_NO = "Có: ✓, ★, x, có, 1, true. Không: để trống, không, 0, false."
-FLAG_COLUMNS = (
-    Column("Yêu thích", False, False, YES_NO, "✓"),
-    Column("NSFW", False, False, YES_NO, "✓"),
-    Column("Riêng tư", False, False, YES_NO, "✓"),
-)
+FAVORITE_COLUMN = Column("Yêu thích", False, False, YES_NO, "✓")
+NSFW_COLUMN = Column("NSFW", False, False, YES_NO, "✓")  # only for kinds that can be NSFW
 
 
 @dataclass(frozen=True)
@@ -46,8 +43,6 @@ class EntryValues:
     names: list[str]
     tags: list[UUID]
     favorite: bool
-    nsfw: bool
-    sensitivity_override: Sensitivity | None
 
     def new_names(self) -> list[services.NewName]:
         return [services.NewName(name, NameLanguage.OTHER) for name in self.names]
@@ -127,7 +122,7 @@ def _names(cells: Mapping[str, Cell], errors: list[RowError]) -> list[str]:
     return valid
 
 
-def _yes(cells: Mapping[str, Cell], column: str, errors: list[RowError]) -> bool:
+def read_yes(cells: Mapping[str, Cell], column: str, errors: list[RowError]) -> bool:
     text = cell_text(cells, column)
     answer = parse_yes_no(text)
     if answer is None:
@@ -199,9 +194,7 @@ def check_entry_cells(
     return EntryValues(
         names,
         _tags(cells, errors, mode=mode),
-        _yes(cells, "Yêu thích", errors),
-        _yes(cells, "NSFW", errors),
-        Sensitivity.PRIVATE if _yes(cells, "Riêng tư", errors) else None,
+        read_yes(cells, "Yêu thích", errors),
     ), errors
 
 

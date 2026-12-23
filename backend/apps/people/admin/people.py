@@ -1,4 +1,4 @@
-"""Admin for people and relationships (PRIVATE-mode tool); writes through the services."""
+"""Admin for people and relationships; writes through the services."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from apps.people.models import (
 )
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
-    SENSITIVITY_FIELDS,
     EntryAdminMixin,
     EntryChoiceField,
     NamedEntryForm,
@@ -43,7 +42,6 @@ PERSON_FIELDS = (
     "role", "gender", "birth_year", "birth_month", "birth_day", "height_cm", "weight_kg",
     "country", "note",
 )  # fmt: skip
-FORM_FIELDS = [*PERSON_FIELDS, *SENSITIVITY_FIELDS]
 RELATIONSHIPS_ATTR = "pv_relationships"  # set by `get_object`, read by `relationships`
 ACCOUNTS_ATTR = "pv_accounts"  # set by `get_object`, read by `accounts`
 WORKS_ATTR = "pv_works"  # set by `get_object`, read by `works`
@@ -56,7 +54,7 @@ class PersonForm(NamedEntryForm):
 
     class Meta:
         model = Person
-        fields = FORM_FIELDS
+        fields = PERSON_FIELDS
 
     def clean(self) -> dict[str, Any]:
         data: dict[str, Any] = super().clean() or {}
@@ -125,8 +123,8 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
 
     def get_fields(self, request: HttpRequest, obj: Person | None = None) -> tuple[str, ...]:
         if obj is None:
-            return ("name", *FORM_FIELDS)
-        return (*FORM_FIELDS, "relationships", "accounts", "works")
+            return ("name", *PERSON_FIELDS)
+        return (*PERSON_FIELDS, "relationships", "accounts", "works")
 
     def save_model(self, request: HttpRequest, obj: Person, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -137,7 +135,7 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
         if change:
             changes = {key: values[key] for key in form.changed_data if key in values}
             saved = services.update_person(obj.pk, mode=mode, now=now, changes=changes)
-            self.save_sensitivity(request, obj, form)
+            self.save_nsfw(request, obj, form)
         else:
             details = {k: v for k, v in values.items() if k not in ("role", "country")}
             saved = services.create_person(
@@ -147,7 +145,6 @@ class PersonAdmin(EntryAdminMixin, PersonAdminBase):
                 role=PersonRole(values["role"]),
                 details=services.PersonDetails(country_id=values["country"], **details),
                 nsfw=data["nsfw"],
-                sensitivity_override=data.get("sensitivity_override") or None,
             )
         obj.pk = saved.pk
 

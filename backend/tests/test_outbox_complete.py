@@ -54,7 +54,7 @@ from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
 from apps.vault.services import NewName, WorkData
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 ENTRY, RECORD, NOT_SYNCED = "entry", "record", "not synced"
@@ -134,7 +134,6 @@ NOT_WRITES = {
     "check_opened_on": "a check", "check_ledger_entry": "a check",
     "check_wallet_entry_guards": "a check", "check_wallet_delete": "a check",
     "check_ledger_delete": "a check",
-    "refuse_public_pin": "a check", "ensure_still_visible": "a check",
     "group_has_multi_tag_entries": "a read", "work_data": "a value builder",
     "rebuild_search_index": "the local search index, not a record",
     "load_reference_data": "seeded rows with the fixed rev: no change by design",
@@ -164,7 +163,7 @@ NOT_WRITES = {
     "can_rename": "a check", "using_folder": "a lock",
     "machine_key_id": "local setup lookup",
     "seal_secret": "encryption", "open_secret": "decryption",
-    "check_upload_size": "a check", "check_primary_and_private": "a check",
+    "check_upload_size": "a check", "check_nsfw": "a check",
     "original_path": "a path builder", "small_path": "a path builder", "key_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
     "keep_keys": "this machine's own copies of the key files",
@@ -287,7 +286,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
     def import_story() -> portability.ImportResult:
         data = (
             '[{"Tên":"Truyện thử nhập CANARY-PRIVATE","Tác giả":"Người CANARY-PRIVATE",'
-            '"Điểm":9,"Yêu thích":true,"Tag":"Cổ Trang","Riêng tư":true}]'
+            '"Điểm":9,"Yêu thích":true,"Tag":"Cổ Trang","NSFW":true}]'
         ).encode()
         upload = Upload(FileKind.JSON, (UploadFile("fiction.json", data),))
         preview = preview_import("fiction", mode=PRIVATE, upload=upload)
@@ -301,10 +300,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         )
 
     def import_note() -> portability.ImportResult:
-        data = (
-            "Tên,Tag,Yêu thích,Riêng tư,Nội dung\n"
-            "Ghi chú nhập CANARY-PRIVATE,Cổ Trang,true,true,Nội dung thử"
-        ).encode()
+        data = ("Tên,Tag,Yêu thích,Nội dung\nGhi chú nhập,Cổ Trang,true,Nội dung thử").encode()
         upload = Upload(FileKind.CSV, (UploadFile("notes.csv", data),))
         preview = preview_import("notes", mode=PRIVATE, upload=upload)
         return portability.run_import(
@@ -336,9 +332,9 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             mode=PRIVATE, now=T0, names=[NewName('Ví CANARY-PRIVATE', NameLanguage.VI)],
             wallet_type=WalletType.CASH, currency_id=currency_id('VND'), opening_balance='10'))),
         ('create_category', lambda: put('category', finance.create_category(
-            mode=PRIVATE, name='Danh mục CANARY-PRIVATE', flow=CategoryFlow.EXPENSE))),
+            name='Danh mục CANARY-PRIVATE', flow=CategoryFlow.EXPENSE))),
         ('update_category', lambda: finance.update_category(
-            ctx['category'].pk, mode=PRIVATE, changes={'name': 'Đổi tên CANARY-PRIVATE'})),
+            ctx['category'].pk, changes={'name': 'Đổi tên CANARY-PRIVATE'})),
         ('create_ledger_entry', lambda: put('ledger', finance.create_ledger_entry(
             mode=PRIVATE, now=T0, flow=LedgerFlow.EXPENSE, wallet_id=ctx['wallet'].pk,
             category_id=ctx['category'].pk, amount='1', note='Chi CANARY-PRIVATE'))),
@@ -348,7 +344,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx['ledger'].pk, mode=PRIVATE)),
         ('update_wallet', lambda: finance.update_wallet(
             ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
-        ('delete_category', lambda: finance.delete_category(ctx['category'].pk, mode=PRIVATE)),
+        ('delete_category', lambda: finance.delete_category(ctx['category'].pk)),
         ("create_note", lambda: put("note", knowledge.create_note(
             mode=PRIVATE, now=T0, names=name, body="Thử ghi chú"))),
         ("update_note", lambda: knowledge.update_note(
@@ -413,7 +409,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx["link"].pk, mode=PRIVATE, changes={"in_contact": False})),
         ("remove_relationship", lambda: people.remove_relationship(ctx["link"].pk, mode=PRIVATE)),
         ("create_platform", lambda: put("platform", people.create_platform(
-            mode=PRIVATE, name="Nền tảng thử"))),
+            name="Nền tảng thử"))),
         ("rename_platform", lambda: people.rename_platform(
             ctx["platform"].pk, mode=PRIVATE, name="Nền tảng đổi")),
         ("create_account", lambda: put("account", people.create_account(
@@ -436,14 +432,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("update_credit", lambda: people.update_credit(  # a move renumbers both credits
             credits_of("film")[-1].pk, mode=PRIVATE, changes={"position": 1})),
         ("remove_credit", lambda: people.remove_credit(credits_of("film")[0].pk, mode=PRIVATE)),
-        ("set_sensitivity", lambda: vault.set_sensitivity(
-            ctx["story"].pk, mode=PRIVATE, override=Sensitivity.PRIVATE, nsfw=False, now=T0)),
+        ("set_nsfw", lambda: vault.set_nsfw(ctx["story"].pk, mode=PRIVATE, nsfw=True, now=T0)),
         ("add_media", lambda: put("photo", media.add_media(ctx["story"].pk, mode=PRIVATE,
-            files=[upload(), upload(data=private_picture())], private=False, now=T0)[1])),
+            files=[upload(), upload(data=private_picture())], now=T0)[1])),
         ("set_primary", lambda: media.set_primary(ctx["photo"].pk, mode=PRIVATE, primary=True)),
-        ("set_private", lambda: media.set_private(ctx["photo"].pk, mode=PRIVATE, private=True)),
-        ("change_media", lambda: media.change_media(ctx["photo"].pk, mode=PRIVATE,
-            primary=True, private=False)),
         ("delete_media", lambda: media.delete_media(ctx["photo"].pk, mode=PRIVATE)),
         ("set_rating", lambda: vault.set_rating(ctx["story"].pk, mode=PRIVATE, rating=8, now=T0)),
         ("set_favorite", lambda: vault.set_favorite(

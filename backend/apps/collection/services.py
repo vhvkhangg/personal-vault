@@ -20,7 +20,7 @@ from apps.collection.models import (
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Entry
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import clean_multiline
 
 RANK_MAX = 32_767
@@ -55,7 +55,7 @@ class DuplicateCollectionItem(vault_reads.VaultError):
 
 
 class CollectionOrderNeedsPrivateMode(vault_reads.VaultError):
-    public_message = "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự mục."
+    public_message = "Nhập PIN để đổi thứ tự mục."
 
 
 class ItemsChanged(vault_reads.VaultError):
@@ -98,8 +98,6 @@ def create_collection(
     now: datetime,
     names: Sequence[vault.NewName],
     description: str = "",
-    nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
 ) -> Collection:
     entry_id = vault.create_named_entry(
         Collection,
@@ -107,8 +105,6 @@ def create_collection(
         now=now,
         names=names,
         description=clean_description(description),
-        nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
     )
     return selectors.get_collection(entry_id, mode=mode)
 
@@ -126,7 +122,6 @@ def update_collection(
     if row.description != description:
         row.description = description
         vault.save_with_stamp(row, now=now, fields=["description"])
-        vault.ensure_still_visible(entry_id, mode=mode)
     return row
 
 

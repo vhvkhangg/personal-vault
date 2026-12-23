@@ -144,9 +144,7 @@ def test_a_picture_holds_the_folder_until_its_row_is_saved(
     monkeypatch.setattr(media_adapters, "key_cipher", ChangesWhileSealing())
     post_save.connect(row_saved, sender=Media)
     try:
-        media.add_media(
-            make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False
-        )
+        media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()])
     finally:
         post_save.disconnect(row_saved, sender=Media)
     assert seen == ["file", "file", "row"]

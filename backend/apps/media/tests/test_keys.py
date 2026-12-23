@@ -81,12 +81,11 @@ def _put(drive: Path, name: str, data: bytes) -> Path:
     return path
 
 
-def _add(*, color: str = "red", private: bool = False, mode: PrivacyMode = PRIVATE) -> Media:
+def _add(*, color: str = "red", mode: PrivacyMode = PRIVATE) -> Media:
     [row] = services.add_media(
         make_fiction(f"Synthetic {color} picture").pk,
         mode=mode,
         files=[upload(data=picture_bytes(color=color))],
-        private=private,
         now=T0,
     )
     return row
@@ -521,12 +520,11 @@ def test_a_normal_view_reads_no_key_again(drive: Path, opened: list[bytes]) -> N
     assert len(opened) == 1
 
 
-def test_a_private_picture_stays_hidden_whatever_is_kept(drive: Path) -> None:
+def test_a_picture_of_a_hidden_entry_stays_hidden_whatever_is_kept(drive: Path) -> None:
     [row] = services.add_media(
         make_fiction("Synthetic CANARY-PRIVATE entry", nsfw=True).pk,
         mode=PRIVATE,
         files=[upload(data=private_picture())],
-        private=False,
         now=T0,
     )
     (drive / services.key_path(row.key)).unlink()

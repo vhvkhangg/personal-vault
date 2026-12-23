@@ -20,13 +20,12 @@ from apps.vault.models import (
 )
 from apps.vault.selectors import VaultError, get_entry, get_name, list_names
 from apps.vault.services.core import (
+    check_nsfw,
     create_entry,
-    ensure_still_visible,
     normalized_if_valid,
-    refuse_public_pin,
     save_with_stamp,
 )
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 
 @dataclass(frozen=True)
@@ -99,7 +98,6 @@ def add_name(
     if primary or first:
         _make_primary(name)
     save_with_stamp(entry, now=now, fields=[])
-    ensure_still_visible(entry.pk, mode=mode)
     return name
 
 
@@ -126,7 +124,6 @@ def rename_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime, text: str)
         if primary is not None:
             primary.delete()  # the deletion trigger drops the old name's index rows
     save_with_stamp(entry, now=now, fields=[])
-    ensure_still_visible(entry.pk, mode=mode)
     return name
 
 
@@ -145,17 +142,13 @@ def add_names(
 @transaction.atomic
 def create_named_entry(
     model: type[Entry], *, mode: PrivacyMode, now: datetime, names: Sequence[NewName],
-    nsfw: bool = False, sensitivity_override: Sensitivity | None = None,
-    **fields: object,
+    nsfw: bool = False, **fields: object,
 ) -> UUID:  # fmt: skip
     """Create a visible named entry and its outbox changes as one transaction."""
+    check_nsfw(model.entry_kind(), mode=mode, nsfw=nsfw)
     if not names:
         raise InvalidName
-    refuse_public_pin(mode=mode, current=None, new=sensitivity_override)
-    entry = create_entry(
-        model, now=now, nsfw=nsfw, sensitivity_override=sensitivity_override, **fields
-    )
-    ensure_still_visible(entry.pk, mode=mode)
+    entry = create_entry(model, now=now, nsfw=nsfw, **fields)
     add_names(entry.pk, names, mode=mode, now=now)
     return entry.pk
 
@@ -172,7 +165,6 @@ def remove_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
         if successor is not None:
             _make_primary(successor)
     save_with_stamp(entry, now=now, fields=[])
-    ensure_still_visible(entry.pk, mode=mode)
 
 
 @transaction.atomic
@@ -181,5 +173,4 @@ def set_primary_name(name_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entr
     if not name.is_primary:  # no write (and no sync churn) when nothing changes
         _make_primary(name)
         save_with_stamp(name.entry, now=now, fields=[])
-        ensure_still_visible(name.entry_id, mode=mode)
     return name

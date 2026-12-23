@@ -1,4 +1,4 @@
-"""Notes API. Name, tag, favourite, sensitivity and trash writes use the vault API."""
+"""Notes API. Name, tag, favourite and trash writes use the vault API."""
 
 from uuid import UUID
 
@@ -34,8 +34,6 @@ def create_note(request: HttpRequest, payload: NoteIn) -> Status[Note]:
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         body=payload.body,
-        nsfw=payload.nsfw,
-        sensitivity_override=payload.sensitivity_override,
     )
     return Status(201, note)
 

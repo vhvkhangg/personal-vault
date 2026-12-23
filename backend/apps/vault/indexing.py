@@ -2,7 +2,7 @@
 
 `index_entry` is called from `services.save_with_stamp`, which every entry write goes
 through, so no write can forget it. It reads through `vault.internal` (every row): the
-document of a PRIVATE or trashed entry exists too, and searches filter it out.
+document of an NSFW or trashed entry exists too, and searches filter it out.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from __future__ import annotations
 from uuid import UUID
 
 from apps.vault import adapters, index_hooks, internal, search_sources
-from apps.vault.sensitivity import effective_sensitivity
 from shared.text import normalize_name
 
 
@@ -34,7 +33,7 @@ def index_entry(entry_id: UUID) -> None:
             entry_id,
             entry.kind,
             entry.deleted_at is None,
-            effective_sensitivity(entry),
+            entry.nsfw,
             title or "",
             tuple(names[1:] if title is not None else names),
             tuple(tags),

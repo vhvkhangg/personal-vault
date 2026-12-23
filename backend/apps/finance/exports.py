@@ -40,7 +40,6 @@ def wallet_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 "★" if wallet.favorite else "",
                 wallet.note,
             ),
-            private=True,
         )
 
 
@@ -74,7 +73,6 @@ def ledger_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 ledger_rate(entry),
                 entry.note,
             ),
-            private=True,
         )
 
 

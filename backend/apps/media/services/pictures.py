@@ -63,9 +63,8 @@ def _prepare(
         digest = sha256(data).hexdigest()
         if digest in seen:
             raise errors.DuplicatePicture(name)
-        duplicate = selectors.duplicate_error(entry_id, digest, mode=mode)
-        if duplicate is not None:
-            raise duplicate(name)
+        if selectors.has_picture(entry_id, digest, mode=mode):
+            raise errors.DuplicatePicture(name)
         try:
             small = adapters.small_picture(data)
         except errors.DamagedPicture:
@@ -77,12 +76,7 @@ def _prepare(
 
 @sensitive_variables()
 def _seal_pictures(
-    entry_id: UUID,
-    prepared: Sequence[_Prepared],
-    *,
-    mode: PrivacyMode,
-    private: bool,
-    now: datetime,
+    entry_id: UUID, prepared: Sequence[_Prepared], *, mode: PrivacyMode, now: datetime
 ) -> list[Media]:
     folder = adapters.media_folder()
     rows = []
@@ -90,7 +84,7 @@ def _seal_pictures(
         key, identity = keys.own_key(folder=folder, mode=mode)
         for picture in prepared:
             row = Media(
-                entry_id=entry_id, is_private=private, key=key, sha256=picture.digest,
+                entry_id=entry_id, key=key, sha256=picture.digest,
                 content_type=picture.facts.content_type, size=picture.size,
                 width=picture.facts.width, height=picture.facts.height, created_at=now,
             )  # fmt: skip
@@ -110,12 +104,9 @@ def add_media(
     *,
     mode: PrivacyMode,
     files: Sequence[UploadedFile[bytes]],
-    private: bool,
     now: datetime | None = None,
 ) -> list[Media]:
     vault_reads.get_entry(entry_id, mode=mode)
-    if private and mode is not PrivacyMode.PRIVATE:
-        raise vault.PrivateRecordNeedsPrivateMode
     if not files:
         raise errors.NoPicture
     if len(files) > MAX_UPLOAD_FILES:
@@ -131,56 +122,34 @@ def add_media(
     # From choosing the folder until the rows are committed: were the folder changed between, the
     # only copy of a picture would stay behind in the old one. Callers open no transaction.
     with sync.using_folder():
-        rows = _seal_pictures(
-            entry_id, prepared, mode=mode, private=private, now=now or vault.clock.now()
-        )
+        rows = _seal_pictures(entry_id, prepared, mode=mode, now=now or vault.clock.now())
         with transaction.atomic():
             vault_reads.get_entry(entry_id, mode=mode)
-            rows[0].is_primary = not private and selectors.main_image(entry_id, mode=mode) is None
+            rows[0].is_primary = selectors.main_image(entry_id, mode=mode) is None
             for row, picture in zip(rows, prepared, strict=True):
                 try:
                     with transaction.atomic():
                         vault.insert_record(row)
                 except IntegrityError:
-                    duplicate = selectors.duplicate_error(entry_id, row.sha256, mode=mode)
-                    if duplicate is not None:
-                        raise duplicate(picture.file.name or "") from None
+                    if selectors.has_picture(entry_id, row.sha256, mode=mode):
+                        raise errors.DuplicatePicture(picture.file.name or "") from None
                     raise
     return rows
 
 
-def check_primary_and_private(*, primary: bool, private: bool) -> None:
-    if primary and private:
-        raise errors.PrivateNotPrimary
-
-
 @transaction.atomic
-def change_media(
-    media_id: UUID, *, mode: PrivacyMode, primary: bool | None, private: bool | None
-) -> Media:
+def set_primary(media_id: UUID, *, mode: PrivacyMode, primary: bool) -> Media:
     row = selectors.get_media(media_id, mode=mode)
-    desired_private = row.is_private if private is None else private
-    desired_primary = (row.is_primary and not desired_private) if primary is None else primary
-    check_primary_and_private(primary=desired_primary, private=desired_private)
-    if (row.is_primary, row.is_private) == (desired_primary, desired_private):
+    if row.is_primary == primary:
         return row
-    if desired_primary and not row.is_primary:
+    if primary:
         previous = selectors.main_image(row.entry_id, mode=mode)
         if previous is not None:
             previous.is_primary = False
             vault.save_record(previous, fields=("is_primary",))
-    row.is_primary = desired_primary
-    row.is_private = desired_private
-    vault.save_record(row, fields=("is_primary", "is_private"))
+    row.is_primary = primary
+    vault.save_record(row, fields=("is_primary",))
     return row
-
-
-def set_primary(media_id: UUID, *, mode: PrivacyMode, primary: bool) -> Media:
-    return change_media(media_id, mode=mode, primary=primary, private=None)
-
-
-def set_private(media_id: UUID, *, mode: PrivacyMode, private: bool) -> Media:
-    return change_media(media_id, mode=mode, primary=None, private=private)
 
 
 @transaction.atomic

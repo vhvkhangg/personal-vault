@@ -103,7 +103,8 @@ def _assert_stale_refusal(
         assert not rendered_value
     else:
         assert rendered_value == old_token
-        assert f'value="{old_token}"' in html
+        if old_token:  # Django renders an empty value without the attribute
+            assert f'value="{old_token}"' in html
     assert SyncChange.objects.count() == changes_before
 
 
@@ -142,8 +143,6 @@ def test_missing_or_malformed_token_on_change_is_stale(
     data: dict[str, Any] = {
         "name": "Tiêu đề gốc",
         "body": "Chữ vừa gõ",
-        "nsfw": "",
-        "sensitivity_override": "",
     }
     if bad_token is not None:
         data[_token_name()] = bad_token
@@ -215,7 +214,7 @@ def test_stale_category_form_saves_nothing(owner: Client) -> None:
     url = f"/admin/finance/category/{cat.pk}/change/"
     token = change_token(owner, url)
     old_value = token[_token_name()]
-    finance_services.update_category(cat.pk, mode=PRIVATE, changes={"name": "Ăn trưa"})
+    finance_services.update_category(cat.pk, changes={"name": "Ăn trưa"})
     before = SyncChange.objects.count()
 
     response = owner.post(url, {**token, "name": "Cà phê chiều", "parent": ""})
@@ -265,29 +264,25 @@ def test_stale_media_form_saves_nothing(
     configure_drive(settings, tmp_path / "drive", monkeypatch)
     story = make_fiction("Truyện có ảnh")
     [one, two] = media_services.add_media(
-        story.pk,
-        mode=PRIVATE,
-        files=[upload(), upload(data=private_picture())],
-        private=False,
+        story.pk, mode=PRIVATE, files=[upload(), upload(data=private_picture())]
     )
-    url = f"/admin/media/media/{two.pk}/change/"
+    url = f"/admin/media/media/{one.pk}/change/"
     token = change_token(owner, url)
     old_value = token[_token_name()]
-    media_services.set_private(two.pk, mode=PRIVATE, private=True)
+    media_services.set_primary(two.pk, mode=PRIVATE, primary=True)  # in another tab
     before = SyncChange.objects.count()
 
     response = owner.post(url, {**token, "is_primary": "on"})
 
     _assert_stale_refusal(
         response,
-        typed_fields={"is_primary": True, "is_private": False},
+        typed_fields={"is_primary": True},
         old_token=old_value,
         changes_before=before,
     )
-    two.refresh_from_db()
-    assert (two.is_primary, two.is_private) == (False, True)
-    one.refresh_from_db()
-    assert one.is_primary
+    for picture, primary in ((one, False), (two, True)):
+        picture.refresh_from_db()
+        assert picture.is_primary is primary
 
 
 def test_stale_tag_and_tag_group_forms_save_nothing(owner: Client) -> None:
@@ -359,7 +354,7 @@ def test_stale_people_record_forms_save_nothing(owner: Client) -> None:
     credit = people_services.add_credit(
         story.pk, mode=PRIVATE, person_id=a.pk, role=CreditRole.AUTHOR
     )
-    platform = people_services.create_platform(mode=PRIVATE, name="Nền tảng gốc")
+    platform = people_services.create_platform(name="Nền tảng gốc")
     account = make_account("Kênh thử", handle="kenhthu")
     decision = people_services.add_decision(
         account.pk, mode=PRIVATE, now=T0, status=FollowStatus.CONSIDERING, reason="Lý do gốc"

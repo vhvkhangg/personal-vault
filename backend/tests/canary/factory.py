@@ -1,5 +1,6 @@
-"""Canary fixtures: every resolution path of effective sensitivity, PUBLIC and PRIVATE.
+"""Canary fixtures: the hidden records are the NSFW entries, with what belongs to them.
 
+"PRIVATE" in this package means a record that PUBLIC mode hides, "PUBLIC" one it shows.
 Every text field of a PRIVATE record contains `CANARY`, so any PUBLIC-mode response that
 contains it has leaked. Synthetic data only.
 """
@@ -54,7 +55,6 @@ from apps.people.services import (
 from apps.reader.models import LinkStatus, Page, PageHeading, PageLink
 from apps.reader.scan_hooks import ScannedText
 from apps.vault.models import Country, Currency, Entry, NameLanguage, ProgressStatus, Tag, TagGroup
-from apps.vault.sensitivity import effective_sensitivity
 from apps.vault.services import (
     NewName,
     WorkData,
@@ -62,20 +62,13 @@ from apps.vault.services import (
     create_group,
     create_tag,
     set_favorite,
-    set_sensitivity,
     tag_entry,
     trash_entry,
 )
 from shared.clock import SystemClock
 from shared.ids import new_id
 from shared.privacy import PrivacyMode, Sensitivity
-from tests.canary.testapp.apps import (
-    CONDITIONAL_KIND,
-    JOINED_KIND,
-    PRIVATE_KIND,
-    PUBLIC_KIND,
-    UNKNOWN_KIND,
-)
+from tests.canary.testapp.apps import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND
 from tests.canary.testapp.models import CanaryLine, CanaryNote
 
 CANARY = "CANARY-PRIVATE"
@@ -93,7 +86,7 @@ class Fixtures:
     purgeable_person: UUID | None = None  # a trashed PUBLIC person with PRIVATE links
     public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
     public_collection: UUID | None = None  # one fixed PUBLIC parent for item writes
-    private_wallet: UUID | None = None  # source for ledger writes with a second id
+    public_wallet: UUID | None = None  # source for ledger writes with a second id
     feed_fetcher: FakeFetcher = field(default_factory=FakeFetcher)
     # Probe ids by target, worked out once while every fixture exists (the differential
     # check deletes the PRIVATE ones and must send the same requests again).
@@ -123,9 +116,8 @@ def _note(
         primary=True,
         now=SystemClock().now(),
     )
-    expected = Sensitivity.PRIVATE if private else Sensitivity.PUBLIC
     # Guard the fixture itself: the canary must sit exactly on the PRIVATE records.
-    assert effective_sensitivity(note) is expected, entry_fields
+    assert note.nsfw is private, entry_fields
     ids = [note.pk, line.pk, name.pk]
     texts = [note.title]
     if alias is not None:  # a CJK alias exercises the substring/trigram path
@@ -147,37 +139,22 @@ def _note(
 
 def build_fixtures() -> Fixtures:
     fixtures = Fixtures()
-    # PUBLIC: module default, override on a PRIVATE kind, condition met.
-    _note(fixtures, private=False, kind=PUBLIC_KIND, alias="花园日记")
-    _note(fixtures, private=False, kind=PRIVATE_KIND, sensitivity_override=Sensitivity.PUBLIC)
-    _note(fixtures, private=False, kind=CONDITIONAL_KIND, rating=7)
-    _note(fixtures, private=False, kind=JOINED_KIND, body="shown body")
-    # PRIVATE: one per resolution path.
-    _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True)
-    private_override = _note(  # competes with the PUBLIC "花园日记" in the trigram path
-        fixtures,
-        private=True,
-        kind=PUBLIC_KIND,
-        sensitivity_override=Sensitivity.PRIVATE,
-        alias="花园日落",
+    # PUBLIC: a kind that may be NSFW, one that may not, and one nobody registered.
+    _note(fixtures, private=False, kind=MARKABLE_KIND, alias="花园日记")
+    _note(fixtures, private=False, kind=PLAIN_KIND)
+    _note(fixtures, private=False, kind=UNKNOWN_KIND)
+    # PRIVATE: only the mark hides. A row can carry it whatever its kind says (received
+    # from the other machine), and it hides there too.
+    _note(fixtures, private=True, kind=MARKABLE_KIND, nsfw=True)
+    hidden_entry = _note(  # competes with the PUBLIC "花园日记" in the trigram path
+        fixtures, private=True, kind=MARKABLE_KIND, nsfw=True, alias="花园日落"
     )
-    _note(fixtures, private=True, kind=PRIVATE_KIND, alias="秘密")  # 2 characters
-    _note(fixtures, private=True, kind=CONDITIONAL_KIND, rating=2)
-    _note(fixtures, private=True, kind=UNKNOWN_KIND, alias="秘密花园")  # 4 characters
-    _note(fixtures, private=True, kind="")
-    _note(
-        fixtures, private=True, kind=PUBLIC_KIND, nsfw=True, sensitivity_override=Sensitivity.PUBLIC
-    )
-    _note(fixtures, private=True, kind=UNKNOWN_KIND, sensitivity_override=Sensitivity.PUBLIC)
-    _note(fixtures, private=True, kind=CONDITIONAL_KIND)  # rating unknown
-    _note(fixtures, private=True, kind=JOINED_KIND)  # child condition not met
-    # Trashed notes, with their names and tags: one PUBLIC, and PRIVATE ones by module
-    # default, NSFW and an unmet child condition.
+    _note(fixtures, private=True, kind=PLAIN_KIND, nsfw=True, alias="秘密")  # 2 characters
+    _note(fixtures, private=True, kind=UNKNOWN_KIND, nsfw=True, alias="秘密花园")  # 4 characters
+    # Trashed notes, with their names and tags: one PUBLIC and one PRIVATE.
     to_trash = [
-        _note(fixtures, private=False, kind=PUBLIC_KIND),
-        _note(fixtures, private=True, kind=PRIVATE_KIND),
-        _note(fixtures, private=True, kind=PUBLIC_KIND, nsfw=True),
-        _note(fixtures, private=True, kind=JOINED_KIND),
+        _note(fixtures, private=False, kind=MARKABLE_KIND),
+        _note(fixtures, private=True, kind=MARKABLE_KIND, nsfw=True),
     ]
     entries_to_trash = (
         _stories(fixtures)
@@ -190,8 +167,8 @@ def build_fixtures() -> Fixtures:
     _credits(fixtures)
     _categories(fixtures)
     _ledger(fixtures)
-    _collections(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
-    _media(fixtures, hidden_entry=private_override.pk, trashed_entry=to_trash[0].pk)
+    _collections(fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk)
+    _media(fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk)
     _places(fixtures)
     _feeds(fixtures)
     _reader_pages(fixtures)
@@ -297,168 +274,116 @@ def _reader_pages(fixtures: Fixtures) -> None:
 
 def _feeds(fixtures: Fixtures) -> None:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
-    hidden_sources = set()
-    for index, (nsfw, override) in enumerate(
-        [(False, None), (True, None), (False, Sensitivity.PRIVATE)]
-    ):
-        hidden = nsfw or override is not None
-        marker = f" {CANARY}" if hidden else ""
-        path = f"/{CANARY}" if hidden else ""
-        url = f"https://canary-feed.test/{index}/rss{path}"
-        saved_host = "canary-private.test" if override is Sensitivity.PRIVATE else "feed-items.test"
-        name, title = f"Synthetic RSS {index}{marker}", f"Synthetic saved article {index}{marker}"
+    for index in range(3):
+        url = f"https://canary-feed.test/{index}/rss"
         source = feed.create_source(
-            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)], url=url,
-            nsfw=nsfw, sensitivity_override=override,
-        )  # fmt: skip
+            mode=mode, now=now, names=[NewName(f"Synthetic RSS {index}", NameLanguage.EN)], url=url
+        )
         saved = feed.create_article(
-            mode=mode, now=now, names=[NewName(title, NameLanguage.EN)],
-            # A hidden saved copy competes with the PUBLIC new item of the same link.
-            url=f"https://{saved_host}/{'0/new' if nsfw else f'{index}/saved{path}'}",
-            summary=f"Synthetic feed summary {index}{marker}", nsfw=nsfw,
-            sensitivity_override=override,
+            mode=mode, now=now,
+            names=[NewName(f"Synthetic saved article {index}", NameLanguage.EN)],
+            # One saved copy has the link of a new item.
+            url=f"https://feed-items.test/{'0/new' if index == 1 else f'{index}/saved'}",
+            summary=f"Synthetic feed summary {index}",
         )  # fmt: skip
         item = rss_item(
-            "item", title=f"Synthetic feed item {index}{marker}",
-            summary=f"Synthetic item summary {index}{marker}",
-            url=f"https://feed-items.test/{index}/new{path}",
+            "item", title=f"Synthetic feed item {index}",
+            summary=f"Synthetic item summary {index}", url=f"https://feed-items.test/{index}/new",
         )  # fmt: skip
         fixtures.feed_fetcher.answers[url] = FetchAnswer(200, rss(item))
-        ids = fixtures.private_ids if hidden else fixtures.public_ids
         for entry in (source, saved):
-            ids.extend([entry.pk, *entry.names.values_list("pk", flat=True)])
-        if hidden:
-            for entry in (source, saved):
+            fixtures.public_ids.extend([entry.pk, *entry.names.values_list("pk", flat=True)])
+            if index:
                 set_favorite(entry.pk, mode=mode, now=now, favorite=True)
-            fixtures.private_names.extend([name, title])
-            hidden_sources.add(source.pk)
     feed.fetch_sources([], mode=mode, now=now, fetcher=fixtures.feed_fetcher)
-    fixtures.feed_fetcher.answers[f"https://canary-feed.test/2/rss/{CANARY}"] = FetchAnswer(403)
-    for item_id, source_id in feed_reads.list_items(mode=mode).values_list("pk", "source_id"):
-        ids = fixtures.private_ids if source_id in hidden_sources else fixtures.public_ids
-        ids.append(item_id)
+    fixtures.feed_fetcher.answers["https://canary-feed.test/2/rss"] = FetchAnswer(403)
+    fixtures.public_ids.extend(feed_reads.list_items(mode=mode).values_list("pk", flat=True))
 
 
 def _places(fixtures: Fixtures) -> None:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
-    private_ward = Ward.objects.get(province__code="68", name="Phường Xuân Hương - Đà Lạt")
-    for nsfw, override, code, coordinates in (
-        (False, None, "79", "10.772300, 106.698000"),
-        (False, Sensitivity.PRIVATE, "68", "11.930501, 108.447901"),
-        (True, None, None, "35.689502, 139.691702"),
+    ward = Ward.objects.get(province__code="68", name="Phường Xuân Hương - Đà Lạt")
+    for code, coordinates in (
+        ("79", "10.772300, 106.698000"),
+        ("68", "11.930501, 108.447901"),
+        (None, "35.689502, 139.691702"),
     ):
-        hidden = nsfw or override is not None
-        marker = f" {CANARY}" if hidden else ""
-        name = f"Synthetic place {code or 'abroad'}{marker}" + (" reticentname" if hidden else "")
-        fields = {
-            "street": f"Synthetic street{marker}",
-            "review": f"Synthetic review{marker}" + (" reticentreview" if hidden else ""),
-            "coordinates": coordinates,
-            "place_type": "food",
-            "status": "visited",
-        }  # fmt: skip
+        name = f"Synthetic place {code or 'abroad'}"
         place = create_place(
-            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)], nsfw=nsfw,
-            sensitivity_override=override,
+            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)],
             fields={
-                **fields,
+                "street": "Synthetic street",
+                "review": "Synthetic review",
+                "coordinates": coordinates,
+                "place_type": "food",
+                "status": "visited",
                 "province": Province.objects.get(code=code).pk if code else None,
-                "ward": private_ward.pk if code == "68" else None,
+                "ward": ward.pk if code == "68" else None,
                 "country": Country.objects.get(code="JP").pk if not code else None,
             },
         )  # fmt: skip
-        ids = fixtures.private_ids if hidden else fixtures.public_ids
-        ids.extend([place.pk, *place.names.values_list("pk", flat=True)])
-        if hidden:
-            fixtures.private_names.append(name)
+        fixtures.public_ids.extend([place.pk, *place.names.values_list("pk", flat=True)])
 
 
 def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
+    """A picture is hidden when its entry is: NSFW, or in the trash."""
     now = SystemClock().now()
     public_entry = fixtures.public_ids[0]
-    for entry, mark_private, data in (
-        (public_entry, False, picture_bytes()),
-        (public_entry, True, private_picture()),
-        (hidden_entry, False, private_picture()),
-        (trashed_entry, False, private_picture()),
-        (trashed_entry, True, private_picture(color="blue")),
+    for entry, data in (
+        (public_entry, picture_bytes()),
+        (public_entry, picture_bytes(color="yellow")),
+        (hidden_entry, private_picture()),
+        (trashed_entry, private_picture()),
+        (trashed_entry, private_picture(color="blue")),
     ):
-        [row] = add_media(
-            entry,
-            mode=PrivacyMode.PRIVATE,
-            files=[upload(data=data)],
-            private=mark_private,
-            now=now,
-        )
-        ids = fixtures.private_ids if mark_private or entry != public_entry else fixtures.public_ids
+        [row] = add_media(entry, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], now=now)
+        ids = fixtures.public_ids if entry == public_entry else fixtures.private_ids
         ids.append(row.pk)
 
 
 def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
+    """Two collections; a collection is never hidden, an item is when its entry is."""
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
-    public_name = "Synthetic winter collection"
-    private_name = f"Synthetic winter collection {CANARY}"
-    public, private = [
+    first, second = [
         create_collection(
             mode=mode,
             now=now,
             names=[NewName(name, NameLanguage.EN)],
-            description=f"synthetic winter anthology{marker}",
-            nsfw=bool(marker),
+            description="synthetic winter anthology",
         )
-        for name, marker in ((public_name, ""), (private_name, f" {CANARY}"))
+        for name in ("Synthetic winter collection", "Synthetic second winter collection")
     ]
-    fixtures.public_collection = public.pk
-    fixtures.public_ids.extend([public.pk, *public.names.values_list("pk", flat=True)])
-    fixtures.private_ids.extend([private.pk, *private.names.values_list("pk", flat=True)])
-    fixtures.private_names.append(private_name)
-    set_favorite(public.pk, mode=mode, now=now, favorite=True)
-    set_favorite(private.pk, mode=mode, now=now, favorite=True)
+    fixtures.public_collection = first.pk
+    for made in (first, second):
+        fixtures.public_ids.extend([made.pk, *made.names.values_list("pk", flat=True)])
+        set_favorite(made.pk, mode=mode, now=now, favorite=True)
     visible = fixtures.public_ids[0]
     assert fixtures.public_person is not None
-    for collection_id, entry_id, is_private in (
-        (public.pk, visible, False),
-        (public.pk, hidden_entry, True),
-        (public.pk, fixtures.public_person, False),
-        (public.pk, trashed_entry, False),
-        (private.pk, visible, True),
+    for collection_id, entry_id, hidden in (
+        (first.pk, visible, False),
+        (first.pk, hidden_entry, True),
+        (first.pk, fixtures.public_person, False),
+        (first.pk, trashed_entry, False),
+        (second.pk, visible, False),
+        (second.pk, hidden_entry, True),
     ):
-        note = f"synthetic item note {CANARY}" if is_private else "synthetic item note"
+        note = f"synthetic item note {CANARY}" if hidden else "synthetic item note"
         item = add_item(collection_id, mode=mode, entry_id=entry_id, note=note)
-        (fixtures.private_ids if is_private else fixtures.public_ids).append(item.pk)
+        (fixtures.private_ids if hidden else fixtures.public_ids).append(item.pk)
 
 
 def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
-    to_trash = []
-    for label, nsfw, override in (
-        ("public", False, None),
-        ("nsfw", True, None),
-        ("override", False, Sensitivity.PRIVATE),
-        ("trashed", True, None),
-    ):
-        private = nsfw or override is Sensitivity.PRIVATE
-        marker = f" {CANARY}" if private else ""
-        name = f"Synthetic kitchen note {label}{marker}"
-        names = [NewName(name, NameLanguage.EN)]
-        if label == "override":
-            names.append(NewName(f"Sổ pha chế {CANARY}", NameLanguage.VI))
-        note = create_note(
-            mode=mode,
-            now=now,
-            names=names,
-            body=f"synthetic kitchen guide{marker}",
-            nsfw=nsfw,
-            sensitivity_override=override,
-        )
+    made = []
+    for label in ("plain", "aliased", "trashed"):
+        names = [NewName(f"Synthetic kitchen note {label}", NameLanguage.EN)]
+        if label == "aliased":
+            names.append(NewName("Sổ pha chế thử", NameLanguage.VI))
+        note = create_note(mode=mode, now=now, names=names, body="synthetic kitchen guide")
         set_favorite(note.pk, mode=mode, now=now, favorite=True)
-        ids = [note.pk, *note.names.values_list("pk", flat=True)]
-        (fixtures.private_ids if private else fixtures.public_ids).extend(ids)
-        if private:
-            fixtures.private_names.extend(name.text for name in names)
-        if label == "trashed":
-            to_trash.append(note.pk)
-    return to_trash
+        fixtures.public_ids.extend([note.pk, *note.names.values_list("pk", flat=True)])
+        made.append(note.pk)
+    return made[-1:]
 
 
 def _tag_entries(fixtures: Fixtures) -> None:
@@ -480,17 +405,17 @@ def _tag_entries(fixtures: Fixtures) -> None:
 
 
 def _stories(fixtures: Fixtures) -> list[UUID]:
-    """Stories (fiction): one PUBLIC, and PRIVATE ones by NSFW and by override, with the
-    canary in every text field (names, authors, review). One PRIVATE story is a comic in
-    progress from Vietnam (the filters), one goes to the trash. Returns the ids to trash."""
+    """Stories (fiction): one PUBLIC, and PRIVATE ones with the canary in every text field
+    (names, authors, review). One PRIVATE story is a comic in progress from Vietnam (the
+    filters), one goes to the trash. Returns the ids to trash."""
     now = SystemClock().now()
     vietnam = Country.objects.get(code="VN")
     to_trash = []
-    for private, extra, comic, trashed in (
-        (False, {}, False, False),
-        (True, {"nsfw": True}, True, False),
-        (True, {"sensitivity_override": Sensitivity.PRIVATE}, False, False),
-        (True, {"nsfw": True}, False, True),
+    for private, comic, trashed in (
+        (False, False, False),
+        (True, True, False),
+        (True, False, False),
+        (True, False, True),
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
@@ -505,7 +430,7 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
                 status=ProgressStatus.IN_PROGRESS if comic else None,
                 country_id=vietnam.pk if comic else None,
             ),
-            **extra,
+            nsfw=private,
         )
         if private:
             alias = f"synthetic story alias {number}{marker}"
@@ -523,19 +448,19 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
 
 
 def _films(fixtures: Fixtures) -> list[UUID]:
-    """Films: one PUBLIC, and PRIVATE ones by NSFW and by override, with the canary in
-    every text field (names, review, episode titles). One PRIVATE film is
-    an animated series from Japan in progress (the filters), one goes to the trash. Each
-    has two episodes, one watched. Returns the ids to trash."""
+    """Films: one PUBLIC, and PRIVATE ones with the canary in every text field (names,
+    review, episode titles). One PRIVATE film is an animated series from Japan in progress
+    (the filters), one goes to the trash. Each has two episodes, one watched. Returns the
+    ids to trash."""
     now = SystemClock().now()
     japan = Country.objects.get(code="JP")
     private_mode = PrivacyMode.PRIVATE
     to_trash = []
-    for private, extra, anime, trashed in (
-        (False, {}, False, False),
-        (True, {"nsfw": True}, True, False),
-        (True, {"sensitivity_override": Sensitivity.PRIVATE}, False, False),
-        (True, {"nsfw": True}, False, True),
+    for private, anime, trashed in (
+        (False, False, False),
+        (True, True, False),
+        (True, False, False),
+        (True, False, True),
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
@@ -551,7 +476,7 @@ def _films(fixtures: Fixtures) -> list[UUID]:
                 status=ProgressStatus.IN_PROGRESS if anime else None,
                 country_id=japan.pk if anime else None,
             ),
-            **extra,
+            nsfw=private,
         )
         if private:
             alias = f"synthetic film alias {number}{marker}"
@@ -576,23 +501,24 @@ def _films(fixtures: Fixtures) -> list[UUID]:
 
 
 def _people(fixtures: Fixtures) -> list[UUID]:
-    """People: PUBLIC by role (a creator, a public figure) and PRIVATE by role (an
-    acquaintance, "Chính tôi" even pinned PUBLIC), NSFW and override, one trashed; and
-    relationships public-public, public-private and private-private. The canary is in
-    every PRIVATE name, note and description. Returns the ids to trash."""
+    """People: PUBLIC ones (a creator, a public figure, an acquaintance) and a PRIVATE one
+    of every role, one of each trashed; and relationships public-public, public-private
+    and private-private. The canary is in every PRIVATE name, note and description.
+    Returns the ids to trash."""
     now = SystemClock().now()
     japan = Country.objects.get(code="JP")
     mode = PrivacyMode.PRIVATE
     made = []
-    for private, role, extra, trashed in (
-        (False, PersonRole.CREATOR, {}, False),
-        (False, PersonRole.PUBLIC_FIGURE, {}, False),
-        (True, PersonRole.ACQUAINTANCE, {}, False),
-        (True, PersonRole.ME, {"sensitivity_override": Sensitivity.PUBLIC}, False),
-        (True, PersonRole.CREATOR, {"nsfw": True}, False),
-        (True, PersonRole.PUBLIC_FIGURE, {"sensitivity_override": Sensitivity.PRIVATE}, False),
-        (True, PersonRole.ACQUAINTANCE, {}, True),
-        (False, PersonRole.CREATOR, {}, True),  # purged in PUBLIC mode with its links
+    for private, role, trashed in (
+        (False, PersonRole.CREATOR, False),
+        (False, PersonRole.PUBLIC_FIGURE, False),
+        (False, PersonRole.ACQUAINTANCE, False),  # no role hides a person
+        (True, PersonRole.ACQUAINTANCE, False),
+        (True, PersonRole.ME, False),
+        (True, PersonRole.CREATOR, False),
+        (True, PersonRole.PUBLIC_FIGURE, False),
+        (True, PersonRole.ACQUAINTANCE, True),
+        (False, PersonRole.CREATOR, True),  # purged in PUBLIC mode with its links
     ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
@@ -605,7 +531,7 @@ def _people(fixtures: Fixtures) -> list[UUID]:
             details=PersonDetails(
                 country_id=japan.pk, note=f"synthetic person note{marker}", height_cm=170
             ),
-            **extra,
+            nsfw=private,
         )
         if private:
             alias = f"synthetic person alias {number}{marker}"
@@ -625,7 +551,7 @@ def _people(fixtures: Fixtures) -> list[UUID]:
         (public[0], public[1], False),
         (public[0], hidden[0], True),
         (hidden[0], hidden[1], True),
-        (public[0], hidden[1], True),  # to "Chính tôi", pinned PUBLIC but never shown
+        (public[0], hidden[1], True),  # to "Chính tôi", hidden by its mark only
         (public[1], made[-2][0], True),  # to the trashed PRIVATE person
         (trashed_public, hidden[0], True),  # deleted when the PUBLIC one is purged
     ):
@@ -649,14 +575,14 @@ PRIVATE_LINK = f"https://example.com/@{CANARY}-link"
 
 
 def _accounts(fixtures: Fixtures) -> list[UUID]:
-    """Accounts: Công khai ones (one of a PRIVATE person) and Cá nhân ones by NSFW and by
-    override, one trashed, one held by the PUBLIC person that gets purged; the canary in
-    every PRIVATE name, handle, id, link and note. A platform the owner added, used only
-    by PRIVATE accounts and named with the canary. Returns the ids to trash."""
+    """Accounts: PUBLIC ones (one of a PRIVATE person) and PRIVATE ones, one trashed, one
+    held by the PUBLIC person that gets purged; the canary in every PRIVATE name, handle,
+    id, link and note. A platform the owner added, used only by a PRIVATE account: a
+    platform is never hidden. Returns the ids to trash."""
     now = SystemClock().now()
     mode = PrivacyMode.PRIVATE
-    secret_platform = create_platform(mode=mode, name=f"Platform {CANARY}")
-    fixtures.private_ids.append(secret_platform.pk)
+    added_platform = create_platform(name="Synthetic added platform")
+    fixtures.public_ids.append(added_platform.pk)
     tiktok = Platform.objects.get(name="TikTok")
     facebook = Platform.objects.get(name="Facebook")
     hidden_person = Person.objects.filter(
@@ -664,15 +590,14 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
     ).first()
     assert hidden_person is not None
     to_trash: list[UUID] = []
-    for private, platform, extra, holder, trashed in (
-        (False, tiktok, {}, None, False),
-        (False, tiktok, {}, hidden_person.pk, False),  # its person never shows in PUBLIC
-        (True, secret_platform, {"nsfw": True}, None, False),
-        (True, tiktok, {"sensitivity_override": Sensitivity.PRIVATE}, fixtures.purgeable_person,
-         False),
-        (True, facebook, {"sensitivity_override": Sensitivity.PRIVATE}, None, False),
-        (True, tiktok, {"nsfw": True}, None, True),
-    ):  # fmt: skip
+    for private, platform, holder, trashed in (
+        (False, tiktok, None, False),
+        (False, tiktok, hidden_person.pk, False),  # its person never shows in PUBLIC
+        (True, added_platform, None, False),
+        (True, tiktok, fixtures.purgeable_person, False),
+        (True, facebook, None, False),
+        (True, tiktok, None, True),
+    ):
         marker = f" {CANARY}" if private else ""
         number = len(fixtures.public_ids) + len(fixtures.private_ids)
         title = f"synthetic account {number}{marker}"
@@ -699,14 +624,14 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
             identity=identity,
             person_id=holder,
             note=f"synthetic account note{marker}",
-            **extra,
+            nsfw=private,
         )
         decisions = [
             add_decision(
                 account.pk, mode=mode, now=now, status=status,
                 reason=f"synthetic reason{marker}", seen_at=f"synthetic place{marker}",
             ).pk
-            # A Cá nhân account's current decision is one no Công khai account has, so a
+            # A PRIVATE account's current decision is one no PUBLIC account has, so a
             # current-decision leak would show on PUBLIC rows and in the status filter.
             for status in (
                 (FollowStatus.CONSIDERING, FollowStatus.FOLLOWED, FollowStatus.UNFOLLOWED)
@@ -776,43 +701,27 @@ def _credits(fixtures: Fixtures) -> None:
 def _wallets(fixtures: Fixtures) -> list[UUID]:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
     vnd, usd = Currency.objects.get(code="VND"), Currency.objects.get(code="USD")
-    shared_tag = Tag.objects.get(name="Cổ Trang")
     trashed = []
     for wallet_type in WalletType:
-        name = f"Synthetic {wallet_type} {CANARY}"
         currency = usd if wallet_type is WalletType.SAVINGS else vnd
         wallet = finance.create_wallet(
-            mode=mode, now=now, names=[NewName(name, NameLanguage.EN)],
+            mode=mode, now=now, names=[NewName(f"Synthetic {wallet_type}", NameLanguage.EN)],
             wallet_type=wallet_type, currency_id=currency.pk,
             opening_balance='73000',
-            note=f'synthetic wallet reserve {CANARY}',
+            note='synthetic wallet reserve',
         )  # fmt: skip
-        tag_entry(wallet.pk, shared_tag.pk, mode=mode, now=now)
-        fixtures.private_ids.extend([wallet.pk, *wallet.names.values_list("pk", flat=True)])
-        fixtures.private_names.append(name)
-        if wallet_type is WalletType.CASH:
-            # Simulate an override already stored on a row despite the write guard.
-            Entry.objects.filter(pk=wallet.pk).update(sensitivity_override=Sensitivity.PUBLIC)
-        if wallet_type is WalletType.CREDIT_CARD:
-            set_sensitivity(wallet.pk, mode=mode, now=now, override=None, nsfw=True)
+        fixtures.public_ids.extend([wallet.pk, *wallet.names.values_list("pk", flat=True)])
         if wallet_type is WalletType.OTHER:
             trashed.append(wallet.pk)
     return trashed
 
 
 def _categories(fixtures: Fixtures) -> None:
-    fixtures.private_ids.extend(Category.objects.filter(seeded=True).values_list("pk", flat=True))
+    fixtures.public_ids.extend(Category.objects.filter(seeded=True).values_list("pk", flat=True))
     for flow in CategoryFlow:
-        parent = finance.create_category(
-            mode=PrivacyMode.PRIVATE, name=f"Synthetic {flow} {CANARY}", flow=flow
-        )
-        child = finance.create_category(
-            mode=PrivacyMode.PRIVATE,
-            name=f"Synthetic child {CANARY}",
-            flow=flow,
-            parent_id=parent.pk,
-        )
-        fixtures.private_ids.extend([parent.pk, child.pk])
+        parent = finance.create_category(name=f"Synthetic {flow}", flow=flow)
+        child = finance.create_category(name="Synthetic child", flow=flow, parent_id=parent.pk)
+        fixtures.public_ids.extend([parent.pk, child.pk])
 
 
 def _ledger(fixtures: Fixtures) -> None:
@@ -821,8 +730,8 @@ def _ledger(fixtures: Fixtures) -> None:
     cash, bank, usd = (
         wallets[kind] for kind in (WalletType.CASH, WalletType.BANK, WalletType.SAVINGS)
     )
-    expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name=f"Synthetic child {CANARY}")
-    income = Category.objects.get(flow=CategoryFlow.INCOME, name=f"Synthetic child {CANARY}")
+    expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name="Synthetic child")
+    income = Category.objects.get(flow=CategoryFlow.INCOME, name="Synthetic child")
     rows = [
         finance.create_ledger_entry(
             mode=mode,
@@ -831,7 +740,7 @@ def _ledger(fixtures: Fixtures) -> None:
             wallet_id=wallet.pk,
             category_id=expense.pk,
             amount="45000",
-            note=f"Synthetic expense {CANARY}",
+            note="Synthetic expense",
         )
         for wallet in (cash, bank)
     ]
@@ -844,7 +753,7 @@ def _ledger(fixtures: Fixtures) -> None:
                 wallet_id=cash.pk,
                 category_id=income.pk,
                 amount="20000000",
-                note=f"Synthetic income {CANARY}",
+                note="Synthetic income",
             ),
             finance.create_ledger_entry(
                 mode=mode,
@@ -854,12 +763,12 @@ def _ledger(fixtures: Fixtures) -> None:
                 to_wallet_id=cash.pk,
                 amount="100",
                 to_amount="2540000",
-                note=f"Synthetic conversion {CANARY}",
+                note="Synthetic conversion",
             ),
         ]
     )
-    fixtures.private_wallet = cash.pk
-    fixtures.private_ids.extend(entry.pk for entry in rows)
+    fixtures.public_wallet = cash.pk
+    fixtures.public_ids.extend(entry.pk for entry in rows)
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
 
 
@@ -868,7 +777,7 @@ def _received_trashed_wallet_ledger(fixtures: Fixtures) -> None:
     today = timezone.localdate(SystemClock().now())
     wallets = {wallet.wallet_type: wallet for wallet in Wallet.objects.all()}
     cash, trash = wallets[WalletType.CASH], wallets[WalletType.OTHER]
-    expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name=f"Synthetic child {CANARY}")
+    expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name="Synthetic child")
     rows = [
         LedgerEntry.objects.create(
             flow=LedgerFlow.EXPENSE,
@@ -876,7 +785,7 @@ def _received_trashed_wallet_ledger(fixtures: Fixtures) -> None:
             category=expense,
             amount=45000,
             occurred_on=today,
-            note=f"Synthetic expense {CANARY}",
+            note="Synthetic expense",
         ),
         LedgerEntry.objects.create(
             flow=LedgerFlow.TRANSFER,
@@ -885,24 +794,20 @@ def _received_trashed_wallet_ledger(fixtures: Fixtures) -> None:
             amount=70000,
             to_amount=70000,
             occurred_on=today,
-            note=f"Synthetic transfer to a trashed wallet {CANARY}",
+            note="Synthetic transfer to a trashed wallet",
         ),
     ]
-    fixtures.private_ids.extend(entry.pk for entry in rows)
+    fixtures.public_ids.extend(entry.pk for entry in rows)
 
 
 def delete_private(fixtures: Fixtures) -> None:
     """Remove every PRIVATE fixture: entries with everything that belongs to them (in any
-    app, by cascade), then records that no PRIVATE entry owns (platforms, credits with a
-    trashed PUBLIC end, tags, groups, categories)."""
+    app, by cascade), then records that no PRIVATE entry owns (pictures and credits with a
+    trashed PUBLIC end, tags, groups)."""
     Media.objects.filter(pk__in=fixtures.private_ids).delete()
     index_source("canary-private", [])
     Page.objects.filter(pk__in=fixtures.private_ids).delete()
     Credit.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
-    Platform.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()
-    categories = Category.objects.filter(pk__in=fixtures.private_ids)
-    categories.filter(parent__isnull=False).delete()
-    categories.delete()

@@ -17,9 +17,9 @@ from apps.people.services import (
 from apps.people.tests.factories import PRIVATE, T0, make_account, make_person, tiktok
 from apps.vault import services as vault
 from apps.vault.models import Entry, NameLanguage, Tag
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, EntryNotFound, search_module, visible
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, EntryNotFound, search_module, visible
 from apps.vault.services import NewName
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
 
@@ -83,7 +83,7 @@ def test_a_clash_with_a_hidden_account_says_only_the_fixed_text() -> None:
     make_account("Riêng CANARY-PRIVATE", external_id="999", nsfw=True)
     with pytest.raises(HiddenAccountExists) as raised:
         create(PUBLIC, handle="moi", external_id="999")
-    assert raised.value.public_message == PRIVATE_EXACT_MESSAGE
+    assert raised.value.public_message == NSFW_EXACT_MESSAGE
     with pytest.raises(AccountExists):  # PRIVATE mode sees it, so the plain answer
         create(PRIVATE, handle="moi", external_id="999")
     assert not issubclass(HiddenAccountExists, AccountExists)
@@ -148,8 +148,18 @@ def test_search_finds_an_account_by_handle_id_and_note() -> None:
 
 
 @pytest.mark.django_db
+def test_an_acquaintance_shows_on_the_account_without_the_pin() -> None:
+    friend = make_person("Bạn", role=PersonRole.ACQUAINTANCE)
+    account = make_account("Kênh của bạn", person=friend)
+    shown = selectors.get_account(account.pk, mode=PUBLIC)
+    assert getattr(shown, selectors.ACCOUNT_PERSON) == friend.pk
+    assert getattr(shown, selectors.ACCOUNT_PERSON_NAME) == "Bạn"
+    assert [a.pk for a in selectors.list_person_accounts(friend.pk, mode=PUBLIC)] == [account.pk]
+
+
+@pytest.mark.django_db
 def test_the_person_shows_only_when_visible() -> None:
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     account = make_account("Kênh của bạn", person=friend)
     public = selectors.get_account(account.pk, mode=PUBLIC)
     private = selectors.get_account(account.pk, mode=PRIVATE)
@@ -174,47 +184,40 @@ def test_purging_the_person_keeps_the_account() -> None:
 
 
 @pytest.mark.django_db
-def test_public_mode_never_creates_a_private_account() -> None:
-    for extra in ({"nsfw": True}, {"sensitivity_override": Sensitivity.PRIVATE}):
-        with pytest.raises(vault.PrivateRecordNeedsPrivateMode):
+def test_an_nsfw_account_needs_the_pin_whether_or_not_one_is_hidden_there() -> None:
+    make_account("Riêng CANARY-PRIVATE", handle="co_san", external_id="999", nsfw=True)
+    for external_id in ("999", "1000"):  # the same answer: it is given before the clash check
+        with pytest.raises(vault.NsfwNeedsPin):
             services.create_account(
                 mode=PUBLIC, now=T0, names=[NewName("Riêng", NameLanguage.VI)],
-                platform_id=tiktok().pk, identity=AccountIdentity(handle="rieng"),
-                **extra,
+                platform_id=tiktok().pk, nsfw=True,
+                identity=AccountIdentity(handle="rieng", external_id=external_id),
             )  # fmt: skip
-    assert not Account.objects.exists()
+    assert Account.objects.count() == 1
 
 
-# --- property: Công khai unless the owner makes it Cá nhân (override or NSFW) ---------
-
-specs = st.lists(
-    st.tuples(st.booleans(), st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE])),
-    max_size=6,
-)
+# --- property: shown unless the owner marks it NSFW ------------------------------------
 
 
 @pytest.mark.django_db
 @settings(
     max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
-@given(specs=specs)
-def test_public_accounts_are_exactly_the_expected_ones(
-    specs: list[tuple[bool, Sensitivity | None]],
-) -> None:
+@given(marks=st.lists(st.booleans(), max_size=6))
+def test_public_accounts_are_exactly_the_expected_ones(marks: list[bool]) -> None:
     Entry.objects.all().delete()
     expected = set()
-    for number, (nsfw, override) in enumerate(specs):
-        shown = not nsfw and override is not Sensitivity.PRIVATE
-        name = f"Kênh {number}" if shown else f"Kênh {number} CANARY-PRIVATE"
-        account = make_account(name, handle=f"kenh_{number}", nsfw=nsfw, override=override)
-        if shown:
+    for number, nsfw in enumerate(marks):
+        name = f"Kênh {number} CANARY-PRIVATE" if nsfw else f"Kênh {number}"
+        account = make_account(name, handle=f"kenh_{number}", nsfw=nsfw)
+        if not nsfw:
             expected.add(account.pk)
     assert {a.pk for a in selectors.list_accounts(mode=PUBLIC)} == expected
 
 
 @pytest.mark.django_db
 def test_public_mode_never_touches_a_hidden_person_link() -> None:
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
     linked = make_account("Kênh có người ẩn", handle="co_nguoi", person=friend)
     alone = make_account("Kênh không người", handle="khong_nguoi")
@@ -247,7 +250,7 @@ def test_a_clash_with_a_visible_account_in_the_trash_says_it_exists() -> None:
 holder_specs = st.tuples(
     st.booleans(),  # account nsfw
     st.sampled_from([PersonRole.CREATOR, PersonRole.ACQUAINTANCE]),
-    st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),  # person override
+    st.booleans(),  # person nsfw
     st.booleans(),  # person trashed
 )
 
@@ -258,12 +261,12 @@ holder_specs = st.tuples(
 )
 @given(specs=st.lists(holder_specs, max_size=4))
 def test_the_person_shows_exactly_when_both_are_visible(
-    specs: list[tuple[bool, PersonRole, Sensitivity | None, bool]],
+    specs: list[tuple[bool, PersonRole, bool, bool]],
 ) -> None:
     Entry.objects.all().delete()
     made = []
-    for number, (nsfw, role, override, trashed) in enumerate(specs):
-        person = make_person(f"Người {number} CANARY-PRIVATE", role=role, override=override)
+    for number, (nsfw, role, person_nsfw, trashed) in enumerate(specs):
+        person = make_person(f"Người {number} CANARY-PRIVATE", role=role, nsfw=person_nsfw)
         name = f"Kênh {number} CANARY-PRIVATE"
         account = make_account(name, handle=f"kenh_{number}", nsfw=nsfw, person=person)
         if trashed:

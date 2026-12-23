@@ -9,56 +9,43 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
-from uuid import UUID
 
 from django.db import transaction
 
 from apps.vault import indexing
+from apps.vault.kinds import can_be_nsfw
 from apps.vault.models import ENTRY_ENTITY, Entry
-from apps.vault.selectors import VaultError, visible
-from apps.vault.sensitivity import PUBLIC_FLAG, effective_sensitivity
+from apps.vault.selectors import VaultError
 from apps.vault.services.outbox import record_change
 from shared.clock import Clock, SystemClock
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import has_letter_or_digit, normalize_name
 
 clock: Clock = SystemClock()
 
 
-class PrivateRecordNeedsPrivateMode(VaultError):
-    """PUBLIC mode never creates, keeps or answers with a PRIVATE record."""
+class NsfwNeedsPin(VaultError):
+    """The NSFW mark is given, set and cleared only with the PIN (docs/privacy.md)."""
 
-    public_message = "Mở khóa chế độ riêng tư (PIN) để thêm hoặc giữ một mục riêng tư."
-
-
-class PublicModeCanOnlyHide(VaultError):
-    """In PUBLIC mode a sensitivity change may only hide the entry (NSFW, or an override
-    to PRIVATE); showing it, or pinning it PUBLIC, needs PRIVATE mode."""
-
-    public_message = (
-        "Ở chế độ công khai chỉ ẩn được mục; mở khóa chế độ riêng tư (PIN) để hiện lại."
-    )
+    public_message = "Nhập PIN để thêm, đánh dấu hoặc bỏ dấu NSFW."
 
 
-def refuse_public_pin(
-    *, mode: PrivacyMode, current: Sensitivity | str | None, new: Sensitivity | None
-) -> None:
-    """In PUBLIC mode an override may never newly become PUBLIC (owner, 2026-11-26): it
-    would outrank a module's rule (a person's role) and keep the entry visible
-    after the owner makes it private there, even when it rides along with NSFW."""
-    if mode is not PrivacyMode.PRIVATE and new == Sensitivity.PUBLIC and current != new:
-        raise PublicModeCanOnlyHide
+class KindCannotBeNsfw(VaultError):
+    """Only the kinds registered with `can_be_nsfw` can get the mark."""
+
+    public_message = "Chỉ truyện, phim, người và tài khoản đánh dấu NSFW được."
 
 
-def ensure_still_visible(entry_id: UUID, *, mode: PrivacyMode) -> None:
-    """End of a write in PUBLIC mode: if the entry is no longer visible (a kind whose
-    default reads the field just changed), refuse, so the caller's transaction rolls
-    the write back. Hiding on purpose is `set_sensitivity`'s job, not a side effect."""
-    if mode is PrivacyMode.PRIVATE:
+def check_nsfw(kind: str, *, mode: PrivacyMode, nsfw: bool) -> None:
+    """May an entry of this kind be created with this mark? A module's create service that
+    looks something up first calls this before it, so a refusal says nothing else."""
+    if not nsfw:
         return
-    if not visible(Entry.objects.filter(pk=entry_id), mode=mode).exists():
-        raise PrivateRecordNeedsPrivateMode
+    if mode is not PrivacyMode.PRIVATE:
+        raise NsfwNeedsPin
+    if not can_be_nsfw(kind):
+        raise KindCannotBeNsfw
 
 
 def normalized_if_valid(cleaned: str, *, max_length: int) -> str | None:
@@ -74,10 +61,10 @@ def normalized_if_valid(cleaned: str, *, max_length: int) -> str | None:
 def create_entry[M: Entry](model: type[M], *, now: datetime, **fields: object) -> M:
     """Insert a module's main record (a child type of `Entry`) and index it once.
 
-    Sets `kind` from the model (an entry without it would be PRIVATE, fail-closed, but
-    wrongly), `created_at` and `updated_at` from `now` (the caller's clock), and a fresh
-    `rev`, and records it in the outbox (a new record). The named-entry create path calls
-    this inside its own transaction, then the module returns the row through its selector.
+    Sets `kind` from the model, `created_at` and `updated_at` from `now` (the caller's
+    clock), and a fresh `rev`, and records it in the outbox (a new record). The named-entry
+    create path calls this inside its own transaction, then the module returns the row
+    through its selector.
 
     `fields` are not checked against the mode: a module's create service resolves every
     related id through its mode-aware selector first (`get_entry` for a series or a
@@ -95,9 +82,9 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
     """Save the changed `fields` plus a new `updated_at` and `rev`.
 
     Every update service of every module saves through this, so no update can skip the
-    sync revision (docs/sync-backup.md) or the search index, and the returned entry
-    carries a current `pv_effective_public` flag; it records the change in the outbox,
-    from the old rev to the new one. Named entries are created through `create_named_entry`.
+    sync revision (docs/sync-backup.md) or the search index; it records the change in the
+    outbox, from the old rev to the new one. Named entries are created through
+    `create_named_entry`.
     """
     base = entry.rev
     entry.updated_at = now
@@ -105,8 +92,6 @@ def save_with_stamp(entry: Entry, *, now: datetime, fields: Iterable[str]) -> No
     entry.save(update_fields=[*fields, "updated_at", "rev"])
     record_change(ENTRY_ENTITY, entry.pk, base_rev=base, rev=entry.rev)
     indexing.index_entry(entry.pk)
-    # Keep the `pv_effective_public` flag that serialisers read in step with what was just saved.
-    setattr(entry, PUBLIC_FLAG, effective_sensitivity(entry) is Sensitivity.PUBLIC)
 
 
 @transaction.atomic

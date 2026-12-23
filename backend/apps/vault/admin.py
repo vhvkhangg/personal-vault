@@ -55,7 +55,7 @@ class TagGroupForm(GroupFormBase):
     class Meta:
         model = TagGroup
         fields = ["name", "single_choice", "position"]
-        # PRIVATE tag and group names must not end up in the browser's form history.
+        # A name may sit only on NSFW entries: keep it out of the browser's form history.
         widgets = {"name": forms.TextInput(attrs={"autocomplete": "off"})}
 
     mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
@@ -194,17 +194,8 @@ class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
 
 # --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------
 
-SHOWN_IN_BOTH_MODES = "Hiện ở cả chế độ công khai: đừng ghi gì riêng tư ở đây."
-
 
 class ReferenceForm(forms.ModelForm):  # type: ignore[type-arg]
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        # Owner decision (2026-11-26): these edits are shown in PUBLIC mode too.
-        for name in ("name_vi", "name_en", "common"):
-            if name in self.fields:
-                self.fields[name].help_text = f"{self.fields[name].help_text} {SHOWN_IN_BOTH_MODES}"
-
     def clean_name_vi(self) -> str:
         return self._clean_name("name_vi")
 

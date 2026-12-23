@@ -7,7 +7,7 @@ from django.utils import timezone
 from apps.knowledge import selectors
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 COLUMNS = ("Tiêu đề", "Tên khác", "Tag", "Yêu thích", "Cập nhật", "Nội dung")
 
@@ -26,7 +26,6 @@ def note_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 timezone.localtime(note.updated_at).strftime("%d/%m/%Y"),
                 note.body,
             ),
-            private=vault.annotated_sensitivity(note) is not Sensitivity.PUBLIC,
         )
 
 

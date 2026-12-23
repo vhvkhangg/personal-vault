@@ -32,11 +32,10 @@ from apps.vault.schemas import (
     NameMatchOut,
     NameOut,
     NewNameIn,
+    NsfwIn,
     RatingIn,
     ReferenceOut,
     SearchIn,
-    SensitivityIn,
-    SensitivityOut,
     TagGroupOut,
     TagOut,
     TrashItemOut,
@@ -79,8 +78,8 @@ def dedup(request: HttpRequest, payload: DedupIn) -> DedupOut:
     return DedupOut(
         exact=[NameMatchOut(**vars(match)) for match in result.exact],
         similar=[NameMatchOut(**vars(match)) for match in result.similar],
-        private_exact=result.private_exact,
-        private_similar=result.private_similar,
+        nsfw_exact=result.nsfw_exact,
+        nsfw_similar=result.nsfw_similar,
         message=result.message,
     )
 
@@ -128,7 +127,7 @@ def list_trash(request: HttpRequest) -> QuerySet[Entry]:
 def empty_trash(request: HttpRequest) -> Status[None]:
     # Registered before "/{entry_id}": the other way round, "/trash/empty" matched that
     # route and answered 405 (seen in test_trash_api).
-    # No count in the answer: PUBLIC mode must not learn how many PRIVATE entries remain.
+    # No count in the answer: PUBLIC mode must not learn how many NSFW entries remain.
     services.empty_trash(mode=request_mode(request))
     return Status(204, None)
 
@@ -233,7 +232,7 @@ def set_primary_name(request: HttpRequest, name_id: UUID) -> EntryName:
     summary="Put a tag on it",
 )
 def tag_entry(request: HttpRequest, entry_id: UUID, tag_id: UUID) -> Status[None]:
-    # In PUBLIC mode only a tag a visible entry already has can be used (slice 5).
+    # In PUBLIC mode a tag only NSFW entries have answers like an unknown one.
     services.tag_entry(entry_id, tag_id, mode=request_mode(request), now=services.clock.now())
     return Status(204, None)
 
@@ -268,28 +267,13 @@ def set_favorite(request: HttpRequest, entry_id: UUID, payload: FavoriteIn) -> E
     )
 
 
-@router.get(
-    "/{entry_id}/sensitivity",
-    response={200: SensitivityOut, 404: ErrorOut},
-    summary="Read sensitivity settings (PRIVATE)",
-)
-def get_sensitivity(request: HttpRequest, entry_id: UUID) -> selectors.SensitivitySettings:
-    return selectors.sensitivity_settings(entry_id, mode=request_mode(request))
-
-
 @router.put(
-    "/{entry_id}/sensitivity",
+    "/{entry_id}/nsfw",
     response={204: None, 400: ErrorOut, 404: ErrorOut},
-    summary="Hide or show it",
+    summary="Mark it NSFW or take the mark off (needs the PIN)",
 )
-def set_sensitivity(request: HttpRequest, entry_id: UUID, payload: SensitivityIn) -> Status[None]:
-    # Usable in PUBLIC mode too (owner, 2026-11-26): "hide this now" while someone looks.
-    # The answer is a bare 204, never the entry, so it says nothing about what it became.
-    services.set_sensitivity(
-        entry_id,
-        mode=request_mode(request),
-        override=payload.override,
-        nsfw=payload.nsfw,
-        now=services.clock.now(),
+def set_nsfw(request: HttpRequest, entry_id: UUID, payload: NsfwIn) -> Status[None]:
+    services.set_nsfw(
+        entry_id, mode=request_mode(request), nsfw=payload.nsfw, now=services.clock.now()
     )
     return Status(204, None)

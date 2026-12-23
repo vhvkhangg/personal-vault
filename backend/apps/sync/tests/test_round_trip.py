@@ -81,15 +81,19 @@ def test_a_populated_database_comes_back_whole(
     )
     found = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PRIVATE, tag_ids=())
     assert found.groups  # the search index was rebuilt for what arrived
-    hidden = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PUBLIC, tag_ids=())
-    assert not hidden.groups
-    # The name index too: a similar name finds the applied entry (PRIVATE: a bare flag
-    # in PUBLIC mode, the match in PRIVATE mode).
-    similar = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PRIVATE, kind=None)
+    public = vault_selectors.search_global("CANARY-PRIVATE", mode=PrivacyMode.PUBLIC, tag_ids=())
+    nsfw = {entry.pk for group in found.groups for entry in group.items if entry.nsfw}
+    shown = {entry.pk for group in public.groups for entry in group.items}
+    assert nsfw  # the story arrived with its mark, so PUBLIC finds everything but it
+    assert shown == {entry.pk for group in found.groups for entry in group.items} - nsfw
+    # The name index too: a similar name finds the applied NSFW story (the match after the
+    # PIN, a bare flag before it).
+    kind = "fiction.fiction"
+    similar = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PRIVATE, kind=kind)
     assert similar.similar
-    flagged = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PUBLIC, kind=None)
+    flagged = vault_selectors.find_duplicates("Truyện CANARY", mode=PrivacyMode.PUBLIC, kind=kind)
     assert not flagged.similar
-    assert flagged.private_similar
+    assert flagged.nsfw_similar
 
 
 @pytest.mark.django_db(transaction=True)
@@ -109,9 +113,7 @@ def test_concurrent_images_converge_after_fixing_the_clash_on_one_machine(
         closing(sqlite3.connect(":memory:")) as laptop,
     ):
         db.backup(laptop)  # Both machines start with the same film and no pictures.
-        [desktop_image] = media.add_media(
-            entry.pk, mode=mode, files=[upload()], private=False, now=NOW
-        )
+        [desktop_image] = media.add_media(entry.pk, mode=mode, files=[upload()], now=NOW)
         services.sync_now(now=NOW)
         db.backup(desktop)
 
@@ -119,7 +121,7 @@ def test_concurrent_images_converge_after_fixing_the_clash_on_one_machine(
         Machine.objects.all().delete()
         services.set_machine_name("laptop")
         other = upload() if same_picture else upload(data=picture_bytes(color="blue"))
-        [laptop_image] = media.add_media(entry.pk, mode=mode, files=[other], private=False, now=NOW)
+        [laptop_image] = media.add_media(entry.pk, mode=mode, files=[other], now=NOW)
         assert desktop_image.is_primary == laptop_image.is_primary is True
         services.sync_now(now=NOW)
         clash = Conflict.objects.get(closed_at__isnull=True)
@@ -178,17 +180,17 @@ def test_category_parent_and_child_travel_together(
     ]
     # Simulate the peer before it saw either record. Keep the outbound bundle, erase
     # these two test rows in dependency order, then deliver the original bundle.
-    finance.delete_category(child.pk, mode=PrivacyMode.PRIVATE)
-    finance.delete_category(parent.pk, mode=PrivacyMode.PRIVATE)
+    finance.delete_category(child.pk)
+    finance.delete_category(parent.pk)
     SyncChange.objects.filter(entity_id__in=[parent.pk, child.pk]).delete()
     if reverse:
         items.reverse()  # a recovered bundle can carry records in a different order
     deliver(drive, items)
     assert services.apply_received(now=NOW) == 1
     assert not Conflict.objects.exists()
-    received = finance_selectors.get_category(child.pk, mode=PrivacyMode.PRIVATE)
+    received = finance_selectors.get_category(child.pk)
     assert (received.parent_id, received.rev) == (parent.pk, child.rev)
-    assert finance_selectors.get_category(parent.pk, mode=PrivacyMode.PRIVATE).rev == parent.rev
+    assert finance_selectors.get_category(parent.pk).rev == parent.rev
 
 
 @pytest.mark.django_db
@@ -211,14 +213,14 @@ def test_sync_holds_category_move_that_would_make_a_cycle(keys: FakeKeys, drive:
     peer["row"]["parent_id"] = first.pk
     rev = new_id()
     incoming = item(label, second.pk, base=second.rev, rev=rev, record=with_rev(peer, rev))
-    finance.update_category(first.pk, mode=PrivacyMode.PRIVATE, changes={"parent": second.pk})
+    finance.update_category(first.pk, changes={"parent": second.pk})
     deliver(drive, [incoming])
 
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity=label, entity_id=second.pk)
     assert conflict.kind == ConflictKind.CLASH
-    assert finance_selectors.get_category(second.pk, mode=PrivacyMode.PRIVATE).parent_id is None
-    assert finance_selectors.get_category(first.pk, mode=PrivacyMode.PRIVATE).parent_id == second.pk
+    assert finance_selectors.get_category(second.pk).parent_id is None
+    assert finance_selectors.get_category(first.pk).parent_id == second.pk
 
 
 @pytest.mark.django_db

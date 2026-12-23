@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from apps.media import errors, selectors, services
-from apps.media.models import PRIVATE_HELP, Media
+from apps.media.models import Media
 from apps.sync.services import SyncError
 from apps.vault import selectors as vault
 from apps.vault.admin_kit import EntryKindChoiceField, StaleFormMixin
@@ -50,7 +50,7 @@ class AddMediaForm(forms.Form):
     entry = EntryKindChoiceField(
         queryset=None,
         label="Mục",
-        help_text="Ảnh thuộc về mục này và theo mức riêng tư của nó. Ví dụ: Truyện A (Truyện).",
+        help_text="Ảnh thuộc về mục này và ẩn theo mục. Ví dụ: Truyện A (Truyện).",
     )
     pictures = MultipleFileField(
         label="Tệp ảnh",
@@ -60,7 +60,6 @@ class AddMediaForm(forms.Form):
         ),
         allow_empty_file=True,
     )
-    private = forms.BooleanField(label="Riêng tư", required=False, help_text=PRIVATE_HELP)
 
     def __init__(self, *args: Any, mode: PrivacyMode, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -75,18 +74,7 @@ class AddMediaForm(forms.Form):
 class EditMediaForm(EditFormBase):
     class Meta:
         model = Media
-        fields = ("is_primary", "is_private")
-
-    def clean(self) -> dict[str, Any]:
-        data = super().clean() or self.cleaned_data
-        if (
-            data.get("is_private")
-            and "is_private" in self.changed_data
-            and "is_primary" not in self.changed_data
-        ):
-            # Normalize before the model constraint validates the submitted flags.
-            data["is_primary"] = False
-        return data
+        fields = ("is_primary",)
 
 
 class EntryKindFilter(admin.SimpleListFilter):
@@ -110,11 +98,11 @@ class EntryKindFilter(admin.SimpleListFilter):
 @admin.register(Media)
 class MediaAdmin(StaleFormMixin, AdminBase):
     form = EditMediaForm
-    list_display = ("thumbnail", "entry_display", "is_primary", "is_private", "dimensions", "added")
+    list_display = ("thumbnail", "entry_display", "is_primary", "dimensions", "added")
     list_display_links = ("entry_display",)
-    list_filter = (EntryKindFilter, "is_primary", "is_private")
+    list_filter = (EntryKindFilter, "is_primary")
     readonly_fields = ("thumbnail", "entry_display", "dimensions", "added")
-    fields = (*readonly_fields, "is_primary", "is_private")
+    fields = (*readonly_fields, "is_primary")
     ordering = ("-created_at", "-id")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Media]:
@@ -156,9 +144,7 @@ class MediaAdmin(StaleFormMixin, AdminBase):
         if form.is_valid():
             data = form.cleaned_data
             try:
-                rows = services.add_media(
-                    data["entry"].pk, mode=mode, files=data["pictures"], private=data["private"]
-                )
+                rows = services.add_media(data["entry"].pk, mode=mode, files=data["pictures"])
             except errors.FileError as error:
                 form.add_error("pictures", f"{error.file_name}: {error.public_message}")
             except (vault.VaultError, SyncError) as error:
@@ -184,10 +170,8 @@ class MediaAdmin(StaleFormMixin, AdminBase):
     def save_model(
         self, request: HttpRequest, obj: Media, form: forms.ModelForm[Media], change: bool
     ) -> None:
-        primary = obj.is_primary if "is_primary" in form.changed_data else None
-        services.change_media(
-            obj.pk, mode=request_mode(request), primary=primary, private=obj.is_private
-        )
+        if "is_primary" in form.changed_data:
+            services.set_primary(obj.pk, mode=request_mode(request), primary=obj.is_primary)
 
     def delete_model(self, request: HttpRequest, obj: Media) -> None:
         services.delete_media(obj.pk, mode=request_mode(request))

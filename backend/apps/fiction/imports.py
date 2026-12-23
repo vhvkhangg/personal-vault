@@ -70,8 +70,7 @@ def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportCo
         format=values.format,
         chapter_count=values.chapters,
         work=common.work,
-        nsfw=common.entry.nsfw,
-        sensitivity_override=common.entry.sensitivity_override,
+        nsfw=common.nsfw,
     )
     write_work_extras(story.pk, common, mode=mode, now=now)
     write_credits(story.pk, values.credits, mode=mode, now=now, context=context)

@@ -8,14 +8,16 @@ from datetime import datetime
 from uuid import UUID
 
 from apps.portability.entry_columns import (
-    FLAG_COLUMNS,
+    FAVORITE_COLUMN,
     NAME_COLUMNS,
+    NSFW_COLUMN,
     TAG_COLUMN,
     EntryValues,
     cell_text,
     check_entry_cells,
     read_int,
     read_label,
+    read_yes,
     write_entry_extras,
 )
 from apps.portability.importers import Column, ImportContext, RowError
@@ -37,7 +39,8 @@ WORK_DETAILS = (
 WORK_EXTRAS = (
     TAG_COLUMN,
     Column("Điểm", False, False, "Số nguyên từ 1 đến 10", "9"),
-    *FLAG_COLUMNS,
+    FAVORITE_COLUMN,
+    NSFW_COLUMN,
     Column("Nhận xét", False, False, "Chữ, giữ xuống dòng", "Rất hay."),
 )
 
@@ -57,6 +60,7 @@ def work_columns(
 @dataclass(frozen=True)
 class WorkValues:
     entry: EntryValues
+    nsfw: bool
     work: services.WorkData
     rating: int | None
 
@@ -88,6 +92,7 @@ def check_work_cells(
     context: ImportContext,
 ) -> tuple[WorkValues, list[RowError]]:
     entry, errors = check_entry_cells(cells, mode=mode, context=context)
+    nsfw = read_yes(cells, "NSFW", errors)
     progress = cell_text(cells, "Tiến độ")
     if len(progress) > WORK_PROGRESS_MAX_LENGTH:
         errors.append(RowError("Tiến độ", f"Tiến độ: tối đa {WORK_PROGRESS_MAX_LENGTH} ký tự."))
@@ -114,7 +119,8 @@ def check_work_cells(
         progress=progress,
         review=cell_text(cells, "Nhận xét"),
     )
-    return WorkValues(entry, work, read_int(cells, "Điểm", errors, low=1, high=10)), errors
+    rating = read_int(cells, "Điểm", errors, low=1, high=10)
+    return WorkValues(entry, nsfw, work, rating), errors
 
 
 def write_work_extras(

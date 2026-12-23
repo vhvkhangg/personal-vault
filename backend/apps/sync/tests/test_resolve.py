@@ -46,7 +46,7 @@ from apps.vault.models import (
     TagGroup,
 )
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 
@@ -454,14 +454,9 @@ def test_resolving_on_both_machines_makes_one_new_conflict(desktop: Path) -> Non
 
 # --- exactly the version chosen: every pair of states, each choice ------------------------
 # An exhaustive table over a small finite space (stronger than sampling it): the result has
-# the sensitivity of the version chosen, whatever the other version has.
+# the NSFW mark of the version chosen, whatever the other version has.
 
-STATES = ["public", "private", "nsfw", "deleted"]
-_SENSITIVITY: dict[str, dict[str, Any]] = {
-    "public": {"sensitivity_override": None, "nsfw": False},
-    "private": {"sensitivity_override": Sensitivity.PRIVATE, "nsfw": False},
-    "nsfw": {"sensitivity_override": None, "nsfw": True},
-}
+STATES = ["public", "nsfw", "deleted"]
 
 
 def _make_here(story: Entry, state: str) -> None:
@@ -471,17 +466,15 @@ def _make_here(story: Entry, state: str) -> None:
         services.push(now=NOW)  # a sync pushes before it applies
         return
     vault.set_rating(story.pk, mode=PRIVATE, rating=2, now=T0)
-    if state != "public":
-        fields = _SENSITIVITY[state]
-        vault.set_sensitivity(story.pk, mode=PRIVATE, override=fields["sensitivity_override"],
-                              nsfw=fields["nsfw"], now=T0)  # fmt: skip
+    if state == "nsfw":
+        vault.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=T0)
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("choice", ["keep", "take"])
 @pytest.mark.parametrize("there", STATES)
 @pytest.mark.parametrize("here", STATES)
-def test_resolving_gives_exactly_the_chosen_sensitivity(
+def test_resolving_gives_exactly_the_chosen_nsfw_mark(
     desktop: Path, here: str, there: str, choice: str
 ) -> None:
     if here == there == "deleted":
@@ -490,7 +483,7 @@ def test_resolving_gives_exactly_the_chosen_sensitivity(
     base = Entry.objects.get(pk=story.pk).rev
     incoming = (
         _laptop_delete(story.pk, base=base) if there == "deleted"
-        else _laptop_edit(story.pk, rating=5, **_SENSITIVITY[there])
+        else _laptop_edit(story.pk, rating=5, nsfw=there == "nsfw")
     )  # fmt: skip
     _make_here(story, here)
     _arrive(desktop, incoming)
@@ -501,9 +494,7 @@ def test_resolving_gives_exactly_the_chosen_sensitivity(
     assert (result is None) == (chosen == "deleted")
     if result is None:
         return  # kept or took the delete: nothing left to show
-    assert _SENSITIVITY[chosen] == {
-        "sensitivity_override": result.sensitivity_override, "nsfw": result.nsfw
-    }  # fmt: skip
+    assert result.nsfw is (chosen == "nsfw")
     shown = story.pk in [e.pk for e in vault_selectors.list_entries(mode=PUBLIC)]
     assert shown == (chosen == "public")
 
@@ -523,11 +514,7 @@ def test_a_record_brought_back_from_a_delete_here_is_sent_as_their_version(deskt
     [sent] = [c for c in bundle.read_bundle(sealed, secret=SECRET).changes
               if c["id"] == str(story.pk)]  # fmt: skip
     sent_entry = sent["record"]["entry"]
-    assert (sent_entry["rating"], sent_entry["sensitivity_override"], sent_entry["nsfw"]) == (
-        5,
-        None,
-        False,
-    )
+    assert (sent_entry["rating"], sent_entry["nsfw"]) == (5, False)
 
 
 @pytest.mark.django_db
@@ -561,7 +548,7 @@ def _person_with_links() -> tuple[Person, Credit, Relationship, Entry]:
     credit = people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk,
                                role=CreditRole.AUTHOR)  # fmt: skip
     link = people.add_relationship(person.pk, mode=PRIVATE, other_id=friend.pk, kind="friend")
-    platform = people.create_platform(mode=PRIVATE, name="Nền tảng")
+    platform = people.create_platform(name="Nền tảng")
     account = people.create_account(
         mode=PRIVATE, now=T0, names=[vault.NewName("Kênh", NameLanguage.VI)],
         platform_id=platform.pk, identity=people.AccountIdentity(handle="kenh"),
@@ -689,7 +676,7 @@ def test_a_stored_version_this_app_no_longer_reads(desktop: Path) -> None:
         _take(conflict)
     _keep(conflict)
     here = Entry.objects.get(pk=story.pk)
-    assert (here.rating, here.sensitivity_override, here.nsfw) == (2, None, False)
+    assert (here.rating, here.nsfw) == (2, False)
     _closed(story.pk, ConflictClosed.KEPT_HERE)
 
 
@@ -698,11 +685,10 @@ def test_a_stored_version_this_app_no_longer_reads(desktop: Path) -> None:
 MEDIA_ENTITY = "media.media"
 
 
-def _laptop_media_edit(media_id: UUID, *, is_private: bool, is_primary: bool) -> dict[str, Any]:
+def _laptop_media_edit(media_id: UUID, *, is_primary: bool) -> dict[str, Any]:
     record = record_now(MEDIA_ENTITY, media_id)
     assert record is not None
     base = record["row"]["rev"]
-    record["row"]["is_private"] = is_private
     record["row"]["is_primary"] = is_primary
     rev = new_id()
     return item(MEDIA_ENTITY, media_id, base=base, rev=rev, record=with_rev(record, rev))
@@ -715,9 +701,9 @@ def _laptop_media_delete(media_id: UUID, *, base: UUID) -> dict[str, Any]:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("choice", ["keep", "take"])
-@pytest.mark.parametrize("there", ["public", "private", "deleted"])
-@pytest.mark.parametrize("here", ["public", "public_main", "private", "deleted"])
-def test_resolving_gives_an_image_exactly_the_chosen_marks(
+@pytest.mark.parametrize("there", ["plain", "deleted"])  # main there: the next test
+@pytest.mark.parametrize("here", ["plain", "main", "deleted"])
+def test_resolving_gives_an_image_exactly_the_chosen_mark(
     desktop: Path, here: str, there: str, choice: str
 ) -> None:
     if here == there == "deleted":
@@ -727,27 +713,22 @@ def test_resolving_gives_an_image_exactly_the_chosen_marks(
         story.pk,
         mode=PRIVATE,
         files=[upload(), upload(data=private_picture(color="blue"))],
-        private=False,
     )
     assert first.is_primary
     assert not photo.is_primary
     base = photo.rev
     if there == "deleted":
         incoming = _laptop_media_delete(photo.pk, base=base)
-    elif there == "private":
-        incoming = _laptop_media_edit(photo.pk, is_private=True, is_primary=False)
     else:
-        incoming = _laptop_media_edit(photo.pk, is_private=False, is_primary=False)
+        incoming = _laptop_media_edit(photo.pk, is_primary=False)
 
     if here == "deleted":
         media_services.delete_media(photo.pk, mode=PRIVATE)
         services.push(now=NOW)
-    elif here == "private":
-        media_services.set_private(photo.pk, mode=PRIVATE, private=True)
-    elif here == "public_main":
+    elif here == "main":
         media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
     else:
-        # Make a local edit that leaves photo public and non-main.
+        # Make a local edit that leaves photo non-main.
         media_services.set_primary(photo.pk, mode=PRIVATE, primary=True)
         media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
 
@@ -760,41 +741,37 @@ def test_resolving_gives_an_image_exactly_the_chosen_marks(
     assert (result is None) == (chosen == "deleted")
     if result is None:
         return  # kept or took the delete: nothing left to show
-    assert (result.is_private, result.is_primary) == (
-        chosen == "private",
-        chosen == "public_main",
-    )
-    shown = [row.pk for row in media_selectors.list_media(story.pk, mode=PUBLIC)]
-    assert (photo.pk in shown) == (chosen != "private")
+    assert result.is_primary is (chosen == "main")
+    assert photo.pk in [row.pk for row in media_selectors.list_media(story.pk, mode=PUBLIC)]
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("here_state", ["private", "deleted", "public"])
+@pytest.mark.parametrize("here_state", ["mark_taken_off", "deleted", "mark_moved"])
 def test_taking_a_main_image_is_refused_while_another_image_is_main(
     desktop: Path, here_state: str
 ) -> None:
     """The taken version is written exactly as it is, so the owner frees the main place first."""
     story = make_fiction("Truyện có hai ảnh CANARY-PRIVATE")
     [photo] = media_services.add_media(
-        story.pk, mode=PRIVATE, files=[upload(data=private_picture())], private=False
+        story.pk, mode=PRIVATE, files=[upload(data=private_picture())]
     )
     assert photo.is_primary
-    incoming = _laptop_media_edit(photo.pk, is_private=False, is_primary=True)
+    incoming = _laptop_media_edit(photo.pk, is_primary=True)
 
     if here_state == "deleted":
         media_services.delete_media(photo.pk, mode=PRIVATE)
         [other] = media_services.add_media(
-            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))]
         )
         services.push(now=NOW)
-    elif here_state == "private":
-        media_services.set_private(photo.pk, mode=PRIVATE, private=True)
+    elif here_state == "mark_taken_off":
+        media_services.set_primary(photo.pk, mode=PRIVATE, primary=False)
         [other] = media_services.add_media(
-            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))]
         )
     else:
         [other] = media_services.add_media(
-            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))], private=False
+            story.pk, mode=PRIVATE, files=[upload(data=picture_bytes(color="green"))]
         )
         media_services.set_primary(other.pk, mode=PRIVATE, primary=True)
     other.refresh_from_db()
@@ -812,7 +789,7 @@ def test_taking_a_main_image_is_refused_while_another_image_is_main(
     media_services.set_primary(other.pk, mode=PRIVATE, primary=False)
     _take(conflict)
     saved = Media.objects.get(pk=photo.pk)
-    assert (saved.is_private, saved.is_primary) == (False, True)
+    assert saved.is_primary
 
 
 @pytest.mark.django_db(transaction=True)
@@ -831,10 +808,8 @@ def test_keeping_a_story_deleted_there_resends_its_images_as_they_are(
         story.pk,
         mode=PRIVATE,
         files=[upload(data=private_picture()), upload(data=picture_bytes(color="blue"))],
-        private=False,
     )
-    assert (main_photo.is_private, main_photo.is_primary) == (False, True)
-    assert (other_photo.is_private, other_photo.is_primary) == (False, False)
+    assert (main_photo.is_primary, other_photo.is_primary) == (True, False)
     assert services.push(now=NOW) == 1
 
     gone = _laptop_delete(story.pk, base=Entry.objects.get(pk=story.pk).rev)
@@ -845,10 +820,10 @@ def test_keeping_a_story_deleted_there_resends_its_images_as_they_are(
 
     _keep(_conflict(story.pk))
 
-    marks = {main_photo.pk: (False, True), other_photo.pk: (False, False)}
+    marks = {main_photo.pk: True, other_photo.pk: False}
     for photo in (main_photo, other_photo):
         photo.refresh_from_db()
-        assert (photo.is_private, photo.is_primary) == marks[photo.pk]
+        assert photo.is_primary == marks[photo.pk]
 
     sequence = services.push(now=NOW)
     assert sequence is not None
@@ -860,7 +835,7 @@ def test_keeping_a_story_deleted_there_resends_its_images_as_they_are(
         assert sent["operation"] == "upsert"
         assert sent["base_rev"] is None
         row = sent["record"]["row"]
-        assert (row["is_private"], row["is_primary"]) == marks[photo.pk]
+        assert row["is_primary"] == marks[photo.pk]
 
     db_path = data_dir / "vault.sqlite3"
     with closing(sqlite3.connect(db_path)) as out:
@@ -872,5 +847,5 @@ def test_keeping_a_story_deleted_there_resends_its_images_as_they_are(
 
     for photo in (main_photo, other_photo):
         photo.refresh_from_db()
-        assert (photo.is_private, photo.is_primary) == marks[photo.pk]
+        assert photo.is_primary == marks[photo.pk]
     assert {row.pk for row in media_selectors.list_media(story.pk, mode=PUBLIC)} == set(marks)

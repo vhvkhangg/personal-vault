@@ -134,7 +134,6 @@ def list_items(
 
 def search_items(queryset: QuerySet[Item], text: str, *, mode: PrivacyMode) -> QuerySet[Item]:
     visible = _visible_items(queryset, mode=mode)
-    # A public item can have a saved copy visible only in PRIVATE mode.
     items = _with_item_fields(visible, mode=mode)
     term = normalize_name(text)
     if not term:

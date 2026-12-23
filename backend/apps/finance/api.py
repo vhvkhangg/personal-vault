@@ -82,9 +82,9 @@ def update_wallet(request: HttpRequest, entry_id: UUID, payload: WalletPatch) ->
     return selectors.with_wallet_details(wallet, mode=mode)
 
 
-@categories_router.get("", response=list[CategoryOut], summary="Category tree visible in this mode")
+@categories_router.get("", response=list[CategoryOut], summary="Category tree")
 def list_categories(request: HttpRequest, flow: CategoryFlow | None = None) -> list[Category]:
-    return selectors.list_categories(mode=request_mode(request), flow=flow)
+    return selectors.list_categories(flow=flow)
 
 
 @categories_router.post(
@@ -92,7 +92,7 @@ def list_categories(request: HttpRequest, flow: CategoryFlow | None = None) -> l
 )
 def create_category(request: HttpRequest, payload: CategoryIn) -> Status[Category]:
     category = services.create_category(
-        mode=request_mode(request), name=payload.name, flow=payload.flow, parent_id=payload.parent
+        name=payload.name, flow=payload.flow, parent_id=payload.parent
     )
     return Status(201, category)
 
@@ -103,16 +103,14 @@ def create_category(request: HttpRequest, payload: CategoryIn) -> Status[Categor
     summary="Change category",
 )
 def update_category(request: HttpRequest, category_id: UUID, payload: CategoryPatch) -> Category:
-    return services.update_category(
-        category_id, mode=request_mode(request), changes=payload.model_dump(exclude_unset=True)
-    )
+    return services.update_category(category_id, changes=payload.model_dump(exclude_unset=True))
 
 
 @categories_router.delete(
     "/{category_id}", response={204: None, 400: ErrorOut, 404: ErrorOut}, summary="Delete category"
 )
 def delete_category(request: HttpRequest, category_id: UUID) -> Status[None]:
-    services.delete_category(category_id, mode=request_mode(request))
+    services.delete_category(category_id)
     return Status(204, None)
 
 
@@ -141,9 +139,8 @@ def create_ledger_entry(request: HttpRequest, payload: LedgerIn) -> Status[Ledge
 
 
 @ledger_router.get(
-    "/report", response={200: ReportOut, 400: ErrorOut}, exclude_unset=True,
-    summary="Monthly ledger report",
-)  # fmt: skip
+    "/report", response={200: ReportOut, 400: ErrorOut}, summary="Monthly ledger report"
+)
 def get_monthly_report(request: HttpRequest, month: str | None = None) -> ReportOut:
     selected = reports.parse_report_month(month, today=timezone.localdate(vault.clock.now()))
     return ReportOut.from_report(reports.monthly_report(mode=request_mode(request), month=selected))

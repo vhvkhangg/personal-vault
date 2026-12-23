@@ -10,7 +10,6 @@ from uuid import UUID
 
 from django.db.models import (
     Count,
-    Exists,
     IntegerField,
     OuterRef,
     Q,
@@ -49,9 +48,6 @@ def _with_counts(films: QuerySet[Film]) -> QuerySet[Film]:
 
 # Annotations on film rows: the source story ("Chuyển thể từ"), only when it is visible.
 SOURCE, SOURCE_NAME = "pv_source", "pv_source_name"
-# Whether the source story is PUBLIC: a row that shows a non-PUBLIC story takes its
-# sensitivity (privacy.md → Derived data), e.g. the export's "Riêng tư" mark.
-SOURCE_PUBLIC = "pv_source_public"
 
 
 def _with_source(films: QuerySet[Film], *, mode: PrivacyMode) -> QuerySet[Film]:
@@ -60,11 +56,6 @@ def _with_source(films: QuerySet[Film], *, mode: PrivacyMode) -> QuerySet[Film]:
     annotations: dict[str, BaseExpression] = {
         SOURCE: Subquery(story.values("pk")[:1], output_field=UUIDField()),
         SOURCE_NAME: Subquery(story.values(vault.PRIMARY_NAME)[:1]),
-        SOURCE_PUBLIC: Exists(
-            vault.visible(
-                Entry.objects.filter(pk=OuterRef("adapted_from")), mode=PrivacyMode.PUBLIC
-            )
-        ),
     }
     return films.annotate(**annotations)
 

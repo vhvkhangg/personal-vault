@@ -7,7 +7,7 @@ from pytest_django.asserts import assertContains
 
 from apps.finance.models import CategoryFlow
 from apps.finance.tests.factories import (
-    CANARY,
+    MARK,
     NOW,
     book,
     currency_id,
@@ -69,7 +69,7 @@ def test_api_uses_the_report_route_and_formats_decimal_text(owner: Client) -> No
     ]
     (row,) = block["wallets"]
     assert row == {
-        "wallet_id": str(wallet.pk), "name": f"Ví USD {CANARY}", "start": "1500000.00",
+        "wallet_id": str(wallet.pk), "name": f"Ví USD {MARK}", "start": "1500000.00",
         "income": "0.00", "expense": "12.34", "transfer_in": "0.00", "transfer_out": "0.00",
         "end": "1499987.66",
     }  # fmt: skip
@@ -81,26 +81,23 @@ def test_api_uses_the_report_route_and_formats_decimal_text(owner: Client) -> No
     assert owner.get(API).json() == data
 
 
-def test_public_report_is_empty_and_bad_month_gets_the_same_error_in_both_modes() -> None:
+def test_the_report_and_its_bad_month_error_are_the_same_in_both_modes() -> None:
     client = make_owner_client()
-    before = client.get(API)
+    empty = client.get(API)
+    assert (empty.status_code, empty.json()["currencies"]) == (200, [])
     wallet = make_wallet(opened_on=NOV)
     category = make_category()
     book(wallet, category, "100", occurred_on=DEC)
     book(wallet, category, "200", occurred_on=NOV)
-    for params in ({}, {"month": "2026-11"}, {"month": "2026-12"}):
-        after = client.get(API, params)
-        assert after.status_code == before.status_code == 200
-        assert after.json() == before.json() == {"currencies": []}
     for _ in range(2):
         invalid = client.get(API, {"month": "2026-13"})
         assert invalid.status_code == 400
         assert invalid.json() == {"detail": REFUSAL}
+        (prior,) = client.get(API, {"month": "2026-11"}).json()["currencies"]
+        assert prior["expense"][0]["name"] == category.name
+        assert prior["expense"][0]["amount"] == "200"
+        assert prior["wallets"][0]["name"] == f"Ví thử {MARK}"
         unlock(client)
-    (prior,) = client.get(API, {"month": "2026-11"}).json()["currencies"]
-    assert prior["expense"][0]["name"] == category.name
-    assert prior["expense"][0]["amount"] == "200"
-    assert prior["wallets"][0]["name"] == f"Ví thử {CANARY}"
 
 
 def _ledger_url(field: str, value: str) -> str:
@@ -148,7 +145,7 @@ def test_admin_report_walkthrough_and_ledger_filters(owner: Client) -> None:
     assert html.index("<h2>VND</h2>") < html.index("<h2>USD</h2>")
     cash_link = _ledger_url("wallet", str(cash.pk))
     coffee_link = _ledger_url("category", str(coffee.pk))
-    assertContains(response, f'<a href="{cash_link}">Tiền mặt {CANARY}</a>', html=True)
+    assertContains(response, f'<a href="{cash_link}">Tiền mặt {MARK}</a>', html=True)
     assertContains(response, f'<a href="{coffee_link}">{coffee.name}</a>', html=True)
     (vnd, _) = response.context["report"].currencies
     cash_row = next(line for line in vnd.wallets if line.wallet_id == cash.pk)
@@ -194,4 +191,5 @@ def test_admin_empty_states_refused_month_private_gate_and_get_only(owner: Clien
     assert owner.post("/api/privacy/lock").status_code == 204
     public = owner.get(ADMIN)
     assert public.status_code == 302
-    assert CANARY not in public.content.decode()
+    assert str(cash.pk) not in public.content.decode()
+    assert "1 500 000 VND" not in public.content.decode()

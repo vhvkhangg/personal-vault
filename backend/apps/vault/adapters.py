@@ -5,7 +5,7 @@ every token can be quoted safely. Matches are returned as SQL (a subquery select
 `EntryName` ids as 32-character hex, how Django stores UUIDs in SQLite), not as a Python
 list, so a common word matching many names never exceeds SQLite's limit on query
 parameters. They are deliberately unranked and unlimited: ranking or cutting here would
-use statistics of PRIVATE names too, so callers filter by visibility first and rank only
+use statistics of NSFW names too, so callers filter by visibility first and rank only
 what the mode may see.
 
 Rows are removed by a database trigger when an `EntryName` row is deleted, found by

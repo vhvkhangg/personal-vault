@@ -16,7 +16,7 @@ class KnowledgeConfig(AppConfig):
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
-        register_kind(Note.entry_kind(), public_by_default=True)
+        register_kind(Note.entry_kind())
         register_source(Note.entry_kind(), note_text)
         register_export(EXPORTER)
         register_import(IMPORTER)

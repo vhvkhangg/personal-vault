@@ -4,9 +4,8 @@ from django.test import Client
 from apps.location.models import Place, Province, Ward
 from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
 from apps.vault import services as vault
-from apps.vault.models import NameLanguage, SyncChange, Tag
+from apps.vault.models import NameLanguage, Tag
 from shared.ids import new_id
-from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 JSON = "application/json"
@@ -94,17 +93,6 @@ def test_hidden_places_and_missing_ids_have_identical_public_responses(owner: Cl
         for response in (owner.get(path), owner.patch(path, {"review": "Mới"}, content_type=JSON)):
             assert (response.status_code, response.json()) == (404, {"detail": "Không tìm thấy."})
     assert owner.get(URL).json() == {"count": 0, "items": []}
-    flags: list[dict[str, object]] = [
-        {"nsfw": True},
-        {"sensitivity_override": "PRIVATE"},
-        {"sensitivity_override": "PUBLIC"},
-    ]
-    for fields in flags:
-        data: dict[str, object] = {
-            "names": [{"text": "Quán CANARY-PRIVATE", "language": "vi"}],
-            **fields,
-        }
-        assert owner.post(URL, data, content_type=JSON).status_code == 400
     unlock(owner)
     detail = f"{URL}/{hidden.pk}"
     assert owner.get(detail).status_code == 200
@@ -181,7 +169,7 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
         ward=ward.pk,
         street="Hoa Sữa CANARY-PRIVATE",
         review="Bí mật CANARY-PRIVATE",
-        sensitivity_override=Sensitivity.PRIVATE,
+        nsfw=True,
     )
     vault.add_name(
         place.pk, mode=PRIVATE, text="Draft", language=NameLanguage.EN, primary=False, now=T0
@@ -221,27 +209,15 @@ def test_search_dedup_and_export_use_place_visibility(owner: Client) -> None:
     assert "CANARY-PRIVATE" not in md
     unlock(owner)
     assert found("bến thành") == {str(place.pk), str(hidden.pk)}
-    assert "CANARY-PRIVATE" in owner.get("/api/export/places?include_private=true").content.decode()
+    assert "CANARY-PRIVATE" not in owner.get("/api/export/places").content.decode()
 
 
-def test_create_place_refuses_unknown_keys_and_creates_private_in_one_step(owner: Client) -> None:
-    base = {"names": [{"text": "Quán CANARY-PRIVATE", "language": "vi"}]}
-    pin = owner.post(URL, {**base, "sensitivity_override": "PUBLIC"}, content_type=JSON)
-    assert (pin.status_code, pin.json()) == (
-        400,
-        {"detail": vault.PublicModeCanOnlyHide.public_message},
-    )
-    typo = owner.post(URL, {**base, "sensitivity_overide": "PRIVATE"}, content_type=JSON)
-    assert typo.status_code == 422
+def test_create_place_refuses_unknown_keys_and_the_nsfw_mark(owner: Client) -> None:
+    base = {"names": [{"text": "Quán thử", "language": "vi"}]}
+    for unlocked in (False, True):
+        if unlocked:
+            unlock(owner)
+        for key in ("nsfw", "reviews"):
+            refused = owner.post(URL, {**base, key: True}, content_type=JSON)
+            assert refused.status_code == 422
     assert not Place.objects.exists()
-
-    unlock(owner)
-    created = owner.post(URL, {**base, "sensitivity_override": "PRIVATE"}, content_type=JSON)
-    assert created.status_code == 201
-    place_id = created.json()["id"]
-    assert created.json()["sensitivity"] == "PRIVATE"
-    place = Place.objects.get(pk=place_id)
-    assert place.sensitivity_override == Sensitivity.PRIVATE
-    assert SyncChange.objects.filter(entity_id=place.pk).count() == 2
-    assert owner.post("/api/privacy/lock").status_code == 204
-    assert owner.get(f"{URL}/{place_id}").status_code == 404

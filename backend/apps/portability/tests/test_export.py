@@ -7,15 +7,21 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from apps.collection import services as collections
+from apps.collection.tests.factories import make_collection
 from apps.fiction.tests.factories import make_fiction
+from apps.film import services as film
 from apps.film.tests.factories import make_film
-from apps.people.tests.factories import make_person
-from apps.portability.exporters import Exporter, ExportRow, Registry, UnknownModule
-from apps.portability.selectors import IncludePrivateNeedsPrivateMode, export_module
+from apps.knowledge.tests.factories import make_note
+from apps.people import services as people
+from apps.people.models import CreditRole, PersonRole
+from apps.people.tests.factories import make_account, make_person
+from apps.portability.exporters import EXPORTERS, Exporter, ExportRow, Registry, UnknownModule
+from apps.portability.selectors import export_module
 from apps.vault import services as vault
 from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import NotFoundError, visible
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
 PUBLIC = PrivacyMode.PUBLIC
@@ -23,7 +29,7 @@ MAKERS: dict[str, Callable[..., Entry]] = {
     "fiction": make_fiction,
     "film": make_film,
     "people": make_person,
-}  # one per registered exporter
+}  # one per exporter of a kind that can be NSFW (accounts need a handle each: below)
 NOW = datetime(2026, 6, 1, 20, 5, tzinfo=UTC)  # 2026-06-02 03:05 in Vietnam
 
 
@@ -49,12 +55,12 @@ def test_a_module_registers_one_exporter() -> None:
 @pytest.mark.django_db
 def test_an_unknown_module_is_not_found() -> None:
     with pytest.raises(UnknownModule):
-        export_module("nothing", mode=PRIVATE, include_private=False, now=NOW, fetch_site=None)
+        export_module("nothing", mode=PRIVATE, now=NOW, fetch_site=None)
 
 
 @pytest.mark.django_db
-def test_public_export_leaves_out_private_and_trashed_entries() -> None:
-    make_fiction("Công khai")
+def test_an_export_leaves_out_nsfw_and_trashed_entries_in_both_modes() -> None:
+    make_fiction("Truyện thường")
     hidden = make_fiction("Riêng CANARY-PRIVATE", nsfw=True)
     vault.add_name(
         hidden.pk, mode=PRIVATE, text="Bí danh CANARY", language=NameLanguage.EN,
@@ -62,76 +68,81 @@ def test_public_export_leaves_out_private_and_trashed_entries() -> None:
     )  # fmt: skip
     gone = make_fiction("Đã xóa")
     vault.trash_entry(gone.pk, mode=PRIVATE, now=NOW)
-    for mode in (PUBLIC, PRIVATE):  # PUBLIC only by default, in both modes
-        exported = export_module(
-            "fiction", mode=mode, include_private=False, now=NOW, fetch_site=None
-        )
+    for mode in (PUBLIC, PRIVATE):
+        exported = export_module("fiction", mode=mode, now=NOW, fetch_site=None)
         assert exported.file_name == "fiction.md"
-        assert "Công khai" in exported.text
+        assert "Truyện thường" in exported.text
         assert "CANARY" not in exported.text
         assert "Đã xóa" not in exported.text
-        assert "Xuất lúc 2026-06-02 03:05 (giờ Việt Nam) · 1 mục · chỉ mục công khai" in (
-            exported.text
-        )
+        lines = exported.text.splitlines()
+        assert lines[2] == "Xuất lúc 2026-06-02 03:05 (giờ Việt Nam) · 1 mục"  # not even a count
         assert "Riêng tư" not in exported.text
 
 
 @pytest.mark.django_db
-def test_private_entries_need_private_mode_and_are_marked() -> None:
-    make_fiction("Công khai")
-    make_fiction("Riêng CANARY-PRIVATE", override=Sensitivity.PRIVATE)
-    with pytest.raises(IncludePrivateNeedsPrivateMode):
-        export_module("fiction", mode=PUBLIC, include_private=True, now=NOW, fetch_site=None)
-    exported = export_module(
-        "fiction", mode=PRIVATE, include_private=True, now=NOW, fetch_site=None
-    )
-    assert exported.file_name == "fiction-all.md"
-    assert "2 mục · gồm cả mục riêng tư" in exported.text
-    lines = {line.split(" | ")[0].lstrip("| "): line for line in exported.text.splitlines()}
-    assert lines["Riêng CANARY-PRIVATE"].endswith("| ✓ |")
-    assert lines["Công khai"].endswith("|  |")
-    assert "| Riêng tư |" in exported.text
+def test_no_export_with_the_pin_names_or_links_an_nsfw_entry() -> None:
+    """Hidden ones as the rows themselves, and as the other end of what a normal row shows."""
+    story = make_fiction("Truyện thường")
+    hidden_story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+    movie = make_film("Phim thường")
+    make_film("Phim CANARY-PRIVATE", nsfw=True)
+    writer = make_person("Bạn cũ", role=PersonRole.ACQUAINTANCE)
+    hidden_person = make_person("Người CANARY-PRIVATE", nsfw=True)
+    for person in (writer, hidden_person):
+        people.add_credit(story.pk, mode=PRIVATE, person_id=person.pk, role=CreditRole.AUTHOR)
+    film.update_film(movie.pk, mode=PRIVATE, now=NOW, changes={"adapted_from": hidden_story.pk})
+    make_account("Kênh thường", handle="thuong", person=hidden_person)
+    make_account("Kênh CANARY-PRIVATE", handle="rieng", nsfw=True)
+    shelf = make_collection("Kệ sách")
+    for entry in (story, hidden_story):
+        collections.add_item(shelf.pk, mode=PRIVATE, entry_id=entry.pk)
+    make_note("Ghi chú thường", body="Toàn bộ nội dung")
+
+    files = {
+        exporter.module: export_module(exporter.module, mode=PRIVATE, now=NOW, fetch_site=None).text
+        for exporter in EXPORTERS.all()
+    }
+    everything = "\n".join(files.values())
+    assert "CANARY" not in everything
+    for hidden_id in (hidden_story.pk, hidden_person.pk):
+        assert str(hidden_id) not in everything
+    for name in ("Truyện thường", "Phim thường", "Bạn cũ", "Kênh thường", "Toàn bộ nội dung"):
+        assert name in everything
+    for module in ("fiction", "film", "people", "accounts", "collections", "notes"):
+        assert " · 1 mục\n" in files[module], module
+    assert files == {
+        exporter.module: export_module(exporter.module, mode=PUBLIC, now=NOW, fetch_site=None).text
+        for exporter in EXPORTERS.all()
+    }
 
 
 @pytest.mark.django_db
 def test_rows_follow_the_vietnamese_alphabet() -> None:
     for name in ("Em", "Đức", "Dương", "anh"):
         make_fiction(name)
-    exported = export_module(
-        "fiction", mode=PUBLIC, include_private=False, now=NOW, fetch_site=None
-    )
+    exported = export_module("fiction", mode=PUBLIC, now=NOW, fetch_site=None)
     names = [line.split(" | ")[0].lstrip("| ") for line in exported.text.splitlines()[6:]]
     assert names == ["anh", "Dương", "Đức", "Em"]
 
 
-# --- property: the PUBLIC export is the export without hidden entries ---------------
-
-specs = st.lists(
-    st.tuples(st.booleans(), st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE])),
-    max_size=6,
-)
+# --- property: the export is the same as if the NSFW entries did not exist --------------
 
 
 @pytest.mark.django_db
 @settings(
     max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
-@given(specs=specs, module=st.sampled_from(sorted(MAKERS)))
-def test_public_export_equals_the_export_without_hidden_entries(
-    specs: list[tuple[bool, Sensitivity | None]], module: str
-) -> None:
+@given(marks=st.lists(st.booleans(), max_size=6), module=st.sampled_from(sorted(MAKERS)))
+def test_an_export_equals_the_export_without_hidden_entries(marks: list[bool], module: str) -> None:
     Entry.objects.all().delete()
-    for number, (nsfw, override) in enumerate(specs):
-        hidden = nsfw or override is Sensitivity.PRIVATE  # NSFW wins over a PUBLIC pin
-        name = f"Truyện {number} CANARY-PRIVATE" if hidden else f"Truyện {number}"
-        MAKERS[module](name, nsfw=nsfw, override=override)
+    for number, nsfw in enumerate(marks):
+        name = f"Truyện {number} CANARY-PRIVATE" if nsfw else f"Truyện {number}"
+        MAKERS[module](name, nsfw=nsfw)
 
     def exported() -> str:
-        return export_module(
-            module, mode=PUBLIC, include_private=False, now=NOW, fetch_site=None
-        ).text
+        return export_module(module, mode=PRIVATE, now=NOW, fetch_site=None).text
 
-    public = exported()
+    before = exported()
     Entry.objects.exclude(pk__in=visible(Entry.objects.all(), mode=PUBLIC).values("pk")).delete()
-    assert public == exported()
-    assert "CANARY" not in public
+    assert before == exported()
+    assert "CANARY" not in before

@@ -8,7 +8,7 @@ from apps.location import selectors
 from apps.location.displays import coordinates_text
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 COLUMNS = (
     "Tên", "Tên khác", "Loại", "Trạng thái", "Địa chỉ", "Quốc gia",
@@ -36,7 +36,6 @@ def place_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 timezone.localtime(place.updated_at).strftime("%d/%m/%Y"),
                 place.review,
             ),
-            private=vault.annotated_sensitivity(place) is not Sensitivity.PUBLIC,
         )
 
 

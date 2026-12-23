@@ -7,10 +7,9 @@ from apps.people.models import Gender, PersonRole
 from apps.people.services import PersonDetails
 from apps.people.tests.factories import make_person
 from apps.vault.models import Country
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
-PRIVATE = PrivacyMode.PRIVATE
 
 
 @pytest.mark.django_db
@@ -36,10 +35,9 @@ def test_a_person_row_has_every_column() -> None:
 
 
 @pytest.mark.django_db
-def test_hidden_people_are_left_out_in_public_mode() -> None:
-    make_person("Công khai")
-    make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
-    make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME, override=Sensitivity.PUBLIC)
-    assert [r.cells[0] for r in people_rows(mode=PUBLIC)] == ["Công khai"]
-    marks = {r.cells[0]: r.private for r in people_rows(mode=PRIVATE)}
-    assert marks == {"Công khai": False, "Bạn CANARY-PRIVATE": True, "Tôi CANARY-PRIVATE": True}
+def test_the_export_holds_every_role_and_leaves_out_only_nsfw_people() -> None:
+    make_person("Nhà văn")
+    make_person("Bạn", role=PersonRole.ACQUAINTANCE)
+    make_person("Tôi", role=PersonRole.ME)
+    make_person("Người CANARY-PRIVATE", nsfw=True)
+    assert {r.cells[0] for r in people_rows(mode=PUBLIC)} == {"Nhà văn", "Bạn", "Tôi"}

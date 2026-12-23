@@ -144,7 +144,7 @@ def test_a_picture_added_after_the_copy_keeps_the_folder(on: Path, settings: Set
     services.backup_now(now=NOW)
     copy = on.with_name("Copy")
     copytree(on, copy)
-    media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False)
+    media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()])
     with pytest.raises(services.PicturesInOldFolder):
         services.change_folder(folder=copy, now=NOW)
     assert read_sync_folder(Path(settings.DATA_DIR)) == on
@@ -161,7 +161,7 @@ def test_a_picture_already_in_a_bundle_does_not_keep_the_folder(
 ) -> None:
     """Catching up after a restore marks it sent while `sequence` is still 0."""
     services.backup_now(now=NOW)
-    media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()], private=False)
+    media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()])
     SyncChange.objects.update(sent_at=NOW, bundle=1)
     copy = on.with_name("Copy")
     copytree(on, copy)

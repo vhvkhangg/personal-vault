@@ -2,8 +2,7 @@
 
 People are created and named through `vault.create_named_entry` and updated through
 `vault.save_with_stamp`. A relationship is a synced record of its own: a write
-gives it a new rev and leaves both people alone (docs/modules/sync.md → Slice 1). In
-PUBLIC mode no write leaves a person PRIVATE.
+gives it a new rev and leaves both people alone (docs/modules/sync.md → Slice 1).
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from apps.people.models import (
     HEIGHT_CM_MAX,
     HEIGHT_CM_MIN,
     ONLY_ONE_ME_MESSAGE,
-    PUBLIC_ROLES,
     RELATIONSHIP_DESCRIPTION_MAX_LENGTH,
     WEIGHT_KG_MAX,
     WEIGHT_KG_MIN,
@@ -38,8 +36,8 @@ from apps.people.models import (
     RelationshipKind,
 )
 from apps.vault import services as vault
-from apps.vault.selectors import ReferenceList, VaultError, get_reference
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, ReferenceList, VaultError, get_reference
+from shared.privacy import PrivacyMode
 
 LEAP_YEAR = 2000  # a birthday without a year may be 29/2
 
@@ -68,6 +66,12 @@ class OnlyOneMe(VaultError):
     """There is already a "Chính tôi" (perhaps in the trash)."""
 
     public_message = ONLY_ONE_ME_MESSAGE
+
+
+class HiddenMeExists(OnlyOneMe):
+    """The "Chính tôi" there is hidden: only the fixed dedup text (privacy.md)."""
+
+    public_message = NSFW_EXACT_MESSAGE
 
 
 class InvalidRelationship(VaultError, ValueError):
@@ -158,10 +162,9 @@ def check_birthday(*, year: int | None, month: int | None, day: int | None) -> N
         raise InvalidPersonValue
 
 
-def _refuse_private_role(role: object, *, mode: PrivacyMode) -> None:
-    # Before anything else, so PUBLIC mode never learns whether a "Chính tôi" exists.
-    if mode is not PrivacyMode.PRIVATE and role not in PUBLIC_ROLES:
-        raise vault.PrivateRecordNeedsPrivateMode
+def _only_one_me(*, mode: PrivacyMode) -> OnlyOneMe:
+    seen = selectors.any_seen(Person.objects.filter(role=PersonRole.ME), mode=mode)
+    return OnlyOneMe() if seen else HiddenMeExists()
 
 
 @transaction.atomic
@@ -173,11 +176,10 @@ def create_person(
     role: PersonRole,
     details: PersonDetails = PersonDetails(),  # frozen, never mutated
     nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
 ) -> Person:
+    vault.check_nsfw(Person.entry_kind(), mode=mode, nsfw=nsfw)  # before any lookup
     if role not in PersonRole.values or not names:
         raise InvalidPersonValue
-    _refuse_private_role(role, mode=mode)
     values = _person_values(details.as_changes(), mode=mode, current=None)
     try:
         with transaction.atomic():  # savepoint: the one-"Chính tôi" constraint
@@ -188,13 +190,12 @@ def create_person(
                 names=names,
                 role=role,
                 nsfw=nsfw,
-                sensitivity_override=sensitivity_override,
                 **values,
             )
     except IntegrityError:
         if role != PersonRole.ME:
             raise
-        raise OnlyOneMe from None
+        raise _only_one_me(mode=mode) from None
     return selectors.get_person(entry_id, mode=mode)
 
 
@@ -202,16 +203,11 @@ def create_person(
 def update_person(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Person:
-    """Change only the keys given; an empty change writes nothing. Sensitivity has its
-    own vault service, `set_sensitivity`."""
+    """Change only the keys given; an empty change writes nothing. The NSFW mark has its
+    own vault service, `set_nsfw`."""
     person = selectors.get_person(entry_id, mode=mode)
     if set(changes) - PERSON_FIELDS:
         raise InvalidPersonValue
-    if "role" in changes:
-        if changes["role"] not in PersonRole.values:
-            raise InvalidPersonValue
-        if changes["role"] == PersonRole.ME:  # before the constraint can say one exists
-            _refuse_private_role(changes["role"], mode=mode)
     values = _person_values(changes, mode=mode, current=person)
     changed = [key for key, value in values.items() if getattr(person, key) != value]
     if not changed:
@@ -224,8 +220,7 @@ def update_person(
     except IntegrityError:
         if person.role != PersonRole.ME:
             raise
-        raise OnlyOneMe from None
-    vault.ensure_still_visible(person.pk, mode=mode)
+        raise _only_one_me(mode=mode) from None
     return selectors.get_person(person.pk, mode=mode)
 
 

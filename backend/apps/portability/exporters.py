@@ -19,7 +19,6 @@ from shared.text import vietnamese_sort_key
 @dataclass(frozen=True)
 class ExportRow:
     cells: tuple[str, ...]  # one text per column, unescaped
-    private: bool  # the entry's effective sensitivity is PRIVATE
 
 
 class RowSource(Protocol):

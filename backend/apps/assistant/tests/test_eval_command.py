@@ -20,7 +20,6 @@ from apps.assistant.tests.entries import NOW, PRIVATE, STORY, entry
 from apps.assistant.tests.ollama import ollama_stub
 from apps.assistant.tests.test_retrieval import scan
 from apps.vault import services
-from shared.privacy import Sensitivity
 
 pytestmark = pytest.mark.django_db
 
@@ -224,9 +223,7 @@ def test_scores_and_reports_recheck_visibility_before_publication(
             prompt = messages[-1].content
             uses_story = "CANARY-PRIVATE later" in prompt
             if uses_story == hide_while_writing:
-                services.set_sensitivity(
-                    story.pk, override=Sensitivity.PRIVATE, nsfw=False, mode=PRIVATE, now=NOW
-                )
+                services.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW)
             on_text("Cloud CANARY-PRIVATE later [1]." if uses_story else "Cloud [1].")
             return WriteStats(1, 1)
 

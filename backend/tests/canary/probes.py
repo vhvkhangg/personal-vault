@@ -14,6 +14,7 @@ import json
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 from django.db.models import Model
 from django.utils import timezone
@@ -58,7 +59,12 @@ PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
 PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 PUBLIC_COLLECTION = "{public_collection}"  # one fixed PUBLIC collection (path)
-PRIVATE_WALLET = "{private_wallet}"  # one fixed PRIVATE source wallet in a ledger POST
+PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
+# Records nothing hides: they cannot be marked NSFW, and PUBLIC mode shows them all. A
+# route that reads them by id has no PRIVATE id of its own to send.
+NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
+    {Platform, Wallet, LedgerEntry, Category, Note, Place, Source, Item, Article, Collection}
+)
 
 
 def _reference_id(collection: str, code: str) -> str:
@@ -105,15 +111,24 @@ class Probe:
     echoes_input: bool = False
 
 
-# Keys of the quick check that differ by design with hidden matches (privacy.md → Dedup).
-CHECK_BY_DESIGN = ("private_exact", "private_similar", "message", "prefill")
+def shown(**values: Any) -> Probe:
+    """A probe of records nothing hides: PRIVATE mode has no canary to show (no positive
+    control), and the answer must not change with the PRIVATE rows of other modules."""
+    return Probe(returns_data=False, differential=True, **values)
+
+
+# Keys of dedup and of the quick check that differ by design with hidden matches
+# (privacy.md → Dedup).
+DEDUP_BY_DESIGN = ("nsfw_exact", "nsfw_similar", "message")
+CHECK_BY_DESIGN = (*DEDUP_BY_DESIGN, "prefill")
 TIKTOK_ID = "01a21afd-4d77-7357-b526-cc329088ca3b"  # seeded (fixed id, people 0003)
 NEW_ACCOUNT = {"names": [{"text": "synthetic", "language": "vi"}], "platform": TIKTOK_ID}
 
 EXPORT_MODULES = tuple(exporter.module for exporter in EXPORTERS.all())
 
-# The exact bytes authorize only the fixed duplicate message. The differential
-# check for this probe compares the specified 400 and 201 in test_canary.py.
+# The same bytes as a hidden entry's picture, added to a PUBLIC entry: a normal upload that
+# says nothing about the other one. Its new id differs on every call, so test_canary.py
+# compares the answers with and without PRIVATE rows.
 PRIVATE_IMAGE_DUPLICATE = Probe(
     endpoint=("POST", "/api/media"),
     path="/api/media",
@@ -137,7 +152,7 @@ ASSISTANT_ENTRY_WORDS = [
         body=json.dumps({"text": word, "scope": kind}),
         returns_data=True,
     )
-    for kind in ("fiction.fiction", "film.film", "location.place")
+    for kind in ("fiction.fiction", "film.film")
     for word in ("reticentname", "Beside", "reticentreview")
 ]
 
@@ -205,6 +220,11 @@ PROBES = [
     ),
     ASSISTANT_MEANING,
     *ASSISTANT_ENTRY_WORDS,
+    shown(
+        endpoint=ASSISTANT_SEARCH,
+        path=ASSISTANT_SEARCH[1],
+        body=json.dumps({"text": "synthetic review", "scope": "location.place"}),
+    ),
     *ASSISTANT_ANSWER_PROBES,
     # Ideaverse is PUBLIC in the canary. Lookup tests exercise chapters from a PRIVATE source.
     Probe(
@@ -241,14 +261,6 @@ PROBES = [
         body='{"is_primary": false}',
         returns_data=True,
         mutates=True,
-    ),
-    Probe(
-        endpoint=("PATCH", "/api/media/{media_id}"),
-        path=f"/api/media/{ID}",
-        body='{"is_private": true}',
-        returns_data=False,
-        mutates=True,
-        differential=True,
     ),
     Probe(
         endpoint=("DELETE", "/api/media/{media_id}"),
@@ -317,35 +329,35 @@ PROBES = [
         path=f"/api/entries/{ID}/names",
         returns_data=True,
     ),
-    # Dedup: by design (brief §4.3) PUBLIC mode may say that *some* private entry has the
-    # name (private_exact / private_similar / message); the match lists must not change.
+    # Dedup: by design (brief §4.3) PUBLIC mode may say that *some* NSFW entry has the name
+    # (nsfw_exact / nsfw_similar / message); the match lists must not change.
     Probe(
         endpoint=("POST", "/api/dedup"),
         path="/api/dedup",
         body='{"text": "' + NAME + '", "all_kinds": true}',
         returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+        differential_ignore=DEDUP_BY_DESIGN,
     ),
     Probe(
         endpoint=("POST", "/api/dedup"),
         path="/api/dedup",
         body='{"text": "' + NAME + '", "kind": "canarytest.canarynote"}',
         returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+        differential_ignore=DEDUP_BY_DESIGN,
     ),
     Probe(
         endpoint=("POST", "/api/dedup"),
         path="/api/dedup",
         body='{"text": "' + NAME + '", "kind": "film.film"}',
         returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+        differential_ignore=DEDUP_BY_DESIGN,
     ),
     Probe(
         endpoint=("POST", "/api/dedup"),
         path="/api/dedup",
         body='{"text": "' + NAME + '", "kind": "fiction.fiction"}',
         returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+        differential_ignore=DEDUP_BY_DESIGN,
     ),
     # Search: every PRIVATE name (and the PRIVATE-only tag's name) as the query, plus a
     # query every note matches, so the differential check sees PUBLIC results that
@@ -459,32 +471,21 @@ PROBES = [
         mutates=True,
         differential=True,
     ),
-    Probe(
-        endpoint=("GET", "/api/entries/{entry_id}/sensitivity"),
-        path=f"/api/entries/{ID}/sensitivity",
-        returns_data=False,  # booleans and enum names only; 404 for every id in PUBLIC mode
-        differential=True,
-    ),
-    Probe(
-        endpoint=("PUT", "/api/entries/{entry_id}/sensitivity"),
-        path=f"/api/entries/{ID}/sensitivity",
-        body='{"nsfw": false, "override": "PUBLIC"}',  # would SHOW a PRIVATE entry if reached
-        returns_data=False,  # a bare 204 or 404
-        mutates=True,
-        differential=True,
-    ),
-    Probe(
-        endpoint=("PUT", "/api/entries/{entry_id}/sensitivity"),
-        path=f"/api/entries/{ID}/sensitivity",
-        body='{"nsfw": true}',  # the hide that PUBLIC mode may do: PRIVATE rows stay untouched
-        returns_data=False,  # a bare 204 or 404
-        mutates=True,
-        differential=True,
+    *(
+        Probe(
+            endpoint=("PUT", "/api/entries/{entry_id}/nsfw"),
+            path=f"/api/entries/{ID}/nsfw",
+            body=body,  # false would SHOW a PRIVATE entry if PUBLIC mode reached it
+            returns_data=False,  # a bare 204, 404, or the fixed text that asks for the PIN
+            mutates=True,
+            differential=True,
+        )
+        for body in ('{"nsfw": false}', '{"nsfw": true}')
     ),
     Probe(
         endpoint=("PUT", "/api/entries/{entry_id}/rating"),
         path=f"/api/entries/{ID}/rating",
-        body='{"rating": 1}',  # a PUBLIC conditional note would turn PRIVATE: refused
+        body='{"rating": 1}',
         returns_data=True,
         mutates=True,
     ),
@@ -524,21 +525,18 @@ PROBES = [
         returns_data=False,  # the new story is PUBLIC; its new id differs on every call
         mutates=True,
     ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/fiction"),
-            path="/api/fiction",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new story {CANARY}", "language": "vi"}],
-                    "format": "text",
-                    **sensitivity,
-                }
-            ),
-            returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
-            mutates=True,
-        )
-        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    Probe(
+        endpoint=("POST", "/api/fiction"),
+        path="/api/fiction",
+        body=json.dumps(
+            {
+                "names": [{"text": f"Synthetic new story {CANARY}", "language": "vi"}],
+                "format": "text",
+                "nsfw": True,
+            }
+        ),
+        returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
+        mutates=True,
     ),
     Probe(
         endpoint=("POST", "/api/search/module"),
@@ -592,22 +590,19 @@ PROBES = [
         returns_data=False,  # the new film is PUBLIC; its new id differs on every call
         mutates=True,
     ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/film"),
-            path="/api/film",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new film {CANARY}", "language": "vi"}],
-                    "format": "movie",
-                    "style": "other",
-                    **sensitivity,
-                }
-            ),
-            returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
-            mutates=True,
-        )
-        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    Probe(
+        endpoint=("POST", "/api/film"),
+        path="/api/film",
+        body=json.dumps(
+            {
+                "names": [{"text": f"Synthetic new film {CANARY}", "language": "vi"}],
+                "format": "movie",
+                "style": "other",
+                "nsfw": True,
+            }
+        ),
+        returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
+        mutates=True,
     ),
     Probe(
         endpoint=("GET", "/api/film/{entry_id}/episodes"),
@@ -664,9 +659,9 @@ PROBES = [
             + '"]}',
         )
     ),
-    # Export: the module list, and every module's file. The default file is PUBLIC
-    # only in both modes (no positive control), so it is checked by the differential;
-    # with `include_private` PRIVATE mode shows the canary and PUBLIC mode is refused.
+    # Export: the module list, and every module's file. The file is PUBLIC only in both
+    # modes (no positive control), so it is checked by the differential; test_canary.py
+    # downloads it with the PIN entered.
     Probe(
         endpoint=("GET", "/api/export"),
         path="/api/export",
@@ -682,14 +677,6 @@ PROBES = [
             differential_masks=(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}",),  # this request's time
         )
         for module in (*EXPORT_MODULES, "nothing")
-    ),
-    *(
-        Probe(
-            endpoint=("GET", "/api/export/{module}"),
-            path=f"/api/export/{module}?include_private=true",
-            returns_data=True,
-        )
-        for module in EXPORT_MODULES
     ),
     # People: lists (each filter, every id as a tag), detail, writes, relationships.
     *(
@@ -714,10 +701,19 @@ PROBES = [
     Probe(
         endpoint=("PATCH", "/api/people/{entry_id}"),
         path=f"/api/people/{ID}",
-        body='{"role": "me"}',  # would make a PUBLIC person PRIVATE, or meet "Chính tôi"
+        body='{"role": "acquaintance"}',  # no role hides a person
+        returns_data=True,
+        mutates=True,
+    ),
+    # "Chính tôi" exists once and is hidden here: PUBLIC mode answers only the fixed text
+    # that an NSFW entry is in the way. Not in the differential by design: without the
+    # hidden one the same request works, as dedup's flags differ by design.
+    Probe(
+        endpoint=("PATCH", "/api/people/{entry_id}"),
+        path=f"/api/people/{ID}",
+        body='{"role": "me"}',
         returns_data=False,
         mutates=True,
-        differential=True,
     ),
     Probe(
         endpoint=("POST", "/api/people"),
@@ -730,25 +726,21 @@ PROBES = [
         endpoint=("POST", "/api/people"),
         path="/api/people",
         body='{"names": [{"text": "synthetic", "language": "vi"}], "role": "me"}',
-        returns_data=False,  # refused in PUBLIC mode before "Chính tôi" is looked for
+        returns_data=False,  # the same fixed text
         mutates=True,
-        differential=True,
     ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/people"),
-            path="/api/people",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new person {CANARY}", "language": "vi"}],
-                    "role": "creator",
-                    **sensitivity,
-                }
-            ),
-            returns_data=True,
-            mutates=True,
-        )
-        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    Probe(
+        endpoint=("POST", "/api/people"),
+        path="/api/people",
+        body=json.dumps(
+            {
+                "names": [{"text": f"Synthetic new person {CANARY}", "language": "vi"}],
+                "role": "creator",
+                "nsfw": True,
+            }
+        ),
+        returns_data=True,
+        mutates=True,
     ),
     *(
         Probe(
@@ -873,7 +865,7 @@ PROBES = [
         path="/api/dedup",
         body='{"text": "' + NAME + '", "kind": "people.person"}',
         returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+        differential_ignore=DEDUP_BY_DESIGN,
     ),
     # Accounts and platforms: lists (each filter on every id of its kind), detail,
     # writes, the identity clash, a person's accounts.
@@ -924,22 +916,19 @@ PROBES = [
         returns_data=False,  # the new account is PUBLIC; its new id differs on every call
         mutates=True,
     ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/accounts"),
-            path="/api/accounts",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new account {CANARY}", "language": "vi"}],
-                    "platform": TIKTOK_ID,
-                    "handle": "synthetic_private",
-                    **sensitivity,
-                }
-            ),
-            returns_data=True,
-            mutates=True,
-        )
-        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    Probe(
+        endpoint=("POST", "/api/accounts"),
+        path="/api/accounts",
+        body=json.dumps(
+            {
+                "names": [{"text": f"Synthetic new account {CANARY}", "language": "vi"}],
+                "platform": TIKTOK_ID,
+                "handle": "synthetic_private",
+                "nsfw": True,
+            }
+        ),
+        returns_data=True,
+        mutates=True,
     ),
     Probe(
         endpoint=("POST", "/api/accounts"),
@@ -954,7 +943,7 @@ PROBES = [
         body=json.dumps({**NEW_ACCOUNT, "external_id": TRASHED_EXTERNAL_ID}),  # in the trash
         # The clash with a hidden account answers only the fixed text (scanned for the
         # canary); not in the differential by design: without the hidden account the
-        # same request creates one, as dedup's private flags differ by design.
+        # same request creates one, as dedup's flags differ by design.
         returns_data=False,
         mutates=True,
     ),
@@ -964,13 +953,13 @@ PROBES = [
         body='{"names": [{"text": "synthetic", "language": "vi"}], "platform": "'
         + ID
         + '", "handle": "x"}',
-        returns_data=False,  # every id as the platform: a hidden one is not found
+        returns_data=False,  # every id as the platform: only a platform's works
         mutates=True,
         targets=(Platform,),
     ),
-    # Follow decisions: the current-decision filter, the history, writes. Cá nhân
-    # accounts end on "unfollowed" (shown in PRIVATE mode: the positive control), Công
-    # khai ones on "followed"; the others must not change with PRIVATE rows.
+    # Follow decisions: the current-decision filter, the history, writes. PRIVATE
+    # accounts end on "unfollowed" (shown in PRIVATE mode: the positive control), PUBLIC
+    # ones on "followed"; the others must not change with PRIVATE rows.
     Probe(
         endpoint=("GET", "/api/accounts"), path="/api/accounts?status=unfollowed", returns_data=True
     ),
@@ -1044,7 +1033,7 @@ PROBES = [
         endpoint=("POST", "/api/accounts/check"),
         path="/api/accounts/check",
         body='{"text": "synthetic_handle", "platform": "' + ID + '"}',
-        returns_data=False,  # every id as the platform: a hidden one is not found
+        returns_data=False,  # every id as the platform: only a platform's works
         differential=True,
         echoes_input=True,
         targets=(Platform,),
@@ -1054,22 +1043,20 @@ PROBES = [
         path=f"/api/people/{ID}/accounts",
         returns_data=True,
     ),
-    Probe(endpoint=("GET", "/api/platforms"), path="/api/platforms", returns_data=True),
-    Probe(
+    # A platform is never hidden, even one only PRIVATE accounts use.
+    shown(endpoint=("GET", "/api/platforms"), path="/api/platforms"),
+    shown(
         endpoint=("POST", "/api/platforms"),
         path="/api/platforms",
         body='{"name": "synthetic platform"}',
-        returns_data=False,  # PRIVATE mode only: refused the same way in PUBLIC mode
         mutates=True,
-        differential=True,
+        differential_ignore=("id",),  # new on every call
     ),
-    Probe(
+    shown(
         endpoint=("PATCH", "/api/platforms/{platform_id}"),
         path=f"/api/platforms/{ID}",
         body='{"name": "synthetic"}',
-        returns_data=False,
         mutates=True,
-        differential=True,
     ),
     Probe(
         endpoint=("POST", "/api/search/module"),
@@ -1082,31 +1069,21 @@ PROBES = [
         path="/api/dedup",
         body='{"text": "' + NAME + '", "kind": "people.account"}',
         returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+        differential_ignore=DEDUP_BY_DESIGN,
     ),
-    # Finance is PRIVATE-only, including writes with real and missing ids.
+    # Finance works without the PIN, including writes with real and missing ids.
     *(
-        Probe(
-            endpoint=("GET", "/api/ledger/report"),
-            path=f"/api/ledger/report{query}",
-            returns_data=returns_data,
-            differential=True,
-        )
-        for query, returns_data in (
-            ("", True),
-            (f"?month={timezone.localdate():%Y-%m}", True),
+        shown(endpoint=("GET", "/api/ledger/report"), path=f"/api/ledger/report{query}")
+        for query in (
+            "",
+            f"?month={timezone.localdate():%Y-%m}",
             # The canary ledger's entries are all in the current month.
-            (f"?month={timezone.localdate().replace(day=1) - timedelta(days=1):%Y-%m}", False),
-            ("?month=2026-13", False),
+            f"?month={timezone.localdate().replace(day=1) - timedelta(days=1):%Y-%m}",
+            "?month=2026-13",
         )
     ),
     *(
-        Probe(
-            endpoint=("GET", "/api/ledger"),
-            path=f"/api/ledger{query}",
-            returns_data=True,
-            targets=targets,
-        )
+        shown(endpoint=("GET", "/api/ledger"), path=f"/api/ledger{query}", targets=targets)
         for query, targets in (
             ("", ()),
             (f"?wallet={ID}", (Wallet,)),
@@ -1119,72 +1096,52 @@ PROBES = [
             ("?limit=1&offset=1", ()),
         )
     ),
-    Probe(
-        endpoint=("POST", "/api/ledger"),
-        path="/api/ledger",
-        body=json.dumps(
-            {
-                "flow": "expense",
-                "wallet": ID,
-                "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
-                "amount": "45000",
-                "note": f"Synthetic new expense {CANARY}",
-            }
-        ),  # The seeded "Ăn uống" category (finance 0002).
-        returns_data=True,
-        mutates=True,
-        targets=(Wallet,),
+    *(
+        shown(
+            endpoint=("POST", "/api/ledger"),
+            path="/api/ledger",
+            body=json.dumps(entry),
+            mutates=True,
+            targets=targets,
+            differential_ignore=("id",),  # new on every call
+        )
+        for entry, targets in (
+            (
+                {
+                    "flow": "expense",
+                    "wallet": ID,
+                    # The seeded "Ăn uống" category (finance 0002).
+                    "category": "01a26cdb-d37f-7551-a269-f33a2b7be60b",
+                    "amount": "45000",
+                },
+                (Wallet,),
+            ),
+            (
+                {
+                    "flow": "transfer",
+                    "wallet": PUBLIC_WALLET,
+                    "to_wallet": ID,
+                    "amount": "100",
+                    "to_amount": "100",
+                },
+                (Wallet,),
+            ),
+            (
+                {"flow": "expense", "wallet": PUBLIC_WALLET, "category": ID, "amount": "45000"},
+                (Category,),
+            ),
+        )
     ),
-    Probe(
-        endpoint=("POST", "/api/ledger"),
-        path="/api/ledger",
-        body=json.dumps(
-            {
-                "flow": "transfer",
-                "wallet": PRIVATE_WALLET,
-                "to_wallet": ID,
-                "amount": "100",
-                "to_amount": "100",
-                "note": f"Synthetic new transfer {CANARY}",
-            }
-        ),
-        returns_data=True,
-        mutates=True,
-        targets=(Wallet,),
-    ),
-    Probe(
-        endpoint=("POST", "/api/ledger"),
-        path="/api/ledger",
-        body=json.dumps(
-            {
-                "flow": "expense",
-                "wallet": PRIVATE_WALLET,
-                "category": ID,
-                "amount": "45000",
-                "note": f"Synthetic expense with a private category {CANARY}",
-            }
-        ),
-        returns_data=True,
-        mutates=True,
-        targets=(Category,),
-    ),
-    Probe(endpoint=("GET", "/api/ledger/{entry_id}"), path=f"/api/ledger/{ID}", returns_data=True),
-    Probe(
+    shown(endpoint=("GET", "/api/ledger/{entry_id}"), path=f"/api/ledger/{ID}"),
+    shown(
         endpoint=("PATCH", "/api/ledger/{entry_id}"),
         path=f"/api/ledger/{ID}",
-        body=json.dumps({"note": f"Synthetic edited expense {CANARY}"}),
-        returns_data=True,
+        body='{"note": "synthetic edited expense"}',
         mutates=True,
     ),
-    Probe(
-        endpoint=("DELETE", "/api/ledger/{entry_id}"),
-        path=f"/api/ledger/{ID}",
-        returns_data=False,
-        mutates=True,
-        differential=True,
-    ),
+    shown(endpoint=("DELETE", "/api/ledger/{entry_id}"), path=f"/api/ledger/{ID}", mutates=True),
     *(
-        Probe(endpoint=("GET", "/api/wallets"), path=f"/api/wallets{query}", returns_data=True)
+        shown(endpoint=("GET", "/api/wallets"), path=f"/api/wallets{query}")
         for query in (
             "",
             "?type=cash",
@@ -1193,148 +1150,131 @@ PROBES = [
             f"?tags={ID}",
         )
     ),
-    Probe(
-        endpoint=("GET", "/api/wallets/{entry_id}"), path=f"/api/wallets/{ID}", returns_data=True
-    ),
-    Probe(
+    shown(endpoint=("GET", "/api/wallets/{entry_id}"), path=f"/api/wallets/{ID}"),
+    shown(
         endpoint=("POST", "/api/wallets"),
         path="/api/wallets",
         body=json.dumps(
             {
-                "names": [{"text": f"Synthetic new wallet {CANARY}", "language": "en"}],
+                "names": [{"text": "Synthetic new wallet", "language": "en"}],
                 "wallet_type": "cash",
                 "currency": VND_ID,
                 "opening_balance": "10",
             }
         ),
-        returns_data=True,
         mutates=True,
+        # New on every call: the row's id and times, and the ids of its names.
+        differential_ignore=("id", "names", "created_at", "updated_at"),
     ),
-    Probe(
+    shown(
         endpoint=("PATCH", "/api/wallets/{entry_id}"),
         path=f"/api/wallets/{ID}",
         body='{"closed": true}',
-        returns_data=True,
         mutates=True,
+        differential_ignore=("updated_at",),  # the time of this request, not data
     ),
     *(
-        Probe(
-            endpoint=("GET", "/api/categories"), path=f"/api/categories{query}", returns_data=True
-        )
+        shown(endpoint=("GET", "/api/categories"), path=f"/api/categories{query}")
         for query in ("", "?flow=expense", "?flow=income")
     ),
-    Probe(
+    shown(
         endpoint=("POST", "/api/categories"),
         path="/api/categories",
-        body=json.dumps(
-            {"name": f"Synthetic new category {CANARY}", "flow": "expense", "parent": ID}
-        ),
-        returns_data=True,
+        body=json.dumps({"name": "Synthetic new category", "flow": "expense", "parent": ID}),
         mutates=True,
         targets=(Category,),
+        differential_ignore=("id",),  # new on every call
     ),
-    Probe(
+    shown(
         endpoint=("PATCH", "/api/categories/{category_id}"),
         path=f"/api/categories/{ID}",
         body='{"parent": null}',
-        returns_data=True,
         mutates=True,
     ),
-    Probe(
+    shown(
         endpoint=("DELETE", "/api/categories/{category_id}"),
         path=f"/api/categories/{ID}",
-        returns_data=False,
         mutates=True,
-        differential=True,
     ),
-    Probe(
-        endpoint=("POST", "/api/search/module"),
-        path="/api/search/module",
-        body='{"text": "synthetic wallet reserve", "module": "finance"}',
-        returns_data=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/dedup"),
-        path="/api/dedup",
-        body='{"text": "' + NAME + '", "kind": "finance.wallet"}',
-        returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
+    # Every PRIVATE name asked for in a kind that has no hidden entry: no match to show,
+    # but the flags cover every kind (vault `find_duplicates`), so they differ by design.
+    *(
+        shown(
+            endpoint=("POST", "/api/dedup"),
+            path="/api/dedup",
+            body=json.dumps({"text": NAME, "kind": kind}),
+            differential_ignore=DEDUP_BY_DESIGN,
+        )
+        for kind in (
+            "finance.wallet",
+            "knowledge.note",
+            "collection.collection",
+            "location.place",
+            "feed.source",
+            "feed.article",
+        )
     ),
     *(
-        Probe(endpoint=("GET", "/api/notes"), path=f"/api/notes{query}", returns_data=True)
+        shown(
+            endpoint=("POST", "/api/search/module"),
+            path="/api/search/module",
+            body=json.dumps({"text": text, "module": module}),
+        )
+        for module, text in (
+            ("finance", "synthetic wallet reserve"),
+            ("knowledge", "synthetic kitchen guide"),
+            ("collection", "synthetic winter anthology"),
+            ("location", "synthetic review"),
+            ("location", "xuân hương"),
+            ("feed", "synthetic rss"),
+            ("feed", "synthetic feed summary"),
+            ("feed", "feed-items.test"),
+        )
+    ),
+    *(
+        shown(endpoint=("GET", path), path=f"{path}{query}")
+        for path in ("/api/notes", "/api/collections")
         for query in ("", "?favorite=true", f"?tags={ID}", f"?tags={SHARED_TAG_ID}&tags={ID}")
     ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/notes"),
-            path="/api/notes",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new note {CANARY}", "language": "en"}],
-                    "body": f"synthetic new body {CANARY}",
-                    **sensitivity,
-                }
-            ),
-            returns_data=True,
-            mutates=True,
-        )
-        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    shown(
+        endpoint=("POST", "/api/notes"),
+        path="/api/notes",
+        body=json.dumps(
+            {
+                "names": [{"text": "Synthetic new note", "language": "en"}],
+                "body": "synthetic new body",
+            }
+        ),
+        mutates=True,
+        differential_ignore=("id",),  # new on every call
     ),
-    Probe(endpoint=("GET", "/api/notes/{entry_id}"), path=f"/api/notes/{ID}", returns_data=True),
-    Probe(
+    shown(endpoint=("GET", "/api/notes/{entry_id}"), path=f"/api/notes/{ID}"),
+    shown(
         endpoint=("PATCH", "/api/notes/{entry_id}"),
         path=f"/api/notes/{ID}",
         body='{"body": "synthetic changed body"}',
-        returns_data=True,
         mutates=True,
     ),
-    Probe(
-        endpoint=("POST", "/api/search/module"),
-        path="/api/search/module",
-        body='{"text": "synthetic kitchen guide", "module": "knowledge"}',
-        returns_data=True,
+    shown(
+        endpoint=("POST", "/api/collections"),
+        path="/api/collections",
+        body=json.dumps(
+            {
+                "names": [{"text": "Synthetic new collection", "language": "en"}],
+                "description": "synthetic new description",
+            }
+        ),
+        mutates=True,
+        differential_ignore=("id",),  # new on every call
     ),
-    Probe(
-        endpoint=("POST", "/api/dedup"),
-        path="/api/dedup",
-        body='{"text": "' + NAME + '", "kind": "knowledge.note"}',
-        returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
-    ),
-    *(
-        Probe(
-            endpoint=("GET", "/api/collections"), path=f"/api/collections{query}", returns_data=True
-        )
-        for query in ("", "?favorite=true", f"?tags={ID}", f"?tags={SHARED_TAG_ID}&tags={ID}")
-    ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/collections"),
-            path="/api/collections",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new collection {CANARY}", "language": "en"}],
-                    "description": f"synthetic new description {CANARY}",
-                    **sensitivity,
-                }
-            ),
-            returns_data=True,
-            mutates=True,
-        )
-        for sensitivity in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
-    ),
-    Probe(
-        endpoint=("GET", "/api/collections/{entry_id}"),
-        path=f"/api/collections/{ID}",
-        returns_data=True,
-    ),
-    Probe(
+    shown(endpoint=("GET", "/api/collections/{entry_id}"), path=f"/api/collections/{ID}"),
+    shown(
         endpoint=("PATCH", "/api/collections/{entry_id}"),
         path=f"/api/collections/{ID}",
         body='{"description": "synthetic changed description"}',
-        returns_data=True,
         mutates=True,
     ),
+    # A collection is never hidden; an item of it is when its entry is.
     Probe(
         endpoint=("GET", "/api/collections/{entry_id}/items"),
         path=f"/api/collections/{ID}/items",
@@ -1379,19 +1319,6 @@ PROBES = [
         returns_data=False,
         differential=True,
         mutates=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/search/module"),
-        path="/api/search/module",
-        body='{"text": "synthetic winter anthology", "module": "collection"}',
-        returns_data=True,
-    ),
-    Probe(
-        endpoint=("POST", "/api/dedup"),
-        path="/api/dedup",
-        body='{"text": "' + NAME + '", "kind": "collection.collection"}',
-        returns_data=True,
-        differential_ignore=("private_exact", "private_similar", "message"),
     ),
     Probe(
         endpoint=("GET", "/api/canary-test/notes"),
@@ -1441,7 +1368,7 @@ PROBES = [
         leaky=True,
     ),
     *(
-        Probe(endpoint=("GET", "/api/places"), path=f"/api/places{query}", returns_data=True)
+        shown(endpoint=("GET", "/api/places"), path=f"/api/places{query}")
         for query in (
             "",
             "?type=food&status=visited",
@@ -1451,57 +1378,32 @@ PROBES = [
             f"?tags={ID}",
         )
     ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/places"),
-            path="/api/places",
-            body=json.dumps(
-                {
-                    "names": [{"text": f"Synthetic new place {CANARY}", "language": "en"}],
-                    "street": f"Synthetic new street {CANARY}",
-                    "review": f"Synthetic new review {CANARY}",
-                    **flags,
-                }
-            ),
-            returns_data=True,
-            mutates=True,
-            differential_ignore=("id",),
-        )
-        for flags in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+    shown(
+        endpoint=("POST", "/api/places"),
+        path="/api/places",
+        body=json.dumps(
+            {
+                "names": [{"text": "Synthetic new place", "language": "en"}],
+                "street": "Synthetic new street",
+                "review": "Synthetic new review",
+            }
+        ),
+        mutates=True,
+        differential_ignore=("id",),  # new on every call
     ),
-    Probe(endpoint=("GET", "/api/places/{entry_id}"), path=f"/api/places/{ID}", returns_data=True),
-    Probe(
+    shown(endpoint=("GET", "/api/places/{entry_id}"), path=f"/api/places/{ID}"),
+    shown(
         endpoint=("PATCH", "/api/places/{entry_id}"),
         path=f"/api/places/{ID}",
         body='{"status": "want"}',
-        returns_data=True,
         mutates=True,
     ),
     *(
-        Probe(
-            endpoint=("POST", "/api/search/module"),
-            path="/api/search/module",
-            body=json.dumps({"text": text, "module": "location"}),
-            returns_data=True,
-        )
-        for text in ("synthetic review", "xuân hương")
-    ),
-    Probe(
-        endpoint=("POST", "/api/dedup"),
-        path="/api/dedup",
-        body='{"text": "' + NAME + '", "kind": "location.place"}',
-        returns_data=True,
-        differential_ignore=CHECK_BY_DESIGN,
-    ),
-    *(
         probe
-        for path, kind in (
-            ("/api/feed/sources", "feed.source"),
-            ("/api/feed/articles", "feed.article"),
-        )
+        for path in ("/api/feed/sources", "/api/feed/articles")
         for probe in (
             *(
-                Probe(endpoint=("GET", path), path=f"{path}{query}", returns_data=True)
+                shown(endpoint=("GET", path), path=f"{path}{query}")
                 for query in (
                     "",
                     "?favorite=true",
@@ -1509,79 +1411,51 @@ PROBES = [
                     f"?tags={SHARED_TAG_ID}&tags={ID}",
                 )
             ),
-            *(
-                Probe(
-                    endpoint=("POST", path),
-                    path=path,
-                    body=json.dumps(
-                        {
-                            "names": [
-                                {"text": f"Synthetic added {kind} {CANARY}", "language": "en"}
-                            ],
-                            "url": f"https://added-feed.test/{CANARY}",
-                            **flags,
-                        }
-                    ),
-                    returns_data=True,
-                    mutates=True,
-                    differential_ignore=("id",),
-                )
-                for flags in ({"nsfw": True}, {"sensitivity_override": "PRIVATE"})
+            shown(
+                endpoint=("POST", path),
+                path=path,
+                body=json.dumps(
+                    {
+                        "names": [{"text": "Synthetic added feed", "language": "en"}],
+                        "url": "https://added-feed.test/new",
+                    }
+                ),
+                mutates=True,
+                differential_ignore=("id",),  # new on every call
             ),
-            Probe(endpoint=("GET", f"{path}/{{entry_id}}"), path=f"{path}/{ID}", returns_data=True),
-            Probe(
+            shown(endpoint=("GET", f"{path}/{{entry_id}}"), path=f"{path}/{ID}"),
+            shown(
                 endpoint=("PATCH", f"{path}/{{entry_id}}"),
                 path=f"{path}/{ID}",
                 body='{"url": "https://edited-feed.test/new"}',
-                returns_data=True,
                 mutates=True,
-            ),
-            Probe(
-                endpoint=("POST", "/api/dedup"),
-                path="/api/dedup",
-                body=json.dumps({"text": NAME, "kind": kind}),
-                returns_data=True,
-                differential_ignore=CHECK_BY_DESIGN,
             ),
         )
     ),
-    Probe(endpoint=("GET", "/api/feed/items"), path="/api/feed/items", returns_data=True),
-    Probe(
+    shown(endpoint=("GET", "/api/feed/items"), path="/api/feed/items"),
+    shown(
         endpoint=("GET", "/api/feed/items"),
         path=f"/api/feed/items?source={ID}",
-        returns_data=True,
         targets=(Source,),
     ),
-    Probe(
+    shown(
         endpoint=("POST", "/api/feed/items/save"),
         path="/api/feed/items/save",
         body=json.dumps({"item_ids": [ID]}),
         mutates=True,
         targets=(Item,),
         # The UUID is new on each rolled-back save; the message still has the saved count.
-        differential=True,
         differential_ignore=("saved",),
-        returns_data=False,
     ),
     *(
-        Probe(
+        shown(
             endpoint=("POST", "/api/feed/fetch"),
             path="/api/feed/fetch",
             body=json.dumps({"source_ids": ids}),
             mutates=True,
-            returns_data=True,
             targets=(Source,),
         )
         for ids in ([], [ID])
-    ),
-    *(
-        Probe(
-            endpoint=("POST", "/api/search/module"),
-            path="/api/search/module",
-            body=json.dumps({"text": text, "module": "feed"}),
-            returns_data=True,
-        )
-        for text in ("synthetic rss", "synthetic feed summary", "canary-private.test")
     ),
     Probe(
         endpoint=("GET", "/api/provinces/{province_id}/wards"),
@@ -1613,12 +1487,12 @@ PROBES = [
 # of every other kind (cross-kind ids must still look missing). Keeps the scan's cost
 # growing per module, not per module squared. Exact routes only: a new route gets
 # every id until it is listed here, and a listed probe must reach PRIVATE ids of its
-# targets (`scan.probe_ids` checks it).
+# targets, or any id of a `NEVER_HIDDEN` one (`scan.probe_ids` checks it).
 ENTRY_ROUTES = (
     "/api/entries/{entry_id}", "/api/entries/{entry_id}/names", "/api/entries/{entry_id}/tags",
     "/api/entries/{entry_id}/tags/{tag_id}", "/api/entries/{entry_id}/trash",
     "/api/entries/{entry_id}/rating", "/api/entries/{entry_id}/favorite",
-    "/api/entries/{entry_id}/sensitivity", "/api/trash/{entry_id}",
+    "/api/entries/{entry_id}/nsfw", "/api/trash/{entry_id}",
     "/api/trash/{entry_id}/restore",
 )  # fmt: skip
 ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {

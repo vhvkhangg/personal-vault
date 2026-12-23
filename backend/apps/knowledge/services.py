@@ -10,7 +10,7 @@ from apps.knowledge import selectors
 from apps.knowledge.models import NOTE_BODY_MAX, Note
 from apps.vault import services as vault
 from apps.vault.selectors import VaultError
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from shared.text import clean_multiline
 
 
@@ -34,17 +34,9 @@ def create_note(
     now: datetime,
     names: Sequence[vault.NewName],
     body: str = "",
-    nsfw: bool = False,
-    sensitivity_override: Sensitivity | None = None,
 ) -> Note:
     entry_id = vault.create_named_entry(
-        Note,
-        mode=mode,
-        now=now,
-        names=names,
-        body=clean_body(body),
-        nsfw=nsfw,
-        sensitivity_override=sensitivity_override,
+        Note, mode=mode, now=now, names=names, body=clean_body(body)
     )
     return selectors.get_note(entry_id, mode=mode)
 
@@ -62,5 +54,4 @@ def update_note(
     if note.body != body:
         note.body = body
         vault.save_with_stamp(note, now=now, fields=["body"])
-        vault.ensure_still_visible(entry_id, mode=mode)
     return note

@@ -13,14 +13,11 @@ from apps.media.services.pictures import (
     MAX_UPLOAD_SIZE,
     Picture,
     add_media,
-    change_media,
-    check_primary_and_private,
     check_upload_size,
     delete_media,
     picture_problem,
     read_picture,
     set_primary,
-    set_private,
 )
 
 __all__ = [
@@ -29,8 +26,6 @@ __all__ = [
     "MAX_UPLOAD_SIZE",
     "Picture",
     "add_media",
-    "change_media",
-    "check_primary_and_private",
     "check_upload_size",
     "delete_media",
     "keep_keys",
@@ -40,6 +35,5 @@ __all__ = [
     "picture_problem",
     "read_picture",
     "set_primary",
-    "set_private",
     "small_path",
 ]

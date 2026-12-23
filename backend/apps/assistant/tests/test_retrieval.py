@@ -153,6 +153,7 @@ def test_tags_use_whole_words_and_and_filter_for_entries_only(tmp_path: Path) ->
 def test_same_named_tags_in_separate_groups_are_alternatives_for_one_name() -> None:
     from apps.assistant.retrieval import gather_sources
 
+    unused = Tag.objects.get(name="HE")  # seeded, on no entry: a tag of that name like any other
     first = services.create_group(mode=PRIVATE, name="Synthetic group one", position=100)
     second = services.create_group(mode=PRIVATE, name="Synthetic group two", position=101)
     hidden_group = services.create_group(mode=PRIVATE, name="Synthetic group three", position=99)
@@ -183,7 +184,7 @@ def test_same_named_tags_in_separate_groups_are_alternatives_for_one_name() -> N
 
     assert result.tags == ("Cổ Trang", "HE")
     assert {source.id for source in result.sources} == {one.pk, two.pk}
-    assert result.tag_ids == {he_first.pk, he_second.pk, period.pk}
+    assert result.tag_ids == {unused.pk, he_first.pk, he_second.pk, period.pk}
 
 
 def test_page_reserves_two_section_chunks_then_five_page_chunks_and_related(tmp_path: Path) -> None:

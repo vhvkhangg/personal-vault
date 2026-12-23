@@ -3,7 +3,6 @@
 import pytest
 from django.test import Client
 
-from apps.vault.admin import SHOWN_IN_BOTH_MODES
 from apps.vault.models import Country, Currency
 from tests.helpers import change_token, make_owner_client, unlock
 
@@ -93,10 +92,3 @@ def test_an_empty_name_is_a_form_error(admin_client: Client) -> None:
     assert response.status_code == 200
     vietnam.refresh_from_db()
     assert vietnam.name_vi == "Việt Nam"
-
-
-@pytest.mark.django_db
-def test_admin_says_the_edits_show_in_public_mode(admin_client: Client) -> None:
-    vietnam = Country.objects.get(code="VN")
-    page = admin_client.get(f"/admin/vault/country/{vietnam.pk}/change/").content.decode()
-    assert page.count(SHOWN_IN_BOTH_MODES) == 3  # names and "thường dùng"

@@ -29,11 +29,6 @@ class PersonRole(models.TextChoices):
     ME = "me", "Chính tôi"
 
 
-# Roles PUBLIC by default (brief §6.1); "Chính tôi" may never be pinned PUBLIC.
-PUBLIC_ROLES = (PersonRole.CREATOR, PersonRole.PUBLIC_FIGURE)
-PINNABLE_ROLES = (PersonRole.CREATOR, PersonRole.PUBLIC_FIGURE, PersonRole.ACQUAINTANCE)
-
-
 class Gender(models.TextChoices):
     MALE = "male", "Nam"
     FEMALE = "female", "Nữ"
@@ -127,7 +122,7 @@ class Person(Entry):
 class Relationship(models.Model):
     """A link between two people, with no direction: stored with the smaller id first.
 
-    Not an entry: it has no sensitivity of its own and shows only when both people do
+    Not an entry: it has no NSFW mark of its own and shows only when both people do
     (`vault.selectors.visible_links`).
     """
 
@@ -169,7 +164,7 @@ class Relationship(models.Model):
         ]
 
     def __str__(self) -> str:
-        return str(self.id)  # the id only: names of PRIVATE people must not reach logs
+        return str(self.id)  # the id only: names of NSFW people must not reach logs
 
 
 PLATFORM_NAME_MAX_LENGTH = 50
@@ -179,8 +174,8 @@ URL_MAX_LENGTH = 500
 
 
 class Platform(models.Model):
-    """A social-media platform: a list, not an entry. Seeded rows have fixed ids (both
-    machines create the same rows); the owner adds more in PRIVATE mode."""
+    """A social-media platform: a list, not an entry, so never hidden. Seeded rows have
+    fixed ids (both machines create the same rows); the owner adds more."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     name = models.CharField(
@@ -200,8 +195,7 @@ class Platform(models.Model):
 
 
 class Account(Entry):
-    """A social-media account. Công khai / Cá nhân is its sensitivity (PUBLIC by default;
-    Cá nhân through an override or NSFW), not a field of its own."""
+    """A social-media account, with the person behind it when known."""
 
     platform = models.ForeignKey(
         Platform, on_delete=models.PROTECT, related_name="+", verbose_name="nền tảng"
@@ -278,8 +272,8 @@ class FollowStatus(models.TextChoices):
 
 
 class FollowDecision(models.Model):
-    """One decision about following an account: a child record that follows the account's
-    sensitivity. The newest one (date, then id, which grows with time) is the current."""
+    """One decision about following an account: a child record, hidden with its account.
+    The newest one (date, then id, which grows with time) is the current."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     account = models.ForeignKey(
@@ -310,7 +304,7 @@ class FollowDecision(models.Model):
         verbose_name_plural = "quyết định follow"
 
     def __str__(self) -> str:
-        return str(self.id)  # the id only: reasons of a Cá nhân account must not reach logs
+        return str(self.id)  # the id only: reasons of an NSFW account must not reach logs
 
 
 CHARACTER_MAX_LENGTH = 100

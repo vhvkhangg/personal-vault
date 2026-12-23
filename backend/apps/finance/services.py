@@ -1,4 +1,5 @@
-"""Finance writes, with mode checked before every lookup."""
+"""Finance writes. Nothing here is NSFW, so every write works without the PIN; `mode` is
+taken only where a wallet or a reference row is looked up through a mode-aware selector."""
 
 import unicodedata
 from collections.abc import Mapping, Sequence
@@ -48,10 +49,6 @@ LEDGER_FIELDS = (
     "occurred_on",
     "note",
 )
-
-
-class FinanceNeedsPrivateMode(vault_reads.VaultError):
-    public_message = "Mở khóa chế độ riêng tư (PIN) để dùng phần Tài chính."
 
 
 class InvalidWalletValue(vault_reads.VaultError):
@@ -177,11 +174,6 @@ class CategoryHasEntries(vault_reads.VaultError):
     )
 
 
-def _require_private(mode: PrivacyMode) -> None:
-    if mode is not PrivacyMode.PRIVATE:
-        raise FinanceNeedsPrivateMode
-
-
 def _currency(currency_id: object, *, mode: PrivacyMode) -> Currency:
     if not isinstance(currency_id, UUID):
         raise InvalidWalletValue
@@ -235,7 +227,6 @@ def create_wallet(
     *, mode: PrivacyMode, now: datetime, names: Sequence[vault.NewName], wallet_type: WalletType,
     currency_id: UUID, opening_balance: str, opened_on: date | None = None, note: str = '',
 ) -> Wallet:  # fmt: skip
-    _require_private(mode)
     currency = _currency(currency_id, mode=mode)
     entry_id = vault.create_named_entry(
         Wallet, mode=mode, now=now, names=names, wallet_type=_wallet_type(wallet_type),
@@ -248,19 +239,16 @@ def create_wallet(
 
 
 def check_wallet_delete(wallet_id: UUID) -> None:
-    if selectors.wallet_has_entries(wallet_id, mode=PrivacyMode.PRIVATE):
+    if selectors.wallet_has_entries(wallet_id):
         raise WalletHasEntries
 
 
-def check_wallet_entry_guards(
-    wallet: Wallet, *, mode: PrivacyMode, currency_id: UUID, opened_on: date
-) -> None:
-    _require_private(mode)
+def check_wallet_entry_guards(wallet: Wallet, *, currency_id: UUID, opened_on: date) -> None:
     if currency_id != wallet.currency_id:
         raise WalletCurrencyFixed
     if opened_on == wallet.opened_on:
         return
-    earliest = selectors.wallet_entry_dates(wallet.pk, mode=mode)
+    earliest = selectors.wallet_entry_dates(wallet.pk)
     if earliest is not None and opened_on > earliest:
         raise WalletStartAfterEntries
 
@@ -269,7 +257,6 @@ def check_wallet_entry_guards(
 def update_wallet(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Wallet:
-    _require_private(mode)
     wallet = selectors.get_wallet(entry_id, mode=mode)
     if not changes:
         return wallet
@@ -281,7 +268,7 @@ def update_wallet(
     opened_on = (
         check_opened_on(changes["opened_on"]) if "opened_on" in changes else wallet.opened_on
     )
-    check_wallet_entry_guards(wallet, mode=mode, currency_id=currency.pk, opened_on=opened_on)
+    check_wallet_entry_guards(wallet, currency_id=currency.pk, opened_on=opened_on)
     fields = list(changes)
     if "opening_balance" in changes:
         wallet.opening_balance = check_opening_balance(
@@ -303,10 +290,9 @@ def update_wallet(
 
 
 def check_category_parent(
-    *, mode: PrivacyMode, flow: str, parent_id: object, category_id: UUID | None = None,
-) -> Category | None:  # fmt: skip
+    *, flow: str, parent_id: object, category_id: UUID | None = None
+) -> Category | None:
     """Resolve and validate a parent against the current tree for local and sync writes."""
-    _require_private(mode)
     if flow not in CategoryFlow.values or (
         parent_id is not None and not isinstance(parent_id, UUID)
     ):
@@ -315,13 +301,13 @@ def check_category_parent(
         return None
     if parent_id == category_id:
         raise InvalidCategoryParent
-    parent = selectors.get_category(parent_id, mode=mode)
+    parent = selectors.get_category(parent_id)
     if (
         parent.parent_id is not None
         or parent.flow != flow
         or (
             category_id is not None
-            and selectors.category_rows(mode=mode).filter(parent_id=category_id).exists()
+            and selectors.category_rows().filter(parent_id=category_id).exists()
         )
     ):
         raise InvalidCategoryParent
@@ -329,18 +315,16 @@ def check_category_parent(
 
 
 def _category_fields(
-    name: object, *, mode: PrivacyMode, flow: str, parent_id: object, exclude: UUID | None,
-) -> tuple[str, str, Category | None]:  # fmt: skip
+    name: object, *, flow: str, parent_id: object, exclude: UUID | None
+) -> tuple[str, str, Category | None]:
     if not isinstance(name, str):
         raise InvalidCategoryName
     cleaned = unicodedata.normalize("NFC", name).strip()
     normalized = vault.normalized_if_valid(cleaned, max_length=CATEGORY_NAME_MAX_LENGTH)
     if normalized is None:
         raise InvalidCategoryName
-    parent = check_category_parent(mode=mode, flow=flow, parent_id=parent_id, category_id=exclude)
-    siblings = selectors.category_rows(mode=mode).filter(
-        flow=flow, parent=parent, normalized=normalized
-    )
+    parent = check_category_parent(flow=flow, parent_id=parent_id, category_id=exclude)
+    siblings = selectors.category_rows().filter(flow=flow, parent=parent, normalized=normalized)
     if exclude is not None:
         siblings = siblings.exclude(pk=exclude)
     if siblings.exists():
@@ -349,20 +333,16 @@ def _category_fields(
 
 
 def check_category_name(
-    name: str, *, mode: PrivacyMode, flow: str, parent_id: UUID | None, exclude: UUID | None = None,
-) -> str:  # fmt: skip
+    name: str, *, flow: str, parent_id: UUID | None, exclude: UUID | None = None
+) -> str:
     """Check the admin form using the same rules as the write transaction."""
-    _require_private(mode)
-    return _category_fields(name, mode=mode, flow=flow, parent_id=parent_id, exclude=exclude)[0]
+    return _category_fields(name, flow=flow, parent_id=parent_id, exclude=exclude)[0]
 
 
 @transaction.atomic
-def create_category(
-    *, mode: PrivacyMode, name: str, flow: str, parent_id: UUID | None = None,
-) -> Category:  # fmt: skip
-    _require_private(mode)
+def create_category(*, name: str, flow: str, parent_id: UUID | None = None) -> Category:
     cleaned, normalized, parent = _category_fields(
-        name, mode=mode, flow=flow, parent_id=parent_id, exclude=None
+        name, flow=flow, parent_id=parent_id, exclude=None
     )
     category = Category(name=cleaned, normalized=normalized, flow=flow, parent=parent)
     try:
@@ -373,17 +353,14 @@ def create_category(
 
 
 @transaction.atomic
-def update_category(
-    category_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, object]
-) -> Category:
-    _require_private(mode)
-    category = selectors.get_category(category_id, mode=mode)
+def update_category(category_id: UUID, *, changes: Mapping[str, object]) -> Category:
+    category = selectors.get_category(category_id)
     if not changes:
         return category
     if changes.keys() - set(CATEGORY_FIELDS):
         raise InvalidCategoryValue
     category.name, category.normalized, category.parent = _category_fields(
-        changes.get('name', category.name), mode=mode, flow=category.flow,
+        changes.get('name', category.name), flow=category.flow,
         parent_id=changes.get('parent', category.parent_id), exclude=category.pk,
     )  # fmt: skip
     try:
@@ -394,10 +371,9 @@ def update_category(
 
 
 @transaction.atomic
-def delete_category(category_id: UUID, *, mode: PrivacyMode) -> None:
-    _require_private(mode)
-    category = selectors.get_category(category_id, mode=mode)
-    if selectors.category_rows(mode=mode).filter(parent_id=category_id).exists():
+def delete_category(category_id: UUID) -> None:
+    category = selectors.get_category(category_id)
+    if selectors.category_rows().filter(parent_id=category_id).exists():
         raise CategoryInUse
     try:
         vault.delete_record(category)
@@ -451,13 +427,10 @@ def _checked_entry(
     values: Mapping[str, object],
     previous: LedgerEntry | None = None,
 ) -> _LedgerValues:
-    _require_private(mode)
     wallet = selectors.get_wallet(_ledger_id(values["wallet"]), mode=mode)
     dest_id, category_id = values["to_wallet"], values["category"]
     to_wallet = None if dest_id is None else selectors.get_wallet(_ledger_id(dest_id), mode=mode)
-    category = (
-        None if category_id is None else selectors.get_category(_ledger_id(category_id), mode=mode)
-    )
+    category = None if category_id is None else selectors.get_category(_ledger_id(category_id))
     _require_open_wallets(wallet, to_wallet)
     if previous is not None:
         _require_open_wallets(previous.wallet, previous.to_wallet)
@@ -550,7 +523,6 @@ def check_ledger_entry(
     *, mode: PrivacyMode, now: datetime, values: Mapping[str, object], entry_id: UUID | None = None
 ) -> None:
     """Validate the admin form with the same rules as the write transaction."""
-    _require_private(mode)
     if entry_id is None:
         _checked_entry(mode=mode, now=now, values=values)
     elif values:
@@ -577,7 +549,6 @@ def create_ledger_entry(
 def update_ledger_entry(
     entry_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> LedgerEntry:
-    _require_private(mode)
     entry = selectors.get_ledger_entry(entry_id, mode=mode)
     if not changes:
         return entry
@@ -594,14 +565,12 @@ def update_ledger_entry(
     return entry
 
 
-def check_ledger_delete(entry: LedgerEntry, *, mode: PrivacyMode) -> None:
-    _require_private(mode)
+def check_ledger_delete(entry: LedgerEntry) -> None:
     _require_open_wallets(entry.wallet, entry.to_wallet)
 
 
 @transaction.atomic
 def delete_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
-    _require_private(mode)
     entry = selectors.get_ledger_entry(entry_id, mode=mode)
-    check_ledger_delete(entry, mode=mode)
+    check_ledger_delete(entry)
     vault.delete_record(entry)

@@ -7,7 +7,8 @@ from apps.feed.adapters import FetchAnswer, FetchFailed
 from apps.feed.models import Article, Source
 from apps.vault.models import NameLanguage
 from apps.vault.services import NewName
-from shared.privacy import PrivacyMode, Sensitivity
+from apps.vault.tests.factories import force_nsfw
+from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 12, 15, 2, 30, tzinfo=UTC)
 FEED_URL = "https://example.test/feed"
@@ -51,20 +52,25 @@ class FakeFetcher:
 
 
 def source(
-    *, url: str = FEED_URL, name: str = "Nguồn thử", nsfw: bool = False,
-    override: Sensitivity | None = None, now: datetime = T0,
-) -> Source:  # fmt: skip
-    return services.create_source(
-        mode=PrivacyMode.PRIVATE, now=now, names=[NewName(name, NameLanguage.VI)],
-        url=url, nsfw=nsfw, sensitivity_override=override,
-    )  # fmt: skip
+    *, url: str = FEED_URL, name: str = "Nguồn thử", nsfw: bool = False, now: datetime = T0
+) -> Source:
+    """`nsfw` forces the mark on the row: no service gives it to a feed entry."""
+    row = services.create_source(
+        mode=PrivacyMode.PUBLIC, now=now, names=[NewName(name, NameLanguage.VI)], url=url
+    )
+    if nsfw:
+        force_nsfw(row)
+    return row
 
 
 def article(
-    *, url: str = ARTICLE_URL, name: str = "Bài đã giữ", summary: str = "",
-    override: Sensitivity | None = None, now: datetime = T0,
+    *, url: str = ARTICLE_URL, name: str = "Bài đã giữ", summary: str = "", nsfw: bool = False,
+    now: datetime = T0,
 ) -> Article:  # fmt: skip
-    return services.create_article(
-        mode=PrivacyMode.PRIVATE, now=now, names=[NewName(name, NameLanguage.VI)],
-        url=url, summary=summary, published_at=None, sensitivity_override=override,
+    row = services.create_article(
+        mode=PrivacyMode.PUBLIC, now=now, names=[NewName(name, NameLanguage.VI)],
+        url=url, summary=summary, published_at=None,
     )  # fmt: skip
+    if nsfw:
+        force_nsfw(row)
+    return row

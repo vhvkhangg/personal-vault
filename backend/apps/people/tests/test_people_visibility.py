@@ -1,4 +1,4 @@
-"""What PUBLIC mode may see of people and their links (docs/modules/people.md → Privacy)."""
+"""What PUBLIC mode may see of people and their links: only NSFW hides (docs/privacy.md)."""
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -7,67 +7,111 @@ from hypothesis import strategies as st
 from apps.people import selectors, services
 from apps.people.models import Person, PersonRole, Relationship
 from apps.people.selectors import ENDS
-from apps.people.services import PersonDetails
+from apps.people.services import HiddenMeExists, OnlyOneMe, PersonDetails
 from apps.people.tests.factories import PRIVATE, T0, link, make_person
 from apps.vault.models import Entry, NameLanguage
-from apps.vault.selectors import EntryNotFound, NotFoundError, visible, visible_links
-from apps.vault.services import (
-    NewName,
-    PrivateRecordNeedsPrivateMode,
-    PublicModeCanOnlyHide,
-    trash_entry,
+from apps.vault.selectors import (
+    NSFW_EXACT_MESSAGE,
+    EntryNotFound,
+    NotFoundError,
+    search_module,
+    visible,
+    visible_links,
 )
+from apps.vault.services import NewName, NsfwNeedsPin, trash_entry
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
-PUBLIC_ROLES = {PersonRole.CREATOR, PersonRole.PUBLIC_FIGURE}
 
 
-def shown(person: Person) -> bool:
-    return visible(Entry.objects.filter(pk=person.pk), mode=PUBLIC).exists()
+@pytest.mark.parametrize("role", list(PersonRole))
+@pytest.mark.django_db
+def test_a_person_of_any_role_is_created_read_and_changed_without_the_pin(
+    role: PersonRole,
+) -> None:
+    person = services.create_person(
+        mode=PUBLIC, now=T0, names=[NewName("Người mẫu", NameLanguage.VI)], role=role,
+        details=PersonDetails(birth_year=1995, note="Ghi chú đầy đủ"),
+    )  # fmt: skip
+    shown = selectors.get_person(person.pk, mode=PUBLIC)
+    assert (shown.role, shown.birth_year, shown.note) == (role, 1995, "Ghi chú đầy đủ")
+    assert [p.pk for p in selectors.list_people(mode=PUBLIC, role=role)] == [person.pk]
+    found = search_module("người mẫu", mode=PUBLIC, module="people", tag_ids=[], limit=10)
+    assert [e.pk for e in found.items] == [person.pk]
+    changed = services.update_person(person.pk, mode=PUBLIC, now=T0, changes={"note": "Mới"})
+    assert changed.note == "Mới"
+
+
+@pytest.mark.parametrize("role", [PersonRole.ACQUAINTANCE, PersonRole.ME])
+@pytest.mark.django_db
+def test_a_role_changes_to_any_other_without_the_pin(role: PersonRole) -> None:
+    writer = make_person("Nhà văn")
+    changed = services.update_person(writer.pk, mode=PUBLIC, now=T0, changes={"role": role})
+    assert changed.role == role
 
 
 @pytest.mark.django_db
-def test_the_role_decides_the_default() -> None:
-    for role in PersonRole:
-        marker = "" if role in PUBLIC_ROLES else " CANARY-PRIVATE"
-        assert shown(make_person(f"Người {role}{marker}", role=role)) is (role in PUBLIC_ROLES)
-
-
-@pytest.mark.django_db
-def test_me_can_never_be_pinned_public() -> None:
-    me = make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME, override=Sensitivity.PUBLIC)
-    friend = make_person("Bạn", role=PersonRole.ACQUAINTANCE, override=Sensitivity.PUBLIC)
-    assert shown(me) is False
-    assert shown(friend) is True  # the owner may show an acquaintance on purpose
-
-
-@pytest.mark.django_db
-def test_public_mode_never_creates_or_makes_a_private_person() -> None:
-    for role in (PersonRole.ACQUAINTANCE, PersonRole.ME):
-        with pytest.raises(PrivateRecordNeedsPrivateMode):
-            services.create_person(
-                mode=PUBLIC, now=T0, names=[NewName("Riêng", NameLanguage.VI)], role=role,
-                details=PersonDetails(),
-            )  # fmt: skip
-    with pytest.raises(PublicModeCanOnlyHide):
+def test_an_nsfw_person_needs_the_pin() -> None:
+    names = [NewName("Người CANARY-PRIVATE", NameLanguage.VI)]
+    with pytest.raises(NsfwNeedsPin):
         services.create_person(
-            mode=PUBLIC, now=T0, names=[NewName("Ghim", NameLanguage.VI)], role=PersonRole.CREATOR,
-            details=PersonDetails(), sensitivity_override=Sensitivity.PUBLIC,
+            mode=PUBLIC, now=T0, names=names, role=PersonRole.CREATOR, details=PersonDetails(),
+            nsfw=True,
         )  # fmt: skip
     assert not Person.objects.exists()
+    made = services.create_person(
+        mode=PRIVATE, now=T0, names=names, role=PersonRole.CREATOR, details=PersonDetails(),
+        nsfw=True,
+    )  # fmt: skip
+    assert made.nsfw
+    with pytest.raises(EntryNotFound):
+        selectors.get_person(made.pk, mode=PUBLIC)
+
+
+@pytest.mark.parametrize("trashed", [False, True])
+@pytest.mark.django_db
+def test_a_second_me_is_refused_and_a_hidden_first_one_gets_only_the_fixed_text(
+    trashed: bool,
+) -> None:
+    me = make_person("Tôi CANARY-PRIVATE", role=PersonRole.ME, nsfw=True)
     writer = make_person("Nhà văn")
-    for role in (PersonRole.ACQUAINTANCE, PersonRole.ME):
-        with pytest.raises(PrivateRecordNeedsPrivateMode):
-            services.update_person(writer.pk, mode=PUBLIC, now=T0, changes={"role": role})
+    if trashed:
+        trash_entry(me.pk, mode=PRIVATE, now=T0)
+
+    def second(mode: PrivacyMode) -> None:
+        services.create_person(
+            mode=mode, now=T0, names=[NewName("Tôi", NameLanguage.VI)], role=PersonRole.ME,
+            details=PersonDetails(),
+        )  # fmt: skip
+
+    with pytest.raises(HiddenMeExists) as created:
+        second(PUBLIC)
+    with pytest.raises(HiddenMeExists) as changed:
+        services.update_person(writer.pk, mode=PUBLIC, now=T0, changes={"role": PersonRole.ME})
+    for raised in (created, changed):
+        assert raised.value.public_message == NSFW_EXACT_MESSAGE
+    with pytest.raises(OnlyOneMe) as seen:  # with the PIN the plain answer
+        second(PRIVATE)
+    assert seen.value.public_message == OnlyOneMe.public_message
     writer.refresh_from_db()
     assert writer.role == PersonRole.CREATOR
 
 
 @pytest.mark.django_db
+def test_a_second_me_beside_a_shown_one_gets_the_plain_answer() -> None:
+    make_person("Tôi", role=PersonRole.ME)
+    with pytest.raises(OnlyOneMe) as raised:
+        services.create_person(
+            mode=PUBLIC, now=T0, names=[NewName("Tôi nữa", NameLanguage.VI)], role=PersonRole.ME,
+            details=PersonDetails(),
+        )  # fmt: skip
+    assert raised.value.public_message == OnlyOneMe.public_message
+
+
+@pytest.mark.django_db
 def test_a_hidden_person_looks_missing_everywhere() -> None:
-    hidden = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    hidden = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     writer = make_person("Nhà văn")
     for person_id in (hidden.pk, new_id()):
         with pytest.raises(EntryNotFound):
@@ -84,36 +128,27 @@ def test_a_hidden_person_looks_missing_everywhere() -> None:
 
 
 @pytest.mark.django_db
-def test_a_link_to_a_hidden_person_vanishes() -> None:
+def test_a_link_to_an_acquaintance_shows_and_one_to_a_hidden_person_vanishes() -> None:
     writer = make_person("Nhà văn")
-    idol = make_person("Idol", role=PersonRole.PUBLIC_FIGURE)
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
-    shown_link = link(writer, idol)
-    hidden_link = link(writer, friend, description="Bí mật CANARY-PRIVATE")
-    assert [v.id for v in selectors.list_relationships(writer.pk, mode=PUBLIC)] == [shown_link.pk]
+    friend = make_person("Bạn", role=PersonRole.ACQUAINTANCE)
+    hidden = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
+    shown_link = link(writer, friend, description="Bạn học")
+    hidden_link = link(writer, hidden, description="Bí mật CANARY-PRIVATE")
+    [view] = selectors.list_relationships(writer.pk, mode=PUBLIC)
+    assert (view.id, view.description) == (shown_link.pk, "Bạn học")
     for relationship_id in (hidden_link.pk, new_id()):
         with pytest.raises(NotFoundError):
             selectors.get_relationship(relationship_id, mode=PUBLIC)
         with pytest.raises(NotFoundError):
             services.update_relationship(relationship_id, mode=PUBLIC, changes={"description": "x"})
         with pytest.raises(NotFoundError):
-            services.remove_relationship(
-                relationship_id,
-                mode=PUBLIC,
-            )
+            services.remove_relationship(relationship_id, mode=PUBLIC)
     assert len(selectors.list_relationships(writer.pk, mode=PRIVATE)) == 2
 
 
-# --- property: role, NSFW and override decide PUBLIC, and "Chính tôi" never ----------
+# --- property: only the NSFW mark decides PUBLIC, never the role ----------------------
 
-specs = st.lists(
-    st.tuples(
-        st.sampled_from(list(PersonRole)),
-        st.booleans(),
-        st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
-    ),
-    max_size=6,
-)
+specs = st.lists(st.tuples(st.sampled_from(list(PersonRole)), st.booleans()), max_size=6)
 
 
 @pytest.mark.django_db
@@ -121,23 +156,18 @@ specs = st.lists(
     max_examples=30, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
 @given(specs=specs)
-def test_public_people_are_exactly_the_expected_ones(
-    specs: list[tuple[PersonRole, bool, Sensitivity | None]],
-) -> None:
+def test_public_people_are_exactly_the_expected_ones(specs: list[tuple[PersonRole, bool]]) -> None:
     Entry.objects.all().delete()
     expected = set()
     me_made = False
-    for number, (role, nsfw, override) in enumerate(specs):
+    for number, (role, nsfw) in enumerate(specs):
         if role is PersonRole.ME:
             if me_made:
                 continue
             me_made = True
-        by_pin = override is Sensitivity.PUBLIC and role is not PersonRole.ME
-        by_default = override is None and role in PUBLIC_ROLES
-        public = not nsfw and (by_pin or by_default)
-        name = f"Người {number}" if public else f"Người {number} CANARY-PRIVATE"
-        person = make_person(name, role=role, nsfw=nsfw, override=override)
-        if public:
+        name = f"Người {number} CANARY-PRIVATE" if nsfw else f"Người {number}"
+        person = make_person(name, role=role, nsfw=nsfw)
+        if not nsfw:
             expected.add(person.pk)
     assert {p.pk for p in selectors.list_people(mode=PUBLIC)} == expected
 
@@ -147,7 +177,6 @@ def test_public_people_are_exactly_the_expected_ones(
 ends = st.tuples(
     st.sampled_from([PersonRole.CREATOR, PersonRole.ACQUAINTANCE]),
     st.booleans(),  # nsfw
-    st.sampled_from([None, Sensitivity.PUBLIC, Sensitivity.PRIVATE]),
     st.booleans(),  # trashed
 )
 
@@ -158,15 +187,15 @@ ends = st.tuples(
 )
 @given(pairs=st.lists(st.tuples(ends, ends), max_size=4))
 def test_a_link_shows_exactly_when_both_people_do(
-    pairs: list[tuple[tuple[PersonRole, bool, Sensitivity | None, bool], ...]],
+    pairs: list[tuple[tuple[PersonRole, bool, bool], ...]],
 ) -> None:
     Entry.objects.all().delete()
     links = []
     for number, pair in enumerate(pairs):
         people = []
-        for side, (role, nsfw, override, _) in enumerate(pair):
+        for side, (role, nsfw, _) in enumerate(pair):
             name = f"Người {number}-{side} CANARY-PRIVATE"  # may be hidden: marked either way
-            people.append(make_person(name, role=role, nsfw=nsfw, override=override))
+            people.append(make_person(name, role=role, nsfw=nsfw))
         links.append((link(people[0], people[1]), people))
         for person, (*_, trashed) in zip(people, pair, strict=True):
             if trashed:

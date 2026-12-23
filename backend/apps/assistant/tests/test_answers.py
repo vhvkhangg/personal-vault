@@ -384,13 +384,7 @@ def test_api_job_visibility_is_checked_again_for_detail_stop_and_history(
             ),
         )
     elif change == "hide entry":
-        services.set_sensitivity(
-            story.pk,
-            override=Sensitivity.PRIVATE,
-            nsfw=False,
-            mode=PRIVATE,
-            now=NOW + timedelta(seconds=1),
-        )
+        services.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW + timedelta(seconds=1))
     elif change == "trash entry":
         services.trash_entry(story.pk, mode=PRIVATE, now=NOW + timedelta(seconds=1))
     elif change == "hide tag":

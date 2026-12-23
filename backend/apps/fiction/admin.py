@@ -1,5 +1,5 @@
-"""Story admin (PRIVATE-mode tool). Every write goes through the services: fiction's own
-for the story's fields, vault's for sensitivity and the trash (AGENTS.md hard rule 4)."""
+"""Story admin. Every write goes through the services: fiction's own for the story's
+fields, vault's for the NSFW mark and the trash (AGENTS.md hard rule 4)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from apps.fiction import selectors, services
 from apps.fiction.models import STATUS_LABELS, Fiction
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
-from apps.vault.admin_kit import SENSITIVITY_FIELDS, EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
@@ -28,7 +28,7 @@ else:
     AdminBase = admin.ModelAdmin
 
 STORY_FIELDS = ("format", "chapter_count")
-FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELD_ORDER, *SENSITIVITY_FIELDS]
+FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELD_ORDER]
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 
 
@@ -112,7 +112,7 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
         if change:
             changes = {key: values[key] for key in form.changed_data if key in values}
             saved = services.update_fiction(obj.pk, mode=mode, now=now, changes=changes)
-            self.save_sensitivity(request, obj, form)
+            self.save_nsfw(request, obj, form)
         else:
             saved = services.create_fiction(
                 mode=mode,
@@ -121,7 +121,6 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
                 format=values["format"],
                 chapter_count=values["chapter_count"],
                 nsfw=data["nsfw"],
-                sensitivity_override=data.get("sensitivity_override") or None,
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk

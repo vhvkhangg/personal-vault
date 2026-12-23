@@ -14,7 +14,6 @@ from apps.people import services
 from apps.people.models import CreditRole, PersonRole
 from apps.people.tests.factories import PRIVATE, make_person
 from apps.vault.selectors import NotFoundError
-from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client
 
 NOT_FOUND = {"detail": NotFoundError.public_message}
@@ -72,7 +71,7 @@ def test_bad_credits_are_refused(client_public: Client) -> None:
 @pytest.mark.django_db
 def test_hidden_ends_look_missing_in_public_mode(client_public: Client) -> None:
     story = make_fiction("Truyện")
-    secret = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    secret = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     hidden_story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     hidden = services.add_credit(
         story.pk, mode=PRIVATE, person_id=secret.pk, role=CreditRole.AUTHOR
@@ -94,7 +93,7 @@ def test_hidden_ends_look_missing_in_public_mode(client_public: Client) -> None:
 @pytest.mark.django_db
 def test_a_film_adapted_from_a_story(client_public: Client) -> None:
     story, movie = make_fiction("Truyện gốc"), make_film("Phim")
-    hidden = make_fiction("Truyện CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    hidden = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     path = f"/api/film/{movie.pk}"
     refused = send(client_public, "patch", path, {"adapted_from": str(story.pk)})
     assert refused.status_code == 400  # changing the source needs PRIVATE mode

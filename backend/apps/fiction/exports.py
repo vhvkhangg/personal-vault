@@ -11,7 +11,7 @@ from apps.people import selectors as people
 from apps.portability.exporters import Exporter, ExportRow
 from apps.vault import selectors as vault
 from apps.vault.models import ReleaseStatus
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 COLUMNS = (
     "Tên", "Tên khác", "Định dạng", "Quốc gia", "Ngôn ngữ gốc", "Năm", "Phát hành",
@@ -56,9 +56,6 @@ def fiction_rows(*, mode: PrivacyMode) -> Iterator[ExportRow]:
                 "★" if story.favorite else "",
                 story.review,
             ),
-            # A row naming a non-PUBLIC person takes that person's sensitivity too.
-            private=vault.annotated_sensitivity(story) is not Sensitivity.PUBLIC
-            or not all(c.person_public for c in named),
         )
 
 

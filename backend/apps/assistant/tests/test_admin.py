@@ -16,7 +16,6 @@ from apps.location.services import update_place
 from apps.reader.models import Page
 from apps.vault import replica, services
 from apps.vault.models import Tag
-from shared.privacy import Sensitivity
 from tests.helpers import make_owner_client, unlock
 
 ADMIN = "/admin/assistant/chunk/"
@@ -283,7 +282,7 @@ def test_place_search_trash_restore_sync_hide_and_reindex(owner: Client) -> None
     assert ">Quán Mây</a>" not in owner.post(SEARCH, form).content.decode()
     services.restore_entry(place.pk, mode=PRIVATE, now=NOW)
     assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()
-    replica.write_received(received(place, override=Sensitivity.PRIVATE))
+    replica.write_received(received(place, nsfw=True))
     assert not public_client.post(api, payload, content_type="application/json").json()["results"]
     assert ">Quán Mây</a>" in owner.post(SEARCH, form).content.decode()
 

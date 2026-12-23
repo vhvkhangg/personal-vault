@@ -26,7 +26,7 @@ from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange, Tag
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 pytestmark = pytest.mark.django_db
 
@@ -423,7 +423,7 @@ def test_writer_records_asks_on_receipt_and_resends_current_state(
 
 
 def test_a_slow_hide_arriving_with_the_resend_does_not_make_a_conflict(desktop: Path) -> None:
-    story = make_fiction("CANARY-PRIVATE", override=Sensitivity.PUBLIC)
+    story = make_fiction("CANARY-PRIVATE")
     assert services.push(now=NOW) == 1
     deliver(desktop, [], [])
     _peer_file(desktop, 4)
@@ -470,7 +470,7 @@ def test_a_resend_held_for_a_clash_applies_once_the_name_is_free(desktop: Path) 
 
 
 def test_a_resend_using_a_name_freed_later_in_the_same_bundle_applies(desktop: Path) -> None:
-    story = make_fiction("CANARY-PRIVATE public resend", override=Sensitivity.PUBLIC)
+    story = make_fiction("CANARY-PRIVATE public resend")
     other = make_fiction("CANARY-PRIVATE holds the name")
     blocking = vault.add_name(
         other.pk, mode=PRIVATE, text="CANARY-PRIVATE collision", language=NameLanguage.EN,

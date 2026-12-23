@@ -10,7 +10,7 @@ from apps.feed.tests.factories import ARTICLE_URL, FEED_URL, T0, article, source
 from apps.vault import services as vault
 from apps.vault.models import Entry, NameLanguage, SyncChange
 from apps.vault.selectors import PRIMARY_NAME, EntryNotFound
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
 NAMES = [vault.NewName("Tiêu đề thử", NameLanguage.VI)]
@@ -90,13 +90,13 @@ def test_live_sources_use_exact_addresses_and_hide_private_match_details() -> No
     for mode, address, error, message in [
         (PUBLIC, public.url, services.SourceExists, "Đã có nguồn tin với địa chỉ này."),
         (PRIVATE, hidden.url, services.SourceExists, "Đã có nguồn tin với địa chỉ này."),
-        (PUBLIC, hidden.url, services.PrivateSourceExists, "Đã có trong mục riêng tư"),
+        (PUBLIC, hidden.url, services.HiddenSourceExists, "Đã có trong mục NSFW"),
     ]:
         with pytest.raises(error) as duplicate:
             services.create_source(mode=mode, now=T0, url=f" {address} ", names=NAMES)
         assert duplicate.value.public_message == message
     other = source(url=FEED_URL.upper())
-    with pytest.raises(services.PrivateSourceExists):
+    with pytest.raises(services.HiddenSourceExists):
         services.update_source(other.pk, mode=PUBLIC, now=T0, changes={"url": hidden.url})
     vault.trash_entry(public.pk, mode=PRIVATE, now=T0)
     assert source().pk != public.pk
@@ -104,31 +104,18 @@ def test_live_sources_use_exact_addresses_and_hide_private_match_details() -> No
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("kind", ["source", "article"])
-@pytest.mark.parametrize(
-    ("nsfw", "override", "error"),
-    [
-        (True, None, vault.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PRIVATE, vault.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PUBLIC, vault.PublicModeCanOnlyHide),
-    ],
-)
-def test_public_cannot_create_private_entries_or_pin_public(
-    kind: str, nsfw: bool, override: Sensitivity | None, error: type[Exception]
-) -> None:
-    create = services.create_source if kind == "source" else services.create_article
-    with pytest.raises(error):
-        create(
-            mode=PUBLIC, now=T0, url=FEED_URL, nsfw=nsfw, sensitivity_override=override,
-            names=[vault.NewName("Tiêu đề CANARY-PRIVATE", NameLanguage.VI)],
-        )  # fmt: skip
-    assert not Entry.objects.filter(kind__startswith="feed.").exists()
-    assert not SyncChange.objects.exists()
+def test_feed_entries_cannot_be_nsfw(kind: str) -> None:
+    row = source() if kind == "source" else article()
+    before = SyncChange.objects.count()
+    with pytest.raises(vault.KindCannotBeNsfw):
+        vault.set_nsfw(row.pk, mode=PRIVATE, nsfw=True, now=T0)
+    assert SyncChange.objects.count() == before
 
 
 @pytest.mark.django_db
 def test_hidden_trashed_and_missing_records_cannot_be_updated() -> None:
     hidden = source(url=f"{FEED_URL}/CANARY-PRIVATE", name="Nguồn CANARY-PRIVATE", nsfw=True)
-    saved = article(name="Bài CANARY-PRIVATE", override=Sensitivity.PRIVATE)
+    saved = article(name="Bài CANARY-PRIVATE", nsfw=True)
     reads = [(hidden.pk, selectors.get_source), (saved.pk, selectors.get_article)]
     patches: list[Callable[[PrivacyMode], Entry]] = [
         lambda mode: services.update_source(hidden.pk, mode=mode, now=T0, changes={"url": ""}),

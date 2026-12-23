@@ -14,9 +14,9 @@ if TYPE_CHECKING:
     from apps.vault.models import Entry
 
 # A source returns the entry's extra text, read only from that entry's own records.
-# Never text of linked entries (credits, relations): the document has no sensitivity of
-# its own, so a PRIVATE person's name in a PUBLIC story's document would let PUBLIC
-# mode find the story by that name (derived-data rule, docs/privacy.md).
+# Never text of linked entries (credits, relations): the document has no mark of its own,
+# so an NSFW person's name in a normal story's document would let PUBLIC mode find the
+# story by that name (docs/privacy.md → Special cases).
 Source = Callable[["Entry"], Iterable[str]]
 
 # Tuples, so a saved copy of the registry is never changed by a later `register`.

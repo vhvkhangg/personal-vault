@@ -11,10 +11,10 @@ from apps.people.exports import ACCOUNT_COLUMNS, account_rows
 from apps.people.models import Account, PersonRole
 from apps.people.tests.factories import make_account, make_person, tiktok
 from apps.vault.models import SyncChange
-from apps.vault.selectors import PRIVATE_EXACT_MESSAGE, NotFoundError
-from apps.vault.services import PublicModeCanOnlyHide
+from apps.vault.selectors import NSFW_EXACT_MESSAGE, NotFoundError
+from apps.vault.services import NsfwNeedsPin
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 NOT_FOUND = {"detail": NotFoundError.public_message}
@@ -61,7 +61,7 @@ def test_clashes_and_bad_input(client_public: Client) -> None:
     make_account("Riêng CANARY-PRIVATE", external_id="999", nsfw=True)
     base = {"names": [{"text": "Mới", "language": "vi"}], "platform": str(tiktok().pk)}
     hidden = send(client_public, "post", "/api/accounts", {**base, "external_id": "999"})
-    assert hidden.json() == {"detail": PRIVATE_EXACT_MESSAGE}
+    assert hidden.json() == {"detail": NSFW_EXACT_MESSAGE}
     assert "CANARY" not in hidden.content.decode()
     nothing = send(client_public, "post", "/api/accounts", {**base, "handle": ""})
     assert nothing.status_code == 400
@@ -72,8 +72,8 @@ def test_clashes_and_bad_input(client_public: Client) -> None:
 
 @pytest.mark.django_db
 def test_hidden_accounts_and_people_answer_like_missing_ones(client_public: Client) -> None:
-    hidden = make_account("Riêng CANARY-PRIVATE", override=Sensitivity.PRIVATE)
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    hidden = make_account("Riêng CANARY-PRIVATE", nsfw=True)
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     shown = make_account("Kênh của bạn", person=friend)
     for account_id in (hidden.pk, new_id()):
         assert client_public.get(f"/api/accounts/{account_id}").json() == NOT_FOUND
@@ -86,16 +86,14 @@ def test_hidden_accounts_and_people_answer_like_missing_ones(client_public: Clie
 
 
 @pytest.mark.django_db
-def test_platforms_over_http(client_public: Client) -> None:
+def test_platforms_over_http_need_no_pin(client_public: Client) -> None:
     names = [p["name"] for p in client_public.get("/api/platforms").json()]
     assert "TikTok" in names
-    refused = send(client_public, "post", "/api/platforms", {"name": "Threads"})
-    assert refused.status_code == 400
-    unlock(client_public)
     added = send(client_public, "post", "/api/platforms", {"name": "Threads"})
     assert (added.status_code, added.json()["name"]) == (201, "Threads")
     renamed = send(client_public, "patch", f"/api/platforms/{added.json()['id']}", {"name": "Th"})
     assert renamed.json()["name"] == "Th"
+    assert "Th" in [p["name"] for p in client_public.get("/api/platforms").json()]
 
 
 @pytest.mark.django_db
@@ -122,7 +120,7 @@ def test_admin_adds_an_account_through_the_service() -> None:
 
 @pytest.mark.django_db
 def test_an_account_row_in_the_export() -> None:
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE, nsfw=True)
     make_account(
         "Kênh thử", handle="kenh", external_id="1", url="https://x.com/kenh", person=friend
     )
@@ -150,16 +148,17 @@ def test_admin_shows_refusals_as_form_errors() -> None:
 
 
 @pytest.mark.django_db
-def test_the_all_export_marks_a_row_that_names_a_private_person() -> None:
-    friend = make_person("Bạn CANARY-PRIVATE", role=PersonRole.ACQUAINTANCE)
+def test_the_export_names_an_acquaintance_and_leaves_out_an_nsfw_account() -> None:
+    friend = make_person("Bạn", role=PersonRole.ACQUAINTANCE)
     make_account("Kênh của bạn", handle="ban", person=friend)
-    make_account("Kênh riêng", handle="rieng")
-    marks = {r.cells[0]: r.private for r in account_rows(mode=PrivacyMode.PRIVATE)}
-    assert marks == {"Kênh của bạn": True, "Kênh riêng": False}
+    make_account("Kênh CANARY-PRIVATE", handle="rieng", nsfw=True)
+    [row] = account_rows(mode=PrivacyMode.PUBLIC)
+    cells = dict(zip(ACCOUNT_COLUMNS, row.cells, strict=True))
+    assert (row.cells[0], cells["Người"]) == ("Kênh của bạn", "Bạn")
 
 
 @pytest.mark.django_db
-def test_create_account_accepts_sensitivity_override_and_refuses_unknown_keys(
+def test_create_account_takes_nsfw_with_the_pin_and_refuses_unknown_keys(
     client_public: Client,
 ) -> None:
     base = {
@@ -167,21 +166,19 @@ def test_create_account_accepts_sensitivity_override_and_refuses_unknown_keys(
         "platform": str(tiktok().pk),
         "handle": "kenh_rieng",
     }
-    pin = send(client_public, "post", "/api/accounts", {**base, "sensitivity_override": "PUBLIC"})
-    assert (pin.status_code, pin.json()) == (400, {"detail": PublicModeCanOnlyHide.public_message})
-    typo = send(client_public, "post", "/api/accounts", {**base, "sensitivity_overide": "PRIVATE"})
+    refused = send(client_public, "post", "/api/accounts", {**base, "nsfw": True})
+    assert (refused.status_code, refused.json()) == (400, {"detail": NsfwNeedsPin.public_message})
+    typo = send(client_public, "post", "/api/accounts", {**base, "nfsw": True})
     assert typo.status_code == 422
     assert not Account.objects.exists()
 
     unlock(client_public)
-    created = send(
-        client_public, "post", "/api/accounts", {**base, "sensitivity_override": "PRIVATE"}
-    )
+    created = send(client_public, "post", "/api/accounts", {**base, "nsfw": True})
     assert created.status_code == 201
     account_id = created.json()["id"]
-    assert created.json()["sensitivity"] == "PRIVATE"
+    assert created.json()["nsfw"] is True
     account = Account.objects.get(pk=account_id)
-    assert account.sensitivity_override == Sensitivity.PRIVATE
+    assert account.nsfw
     assert SyncChange.objects.filter(entity_id=account.pk).count() == 2
     assert client_public.post("/api/privacy/lock").status_code == 204
     assert client_public.get(f"/api/accounts/{account_id}").status_code == 404

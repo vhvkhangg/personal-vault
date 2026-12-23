@@ -2,7 +2,6 @@ from ninja import Schema
 from pydantic import ConfigDict, Field
 
 from apps.vault.schemas import EntryOut, NameIn
-from shared.privacy import Sensitivity
 
 
 class NoteIn(Schema):
@@ -10,8 +9,6 @@ class NoteIn(Schema):
 
     names: list[NameIn] = Field(max_length=20)
     body: str = ""
-    nsfw: bool = False
-    sensitivity_override: Sensitivity | None = None
 
 
 class NotePatch(Schema):

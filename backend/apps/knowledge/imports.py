@@ -10,7 +10,7 @@ from uuid import UUID
 from apps.knowledge.models import NOTE_BODY_MAX, Note
 from apps.knowledge.services import InvalidNoteBody, clean_body, create_note
 from apps.portability.entry_columns import (
-    FLAG_COLUMNS,
+    FAVORITE_COLUMN,
     NAME_COLUMNS,
     TAG_COLUMN,
     EntryValues,
@@ -54,8 +54,6 @@ def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportCo
     note = create_note(
         names=entry.new_names(),
         body=values.body,
-        nsfw=entry.nsfw,
-        sensitivity_override=entry.sensitivity_override,
         mode=mode,
         now=now,
     )
@@ -77,7 +75,7 @@ IMPORTER = Importer(
         ),
         replace(NAME_COLUMNS[1], example="Pha phin"),
         replace(TAG_COLUMN, example="Ẩm Thực"),
-        *FLAG_COLUMNS,
+        FAVORITE_COLUMN,
         Column(
             "Nội dung", False, False, "Markdown, giữ xuống dòng, tối đa 200 000 ký tự", "## Dụng cụ"
         ),

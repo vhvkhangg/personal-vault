@@ -99,13 +99,11 @@ class ReportCurrencyOut(Schema):
 
 
 class ReportOut(Schema):
-    month: date | None = None
+    month: date
     currencies: list[ReportCurrencyOut]
 
     @classmethod
     def from_report(cls, report: MonthlyReport) -> ReportOut:
-        if report.month is None:
-            return cls(currencies=[])
         return cls(
             month=report.month,
             currencies=[ReportCurrencyOut.from_block(block) for block in report.currencies],

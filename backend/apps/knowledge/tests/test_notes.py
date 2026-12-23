@@ -12,8 +12,9 @@ from apps.knowledge.tests.factories import T0, make_note
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, NameLanguage, SyncChange, Tag
+from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
 PRIVATE = PrivacyMode.PRIVATE
@@ -77,29 +78,13 @@ def test_create_stamps_the_note_and_makes_the_first_name_primary() -> None:
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    ("nsfw", "override", "effective", "error"),
-    [
-        (True, None, Sensitivity.PRIVATE, vault.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PRIVATE, Sensitivity.PRIVATE, vault.PrivateRecordNeedsPrivateMode),
-        (False, Sensitivity.PUBLIC, Sensitivity.PUBLIC, vault.PublicModeCanOnlyHide),
-    ],
-)
-def test_sensitivity_choices_require_private_mode_to_create(
-    nsfw: bool, override: Sensitivity | None, effective: Sensitivity, error: type[Exception]
-) -> None:
-    title = "Ghi chú CANARY-PRIVATE" if effective is Sensitivity.PRIVATE else "Ghi chú thử"
-    names = [vault.NewName(title, NameLanguage.VI)]
-    with pytest.raises(error):
-        services.create_note(
-            mode=PUBLIC, now=T0, names=names, nsfw=nsfw, sensitivity_override=override
-        )
-    assert not Entry.objects.filter(kind="knowledge.note").exists()
-    assert not SyncChange.objects.exists()
-    note = services.create_note(
-        mode=PRIVATE, now=T0, names=names, nsfw=nsfw, sensitivity_override=override
-    )
-    assert vault_reads.annotated_sensitivity(note) is effective
+@pytest.mark.parametrize("mode", [PUBLIC, PRIVATE])
+def test_a_note_cannot_be_nsfw_and_shows_in_both_modes(mode: PrivacyMode) -> None:
+    note = make_note()
+    with pytest.raises(vault.KindCannotBeNsfw if mode is PRIVATE else vault.NsfwNeedsPin):
+        vault.set_nsfw(note.pk, mode=mode, nsfw=True, now=T1)
+    assert list(selectors.list_notes(mode=mode)) == [note]
+    assert selectors.get_note(note.pk, mode=mode).rev == note.rev
 
 
 @pytest.mark.django_db
@@ -123,7 +108,9 @@ def test_update_leaves_the_revision_when_nothing_changes_or_input_is_invalid(
 def test_update_resolves_only_live_visible_notes(state: str) -> None:
     entry_id = new_id()
     if state == "hidden":
-        entry_id = make_note("Ghi chú CANARY-PRIVATE", nsfw=True).pk
+        marked = make_note("Ghi chú CANARY-PRIVATE")
+        force_nsfw(marked)
+        entry_id = marked.pk
     elif state == "trashed":
         note = make_note()
         vault.trash_entry(note.pk, mode=PUBLIC, now=T0)
@@ -170,25 +157,19 @@ def test_list_combines_tags_with_and_and_filters_either_favorite_value() -> None
 
 @pytest.mark.django_db
 @settings(max_examples=20, deadline=None)
-@given(
-    st.lists(
-        st.tuples(st.booleans(), st.sampled_from([None, *Sensitivity]), st.booleans()),
-        min_size=1,
-        max_size=6,
-    )
-)
+@given(st.lists(st.tuples(st.booleans(), st.booleans()), min_size=1, max_size=6))
 def test_filtered_public_list_matches_the_list_after_hidden_notes_are_deleted(
-    flags: list[tuple[bool, Sensitivity | None, bool]],
+    flags: list[tuple[bool, bool]],
 ) -> None:
     tag_id = Tag.objects.get(name="1v1").pk
     hidden = []
-    for nsfw, override, favorite in flags:
-        is_hidden = nsfw or override is Sensitivity.PRIVATE
+    for is_hidden, favorite in flags:
         text = "Ghi chú CANARY-PRIVATE" if is_hidden else "Ghi chú thử"
-        note = make_note(text, body=text, nsfw=nsfw, override=override)
+        note = make_note(text, body=text)
         vault.tag_entry(note.pk, tag_id, mode=PRIVATE, now=T0)
         vault.set_favorite(note.pk, favorite=favorite, mode=PRIVATE, now=T0)
         if is_hidden:
+            force_nsfw(note)
             hidden.append(note.pk)
 
     def filtered_ids(favorite: bool | None) -> list[UUID]:
@@ -253,7 +234,8 @@ def test_rename_refuses_an_invalid_title() -> None:
 
 @pytest.mark.django_db
 def test_rename_cannot_reach_a_hidden_entry() -> None:
-    note = make_note("Ghi chú CANARY-PRIVATE", nsfw=True)
+    note = make_note("Ghi chú CANARY-PRIVATE")
+    force_nsfw(note)
     with pytest.raises(vault_reads.EntryNotFound):
         vault.rename_entry(note.pk, mode=PUBLIC, now=T1, text="Tên khác")
 
@@ -293,7 +275,8 @@ def test_replace_tags_rejects_two_of_a_single_choice_group_before_writing() -> N
 def test_replace_tags_treats_hidden_and_unknown_tags_alike_and_keeps_private_links() -> None:
     group = vault.create_group(mode=PRIVATE, name="Nhóm CANARY-PRIVATE")
     secret = vault.create_tag(group.pk, mode=PRIVATE, name="Tag CANARY-PRIVATE")
-    hidden = make_note("Ghi chú CANARY-PRIVATE", nsfw=True)
+    hidden = make_note("Ghi chú CANARY-PRIVATE")
+    force_nsfw(hidden)
     vault.tag_entry(hidden.pk, secret.pk, mode=PRIVATE, now=T0)
     shown = make_note()
     for tag_id in (secret.pk, new_id()):

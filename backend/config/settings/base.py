@@ -138,7 +138,7 @@ LOGGING = {
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "root": {"handlers": ["console"], "level": "INFO"},
-    # SQL logging would print parameters (titles of PRIVATE records); keep it off.
+    # SQL logging would print parameters (titles of NSFW records); keep it off.
     "loggers": {"django.db.backends": {"level": "WARNING"}},
 }
 

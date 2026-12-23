@@ -4,10 +4,10 @@ from django import forms
 
 from apps.feed import services
 from apps.feed.models import ARTICLE_URL_HELP, FEED_URL_HELP, Article, Source
-from apps.vault.admin_kit import SENSITIVITY_FIELDS, TaggedEntryForm
+from apps.vault.admin_kit import TaggedEntryForm
 
-SOURCE_FIELDS = ("name", "url", "tags", "favorite", *SENSITIVITY_FIELDS)
-ARTICLE_FIELDS = ("name", "url", "summary", "published_at", "tags", "favorite", *SENSITIVITY_FIELDS)
+SOURCE_FIELDS = ("name", "url", "tags", "favorite")
+ARTICLE_FIELDS = ("name", "url", "summary", "published_at", "tags", "favorite")
 
 
 class SourceForm(TaggedEntryForm):

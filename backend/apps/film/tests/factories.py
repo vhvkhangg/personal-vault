@@ -8,7 +8,7 @@ from apps.film import services
 from apps.film.models import Film, FilmFormat, FilmStyle
 from apps.vault.models import NameLanguage
 from apps.vault.services import NewName, WorkData
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 
@@ -20,10 +20,9 @@ def make_film(
     style: FilmStyle = FilmStyle.LIVE_ACTION,
     work: WorkData | None = None,
     nsfw: bool = False,
-    override: Sensitivity | None = None,
     at: datetime = T0,
 ) -> Film:
-    """A film created in PRIVATE mode (any sensitivity is allowed there)."""
+    """A film created with the PIN entered (an NSFW one needs it)."""
     return services.create_film(
         mode=PrivacyMode.PRIVATE,
         now=at,
@@ -32,5 +31,4 @@ def make_film(
         style=style,
         work=work or WorkData(),
         nsfw=nsfw,
-        sensitivity_override=override,
     )

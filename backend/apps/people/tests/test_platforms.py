@@ -1,19 +1,17 @@
-"""Platforms: the seed, management in PRIVATE mode, which ones PUBLIC mode sees."""
+"""Platforms: the seed, and their management. They are never NSFW: every mode sees all."""
 
 from uuid import UUID
 
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
 from apps.people import selectors, services
 from apps.people.models import Platform
-from apps.people.services import AccountIdentity, DuplicatePlatformName, PlatformsNeedPrivateMode
+from apps.people.services import AccountIdentity, DuplicatePlatformName
 from apps.people.tests.factories import PRIVATE, T0, make_account
-from apps.vault import services as vault
-from apps.vault.models import Entry, NameLanguage
+from apps.vault.models import NameLanguage
 from apps.vault.services import NewName
-from shared.privacy import PrivacyMode, Sensitivity
+from shared.ids import new_id
+from shared.privacy import PrivacyMode
 
 PUBLIC = PrivacyMode.PUBLIC
 SEEDED = [
@@ -31,84 +29,29 @@ def test_twelve_platforms_are_seeded_with_fixed_ids() -> None:
 
 
 @pytest.mark.django_db
-def test_platforms_are_managed_in_private_mode_only() -> None:
-    added = services.create_platform(mode=PRIVATE, name="  Threads ")
+def test_platforms_are_managed_without_the_pin() -> None:
+    added = services.create_platform(name="  Threads ")
     assert (added.name, added.seeded) == ("Threads", False)
     with pytest.raises(DuplicatePlatformName):
-        services.create_platform(mode=PRIVATE, name="threads")
-    with pytest.raises(PlatformsNeedPrivateMode):
-        services.create_platform(mode=PUBLIC, name="Khác")
-    with pytest.raises(PlatformsNeedPrivateMode):
-        services.rename_platform(added.pk, mode=PUBLIC, name="Threads 2")
+        services.create_platform(name="threads")
     tiktok = Platform.objects.get(name="TikTok")
-    renamed = services.rename_platform(tiktok.pk, mode=PRIVATE, name="TikTok VN")
+    renamed = services.rename_platform(tiktok.pk, mode=PUBLIC, name="TikTok VN")
     assert (renamed.name, renamed.seeded) == ("TikTok VN", True)
+    with pytest.raises(selectors.PlatformNotFound):
+        services.rename_platform(new_id(), mode=PUBLIC, name="Khác")
 
 
 @pytest.mark.django_db
-def test_an_added_platform_shows_in_public_mode_only_with_a_public_account() -> None:
-    secret = services.create_platform(mode=PRIVATE, name="Nền tảng CANARY-PRIVATE")
-
-    def public_names() -> set[str]:
-        return {p.name for p in selectors.list_platforms(mode=PUBLIC)}
-
-    assert set(SEEDED) == public_names()
-    make_account("Riêng CANARY-PRIVATE", platform=secret, override=Sensitivity.PRIVATE)
-    assert secret.name not in public_names()
-    with pytest.raises(selectors.PlatformNotFound):
-        selectors.get_platform(secret.pk, mode=PUBLIC)
-    make_account("Công khai", platform=secret, handle="cong_khai")
-    assert secret.name in public_names()
-    assert len(selectors.list_platforms(mode=PRIVATE)) == 13
-
-
-@pytest.mark.django_db
-def test_public_mode_cannot_use_a_hidden_platform() -> None:
-    secret = services.create_platform(mode=PRIVATE, name="Ẩn")
-    with pytest.raises(selectors.PlatformNotFound):
-        make_account_public(secret)
-
-
-def make_account_public(platform: Platform) -> None:
-    services.create_account(
-        mode=PUBLIC, now=T0, names=[NewName("Mới", NameLanguage.VI)], platform_id=platform.pk,
+def test_every_mode_sees_every_platform_used_or_not() -> None:
+    unused = services.create_platform(name="Threads")
+    only_hidden = services.create_platform(name="Mastodon")
+    make_account("Riêng CANARY-PRIVATE", platform=only_hidden, nsfw=True)
+    for mode in (PUBLIC, PRIVATE):
+        names = {p.name for p in selectors.list_platforms(mode=mode)}
+        assert names == {*SEEDED, "Threads", "Mastodon"}
+        assert selectors.get_platform(only_hidden.pk, mode=mode).pk == only_hidden.pk
+    made = services.create_account(
+        mode=PUBLIC, now=T0, names=[NewName("Mới", NameLanguage.VI)], platform_id=unused.pk,
         identity=AccountIdentity(handle="moi"),
     )  # fmt: skip
-
-
-# --- property: PUBLIC mode sees the seeded platforms and those of PUBLIC live accounts --
-
-account_specs = st.lists(
-    st.tuples(
-        st.booleans(),  # on the added platform (else TikTok)
-        st.booleans(),  # nsfw
-        st.sampled_from([None, Sensitivity.PRIVATE]),
-        st.booleans(),  # trashed
-    ),
-    max_size=5,
-)
-
-
-@pytest.mark.django_db
-@settings(
-    max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
-)
-@given(specs=account_specs)
-def test_public_platforms_are_exactly_the_expected_ones(
-    specs: list[tuple[bool, bool, Sensitivity | None, bool]],
-) -> None:
-    Entry.objects.all().delete()
-    Platform.objects.filter(seeded=False).delete()
-    added = services.create_platform(mode=PRIVATE, name="Nền tảng CANARY-PRIVATE")
-    shown = False
-    for number, (on_added, nsfw, override, trashed) in enumerate(specs):
-        platform = added if on_added else Platform.objects.get(name="TikTok")
-        account = make_account(
-            f"Kênh {number} CANARY-PRIVATE", platform=platform, handle=f"k{number}",
-            nsfw=nsfw, override=override,
-        )  # fmt: skip
-        if trashed:
-            vault.trash_entry(account.pk, mode=PRIVATE, now=T0)
-        shown |= on_added and not (nsfw or override)  # in the trash too: PUBLIC sees it there
-    names = {p.name for p in selectors.list_platforms(mode=PUBLIC)}
-    assert names == set(SEEDED) | ({added.name} if shown else set())
+    assert made.platform_id == unused.pk

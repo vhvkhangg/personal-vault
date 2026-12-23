@@ -57,7 +57,7 @@ class Film(Entry, Work):
 
 
 class Episode(models.Model):
-    """One episode of a film: a child record that follows its film's sensitivity.
+    """One episode of a film: a child record, hidden when its film is.
 
     Episode, season and watched counts are computed from these rows, never typed.
     """
@@ -103,4 +103,4 @@ class Episode(models.Model):
         ]
 
     def __str__(self) -> str:
-        return str(self.id)  # the id only: a title of a PRIVATE film must not reach logs
+        return str(self.id)  # the id only: a title of an NSFW film must not reach logs

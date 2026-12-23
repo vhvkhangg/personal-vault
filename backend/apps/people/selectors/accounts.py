@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from uuid import UUID
 
-from django.db.models import DateField, Exists, OuterRef, Q, QuerySet, Subquery, UUIDField
+from django.db.models import DateField, OuterRef, QuerySet, Subquery, UUIDField
 from django.db.models.expressions import BaseExpression
 
 from apps.people.models import NEWEST_FIRST, Account, FollowDecision, Person, Platform
@@ -17,33 +17,20 @@ from shared.text import vietnamese_sort_key
 
 # Annotations on account rows: the person behind it, only when that person is visible.
 ACCOUNT_PERSON, ACCOUNT_PERSON_NAME = "pv_holder", "pv_holder_name"
-# Whether the person behind the account is PUBLIC: a row that shows a non-PUBLIC person
-# takes its sensitivity (privacy.md → Derived data), e.g. the export's "Riêng tư" mark.
-ACCOUNT_PERSON_PUBLIC = "pv_holder_public"
 
 
 class PlatformNotFound(vault.NotFoundError):
-    """No platform with this id that this mode may see."""
-
-
-def _visible_platforms(*, mode: PrivacyMode) -> QuerySet[Platform]:
-    """PRIVATE: every platform. PUBLIC: the seeded ones, and one the owner added only when
-    an account this mode sees uses it (live or in the trash), because its name alone could
-    say something (as for tags)."""
-    if mode is PrivacyMode.PRIVATE:
-        return Platform.objects.all()
-    accounts = Account.objects.all()
-    used = vault.visible(accounts, mode=mode).values("platform_id")
-    trashed = vault.in_trash(accounts, mode=mode).values("platform_id")
-    return Platform.objects.filter(Q(seeded=True) | Q(pk__in=used) | Q(pk__in=trashed))
+    """No platform with this id."""
 
 
 def list_platforms(*, mode: PrivacyMode) -> list[Platform]:
-    return sorted(_visible_platforms(mode=mode), key=lambda p: vietnamese_sort_key(p.name))
+    """Every platform: they are never NSFW (docs/privacy.md → The rule), so `mode`, taken
+    like in every selector, changes nothing here."""
+    return sorted(Platform.objects.all(), key=lambda p: vietnamese_sort_key(p.name))
 
 
 def get_platform(platform_id: UUID, *, mode: PrivacyMode) -> Platform:
-    platform = _visible_platforms(mode=mode).filter(pk=platform_id).first()
+    platform = Platform.objects.filter(pk=platform_id).first()
     if platform is None:
         raise PlatformNotFound
     return platform
@@ -55,9 +42,6 @@ def _with_holder(accounts: QuerySet[Account], *, mode: PrivacyMode) -> QuerySet[
     annotations: dict[str, BaseExpression] = {
         ACCOUNT_PERSON: Subquery(holder.values("pk")[:1], output_field=UUIDField()),
         ACCOUNT_PERSON_NAME: Subquery(holder.values(vault.PRIMARY_NAME)[:1]),
-        ACCOUNT_PERSON_PUBLIC: Exists(
-            vault.visible(Person.objects.filter(pk=OuterRef("holder")), mode=PrivacyMode.PUBLIC)
-        ),
     }
     return accounts.annotate(**annotations)
 
@@ -114,14 +98,6 @@ def list_person_accounts(person_id: UUID, *, mode: PrivacyMode) -> QuerySet[Acco
     """A person's visible accounts; a hidden person answers like a missing one."""
     person = get_person(person_id, mode=mode)
     return list_accounts(mode=mode, person_id=person.pk)
-
-
-def any_seen(accounts: QuerySet[Account], *, mode: PrivacyMode) -> bool:
-    """Whether this mode may see any of these accounts, live or in the trash (for the
-    identity clash answer)."""
-    return (
-        vault.visible(accounts, mode=mode).exists() or vault.in_trash(accounts, mode=mode).exists()
-    )
 
 
 # --- follow decisions (slice 3) ---------------------------------------------------------
