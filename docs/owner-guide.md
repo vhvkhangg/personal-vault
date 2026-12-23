@@ -32,11 +32,10 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 
 ## 2. Dùng hằng ngày
 
-- **Mở app**: chạy `scripts\start.cmd`. App luôn mở ở chế độ **công khai** (PUBLIC):
-  chỉ thấy những gì xem trước mặt người khác cũng được.
-- **Xem mục riêng tư** (tài chính, người quen, NSFW…): nhập PIN → **chế độ riêng tư**
-  (PRIVATE). Trang admin chỉ dùng được ở chế độ riêng tư. Bấm **Khóa** ở đầu trang để
-  khóa ngay; để yên 10 phút cũng tự khóa.
+- **Mở app**: chạy `scripts\start.cmd`. Hiện giờ vào trang admin cần nhập PIN.
+  Bấm **Khóa** ở đầu trang để khóa ngay; để yên 10 phút cũng tự khóa.
+- **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người và tài khoản; ảnh ẩn
+  theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường.
 - **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
   **Đồng bộ → Máy này → Đồng bộ ngay**.
 - **Sao lưu tự chạy**: mỗi ngày một lần khi app đang mở, vào `PV-Backup` trên Drive. App
@@ -98,13 +97,12 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Tick **Yêu thích** cho ghi chú quan trọng: danh sách hiện ★. Ghi chú không có điểm.
 - Danh sách xếp ghi chú vừa sửa lên đầu, có bộ lọc theo tag và yêu thích. Sửa tiêu đề
   ngay trong trang sửa; tìm kiếm thấy ghi chú theo tiêu đề mới và theo nội dung.
-- Hai ghi chú trùng tiêu đề vẫn lưu được. Ghi chú đánh dấu NSFW hoặc Riêng tư chỉ hiện ở
-  chế độ riêng tư. Xóa ghi chú là bỏ vào thùng rác.
+- Hai ghi chú trùng tiêu đề vẫn lưu được. Xóa ghi chú là bỏ vào thùng rác.
 
 ### Bộ sưu tập
 
 - Vào **Bộ sưu tập → Thêm**. Nhập **Tên** (ví dụ "Top truyện cổ trang") và **Mô tả**
-  nếu muốn. Tag, Yêu thích, NSFW và Riêng tư dùng như ở Ghi chú.
+  nếu muốn. Tag và Yêu thích dùng như ở Ghi chú.
 - Bảng **Các mục** ở cuối trang: chọn **Mục** ở dòng trống (truyện, phim, người, tài
   khoản, ví, ghi chú; hiện dạng "Tên (Loại)") và viết **Ghi chú** nếu muốn, tối đa
   1 000 ký tự. Mục phải có sẵn trong module của nó, ví dụ thêm truyện ở **Truyện →
@@ -114,7 +112,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   (truyện hay phim đó vẫn còn).
 - Một mục chỉ có một lần trong mỗi bộ sưu tập, nhưng có thể nằm trong nhiều bộ sưu tập.
   Bộ sưu tập không chứa bộ sưu tập khác.
-- Ở chế độ công khai, mục riêng tư bị ẩn hẳn: số mục và số thứ tự chỉ đếm các mục còn
+- Khi chưa nhập PIN, mục NSFW bị ẩn hẳn: số mục và số thứ tự chỉ đếm các mục còn
   lại. Mục bỏ vào thùng rác cũng biến khỏi bộ sưu tập; khôi phục thì nó trở lại gần chỗ
   cũ. Bộ sưu tập không có điểm, dùng ★ Yêu thích.
 
@@ -126,9 +124,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   form báo tên tệp và lý do.
 - Ảnh đầu tiên của một mục tự thành **Ảnh chính** (poster, ảnh đại diện). Muốn đổi: mở
   ảnh khác, tick Ảnh chính, lưu. Danh sách Ảnh hiện ảnh nhỏ, mục, kích thước, ngày thêm.
-- Tick **Riêng tư** để ẩn một ảnh ở chế độ công khai dù mục là công khai; ảnh riêng tư
-  không làm ảnh chính được. Mục bị ẩn (NSFW, Riêng tư) hay vào thùng rác thì mọi ảnh của
-  nó cũng ẩn theo.
+- Mục là NSFW hay vào thùng rác thì mọi ảnh của nó cũng ẩn theo.
 - Mọi ảnh được khóa trong `PV-Media` trên Drive: mở bằng Explorer hay
   Drive web chỉ thấy tệp `.age`. Xóa ảnh trong app
   chỉ bỏ nó khỏi app; tệp trên Drive vẫn còn.
@@ -147,11 +143,10 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   Phường/xã và Tỉnh/thành.
 - **Tọa độ**: trên Google Maps, nhấn giữ (hoặc chuột phải) vào điểm rồi chép dòng số,
   dán vào, ví dụ `10.772300, 106.698000`. Có tọa độ thì có link **Mở trên Google Maps**.
-  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và khóa chế độ riêng
-  tư không che tab Google Maps; với nơi riêng tư (nhà người thân) nên mở ở cửa sổ ẩn
-  danh. Bài báo mở từ Nguồn tin cũng vậy.
-- **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag, Yêu thích, NSFW và
-  Riêng tư dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
+  Lưu ý: bấm link thì tọa độ nằm lại trong lịch sử trình duyệt, và bấm Khóa
+  không che tab Google Maps; với nhà riêng, nhà người thân nên mở ở cửa sổ ẩn danh. Bài báo mở từ Nguồn tin cũng vậy.
+- **Điểm** từ 1 đến 10, **Nhận xét** ghi món nên gọi, giờ mở cửa… Tag và Yêu thích
+  dùng như ở Ghi chú. Mục **Ảnh** ở cuối trang có link **Thêm ảnh**, mở sẵn
   trang Ảnh → Thêm cho đúng địa điểm này.
 - Danh sách lọc được theo loại, trạng thái, tỉnh/thành, quốc gia, tag và yêu thích. Các
   trang **Tỉnh/thành** và **Phường/xã** chỉ để xem. Khi có phường bị sáp nhập, địa điểm
@@ -175,8 +170,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Đổi địa chỉ RSS của một nguồn thì bài chưa lưu của địa chỉ cũ ẩn ngay và mất ở lần lấy
   bài sau: muốn giữ bài nào thì lưu trước khi đổi.
 - Cột **Kết quả** ở Nguồn tin cho biết lần lấy gần nhất. "Trang từ chối…" nghĩa là trang
-  không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó. Nguồn đánh dấu NSFW
-  hay Riêng tư thì bài của nó và bài lưu từ nó cũng riêng tư.
+  không cho app đọc: tìm địa chỉ RSS khác của trang hoặc bỏ nguồn đó.
 
 ### Nhập Truyện, Phim, Ghi chú từ file
 

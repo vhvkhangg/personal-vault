@@ -44,7 +44,7 @@ bundles, the login password.
 
 ## Slices (each with its own short spec part and plan)
 - **N1 Sync without hides**: done 2026-12-23.
-- **N2 One rule** (two plans: N2a entries, pictures, exports; N2b Reader and AI): `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
+- **N2 One rule** (N2a entries, pictures, exports: done 2026-12-23; N2b Reader and AI): `effective_sensitivity` becomes "is NSFW"; remove `sensitivity_override`, defaults and pin rules per kind, `Media.is_private`,
   Reader levels and `include_private`; NSFW only for the four kinds and only with the PIN;
   the AI index holds no NSFW entry, so a chunk needs no level. A migration drops the columns.
 - **N3 The NSFW section**: a request is for a normal page or for the section, instead of a mode; lists, search, dedup, trash and export

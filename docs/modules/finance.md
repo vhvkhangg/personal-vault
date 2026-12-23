@@ -16,10 +16,10 @@ Never: the whole module shows and works without the PIN (owner, 2026-12-22). Rul
 ## Slice 1 — Wallets and categories
 
 ### What the owner gets
-In admin and the API (PRIVATE mode): add wallets with a name, a type, a currency, an
+In admin and the API: add wallets with a name, a type, a currency, an
 opening balance and the date it counts from; mark a wallet closed; keep a tree of
 income and expense categories, seeded with a short Vietnamese list the owner renames,
-adds to or deletes from. Wallets are found by search and dedup (PRIVATE mode) and export
+adds to or deletes from. Wallets are found by search and dedup and export
 to markdown. Ledger entries and balances that move come in slice 2.
 
 ### Models
@@ -56,8 +56,8 @@ to markdown. Ledger entries and balances that move come in slice 2.
   moves and deletes them like any other.
 
 ### Use cases (services)
-Every write needs PRIVATE mode (`FinanceNeedsPrivateMode`), checked first, before any
-id is resolved. Ids resolve through the mode-aware selectors.
+Every write works without the PIN. `mode` is taken only where a wallet or a reference row is looked up
+through a mode-aware selector.
 - `create_wallet(*, mode, now, names, wallet_type, currency_id, opening_balance,
   opened_on, note)`: at least one name, the first primary (`vault.add_names`); the
   currency through `vault.get_reference`; the amount rules above; through
@@ -67,16 +67,15 @@ id is resolved. Ids resolve through the mode-aware selectors.
   nothing; the currency may only be sent unchanged (`WalletCurrencyFixed`); through
   `vault.save_with_stamp`. Names, tags, trash and restore use the vault's shared
   endpoints and services.
-- `create_category(*, mode, name, flow, parent_id)`, `update_category(category_id, *,
-  mode, changes)` (keys `name`, `parent`: rename and move; the flow never changes),
-  `delete_category(category_id, *, mode)`: the tree rules above; the name trimmed, NFC,
+- `create_category(*, name, flow, parent_id)`, `update_category(category_id, *,
+  changes)` (keys `name`, `parent`: rename and move; the flow never changes),
+  `delete_category(category_id)`: the tree rules above; the name trimmed, NFC,
   1–50 characters with a letter or digit, unique among siblings
   (`DuplicateCategoryName`); a category with children is not deleted
   (`CategoryInUse`; slice 2 adds "used by an entry"). Writes through `insert_record`,
   `save_record`, `delete_record` (the outbox).
 
 ### Reads (selectors)
-In PUBLIC mode every list is empty and every id is "not found" (404).
 - `list_wallets(*, mode, wallet_type, currency_id, closed, tag_ids)`: open wallets
   first, then by type in the order above, then by primary name in Vietnamese order
   (`shared.text`); through `entry_rows`. No paging in the API: a person has tens of
@@ -100,7 +99,7 @@ In PUBLIC mode every list is empty and every id is "not found" (404).
 | PATCH | `/api/categories/{id}` | Rename or move `{name, parent}` |
 | DELETE | `/api/categories/{id}` | Delete (204; 400 when it has children) |
 
-Admin (PRIVATE mode, like all admin): wallets through the services with the shared admin
+Admin: wallets through the services with the shared admin
 kit (trash on delete, primary-name field, live rows only), amounts typed as decimal
 text; categories added, renamed, moved and deleted there through the services.
 
@@ -123,20 +122,13 @@ text; categories added, renamed, moved and deleted there through the services.
   admin and API show the same text (one message per rule, in the service).
 
 ### Export
-`wallets.md` (rows only in an export that includes PRIVATE; the PUBLIC-only file has no
-rows, like any module whose entries are all hidden): Tên · Tên khác · Loại · Tiền tệ · Số dư đầu (decimal text with the
+`wallets.md`: Tên · Tên khác · Loại · Tiền tệ · Số dư đầu (decimal text with the
 currency code) · Ngày bắt đầu · Đã đóng · Tag · Yêu thích · Ghi chú. Categories export
 with the ledger (slice 2).
 
 ### Privacy notes
-- Wallets read through `entry_rows` / `get_entry` (the vault filter, so a wallet is
-  never visible in PUBLIC mode); categories through one selector that returns nothing in
-  PUBLIC mode: their names are owner data (as tags and platforms the owner adds).
-- The PRIVATE-mode-only write check comes before any lookup, so a PUBLIC-mode write
-  answers the same whatever the id.
-- The reference currencies stay the same in both modes ([vault.md](vault.md) → Slice 8);
-  PUBLIC mode shows no count of wallets of any kind (the admin, PRIVATE only, shows no
-  filter counts either: `show_facets` off).
+- Nothing here is hidden: wallets still read through `entry_rows` / `get_entry` (the one
+  shared filter), categories through a selector without a mode.
 - Model `__str__` returns the id (wallets and categories).
 - Sync: a received category goes through the tree rules before it is written (a check
   registered in `vault.record_checks`, [sync.md](sync.md) → Slice 4); a refusal is a
@@ -144,17 +136,16 @@ with the ledger (slice 2).
   other would otherwise make a loop with no root.
 - Canary: wallets of each type with the canary in names and notes, one closed, one
   trashed; an owner-made category and a child named with the canary; probes for every
-  endpoint and filter, writes included, with the positive control in PRIVATE mode.
+  endpoint and filter, writes included.
 
 ### Tests (written first)
 Amount parsing and formatting per minor units (property test: format then parse returns
 the same value for 0, 2 and 3 decimals; too many decimals and the bound refused);
-currency change keeps the value or is refused; wallets always PRIVATE (override PUBLIC,
-NSFW, no override: every combination); PUBLIC-mode writes refused before lookup; list
+currency change keeps the value or is refused; reads and writes without the PIN answer in full; list
 order and filters; the category tree rules (two levels, same flow, unique among
 siblings, no delete with children); seeded categories with fixed ids and `SEED_REV`;
 the outbox (`SYNC_TABLE`: `finance.wallet` an entry, `finance.category` a record);
-search and dedup in PRIVATE mode only; export; admin through services; canary;
+search and dedup; export; admin through services; canary;
 migrations forward and back to zero.
 
 ### Deferred
@@ -166,14 +157,12 @@ migrations forward and back to zero.
   message; a plain "Cần ngày bắt đầu." would read better. The admin currency filter
   shows Vietnamese names while the list shows codes.
 - Owner-added currencies (gold, crypto, reward points): not in Phase 6; a slice of their
-  own when the owner needs them, with a sensitivity rule for the rows the owner adds
-  ([privacy.md](../privacy.md) → reference lists).
+  own when the owner needs them.
 
-Decisions (owner, 2026-12-13): app label `finance`; the whole module PRIVATE-mode only
-(a wallet never PUBLIC, categories never shown in PUBLIC mode, PUBLIC-mode writes
-refused); no owner-added currencies in Phase 6; categories two levels with a fixed flow
+Decisions (owner, 2026-12-13): app label `finance`; no owner-added currencies in Phase 6; categories two levels with a fixed flow
 and the seeded list above; the seven wallet types above; "Đã đóng" on wallets;
-`wallets.md` has rows only in an export that includes PRIVATE.
+Finance shows without the PIN
+(owner, 2026-12-22).
 Settled in review (Claude, 2026-12-13, under the owner's rules of that day: technical
 choices are Claude's, the owner's experience is part of done): trailing zeros fit on a
 currency change; Vietnamese messages for this module; the admin walk-through above; the
@@ -213,8 +202,8 @@ English.
   ID, follow / unfollow, PIN, NSFW, passphrase, Extra, HE / BE) and technical names
   (PowerShell, `.env`, `PV_DATA_DIR`, file and command names). A translation that reads
   stiffer than the English word is a review finding too, not only an English leftover.
-- On screen PUBLIC/PRIVATE read "công khai" / "riêng tư", the mode "chế độ riêng tư
-  (PIN)" (owner, 2026-12-13); code, logs and docs keep `PUBLIC`/`PRIVATE`.
+- On screen there is no "công khai" / "riêng tư", only NSFW and "Nhập PIN để …" (owner, 2026-12-22);
+  code, logs and docs keep `PUBLIC`/`PRIVATE` for the mode.
 - Admin home: "Vault" → "Dữ liệu chung"; "Users" → "Đăng nhập", its model "tài khoản
   đăng nhập", apart from the social "Tài khoản" in Người (owner, 2026-12-13).
 - Django's missing texts: a project catalogue in `backend/locale/vi/LC_MESSAGES/`
@@ -256,15 +245,15 @@ English.
    covers every record the outbox can name (`vault.entry` → "Bản ghi chính",
    `finance.category` → "Danh mục", the rest as today), never `vault.entry`; an unknown
    name reads "Bản ghi khác".
-8. PUBLIC mode: unchanged. Admin stays PRIVATE-only; the API's messages are fixed
-   texts, the same whatever the record (the fixed private-entry messages stay as they
+8. The API's messages are fixed
+   texts, the same whatever the record (the fixed NSFW messages stay as they
    are); no count, name or value enters a message.
 
 ### How the owner uses it (admin and commands)
 - **Thêm truyện** (Truyện → Thêm): Tên, Định dạng, Số chương ("Ví dụ: 120. Để trống
   nếu chưa biết."), Trạng thái, Tiến độ ("Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa
   50 ký tự."), Trạng thái phát hành, Năm ("Năm ra mắt, ví dụ: 2019."), Quốc gia, Ngôn ngữ
-  gốc, Nhận xét, NSFW, Mức nhạy cảm. Typing năm `3000` shows "Hãy sửa lỗi bên
+  gốc, Nhận xét, NSFW. Typing năm `3000` shows "Hãy sửa lỗi bên
   dưới." at the top and "Năm phải từ 1000 đến 2100, hoặc để trống." under the field.
 - **Thêm người**: chiều cao `10` → "Chiều cao phải từ 50 đến 250 cm, hoặc để trống.";
   ngày 31 tháng 2 → "Sinh nhật cần có ngày và tháng có thật."
@@ -284,9 +273,8 @@ English.
   first as in the list.
 
 ### Labels (field → nhãn; help text in quotes)
-- `vault` Entry ("mục"): sensitivity_override mức nhạy cảm, choices Công khai /
-  Riêng tư ("Trống: theo mặc định của phần này. NSFW luôn riêng tư."); nsfw NSFW ("Bật:
-  mục này luôn riêng tư."); rating điểm ("Từ 1 đến 10; để trống nếu chưa chấm.");
+- `vault` Entry ("mục"): nsfw NSFW ("Bật: mục này bị ẩn, chỉ
+  thấy sau khi nhập PIN."); rating điểm ("Từ 1 đến 10; để trống nếu chưa chấm.");
   favorite yêu thích; updated_at sửa lần cuối. EntryName ("tên của mục"): entry mục,
   text tên, language ngôn ngữ, is_primary tên chính. TagGroup ("nhóm tag"): name tên,
   single_choice chỉ chọn một ("Bật: mỗi mục chỉ mang một tag của nhóm, ví dụ Kết thúc:
@@ -335,29 +323,24 @@ English.
 
 ### Messages (class or constraint → text)
 - `vault`: VaultError "Yêu cầu bị từ chối."; NotFoundError "Không tìm thấy.";
-  PrivateRecordNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để thêm hoặc giữ một mục
-  riêng tư."; PublicModeCanOnlyHide "Ở chế độ công khai chỉ ẩn được mục; mở khóa chế độ
-  riêng tư (PIN) để hiện lại."; InvalidRating and `vault_entry_rating_range` "Điểm là
-  số nguyên từ 1 đến 10, hoặc để trống."; PublicPinNotAllowed "Loại mục này không ghim
-  công khai được."; InvalidName "Tên cần có chữ hoặc số, tối
+  NsfwNeedsPin "Nhập PIN để thêm, đánh dấu hoặc bỏ dấu NSFW."; KindCannotBeNsfw "Chỉ truyện,
+  phim, người và tài khoản đánh dấu NSFW được."; InvalidRating and `vault_entry_rating_range` "Điểm là
+  số nguyên từ 1 đến 10, hoặc để trống."; InvalidName "Tên cần có chữ hoặc số, tối
   đa 500 ký tự."; LastNameRequired "Mục cần giữ ít nhất một tên: thêm tên khác trước
   khi xóa tên này."; DuplicateName and `vault_entryname_unique_per_entry` "Mục này đã
   có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."; InvalidReferenceName
   "Tên cần có chữ hoặc số, tối đa 100 ký tự."; InvalidTagName "Tên nhóm hoặc tag cần có
   chữ hoặc số, tối đa 100 ký tự."; DuplicateTagName "Đã có nhóm tên này, hoặc trong
   nhóm đã có tag tên này."; GroupNotEmpty, GroupHasMultiTagEntries as in the
-  walk-through; PrivateModeRequired "Quản lý tag và nhóm tag chỉ làm được ở chế độ
-  riêng tư (PIN)."; InvalidWorkValue "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến
+  walk-through; HiddenTagName the fixed "Đã có trong mục NSFW"; InvalidWorkValue "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến
   2100; tiến độ tối đa 50 ký tự; trạng thái phải có trong danh sách.";
-  `vault_entry_sensitivity_valid` "Mức nhạy cảm chỉ là Công khai, Riêng tư hoặc để
-  trống."; `vault_entryname_one_primary` "Mỗi mục chỉ có một tên chính.";
+  `vault_entryname_one_primary` "Mỗi mục chỉ có một tên chính.";
   `vault_tag_unique_per_group` "Nhóm này đã có tag tên này."; `vault_entrytag_unique`
   "Mục này đã mang tag này."
 - `fiction`, `film`: `*_year_range` "Năm phải từ 1000 đến 2100, hoặc để trống.";
   InvalidFictionValue "Định dạng truyện không có trong danh sách, hoặc số chương nhỏ
   hơn 0."; InvalidFilmValue "Định dạng hoặc hình thức phim không có trong danh sách,
-  hoặc truyện gốc không đúng."; SourceChangeNeedsPrivateMode "Mở khóa chế độ riêng tư
-  (PIN) để đổi truyện gốc của phim."; InvalidEpisodeRange "Mùa và số tập bắt đầu từ 1;
+  hoặc truyện gốc không đúng."; SourceChangeNeedsPrivateMode "Nhập PIN để đổi truyện gốc của phim."; InvalidEpisodeRange "Mùa và số tập bắt đầu từ 1;
   tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."; InvalidEpisodeValue
   "Tên tập tối đa 200 ký tự; ngày xem chỉ có khi tập đã xem.";
   `film_episode_unique_number` "Phim đã có tập này trong mùa này.";
@@ -378,20 +361,15 @@ English.
   đầu bằng http:// hoặc https://); handle và ID tối đa 100 ký tự, link tối đa 500.";
   `people_account_has_identity` "Cần ít nhất một trong handle, ID, link.";
   AccountExists and `people_account_unique_external_id` "Nền tảng này đã có tài khoản
-  mang ID này."; PersonChangeNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để đổi
-  người sở hữu tài khoản."; PlatformsNeedPrivateMode "Thêm và đổi tên nền tảng chỉ làm
-  được ở chế độ riêng tư (PIN)."; InvalidPlatformName "Tên nền tảng cần có chữ hoặc số,
+  mang ID này."; PersonChangeNeedsPrivateMode "Nhập PIN để đổi người sở hữu tài khoản."; InvalidPlatformName "Tên nền tảng cần có chữ hoặc số,
   tối đa 50 ký tự."; DuplicatePlatformName "Đã có nền tảng tên này."; InvalidCredit
   "Vai trò phải hợp với tác phẩm (truyện: tác giả, họa sĩ, khác; phim: đạo diễn, biên
   kịch, diễn viên, khác); chỉ diễn viên có nhân vật, tối đa 100 ký tự; thứ tự từ 1 trở
-  lên."; CreditOrderNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để đổi thứ tự người
-  tham gia."; DuplicateCredit and `people_credit_unique` "Người này đã có vai trò này
+  lên."; CreditOrderNeedsPrivateMode "Nhập PIN để đổi thứ tự người tham gia."; DuplicateCredit and `people_credit_unique` "Người này đã có vai trò này
   trong tác phẩm."; `people_credit_character_only_for_actors` "Chỉ diễn viên mới có
   nhân vật."; InvalidDecision "Quyết định follow cần trạng thái trong danh sách và ngày
   không sau hôm nay; lý do và nơi thấy tối đa 500 ký tự."
-- `portability`: IncludePrivateNeedsPrivateMode "Mở khóa chế độ riêng tư (PIN) để xuất
-  cả mục riêng tư."; CrossSiteExportRefused "Mở trang xuất từ chính app này để xuất cả
-  mục riêng tư."
+- `portability`: CrossSiteExportRefused "Mở trang xuất từ chính app này để xuất dữ liệu."
 - `sync`: BundleError "Không dùng được gói này."; UnreadableBundle "Không mở được gói
   này: file hỏng, chưa tải xong hoặc thiếu chìa khóa."; UnknownBundleFormat "File này không phải
   gói đồng bộ mà app biết."; NewerSchema "Gói này do bản app mới hơn tạo: cập nhật app
@@ -444,10 +422,10 @@ canary scan unchanged.
   spells "xóa"); the account and follow-decision forms show the date message for every
   `InvalidDecision` (a reason over 500 characters after normalisation reads as a date
   error); `compile_messages.py --po` is unused; the tag-group admin filter reads
-  `TagGroup` without a selector (PRIVATE-only admin, no leak).
+  `TagGroup` without a selector (admin asks for the PIN until N3).
 
 Decisions (owner, 2026-12-13): the scope above; familiar English words stay where they
-read better; "công khai" / "riêng tư" on screen; "Dữ liệu chung" and "Đăng nhập" on the
+read better; "Dữ liệu chung" and "Đăng nhập" on the
 admin home; the `backend/locale/` folder. Settled in review (Claude, 2026-12-13): the
 outbox detail page shows the record label; one text per rule in the admin forms too
 (identity, decision date, credit role, PIN: "PIN không đúng."); the name field's example
@@ -460,7 +438,7 @@ gettext tools on Windows, no new dependency); the guard test.
 ## Slice 2 — Ledger entries
 
 ### What the owner gets
-In admin and the API (PRIVATE mode): record money that comes in (Thu), goes out (Chi) or
+In admin and the API: record money that comes in (Thu), goes out (Chi) or
 moves between two of the owner's wallets (Chuyển tiền), each in its wallet's currency,
 with the exchange rate shown when the two wallets' currencies differ. Every wallet shows
 its balance (opening balance plus its entries) in the list, the API and the export; the
@@ -514,14 +492,14 @@ into it − Chi amounts − transfer `amount`s out of it, over its visible entri
 an exact integer sum in the database, never a stored column (nothing to get out of
 step, nothing extra to sync). No entry is dated after today, so it is today's balance.
 
-**Visible entries**: in PUBLIC mode none. In PRIVATE mode an entry is visible when every
+**Visible entries**: an entry is visible when every
 wallet it names is live (not in the trash), the link rule of `vault.visible_links`. A
 wallet in the trash takes its entries out of every list, balance and export, transfers
 too. Since a wallet with entries is not trashed any more (below), that state only comes
 from the other machine (an entry added there to a wallet trashed here) and ends when the
 wallet is restored.
 
-**Guards that span records** (all in services, checked in PRIVATE mode):
+**Guards that span records** (all in services):
 - An entry that names a **closed wallet**, before or after the change, is not created,
   changed or deleted (`WalletClosed`). Closing a wallet is allowed whatever its balance.
 - A wallet's **currency** never changes (`WalletCurrencyFixed`).
@@ -537,8 +515,7 @@ wallet is restored.
   moving a used category are allowed: its flow never changes, so its entries stay valid.
 
 ### Use cases (services)
-Every write needs PRIVATE mode first (`FinanceNeedsPrivateMode`); ids resolve through
-the mode-aware selectors (a trashed or missing wallet, category or entry is 404).
+No write needs the PIN; ids resolve through the selectors (a trashed or missing wallet, category or entry is 404).
 - `create_ledger_entry(*, mode, now, flow, wallet_id, amount, category_id=None,
   to_wallet_id=None, to_amount=None, occurred_on=None, note="")`: amounts as decimal
   text; through `insert_record`.
@@ -556,15 +533,14 @@ the mode-aware selectors (a trashed or missing wallet, category or entry is 404)
   guard.
 
 ### Reads (selectors)
-- `ledger_rows(*, mode)`: PUBLIC mode none; PRIVATE mode the visible entries above.
+- `ledger_rows(*, mode)`: the visible entries above.
 - `list_ledger_entries(*, mode, wallet_id, flow, category_id, date_from, date_to)`: newest
   first (date, then id, which grows with time); `wallet_id` matches either side; a top
   `category_id` includes its children; returns a queryset (the API pages it).
 - `get_ledger_entry(entry_id, *, mode)`: `LedgerEntryNotFound` (404).
 - `wallet_rows` annotates `balance` from `ledger_rows`, so `list_wallets`, `get_wallet`,
   the admin and the export read the same number.
-- For the guards only: whether any entry names a wallet, and its earliest date, over
-  every row (visible or not), in PRIVATE mode.
+- For the guards only: whether any entry names a wallet, and its earliest date, over every row (visible or not).
 
 ### API
 | Method | Path | Purpose |
@@ -657,14 +633,12 @@ to_amount, to_currency (code or null), occurred_on, note`, amounts as decimal te
    month on Ngày.
 
 ### Export
-`ledger.md` ("Giao dịch"; rows only in an export that includes PRIVATE), newest first:
+`ledger.md` ("Giao dịch"), newest first:
 Ngày · Loại · Ví · Danh mục ("Ăn uống › Cà phê") · Số tiền ("45000 VND") · Đến ví · Số
 tiền nhận · Tỷ giá · Ghi chú. Wallets by primary name. `wallets.md` gains "Số dư" after
 "Số dư đầu". Entries of a wallet in the trash are left out, as everywhere.
 
 ### Privacy notes
-- PUBLIC mode: the ledger list is empty, every id is 404, every write is refused before
-  any lookup, the same whatever the id; no balance, count or total anywhere.
 - No search source and no dedup for entries (notes stay out of the search index in
   this slice). Logs carry ids only; `LedgerEntry.__str__` returns the id.
 - Sync: `finance.ledgerentry` is a record with its own rev; rows apply as stored, with no
@@ -681,7 +655,7 @@ tiền nhận · Tỷ giá · Ghi chú. Wallets by primary name. `wallets.md` ga
   was offline.
 - Canary: entries of each flow with the canary in the note, one in a closed wallet, one
   whose wallet is in the trash, one transfer across currencies; probes for every ledger
-  endpoint and filter, writes included, with the positive control in PRIVATE mode.
+  endpoint and filter, writes included.
 
 ### Tests (written first)
 Amount rules for entries (positive, decimals per currency, bound); the shape per flow
@@ -691,7 +665,7 @@ the date rules (default today, not after today, not before either wallet's start
 balances (every flow, both sides of a transfer, a trashed other wallet, restore);
 closed-wallet, currency and start-date guards on wallets; category delete with entries
 and with children; update merges and `LedgerAmountNeeded`; list order and every filter;
-PUBLIC mode: empty, 404, writes refused before lookup; outbox (`finance.ledgerentry` a
+the same answers without the PIN; outbox (`finance.ledgerentry` a
 record, trash and purge of a wallet with entries refused); export columns; the admin walk-throughs above
 through the services; the owner-text guard and the label map; canary; migrations
 forward and back to zero.
@@ -703,9 +677,8 @@ forward and back to zero.
   receipts (media, Phase 7): when the owner asks.
 - Wording nits left by review: changing Đến ví to a wallet of another currency with
   Số tiền nhận left empty answers `LedgerAmountNeeded` ("nhập lại số tiền"), where
-  `TransferAmountNeeded` would point at the right field; `wallet_rows` builds its query
-  before the PUBLIC-mode `.none()` (harmless, lazy); the canary's expense notes are
-  identical, so the PRIVATE-mode scan cannot tell trashed-wallet rows apart (unit tests
+  `TransferAmountNeeded` would point at the right field; the canary's expense notes are
+  identical, so the scan cannot tell trashed-wallet rows apart (unit tests
   cover it).
 
 Decisions (owner, 2026-12-13): "Giao dịch" on screen; across currencies the owner types
@@ -718,13 +691,12 @@ Settled in review (Claude, 2026-12-13): on a same-currency transfer a `to_amount
 given follows `amount`; the admin change form sends the amount again when a wallet
 changes; `CategoryHasEntries` names the trash (its entries may sit in a trashed wallet);
 `ledger_rows` uses `vault.visible_links`; one `FinanceAmountOutOfRange` for wallets and
-entries; the canary export probes come from the exporter registry. The PRIVATE file is
-`ledger-all.md`, as every export ([portability.md](portability.md)).
+entries; the canary export probes come from the exporter registry.
 
 ## Slice 3 — Monthly report
 
 ### What the owner gets
-In admin (PRIVATE mode): **Tài chính → Giao dịch → Báo cáo tháng** for any month up to
+In admin: **Tài chính → Giao dịch → Báo cáo tháng** for any month up to
 this one. It shows what came in and went out by category, each wallet's balance at the
 start and end of the month, and how the last 12 months compare. The same numbers come
 from the API for the UI phase. Nothing is stored: the report is computed from the
@@ -761,10 +733,9 @@ VND"); a share rounds half up ("33%"; a share under 0.5% reads "< 1%").
 - `monthly_report(*, mode, month: date)` (the month's first day) → `MonthlyReport`, plain
   frozen dataclasses (`CurrencyBlock`, `CategoryLine`, `WalletLine`, `MonthTotals`), no
   model instances; database sums grouped by currency, flow and category (no Python loop
-  over entries). PUBLIC mode: a report with no blocks, the same for every month.
+  over entries).
 - A month after this one (Asia/Ho_Chi_Minh) or outside 01/1900–12/2100 is refused
-  (`InvalidReportMonth`, "Chọn một tháng từ 01/1900 đến tháng này."), in both modes
-  alike (the check reads no data). Reads only: no
+  (`InvalidReportMonth`, "Chọn một tháng từ 01/1900 đến tháng này."). Reads only: no
   write, no outbox, nothing to sync.
 
 ### API
@@ -774,8 +745,7 @@ VND"); a share rounds half up ("33%"; a share under 0.5% reads "< 1%").
 
 It reads `{month, currencies: [{currency, totals: {income, expense, net}, expense,
 income, wallets, wallet_total, months}]}`, amounts as decimal text, shares as the text
-shown ("33%", "< 1%"), wallet and category ids with their names. PUBLIC mode answers
-`{"currencies": []}` (no `month` either). The month goes in the query string
+shown ("33%", "< 1%"), wallet and category ids with their names. The month goes in the query string
 (a date, not a name).
 
 ### Admin
@@ -805,29 +775,23 @@ shown ("33%", "< 1%"), wallet and category ids with their names. PUBLIC mode ans
 5. **Có USD**: a second block USD below VND with its own totals; no sum across them.
 
 ### Privacy notes
-- PUBLIC mode: the API answers an empty report (no block, no month, no count) whatever
-  the data, so the canary's differential check holds; the admin page is PRIVATE-only, as
-  all admin. No total, share or month list reaches PUBLIC mode.
-- Category and wallet names appear only in PRIVATE mode; the URL carries the month and
-  ids only. Logs: none.
+- The report shows without the PIN. The URL carries the month and ids only. Logs: none.
 - Canary: probes for the report with this month, a past month, a refused month and no
-  month; the positive control in PRIVATE mode finds the canary wallet and category names.
+  month.
 
 ### Tests (written first)
 Totals per flow and currency (transfers counted in no total); category roll-up with
 children, "Chung", shares (rounding, "< 1%"), order and ties; wallet rows (start from
 the previous month, a wallet started this month, Cuối tháng equal to today's balance in
 this month, a closed wallet shown or hidden, the column sum); 12 months with empty
-months; trashed wallets counted nowhere; month bounds and the refusal; PUBLIC mode empty
-and identical whatever the data; the API shape; the admin page, its links, picker and
+months; trashed wallets counted nowhere; month bounds and the refusal; the API shape; the admin page, its links, picker and
 empty states; the query count stays flat as entries grow; canary.
 
 ### Deferred
 - Totals converted to one currency, budgets per category, charts (Phase 9 UI dashboard),
   a markdown export of the report, a yearly report: when the owner asks.
 - Nits left by review (for the next slice that touches finance): `monthly_report` opens
-  `transaction.atomic` (with `IMMEDIATE`, a write lock for a read; harmless today since
-  every PRIVATE request saves its session anyway, but no other read does it);
+  `transaction.atomic` (with `IMMEDIATE`, a write lock for a read, which no other read takes);
   `reports.py` calls `selectors._ledger_sum` and `_wallet_sort_key` (make them public,
   input from `ledger_rows` only); a second `"VND"` literal (`admin.py`); the report's
   label tests match substrings; the canary's last-month probe has no data to find and
@@ -838,7 +802,7 @@ empty states; the query count stays flat as entries grow; canary.
 Decisions (owner, 2026-12-13): totals per currency, never converted; the 12-month table.
 Settled by Claude (technical): computed on every view, nothing stored or synced;
 transfers in no total; the "Chung" line; the wallet table that checks against the bank;
-the browser's month field; an empty report in PUBLIC mode.
+the browser's month field.
 Settled in review (Claude, 2026-12-13): a block per currency with a wallet row (balances
-show in an empty month); PUBLIC mode's API answer without `month`; shares as text;
+show in an empty month); shares as text;
 "Chung" and months before 01/1900 without links; children's shares of the whole month.

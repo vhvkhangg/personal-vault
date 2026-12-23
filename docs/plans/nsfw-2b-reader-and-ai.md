@@ -20,6 +20,9 @@
 - `shared.privacy.Sensitivity` goes (nothing uses it any more).
 - Architecture test: the exemption list for selectors without `mode` gets Reader's and the assistant's, one reason each.
 
+## Left over from N2a
+Comments that still say "PRIVATE" about a record say "NSFW": `sync/services/apply.py:10`, `sync/services/resolve.py:10`, `sync/services/transfer.py:5`, `vault/selectors/outbox.py:2`.
+
 ## Migration (reversible; ask-first item approved 2026-12-22)
 assistant: delete chunks of NSFW entries, drop the column, replace the delete trigger, drop `assistant_words_public`. Back: the column (all PUBLIC), the table refilled from the chunks, the old
 trigger. The chunk table is derived data: nothing the owner typed is touched.

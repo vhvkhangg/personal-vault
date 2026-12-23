@@ -65,7 +65,12 @@ Special cases:
   a link to a hidden entry needs the PIN: the order of a work's people and of a collection's items, the holder of an account,
   the source story of a film. Purging an entry deletes its links to NSFW entries too, with the same answer as
   when there are none (owner, 2026-11-27).
-- A **person typed on the page of an NSFW work** is created NSFW; the same in an import row marked NSFW.
+- A **person typed on the page of an NSFW work** is created NSFW; the same in an import row marked NSFW, and later rows of that file
+  that name the person use the same NSFW one.
+- **Tags are shared** by normal and NSFW entries: renaming or deleting a visible tag without the PIN also changes it on
+  NSFW entries, and turning on "Chỉ chọn một" does not look at them. Neither says that a hidden entry uses the tag; such an
+  entry with two tags of the group keeps both until its tags are next saved.
+  Known limit: a used tag that vanishes when its last normal entry drops it must be on an NSFW one.
 - **Export** reads as PUBLIC, whatever the mode: a file never holds an NSFW entry (an NSFW export of its own comes with N3).
 - **Sync, backup and indexing** need every row (trash, tombstones, NSFW). Sync and
   indexing read through an internal scope in `vault` that `api` and `admin` cannot

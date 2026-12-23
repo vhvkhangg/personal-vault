@@ -44,7 +44,7 @@ the vault and module selectors with the same `mode`. `portability` only renders.
 ```markdown
 # Truyện
 
-Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục · chỉ mục công khai
+Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục
 
 | Tên | Tên khác | Định dạng | Quốc gia | … |
 |:---|:---|:---|:---|:---|
@@ -54,8 +54,6 @@ Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục · chỉ mục công 
 - A cell is one line: line breaks become spaces, `|` and `\` are escaped, spaces
   trimmed; an unset value is an empty cell. No ids (noise for an AI).
 - No rows: the heading and the line "Không có mục nào.".
-- With PRIVATE entries the line says "gồm cả mục riêng tư", a last column "Riêng tư"
-  carries "✓" on PRIVATE rows, and the file is `<module>-all.md` instead of `<module>.md`.
 
 Columns:
 - **Truyện** (`fiction.md`): Tên · Tên khác · Định dạng · Quốc gia · Ngôn ngữ gốc · Năm
@@ -66,51 +64,45 @@ Columns:
   · Năm · Phát hành · Trạng thái (Muốn xem…) · Tiến độ · Tập ("đã xem 8/12", empty for
   none) · Đạo diễn · Diễn viên ("Tên (vai X)") · Người tham gia khác ("Tên (Biên
   kịch)") · Chuyển thể từ · Tag · Điểm · Yêu thích · Nhận xét. Not every episode.
-- A row that names a non-PUBLIC person or source story is marked "Riêng tư" in a
-  `-all` file, as an account naming a non-PUBLIC person is.
+- A person, source story or tag that is hidden (NSFW) is left out of the row that names it.
 
 ## Use cases
-- `export_module(module, *, mode, include_private, now, fetch_site) -> ExportFile` (file
+- `export_module(module, *, mode, now, fetch_site) -> ExportFile` (file
   name and text; `fetch_site` is the request's `Sec-Fetch-Site`, with no default, see
-  Privacy). An unknown module is "not found". `include_private` in PUBLIC mode is refused
-  with a fixed message (`IncludePrivateNeedsPrivateMode`); without it, rows are read in
-  PUBLIC mode even when the request is PRIVATE.
+  Privacy). An unknown module is "not found". Rows are read in PUBLIC mode, also when the
+  PIN has been entered.
 
 ## API
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/export` | The modules that can be exported: `module`, `title` |
-| GET | `/api/export/{module}` | Download one file (query `include_private`, default false) |
+| GET | `/api/export/{module}` | Download one file |
 
 The download answers `text/markdown; charset=utf-8` with
 `Content-Disposition: attachment; filename="fiction.md"` and the usual
 `Cache-Control: no-store`. The owner can open the link in the browser (logged in), and
-the admin home page shows a "Xuất dữ liệu" box with both links per module.
+the admin home page shows a "Xuất dữ liệu" box with one link per module.
 
 ## Privacy notes
-- Rows, names, tags and counts all come from mode-aware selectors with the export's
-  mode, so a PRIVATE entry's names, tags and counts never reach a PUBLIC export.
+- Rows, names, tags and counts all come from mode-aware selectors in PUBLIC mode, so an
+  NSFW entry's names, tags and counts never reach a file.
 - The module name is the only thing in the URL; the file name never holds a title.
 - Logs carry the module and the row count, never a cell.
-- A `-all` file holds PRIVATE titles in plain text in the browser's download folder
-  (Explorer preview and Windows Search can show it after the app locks); deleting it
-  is the owner's choice (owner approved the download, 2026-11-26).
-- Only a request started in the app (a link here, or the address typed) may include
-  PRIVATE entries: another site's link is refused (`Sec-Fetch-Site`), so no page can drop
-  a `-all` file into the download folder.
+- Only a request started in the app (a link here, or the address typed) is answered:
+  another site's link is refused (`Sec-Fetch-Site`), so no page can drop a file with the
+  owner's records into the download folder.
 - The file is not rendered by the app, so no HTML sanitising here; the Reader and the UI
   sanitise when they show markdown (brief §12).
-- Canary: probes for both endpoints, every module, with and without `include_private`;
-  the PUBLIC-mode download must not contain the canary, and must be identical with and
-  without the PRIVATE fixtures (differential check, ignoring the time line).
+- Canary: probes for both endpoints, every module;
+  the download must not contain the canary, and must be identical with and
+  without the NSFW fixtures (differential check, ignoring the time line).
 
 ## Tests (written first)
 Renderer (escaping `|`, `\`, line breaks; empty table; Vietnamese order); registry
 (duplicate refused, unknown module → 404); fiction and film columns and values (labels,
-countries, other names, tags, episode counts); PUBLIC export leaves out PRIVATE entries (and
-their names) and trashed entries; `include_private` refused in PUBLIC mode, marked rows
-and `-all` name in PRIVATE mode; hypothesis property (PUBLIC export equals the export
-after hidden entries are deleted); `portability` imports no feature app (architecture
+countries, other names, tags, episode counts); an export leaves out NSFW entries (and
+their names) and trashed entries, and is the same with the PIN; hypothesis property (an
+export equals the export after hidden entries are deleted); `portability` imports no feature app (architecture
 test); canary over both endpoints; admin box links.
 
 ## Import from CSV or JSON (Phase 7 slice 6)
@@ -169,7 +161,7 @@ adds `.md` files and Ghi chú.
   row (it could be imported by mistake); examples are on the page.
 
 ### Columns
-The export's columns, so an exported table can come back, plus "NSFW" and "Riêng tư";
+The export's columns, so an exported table can come back, plus "NSFW";
 "Tập" (episodes) is not imported. Only "Tên" is required. Empty means unset.
 
 | Column | Value | Example |
@@ -191,17 +183,16 @@ The export's columns, so an exported table can come back, plus "NSFW" and "Riên
 | Chuyển thể từ (Phim) | the name of one story already in the vault | Kiếm Mộng Giang Hồ |
 | Tag | tags separated by `;` or `,`; "Nhóm: Tag" when the name is in two groups | Cổ Trang; Kết thúc: HE |
 | Điểm | whole number 1–10 | 9 |
-| Yêu thích, NSFW, Riêng tư | yes: ✓, ★, x, có, 1, true · no: empty, không, 0, false | ✓ |
+| Yêu thích, NSFW | yes: ✓, ★, x, có, 1, true · no: empty, không, 0, false | ✓ |
 | Nhận xét | text; line breaks kept | Rất hay. |
 
 Rules:
 - A label (and yes/no) matches ignoring case and extra spaces; accents are required.
 - Every name gets the language "Khác" (as a person typed on a work's page).
-- NSFW ✓ makes the entry PRIVATE (as everywhere); Riêng tư ✓ sets the PRIVATE override;
-  otherwise the module default (PUBLIC).
+- NSFW ✓ marks the entry; otherwise it is a normal one.
 - **People** (owner, 2026-12-15): a name matching (normalised, as dedup) exactly one live
-  person is credited. No match: a new Người sáng tác is created with that name, PRIVATE
-  when the row's entry is not PUBLIC (as `credit_new_person`); later rows of the same
+  person is credited. No match: a new Người sáng tác is created with that name, NSFW
+  when the row's entry is (as `credit_new_person`); later rows of the same
   file naming it reuse it. A name matching several live people is a row error.
 - **Tags** (owner, 2026-12-15): a name (normalised, as tags) found in one group is used;
   "Nhóm: Tag" picks the group. Unknown tags are row errors, never created. A tag in
@@ -251,7 +242,7 @@ Phim rows.
 | Hủy | "Đã hủy, chưa ghi gì." |
 | Changed meanwhile | "Dữ liệu đã đổi từ lúc xem trước (kể cả truyện hay người mà file nhắc tới). Xem lại rồi bấm Nhập." |
 | Waiting file gone | "Hết thời gian chờ (30 phút) hoặc file đã được nhập. Tải file lên lại." |
-| PUBLIC mode (service) | "Mở khóa chế độ riêng tư (PIN) để nhập dữ liệu." |
+| PUBLIC mode (service) | "Nhập PIN để nhập dữ liệu." |
 | Wrong extension | See "Texts (markdown)" (`.md` added) |
 | Too large | "File quá lớn: tối đa 2 MB và 1.000 dòng. Chia thành nhiều file." |
 | Not UTF-8 | walk-through 3 |
@@ -444,11 +435,11 @@ importers (owner, 2026-12-15), in every format (CSV, JSON and `.md`).
 | Tên (also `Tiêu đề`, `title`) | the note's title | Cách pha cà phê phin |
 | Tên khác (`aliases`) | as for works | Pha phin |
 | Tag (`tags`) | as for works | Ẩm Thực |
-| Yêu thích, NSFW, Riêng tư | as for works | ✓ |
+| Yêu thích | as for works | ✓ |
 | Nội dung | markdown, line breaks kept, at most 200 000 characters | ## Dụng cụ |
 
-No Điểm (notes have no rating in admin, `knowledge.md`). Default sensitivity PUBLIC;
-NSFW ✓ makes the note PRIVATE, Riêng tư ✓ sets the PRIVATE override. Dedup kind
+No Điểm (notes have no rating in admin, `knowledge.md`). A note is never NSFW: a file whose
+frontmatter marks it NSFW is an error on its row, never a normal note without a word. Dedup kind
 `knowledge.note`; a matching title is "Đã có" and starts unticked, as for works (two
 notes may still share a title when the owner ticks it). The template is
 `notes-template.csv` (module key `notes`, as the export: `/admin/import/notes/`).
@@ -475,6 +466,7 @@ gets a "Nhập từ file" link on the Ghi chú row. Success: "Đã nhập {n} gh
 | Same key twice | "Frontmatter: “{key}” có hai lần." (a column and its Obsidian key count as one) |
 | Value shape | "{Cột}: cần chữ, số hoặc danh sách chữ." (as JSON) |
 | Long text in both places | "{Nhận xét / Nội dung}: ghi ở frontmatter hoặc phần thân file, không ghi cả hai." |
+| NSFW in the frontmatter of a kind that cannot be | "NSFW: loại mục này không đánh dấu NSFW được. Bỏ dòng NSFW trong file nếu muốn nhập như mục thường." |
 | Same name as another file | "Tên: trùng với file “{file}”." |
 | The app's own export | "File này do app xuất ra để đọc (nhiều mục trong một bảng) nên không nhập lại được. Để thêm mục, dùng mỗi mục một file .md; để chuyển dữ liệu sang máy kia, dùng đồng bộ." |
 | Nội dung too long | "Nội dung: dài quá 200 000 ký tự. Hãy tách thành nhiều ghi chú." |
@@ -499,8 +491,7 @@ upload (every file) sits in the session as in slice 6, with the same limits.
 - Uploads become `Upload(file_kind, files)` (each file a name and its bytes) for every
   format; the waiting upload in the session holds every file. Logs never carry a file
   name (it is usually a title).
-- `entry_columns.py`: the columns shared by every entry (names, tags, Yêu thích, NSFW,
-  Riêng tư); `work_columns.py` builds on it. `apps/knowledge/imports.py` registers the
+- `entry_columns.py`: the columns shared by every entry (names, tags, Yêu thích); `work_columns.py` builds on it. `apps/knowledge/imports.py` registers the
   Ghi chú importer; it checks Nội dung with the notes service's own rule.
 
 ## Deferred
@@ -511,9 +502,8 @@ upload (every file) sits in the session as in slice 6, with the same limits.
 
 Decisions (owner, 2026-11-26): app label `portability`; one file per module (no ZIP
 yet); the columns above with the review on one line, no ids, no episode list; order by
-primary name in Vietnamese order; `include_private` refused in PUBLIC mode, a "Riêng
-tư ✓" column and the `-all` file name in PRIVATE mode; a "Xuất dữ liệu" box on the
-admin home page.
+primary name in Vietnamese order; a "Xuất dữ liệu" box on the
+admin home page. An export never holds an NSFW entry (owner, 2026-12-22).
 Import decisions (owner, 2026-12-15): Truyện and Phim only; unknown people become new
 Người sáng tác; unknown tags are errors; Mới and Có thể trùng start ticked, Đã có not.
 Markdown decisions (owner, 2026-12-15): Truyện, Phim and Ghi chú (Ghi chú in every
