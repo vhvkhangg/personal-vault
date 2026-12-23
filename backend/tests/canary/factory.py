@@ -18,6 +18,7 @@ from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
 from apps.assistant.tests.entries import leftover_chunk
 from apps.collection.services import add_item, create_collection
+from apps.collection.tests.factories import leftover_item
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
 from apps.feed.adapters import FetchAnswer
@@ -90,6 +91,7 @@ class Fixtures:
     purgeable_person: UUID | None = None  # a trashed PUBLIC person with PRIVATE links
     public_work: UUID | None = None  # one fixed PUBLIC story (a credit's work, a source)
     public_collection: UUID | None = None  # one fixed PUBLIC parent for item writes
+    private_collection: UUID | None = None  # the live NSFW one
     public_wallet: UUID | None = None  # source for ledger writes with a second id
     feed_fetcher: FakeFetcher = field(default_factory=FakeFetcher)
     # Probe ids by target, worked out once while every fixture exists (the differential
@@ -171,7 +173,9 @@ def build_fixtures() -> Fixtures:
     _credits(fixtures)
     _categories(fixtures)
     _ledger(fixtures)
-    _collections(fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk)
+    entries_to_trash += _collections(
+        fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk
+    )
     _media(fixtures, hidden_entry=hidden_entry.pk, trashed_entry=to_trash[0].pk)
     _places(fixtures)
     _feeds(fixtures)
@@ -302,35 +306,56 @@ def _media(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> No
         ids.append(row.pk)
 
 
-def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> None:
-    """Two collections; a collection is never hidden, an item is when its entry is."""
+def _collections(fixtures: Fixtures, *, hidden_entry: UUID, trashed_entry: UUID) -> list[UUID]:
+    """Two normal collections and two NSFW ones, one of these for the trash, each holding
+    entries of its own kind; and in every live one a mixed item, as two machines leave it,
+    which no mode shows. Returns the ids to trash."""
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
-    first, second = [
-        create_collection(
+    made = []
+    for name, nsfw in (
+        ("Synthetic winter collection", False),
+        ("Synthetic second winter collection", False),
+        (f"Synthetic third winter collection {CANARY}", True),
+        (f"Synthetic trashed winter collection {CANARY}", True),
+    ):
+        marker = f" {CANARY}" if nsfw else ""
+        row = create_collection(
             mode=mode,
             now=now,
             names=[NewName(name, NameLanguage.EN)],
-            description="synthetic winter anthology",
+            description=f"synthetic winter anthology{marker}",
+            nsfw=nsfw,
         )
-        for name in ("Synthetic winter collection", "Synthetic second winter collection")
-    ]
-    fixtures.public_collection = first.pk
-    for made in (first, second):
-        fixtures.public_ids.extend([made.pk, *made.names.values_list("pk", flat=True)])
-        set_favorite(made.pk, mode=mode, now=now, favorite=True)
+        set_favorite(row.pk, mode=mode, now=now, favorite=True)
+        ids = [row.pk, *row.names.values_list("pk", flat=True)]
+        (fixtures.private_ids if nsfw else fixtures.public_ids).extend(ids)
+        if nsfw:
+            fixtures.private_names.append(name)
+        made.append(row)
+    first, second, hidden, trashed = made
+    fixtures.public_collection, fixtures.private_collection = first.pk, hidden.pk
     visible = fixtures.public_ids[0]
     assert fixtures.public_person is not None
-    for collection_id, entry_id, hidden in (
-        (first.pk, visible, False),
-        (first.pk, hidden_entry, True),
-        (first.pk, fixtures.public_person, False),
-        (first.pk, trashed_entry, False),
-        (second.pk, visible, False),
-        (second.pk, hidden_entry, True),
+    for row, entry_id in (
+        (first, visible),
+        (first, hidden_entry),  # mixed
+        (first, fixtures.public_person),
+        (first, trashed_entry),
+        (second, visible),
+        (second, hidden_entry),  # mixed
+        (hidden, hidden_entry),
+        (hidden, visible),  # mixed
+        (trashed, hidden_entry),
     ):
-        note = f"synthetic item note {CANARY}" if hidden else "synthetic item note"
-        item = add_item(collection_id, mode=mode, entry_id=entry_id, note=note)
-        (fixtures.private_ids if hidden else fixtures.public_ids).append(item.pk)
+        entry = Entry.objects.get(pk=entry_id)
+        private = row.nsfw or entry.nsfw
+        note = f"synthetic item note {CANARY}" if private else "synthetic item note"
+        if row.nsfw == entry.nsfw:
+            item = add_item(row.pk, mode=mode, entry_id=entry_id, note=note)
+        else:
+            item = leftover_item(row, entry, note=note, position=2)
+        (fixtures.private_ids if private else fixtures.public_ids).append(item.pk)
+    return [trashed.pk]
 
 
 def _knowledge_notes(fixtures: Fixtures) -> list[UUID]:

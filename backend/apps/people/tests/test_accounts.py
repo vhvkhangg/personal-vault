@@ -225,7 +225,7 @@ def test_public_mode_never_touches_a_hidden_person_link() -> None:
     services.update_account(linked.pk, mode=PUBLIC, now=T0, changes={"person": None})
     with pytest.raises(vault.LinkedToNsfw) as refused:
         services.update_account(linked.pk, mode=PUBLIC, now=T0, changes={"person": idol.pk})
-    text = "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."
+    text = "Ô này đang gắn với một mục NSFW. Nhập PIN rồi mở lại trang này để đổi."
     assert refused.value.public_message == text
     vault.trash_entry(friend.pk, mode=PRIVATE, now=T0)  # still NSFW in the trash
     with pytest.raises(vault.LinkedToNsfw):

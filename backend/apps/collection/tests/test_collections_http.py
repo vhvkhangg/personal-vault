@@ -5,12 +5,11 @@ from django.test import Client
 
 from apps.collection import selectors, services
 from apps.collection.models import Collection
-from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
+from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, leftover_item, make_collection
 from apps.fiction.tests.factories import make_fiction
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services as vault
 from apps.vault.models import NameLanguage, Tag
-from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
 from tests.helpers import make_owner_client, unlock
 
@@ -64,10 +63,9 @@ def test_create_list_detail_patch_and_filters(owner: Client) -> None:
 
 def test_items_return_visible_ranks_and_private_and_missing_ids_answer_alike(owner: Client) -> None:
     row = make_collection()
-    hidden_row = make_collection("Bộ CANARY-PRIVATE")
-    force_nsfw(hidden_row)
+    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
     hidden = make_fiction("Mục CANARY-PRIVATE", nsfw=True)
-    first = services.add_item(row.pk, mode=PRIVATE, entry_id=hidden.pk, note="CANARY-PRIVATE")
+    first = leftover_item(row, hidden, note="CANARY-PRIVATE")
     public = make_note("Mục thử")
     url = f"{COLLECTIONS}/{row.pk}/items"
     response = owner.post(url, {"entry": str(public.pk), "position": 10}, content_type=JSON)
@@ -152,7 +150,9 @@ def test_export_formats_items_and_never_names_an_nsfw_one(owner: Client) -> None
     )
     vault.tag_entry(row.pk, Tag.objects.get(name="HE").pk, mode=PRIVATE, now=T0)
     vault.set_favorite(row.pk, mode=PRIVATE, favorite=True, now=T0)
-    services.add_item(row.pk, mode=PRIVATE, entry_id=hidden.pk, note="CANARY-PRIVATE")
+    leftover_item(row, hidden, note="CANARY-PRIVATE")
+    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
+    services.add_item(hidden_row.pk, mode=PRIVATE, entry_id=hidden.pk)
     services.add_item(row.pk, mode=PRIVATE, entry_id=shown.pk, note="Nhớ đọc\nlại")
     services.add_item(other_row.pk, mode=PUBLIC, entry_id=shown.pk)
     response = owner.get("/api/export/collections")
@@ -173,12 +173,21 @@ def test_export_formats_items_and_never_names_an_nsfw_one(owner: Client) -> None
     assert "1. Mục A (Ghi chú) — Nhớ đọc lại | Dòng một Dòng hai |" in with_pin
 
 
-def test_create_collection_refuses_unknown_keys_and_the_nsfw_mark(owner: Client) -> None:
-    base = {"names": [{"text": "Bộ thử", "language": "vi"}]}
-    for unlocked in (False, True):
-        if unlocked:
-            unlock(owner)
-        for key in ("nsfw", "descriptionn"):
-            refused = owner.post(COLLECTIONS, {**base, key: True}, content_type=JSON)
-            assert refused.status_code == 422
+def test_create_collection_refuses_unknown_keys(owner: Client) -> None:
+    payload = {"names": [{"text": "Bộ thử", "language": "vi"}], "descriptionn": "Mô tả"}
+    assert owner.post(COLLECTIONS, payload, content_type=JSON).status_code == 422
     assert not Collection.objects.exists()
+
+
+def test_items_are_ordered_without_the_pin(owner: Client) -> None:
+    row = make_collection()
+    notes = [make_note(name) for name in ("Mục A", "Mục B", "Mục C")]
+    url = f"{COLLECTIONS}/{row.pk}/items"
+    for note in notes[:2]:
+        assert owner.post(url, {"entry": str(note.pk)}, content_type=JSON).status_code == 201
+    first = owner.post(url, {"entry": str(notes[2].pk), "position": 1}, content_type=JSON)
+    assert (first.status_code, first.json()["rank"]) == (201, 1)
+    moved = owner.patch(f"{ITEMS}/{first.json()['id']}", {"position": 3}, content_type=JSON)
+    assert (moved.status_code, moved.json()["rank"]) == (200, 3)
+    names = [item["entry"]["name"] for item in owner.get(url).json()]
+    assert names == ["Mục A", "Mục B", "Mục C"]

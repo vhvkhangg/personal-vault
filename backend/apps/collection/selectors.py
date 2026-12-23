@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
-from django.db.models import Count, IntegerField, Max, OuterRef, QuerySet, Subquery
+from django.db.models import Count, F, IntegerField, Max, OuterRef, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 
 from apps.collection.models import Collection, CollectionItem
@@ -48,7 +48,10 @@ class ItemView:
 
 
 def item_rows(*, mode: PrivacyMode) -> QuerySet[CollectionItem]:
-    return vault.visible_links(CollectionItem.objects.all(), mode=mode, ends=ITEM_ENDS)
+    """Items whose two ends are visible and have the same mark. Two machines can leave a
+    mixed row (one marks an entry while the other adds it); it shows in neither mode."""
+    rows = vault.visible_links(CollectionItem.objects.all(), mode=mode, ends=ITEM_ENDS)
+    return rows.filter(collection__nsfw=F("entry__nsfw"))
 
 
 def items_in_order(collection_id: UUID, *, mode: PrivacyMode) -> QuerySet[CollectionItem]:
@@ -120,9 +123,7 @@ def view_item(item_id: UUID, *, mode: PrivacyMode) -> ItemView:
     raise CollectionItemNotFound
 
 
-def addable_entry_rows(*, mode: PrivacyMode) -> QuerySet[Entry]:
-    return vault.entry_rows(Entry.objects.exclude(kind=Collection.entry_kind()), mode=mode)
-
-
-def addable_entries(*, mode: PrivacyMode) -> list[Entry]:
-    return vault.picker_entries(mode=mode, exclude_kinds=(Collection.entry_kind(),))
+def addable_entries(*, mode: PrivacyMode, nsfw: bool | None) -> list[Entry]:
+    """What a collection with this mark can hold; None offers both, for one not saved yet."""
+    entries = vault.picker_entries(mode=mode, exclude_kinds=(Collection.entry_kind(),))
+    return [entry for entry in entries if nsfw is None or entry.nsfw == nsfw]

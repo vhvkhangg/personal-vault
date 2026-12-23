@@ -5,7 +5,6 @@ from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from apps.vault.selectors import EntryNotFound
-from apps.vault.tests.factories import force_nsfw
 from shared.text import clean_multiline
 
 
@@ -41,13 +40,13 @@ def test_create_needs_names() -> None:
 
 
 @pytest.mark.django_db
-def test_a_collection_cannot_be_nsfw() -> None:
-    row = make_collection()
-    before = SyncChange.objects.count()
-    with pytest.raises(vault.KindCannotBeNsfw):
-        vault.set_nsfw(row.pk, mode=PRIVATE, nsfw=True, now=T0)
+def test_an_nsfw_collection_shows_only_with_the_pin() -> None:
+    row = make_collection("Tuyển tập CANARY-PRIVATE")
+    vault.set_nsfw(row.pk, mode=PRIVATE, nsfw=True, now=T0)
+    assert list(selectors.list_collections(mode=PUBLIC)) == []
+    assert list(selectors.list_collections(mode=PRIVATE)) == [row]
+    vault.set_nsfw(row.pk, mode=PRIVATE, nsfw=False, now=T0)
     assert list(selectors.list_collections(mode=PUBLIC)) == [row]
-    assert SyncChange.objects.count() == before
 
 
 @pytest.mark.django_db
@@ -76,8 +75,7 @@ def test_update_refuses_fields_other_than_description() -> None:
 
 @pytest.mark.django_db
 def test_update_resolves_hidden_and_trashed_collections() -> None:
-    hidden = make_collection("Tuyển tập CANARY-PRIVATE")
-    force_nsfw(hidden)
+    hidden = make_collection("Tuyển tập CANARY-PRIVATE", nsfw=True)
     trashed = make_collection("Tuyển tập vào thùng rác")
     vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
     for row, mode in ((hidden, PUBLIC), (trashed, PRIVATE)):

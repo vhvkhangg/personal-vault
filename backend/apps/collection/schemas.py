@@ -16,6 +16,7 @@ class CollectionIn(Schema):
 
     names: list[NameIn] = Field(max_length=20)
     description: SkipValidation[str] = ""
+    nsfw: bool = False
 
 
 class CollectionPatch(BaseModel):

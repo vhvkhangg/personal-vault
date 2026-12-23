@@ -67,6 +67,7 @@ ALLOWED_NAMES = {
     },  # outbox and conflicts share this display filter
     "apps.vault.record_checks": {"register", "register_delete"},  # enforce cross-record sync rules
     "apps.vault.delete_guards": {"register"},  # a module guards its entries against deletion
+    "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     "apps.sync.hooks": {"register"},  # a module acts around backup and sync, adds page lines
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan

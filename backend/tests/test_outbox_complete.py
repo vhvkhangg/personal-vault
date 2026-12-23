@@ -126,6 +126,8 @@ NOT_WRITES = {
     "clean_summary": "a check", "fetch_message": "formats a result",
     "fetch_sources": "writes local fetch results only",
     "clean_description": "a check", "check_item_entry": "a check",
+    "check_new_mark": "a check",
+    "take_out_before_mark": "through set_nsfw_with_notes, which calls every mark hook",
     "clean_item_note": "a check", "check_rank": "a check", "order_by_typed_numbers": "a check",
     "clean_group_name": "a check", "clean_reference_name": "a check",
     "clean_tag_name": "a check", "normalized_if_valid": "a check",
@@ -386,6 +388,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             ctx["collection"].pk, mode=PRIVATE,
             item_ids=[ctx["item_film"].pk, ctx["item_note"].pk])),
         ("remove_item", lambda: collection.remove_item(ctx["item_film"].pk, mode=PRIVATE)),
+        ("set_nsfw_with_notes", lambda: [  # takes the film out of the collection
+            collection.add_item(ctx["collection"].pk, mode=PRIVATE, entry_id=ctx["film"].pk),
+            *(vault.set_nsfw_with_notes(ctx["film"].pk, mode=PRIVATE, nsfw=nsfw, now=T0)
+              for nsfw in (True, False))]),
         ("create_place", lambda: put("place", location.create_place(
             mode=PRIVATE, now=T0, names=name, fields={"coordinates": "10.7,106.2"}))),
         ("update_place", lambda: location.update_place(

@@ -80,7 +80,7 @@ def test_registry_refuses_malformed_kinds() -> None:
             kinds.register(bad_kind)
 
 
-def test_only_stories_films_people_and_accounts_can_be_nsfw() -> None:
+def test_only_stories_films_people_accounts_and_collections_can_be_nsfw() -> None:
     real = {
         kind: can_be
         for kind, can_be in kinds.REGISTRY.items()
@@ -91,9 +91,9 @@ def test_only_stories_films_people_and_accounts_can_be_nsfw() -> None:
         "film.film",
         "people.person",
         "people.account",
+        "collection.collection",
     }
     assert {kind for kind, can_be in real.items() if not can_be} == {
-        "collection.collection",
         "feed.article",
         "feed.source",
         "finance.wallet",

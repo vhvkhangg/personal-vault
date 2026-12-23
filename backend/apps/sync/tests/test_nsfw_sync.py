@@ -11,6 +11,10 @@ from uuid import UUID
 import pytest
 from pytest_django.fixtures import Settings
 
+from apps.collection import selectors as collection_selectors
+from apps.collection.models import CollectionItem
+from apps.collection.services import add_item
+from apps.collection.tests.factories import make_collection
 from apps.fiction.selectors import list_fiction
 from apps.fiction.tests.factories import make_fiction
 from apps.media import selectors as media_selectors
@@ -377,6 +381,47 @@ def test_a_mark_in_a_given_up_bundle_arrives_with_the_resend(
         assert not Conflict.objects.exists()
         assert Entry.objects.get(pk=story.pk).rev == marked["rev"]
         assert _state(story.pk) == STATES["nsfw"]
+
+
+# --- collections: a mark that arrives writes nothing here -----------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("marked_on", ["desktop", "laptop"])
+def test_a_mixed_item_left_by_two_machines_shows_on_neither(
+    machines: TwoMachines, marked_on: str
+) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    both, other = make_collection("Bộ có sẵn"), make_collection("Bộ thêm sau")
+    known = add_item(both.pk, mode=PRIVATE, entry_id=story.pk)
+    machines.sync_both()  # now on the laptop
+
+    def mark() -> None:
+        _set_state(story.pk, "nsfw")
+        assert not CollectionItem.objects.filter(pk=known.pk).exists()
+
+    def add() -> None:
+        add_item(other.pk, mode=PUBLIC, entry_id=story.pk)
+
+    here, there = (mark, add) if marked_on == "laptop" else (add, mark)
+    here()
+    services.sync_now(now=NOW)
+    machines.on("desktop")
+    there()
+    machines.sync_both()
+    machines.sync_both()
+
+    for _ in ("one machine", "the other"):
+        assert _state(story.pk) == STATES["nsfw"]
+        assert not Conflict.objects.exists()
+        [mixed] = CollectionItem.objects.all()  # the delete came, the new row stays stored
+        assert mixed.collection_id == other.pk
+        for mode in (PUBLIC, PRIVATE):
+            assert list(collection_selectors.item_rows(mode=mode)) == []
+            shelves = collection_selectors.list_collections(mode=mode)
+            assert {row.pk: row.item_count for row in shelves} == {both.pk: 0, other.pk: 0}
+        assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+        machines.on("laptop" if machines.playing == "desktop" else "desktop")
 
 
 # --- restore --------------------------------------------------------------------------------

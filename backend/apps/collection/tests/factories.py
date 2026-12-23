@@ -1,19 +1,32 @@
 from datetime import UTC, datetime
 
-from apps.collection.models import Collection
+from apps.collection.models import Collection, CollectionItem
 from apps.collection.services import create_collection
-from apps.vault.models import NameLanguage
-from apps.vault.services import NewName
+from apps.vault.models import Entry, NameLanguage
+from apps.vault.services import NewName, insert_record
 from shared.privacy import PrivacyMode
 
 T0 = datetime(2026, 12, 13, 8, 10, tzinfo=UTC)
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 
 
-def make_collection(title: str = "Tuyển tập thử", *, description: str = "") -> Collection:
+def make_collection(
+    title: str = "Tuyển tập thử", *, description: str = "", nsfw: bool = False
+) -> Collection:
     return create_collection(
-        mode=PUBLIC,
+        mode=PRIVATE if nsfw else PUBLIC,
         now=T0,
         names=[NewName(title, NameLanguage.VI)],
         description=description,
+        nsfw=nsfw,
     )
+
+
+def leftover_item(
+    collection: Collection, entry: Entry, *, position: int = 1, note: str = ""
+) -> CollectionItem:
+    """An item written past `add_item`: what two machines leave when one marks the entry
+    while the other adds it to a collection of the other kind."""
+    item = CollectionItem(collection=collection, entry=entry, position=position, note=note)
+    insert_record(item)
+    return item

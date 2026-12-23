@@ -70,24 +70,32 @@ class CollectionForm(TaggedEntryForm):
         except services.InvalidCollection as error:
             raise forms.ValidationError(error.public_message) from error
 
+    def clean_nsfw(self) -> bool:
+        nsfw: bool = self.cleaned_data["nsfw"]
+        # `instance` still has the saved mark: Django copies the form's values later.
+        if not self.instance._state.adding and nsfw != self.instance.nsfw:
+            try:
+                services.check_new_mark(self.instance.pk)
+            except services.CollectionNotEmpty as error:
+                raise forms.ValidationError(error.public_message) from error
+        return nsfw
+
 
 class ItemEntryChoiceField(EntryKindChoiceField):
-    mode = PrivacyMode.PUBLIC
+    """Reads any entry this mode sees, so one the list does not offer (another collection,
+    an entry of the other mark) gets the error of the API. A hidden, trashed or malformed
+    id stays an invalid choice."""
+
+    nsfw = False  # the mark of the collection
 
     def to_python(self, value: Any) -> Entry | None:
-        try:
-            return cast("Entry | None", super().to_python(value))
-        except forms.ValidationError:
-            # A visible collection is never offered, but gets the same error as the API
-            # if it is submitted. A hidden, trashed or malformed id stays an invalid choice.
+        entry = cast("Entry | None", super().to_python(value))
+        if entry is not None:
             try:
-                entry = vault_reads.get_entry(UUID(str(value)), mode=self.mode)
-                services.check_item_entry(entry)
-            except ValueError, vault_reads.EntryNotFound:
-                pass
-            except services.NestedCollection as error:
-                raise forms.ValidationError(error.public_message) from None
-            raise
+                services.check_item_entry(entry, nsfw=self.nsfw)
+            except vault_reads.VaultError as error:
+                raise forms.ValidationError(error.public_message) from error
+        return entry
 
 
 class ItemForm(ItemFormBase):
@@ -158,10 +166,18 @@ class ItemFormSet(ItemFormSetBase):
     @cached_property
     def entry_choices(self) -> list[tuple[UUID, str]]:
         field = cast("ItemEntryChoiceField", ItemForm.base_fields["entry"])
-        return [
-            (entry.pk, field.label_from_instance(entry))
-            for entry in selectors.addable_entries(mode=self.mode)
-        ]
+        # The box on the page of a new collection can still change, so it offers both marks,
+        # and says which entries are NSFW: two can have the same name and kind.
+        adding = self.instance._state.adding
+        choices = []
+        for entry in selectors.addable_entries(
+            mode=self.mode, nsfw=None if adding else self.instance.nsfw
+        ):
+            label = field.label_from_instance(entry)
+            if adding and entry.nsfw:
+                label = f"{label.removesuffix(')')}, NSFW)"
+            choices.append((entry.pk, label))
+        return choices
 
     @cached_property
     def old_ranks(self) -> dict[UUID, int]:
@@ -170,8 +186,8 @@ class ItemFormSet(ItemFormSetBase):
     def add_fields(self, form: forms.ModelForm[CollectionItem], index: int | None) -> None:
         super().add_fields(form, index)
         field = cast("ItemEntryChoiceField", form.fields["entry"])
-        field.mode = self.mode
-        field.queryset = selectors.addable_entry_rows(mode=self.mode)
+        field.nsfw = self.instance.nsfw  # the box on the form, when one was sent
+        field.queryset = vault_reads.list_entries(mode=self.mode)
         if form.instance._state.adding:
             field.choices = [("", "---------"), *self.entry_choices]
         else:
@@ -206,19 +222,6 @@ class ItemFormSet(ItemFormSetBase):
             if entry.pk in seen:
                 form.add_error("entry", services.DuplicateCollectionItem.public_message)
             seen.add(entry.pk)
-        if self.mode is not PrivacyMode.PRIVATE and self._moves_items():
-            raise forms.ValidationError(services.CollectionOrderNeedsPrivateMode.public_message)
-
-    def _moves_items(self) -> bool:
-        """Do the typed numbers ask for another order than the kept items' present one, with
-        the new items after them?"""
-        rows = [
-            services.TypedRow(
-                place, form.cleaned_data.get("rank"), self.old_ranks.get(form.instance.pk)
-            )
-            for place, form in enumerate(self.kept_forms())
-        ]
-        return services.order_by_typed_numbers(rows) != [row.key for row in rows]
 
     def kept_forms(self) -> Iterator[forms.ModelForm[CollectionItem]]:
         for form in self.forms:
@@ -295,6 +298,7 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
             now=vault.clock.now(),
             names=[vault.NewName(data["name"], NameLanguage.VI)],
             description=data["description"],
+            nsfw=data.get("nsfw", False),
         )
 
     def save_formset(
@@ -329,6 +333,5 @@ class CollectionAdmin(EntryAdminMixin, AdminBase):
                     services.update_item(item.pk, mode=mode, changes={"note": data["note"]})
                 formset.changed_objects.append((item, kept.changed_data))
             rows.append(services.TypedRow(item.pk, data["rank"], old_rank))
-        if mode is PrivacyMode.PRIVATE:  # else the formset checked that nothing moves
-            order = cast("list[UUID]", services.order_by_typed_numbers(rows))
-            services.reorder_items(collection_id, mode=mode, item_ids=order)
+        order = cast("list[UUID]", services.order_by_typed_numbers(rows))
+        services.reorder_items(collection_id, mode=mode, item_ids=order)

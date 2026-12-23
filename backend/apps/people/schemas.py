@@ -243,7 +243,7 @@ class CreditIn(Schema):
     role: CreditRole
     character: str = Field("", max_length=CHARACTER_MAX_LENGTH * 2)  # the rule: the service's
     # A rank among the credits this mode sees (1 is the first), as answers show it;
-    # after the last one when left out or past the end. Another place needs the PIN.
+    # after the last one when left out, and with the PIN also when past the end.
     position: int | None = None
 
 
@@ -252,7 +252,7 @@ class CreditPatch(Schema):
 
     role: CreditRole | None = None
     character: str | None = Field(None, max_length=CHARACTER_MAX_LENGTH * 2)
-    position: int | None = None  # a rank, as answers show it; a move needs the PIN
+    position: int | None = None  # a rank, as answers show it
 
 
 class WorkRefOut(Schema):

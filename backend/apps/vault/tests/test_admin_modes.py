@@ -11,6 +11,7 @@ import pytest
 from django.apps import apps
 from django.test import Client
 
+from apps.collection.tests.factories import make_collection
 from apps.fiction.models import FictionFormat
 from apps.fiction.tests.factories import make_fiction
 from apps.film.models import FilmFormat, FilmStyle
@@ -22,6 +23,7 @@ from apps.people.tests.factories import make_account, make_person, tiktok
 from apps.vault import services
 from apps.vault.models import Entry, EntryTag, Tag, TagGroup
 from apps.vault.tests.factories import force_nsfw
+from shared.ids import new_id
 from shared.privacy import PrivacyMode
 from tests.helpers import change_token, make_owner_client, unlock
 
@@ -43,7 +45,7 @@ def client() -> Client:
     return make_owner_client()
 
 
-@pytest.fixture(params=["fiction", "film", "person", "account"])
+@pytest.fixture(params=["fiction", "film", "person", "account", "collection"])
 def page(request: pytest.FixtureRequest) -> Page:
     match request.param:
         case "fiction":
@@ -63,6 +65,12 @@ def page(request: pytest.FixtureRequest) -> Page:
                 "/admin/people/person/",
                 make_person("Người thường"),
                 make_person("Người CANARY-PRIVATE", nsfw=True),
+            )
+        case "collection":
+            return Page(
+                "/admin/collection/collection/",
+                make_collection("Bộ thường"),
+                make_collection("Bộ CANARY-PRIVATE", nsfw=True),
             )
         case _:
             return Page(
@@ -151,14 +159,18 @@ FORMS: dict[str, tuple[dict[str, Any], str]] = {
     ),
     "/admin/people/person/": ({"role": PersonRole.CREATOR, "note": ""}, "note"),
     "/admin/people/account/": ({"handle": "kenh_moi", "note": "", "holder": ""}, "note"),
+    "/admin/collection/collection/": ({"name": "Bộ thường"}, "description"),
 }
+ITEMS_INPUT = re.compile(r'<input type="hidden" name="(items-[A-Z_]+)" value="(\w*)"')
 
 
 def _opened(client: Client, url: str) -> dict[str, str]:
-    """What an opened page sends back unseen: the mode it was made in, the stale token."""
+    """What an opened page sends back unseen: the mode it was made in, the stale token, and
+    the counts of a collection's table of items."""
     token = {} if url.endswith("/add/") else change_token(client, url)
-    [made_in] = MODE_INPUT.findall(_html(client, url))
-    return {"pv_mode": made_in, **token}
+    html = _html(client, url)
+    [made_in] = MODE_INPUT.findall(html)
+    return {"pv_mode": made_in, **token, **dict(ITEMS_INPUT.findall(html))}
 
 
 def _filled(page: Page, **more: Any) -> dict[str, Any]:
@@ -169,7 +181,7 @@ def _filled(page: Page, **more: Any) -> dict[str, Any]:
 
 def _text(entry: Entry) -> str:
     row = apps.get_model(entry._meta.label).objects.get(pk=entry.pk)
-    return str(getattr(row, "note", None) or getattr(row, "review", None) or "")
+    return str(getattr(row, FORMS[f"/admin/{entry.kind.replace('.', '/')}/"][1]))
 
 
 def _close(client: Client) -> None:
@@ -301,6 +313,8 @@ def test_the_picture_page_follows_the_same_rule(client: Client) -> None:
 
 # --- hand-typed filters ----------------------------------------------------------------
 
+NOTHING_DONE = "Bộ lọc này không dùng được nữa nên chưa làm gì. Chọn lại rồi làm lại."
+
 
 @pytest.mark.parametrize(
     "query",
@@ -310,12 +324,61 @@ def test_the_picture_page_follows_the_same_rule(client: Client) -> None:
         "/admin/film/film/?adapted_from__isnull=0",
         "/admin/people/credit/?position=2",
         "/admin/people/person/?nsfw__exact=1",
+        "/admin/people/person/?role__exact=creator&nsfw__exact=1",
+        "/admin/feed/source/?nowhere=1",
         "/admin/vault/tag/?normalized__startswith=c",
     ],
 )
 @pytest.mark.django_db
-def test_a_typed_filter_the_page_does_not_offer_is_refused(client: Client, query: str) -> None:
-    assert client.get(query).status_code == 400
+def test_a_filter_the_page_does_not_offer_leads_to_the_list_without_filters(
+    client: Client, query: str
+) -> None:
+    def answers() -> list[tuple[int, str]]:
+        form = {"action": "delete_selected", "_selected_action": [str(new_id())], "post": "yes"}
+        found = [client.get(query), client.post(query, form)]
+        return [(response.status_code, response["Location"]) for response in found]
+
+    path = query.partition("?")[0]
+    empty = answers()
+    assert empty == [(302, path)] * 2
+    assert _html(client, path).count(NOTHING_DONE) == 1  # said for the POST, not for the GET
+    hidden = make_person("Người CANARY-PRIVATE", nsfw=True)
+    make_account("Kênh thường", person=hidden)
+    assert answers() == empty
+    assert _html(client, path).count(NOTHING_DONE) == 1
+
+
+@pytest.mark.django_db
+def test_reloading_the_nsfw_filter_after_the_pin_ended_shows_the_normal_list(
+    client: Client,
+) -> None:
+    normal = make_person("Người thường")
+    make_person("Người CANARY-PRIVATE", nsfw=True)
+    unlock(client)
+    url = "/admin/people/person/?nsfw__exact=1"
+    assert "CANARY-PRIVATE" in client.get(url).content.decode()
+    _close(client)
+    page = client.get(url, follow=True)
+    assert page.redirect_chain == [("/admin/people/person/", 302)]
+    assert str(normal.pk) in page.content.decode()
+    assert "CANARY-PRIVATE" not in page.content.decode()
+    assert NOTHING_DONE not in page.content.decode()
+
+
+@pytest.mark.django_db
+def test_a_bulk_delete_confirmed_after_the_pin_ended_says_nothing_was_done(
+    client: Client,
+) -> None:
+    hidden = make_person("Người CANARY-PRIVATE", nsfw=True)
+    form = {"action": "delete_selected", "_selected_action": [str(hidden.pk)], "post": "yes"}
+    unlock(client)
+    url = "/admin/people/person/?nsfw__exact=1"
+    assert client.post(url, {**form, "post": ""}).status_code == 200  # asks to confirm
+    _close(client)
+    page = client.post(url, form, follow=True).content.decode()
+    assert page.count(NOTHING_DONE) == 1
+    assert "CANARY-PRIVATE" not in page
+    assert Entry.objects.get(pk=hidden.pk).deleted_at is None
 
 
 @pytest.mark.parametrize(

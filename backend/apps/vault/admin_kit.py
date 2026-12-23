@@ -17,6 +17,7 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin.exceptions import DisallowedModelAdminLookup
 from django.contrib.admin.utils import flatten_fieldsets
 from django.contrib.admin.views.main import ChangeList
 from django.db import transaction
@@ -48,6 +49,7 @@ STALE_FORM_MESSAGE = (
 )
 PAGE_MODE_FIELD = "pv_mode"
 PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
+FILTER_GONE_MESSAGE = "Bộ lọc này không dùng được nữa nên chưa làm gì. Chọn lại rồi làm lại."
 
 
 def record_token(rows: Iterable[Model]) -> str:
@@ -227,6 +229,19 @@ class StaleFormMixin(_EntryAdminBase):
             return refused
         return super().changeform_view(request, object_id, form_url, extra_context)
 
+    def changelist_view(
+        self, request: HttpRequest, extra_context: dict[str, Any] | None = None
+    ) -> HttpResponse:
+        """A filter the page does not offer (the NSFW one, reloaded after the PIN ended)
+        leads to the list without filters: one answer, whatever the filter would find. A
+        bulk action sent there did nothing, and the list says so."""
+        try:
+            return super().changelist_view(request, extra_context)
+        except DisallowedModelAdminLookup:
+            if request.method == "POST":
+                messages.warning(request, FILTER_GONE_MESSAGE)
+            return HttpResponseRedirect(request.path)
+
     def lookup_allowed(self, lookup: str, value: str, request: HttpRequest) -> bool:
         """Only the filters the page offers. Django also takes any typed `?field__isnull=0`,
         which would tell whether a hidden link or a hidden credit exists."""
@@ -377,12 +392,14 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
     def save_nsfw(self, request: HttpRequest, obj: Entry, form: Any) -> None:
         """After an edit: the mark changes only through the vault service."""
         if NSFW_FIELD in form.changed_data:
-            services.set_nsfw(
+            _, notes = services.set_nsfw_with_notes(
                 obj.pk,
                 mode=request_mode(request),
                 nsfw=form.cleaned_data[NSFW_FIELD],
                 now=services.clock.now(),
             )
+            for note in notes:
+                messages.info(request, note)
 
     def save_entry_extras(self, request: HttpRequest, obj: Entry, form: Any) -> None:
         """Save the title, tags, favourite and rating through their entry services."""

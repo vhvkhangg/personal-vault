@@ -27,7 +27,7 @@ from django.test import Client
 from django.urls import URLPattern, URLResolver
 
 from apps.assistant.models import Chunk
-from apps.collection.models import CollectionItem
+from apps.collection.models import Collection, CollectionItem
 from apps.fiction.models import Fiction
 from apps.film.models import Film
 from apps.media.models import Media
@@ -96,7 +96,7 @@ def _normal_account() -> Account:
 def _build() -> Fixtures:
     """The canary vault, and what only the admin and sync leave behind: a conflict on a
     normal story, one on an NSFW story, one of a normal account with a hidden account, and
-    a normal collection saved in admin with the PIN, so its history names a hidden item."""
+    a collection saved in admin while it was NSFW, so its history names a hidden item."""
     fixtures = build_fixtures()
     for ids in (fixtures.public_ids, fixtures.private_ids):
         story = Fiction.objects.filter(pk__in=ids, deleted_at__isnull=True).order_by("pk")[0]
@@ -111,7 +111,7 @@ def _build() -> Fixtures:
         )
     )
     make_owner_client()  # the one account: the history below belongs to it
-    _save_collection_with_the_pin(fixtures)
+    _save_collection_while_it_was_nsfw(fixtures)
     return fixtures
 
 
@@ -130,8 +130,11 @@ def _form_of(client: Client, url: str) -> dict[str, Any]:
     }
 
 
-def _save_collection_with_the_pin(fixtures: Fixtures) -> None:
+def _save_collection_while_it_was_nsfw(fixtures: Fixtures) -> None:
+    assert fixtures.public_collection is not None
     client = _with_pin()
+    shelf = Entry.objects.filter(pk=fixtures.public_collection)
+    shelf.update(nsfw=True)  # past the services: they would take its items out
     url = f"/admin/collection/collection/{fixtures.public_collection}/change/"
     form = _form_of(client, url)
     hidden = CollectionItem.objects.get(
@@ -145,6 +148,7 @@ def _save_collection_with_the_pin(fixtures: Fixtures) -> None:
     assert client.post(url, form).status_code == 302
     message = LogEntry.objects.get(object_id=str(fixtures.public_collection)).change_message
     assert str(hidden.pk) in message
+    shelf.update(nsfw=False)
 
 
 def _delete_private(fixtures: Fixtures) -> None:
@@ -601,13 +605,18 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
     assert with_hidden >= {
         Fiction, Film, Person, Account, Relationship, Credit, FollowDecision, Media, Tag,
-        TagGroup, Conflict,
+        TagGroup, Conflict, Collection,
     }  # fmt: skip
     for model in with_hidden:
         _, text = _send(owner, (_list_url(model), None))
         assert any(secret in text for secret in secrets), model
     outbox = _send(owner, (f"{_list_url(SyncChange)}?all=", None))[1]
     assert any(str(pk) in outbox for pk in fixtures.private_ids)
-    assert CollectionItem.objects.filter(pk__in=fixtures.private_ids).exists()
-    shelf = f"/admin/collection/collection/{fixtures.public_collection}/change/"
-    assert CANARY in _send(owner, (shelf, None))[1]
+    [shelf] = Collection.objects.filter(nsfw=True, deleted_at__isnull=True)
+    page = owner.get(f"{_list_url(Collection)}{shelf.pk}/change/")
+    [shown] = page.context["inline_admin_formsets"][0].formset.initial_forms
+    assert CANARY in shown.initial["note"]
+    # The mixed ones stay out of it, and out of the normal collection, with the PIN too.
+    assert CollectionItem.objects.filter(collection=shelf).count() == 2
+    normal = owner.get(f"{_list_url(Collection)}{fixtures.public_collection}/change/")
+    assert f"synthetic item note {CANARY}" not in normal.content.decode()

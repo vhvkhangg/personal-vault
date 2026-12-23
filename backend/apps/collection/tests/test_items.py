@@ -6,13 +6,13 @@ from hypothesis import strategies as st
 from hypothesis.extra.django import TestCase
 
 from apps.collection import selectors, services
-from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, make_collection
+from apps.collection.models import CollectionItem
+from apps.collection.tests.factories import PRIVATE, PUBLIC, T0, leftover_item, make_collection
 from apps.fiction.tests.factories import make_fiction
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from apps.vault.selectors import EntryNotFound, get_entry
-from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
 
@@ -55,28 +55,20 @@ def test_add_appends_or_inserts_at_private_rank_without_stamping_either_end() ->
 
 
 @pytest.mark.django_db
-def test_public_add_uses_visible_last_and_refuses_insertion() -> None:
+@pytest.mark.parametrize("mode", [PUBLIC, PRIVATE])
+def test_add_takes_any_rank_in_both_modes_beside_a_leftover_mixed_row(mode: PrivacyMode) -> None:
     row = make_collection()
-    shared, hidden, extra, past = [
-        make_fiction(title, nsfw=nsfw)
-        for title, nsfw in [
-            ("Mục thường", False),
-            ("Mục CANARY-PRIVATE", True),
-            ("Thêm", False),
-            ("Sau cùng", False),
-        ]
-    ]
-    for entry in (shared, hidden):
-        services.add_item(row.pk, mode=PRIVATE, entry_id=entry.pk)
-    with pytest.raises(services.CollectionOrderNeedsPrivateMode):
-        services.add_item(row.pk, mode=PUBLIC, entry_id=extra.pk, position=1)
-    services.add_item(row.pk, mode=PUBLIC, entry_id=extra.pk, position=2)
-    services.add_item(row.pk, mode=PUBLIC, entry_id=past.pk, position=32_767)
-    assert [item.entry.id for item in selectors.list_items(row.pk, mode=PUBLIC)] == [
-        shared.pk,
-        extra.pk,
-        past.pk,
-    ]
+    shared, first, extra, past = [make_fiction(f"Truyện {index}") for index in range(4)]
+    services.add_item(row.pk, mode=mode, entry_id=shared.pk)
+    mixed = leftover_item(row, make_fiction("Mục CANARY-PRIVATE", nsfw=True), position=2)
+    services.add_item(row.pk, mode=mode, entry_id=extra.pk, position=2)
+    services.add_item(row.pk, mode=mode, entry_id=past.pk, position=32_767)
+    services.add_item(row.pk, mode=mode, entry_id=first.pk, position=1)
+    assert [item.entry.id for item in selectors.list_items(row.pk, mode=mode)] == [
+        first.pk, shared.pk, extra.pk, past.pk,
+    ]  # fmt: skip
+    stored = type(mixed).objects.get(pk=mixed.pk)
+    assert (stored.position, stored.rev) == (mixed.position, mixed.rev)
 
 
 @pytest.mark.django_db
@@ -112,8 +104,7 @@ def test_duplicate_and_nested_items_are_refused_without_writes() -> None:
 @pytest.mark.django_db
 def test_add_uses_visible_live_ends() -> None:
     row, note = make_collection(), make_note()
-    hidden_row = make_collection("Bộ CANARY-PRIVATE")
-    force_nsfw(hidden_row)
+    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
     hidden_entry = make_fiction("Mục CANARY-PRIVATE", nsfw=True)
     trashed_row, trashed_note = make_collection("Bộ cũ"), make_note("Mục cũ")
     for trashed_id in (trashed_row.pk, trashed_note.pk):
@@ -131,23 +122,20 @@ def test_add_uses_visible_live_ends() -> None:
 @pytest.mark.django_db
 def test_update_checks_shown_rank_and_stamps_only_changed_positions() -> None:
     row = make_collection()
-    a, hidden, b, c = [
-        services.add_item(row.pk, mode=PRIVATE, entry_id=make_fiction(title, nsfw=nsfw).pk)
-        for title, nsfw in [("A", False), ("CANARY-PRIVATE", True), ("B", False), ("C", False)]
+    a, b, c = [
+        services.add_item(row.pk, mode=PUBLIC, entry_id=make_fiction(title).pk) for title in "ABC"
     ]
     before = SyncChange.objects.count()
     assert services.update_item(b.pk, mode=PUBLIC, changes={"note": "", "position": 2}).rev == b.rev
-    with pytest.raises(services.CollectionOrderNeedsPrivateMode):
-        services.update_item(b.pk, mode=PUBLIC, changes={"note": "Mới", "position": 1})
     with pytest.raises(services.InvalidCollectionItem):
         services.update_item(b.pk, mode=PRIVATE, changes={"entry": a.entry_id})
     assert SyncChange.objects.count() == before
     services.update_item(b.pk, mode=PUBLIC, changes={"note": "  Ví dụ\r\nThêm  "})
     assert selectors.get_item(b.pk, mode=PUBLIC).note == "Ví dụ\nThêm"
-    services.update_item(c.pk, mode=PRIVATE, changes={"position": 2})
-    assert item_ids(row.pk) == [a.pk, c.pk, hidden.pk, b.pk]
+    services.update_item(c.pk, mode=PUBLIC, changes={"position": 2})  # needs no PIN
+    assert item_ids(row.pk) == [a.pk, c.pk, b.pk]
     assert selectors.get_item(a.pk, mode=PRIVATE).rev == a.rev
-    assert SyncChange.objects.count() == before + 4
+    assert SyncChange.objects.count() == before + 3
 
 
 @pytest.mark.django_db
@@ -156,11 +144,13 @@ def test_remove_unlinks_the_item_and_hides_inaccessible_ids(mode: PrivacyMode) -
     row, note = make_collection(), make_note()
     item = services.add_item(row.pk, mode=mode, entry_id=note.pk)
     hidden_entry = make_fiction("Mục CANARY-PRIVATE", nsfw=True)
-    hidden = services.add_item(row.pk, mode=PRIVATE, entry_id=hidden_entry.pk)
+    hidden_row = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
+    hidden = services.add_item(hidden_row.pk, mode=PRIVATE, entry_id=hidden_entry.pk)
     with pytest.raises(selectors.CollectionItemNotFound):
         services.remove_item(hidden.pk, mode=PUBLIC)
     services.remove_item(item.pk, mode=mode)
-    assert item_ids(row.pk) == [hidden.pk]
+    assert item_ids(row.pk) == []
+    assert item_ids(hidden_row.pk) == [hidden.pk]
     assert get_entry(note.pk, mode=mode).rev == note.rev
 
 
@@ -170,8 +160,6 @@ def test_reorder_requires_exact_set_and_writes_only_changed_items() -> None:
     a, b, c = [services.add_item(row.pk, mode=PRIVATE, entry_id=make_note(t).pk) for t in "ABC"]
     foreign = services.add_item(other.pk, mode=PRIVATE, entry_id=a.entry_id)
     before = SyncChange.objects.count()
-    with pytest.raises(services.CollectionOrderNeedsPrivateMode):
-        services.reorder_items(row.pk, mode=PUBLIC, item_ids=[a.pk, b.pk, c.pk])
     for invalid in [
         [a.pk, b.pk],
         [a.pk, b.pk, c.pk, new_id()],
@@ -181,7 +169,7 @@ def test_reorder_requires_exact_set_and_writes_only_changed_items() -> None:
         with pytest.raises(services.ItemsChanged):
             services.reorder_items(row.pk, mode=PRIVATE, item_ids=invalid)
     assert SyncChange.objects.count() == before
-    services.reorder_items(row.pk, mode=PRIVATE, item_ids=[a.pk, c.pk, b.pk])
+    services.reorder_items(row.pk, mode=PUBLIC, item_ids=[a.pk, c.pk, b.pk])  # needs no PIN
     assert item_ids(row.pk) == [a.pk, c.pk, b.pk]
     assert selectors.get_item(a.pk, mode=PRIVATE).rev == a.rev
     assert SyncChange.objects.count() == before + 2
@@ -210,18 +198,34 @@ def test_trashed_ends_disappear_restore_keeps_order_and_purge_removes_links() ->
 
 class ItemVisibilityTest(TestCase):
     @settings(deadline=None)
-    @given(st.lists(st.booleans(), max_size=6))
-    def test_public_order_is_private_order_minus_hidden_with_dense_ranks(
-        self, hidden: list[bool]
+    @given(
+        mixed=st.lists(st.booleans(), max_size=6),
+        mode=st.sampled_from([PUBLIC, PRIVATE]),
+        data=st.data(),
+    )
+    def test_any_order_holds_with_dense_ranks_and_leaves_mixed_rows_alone(
+        self, mixed: list[bool], mode: PrivacyMode, data: st.DataObject
     ) -> None:
         row = make_collection()
-        for index, nsfw in enumerate(hidden):
-            name = f"Mục {index}" + (" CANARY-PRIVATE" if nsfw else "")
-            entry = make_fiction(name, nsfw=nsfw)
-            services.add_item(row.pk, mode=PRIVATE, entry_id=entry.pk)
-        private = selectors.list_items(row.pk, mode=PRIVATE)
-        expected = [item.id for item, nsfw in zip(private, hidden, strict=True) if not nsfw]
-        public = selectors.list_items(row.pk, mode=PUBLIC)
-        assert [item.id for item in public] == expected
-        assert [item.rank for item in public] == list(range(1, len(expected) + 1))
-        assert selectors.get_collection(row.pk, mode=PUBLIC).item_count == len(expected)
+        shown: list[UUID] = []
+        left: list[CollectionItem] = []
+        for index, nsfw in enumerate(mixed):
+            entry = make_fiction(f"Mục {index}" + (" CANARY-PRIVATE" if nsfw else ""), nsfw=nsfw)
+            item = leftover_item(row, entry, position=index + 1)
+            if nsfw:
+                left.append(item)
+            else:
+                shown.append(item.pk)
+        assert item_ids(row.pk, mode=mode) == shown
+
+        wanted = data.draw(st.permutations(shown))
+        services.reorder_items(row.pk, mode=mode, item_ids=wanted)
+
+        for reader in (PUBLIC, PRIVATE):
+            items = selectors.list_items(row.pk, mode=reader)
+            assert [item.id for item in items] == wanted
+            assert [item.rank for item in items] == list(range(1, len(wanted) + 1))
+            assert selectors.get_collection(row.pk, mode=reader).item_count == len(wanted)
+        for item in left:
+            stored = CollectionItem.objects.get(pk=item.pk)
+            assert (stored.position, stored.rev) == (item.position, item.rev)

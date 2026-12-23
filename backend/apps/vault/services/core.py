@@ -34,14 +34,15 @@ class NsfwNeedsPin(VaultError):
 class KindCannotBeNsfw(VaultError):
     """Only the kinds registered with `can_be_nsfw` can get the mark."""
 
-    public_message = "Chỉ truyện, phim, người và tài khoản đánh dấu NSFW được."
+    public_message = "Chỉ truyện, phim, người, tài khoản và bộ sưu tập đánh dấu NSFW được."
 
 
 class LinkedToNsfw(VaultError):
     """A link (an account's holder, a film's source) whose present target is NSFW changes
     only with the PIN: without it the owner would replace what the page does not show."""
 
-    public_message = "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."
+    # A page made without the PIN is handled without it, so it has to be opened again.
+    public_message = "Ô này đang gắn với một mục NSFW. Nhập PIN rồi mở lại trang này để đổi."
 
 
 def check_link_change(target: Entry | None, *, mode: PrivacyMode) -> None:

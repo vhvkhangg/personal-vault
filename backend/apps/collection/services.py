@@ -54,8 +54,16 @@ class DuplicateCollectionItem(vault_reads.VaultError):
     public_message = DUPLICATE_ITEM_MESSAGE
 
 
-class CollectionOrderNeedsPrivateMode(vault_reads.VaultError):
-    public_message = "Nhập PIN để đổi thứ tự mục."
+class NormalEntriesOnly(vault_reads.VaultError):
+    public_message = "Bộ sưu tập thường chỉ chứa mục thường."
+
+
+class NsfwEntriesOnly(vault_reads.VaultError):
+    public_message = "Bộ sưu tập NSFW chỉ chứa mục NSFW."
+
+
+class CollectionNotEmpty(vault_reads.VaultError):
+    public_message = "Lấy hết các mục ra trước khi đổi dấu NSFW của bộ sưu tập."
 
 
 class ItemsChanged(vault_reads.VaultError):
@@ -86,9 +94,35 @@ def check_rank(value: object) -> int:
     return value
 
 
-def check_item_entry(entry: Entry) -> None:
+def check_item_entry(entry: Entry, *, nsfw: bool) -> None:
+    """Can a collection with this mark hold the entry?"""
     if entry.kind == Collection.entry_kind():
         raise NestedCollection
+    if entry.nsfw != nsfw:
+        raise NsfwEntriesOnly if nsfw else NormalEntriesOnly
+
+
+def check_new_mark(collection_id: UUID) -> None:
+    """The mark of a collection changes only while its page shows no item."""
+    if selectors.items_in_order(collection_id, mode=PrivacyMode.PRIVATE).exists():
+        raise CollectionNotEmpty
+
+
+def take_out_before_mark(entry: Entry, nsfw: bool) -> str:
+    """The vault's mark hook: no collection keeps an item of the other kind. An entry
+    leaves the collections that will not match it; a collection that shows no item drops
+    the rows its page leaves out (a trashed entry, a mixed row)."""
+    if entry.kind == Collection.entry_kind():
+        check_new_mark(entry.pk)
+        leaving = CollectionItem.objects.filter(collection_id=entry.pk)
+    else:
+        leaving = CollectionItem.objects.filter(entry_id=entry.pk).exclude(collection__nsfw=nsfw)
+    items = list(leaving)
+    for item in items:
+        vault.delete_record(item)
+    if not items or entry.kind == Collection.entry_kind():
+        return ""
+    return f"Đã lấy mục này khỏi {len(items)} bộ sưu tập."
 
 
 @transaction.atomic
@@ -98,12 +132,14 @@ def create_collection(
     now: datetime,
     names: Sequence[vault.NewName],
     description: str = "",
+    nsfw: bool = False,
 ) -> Collection:
     entry_id = vault.create_named_entry(
         Collection,
         mode=mode,
         now=now,
         names=names,
+        nsfw=nsfw,
         description=clean_description(description),
     )
     return selectors.get_collection(entry_id, mode=mode)
@@ -125,12 +161,9 @@ def update_collection(
     return row
 
 
-def _require_private(mode: PrivacyMode) -> None:
-    if mode is not PrivacyMode.PRIVATE:
-        raise CollectionOrderNeedsPrivateMode
-
-
 def _write_order(order: Sequence[CollectionItem]) -> None:
+    """Number the shown items from 1. A leftover mixed row is never written: it shows
+    nowhere, so its stored number moves nothing."""
     for position, item in enumerate(order, start=1):
         if item.position != position:
             item.position = position
@@ -154,13 +187,11 @@ def add_item(
 ) -> CollectionItem:
     collection = selectors.get_collection(collection_id, mode=mode)
     entry = vault_reads.get_entry(entry_id, mode=mode)
-    check_item_entry(entry)
+    check_item_entry(entry, nsfw=collection.nsfw)
     cleaned = clean_item_note(note)
     siblings = list(selectors.items_in_order(collection_id, mode=mode))
     last = len(siblings) + 1
     rank = last if position is None else check_rank(position)
-    if rank < last:
-        _require_private(mode)
     item = CollectionItem(
         collection=collection,
         entry=entry,
@@ -203,7 +234,6 @@ def update_item(
         current = next(index for index, row in enumerate(siblings, start=1) if row.pk == item_id)
         effective_rank = min(rank, len(siblings))
         if effective_rank != current:
-            _require_private(mode)
             move_to = effective_rank
     if note != item.note:
         item.note = note
@@ -221,7 +251,6 @@ def remove_item(item_id: UUID, *, mode: PrivacyMode) -> None:
 @transaction.atomic
 def reorder_items(collection_id: UUID, *, mode: PrivacyMode, item_ids: Sequence[UUID]) -> None:
     selectors.get_collection(collection_id, mode=mode)
-    _require_private(mode)
     items = {item.pk: item for item in selectors.items_in_order(collection_id, mode=mode)}
     if len(item_ids) != len(items) or set(item_ids) != items.keys():
         raise ItemsChanged

@@ -60,11 +60,12 @@ PUBLIC_ENTRY = "{public_entry}"  # one fixed PUBLIC entry (a path's second id)
 PUBLIC_PERSON = "{public_person}"  # one fixed PUBLIC person (path or body)
 PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 PUBLIC_COLLECTION = "{public_collection}"  # one fixed PUBLIC collection (path)
+PRIVATE_COLLECTION = "{private_collection}"  # one fixed live NSFW collection (path)
 PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
 # Records nothing hides: they cannot be marked NSFW, and PUBLIC mode shows them all. A
 # route that reads them by id has no PRIVATE id of its own to send.
 NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
-    {Platform, Wallet, LedgerEntry, Category, Note, Place, Source, Item, Article, Collection, Page}
+    {Platform, Wallet, LedgerEntry, Category, Note, Place, Source, Item, Article, Page}
 )
 
 
@@ -1225,7 +1226,6 @@ PROBES = [
         for kind in (
             "finance.wallet",
             "knowledge.note",
-            "collection.collection",
             "location.place",
             "feed.source",
             "feed.article",
@@ -1240,7 +1240,6 @@ PROBES = [
         for module, text in (
             ("finance", "synthetic wallet reserve"),
             ("knowledge", "synthetic kitchen guide"),
-            ("collection", "synthetic winter anthology"),
             ("location", "synthetic review"),
             ("location", "xuân hương"),
             ("feed", "synthetic rss"),
@@ -1249,8 +1248,7 @@ PROBES = [
         )
     ),
     *(
-        shown(endpoint=("GET", path), path=f"{path}{query}")
-        for path in ("/api/notes", "/api/collections")
+        shown(endpoint=("GET", "/api/notes"), path=f"/api/notes{query}")
         for query in ("", "?favorite=true", f"?tags={ID}", f"?tags={SHARED_TAG_ID}&tags={ID}")
     ),
     shown(
@@ -1272,6 +1270,40 @@ PROBES = [
         body='{"body": "synthetic changed body"}',
         mutates=True,
     ),
+    # Collections: lists (with every id as a tag filter), search, dedup, detail, writes.
+    *(
+        Probe(
+            endpoint=("GET", "/api/collections"),
+            path=f"/api/collections{query}",
+            returns_data=True,
+        )
+        for query in ("", "?favorite=true", f"?tags={ID}", f"?tags={SHARED_TAG_ID}&tags={ID}")
+    ),
+    Probe(
+        endpoint=("POST", "/api/search/module"),
+        path="/api/search/module",
+        body=json.dumps({"text": "synthetic winter anthology", "module": "collection"}),
+        returns_data=True,
+    ),
+    Probe(
+        endpoint=("POST", "/api/dedup"),
+        path="/api/dedup",
+        body=json.dumps({"text": NAME, "kind": "collection.collection"}),
+        returns_data=True,
+        differential_ignore=DEDUP_BY_DESIGN,
+    ),
+    Probe(
+        endpoint=("POST", "/api/collections"),
+        path="/api/collections",
+        body=json.dumps(
+            {
+                "names": [{"text": f"Synthetic new collection {CANARY}", "language": "en"}],
+                "nsfw": True,
+            }
+        ),
+        returns_data=True,  # refused in PUBLIC mode; created with canary in PRIVATE mode
+        mutates=True,
+    ),
     shown(
         endpoint=("POST", "/api/collections"),
         path="/api/collections",
@@ -1284,14 +1316,19 @@ PROBES = [
         mutates=True,
         differential_ignore=("id",),  # new on every call
     ),
-    shown(endpoint=("GET", "/api/collections/{entry_id}"), path=f"/api/collections/{ID}"),
-    shown(
+    Probe(
+        endpoint=("GET", "/api/collections/{entry_id}"),
+        path=f"/api/collections/{ID}",
+        returns_data=True,
+    ),
+    Probe(
         endpoint=("PATCH", "/api/collections/{entry_id}"),
         path=f"/api/collections/{ID}",
         body='{"description": "synthetic changed description"}',
+        returns_data=True,  # its name
         mutates=True,
     ),
-    # A collection is never hidden; an item of it is when its entry is.
+    # An item shows when both ends do and have the same mark.
     Probe(
         endpoint=("GET", "/api/collections/{entry_id}/items"),
         path=f"/api/collections/{ID}/items",
@@ -1312,12 +1349,21 @@ PROBES = [
             path=f"/api/collections/{PUBLIC_COLLECTION}/items",
             body=json.dumps({"entry": ID, **order}),
             targets=(Entry,),
-            returns_data=True,
+            returns_data=False,  # a normal collection takes no NSFW entry, with the PIN too
+            differential=True,
             differential_ignore=("id",),  # the new link gets a fresh UUID on each request
             mutates=True,
         )
-        # 3 appends after the two PUBLIC items, even though PRIVATE sees a third.
+        # 3 appends after the two items shown: a mixed one is stored beside them.
         for order in ({}, {"position": 1}, {"position": 3})
+    ),
+    Probe(  # the control of the ones above: an NSFW collection does take an NSFW entry
+        endpoint=("POST", "/api/collections/{entry_id}/items"),
+        path=f"/api/collections/{PRIVATE_COLLECTION}/items",
+        body=json.dumps({"entry": ID}),
+        targets=(Entry,),
+        returns_data=True,
+        mutates=True,
     ),
     *(
         Probe(
@@ -1327,7 +1373,7 @@ PROBES = [
             returns_data=True,
             mutates=True,
         )
-        # 2 is the shown rank of the PUBLIC item immediately after the hidden one.
+        # 1 moves the second item shown, which a hidden mixed one stands beside.
         for body in ("{}", '{"position": 1}', '{"position": 2}')
     ),
     Probe(

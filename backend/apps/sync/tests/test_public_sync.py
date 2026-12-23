@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -13,8 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 from django.test import Client
 
-from apps.collection.services import add_item
-from apps.collection.tests.factories import make_collection
+from apps.collection.tests.factories import leftover_item, make_collection
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.services import update_film
 from apps.film.tests.factories import make_film
@@ -38,6 +38,7 @@ from tests.helpers import make_owner_client, unlock
 pytestmark = pytest.mark.django_db
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 CREDIT = "people.credit"
+ITEM = "collection.collectionitem"
 MACHINE = "/admin/sync/machine/"
 QUEUE = "/admin/sync/conflict/"
 HIDDEN_NOTICE = "Có xung đột trong mục NSFW, nhập PIN để xem."
@@ -158,8 +159,13 @@ def _source_story_is_nsfw_there() -> Conflict:
 
 
 def _nsfw_item_of_a_normal_collection() -> Conflict:
-    row = add_item(make_collection().pk, mode=PRIVATE, entry_id=_hidden_story().pk)
-    return _hold("collection.collectionitem", row.pk, None, kind=ConflictKind.DELETED_THERE)
+    row = leftover_item(make_collection(), _hidden_story())
+    return _hold(ITEM, row.pk, None, kind=ConflictKind.DELETED_THERE)
+
+
+def _nsfw_collection() -> Conflict:  # an entry like any other
+    shelf = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
+    return _hold(ENTRY_ENTITY, shelf.pk, _edited(shelf, favorite=True))
 
 
 def _names_an_entry_unknown_here() -> Conflict:
@@ -272,7 +278,7 @@ HIDDEN: list[Callable[[], Conflict]] = [
     _nsfw_here, _nsfw_there, _mark_not_readable_there, _nsfw_there_never_here,
     _nsfw_here_deleted_there, _picture_of_an_nsfw_entry, _link_to_an_nsfw_entry_here,
     _link_to_an_nsfw_entry_there, _source_story_is_nsfw_here, _source_story_is_nsfw_there,
-    _nsfw_item_of_a_normal_collection, _names_an_entry_unknown_here,
+    _nsfw_item_of_a_normal_collection, _nsfw_collection, _names_an_entry_unknown_here,
     _delete_takes_a_link_to_an_nsfw_entry, _tag_only_on_nsfw_entries,
     _tag_named_like_a_hidden_one, _group_named_like_a_hidden_one,
     _account_with_the_id_of_a_hidden_one, _second_me_beside_a_hidden_one,
@@ -358,6 +364,13 @@ def _credit_between_normal_entries() -> Conflict:
     return _hold(CREDIT, credit.pk, _record(CREDIT, credit.pk))
 
 
+def _item_between_normal_entries() -> Conflict:
+    shelf = make_collection()
+    leftover_item(shelf, _hidden_story(), position=1)  # no mode shows it
+    row = leftover_item(shelf, make_fiction(), position=2)  # the first item shown
+    return _hold(ITEM, row.pk, _record(ITEM, row.pk))
+
+
 def _tag_on_normal_and_nsfw_entries() -> Conflict:
     group = vault.create_group(mode=PRIVATE, name="Nhóm thường")
     tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag thường")
@@ -392,7 +405,7 @@ def _account_with_an_id_of_its_own() -> Conflict:
 
 SHOWN: list[Callable[[], Conflict]] = [
     _both_edited, _never_here, _deleted_with_normal_links, _credit_between_normal_entries,
-    _tag_on_normal_and_nsfw_entries, _normal_entry_in_the_trash,
+    _item_between_normal_entries, _tag_on_normal_and_nsfw_entries, _normal_entry_in_the_trash,
     _tag_named_like_a_hidden_one_of_another_group, _account_with_an_id_of_its_own,
 ]  # fmt: skip
 
@@ -406,8 +419,14 @@ def test_a_normal_conflict_is_settled_without_the_pin(
     assert list(selectors.list_conflicts(mode=PUBLIC)) == [conflict]
     assert selectors.has_hidden_conflict(mode=PUBLIC) is False
     public = selectors.conflict_detail(conflict.pk, mode=PUBLIC)
+    with_pin = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
     assert public is not None
-    assert public == selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert with_pin is not None
+    left_out = [row for row in with_pin.rows if row not in public.rows]
+    # The stored number of a credit or an item may differ from the rank shown elsewhere.
+    assert [row.field for row in left_out] == ["Thứ tự"] * (conflict.entity in (CREDIT, ITEM))
+    kept = [row for row in with_pin.rows if row not in left_out]
+    assert public == replace(with_pin, rows=kept)
 
     client = make_owner_client()
     page = client.get(f"{QUEUE}{conflict.pk}/change/").content.decode()
@@ -420,6 +439,32 @@ def test_a_normal_conflict_is_settled_without_the_pin(
     assert said in done.content.decode()
     conflict.refresh_from_db()
     assert conflict.closed_at is not None
+
+
+@pytest.mark.parametrize("make", [_credit_between_normal_entries, _item_between_normal_entries])
+def test_a_conflict_in_the_order_alone_says_so_without_a_number(
+    make: Callable[[], Conflict],
+) -> None:
+    conflict = make()
+    incoming = json.loads(conflict.incoming)
+    here = incoming["record"]["row"]["position"]
+    incoming["record"]["row"]["position"] = 4321
+    conflict.incoming = json.dumps(incoming)
+    conflict.save()
+
+    public = selectors.conflict_detail(conflict.pk, mode=PUBLIC)
+    with_pin = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
+    assert public is not None
+    assert with_pin is not None
+    assert [row for row in public.rows if row.differs] == [
+        selectors.ConflictRow("Thứ tự", "(khác nhau)", "(khác nhau)", differs=True)
+    ]
+    assert [row for row in with_pin.rows if row.differs] == [
+        selectors.ConflictRow("Thứ tự", str(here), "4321", differs=True)
+    ]
+    page = make_owner_client().get(f"{QUEUE}{conflict.pk}/change/").content.decode()
+    assert page.count("(khác nhau)") == 2
+    assert "4321" not in page
 
 
 def test_taking_a_delete_without_the_pin_sends_the_whole_delete_list() -> None:

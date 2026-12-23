@@ -114,7 +114,7 @@ def test_admin_picks_the_source_story_by_name(admin_client: Client) -> None:
     assert Film.objects.get(pk=movie.pk).adapted_from_id == story.pk
 
 
-HIDDEN_LINK = "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."
+HIDDEN_LINK = "Ô này đang gắn với một mục NSFW. Nhập PIN rồi mở lại trang này để đổi."
 
 
 @pytest.mark.django_db

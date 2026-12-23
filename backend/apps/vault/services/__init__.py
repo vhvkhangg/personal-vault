@@ -25,6 +25,7 @@ from apps.vault.services.entries import (
     restore_entry,
     set_favorite,
     set_nsfw,
+    set_nsfw_with_notes,
     set_rating,
     trash_entry,
 )
@@ -155,6 +156,7 @@ __all__ = [
     "set_entry_tags",
     "set_favorite",
     "set_nsfw",
+    "set_nsfw_with_notes",
     "set_primary_name",
     "set_rating",
     "set_reference_common",

@@ -441,7 +441,7 @@ def test_a_refused_markdown_file_is_named_by_its_number() -> None:
             FileKind.MARKDOWN,
             "---\nNSFW: false\nNSFW: true\n---\n# Sách CANARY-PRIVATE",
             "File 1",
-            "Frontmatter: “NSFW” có hai lần.",
+            "Frontmatter: “NSFW” có hai lần. Nhập PIN để xem tên file.",
         ),
         (
             FileKind.CSV,  # the name has a comma and no quotes: the mark slid out of its column

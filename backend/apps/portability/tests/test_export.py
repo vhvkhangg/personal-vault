@@ -8,7 +8,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from apps.collection import services as collections
-from apps.collection.tests.factories import make_collection
+from apps.collection.tests.factories import leftover_item, make_collection
 from apps.fiction.tests.factories import make_fiction
 from apps.film import services as film
 from apps.film.tests.factories import make_film
@@ -94,8 +94,10 @@ def test_no_export_with_the_pin_names_or_links_an_nsfw_entry() -> None:
     make_account("Kênh thường", handle="thuong", person=hidden_person)
     make_account("Kênh CANARY-PRIVATE", handle="rieng", nsfw=True)
     shelf = make_collection("Kệ sách")
-    for entry in (story, hidden_story):
-        collections.add_item(shelf.pk, mode=PRIVATE, entry_id=entry.pk)
+    hidden_shelf = make_collection("Kệ sách CANARY-PRIVATE", nsfw=True)
+    collections.add_item(shelf.pk, mode=PRIVATE, entry_id=story.pk)
+    collections.add_item(hidden_shelf.pk, mode=PRIVATE, entry_id=hidden_story.pk)
+    leftover_item(shelf, hidden_story, position=2)
     make_note("Ghi chú thường", body="Toàn bộ nội dung")
 
     files = {

@@ -12,7 +12,7 @@ from uuid import UUID
 
 from django.db import transaction
 
-from apps.vault import delete_guards
+from apps.vault import delete_guards, mark_hooks
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry
 from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
 from apps.vault.services.core import NsfwNeedsPin, check_nsfw, save_with_stamp
@@ -27,18 +27,26 @@ class InvalidRating(VaultError, ValueError):
 
 
 @transaction.atomic
-def set_nsfw(entry_id: UUID, *, mode: PrivacyMode, nsfw: bool, now: datetime) -> Entry:
+def set_nsfw_with_notes(
+    entry_id: UUID, *, mode: PrivacyMode, nsfw: bool, now: datetime
+) -> tuple[Entry, list[str]]:
     """Mark an entry NSFW or take the mark off, only with the PIN. Taking it off works for
-    any kind; a hidden id is "not found" before the PIN is asked for."""
+    any kind; a hidden id is "not found" before the PIN is asked for. Also returns what
+    the modules did because of it (`mark_hooks`), as sentences for the owner."""
     entry = get_entry(entry_id, mode=mode)
     if mode is not PrivacyMode.PRIVATE:
         raise NsfwNeedsPin
     check_nsfw(entry.kind, mode=mode, nsfw=nsfw)
     if entry.nsfw == nsfw:
-        return entry  # nothing to change: no write, no sync churn
+        return entry, []  # nothing to change: no write, no sync churn
+    notes = mark_hooks.before_mark(entry, nsfw=nsfw)
     entry.nsfw = nsfw
     save_with_stamp(entry, now=now, fields=["nsfw"])
-    return entry
+    return entry, notes
+
+
+def set_nsfw(entry_id: UUID, *, mode: PrivacyMode, nsfw: bool, now: datetime) -> Entry:
+    return set_nsfw_with_notes(entry_id, mode=mode, nsfw=nsfw, now=now)[0]
 
 
 @transaction.atomic

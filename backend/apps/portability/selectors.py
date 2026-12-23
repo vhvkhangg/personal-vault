@@ -93,6 +93,7 @@ def export_module(
 
 
 NSFW_ROW_NEEDS_PIN = "Mục NSFW: nhập PIN để nhập."
+SEE_FILE_NAME = "Nhập PIN để xem tên file."
 
 
 class RowStatus(StrEnum):
@@ -324,6 +325,8 @@ def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview
             # The mark of a row the reader could not lay out cannot be trusted.
             if refused is not None or row.problems or None in row.issues:
                 shown = errors if refused is None else [refused]
+                if refused is None and upload.file_kind is FileKind.MARKDOWN:
+                    shown[-1] = replace(shown[-1], message=f"{shown[-1].message} {SEE_FILE_NAME}")
                 rows.append(_unnamed_row(row, shown, file_kind=upload.file_kind))
                 checked.append(CheckedRow(None, [], []))
                 continue

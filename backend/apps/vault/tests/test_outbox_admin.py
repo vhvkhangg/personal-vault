@@ -8,7 +8,7 @@ from uuid import UUID
 import pytest
 
 from apps.collection.services import add_item
-from apps.collection.tests.factories import make_collection
+from apps.collection.tests.factories import leftover_item, make_collection
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.services import update_film
 from apps.film.tests.factories import make_film
@@ -86,7 +86,9 @@ def test_public_mode_leaves_out_every_change_that_touches_an_nsfw_entry() -> Non
         credit(hidden, person), credit(story, hidden_person), link(person, hidden_person).pk,
         make_account("Tài khoản hai", handle="hai", person=hidden_person).pk,
         make_account("Tài khoản CANARY-PRIVATE", handle="ba", nsfw=True).pk,
-        add_item(shelf.pk, mode=PRIVATE, entry_id=hidden.pk).pk,
+        leftover_item(shelf, hidden).pk,
+        (hidden_shelf := make_collection("Tuyển tập CANARY-PRIVATE", nsfw=True)).pk,
+        add_item(hidden_shelf.pk, mode=PRIVATE, entry_id=hidden.pk).pk,
     }  # fmt: skip
     gone = make_fiction("Truyện đã xóa hẳn")
     vault.trash_entry(gone.pk, mode=PRIVATE, now=T0)

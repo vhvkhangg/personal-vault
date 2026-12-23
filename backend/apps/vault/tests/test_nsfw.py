@@ -98,5 +98,9 @@ def test_the_refusals_say_what_to_do() -> None:
     assert services.NsfwNeedsPin.public_message == "Nhập PIN để thêm, đánh dấu hoặc bỏ dấu NSFW."
     assert (
         services.KindCannotBeNsfw.public_message
-        == "Chỉ truyện, phim, người và tài khoản đánh dấu NSFW được."
+        == "Chỉ truyện, phim, người, tài khoản và bộ sưu tập đánh dấu NSFW được."
+    )
+    assert (
+        services.LinkedToNsfw.public_message
+        == "Ô này đang gắn với một mục NSFW. Nhập PIN rồi mở lại trang này để đổi."
     )

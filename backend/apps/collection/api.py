@@ -45,6 +45,7 @@ def create_collection(request: HttpRequest, payload: CollectionIn) -> Status[Col
         now=vault.clock.now(),
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         description=payload.description,
+        nsfw=payload.nsfw,
     )
     return Status(201, row)
 

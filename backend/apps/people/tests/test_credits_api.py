@@ -98,7 +98,8 @@ def test_a_film_adapted_from_a_story(client_public: Client) -> None:
     services_film_adapt(movie.pk, hidden.pk)
     refused = send(client_public, "patch", path, {"adapted_from": str(story.pk)})
     assert (refused.status_code, refused.json()) == (
-        400, {"detail": "Ô này đang gắn với một mục NSFW. Nhập PIN để đổi."},
+        400,
+        {"detail": "Ô này đang gắn với một mục NSFW. Nhập PIN rồi mở lại trang này để đổi."},
     )  # fmt: skip
     services_film_adapt(movie.pk, None)
     assert send(client_public, "patch", path, {"adapted_from": str(story.pk)}).status_code == 200

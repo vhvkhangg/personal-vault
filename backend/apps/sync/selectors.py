@@ -598,6 +598,34 @@ def _flat(
     return flat
 
 
+# The stored number of a credit or an item, not its rank among those a mode sees: beside
+# the ranks shown elsewhere it would tell that a hidden one stands before it.
+_STORED_PLACES = frozenset({"people.credit.position", "collection.collectionitem.position"})
+_PLACE_DIFFERS = "(khác nhau)"
+
+
+@sensitive_variables()
+def _comparison_rows(
+    here: dict[tuple[str, str], _ShownValue],
+    there: dict[tuple[str, str], _ShownValue],
+    *,
+    mode: PrivacyMode,
+) -> list[ConflictRow]:
+    """One row per field. Without the PIN a stored place shows only that it differs, or a
+    conflict in the order alone would offer two versions that look alike."""
+    absent = _ShownValue("—", "")
+    rows = []
+    for key in sorted(set(here) | set(there)):
+        texts = here.get(key, absent).text, there.get(key, absent).text
+        differs = here.get(key) != there.get(key)
+        if mode is not PrivacyMode.PRIVATE and key[1] in _STORED_PLACES:
+            if not differs:
+                continue
+            texts = _PLACE_DIFFERS, _PLACE_DIFFERS
+        rows.append(ConflictRow(key[0], *texts, differs))
+    return rows
+
+
 @sensitive_variables()
 def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail | None:
     """Both versions field by field: this machine's now, and the other machine's; and
@@ -613,16 +641,7 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
     )
     links = _ConflictLinks(mode, vault.dedup_primary_names(ids, mode=mode))
     here, there = _flat(here_record, links=links), _flat(there_record, links=links)
-    absent = _ShownValue("—", "")
-    rows = [
-        ConflictRow(
-            key[0],
-            here.get(key, absent).text,
-            there.get(key, absent).text,
-            here.get(key) != there.get(key),
-        )
-        for key in sorted(set(here) | set(there))
-    ]
+    rows = _comparison_rows(here, there, mode=mode)
     take_deletes = here_record is not None and incoming["record"] is None
     new_here = (
         new_here_for_conflict(conflict, mode=mode)

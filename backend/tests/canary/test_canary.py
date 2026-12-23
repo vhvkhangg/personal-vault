@@ -782,6 +782,18 @@ def test_only_a_purge_cascade_may_touch_private_link_rows(fixtures: Fixtures) ->
 
 
 @pytest.mark.django_db
+def test_the_trash_shows_a_trashed_nsfw_collection_only_with_the_pin(
+    owner: Client, fixtures: Fixtures
+) -> None:
+    trashed = Entry.objects.get(
+        kind="collection.collection", pk__in=fixtures.private_ids, deleted_at__isnull=False
+    )
+    assert str(trashed.pk) not in owner.get("/api/trash").content.decode()
+    unlock(owner)
+    assert str(trashed.pk) in owner.get("/api/trash").content.decode()
+
+
+@pytest.mark.django_db
 def test_public_trash_hides_its_images_and_purge_can_remove_them(
     owner: Client, fixtures: Fixtures
 ) -> None:

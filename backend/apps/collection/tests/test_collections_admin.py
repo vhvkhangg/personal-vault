@@ -5,8 +5,8 @@ import pytest
 from django.test import Client
 
 from apps.collection import selectors, services
-from apps.collection.models import Collection
-from apps.collection.tests.factories import PRIVATE, T0, make_collection
+from apps.collection.models import Collection, CollectionItem
+from apps.collection.tests.factories import PRIVATE, T0, leftover_item, make_collection
 from apps.fiction.tests.factories import make_fiction
 from apps.film.tests.factories import make_film
 from apps.knowledge.tests.factories import make_note
@@ -61,12 +61,8 @@ def test_admin_add_edit_and_reorder_walkthrough(
     note = make_note("Ghi chú C")
     page = owner.get(ADD)
     form = page.context["adminform"].form
-    assert list(form.fields) == [
-        "name",
-        "description",
-        "tags",
-        "favorite",
-    ]
+    fields = ["name", "description", "tags", "favorite"]
+    assert list(form.fields) in (fields, [*fields, "nsfw"])  # the box: test_admin_modes
     assert form.fields["name"].label == "Tên"
     assert form.fields["description"].widget.attrs["rows"] == 5
     assert len(_inline(page).forms) == 3
@@ -126,29 +122,21 @@ def test_admin_add_edit_and_reorder_walkthrough(
     assert row.rev == created_rev
 
 
-def test_admin_order_without_the_pin_is_a_form_error_and_writes_nothing() -> None:
-    client = make_owner_client()
+def test_admin_orders_saved_and_new_items(owner: Client) -> None:
     row = make_collection()
     for name in ("Ghi chú A", "Ghi chú B"):
         services.add_item(row.pk, mode=PRIVATE, entry_id=make_note(name).pk)
+    mixed = leftover_item(row, make_fiction("Truyện CANARY-PRIVATE", nsfw=True), position=3)
     url = f"{LIST}{row.pk}/change/"
-    data, prefix = _data(client, url)
+    data, prefix = _data(owner, url)
+    assert len(_inline(owner.get(url)).initial_forms) == 2
     new = make_note("Ghi chú C")
-    writes = SyncChange.objects.count()
-    for moved in (
-        {f"{prefix}-1-rank": 1},
-        {f"{prefix}-2-entry": new.pk, f"{prefix}-2-rank": 1},
-    ):
-        refused = client.post(url, {**data, **moved, "description": "Mô tả khác"})
-        assert refused.status_code == 200
-        assert services.CollectionOrderNeedsPrivateMode.public_message in refused.content.decode()
-    assert SyncChange.objects.count() == writes
-    unlock(client)
-    data, prefix = _data(client, url)
-    assert client.post(url, {**data, f"{prefix}-1-rank": 1}).status_code == 302
+    moved = {f"{prefix}-1-rank": 1, f"{prefix}-2-entry": new.pk, f"{prefix}-2-rank": 1}
+    assert owner.post(url, {**data, **moved}).status_code == 302
     assert [i.entry.name for i in selectors.list_items(row.pk, mode=PRIVATE)] == [
-        "Ghi chú B", "Ghi chú A",
+        "Ghi chú B", "Ghi chú C", "Ghi chú A",
     ]  # fmt: skip
+    assert CollectionItem.objects.get(pk=mixed.pk).rev == mixed.rev
 
 
 def test_admin_can_remove_and_add_the_same_entry_in_one_save(owner: Client) -> None:
