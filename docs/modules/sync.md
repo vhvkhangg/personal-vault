@@ -760,8 +760,60 @@ A restore must work exactly when the database is gone, so it does not need sync 
   their vectors when the app next fills them.
 - Before "yes" it says that this computer becomes that machine, to be done only when the old one is dead or no longer
   used (two computers with one name break sync), and that a database already here is set aside, never deleted.
+- After "yes" and before the copy is installed, modules may take from the old database what is on this machine only and the copy
+  lacks (`sync/hooks.py` → `before_install`; the image keys, [media.md](media.md)). It never replaces what the copy has, and a
+  failure there never stops the restore.
 - Afterwards sync is on under the old name, the owner signs in with the account of the backup, and the next sync
   brings what the other machine sent since.
+
+### Restore from the app (S8 of `docs/plans/sync-safety.md`)
+One page restores in every case, from a small server of its own that runs **instead of** the app, on the same
+address. Nothing uses the database then, so the copy cannot go stale while the owner reads, and there is one
+flow, not two (replaces "prepare while running, swap at the next start"; a backup that turns out bad only costs
+a restart).
+
+- **From the app**: "Khôi phục từ bản sao lưu" on the sync page asks once, then ends the app, and the restore page
+  opens in the same tab. The question: "Personal Vault sẽ đóng lại và mở trang khôi phục. Chưa có gì thay đổi cho tới
+  khi bạn chọn một bản sao lưu và đồng ý. Khôi phục lấy lại bản sao lưu cộng với mọi thứ đã đồng bộ; thay đổi chưa đồng
+  bộ sẽ không có trong đó, nên hãy bấm “Đồng bộ ngay” trước nếu muốn giữ." Refused, with the reason, while a sync, a
+  backup or a picture is using the folder.
+- **At the start**, before migrating, the database is looked at without Django (as in Restore without the old
+  database):
+
+| Found | What happens |
+|:---|:---|
+| Personal Vault or its restore page already runs | the browser opens it; nothing else starts |
+| a whole database, with or without sync set up | the app starts |
+| no database, and a backup is found in a sync folder | the restore page |
+| no database, and a sync folder that cannot be read now | the restore page, with "Thử lại" |
+| no database and no backup, or no folder to look in | the app starts (first use) |
+| a damaged database | the restore page |
+| a database another program holds | its message; the window stays open |
+
+- **The page**: the backups with machine, day and size, newest first, the newest one chosen; "Khôi phục bản này".
+  It then prepares the copy (the page says that this can take some minutes, and refreshes itself), shows what the
+  command shows before "yes", and the buttons "Khôi phục" and "Không khôi phục". Afterwards the app opens by itself.
+- **Leaving without restoring** opens the app: "Bắt đầu mới" when there is no database (a second computer that
+  joins), "Cứ mở Personal Vault" when it is damaged, "Quay lại Personal Vault" otherwise. The data is as it was.
+- **Missing own bundles** are named in a sentence with what is lost: "Thử lại" first, "Bỏ hẳn các gói này và khôi
+  phục" second. Giving up drops every own bundle from the first missing one on, also those that can still be read, and
+  the page says so.
+- **No folder found, or one that cannot be read**: the message, "Thử lại", and a field for the folder under the
+  rules of the command's `--folder`.
+- One restore at a time; a second tab shows the same state, and an answer counts only for the restore it was asked
+  for. No answer for 30 minutes counts as "no". Closing the browser or the window before "Khôi phục" changes no data.
+- Preparing may already keep the chosen folder, write a missing key file back and deliver a bundle that was waiting,
+  as the command does: all three are what the app does by itself.
+- The command stays, for emergencies. No text of the page names a command or an option.
+- **One program at a time**: the app, the restore page and the command each hold a lock file in the data dir while they
+  run; Windows frees it however they end. The port cannot tell: on Windows two servers can share one.
+- **A restore cut off** (power, a closed window) while the files are swapped: a marker says so, and the next start or
+  restore first puts the old database back whole, or keeps the restored one when the swap had ended.
+
+**Privacy.** The page has no login: the users are in the database that is missing or replaced (part of the design
+approved 2026-12-21). It answers on 127.0.0.1 only, refuses forms sent by other sites, and shows machine names,
+times, sizes and fixed messages, never a record. `/` and `/admin/` lead to it; every other path answers 404. After a
+restore the owner signs in with the account of the backup.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the
@@ -826,7 +878,8 @@ so the first of them carried every change the backup still held as unsent.
   problem); retried until a pass applies nothing.
 - Catching up never stops the other machine's bundles: they apply as before. A change from the other machine based
   on the rev of a held own change was made on top of it, so it continues that held
-  change (as a later change continues a held one). A change from the other machine that
+  change (as a later change continues a held one); so does one whose history (`earlier_revs`) holds that rev, as when the other
+  machine sends its records again: it keeps the base and history it came with. A change from the other machine that
   conflicts while the slot holds an own change it does not continue leaves the slot as
   it is and is skipped here (the other machine has both
   versions and settles them; its choice comes back as a continuation). A bundle of the

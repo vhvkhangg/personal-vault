@@ -300,8 +300,9 @@ them. That cannot be built on Google Drive:
 
 ### Code
 `sync` may not import `media` (media already imports sync), so `media` registers what it does before a
-backup, after an automatic sync and for the page (Pattern: Registry, as `vault.index_hooks`). One that fails is
-logged by its error type and stops nothing: the page opens without its lines.
+backup, before a restored copy is installed, after an automatic sync and for the page (Pattern: Registry,
+as `vault.index_hooks`). One that fails is logged by its error type and stops nothing: the page opens without
+its lines.
 
 ### Privacy
 - The numbers count NSFW images too, so without the PIN there are none: "Ảnh: đã giữ đủ trên máy này." / "Ảnh: còn ảnh chưa có trên
@@ -325,8 +326,9 @@ logged by its error type and stops nothing: the page opens without its lines.
 - Page: each text above with its numbers, trashed entries counted; no number in PUBLIC mode; canary.
 
 ### Limits and deferred
-- Until S7, restoring an older backup drops keys kept after it. They come back from their files at the
-  next backup, and the replaced database is moved aside, not deleted.
+- Restoring a backup made before a key was kept takes that key from the database it replaces, under the
+  rule for a file: only if it opens and holds an image key (sync.md → Restore without the old database).
+  Otherwise it comes back from its file at the next backup; the replaced database is set aside, not deleted.
 - Two different valid keys under one id (one machine's database running on two computers): the file's key seals
   new pictures and only the kept one is in the backups, so losing that file loses those pictures. The app itself
   never makes a second key.

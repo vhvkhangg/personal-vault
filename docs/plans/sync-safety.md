@@ -47,9 +47,9 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
   2026-12-22, [nsfw-only.md](nsfw-only.md) → Sync, backup, restore; replaces carrying hides over).
 - **C9** Restore works with no readable database: the machine is chosen from the backups found.
   A locked file is not a damaged one: it stops.
-- **Restore from the app**: it prepares and checks the copy while running, then swaps it at the
-  next start (`start.cmd` starts again by itself); a start with a damaged database opens the
-  restore page instead of an error. What `--give-up` does today is a sentence on that page.
+- **Restore from the app**: one page, served instead of the app while nothing uses the data: opened with a button, and by
+  itself at a start with a damaged database or on a new computer (S8 in `sync.md`; replaces preparing the copy while
+  the app runs, 2026-12-23). What `--give-up` does today is a sentence on that page.
 - **A7** The daily backup also holds the sealed image keys (kept in the database, so its format does
   not change; a different existing key is never replaced). No second disk (owner: later). Google Drive
   does not tell which files exist only online (verified 2026-12-22), so each machine keeps its own copy
@@ -64,5 +64,5 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 S1 C3, purged record, resend history (done) · S1b a copy with every push (done) · S2 C13, C6 (done) · S3 C1 (done) · S4 C2 (done) · S5 the key, turning on from a
 page, folder kept in the app (done) · S6a image keys in backups (done) · S6b pictures kept on each machine (done) · S7 C4, C9 (now N4 of
 `nsfw-only.md`, which also drops C13, C6 and the hides of C4) · S8 restore
-from the app · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
+from the app (S8a one app at a time and a restore cut off, S8b the page) · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
 while its plan lasts, S1–S4 first.
