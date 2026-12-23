@@ -17,6 +17,8 @@ the code does not review it.
 - Model and effort of the implementer and effort of Codex are Claude's choice: spend tokens
   where they improve the result. A new CLI session is fine whenever a fresh view is
   better; fix rounds keep the same conversation, which already knows the code.
+  Ultracode (many agents at once, `--effort ultracode`) is allowed when it is worth its tokens (owner, 2026-12-23):
+  for a wide one-off audit, not for the implementer, whose tools and guard are for one agent.
 - Who writes (owner, 2026-12-22): Claude Code (`--engine claude`) until 2027-01-03, while Anthropic
   doubles its quota; do not wait for Antigravity or Codex. After that: Gemini, then Opus 5.5 inside
   Antigravity (`agy usage` shows both), then Claude Code.
