@@ -3,8 +3,8 @@ record at once (Looking into a backup (S9a)).
 
 Records are read through `vault.internal`, including PRIVATE and trashed rows. The
 import allow-list in `pyproject.toml` restricts this module to bundle transfer, sync
-selectors (the conflict page, which decides what a mode may see), the child process that
-reads a backup, and sync tests.
+selectors (the conflict page, which decides what a mode may see) and the rows it shows, the
+child process that reads a backup, the comparison with one (PIN only), and sync tests.
 """
 
 from __future__ import annotations

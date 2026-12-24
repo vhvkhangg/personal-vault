@@ -121,7 +121,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection", "apps.media", "apps.location", "apps.feed"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(admin_kit) | (admin_filters) | (schemas) | (forms)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(records)", "(kinds)", "(record_checks)", "(search_sources) | (chunk_sources) | (index_hooks) | (hooks) | (delete_guards) | (mark_hooks)", "(internal)", "(dependents)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
+layers = ["(urls)", "(api) | (admin) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(admin_kit) | (admin_filters) | (schemas) | (forms)", "(old_versions)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports)", "(selectors)", "(comparison)", "(records)", "(kinds)", "(record_checks)", "(search_sources) | (chunk_sources) | (index_hooks) | (hooks) | (delete_guards) | (mark_hooks)", "(internal)", "(dependents)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers (no models)"
@@ -184,6 +184,10 @@ ignore_imports = [
     "apps.sync.services.apply -> apps.sync.bundle",
     # The conflict page shows this machine's version beside the other's (PRIVATE only).
     "apps.sync.selectors -> apps.sync.records",
+    # Its rows, in both modes; `sync.selectors` decides which conflicts a mode may see.
+    "apps.sync.comparison -> apps.sync.records",
+    # An opened backup beside this machine now (PRIVATE only, refused before any read).
+    "apps.sync.old_versions -> apps.sync.records",
     # The child process that reads a backup gives every record of it (opened in PRIVATE only).
     "apps.sync.backup_copy -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.records",

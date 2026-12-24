@@ -49,7 +49,7 @@ from apps.people.services import AccountIdentity, DecisionData
 from apps.portability import services as portability
 from apps.portability.parse import FileKind, Upload, UploadFile
 from apps.portability.selectors import preview_import
-from apps.sync.selectors import _comparison_columns
+from apps.sync.comparison import comparison_columns
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, EntryName, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceList
@@ -162,6 +162,7 @@ NOT_WRITES = {
     "backup_now": "same as backup_if_due",
     "list_backups": "a read", "own_backups": "a read of file names",
     "open_backup": "a read of a backup, in a process of its own",
+    "fixed_texts": "turns the failure of such a read into a refusal",
     "note_unexpected_failure": "records a local sync problem",
     "finish_cut_off_restore": "moves whole database files", "restore_notes": "texts",
     "hold_data": "a lock", "leave_for": "ends the process", "look_at_database": "a read",
@@ -559,7 +560,7 @@ def test_synced_fields_shown_in_conflicts_have_explicit_labels() -> None:
     for model in _synced_models():
         kind = _kind(model)
         owner = kind[1] if isinstance(kind, tuple) else None
-        for column in _comparison_columns(model, owner=owner):
+        for column in comparison_columns(model, owner=owner):
             if "verbose_name" not in column.deconstruct()[3]:
                 unlabeled.append(f"{model._meta.label_lower}.{column.name}")
     assert unlabeled == []

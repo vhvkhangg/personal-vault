@@ -54,6 +54,7 @@ from apps.sync.services.open_backup import (
     NotOwnBackup,
     OpenBackup,
     SyncNotOn,
+    fixed_texts,
     open_backup,
     own_backups,
 )
@@ -204,6 +205,7 @@ __all__ = [
     "check_machine_name",
     "current_restore",
     "finish_cut_off_restore",
+    "fixed_texts",
     "folder_choices",
     "hold_data",
     "keep_here",

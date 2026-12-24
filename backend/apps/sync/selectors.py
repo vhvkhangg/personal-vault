@@ -8,22 +8,20 @@ from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime
+from datetime import datetime
 from enum import StrEnum
 from itertools import batched
 from typing import Any
 from uuid import UUID
 
-from django.apps import apps as django_apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db.models import Count, F, Field, ForeignKey, Model, Q, QuerySet
-from django.utils import timezone
-from django.utils.text import capfirst
+from django.db.models import Count, F, Field, Q, QuerySet
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters, hooks
+from apps.sync import adapters, comparison, hooks
 from apps.sync import keys as sync_keys
+from apps.sync.comparison import ComparisonRow, Links, links_of
 from apps.sync.models import (
     ASKABLE,
     BackupProblem,
@@ -38,11 +36,8 @@ from apps.sync.models import (
     took_map,
 )
 from apps.sync.records import current_record as _current_record
-from apps.sync.records import entry_link, rows_of
 from apps.sync.records import record_rev as _record_rev
 from apps.vault import selectors as vault
-from apps.vault.models import Entry
-from shared.clock import local_text
 from shared.privacy import PrivacyMode
 from shared.text import vietnamese_sort_key
 
@@ -242,12 +237,7 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
 # --- the conflict queue (slice 4) ------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class ConflictRow:
-    field: str
-    here: str
-    there: str
-    differs: bool
+ConflictRow = ComparisonRow
 
 
 @dataclass(frozen=True)
@@ -375,14 +365,14 @@ def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set
     group hidden here or has a hidden record's unique key. Fail closed: a record that names
     an entry unknown here, that is on neither machine any more or that this app cannot read
     is not among them."""
-    readable: list[tuple[Conflict, dict[str, Any] | None, _Links]] = []
+    readable: list[tuple[Conflict, dict[str, Any] | None, Links]] = []
     by_entity: dict[str, set[UUID]] = {}
-    named: _Links = {}
+    named: Links = {}
     for conflict in conflicts:
         with suppress(LookupError, TypeError, ValueError, ValidationError):
             vault.records_apart_from_nsfw(conflict.entity, mode=mode)  # a kind this app knows
             record = conflict.incoming_item()["record"]
-            links = _links(record)
+            links = links_of(record)
             if _has_key_of_a_hidden_one(conflict, record, mode=mode):
                 continue
             readable.append((conflict, record, links))
@@ -450,180 +440,26 @@ def has_hidden_conflict(*, mode: PrivacyMode) -> bool:
     return _open_conflicts_seen(mode=mode)[1]
 
 
-def _comparison_columns(model: type[Model], *, owner: str | None) -> list[Field[Any, Any]]:
-    return [
-        column
-        for column in model._meta.local_concrete_fields
-        if not column.primary_key
-        and column.attname != owner
-        and column.name not in {"rev", "kind", "normalized", "sha256", "key"}
-    ]
-
-
-def _entry_target(column: Field[Any, Any]) -> bool:
-    target = column.related_model
-    return isinstance(column, ForeignKey) and isinstance(target, type) and issubclass(target, Entry)
-
-
-type _Links = dict[str, set[UUID]]  # record ids by kind
-
-
-def _record_id(value: object) -> UUID | None:
-    if value not in (None, ""):
-        with suppress(ValueError):
-            return UUID(str(value))
-    return None
-
-
-@sensitive_variables()
-def _links(record: dict[str, Any] | None) -> _Links:
-    """The other records a version names, by kind (an entry of any module: `ENTRY_ENTITY`)."""
-    children = record.get("children", {}) if record is not None else {}
-    links: _Links = {}
-    for label, rows in rows_of(record).items():
-        model = django_apps.get_model(label)
-        owner = entry_link(model) if label in children else None
-        for column in _comparison_columns(model, owner=owner):
-            target = column.related_model
-            if not (isinstance(target, type) and issubclass(target, Model)):
-                continue
-            entity = vault.ENTRY_ENTITY if _entry_target(column) else target._meta.label_lower
-            ids = {found for row in rows if (found := _record_id(row.get(column.attname)))}
-            if ids:
-                links.setdefault(entity, set()).update(ids)
-    return links
-
-
 @dataclass(frozen=True)
 class _ConflictLinks:
+    """`comparison.LinkNames` for a conflict: only what this machine and the mode know."""
+
     mode: PrivacyMode
     primary_names: dict[UUID, str] = field(repr=False)
 
     @sensitive_variables()
-    def name_of(self, column: ForeignKey[Any, Any], value: object) -> str:
+    def name_of(self, column: Field[Any, Any], value: object) -> str:
         """The name of the linked record. One not here or hidden from the mode: an entry
         reads "(chưa có ở máy này)", any other record its id."""
-        if _entry_target(column):
-            entry_id = _record_id(value)
-            if entry_id is not None:
-                return self.primary_names.get(entry_id, "(chưa có ở máy này)")
+        kind, found = comparison.linked_kind(column), comparison.record_id(value)
+        if kind is None or found is None:
             return str(value)
-        target = column.related_model
-        if isinstance(target, type) and issubclass(target, Model):
-            fields = {field.name for field in target._meta.concrete_fields}
-            names = [name for name in ("name", "name_vi", "code") if name in fields]
-            if names:
-                with suppress(ValidationError):  # a held record may outlive an older schema
-                    known = vault.records_apart_from_nsfw(target._meta.label_lower, mode=self.mode)
-                    row = known.filter(pk=value).values_list(*names).first()
-                    if row is not None:
-                        return next((str(name) for name in row if name), str(value))
-        return str(value)
+        if kind == vault.ENTRY_ENTITY:
+            return self.primary_names.get(found, "(chưa có ở máy này)")
+        return comparison.names_here(kind, [found], mode=self.mode).get(found, str(value))
 
-
-@sensitive_variables()
-def _text(column: Field[Any, Any], value: object, *, links: _ConflictLinks) -> str:
-    """A value as text, the same whether it came from this database or a bundle."""
-    if value is None or value == "":
-        return "—"
-    if column.choices:
-        return str(dict(column.flatchoices).get(value, value))
-    if isinstance(value, bool):
-        return "Có" if value else "Không"
-    if isinstance(value, datetime):
-        return local_text(value, zone=timezone.get_current_timezone())
-    if isinstance(value, date):
-        return value.strftime("%d/%m/%Y")
-    if isinstance(column, ForeignKey):
-        return links.name_of(column, value)
-    return str(value)
-
-
-@dataclass(frozen=True)
-class _ShownValue:
-    text: str
-    # Equal display names or minute-level dates can still identify different values.
-    identity: str | tuple[tuple[str, ...], ...]
-
-
-@sensitive_variables()
-def _shown_value(column: Field[Any, Any], value: object, *, links: _ConflictLinks) -> _ShownValue:
-    with suppress(ValidationError):  # shown as it came
-        value = column.to_python(value)
-    identity = value.astimezone(UTC).isoformat() if isinstance(value, datetime) else str(value)
-    return _ShownValue(_text(column, value, links=links), identity)
-
-
-@sensitive_variables()
-def _row_fields(
-    label: str, row: dict[str, Any], *, links: _ConflictLinks, child: bool = False
-) -> dict[tuple[str, str], _ShownValue]:
-    model = django_apps.get_model(label)
-    owner = entry_link(model) if child else None
-    return {
-        (capfirst(str(column.verbose_name)), f"{label}.{column.attname}"): _shown_value(
-            column, row[column.attname], links=links
-        )
-        for column in _comparison_columns(model, owner=owner)
-        if column.attname in row
-    }
-
-
-@sensitive_variables()
-def _flat(
-    record: dict[str, Any] | None, *, links: _ConflictLinks
-) -> dict[tuple[str, str], _ShownValue]:
-    """A record as field → text: an entry's own and module fields, then one line per
-    kind of child row."""
-    if record is None:
-        return {}
-    if "entry" not in record:
-        return _row_fields(record["model"], record["row"], links=links)
-    flat = _row_fields("vault.entry", record["entry"], links=links)
-    if record["module"] is not None:
-        flat |= _row_fields(record["module"]["model"], record["module"]["row"], links=links)
-    for label, rows in sorted(record["children"].items()):
-        child_fields = [_row_fields(label, row, links=links, child=True) for row in rows]
-        lines = sorted(
-            " · ".join(f"{key[0]}: {value.text}" for key, value in fields.items())
-            for fields in child_fields
-        )
-        identity = tuple(
-            sorted(
-                tuple(str(value.identity) for value in fields.values()) for fields in child_fields
-            )
-        )
-        group = capfirst(str(django_apps.get_model(label)._meta.verbose_name_plural))
-        flat[group, label] = _ShownValue(" | ".join(lines), identity)
-    return flat
-
-
-# The stored number of a credit or an item, not its rank among those a mode sees: beside
-# the ranks shown elsewhere it would tell that a hidden one stands before it.
-_STORED_PLACES = frozenset({"people.credit.position", "collection.collectionitem.position"})
-_PLACE_DIFFERS = "(khác nhau)"
-
-
-@sensitive_variables()
-def _comparison_rows(
-    here: dict[tuple[str, str], _ShownValue],
-    there: dict[tuple[str, str], _ShownValue],
-    *,
-    mode: PrivacyMode,
-) -> list[ConflictRow]:
-    """One row per field. Without the PIN a stored place shows only that it differs, or a
-    conflict in the order alone would offer two versions that look alike."""
-    absent = _ShownValue("—", "")
-    rows = []
-    for key in sorted(set(here) | set(there)):
-        texts = here.get(key, absent).text, there.get(key, absent).text
-        differs = here.get(key) != there.get(key)
-        if mode is not PrivacyMode.PRIVATE and key[1] in _STORED_PLACES:
-            if not differs:
-                continue
-            texts = _PLACE_DIFFERS, _PLACE_DIFFERS
-        rows.append(ConflictRow(key[0], *texts, differs))
-    return rows
+    def row_of(self, column: Field[Any, Any], value: object) -> dict[str, Any] | None:
+        return comparison.row_here(column, value, mode=self.mode)
 
 
 @sensitive_variables()
@@ -637,11 +473,12 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
     incoming = conflict.incoming_item()
     there_record = incoming["record"]
     ids = set[UUID]().union(
-        *(_links(record).get(vault.ENTRY_ENTITY, ()) for record in (here_record, there_record))
+        *(links_of(record).get(vault.ENTRY_ENTITY, ()) for record in (here_record, there_record))
     )
     links = _ConflictLinks(mode, vault.dedup_primary_names(ids, mode=mode))
-    here, there = _flat(here_record, links=links), _flat(there_record, links=links)
-    rows = _comparison_rows(here, there, mode=mode)
+    here = comparison.shown(here_record, links=links)
+    there = comparison.shown(there_record, links=links)
+    rows = comparison.comparison_rows(here, there, mode=mode)
     take_deletes = here_record is not None and incoming["record"] is None
     new_here = (
         new_here_for_conflict(conflict, mode=mode)

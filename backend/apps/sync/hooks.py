@@ -1,12 +1,12 @@
 """What a module does before each backup, before a restored copy is installed and after each
-automatic sync, and its lines on the sync page. `sync` may not import the modules, so they
-register here (Pattern: Registry, as `vault.delete_guards`)."""
+automatic sync, its lines on the sync page, and which of its fields hold money. `sync` may not
+import the modules, so they register here (Pattern: Registry, as `vault.delete_guards`)."""
 
 from __future__ import annotations
 
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -61,6 +61,20 @@ def register(
         after_sync=after_sync,
         notes=notes,
     )
+
+
+_amounts: dict[tuple[str, str], tuple[str, ...]] = {}
+
+
+def register_amounts(paths: Mapping[tuple[str, str], tuple[str, ...]]) -> None:
+    """The fields that hold money, as (model label, field), each with the link fields that lead
+    from its row to the currency: the pages that show a record write them as amounts."""
+    _amounts.update(paths)
+
+
+def path_to_currency(label: str, field: str) -> tuple[str, ...] | None:
+    """None when the field holds no money."""
+    return _amounts.get((label, field))
 
 
 @contextmanager

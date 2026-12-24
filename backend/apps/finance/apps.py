@@ -17,6 +17,7 @@ class FinanceConfig(AppConfig):
             check_received_wallet_delete,
         )
         from apps.portability.exporters import register as register_export
+        from apps.sync.hooks import register_amounts
         from apps.vault.delete_guards import register as register_delete_guard
         from apps.vault.kinds import register as register_kind
         from apps.vault.record_checks import register as register_check
@@ -31,3 +32,10 @@ class FinanceConfig(AppConfig):
         register_check(Wallet, check_received_wallet)
         register_delete_check(Wallet, check_received_wallet_delete)
         register_delete_guard(Wallet.entry_kind(), check_wallet_delete)
+        register_amounts(
+            {
+                ("finance.ledgerentry", "amount"): ("wallet", "currency"),
+                ("finance.ledgerentry", "to_amount"): ("to_wallet", "currency"),
+                ("finance.wallet", "opening_balance"): ("currency",),
+            }
+        )

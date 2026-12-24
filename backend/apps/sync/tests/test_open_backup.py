@@ -3,6 +3,7 @@ a fake reader in place of the child process; the real one: `test_open_backup_pro
 
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import threading
@@ -439,6 +440,22 @@ def test_nothing_is_kept_that_no_timer_would_drop(
     assert len(reader.given) == 1
     assert _open().records  # free again
     assert len(reader.given) == 2  # read again: it was not in memory any more
+
+
+class TimerThatCannotBeMade(threading.Timer):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        raise MemoryError
+
+
+def test_what_was_open_is_dropped_when_no_timer_can_be_made(
+    on: Path, reader: FakeReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = weakref.ref(_open())
+    with monkeypatch.context() as patch:
+        patch.setattr(threading, "Timer", TimerThatCannotBeMade)
+        _refused(NOT_READ)
+    gc.collect()  # the frames of the error held it too
+    assert opened() is None
 
 
 # --- meanwhile ---------------------------------------------------------------------------------

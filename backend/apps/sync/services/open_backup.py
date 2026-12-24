@@ -133,11 +133,11 @@ class LastOpened:
 
     def _use(self, now: datetime) -> None:
         """Start the time over; without a timer to drop them, the records are dropped now."""
-        timer = threading.Timer(self._kept_for.total_seconds(), self._time_is_up)
-        timer.daemon = True
         try:
+            timer = threading.Timer(self._kept_for.total_seconds(), self._time_is_up)
+            timer.daemon = True
             timer.start()
-        except Exception:  # Windows gave no thread
+        except Exception:  # Windows gave no thread, or no memory for one
             self._empty()
             raise
         if self._timer is not None:
@@ -187,7 +187,7 @@ def open_backup(at: str, *, mode: PrivacyMode, now: datetime) -> OpenBackup:
         machine = _machine()
         name = f"{machine.name}-{at}.bak.age"
         key = _base_dir(), machine.machine_id, name
-        with _fixed_texts():
+        with fixed_texts():
             found = last_opened.get(key, now=now)
             if found is not None:
                 return found
@@ -238,15 +238,16 @@ def _secret() -> str:
 
 
 @contextmanager
-def _fixed_texts() -> Iterator[None]:
-    """Whatever fails without a text of its own gets the last one, and leaves only its type in the
-    log: its own text may hold a path or what the backup holds."""
+def fixed_texts() -> Iterator[None]:
+    """Whatever fails without a text of its own, while a backup is opened or compared, gets the last
+    one, and leaves only its type in the log: its own text may hold a path or what the backup holds,
+    and so may the frames it came through."""
     try:
         yield
     except BackupError:
         raise
     except Exception as error:
-        logger.error("opening a backup failed (%s)", type(error).__name__)
+        logger.error("opening or comparing a backup failed (%s)", type(error).__name__)
         raise BackupUnread from None
 
 

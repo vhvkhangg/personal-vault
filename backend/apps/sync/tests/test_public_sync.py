@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,6 +19,7 @@ from apps.collection.tests.factories import leftover_item, make_collection
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.services import update_film
 from apps.film.tests.factories import make_film
+from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.media import adapters as media_adapters
 from apps.media.models import Media, MediaKey
 from apps.media.services import add_media
@@ -38,6 +40,8 @@ from tests.helpers import make_owner_client, unlock
 pytestmark = pytest.mark.django_db
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
 CREDIT = "people.credit"
+LEDGER = "finance.ledgerentry"
+RELATIONSHIP = "people.relationship"
 ITEM = "collection.collectionitem"
 MACHINE = "/admin/sync/machine/"
 QUEUE = "/admin/sync/conflict/"
@@ -142,6 +146,14 @@ def _link_to_an_nsfw_entry_there() -> Conflict:
     record = _record(CREDIT, credit.pk)
     record["row"]["person_id"] = make_person("CANARY-PRIVATE", nsfw=True).pk
     return _hold(CREDIT, credit.pk, record)
+
+
+def _hidden_person_named_by_a_number() -> Conflict:
+    """A UUID may come as a JSON number too: Django's field takes it as one."""
+    row = link(make_person("Người thường"), make_person("Bạn thường"))
+    record = _record(RELATIONSHIP, row.pk)
+    record["row"]["person_b_id"] = make_person("CANARY-PRIVATE", nsfw=True).pk.int
+    return _hold(RELATIONSHIP, row.pk, record)
 
 
 def _source_story_is_nsfw_here() -> Conflict:
@@ -277,7 +289,8 @@ def _kind_this_app_does_not_know() -> Conflict:
 HIDDEN: list[Callable[[], Conflict]] = [
     _nsfw_here, _nsfw_there, _mark_not_readable_there, _nsfw_there_never_here,
     _nsfw_here_deleted_there, _picture_of_an_nsfw_entry, _link_to_an_nsfw_entry_here,
-    _link_to_an_nsfw_entry_there, _source_story_is_nsfw_here, _source_story_is_nsfw_there,
+    _link_to_an_nsfw_entry_there, _hidden_person_named_by_a_number,
+    _source_story_is_nsfw_here, _source_story_is_nsfw_there,
     _nsfw_item_of_a_normal_collection, _nsfw_collection, _names_an_entry_unknown_here,
     _delete_takes_a_link_to_an_nsfw_entry, _tag_only_on_nsfw_entries,
     _tag_named_like_a_hidden_one, _group_named_like_a_hidden_one,
@@ -332,6 +345,15 @@ def test_a_conflict_that_touches_an_nsfw_entry_is_hidden_without_the_pin(
     assert str(hidden.pk) in queue
     assert HIDDEN_NOTICE not in queue + machine
     assert f"xung đột đang chờ: {1 + is_open}<" in machine
+
+
+def test_a_person_named_by_a_number_shows_with_the_pin() -> None:
+    conflict = _hidden_person_named_by_a_number()
+    client = make_owner_client()
+    unlock(client)
+    page = client.get(f"{QUEUE}{conflict.pk}/change/")
+    assert page.status_code == 200
+    assert "CANARY-PRIVATE" in page.content.decode()
 
 
 # --- normal conflicts are listed, opened and settled without the PIN --------------------
@@ -403,7 +425,46 @@ def _account_with_an_id_of_its_own() -> Conflict:
     return _hold(ENTRY_ENTITY, account.pk, _edited(account, rating=5))
 
 
+def _ledger_entry() -> Conflict:
+    entry = book(make_wallet(), make_category(), "45000", occurred_on=date(2026, 12, 13))
+    record = _record(LEDGER, entry.pk)
+    record["row"]["amount"] = 46_000
+    return _hold(LEDGER, entry.pk, record)
+
+
+def _wallet() -> Conflict:
+    wallet = make_wallet()
+    record = _record(ENTRY_ENTITY, wallet.pk)
+    record["module"]["row"]["opening_balance"] = 46_000
+    return _hold(ENTRY_ENTITY, wallet.pk, record)
+
+
+def _relationship_of_two_normal_people() -> Conflict:
+    row = link(make_person("Người thường"), make_person("Bạn thường"))
+    record = _record(RELATIONSHIP, row.pk)
+    record["row"]["kind"] = "family"
+    return _hold(RELATIONSHIP, row.pk, record)
+
+
+@pytest.mark.parametrize(
+    ("make", "field", "there"),
+    [
+        (_ledger_entry, "Số tiền", "46000 VND"),
+        (_wallet, "Số dư đầu", "46000 VND"),
+        (_relationship_of_two_normal_people, "Kiểu quan hệ", "Gia đình"),
+    ],
+)
+def test_amounts_and_a_relationships_kind_show_without_the_pin(
+    make: Callable[[], Conflict], field: str, there: str
+) -> None:
+    detail = selectors.conflict_detail(make().pk, mode=PUBLIC)
+    assert detail is not None
+    [row] = [row for row in detail.rows if row.differs]
+    assert (row.field, row.there) == (field, there)
+
+
 SHOWN: list[Callable[[], Conflict]] = [
+    _ledger_entry, _wallet, _relationship_of_two_normal_people,
     _both_edited, _never_here, _deleted_with_normal_links, _credit_between_normal_entries,
     _item_between_normal_entries, _tag_on_normal_and_nsfw_entries, _normal_entry_in_the_trash,
     _tag_named_like_a_hidden_one_of_another_group, _account_with_an_id_of_its_own,
