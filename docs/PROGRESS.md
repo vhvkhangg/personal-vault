@@ -10,21 +10,22 @@ session-start hook prints it every time.
   restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S8 done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
   Then S9 to S11, the choice per field in a conflict, the ideas to have before real data, the small ideas.
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
-- **Before S9** (owner, 2026-12-24), in this order:
-  1. icm-architect: looked at 2026-12-24; proposal: take nothing over. The owner decides.
-  2. Tokens: measured 2026-12-24. No fault: since 2026-12-22 the implementer uses Claude's quota instead of Google's; about 8%
-     went on caches that had run out. Proposed changes to the instructions wait for the owner.
-  3. Test runs of the app: the owner allows them until the backend and the UI are both finished (no real data before that). Hard
-     rule 3 in `AGENTS.md` and `.claude/rules/privacy.md` still forbid them. Proposal, waiting for the owner: a second launcher
-     with its own data folder, sync folder and key entry; the real launcher stays closed to agents. Then try S8 with it (the
-     start, the restore page, the way back, a second start).
-  4. For `CLAUDE.md` → The loop, not written there yet: the implementer runs on Sonnet 5.6 or Opus 5.6, whichever fits the task,
-     effort and Ultracode free to choose; Codex always on GPT-6.3-Astra, effort free to choose; offer the owner a new session when
-     one gets long.
+- **Asked for before S9** (owner, 2026-12-24): done. Nothing taken over from icm-architect; token use measured, rules for models,
+  sessions and reading less in `CLAUDE.md` and `.agents/`; Superpowers and Serena off; `scripts\try.cmd` starts the real app on
+  data of its own (`AGENTS.md` hard rule 3).
+- **S8 tried in a real browser with it** (2026-12-24): the start, the restore page, the way back, a second start, a restore from the
+  app, one with the database gone, and a damaged database all lead where the spec says. **Proposed S8c**, waiting for the owner:
+  1. the restore page says why it opened (no data on this computer, or damaged data); now it shows only the backups;
+  2. "Cứ mở Personal Vault" on a badly damaged database: the page waits for ever and the window shows an English traceback;
+  3. a second start prints "hãy tắt app trước khi khôi phục", which is about restoring;
+  4. "Đồng bộ ngay" and "Sao lưu ngay" say nothing when they succeed;
+  5. the last question before a restore does not say that there are changes not sent yet.
+- **Tokens, to check**: measure the implementer again after a few jobs with the reading rule of 2026-12-24 (22 jobs before it: 56% of
+  its cost was reading new content, the context filled up 23 times).
 - **Then S9** in two slices: S9a look and compare (reads only), S9b take back. Draft: `docs/plans/s9-old-version.md`; Codex refuted
   its way of writing back, so redesign it and let Codex check the plan again.
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
-- Gate: 8–9 min on the desktop (6 cores, 2026-12-23). `--fast` leaves the canary scan out.
+- Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.
 
 ## Done

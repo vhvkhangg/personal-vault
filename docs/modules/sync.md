@@ -1301,6 +1301,9 @@ The sync page is admin → Đồng bộ → Máy này (Phase 9 moves it).
 - Chosen: look for the folders by name. Rejected: Google's registry settings and its local database, which hold
   the mount point only when set by hand or in an undocumented form.
 - Several found: all are listed, the first one chosen. "Tìm lại" loads the page again. Looking creates nothing.
+- A try run (`scripts\try.cmd`, owner 2026-12-24) looks only in a folder that stands in for Google Drive and refuses every sync
+  folder outside it. It has its own data dir, key store entry, port and cookies, no Ideaverse vault, and takes none of the
+  owner's settings (`config/env.py`). The mode comes from the launcher's argument, never from the environment it inherits.
 
 #### What the page says about a folder
 | The folder | Text under it |
