@@ -264,6 +264,7 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "assistant_chunk_lookup": lambda f: _reader_paths(f, "/admin/assistant/chunk/lookup/{}/"),
     "assistant_chunk_ask": lambda _: [("/admin/assistant/chunk/ask/", None)],
     "sync_folder": lambda _: [("/admin/sync/machine/folder/", None)],
+    "sync_restore": lambda _: [("/admin/sync/machine/restore/", None)],
     "import:import": lambda _: [
         (f"/admin/import/{importer.module}/", None) for importer in IMPORTERS.all()
     ],

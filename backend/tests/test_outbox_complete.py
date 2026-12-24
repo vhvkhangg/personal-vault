@@ -161,6 +161,8 @@ NOT_WRITES = {
     "backup_now": "same as backup_if_due",
     "list_backups": "a read", "note_unexpected_failure": "records a local sync problem",
     "finish_cut_off_restore": "moves whole database files", "restore_notes": "texts",
+    "hold_data": "a lock", "leave_for": "ends the process", "look_at_database": "a read",
+    "needs_restore_page": "a read, after finish_cut_off_restore",
     "push": "sends bundles and marks local outbox rows", "set_machine_name": "local setup",
     "turn_on": "local sync setup and key store",
     "change_folder": "local sync setup and key store", "rename_machine": "local setup",

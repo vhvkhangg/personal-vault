@@ -116,5 +116,5 @@ def test_a_restore_in_the_process_that_holds_the_lock_goes_on(backup: str, data:
 @pytest.mark.django_db(transaction=True)
 def test_a_lock_file_that_cannot_be_opened_stops_the_restore(backup: str, data: Path) -> None:
     (data / "app.lock").mkdir()
-    with pytest.raises(services.BackupError, match="Không thay được cơ sở dữ liệu"):
+    with pytest.raises(services.BackupError, match="Chương trình khác đang giữ file dữ liệu"):
         services.restore_backup(backup, now=NOW)

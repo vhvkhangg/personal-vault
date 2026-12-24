@@ -1,17 +1,55 @@
 @echo off
-rem Start Personal Vault for real use: apply migrations, serve on 127.0.0.1, open browser.
+rem Start Personal Vault for real use on 127.0.0.1: look at the data, then serve the app or the
+rem restore page. Each ends with a code that says what runs next (ExitCode in
+rem backend\apps\sync\services\leave.py).
 setlocal
 cd /d "%~dp0.."
-set "DJANGO_SETTINGS_MODULE=config.settings.prod"
 set "PYTHONPATH=%CD%\backend"
 set "PV_PORT=8765"
+set "PV_OPENED="
 
-uv run --frozen python backend\manage.py migrate --no-input || goto :error
-rem Open the browser a few seconds later, once waitress is listening.
-start "" /b cmd /c "timeout /t 3 /nobreak >nul & start "" http://127.0.0.1:%PV_PORT%/admin/"
+set "DJANGO_SETTINGS_MODULE=config.settings.prod"
+uv run --frozen python backend\manage.py start_check
+set "PV_CODE=%errorlevel%"
+if "%PV_CODE%"=="0" goto :app
+if "%PV_CODE%"=="10" goto :restore
+if "%PV_CODE%"=="12" goto :running
+goto :error
+
+:app
+set "DJANGO_SETTINGS_MODULE=config.settings.prod"
+call :browser
 rem Keep image request and response buffers in RAM. Allow 1 MiB above the app's
 rem 200 MiB upload limit for its error response. Input overflow also covers one recv.
-uv run --frozen waitress-serve --listen=127.0.0.1:%PV_PORT% --max-request-body-size=210763776 --inbuf-overflow=210771968 --outbuf-overflow=33554432 config.wsgi:application || goto :error
+uv run --frozen waitress-serve --listen=127.0.0.1:%PV_PORT% --max-request-body-size=210763776 --inbuf-overflow=210771968 --outbuf-overflow=33554432 config.wsgi:application
+set "PV_CODE=%errorlevel%"
+if "%PV_CODE%"=="0" goto :eof
+if "%PV_CODE%"=="10" goto :restore
+if "%PV_CODE%"=="12" goto :running
+goto :error
+
+:restore
+set "DJANGO_SETTINGS_MODULE=config.settings.prod_restore"
+call :browser
+rem Its forms are tiny. A tab of the app that is still open may send pictures here: refuse them
+rem before they reach a temporary file on the disk, where they would lie unencrypted.
+uv run --frozen waitress-serve --listen=127.0.0.1:%PV_PORT% --max-request-body-size=65536 config.wsgi_restore:application
+set "PV_CODE=%errorlevel%"
+if "%PV_CODE%"=="0" goto :eof
+if "%PV_CODE%"=="11" goto :app
+if "%PV_CODE%"=="12" goto :running
+goto :error
+
+:running
+rem Another window serves it already, or will soon: it may still be migrating.
+call :browser
+goto :eof
+
+:browser
+rem Open the browser once per window, as soon as the server answers: migrating comes first.
+if defined PV_OPENED goto :eof
+set "PV_OPENED=1"
+start "" /b cmd /c "curl --silent --output nul --noproxy 127.0.0.1 --retry 120 --retry-delay 1 --retry-all-errors http://127.0.0.1:%PV_PORT%/admin/ && start "" http://127.0.0.1:%PV_PORT%/admin/"
 goto :eof
 
 :error

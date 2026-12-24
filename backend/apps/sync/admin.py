@@ -176,6 +176,7 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         sync_now = self.admin_site.admin_view(require_POST(self.sync_now_view))
         backup_now = self.admin_site.admin_view(require_POST(self.backup_now_view))
         ask_resend = self.admin_site.admin_view(require_POST(self.ask_resend_view))
+        restore = self.admin_site.admin_view(_get_or_post(self.restore_view))
         return [
             path("sync-now/", sync_now, name="sync_sync_now"),
             path("backup-now/", backup_now, name="sync_backup_now"),
@@ -184,6 +185,7 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
             path("look-folder/", look_folder, name="sync_look_folder"),
             path("rename/", rename, name="sync_rename"),
             path("folder/", folder, name="sync_folder"),
+            path("restore/", restore, name="sync_restore"),
             *super().get_urls(),
         ]
 
@@ -219,6 +221,24 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         except services.BackupError as error:
             return self.changelist_view(request, {"backup_feedback": str(error)})
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
+
+    def restore_view(self, request: HttpRequest) -> HttpResponse:
+        """Ask, then end the app: the restore page opens in its place (`sync/views.py`)."""
+        error = ""
+        if request.method == "POST":
+            try:
+                services.leave_for(services.ExitCode.OPEN_RESTORE)
+            except services.SyncBusy as busy:
+                error = busy.public_message
+            else:
+                waiting = {"title": "Đang mở trang khôi phục", "address": services.RESTORE_ADDRESS}
+                return TemplateResponse(request, "sync/waiting.html", waiting)
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Khôi phục từ bản sao lưu",
+            "setup_error": error,
+        }
+        return TemplateResponse(request, "sync/restore_confirm.html", context)
 
     def sync_now_view(self, request: HttpRequest) -> HttpResponse:
         # A problem is kept for the status page; set-up gaps show there too.

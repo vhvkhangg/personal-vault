@@ -4,8 +4,10 @@ A package, split by topic; other code imports from here only (`from apps.sync im
 services`), never from a submodule.
 """
 
+from apps.sync.adapters import LiveDatabase
 from apps.sync.services.apply import CannotApply, apply_received
 from apps.sync.services.backup import (
+    AppRunning,
     BackupError,
     BackupFile,
     BackupNotListed,
@@ -16,6 +18,7 @@ from apps.sync.services.backup import (
     backup_if_due,
     backup_now,
     finish_cut_off_restore,
+    hold_data,
     list_backups,
     restore_backup,
     restore_backup_giving_up,
@@ -35,6 +38,7 @@ from apps.sync.services.folder import (
     accepted_folder,
     folder_choices,
 )
+from apps.sync.services.leave import APP_ADDRESS, RESTORE_ADDRESS, ExitCode, leave_for
 from apps.sync.services.lock import SyncBusy, using_folder
 from apps.sync.services.lost import AskRefused, ask_resend
 from apps.sync.services.push import SyncResult, push, sync_now
@@ -52,6 +56,7 @@ from apps.sync.services.resolve import (
     keep_here,
     take_there,
 )
+from apps.sync.services.restore_job import Job, JobState, RestoreJob, current_restore
 from apps.sync.services.secrets import (
     Keys,
     NotSetUp,
@@ -80,6 +85,7 @@ from apps.sync.services.setup import (
     set_machine_name,
     turn_on,
 )
+from apps.sync.services.start import look_at_database, needs_restore_page
 from apps.sync.services.transfer import (
     IdentityCheckStatus,
     NoSyncFolder,
@@ -93,7 +99,10 @@ from apps.sync.services.transfer import (
 )
 
 __all__ = [
+    "APP_ADDRESS",
+    "RESTORE_ADDRESS",
     "AlreadyTurnedOn",
+    "AppRunning",
     "AskRefused",
     "BackupError",
     "BackupFile",
@@ -103,6 +112,7 @@ __all__ = [
     "ConflictNotFound",
     "ConflictStale",
     "EmptyFolderPath",
+    "ExitCode",
     "FixedFolder",
     "FolderChoice",
     "FolderChoices",
@@ -115,8 +125,11 @@ __all__ = [
     "IdentityCheckStatus",
     "IncomingRefused",
     "InvalidMachineName",
+    "Job",
+    "JobState",
     "KeyNotFoundYet",
     "Keys",
+    "LiveDatabase",
     "MachineNameLocked",
     "MissingOwnBundles",
     "NameTaken",
@@ -130,6 +143,7 @@ __all__ = [
     "PicturesInOldFolder",
     "ResolveError",
     "RestoreChoice",
+    "RestoreJob",
     "SameMachineName",
     "SecretCannotOpen",
     "Seen",
@@ -153,12 +167,17 @@ __all__ = [
     "change_folder",
     "check_folder_passphrase",
     "check_machine_name",
+    "current_restore",
     "finish_cut_off_restore",
     "folder_choices",
+    "hold_data",
     "keep_here",
+    "leave_for",
     "list_backups",
     "load_keys",
+    "look_at_database",
     "machine_key_id",
+    "needs_restore_page",
     "note_unexpected_failure",
     "open_secret",
     "pull",

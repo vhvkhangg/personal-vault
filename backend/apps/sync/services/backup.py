@@ -46,7 +46,7 @@ logger = logging.getLogger("sync.backup")
 _running = threading.Lock()
 _BUSY_MESSAGE = "Đang sao lưu hoặc khôi phục; thử lại sau ít giây."
 _MAX_CLOCK_AHEAD = timedelta(hours=1)
-_LOCKED_MESSAGE = (
+LOCKED_MESSAGE = (
     "Chương trình khác đang giữ file dữ liệu của app. Tắt nó (hoặc khởi động lại máy) rồi thử lại."
 )
 _NOT_REPLACED_MESSAGE = (
@@ -73,6 +73,13 @@ class BackupError(Exception):
     def __init__(self, message: str, *, problem: BackupProblem | None = None) -> None:
         super().__init__(message)
         self.problem = problem
+
+
+class AppRunning(BackupError):
+    """The app, its restore page or a restore uses the data in another process."""
+
+    def __init__(self) -> None:
+        super().__init__("Personal Vault đang chạy; hãy tắt app trước khi khôi phục.")
 
 
 class SyncFolderUnreadable(BackupError):
@@ -198,15 +205,20 @@ def _one_backup_operation() -> Iterator[None]:
             _running.release()
 
 
-@contextmanager
-def _only_program() -> Iterator[None]:
-    """No other program uses the data meanwhile; this one may hold the lock already."""
+def hold_data() -> None:
+    """Keep every other program off the data, until this process ends or lets go of the lock."""
     try:
         is_taken = adapters.app_lock.take()
     except OSError:
-        raise BackupError(_NOT_REPLACED_MESSAGE) from None
+        raise BackupError(LOCKED_MESSAGE) from None
     if not is_taken:
-        raise BackupError("Personal Vault đang chạy; hãy tắt app trước khi khôi phục.")
+        raise AppRunning
+
+
+@contextmanager
+def only_program() -> Iterator[None]:
+    """No other program uses the data meanwhile; this one may hold the lock already."""
+    hold_data()
     try:
         yield
     finally:
@@ -220,10 +232,10 @@ def finish_cut_off_restore() -> bool:
         if not adapters.is_restore_cut_off():
             return False
         # The marker may be that of a restore at work, in another process or in this one.
-        with _only_program(), _one_backup_operation():
+        with only_program(), _one_backup_operation():
             return adapters.finish_cut_off_restore()
     except OSError:
-        raise BackupError(_LOCKED_MESSAGE) from None
+        raise BackupError(LOCKED_MESSAGE) from None
 
 
 def _clear_staging(*, now: datetime) -> None:
@@ -289,7 +301,7 @@ def _known_machine() -> adapters.OfflineMachine | None:
     damaged file). One that another program holds stops everything."""
     live = adapters.offline_machine()
     if live is adapters.NoMachine.LOCKED:
-        raise BackupError(_LOCKED_MESSAGE)
+        raise BackupError(LOCKED_MESSAGE)
     return live if isinstance(live, adapters.OfflineMachine) else None
 
 
@@ -678,7 +690,7 @@ def restore_backup_giving_up(
     )
 
 
-@_only_program()  # from before the first look at the database until the new one is in place
+@only_program()  # from before the first look at the database until the new one is in place
 @sensitive_variables()
 def _restore(
     name: str,

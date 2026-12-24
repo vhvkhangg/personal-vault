@@ -68,6 +68,25 @@ def writes_lost(path: Path, *conditions: str) -> Iterator[None]:
             file.write(before[start : start + size])
 
 
+def cut_off_while_writing(path: Path) -> None:
+    """The computer went off inside a write: the file already holds pages of it, among them
+    another machine, and only the `-journal` beside it can take them back."""
+    aside = path.with_name("writing.sqlite3")
+    path.rename(aside)
+    with closing(sqlite3.connect(aside)) as db:
+        assert db.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
+        db.execute("PRAGMA cache_size=1")  # pages go to the file before the write ends
+        committed = aside.read_bytes()
+        db.execute("UPDATE sync_machine SET name = 'half-written', sequence = 99")
+        db.execute("CREATE TABLE filler (text TEXT)")
+        db.executemany("INSERT INTO filler VALUES (?)", [("half written " * 100,)] * 200)
+        assert aside.read_bytes()[: len(committed)] != committed
+        for suffix in ("", "-journal"):
+            content = aside.with_name(aside.name + suffix).read_bytes()
+            path.with_name(path.name + suffix).write_bytes(content)
+    aside.unlink()
+
+
 @contextmanager
 def held_without_sharing(path: Path) -> Iterator[None]:
     """Another program has the file open and lets nobody else in."""

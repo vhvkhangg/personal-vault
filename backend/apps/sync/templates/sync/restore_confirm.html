@@ -1,0 +1,9 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+{% if setup_error %}<p class="errornote" role="alert">{{ setup_error }}</p>{% endif %}
+<p>Personal Vault sẽ đóng lại và mở trang khôi phục. Chưa có gì thay đổi cho tới khi bạn chọn một bản sao lưu và đồng ý. Khôi phục lấy lại bản sao lưu cộng với mọi thứ đã đồng bộ; thay đổi chưa đồng bộ sẽ không có trong đó, nên hãy bấm “Đồng bộ ngay” trước nếu muốn giữ.</p>
+<form method="post" action="{% url 'admin:sync_restore' %}">{% csrf_token %}
+<input type="submit" value="Mở trang khôi phục">
+<a href="{% url 'admin:sync_machine_changelist' %}">Quay lại</a>
+</form>
+{% endblock %}

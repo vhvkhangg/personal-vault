@@ -378,18 +378,55 @@ def test_http_upload_keeps_the_system_temporary_directory_empty(
     assert not list(spool.iterdir())
 
 
-def test_waitress_buffers_neither_uploads_nor_images_in_temporary_files(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def _waitress_settings(application: str) -> Any:
+    """As `scripts/start.cmd` gives them to the server of that application."""
     start = (Path(__file__).resolve().parents[4] / "scripts/start.cmd").read_text(encoding="utf-8")
-    launch = next(line for line in start.splitlines() if "waitress-serve" in line)
+    [launch] = [
+        line
+        for line in start.splitlines()
+        if "waitress-serve" in line and line.endswith(f" {application}")
+    ]
     options = {
         name.replace("-", "_"): int(value)
         for flag in launch.split()
         if flag.startswith(("--inbuf-overflow=", "--outbuf-overflow=", "--max-request-body-size="))
         for name, value in [flag.removeprefix("--").split("=")]
     }
-    settings = import_module("waitress.adjustments").Adjustments(**options)
+    return import_module("waitress.adjustments").Adjustments(**options)
+
+
+@pytest.mark.parametrize("is_chunked", [False, True])
+def test_the_restore_server_refuses_an_upload_before_it_reaches_a_temporary_file(
+    monkeypatch: pytest.MonkeyPatch, is_chunked: bool
+) -> None:
+    """A tab of the app that is still open may send pictures to the server on its address."""
+    settings = _waitress_settings("config.wsgi_restore:application")
+
+    def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Waitress attempted to spool plaintext image bytes")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", forbidden)
+    parser = import_module("waitress.parser").HTTPRequestParser(settings)
+    data = picture_bytes().ljust(2 * 1024**2, b"\x00")
+    length = "Transfer-Encoding: chunked" if is_chunked else f"Content-Length: {len(data)}"
+    body = b"%x\r\n%s\r\n0\r\n\r\n" % (len(data), data) if is_chunked else data
+    try:
+        parser.received(f"POST /api/media HTTP/1.1\r\nHost: localhost\r\n{length}\r\n\r\n".encode())
+        for offset in range(0, len(body), settings.recv_bytes):
+            if parser.completed:  # the server answers and reads no more
+                break
+            parser.received(body[offset : offset + settings.recv_bytes])
+        assert parser.error is not None
+        assert parser.error.code == 413
+    finally:
+        parser.close()
+    assert settings.max_request_body_size + settings.recv_bytes < settings.inbuf_overflow
+
+
+def test_waitress_buffers_neither_uploads_nor_images_in_temporary_files(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _waitress_settings("config.wsgi:application")
     assert settings.inbuf_overflow > settings.max_request_body_size > services.MAX_UPLOAD_SIZE
     assert settings.outbuf_overflow > services.MAX_FILE_SIZE
 

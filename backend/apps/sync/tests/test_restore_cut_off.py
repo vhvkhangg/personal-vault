@@ -298,6 +298,48 @@ def test_a_swap_that_ended_stands_when_the_marker_cannot_go(
     assert _stories(data) == ["restored"]
 
 
+def test_a_database_held_by_another_program_stops_the_swap_at_its_first_move(
+    data: Path, copy: Path
+) -> None:
+    before = _files(data)
+    with held_without_sharing(data / "vault.sqlite3"), pytest.raises(PermissionError):
+        _swap(copy)
+    assert _files(data) == before  # no marker either
+    assert copy.exists()
+
+
+@pytest.mark.parametrize("step", range(STEPS + 1))
+def test_the_check_at_the_start_first_puts_a_cut_off_restore_right(
+    data: Path, copy: Path, step: int
+) -> None:
+    """Otherwise it would find no database, and the app would make an empty one."""
+    _cut(step, lambda: _swap(copy))
+    with pytest.raises(SystemExit) as ended:
+        call_command("start_check")
+    assert ended.value.code == 0
+    assert not (data / adapters.RESTORE_MARKER_FILENAME).exists()
+    old = ["in the file", "only in the wal"]
+    assert _stories(data) == (old if step < COPY_IS_IN else ["restored"])
+
+
+def test_the_check_at_the_start_says_when_the_old_database_cannot_go_back(
+    data: Path, copy: Path
+) -> None:
+    _cut(ALL_ASIDE, lambda: _swap(copy))
+    cut_off = _files(data)
+    errors = StringIO()
+    with (
+        held_without_sharing(data / f"vault.sqlite3.before-restore-{STAMP}"),
+        pytest.raises(SystemExit) as ended,
+    ):
+        call_command("start_check", stderr=errors)
+    assert ended.value.code == 1
+    assert "Chương trình khác đang giữ file dữ liệu" in errors.getvalue()
+    left = {name: raw for name, raw in _files(data).items() if name != "app.lock"}
+    assert "vault.sqlite3" not in left
+    assert sorted(left.values()) == sorted(cut_off.values())  # nothing is lost
+
+
 # --- the services and the command ------------------------------------------------------------
 
 

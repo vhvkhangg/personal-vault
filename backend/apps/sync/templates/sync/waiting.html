@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+{% include "sync/_page_style.html" %}
+</head>
+<body>
+<main>
+<h1>{{ title }}…</h1>
+<p role="status">Việc này mất vài giây. Trang tiếp theo tự mở.</p>
+<p>Nếu đợi lâu mà chưa mở: <a href="{{ address }}">Mở trang tiếp theo</a>. Nếu vẫn không mở được, xem thông báo trong cửa sổ Personal Vault.</p>
+</main>
+{# Only the server that opens next answers this address with 200; no server answers in between. #}
+<script>
+const address = "{{ address|escapejs }}";
+async function look() {
+  try {
+    const answer = await fetch(address, { cache: "no-store" });
+    if (answer.status === 200) {
+      location.replace(address);
+      return;
+    }
+  } catch (error) {
+    console.info("Not open yet");
+  }
+  setTimeout(look, 1000);
+}
+setTimeout(look, 1000);
+</script>
+</body>
+</html>

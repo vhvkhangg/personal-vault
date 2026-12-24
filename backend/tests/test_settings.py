@@ -33,6 +33,26 @@ def test_prod_settings_disable_debug(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert prod.DATABASES["default"]["NAME"] == tmp_path / "vault.sqlite3"
 
 
+def test_the_restore_server_uses_the_real_data_without_sync_login_or_the_apps_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PV_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("PV_SECRET_KEY", "prod-settings-test")
+    for name in ("prod", "prod_restore"):
+        monkeypatch.delitem(sys.modules, f"config.settings.{name}", raising=False)
+    restore = importlib.import_module("config.settings.prod_restore")
+    assert Path(restore.DATA_DIR) == tmp_path
+    assert (restore.DEBUG, restore.SYNC_AUTOMATIC) == (False, False)
+    assert restore.ALLOWED_HOSTS == ["127.0.0.1", "localhost"]
+    assert (restore.ROOT_URLCONF, restore.APPEND_SLASH) == ("config.restore_urls", False)
+    assert [path.rsplit(".", 1)[1] for path in restore.MIDDLEWARE] == [
+        "SecurityMiddleware",
+        "CommonMiddleware",
+        "CsrfViewMiddleware",
+        "XFrameOptionsMiddleware",
+    ]
+
+
 @pytest.mark.parametrize(("embed", "answer"), [(None, None), ("sample-embed", "sample-answer")])
 def test_dev_model_settings(
     monkeypatch: pytest.MonkeyPatch, embed: str | None, answer: str | None

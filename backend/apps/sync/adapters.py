@@ -3,9 +3,9 @@ Slices 2 and 3, The key (S5a)): the key store (Windows Credential Manager throug
 `keyring`) holding the key ring, the cipher (age passphrase encryption through `pyrage`,
 with a key as the passphrase), the key files and the sync folders in Google Drive for
 desktop, the finder of Google Drive's folder (Turning on from the page (S5b)), the power
-status that proposes a machine name, the database files, and the lock that lets one program
-at a time use them (Restore from the app (S8)). Tests pass a fake key store, a fake cipher, a
-fake finder, a fake power status and a temporary folder.
+status that proposes a machine name, the database files, the lock that lets one program at a
+time use them and the end of this process (Restore from the app (S8)). Tests pass a fake key
+store, a fake cipher, a fake finder, a fake power status, a fake end and a temporary folder.
 
 The ring holds one key per line: the keys the app made and, on a machine set up before
 S5a, an old passphrase line, kept so older files still open. Sealing takes a single key;
@@ -26,6 +26,7 @@ import sqlite3
 import stat
 import sys
 import threading
+import time
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -562,6 +563,24 @@ def _open_locked(path: Path) -> int | None:
 app_lock = AppLock()
 
 
+class ProcessEnd(Protocol):
+    def end(self, code: int, *, after: float) -> None:
+        """End this process with `code`, `after` that many seconds."""
+        ...
+
+
+class ThisProcess:
+    def end(self, code: int, *, after: float) -> None:
+        time.sleep(after)
+        # At once, from any thread, without waiting for the others: `sys.exit` would only end
+        # the thread that calls it.
+        os._exit(code)
+
+
+# The one way out; every test gets one that ends nothing (`backend/conftest.py`).
+process_end: ProcessEnd = ThisProcess()
+
+
 def _live_database() -> Path:
     return Path(settings.DATA_DIR) / "vault.sqlite3"
 
@@ -595,24 +614,27 @@ def has_live_database() -> bool:
 def offline_database() -> Iterator[sqlite3.Connection | None]:
     """The live database, open without Django and without changing a byte; None with no file.
     An `OSError` or `sqlite3.Error` surfaces."""
-    # Opening the live WAL can create or change shared-memory files. Read an offline
-    # copy when a WAL survived shutdown so both it and the original DB stay untouched.
     live = _live_database()
-    wal = live.with_name(live.name + "-wal")
-    has_live, has_wal, _ = [
-        _can_open(live.with_name(live.name + suffix)) for suffix in ("", "-wal", "-shm")
-    ]
+    has_live = _can_open(live)
+    _can_open(live.with_name(live.name + "-shm"))  # held by another program: surfaces
+    logs = [live.with_name(live.name + suffix) for suffix in ("-journal", "-wal")]
+    logs = [log for log in logs if _can_open(log)]
     if not has_live:
         yield None
-    elif not has_wal:
+    elif not logs:
         with _offline_connection(f"{live.as_uri()}?immutable=1") as db:
             yield db
     else:
-        with TemporaryDirectory(prefix=_IDENTITY_TEMP_PREFIX, dir=live.parent) as directory:
+        # The app was cut off: rows are still only in the `-wal`, or the file holds half a write
+        # that the `-journal` takes back. SQLite writes to do either, so it gets a copy. An
+        # antivirus may still read the copy at the end: what stays goes at a later start.
+        with TemporaryDirectory(
+            prefix=_IDENTITY_TEMP_PREFIX, dir=live.parent, ignore_cleanup_errors=True
+        ) as directory:
             copy = Path(directory) / live.name
-            copyfile(live, copy)
-            copyfile(wal, copy.with_name(wal.name))
-            with _offline_connection(f"{copy.as_uri()}?mode=ro") as db:
+            for path in (live, *logs):
+                copyfile(path, copy.with_name(path.name))
+            with _offline_connection(f"{copy.as_uri()}?mode=rw") as db:
                 yield db
 
 
@@ -623,6 +645,34 @@ def _offline_connection(uri: str) -> Iterator[sqlite3.Connection]:
         # Damaged text never raises: whoever reads it checks it.
         db.text_factory = lambda raw: raw.decode("utf-8", "replace")
         yield db
+
+
+class LiveDatabase(StrEnum):
+    """What lies in the place of the live database."""
+
+    NONE = "none"  # no file, or no table in it
+    WHOLE = "whole"
+    DAMAGED = "damaged"
+    LOCKED = "locked"  # another program holds it, or nobody can tell: never called damaged
+
+
+def live_database() -> LiveDatabase:
+    """Look at the whole live database (`offline_database`); it may take seconds."""
+    try:
+        with offline_database() as db:
+            if db is None or not _has_table(db):
+                return LiveDatabase.NONE
+            is_whole = db.execute("PRAGMA quick_check(1)").fetchall() == [("ok",)]
+            return LiveDatabase.WHOLE if is_whole else LiveDatabase.DAMAGED
+    except OSError:
+        return LiveDatabase.LOCKED
+    except sqlite3.Error as error:
+        return LiveDatabase.DAMAGED if _is_damage(error) else LiveDatabase.LOCKED
+
+
+def _has_table(db: sqlite3.Connection) -> bool:
+    query = "SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1"
+    return db.execute(query).fetchone() is not None
 
 
 def offline_machine() -> OfflineMachine | NoMachine:

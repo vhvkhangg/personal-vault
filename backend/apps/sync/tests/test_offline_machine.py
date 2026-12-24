@@ -20,6 +20,7 @@ from apps.sync.tests.damage import (
     OUTGOING_TABLE,
     RECEIVED_INDEXES,
     RECEIVED_TABLE,
+    cut_off_while_writing,
     execute,
     held_without_sharing,
     overwrite_pages,
@@ -262,7 +263,19 @@ def test_a_machine_that_never_sent_is_known(live: Path) -> None:
     assert (found.sequence, found.outgoing, found.is_outgoing_damaged) == (0, None, False)
 
 
-@pytest.mark.parametrize("suffix", ["", "-wal", "-shm"])
+def test_a_write_cut_off_is_taken_back_before_the_machine_is_read(live: Path) -> None:
+    cut_off_while_writing(live)
+    before = {path.name: path.read_bytes() for path in live.parent.iterdir()}
+    assert set(before) == {live.name, f"{live.name}-journal"}
+    assert b"half-written" in before[live.name]
+    found = _known()
+    assert (found.sequence, found.outgoing) == (7, (3, WAITING))
+    assert adapters.live_database() is adapters.LiveDatabase.WHOLE
+    # Taken back in a copy: the files of the owner stay as they were.
+    assert {path.name: path.read_bytes() for path in live.parent.iterdir()} == before
+
+
+@pytest.mark.parametrize("suffix", ["", "-journal", "-wal", "-shm"])
 def test_a_file_another_program_holds_is_locked_never_damaged(live: Path, suffix: str) -> None:
     held = live.with_name(live.name + suffix)
     if suffix:

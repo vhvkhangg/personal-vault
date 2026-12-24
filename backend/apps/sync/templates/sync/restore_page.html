@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if job.state == "preparing" or job.state == "installing" or job.state == "done" %}<meta http-equiv="refresh" content="2; url={% url 'restore_page' %}">{% endif %}
+<title>Khôi phục Personal Vault</title>
+{% include "sync/_page_style.html" %}
+</head>
+<body>
+<main>
+<h1>Khôi phục từ bản sao lưu</h1>
+{% for notice in notices %}<p class="notice" role="alert">{{ notice }}</p>{% endfor %}
+{% if job.state == "asking" %}
+<p>Khôi phục bản sao lưu của máy “{{ job.choice.backup.machine }}” lúc {{ job.choice.backup.local_time|date:"H:i:s, d/m/Y" }}?</p>
+{% if notes %}<ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
+<form method="post" action="{% url 'restore_answer' %}">{% csrf_token %}
+<input type="hidden" name="job" value="{{ job.id }}">
+<button type="submit" name="answer" value="yes">Khôi phục</button>
+<button type="submit" name="answer" value="no">Không khôi phục</button>
+</form>
+{% elif job.state == "choosing" or job.state == "failed" %}
+{% if job.missing %}
+<form method="post" action="{% url 'restore_start' %}">{% csrf_token %}
+<input type="hidden" name="name" value="{{ job.backup }}">
+{% if job.folder is not None %}<input type="hidden" name="folder" value="{{ job.folder }}">{% endif %}
+<button type="submit">Thử lại</button>
+</form>
+<form method="post" action="{% url 'restore_start' %}">{% csrf_token %}
+<input type="hidden" name="give_up" value="{{ job.id }}">
+<p>Bỏ hẳn nghĩa là bỏ mọi gói của máy này từ gói thiếu đầu tiên trở đi, kể cả gói vẫn đọc được. Những gì máy kia chưa nhận từ các gói này sẽ mất.</p>
+<button type="submit">Bỏ hẳn các gói này và khôi phục</button>
+</form>
+{% endif %}
+{% if problem %}<p class="notice" role="alert">{{ problem }}</p>{% endif %}
+{% if backups %}
+<form method="post" action="{% url 'restore_start' %}">{% csrf_token %}
+{% if job.folder is not None %}<input type="hidden" name="folder" value="{{ job.folder }}">{% endif %}
+<fieldset>
+<legend>Chọn bản sao lưu, bản mới nhất ở trên cùng:</legend>
+{% for backup in backups %}
+<label><input type="radio" name="name" value="{{ backup.name }}"{% if forloop.first %} checked{% endif %}> {{ backup.machine }} · {{ backup.local_time|date:"H:i:s, d/m/Y" }} · {{ backup.size|filesizeformat }}</label>
+{% endfor %}
+</fieldset>
+<button type="submit">Khôi phục bản này</button>
+</form>
+{% else %}
+<form method="get" action="{% url 'restore_page' %}"><button type="submit">Thử lại</button></form>
+{% endif %}
+{% if can_name_folder %}
+<form method="post" action="{% url 'restore_folder' %}">{% csrf_token %}
+<label for="folder">Đường dẫn thư mục đồng bộ có bản sao lưu, ví dụ G:\My Drive\PersonalVault</label>
+<input type="text" id="folder" name="folder" value="{{ job.folder|default_if_none:'' }}" autocomplete="off">
+<button type="submit">Xem thư mục này</button>
+</form>
+{% endif %}
+<h2>Không khôi phục</h2>
+<form method="post" action="{% url 'restore_leave' %}">{% csrf_token %}
+<button type="submit">{{ leave_label }}</button>
+</form>
+{% elif job.state == "done" %}
+<p role="status">Đã khôi phục. Personal Vault sắp mở; trang tự tải lại.</p>
+{% else %}
+<p role="status">{% if job.state == "installing" %}Đang khôi phục.{% else %}Đang chuẩn bị bản sao lưu.{% endif %} Việc này có thể mất vài phút; trang tự tải lại.</p>
+{% endif %}
+</main>
+</body>
+</html>

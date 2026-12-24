@@ -6,12 +6,23 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from apps.sync.adapters import CannotOpen
+
+
+def wait_until(is_so: Callable[[], bool], *, seconds: float = 30) -> None:
+    """Wait for another thread or process; fails when it takes too long."""
+    deadline = time.monotonic() + seconds
+    while not is_so():
+        assert time.monotonic() < deadline, "waited too long"
+        time.sleep(0.01)
 
 
 def make_unreadable(monkeypatch: pytest.MonkeyPatch, target: Path) -> None:
@@ -83,6 +94,20 @@ class FakeDriveFinder:
 
     def candidates(self) -> list[Path]:
         return list(self.found)
+
+
+class FakeProcessEnd:
+    """A `ProcessEnd` that only notes what it was asked: a real one would end the test run."""
+
+    def __init__(self) -> None:
+        self.codes: list[int] = []
+        self.after = 0.0
+        self.ended = threading.Event()
+
+    def end(self, code: int, *, after: float) -> None:
+        self.codes.append(code)
+        self.after = after
+        self.ended.set()
 
 
 class FakeCipher:
