@@ -814,7 +814,7 @@ a restart).
 
 **Privacy.** The page has no login: the users are in the database that is missing or replaced (part of the design
 approved 2026-12-21). It answers on 127.0.0.1 only, refuses forms sent by other sites, and shows machine names,
-times, sizes and fixed messages, never a record. `/` and `/admin/` lead to it; every other path but its own forms
+times, sizes and fixed messages, never a record. `/`, `/admin/` and `/admin/login/` lead to it; every other path but its own forms
 answers 404. Its server refuses a body over 64 KiB: a tab of the app that is still open could send a picture, which would lie
 unencrypted in a temporary file. After a
 restore the owner signs in with the account of the backup.
@@ -859,7 +859,9 @@ Found by trying S8 in a real browser. All texts are fixed; none counts or names 
   - after sending, also: "Đợi Google Drive tải lên xong rồi hãy tắt máy."
   - changes still wait: also "Vẫn còn thay đổi chưa gửi."; a problem of sync or backup stands on the page: also "Còn việc cần xem, ghi ở bên dưới."
     With either one the message is a warning, not a success.
-  - it could not run: the error's own message, as an error. Only a computer that has no machine yet gets no message; one that lost its keys does.
+  - it could not run: the error's own message, as an error. Only a computer that has no machine yet gets no message. One that lost its
+    keys is told: "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; nếu vẫn thiếu, chép
+    các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
 - **"Sao lưu ngay" answers** "Đã sao lưu xong. Đợi Google Drive tải lên xong rồi hãy tắt máy."; a failure shows as before.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)

@@ -14,8 +14,8 @@ session-start hook prints it every time.
   sessions and reading less in `CLAUDE.md` and `.agents/`; Superpowers and Serena off; `scripts\try.cmd` starts the real app on
   data of its own (`AGENTS.md` hard rule 3).
 - **S8 tried in a real browser with it** (2026-12-24): the start, the restore page, the way back, a second start, a restore from the
-  app, one with the database gone, and a damaged database all lead where the spec says. **Now S8c**, the five
-  small gaps it showed (owner: before S9): `docs/plans/s8c-clear-words.md`, step: implementing.
+  app, one with the database gone, and a damaged database all lead where the spec says. The five
+  small gaps it showed are closed and tried the same way (S8c, `sync.md` → Nothing left to guess).
 - **Tokens, to check**: measure the implementer again after a few jobs with the reading rule of 2026-12-24 (22 jobs before it: 56% of
   its cost was reading new content, the context filled up 23 times).
 - **Then S9** in two slices: S9a look and compare (reads only), S9b take back. Draft: `docs/plans/s9-old-version.md`; Codex refuted
