@@ -24,14 +24,18 @@ from apps.sync.tests.laptop import NOW, SECRET
 
 BACKEND = Path(__file__).resolve().parents[3]
 GARBAGE = b"not a database " * 500
-# Real use with other places: the app keeps the folder itself, and neither a real app nor a
-# real Ollama can answer (one is set up all the same, as in real use).
+# Real use with other places: the app keeps the folder itself, and no real Ollama can answer
+# (one is set up all the same, as in real use).
 CHILD_SETTINGS = """
 from config.settings.dev import *
 
-APP_PORT = 0
 SYNC_DIR = None
 OLLAMA_URL = "http://127.0.0.1:0"
+"""
+CHILD_APP_SETTINGS = """
+from child_settings import *
+
+SYNC_AUTOMATIC = True
 """
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("real_cipher")]
@@ -48,12 +52,12 @@ class Computer:
     def live(self) -> Path:
         return self.data / "vault.sqlite3"
 
-    def run(self, *arguments: str, answer: str = "") -> subprocess.CompletedProcess[str]:
-        """The command with the dev settings, their places and the key store replaced."""
-        environment = {
+    def _environment(self, settings_module: str) -> dict[str, str]:
+        """The dev settings with their places and the key store replaced."""
+        return {
             **os.environ,
-            "DJANGO_SETTINGS_MODULE": "child_settings",
-            "PYTHONPATH": str(self.settings_dir),
+            "DJANGO_SETTINGS_MODULE": settings_module,
+            "PYTHONPATH": os.pathsep.join([str(self.settings_dir), str(BACKEND)]),
             "PYTHONUTF8": "1",
             "PV_DEV_DATA_DIR": str(self.data),
             "PV_DEV_SYNC_DIR": str(self.drive),
@@ -61,15 +65,29 @@ class Computer:
             "IDEAVERSE_PATH": str(self.settings_dir / "vault"),
             "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
         }
+
+    def run(self, *arguments: str, answer: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(BACKEND / "manage.py"), "restore_backup", *arguments],
-            env=environment,
+            env=self._environment("child_settings"),
             cwd=self.settings_dir,
             input=answer,
             capture_output=True,
             encoding="utf-8",
             timeout=120,
             check=False,
+        )
+
+    def start_app(self) -> subprocess.Popen[str]:
+        """The app as waitress loads it, with automatic sync; it runs until it is killed."""
+        return subprocess.Popen(
+            [sys.executable, "-c", "import config.wsgi; print('ready', flush=True); input()"],
+            env=self._environment("child_app_settings"),
+            cwd=self.settings_dir,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
         )
 
 
@@ -83,6 +101,7 @@ def computer(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) ->
     settings_dir = tmp_path / "child"
     settings_dir.mkdir()
     (settings_dir / "child_settings.py").write_text(CHILD_SETTINGS, encoding="utf-8")
+    (settings_dir / "child_app_settings.py").write_text(CHILD_APP_SETTINGS, encoding="utf-8")
     data = tmp_path / "data"
     data.mkdir()
     return Computer(drive.parent, data, settings_dir, backup)
@@ -127,7 +146,7 @@ def test_replaying_a_story_never_opens_the_live_database(computer: Computer) -> 
     declined = computer.run(computer.backup, *folder, answer="no\n")
     assert (declined.returncode, "Đã hủy" in declined.stdout) == (0, True)
     assert "Vector run" not in declined.stderr
-    assert {path.name for path in computer.data.iterdir()} == {"sync-folder.txt"}
+    assert {path.name for path in computer.data.iterdir()} == {"app.lock", "sync-folder.txt"}
 
     restored = computer.run(computer.backup, "--yes", *folder)
     assert (restored.returncode, "Vector run" in restored.stderr) == (0, False)
@@ -164,4 +183,30 @@ def test_another_bundle_under_the_waiting_number_is_seen_with_broken_migration_t
     assert services.SameMachineName.public_message in refused.stderr
     assert computer.live.read_bytes() == before
     assert there.read_bytes() == other
-    assert {path.name for path in computer.data.iterdir()} == {"vault.sqlite3", "sync-folder.txt"}
+    names = {path.name for path in computer.data.iterdir()}
+    assert names == {"app.lock", "vault.sqlite3", "sync-folder.txt"}
+
+
+def test_one_program_at_a_time_until_windows_ends_it(computer: Computer) -> None:
+    folder = ("--folder", str(computer.drive))
+    app = computer.start_app()
+    try:
+        assert app.stdout is not None
+        assert app.stdout.readline() == "ready\n"
+
+        second = computer.start_app()
+        said, error = second.communicate(timeout=120)
+        assert (second.returncode, said) == (12, "")
+        assert error.splitlines() == [
+            "Personal Vault hoặc một lần khôi phục đang chạy trên máy này rồi."
+        ]
+
+        refused = computer.run(computer.backup, "--yes", *folder)
+        assert refused.returncode == 1
+        assert "Personal Vault đang chạy; hãy tắt app" in refused.stderr
+        assert not (computer.data / "sync-folder.txt").exists()
+    finally:
+        app.kill()  # nothing in it can clean up
+        app.communicate(timeout=120)
+
+    assert computer.run(computer.backup, "--yes", *folder).returncode == 0

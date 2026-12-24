@@ -68,7 +68,6 @@ def base(
     monkeypatch.setattr(media_adapters, "free_bytes", lambda path: 100 * 1024**3)
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
-    settings.APP_PORT = 0
     keys.set(SECRET)
     services.set_machine_name("desktop")
     monkeypatch.setattr(image_keys, "_identities", {})

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import gzip
-import socket
 import sqlite3
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -32,6 +31,7 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
 )
+from apps.sync.tests.damage import held_by_another_program
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import (
     LAPTOP_ID,
@@ -58,8 +58,8 @@ FRESH_NOW = fresh_sequence(NOW)
 def restore_files(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> Path:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
+    (data_dir / "app.lock").touch()  # as wherever the app ran once
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     keys.set(SECRET)
     services.set_machine_name("desktop")
     return data_dir / "vault.sqlite3"
@@ -104,6 +104,7 @@ def test_restore_lists_moves_aside_and_clears_sessions(restore_files: Path) -> N
     for filename, data in before.items():
         assert (restore_files.parent / filename.replace("vault.sqlite3", kept)).read_bytes() == data
     assert {p.name for p in restore_files.parent.iterdir()} == {
+        "app.lock",
         "vault.sqlite3",
         kept,
         kept + "-wal",
@@ -130,7 +131,7 @@ def test_restore_lists_moves_aside_and_clears_sessions(restore_files: Path) -> N
     ],
 )
 def test_refused_restore_leaves_every_file_untouched(
-    reason: str, message: str, restore_files: Path, drive: Path, settings: Settings, tmp_path: Path
+    reason: str, message: str, restore_files: Path, drive: Path, tmp_path: Path
 ) -> None:
     name = services.backup_now(now=NOW)
     _save_test_db(restore_files)
@@ -159,13 +160,9 @@ def test_refused_restore_leaves_every_file_untouched(
         if reason == "other-id-no-marker":
             (drive / "desktop.machine.age").unlink()
     before = {p: p.read_bytes() for p in [*restore_files.parent.iterdir(), *folder.iterdir()]}
-    with socket.socket() as listener:
-        if reason == "running":
-            listener.bind(("127.0.0.1", 0))
-            listener.listen()
-            settings.APP_PORT = listener.getsockname()[1]
-        with pytest.raises(services.BackupError, match=message):
-            services.restore_backup(path.name, now=NOW)
+    app = held_by_another_program(restore_files.parent) if reason == "running" else nullcontext()
+    with app, pytest.raises(services.BackupError, match=message):
+        services.restore_backup(path.name, now=NOW)
     paths = [*restore_files.parent.iterdir(), *folder.iterdir()]
     assert {p: p.read_bytes() for p in paths} == before
 

@@ -55,7 +55,6 @@ def _rate(story: UUID, rating: int) -> UUID:
 def held(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> Held:
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
-    settings.APP_PORT = 0
     keys.set(SECRET)
     machines = TwoMachines(settings.DATA_DIR)
     story = make_fiction("Truyện CANARY-PRIVATE")

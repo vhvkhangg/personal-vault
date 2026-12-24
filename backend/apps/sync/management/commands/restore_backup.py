@@ -2,12 +2,28 @@
 this machine's own, or any machine's when no old database says which one this was."""
 
 from argparse import ArgumentParser
+from contextlib import suppress
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandError
 
 from apps.sync import services
 from apps.vault import services as vault
+
+
+def _with_hint(error: services.BackupError) -> str:
+    """The text of the error, with the option of this command that helps."""
+    text = str(error)
+    if isinstance(error, services.SyncFolderUnreadable):
+        return f"{text.removesuffix('.')}, hoặc chỉ rõ thư mục sao lưu bằng --folder."
+    if isinstance(error, services.NoBackupsFound):
+        return f"{text.removesuffix('.')}, hoặc chỉ rõ bằng --folder."
+    if isinstance(error, services.BackupNotListed):
+        return f"{text} Xem tên các bản sao lưu bằng --list."
+    if isinstance(error, services.MissingOwnBundles):
+        hint = "Nếu các gói này đã mất hẳn, chạy lại lệnh với --give-up."
+        return f"{error.reason} {hint} {error.waiting_note}".rstrip()
+    return text
 
 
 class Command(BaseCommand):
@@ -34,33 +50,8 @@ class Command(BaseCommand):
         )
 
     def _announce(self, choice: services.RestoreChoice) -> bool:
-        if choice.takes_over:
-            machine = choice.backup.machine
-            self.stdout.write(
-                f"Máy này sẽ trở thành “{machine}”. Chỉ làm vậy khi máy “{machine}” cũ đã hỏng "
-                "hoặc không dùng nữa: hai máy cùng tên sẽ làm hỏng đồng bộ."
-            )
-        if choice.sets_aside:
-            self.stdout.write(
-                "Dữ liệu đang có trên máy này được cất sang file before-restore, không bị xóa."
-            )
-        if not choice.is_machine_known:
-            self.stdout.write(
-                "Chỉ khôi phục khi Google Drive đã tải xong thư mục PV-Sync. Gói nào đến muộn "
-                "hơn sẽ bị bỏ qua."
-            )
-        if choice.is_waiting_lost:
-            self.stdout.write(
-                "Không đọc được một gói đang chờ gửi trong dữ liệu cũ; phần đó chỉ còn trong "
-                "file before-restore."
-            )
-        if choice.given_up:
-            first, last = choice.given_up[0], choice.given_up[-1]
-            numbers = f"gói {first:06d}" if first == last else f"các gói từ {first:06d} trở đi"
-            self.stdout.write(
-                f"Bỏ hẳn {numbers} của máy này. Những gì máy kia chưa nhận từ các gói này "
-                "sẽ mất; những gì nó đã nhận sẽ được gửi lại ở lần đồng bộ tới."
-            )
+        for note in services.restore_notes(choice):
+            self.stdout.write(note)
         return True
 
     def _confirm(self, choice: services.RestoreChoice) -> bool:
@@ -86,6 +77,13 @@ class Command(BaseCommand):
             )
         folder = options["folder"]
         try:
+            # Asked here to tell the owner. The services below do it again in any case, and refuse
+            # with the reason when it fails, a restore only after it removed old plain copies.
+            with suppress(services.BackupError):
+                if services.finish_cut_off_restore():
+                    self.stdout.write(
+                        "Lần khôi phục trước bị dừng giữa chừng; dữ liệu cũ đã được đặt lại."
+                    )
             if listing:
                 for copy in services.list_backups(folder=folder):
                     date = f"{copy.local_time:%Y-%m-%d %H:%M:%S}"
@@ -99,5 +97,5 @@ class Command(BaseCommand):
                 folder=folder,
             )
         except services.BackupError as error:
-            raise CommandError(str(error)) from None
+            raise CommandError(_with_hint(error)) from None
         self.stdout.write("Đã khôi phục. Hãy mở lại Personal Vault." if restored else "Đã hủy.")

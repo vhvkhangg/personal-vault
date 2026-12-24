@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import ast
 import gzip
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 from io import StringIO
 from pathlib import Path
 
@@ -28,8 +30,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 def live_db(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> Path:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
+    (data_dir / "app.lock").touch()  # as wherever the app ran once
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     keys.set(SECRET)
     services.set_machine_name("desktop")
     return data_dir / "vault.sqlite3"
@@ -201,6 +203,59 @@ def test_give_up_warns_before_confirmation_and_declining_leaves_files_unchanged(
 
     assert "Đã hủy" in output.getvalue()
     assert _files(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    ("given_up", "dropped"),
+    [
+        (range(5, 6), "Bỏ hẳn gói 000005 của máy này."),
+        (range(5, 9), "Bỏ hẳn các gói từ 000005 trở đi của máy này, kể cả gói vẫn đọc được."),
+    ],
+)
+def test_the_note_about_own_bundles_says_which_ones_are_dropped(
+    given_up: range, dropped: str
+) -> None:
+    name = "desktop-20261201-160000.bak.age"
+    choice = services.RestoreChoice(
+        backup=services.BackupFile(name, "desktop", datetime(2026, 12, 1, 16, 0), 1),
+        given_up=given_up,
+        takes_over=False,
+        sets_aside=False,
+        is_machine_known=True,
+        is_waiting_lost=False,
+    )
+    assert services.restore_notes(choice) == [
+        f"{dropped} Những gì máy kia chưa nhận từ các gói này sẽ mất; những gì nó đã nhận sẽ "
+        "được gửi lại ở lần đồng bộ tới."
+    ]
+
+
+def test_missing_own_bundles_come_with_their_numbers(live_db: Path, drive: Path) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("CANARY-PRIVATE lost tail")
+    assert services.sync_now(now=NOW).sent == 1
+    adapters.database_copy.copy_to(live_db)
+    (drive / "desktop-000001.age").unlink()
+    with pytest.raises(services.MissingOwnBundles) as refusal:
+        services.restore_backup(name, now=NOW)
+    assert refusal.value.numbers == ("000001",)
+    assert str(refusal.value) == (
+        "Thiếu hoặc không đọc được gói đồng bộ của máy này: 000001. Google Drive đang tải hoặc "
+        "thiếu file PV-Chia-khoa thì đợi rồi thử lại trước khi bỏ hẳn."
+    )
+
+
+def test_no_text_of_the_services_names_an_option() -> None:
+    """They are shown on a page too; only the command knows its options."""
+    folder = Path(services.__file__).parent
+    texts = [
+        (path.name, node.value)
+        for path in folder.glob("*.py")
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    ]
+    assert len(texts) > 100
+    assert [found for found in texts if "--" in found[1]] == []
 
 
 def test_list_refuses_give_up(live_db: Path) -> None:

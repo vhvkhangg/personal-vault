@@ -61,7 +61,6 @@ def machines(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) ->
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     keys.set(SECRET)
     return TwoMachines(data_dir)
 

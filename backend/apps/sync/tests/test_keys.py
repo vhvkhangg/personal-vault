@@ -622,7 +622,6 @@ def test_restore_with_wrong_key_reports_key_error_without_passphrase(
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     services.turn_on(name="desktop", now=T1)
     name = services.backup_now(now=T1)
     adapters.database_copy.copy_to(data_dir / "vault.sqlite3")
@@ -643,7 +642,6 @@ def test_restore_opens_backup_sealed_with_second_key_in_ring(
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     # Start with only K2 (newer): backup is sealed with K2.
     services.set_machine_name("desktop")
     keys.set(K2)

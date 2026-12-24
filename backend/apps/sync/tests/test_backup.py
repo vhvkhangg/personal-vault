@@ -257,7 +257,6 @@ def test_backup_removes_crash_left_database_copies(target: Path, settings: Setti
 def test_restore_removes_crash_left_database_copies_before_reading(
     target: Path, settings: Settings
 ) -> None:
-    settings.APP_PORT = 0
     name = services.backup_now(now=NOW)
     data_dir = Path(settings.DATA_DIR)
     live = data_dir / "vault.sqlite3"

@@ -14,7 +14,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 DEBUG = False
 # The app is reachable from this machine only (brief §12).
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
-APP_PORT = 8765  # keep scripts/start.cmd in sync
 
 # Plaintext uploads must stay in memory. The media guard rejects oversized requests
 # before the upload handler can silently drop their files.

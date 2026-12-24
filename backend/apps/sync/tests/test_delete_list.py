@@ -91,7 +91,6 @@ def two_machines(
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     keys.set(SECRET)
     desktop_db = data_dir / "vault.sqlite3"
     laptop_db = tmp_path / "laptop.sqlite3"

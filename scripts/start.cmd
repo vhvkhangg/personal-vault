@@ -4,7 +4,6 @@ setlocal
 cd /d "%~dp0.."
 set "DJANGO_SETTINGS_MODULE=config.settings.prod"
 set "PYTHONPATH=%CD%\backend"
-rem Keep the port in sync with APP_PORT in backend\config\settings\base.py.
 set "PV_PORT=8765"
 
 uv run --frozen python backend\manage.py migrate --no-input || goto :error

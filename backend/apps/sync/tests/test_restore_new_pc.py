@@ -30,6 +30,7 @@ from apps.sync.tests.damage import (
     OUTGOING_INDEXES,
     OUTGOING_TABLE,
     execute,
+    held_by_another_program,
     held_without_sharing,
     overwrite_pages,
     save_test_db,
@@ -100,8 +101,8 @@ class Fleet:
 
 @pytest.fixture
 def fleet(keys: FakeKeys, google: Path, settings: Settings) -> Fleet:
-    settings.APP_PORT = 0
     data = Path(settings.DATA_DIR)
+    (data / "app.lock").touch()  # as wherever the app ran once
     google.mkdir()
     write_sync_folder(data, google)
     keys.set(SECRET)
@@ -150,6 +151,10 @@ def _refused(*arguments: str) -> str:
     return str(refusal.value)
 
 
+def _names(pc: Fleet) -> set[str]:
+    return {path.name for path in pc.data.iterdir()}
+
+
 def _row(path: Path, sql: str) -> tuple[object, ...]:
     with closing(sqlite3.connect(path)) as db:
         row: tuple[object, ...] = db.execute(sql).fetchone()
@@ -169,7 +174,7 @@ def test_a_new_computer_becomes_the_old_machine_and_syncs_on(new_pc: Fleet) -> N
 
     assert services.restore_backup(new_pc.backup, now=LATER)
 
-    assert {path.name for path in new_pc.data.iterdir()} == {"vault.sqlite3", SYNC_FOLDER_FILENAME}
+    assert _names(new_pc) == {"app.lock", "vault.sqlite3", SYNC_FOLDER_FILENAME}
     assert read_sync_folder(new_pc.data) == new_pc.google
     assert _files(new_pc.google) == before
     assert _row(new_pc.live, "SELECT count(*) FROM django_session") == (0,)
@@ -298,6 +303,7 @@ def _damage_backup(pc: Fleet) -> None:
 def test_a_refusal_changes_nothing_but_the_kept_folder(
     new_pc: Fleet, spoil: Callable[[Fleet], None], message: str, has_damaged_file: bool
 ) -> None:
+    (new_pc.data / "app.lock").touch()
     if has_damaged_file:
         new_pc.live.write_bytes(b"not a database " * 500)
     spoil(new_pc)
@@ -313,21 +319,19 @@ def test_a_refusal_changes_nothing_but_the_kept_folder(
 def test_an_unknown_name_keeps_no_folder(new_pc: Fleet) -> None:
     for name in ("desktop-20200101-000000.bak.age", "..\\PV-Sync\\desktop.machine.age"):
         assert _refused(name, "--yes") == NOT_LISTED
-    assert list(new_pc.data.iterdir()) == []
+    assert _names(new_pc) == {"app.lock"}
 
 
-def test_the_app_running_is_said_before_anything_is_kept(
-    new_pc: Fleet, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(adapters, "app_is_running", lambda: True)
-    assert "đang chạy" in _refused(new_pc.backup, "--yes")
-    assert list(new_pc.data.iterdir()) == []
+def test_the_app_running_is_said_before_anything_is_kept(new_pc: Fleet) -> None:
+    with held_by_another_program(new_pc.data):
+        assert "đang chạy" in _refused(new_pc.backup, "--yes")
+    assert _names(new_pc) == {"app.lock"}
 
 
 def test_a_folder_in_use_is_not_changed(new_pc: Fleet) -> None:
     with using_folder():
         assert _refused(new_pc.backup, "--yes") == services.SyncBusy.public_message
-    assert list(new_pc.data.iterdir()) == []
+    assert _names(new_pc) == {"app.lock"}
 
 
 # --- which folder ----------------------------------------------------------------------------
@@ -402,7 +406,7 @@ def test_no_folder_with_a_backup_says_what_to_do(
     empty = new_pc.google.with_name("Empty")
     empty.mkdir()
     assert _refused("--list", "--folder", str(empty)) == NO_FOLDER
-    assert list(new_pc.data.iterdir()) == []
+    assert _names(new_pc) == {"app.lock"}
 
 
 def test_the_named_folder_wins_and_is_then_kept(
@@ -447,7 +451,7 @@ def test_a_named_folder_passes_the_same_checks_as_on_the_page(
     }[place]
     for arguments in (("--list",), (new_pc.backup, "--yes")):
         assert _refused(*arguments, "--folder", named) == error.public_message
-    assert list(new_pc.data.iterdir()) == []
+    assert _names(new_pc) == {"app.lock"}
 
 
 def test_a_known_machine_refuses_a_named_folder(
@@ -470,7 +474,7 @@ def test_a_fixed_folder_stays_fixed(
     fixed = services.FixedFolder.public_message
     assert _refused(new_pc.backup, "--yes", "--folder", str(other)) == fixed
     _run(new_pc.backup, "--yes", "--folder", str(new_pc.google))
-    assert {path.name for path in new_pc.data.iterdir()} == {"vault.sqlite3"}
+    assert _names(new_pc) == {"app.lock", "vault.sqlite3"}
 
 
 # --- what is said before "yes" ---------------------------------------------------------------

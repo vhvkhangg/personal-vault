@@ -1,8 +1,9 @@
-"""Database files as a bad disk or another program leaves them."""
+"""The data dir as a bad disk or another program leaves it."""
 
 from __future__ import annotations
 
 import _winapi
+import msvcrt
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -75,3 +76,17 @@ def held_without_sharing(path: Path) -> Iterator[None]:
         yield
     finally:
         _winapi.CloseHandle(handle)
+
+
+@contextmanager
+def held_by_another_program(data_dir: Path) -> Iterator[None]:
+    """Another program uses the data; `PermissionError` when one already does. Windows gives
+    the lock to one open file, so a second one in this process stands for another process."""
+    with (data_dir / "app.lock").open("ab") as file:
+        file.seek(0)
+        msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        try:
+            yield
+        finally:
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)

@@ -49,18 +49,10 @@ _MAX_CLOCK_AHEAD = timedelta(hours=1)
 _LOCKED_MESSAGE = (
     "Chương trình khác đang giữ file dữ liệu của app. Tắt nó (hoặc khởi động lại máy) rồi thử lại."
 )
+_NOT_REPLACED_MESSAGE = (
+    "Không thay được cơ sở dữ liệu; kiểm tra file đang mở và các file before-restore."
+)
 _HAS_FOLDER_MESSAGE = "Máy này đã có thư mục đồng bộ. Đổi nó ở trang Đồng bộ."
-_FOLDER_UNREADABLE_MESSAGE = (
-    "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại, hoặc chỉ rõ "
-    "thư mục sao lưu bằng --folder."
-)
-_NO_BACKUPS_MESSAGE = (
-    "Chưa thấy thư mục Google Drive có bản sao lưu. Mở Google Drive, đợi nó tải xong rồi thử "
-    "lại, hoặc chỉ rõ bằng --folder."
-)
-_NOT_LISTED_MESSAGE = (
-    "Không thấy bản sao lưu này trong thư mục đồng bộ. Xem tên các bản sao lưu bằng --list."
-)
 _FOLDER_NOT_KEPT_MESSAGE = (
     "Không lưu được thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi thử lại."
 )
@@ -75,11 +67,51 @@ _KEYS_INCOMPLETE_MESSAGE = (
 
 
 class BackupError(Exception):
-    """An error safe to show in the terminal or on the PRIVATE status page."""
+    """An error safe to show in the terminal or on a page. Its text names no command and no
+    option: the command adds what only it offers."""
 
     def __init__(self, message: str, *, problem: BackupProblem | None = None) -> None:
         super().__init__(message)
         self.problem = problem
+
+
+class SyncFolderUnreadable(BackupError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại."
+        )
+
+
+class NoBackupsFound(BackupError):
+    def __init__(self) -> None:
+        super().__init__(
+            "Chưa thấy thư mục Google Drive có bản sao lưu. Mở Google Drive, đợi nó tải xong rồi "
+            "thử lại."
+        )
+
+
+class BackupNotListed(BackupError):
+    def __init__(self) -> None:
+        super().__init__("Không thấy bản sao lưu này trong thư mục đồng bộ.")
+
+
+class MissingOwnBundles(BackupError):
+    """This machine's own bundles are missing or unreadable; the owner may give them up."""
+
+    def __init__(self, numbers: tuple[str, ...], *, is_waiting_missing: bool) -> None:
+        self.numbers = numbers
+        self.reason = (
+            f"Thiếu hoặc không đọc được gói đồng bộ của máy này: {', '.join(numbers)}. "
+            "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi "
+            "thử lại trước khi bỏ hẳn."
+        )
+        self.waiting_note = (
+            "Có một gói đang chờ gửi trong dữ liệu cũ không đọc được và chưa lên Google "
+            "Drive: đợi cũng không có gói này."
+            if is_waiting_missing
+            else ""
+        )
+        super().__init__(f"{self.reason} {self.waiting_note}".rstrip())
 
 
 @dataclass(frozen=True)
@@ -100,6 +132,43 @@ class RestoreChoice:
     sets_aside: bool  # a database is here, whole or not
     is_machine_known: bool  # False: no old database to compare the sync folder with
     is_waiting_lost: bool  # the old database alone holds an unsent bundle: it cannot be read
+
+
+def restore_notes(choice: RestoreChoice) -> list[str]:
+    """What the owner must know before "yes", one sentence or two each."""
+    notes = []
+    if choice.takes_over:
+        machine = choice.backup.machine
+        notes.append(
+            f"Máy này sẽ trở thành “{machine}”. Chỉ làm vậy khi máy “{machine}” cũ đã hỏng "
+            "hoặc không dùng nữa: hai máy cùng tên sẽ làm hỏng đồng bộ."
+        )
+    if choice.sets_aside:
+        notes.append(
+            "Dữ liệu đang có trên máy này được cất sang file before-restore, không bị xóa."
+        )
+    if not choice.is_machine_known:
+        notes.append(
+            "Chỉ khôi phục khi Google Drive đã tải xong thư mục PV-Sync. Gói nào đến muộn "
+            "hơn sẽ bị bỏ qua."
+        )
+    if choice.is_waiting_lost:
+        notes.append(
+            "Không đọc được một gói đang chờ gửi trong dữ liệu cũ; phần đó chỉ còn trong "
+            "file before-restore."
+        )
+    if choice.given_up:
+        first, last = choice.given_up[0], choice.given_up[-1]
+        dropped = (
+            f"Bỏ hẳn gói {first:06d} của máy này."
+            if first == last
+            else f"Bỏ hẳn các gói từ {first:06d} trở đi của máy này, kể cả gói vẫn đọc được."
+        )
+        notes.append(
+            f"{dropped} Những gì máy kia chưa nhận từ các gói này sẽ mất; những gì nó đã nhận "
+            "sẽ được gửi lại ở lần đồng bộ tới."
+        )
+    return notes
 
 
 @dataclass(frozen=True)
@@ -127,6 +196,34 @@ def _one_backup_operation() -> Iterator[None]:
             yield
         finally:
             _running.release()
+
+
+@contextmanager
+def _only_program() -> Iterator[None]:
+    """No other program uses the data meanwhile; this one may hold the lock already."""
+    try:
+        is_taken = adapters.app_lock.take()
+    except OSError:
+        raise BackupError(_NOT_REPLACED_MESSAGE) from None
+    if not is_taken:
+        raise BackupError("Personal Vault đang chạy; hãy tắt app trước khi khôi phục.")
+    try:
+        yield
+    finally:
+        adapters.app_lock.release()
+
+
+def finish_cut_off_restore() -> bool:
+    """Before anything looks at the database: end a restore that was cut off while it swapped
+    the files. True when the old database was put back."""
+    try:
+        if not adapters.is_restore_cut_off():
+            return False
+        # The marker may be that of a restore at work, in another process or in this one.
+        with _only_program(), _one_backup_operation():
+            return adapters.finish_cut_off_restore()
+    except OSError:
+        raise BackupError(_LOCKED_MESSAGE) from None
 
 
 def _clear_staging(*, now: datetime) -> None:
@@ -174,6 +271,7 @@ def list_backups(*, folder: str | None = None) -> list[BackupFile]:
     """The backups this computer can restore, newest first, without opening their content or
     the live database: its own, or those of every machine when no old database says which
     machine it was. `folder` names where to look then."""
+    finish_cut_off_restore()
     live = _known_machine()
     if live is None:
         return _find_backups(folder)[1]
@@ -204,7 +302,7 @@ def _uses_kept_folder(named: str | None) -> bool:
             raise BackupError(_HAS_FOLDER_MESSAGE)
         return True
     if named is None:
-        raise BackupError(_FOLDER_UNREADABLE_MESSAGE)
+        raise SyncFolderUnreadable
     return False
 
 
@@ -252,8 +350,8 @@ def _find_backups(
     except SetupError as error:
         raise BackupError(error.public_message) from None
     except OSError:
-        raise BackupError(_FOLDER_UNREADABLE_MESSAGE) from None
-    raise BackupError(_NO_BACKUPS_MESSAGE)
+        raise SyncFolderUnreadable from None
+    raise NoBackupsFound
 
 
 @sensitive_variables()
@@ -271,7 +369,7 @@ def _check_own_folder(base: Path, *, live: adapters.OfflineMachine) -> None:
     except SyncError as error:
         raise BackupError(error.public_message) from None
     except OSError:
-        raise BackupError(_FOLDER_UNREADABLE_MESSAGE) from None
+        raise SyncFolderUnreadable from None
 
 
 def _keep_folder_of(name: str, *, live: adapters.OfflineMachine | None, named: str | None) -> str:
@@ -280,7 +378,7 @@ def _keep_folder_of(name: str, *, live: adapters.OfflineMachine | None, named: s
     base, found = _find_backups(named, machine=None if live is None else live.owner[0])
     machine = next((backup.machine for backup in found if backup.name == name), None)
     if machine is None:
-        raise BackupError(_NOT_LISTED_MESSAGE)
+        raise BackupNotListed
     if live is not None:
         _check_own_folder(base, live=live)
     try:
@@ -440,11 +538,6 @@ def backup_if_due(*, now: datetime) -> str | None:
         return _backup(machine, now=now)
 
 
-def _require_stopped_app() -> None:
-    if adapters.app_is_running():
-        raise BackupError("Personal Vault đang chạy; hãy tắt app trước khi khôi phục.")
-
-
 @sensitive_variables()
 def _restore_keys(live: adapters.OfflineMachine | None, *, base: Path | None = None) -> Keys:
     """The keys known here and in `base` (by default the folder in use); writes none.
@@ -551,19 +644,7 @@ def _add_from_old_database(candidate: Path, *, now: datetime) -> None:
 def _refuse_incomplete(caught_up: _CaughtUp) -> None:
     result = caught_up.result
     if result.lost:
-        numbers = ", ".join(result.lost)
-        message = (
-            f"Thiếu hoặc không đọc được gói đồng bộ của máy này: {numbers}. "
-            "Google Drive đang tải hoặc thiếu file PV-Chia-khoa thì đợi rồi "
-            "thử lại trước khi bỏ hẳn. "
-            "Nếu các gói này đã mất hẳn, chạy lại lệnh với --give-up."
-        )
-        if caught_up.is_waiting_missing:
-            message += (
-                " Có một gói đang chờ gửi trong dữ liệu cũ không đọc được và chưa lên Google "
-                "Drive: đợi cũng không có gói này."
-            )
-        raise BackupError(message)
+        raise MissingOwnBundles(result.lost, is_waiting_missing=caught_up.is_waiting_missing)
     if result.waiting:  # for a bundle of the other machine: giving up ours would not help
         numbers = ", ".join(result.waiting)
         raise BackupError(
@@ -597,6 +678,7 @@ def restore_backup_giving_up(
     )
 
 
+@_only_program()  # from before the first look at the database until the new one is in place
 @sensitive_variables()
 def _restore(
     name: str,
@@ -607,9 +689,9 @@ def _restore(
     catch_up: _CatchUp,
 ) -> bool:
     # Pattern: Strategy — choose how the offline copy handles a lost own bundle.
-    _require_stopped_app()
     # Before anything can refuse: what a crash left is a plain copy, and may fill the disk.
     _clear_staging(now=now)
+    finish_cut_off_restore()
     live = _known_machine()
     if live is not None and _uses_kept_folder(folder):
         machine = live.owner[0]
@@ -625,7 +707,10 @@ def _restore(
             raise BackupError("Không đọc được file sao lưu đã chọn.") from None
         try:
             with TemporaryDirectory(
-                prefix=adapters.RESTORE_TEMP_PREFIX, dir=settings.DATA_DIR
+                prefix=adapters.RESTORE_TEMP_PREFIX,
+                dir=settings.DATA_DIR,
+                # An antivirus may hold it after the restore worked; a later sweep removes it.
+                ignore_cleanup_errors=True,
             ) as directory:
                 candidate = Path(directory) / "copy.sqlite3"
                 candidate.write_bytes(data)
@@ -652,10 +737,7 @@ def _restore(
                 if confirm is not None and not confirm(choice):
                     return False
                 _add_from_old_database(candidate, now=now)
-                _require_stopped_app()
                 adapters.install_restore(candidate, stamp=_local(now).strftime("%Y%m%d-%H%M%S"))
         except OSError, DatabaseError:
-            raise BackupError(
-                "Không thay được cơ sở dữ liệu; kiểm tra file đang mở và các file before-restore."
-            ) from None
+            raise BackupError(_NOT_REPLACED_MESSAGE) from None
     return True

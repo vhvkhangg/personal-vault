@@ -803,7 +803,6 @@ def test_keeping_a_story_deleted_there_resends_its_images_as_they_are(
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     story = make_fiction("Truyện có ảnh xóa bên kia CANARY-PRIVATE")
     [main_photo, other_photo] = media_services.add_media(
         story.pk,

@@ -2,8 +2,9 @@
 Slices 2 and 3, The key (S5a)): the key store (Windows Credential Manager through
 `keyring`) holding the key ring, the cipher (age passphrase encryption through `pyrage`,
 with a key as the passphrase), the key files and the sync folders in Google Drive for
-desktop, the finder of Google Drive's folder (Turning on from the page (S5b)), and the
-power status that proposes a machine name. Tests pass a fake key store, a fake cipher, a
+desktop, the finder of Google Drive's folder (Turning on from the page (S5b)), the power
+status that proposes a machine name, the database files, and the lock that lets one program
+at a time use them (Restore from the app (S8)). Tests pass a fake key store, a fake cipher, a
 fake finder, a fake power status and a temporary folder.
 
 The ring holds one key per line: the keys the app made and, on a machine set up before
@@ -17,12 +18,14 @@ Vietnamese accents (Unikey settings) still opens the same files.
 from __future__ import annotations
 
 import ctypes
+import logging
+import msvcrt
 import os
 import re
-import socket
 import sqlite3
 import stat
 import sys
+import threading
 import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -52,6 +55,8 @@ from shared.sync_folder import (
     read_sync_folder,
     write_sync_folder,
 )
+
+logger = logging.getLogger("sync.adapters")
 
 KEY_ENTRY = "sync-passphrase"
 
@@ -509,12 +514,52 @@ class SqliteCopy:
 database_copy: DatabaseCopy = SqliteCopy()
 
 
-def app_is_running() -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", settings.APP_PORT), timeout=0.5):
+class AppLock:
+    """One program at a time uses the data: the app, or a restore. Windows keeps the lock on
+    `app.lock` in the data dir for this process and frees it however the process ends; the
+    file holds nothing and is never deleted. A process that holds the lock may take it again."""
+
+    def __init__(self) -> None:
+        self._guard = threading.Lock()
+        self._file: int | None = None
+        self._holders = 0
+
+    def take(self) -> bool:
+        """False while another process holds it; `OSError` when its file cannot be opened."""
+        with self._guard:
+            if self._file is None:
+                self._file = _open_locked(Path(settings.DATA_DIR) / "app.lock")
+            if self._file is None:
+                return False
+            self._holders += 1
             return True
+
+    def release(self) -> None:
+        with self._guard:
+            self._holders -= 1
+            if self._holders or self._file is None:
+                return
+            file, self._file = self._file, None
+            try:
+                msvcrt.locking(file, msvcrt.LK_UNLCK, 1)  # closing alone may free it later
+            finally:
+                os.close(file)
+
+
+def _open_locked(path: Path) -> int | None:
+    file = os.open(path, os.O_RDWR | os.O_CREAT)
+    try:
+        msvcrt.locking(file, msvcrt.LK_NBLCK, 1)
+    except PermissionError:  # how Windows says that another process holds it
+        os.close(file)
+        return None
     except OSError:
-        return False
+        os.close(file)
+        raise
+    return file
+
+
+app_lock = AppLock()
 
 
 def _live_database() -> Path:
@@ -803,33 +848,89 @@ def restore_connection(path: Path) -> Iterator[None]:
         candidate.close()
 
 
-def install_restore(path: Path, *, stamp: str) -> None:
-    """Swap in the checked copy. Roll back each move if any later move fails."""
-    connection.close()
+# Beside the database while a restore swaps the files; it holds the stamp of the old ones.
+RESTORE_MARKER_FILENAME = "vault.sqlite3.restoring"
+
+
+def _restore_marker() -> Path:
+    return _live_database().with_name(RESTORE_MARKER_FILENAME)
+
+
+def _swap_paths(stamp: str) -> list[tuple[Path, Path]]:
+    """The files of the live database, itself first, and where a restore sets each aside."""
     live = _live_database()
     aside = live.with_name(f"{live.name}.before-restore-{stamp}")
-    paths = [
+    return [
         (live.with_name(live.name + suffix), aside.with_name(aside.name + suffix))
-        for suffix in ("", "-wal", "-shm")
+        for suffix in ("", "-journal", "-wal", "-shm")
     ]
+
+
+def install_restore(path: Path, *, stamp: str) -> None:
+    """Swap in the checked copy. Roll back every move if a later one fails; when the process
+    is cut off instead, the marker tells `finish_cut_off_restore` what to do."""
+    connection.close()
+    live = _live_database()
+    paths = _swap_paths(stamp)
     if any(_is_there(saved) for _, saved in paths):
-        raise FileExistsError(aside)
-    moved: list[tuple[Path, Path]] = []
+        raise FileExistsError(paths[0][1])
+    with path.open("r+b") as copy:
+        os.fsync(copy.fileno())  # once in place it counts as whole, also after a power cut
+    marker = _restore_marker()
+    # Never over an older marker: only that one says where the files of its restore are.
+    write_new_file(marker, stamp.encode(), base=marker.parent)
     try:
         for source, saved in paths:
-            # Only a file that is not there is skipped: SQLite would replay an old -wal left
-            # beside the new database.
+            # Only a file that is not there is skipped: SQLite would replay an old -wal or
+            # -journal left beside the new database.
             with suppress(FileNotFoundError):
                 source.rename(saved)
-                moved.append((source, saved))
         if _is_there(live):
             raise FileExistsError(live)
         path.rename(live)
     except OSError:
-        for source, saved in reversed(moved):
-            with suppress(OSError):  # put back all that can be; the first error is raised
-                saved.rename(source)
+        with suppress(OSError):  # the marker stays then; the first error is raised
+            _put_back(paths)
+            marker.unlink()
         raise
+    try:
+        marker.unlink()
+    except OSError as error:  # harmless: the database is there, so the next look removes it
+        logger.warning("the restore marker could not be removed (%s)", type(error).__name__)
+
+
+def _put_back(paths: list[tuple[Path, Path]]) -> None:
+    """Undo the moves, stopping at the first that fails. The database goes last: once it is
+    there it is whole, never without the rows that only its -wal holds. None goes back beside
+    a database that another program made meanwhile."""
+    live, aside = paths[0]
+    if _is_there(live) and _is_there(aside):
+        raise FileExistsError(live)
+    for source, saved in reversed(paths):
+        with suppress(FileNotFoundError):  # it never moved, or there was none
+            saved.rename(source)
+
+
+def is_restore_cut_off() -> bool:
+    """Whether a restore is swapping the files now, or stopped while it did."""
+    return _is_there(_restore_marker())
+
+
+def finish_cut_off_restore() -> bool:
+    """Leave the old database or the restored one, whole, after a swap that was cut off; True
+    when the old one was put back. An `OSError` surfaces and the marker stays for the next try.
+    Call it only when no restore can be running."""
+    marker = _restore_marker()
+    try:
+        stamp = marker.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    is_put_back = False
+    if not _is_there(_live_database()):  # there: the swap ended, or never began
+        _put_back(_swap_paths(stamp))
+        is_put_back = _is_there(_live_database())  # a new computer had none
+    marker.unlink()
+    return is_put_back
 
 
 def _is_there(path: Path) -> bool:

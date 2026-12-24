@@ -72,7 +72,6 @@ def restore_files(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Setting
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     settings.DATA_DIR = data_dir
-    settings.APP_PORT = 0
     keys.set(SECRET)
     services.set_machine_name("desktop")
     return data_dir / "vault.sqlite3"

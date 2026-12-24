@@ -35,8 +35,7 @@ PAGE = "/admin/sync/machine/"
 FOLDER_ERROR = "Không đọc hoặc ghi được thư mục đồng bộ."
 BACKUP_FOLDER_ERROR = "Không đọc, ghi hoặc dọn được thư mục sao lưu trong thư mục đồng bộ."
 RESTORE_FOLDER_ERROR = (
-    "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại, hoặc chỉ rõ "
-    "thư mục sao lưu bằng --folder."
+    "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại."
 )
 
 
@@ -141,7 +140,7 @@ def test_the_daily_backup_stops_with_the_folder_error(
     assert str(failed.value) == BACKUP_FOLDER_ERROR
     assert Machine.objects.get().backup_problem == "folder"
     assert _files(on) == before
-    with pytest.raises(services.BackupError, match="thư mục sao lưu"):
+    with pytest.raises(services.SyncFolderUnreadable):
         services.list_backups()
 
 
@@ -319,7 +318,6 @@ def test_a_folder_that_goes_right_after_the_check_is_not_made_again(
 def test_an_unreadable_folder_without_a_local_key_is_not_called_not_turned_on(
     keys: FakeKeys, on: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings.APP_PORT = 0
     services.backup_now(now=NOW)
     sealed = services.seal_secret(b"thu")
     name = services.list_backups()[0].name
@@ -365,7 +363,6 @@ def _block_key_files(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
 def test_a_key_file_not_downloaded_yet_is_the_folder_error_when_no_key_is_known(
     keys: FakeKeys, on: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings.APP_PORT = 0
     name = services.backup_now(now=NOW)
     adapters.database_copy.copy_to(Path(settings.DATA_DIR) / "vault.sqlite3")
     ring = keys.get()
@@ -433,7 +430,6 @@ def test_a_failing_key_store_does_not_carry_the_path_into_the_log(
 def test_restoring_with_the_folder_gone_is_the_folder_error(
     keys: FakeKeys, on: Path, settings: Settings
 ) -> None:
-    settings.APP_PORT = 0
     name = services.backup_now(now=NOW)
     adapters.database_copy.copy_to(Path(settings.DATA_DIR) / "vault.sqlite3")
     keys.stored = None
@@ -445,7 +441,6 @@ def test_restoring_with_the_folder_gone_is_the_folder_error(
 
 @pytest.mark.django_db(transaction=True)
 def test_a_restored_database_keeps_this_computers_folder(on: Path, settings: Settings) -> None:
-    settings.APP_PORT = 0
     data_dir = Path(settings.DATA_DIR)
     name = services.backup_now(now=NOW)
     adapters.database_copy.copy_to(data_dir / "vault.sqlite3")
