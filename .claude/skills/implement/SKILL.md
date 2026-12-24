@@ -20,15 +20,16 @@ Run the long commands in the background and wait for them.
    minutes without a call and names the last one; its work is kept. Find the cause first.
 3. **Review the diff** (the printed `work.patch`) with `/review`. Look at every file marked
    `LOOK` and every line marked `CHECK SILENCED?`; a file marked `REFUSED` must be undone by
-   the agent.
+   the agent. Once you have read the whole diff yourself, start
+   `uv run python scripts/implement.py check` (the full gate on the copy) in the background
+   beside the reviewers; never `continue` while it runs.
 4. **Findings left**: write them to a file in the scratchpad (severity, `file:line`,
    problem, failure scenario, smallest fix) and
    `uv run python scripts/implement.py continue <file>`; then step 3 on what changed. It
    keeps the same conversation, which knows the code. Go on until no
    blocker or important finding is left (owner, 2026-12-21).
-5. **None left**: `uv run python scripts/implement.py check` runs the full gate on the
-   copy, only now that the code has been read. Red: send the failure back with
-   `continue`. Green: `apply`, commit (Conventional Commits, small and by topic), push,
+5. **None left**: the gate must be green on this exact patch, so run `check` again if a fix
+   came after it. Red: send the failure back with `continue`. Green: `apply`, commit (Conventional Commits, small and by topic), push,
    and close the slice (`/review` step 5).
 6. **Stop and tell the owner** when: an ask-first item is not approved, a behaviour is
    open, the same failure comes back unchanged, rounds stop

@@ -14,11 +14,12 @@ the code does not review it.
   `/implement` (code → review → fix until no blocker or important finding is left, gate,
   commit, push), without asking in between. It stops only for an unapproved ask-first item,
   open behaviour, a dead end or when every implementer's weekly quota is used up.
-- Model and effort of the implementer and effort of Codex are Claude's choice: spend tokens
-  where they improve the result. A new CLI session is fine whenever a fresh view is
-  better; fix rounds keep the same conversation, which already knows the code.
-  Ultracode (many agents at once, `--effort ultracode`) is allowed when it is worth its tokens (owner, 2026-12-23):
-  for a wide one-off audit, not for the implementer, whose tools and guard are for one agent.
+- Models (owner, 2026-12-24): the implementer runs on Sonnet 5.6 or Opus 5.6, whichever fits the
+  plan (Sonnet for mechanical ones); Codex always on GPT-6.3-Astra. Effort is Claude's choice, Ultracode (many
+  agents at once, `--effort ultracode`) included when it is worth its tokens; the implementer's tools and
+  guard are for one agent, so those change first. Fix rounds keep the same conversation, which knows the code.
+- Sessions (owner, 2026-12-24): do not stay in one long session. Offer the owner a new one after each
+  slice, and before a long wait when the context is large.
 - Who writes (owner, 2026-12-22): Claude Code (`--engine claude`) until 2027-01-03, while Anthropic
   doubles its quota; do not wait for Antigravity or Codex. After that: Gemini, then Opus 5.5 inside
   Antigravity (`agy usage` shows both), then Claude Code.

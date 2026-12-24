@@ -20,4 +20,5 @@ When a step fails:
 - A failing pip-audit for a dependency: report it with the advisory id and the fixed
   version; upgrading a dependency follows `/version-check`.
 
-Never report work as done, commit or push unless the full gate is green.
+Never report code as done, commit or push it unless the full gate is green (docs-only
+changes need no gate: `docs/workflow.md` → Git).

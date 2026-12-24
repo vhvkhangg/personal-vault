@@ -30,7 +30,8 @@ Steps: `docs/workflow.md` → Slice steps. Superpowers applies with the override
 - Push back when a request or decision has a problem; do not agree for the sake of it.
 - Explain technical terms briefly; the owner is not expected to read code.
 - **Quality before time and tokens (owner, 2026-12-21)**: the owner has plenty of both and is
-  strict only about quality and about getting what they asked for. They may not describe a wish
+  strict only about quality and about getting what they asked for. Tokens go where they improve
+  the result, never to waste (owner, 2026-12-24). They may not describe a wish
   exactly: ask about anything unclear, and suggest something better when there is.
   Easy to use, easy to understand, nothing to remember.
 - **Technical choices are the agents' (owner, 2026-12-13)**: pick the option judged best
@@ -94,7 +95,9 @@ dependency audit). Prints only failures. `--fast` for quick loops, `--only <step
    dedup check, dashboard, RAG answer or export. URLs carry UUIDs only, never titles.
 2. Never log titles or content of records; log IDs only.
 3. Never write to the Ideaverse vault. Never read or write the real app data dir or run
-   with `config.settings.prod` (real use is the owner's, via `scripts\start.cmd`).
+   with `config.settings.prod` (real use is the owner's, via `scripts\start.cmd`). To try the
+   real app, run only `scripts\try.cmd`: the same launcher with its own data dir, sync folder
+   and key store entry, synthetic data only (owner, 2026-12-24, until the UI is finished).
    Never put real owner data in tests, fixtures, docs or commits.
 4. IDs are UUIDv7. All writes go through the module's service functions (they record the
    sync outbox for every synced record); API handlers, admin actions and other modules never write models directly.

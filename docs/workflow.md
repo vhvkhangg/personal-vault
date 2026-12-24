@@ -14,7 +14,7 @@ in `docs/plans/` and `docs/modules/`.
 | 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Implementer | `/implement` → `implement.py start` |
 | 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex | Claude | `/review` |
 | 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Implementer | `implement.py continue` |
-| 6 | **Gate** on the reviewed code, once; then apply, commit, push | Claude | `implement.py check`, `apply` |
+| 6 | **Gate**, from Claude's own read of the diff on, beside the reviewers; green on the final patch, then apply, commit, push | Claude | `implement.py check`, `apply` |
 | 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of `/review`) |
 
 Claude runs steps 2–7 without the owner (owner, 2026-12-21). Each slice ends with

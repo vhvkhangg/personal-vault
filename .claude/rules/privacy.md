@@ -50,7 +50,8 @@ dashboard, aggregate count, thumbnail, export, RAG answer or citation, conflict,
 ## Claude and external services
 - Never read or write the real data dir (`%LOCALAPPDATA%\PersonalVault` or
   `PV_DATA_DIR`) and never run with `config.settings.prod`; the `guard_paths` hook asks
-  or denies. Use dev settings and synthetic data.
+  or denies. Use dev settings and synthetic data; to try the real app, only
+  `scripts\try.cmd` (`AGENTS.md` hard rule 3).
 - Context7 and web searches receive only library names, versions and generic technical
   topics. Never paste owner data, record contents, data-dir paths or Ideaverse text.
 

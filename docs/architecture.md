@@ -99,5 +99,5 @@ flowchart BT
   (real use), `dev.py` (default for `manage.py`) and `test.py` set the data dir, secret key
   and database. Secrets and machine paths come from `.env` (`.env.example` lists the keys).
 - Data dirs: `%LOCALAPPDATA%\PersonalVault` (prod: database, sealed copies of the pictures, signing key),
-  `%LOCALAPPDATA%\PersonalVault-dev` (dev), a temporary dir (test). Development and tests
-  never touch real data.
+  `%LOCALAPPDATA%\PersonalVault-dev` (dev), `%LOCALAPPDATA%\PersonalVault-try` (`scripts\try.cmd`: the prod
+  settings on test data), a temporary dir (test). Development and tests never touch real data.
