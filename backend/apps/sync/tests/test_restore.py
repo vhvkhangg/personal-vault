@@ -136,6 +136,7 @@ def test_restore_lists_moves_aside_and_clears_sessions(restore_files: Path) -> N
         ("other-id", "không thuộc máy này"),
         ("other-id-no-marker", "định danh"),
         ("newer", "mới hơn"),
+        ("newer-with-a-new-app", "mới hơn"),
     ],
 )
 def test_refused_restore_leaves_every_file_untouched(
@@ -153,14 +154,15 @@ def test_refused_restore_leaves_every_file_untouched(
         path.write_bytes(adapters.seal(b"not gzip", SECRET))
     if reason == "bad-sqlite":
         path.write_bytes(adapters.seal(gzip.compress(b"not SQLite"), SECRET))
-    if reason in {"newer", "other-id", "other-id-no-marker"}:
+    if reason.startswith(("newer", "other-id")):
         newer = tmp_path / "newer.sqlite3"
         newer.write_bytes(gzip.decompress(adapters.unseal(path.read_bytes(), SECRET)))
         with closing(sqlite3.connect(newer)) as db, db:
-            if reason == "newer":
+            if reason.startswith("newer"):
+                app_label = "sync" if reason == "newer" else "an_app_of_tomorrow"
                 db.execute(
                     "INSERT INTO django_migrations(app, name, applied) VALUES (?, ?, ?)",
-                    ("sync", "9999_future", NOW.isoformat()),
+                    (app_label, "9999_future", NOW.isoformat()),
                 )
             else:
                 db.execute("UPDATE sync_machine SET machine_id = ?", [uuid4().hex])

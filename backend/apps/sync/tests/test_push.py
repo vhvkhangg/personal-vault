@@ -17,6 +17,7 @@ from apps.sync.models import Machine, ProblemKind, SyncProblem
 from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
+from shared.plain_json import encode
 
 SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 OTHER_KEY = "pv1-20261201090500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
@@ -55,7 +56,7 @@ def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Pa
     assert _bundles(drive) == ["desktop-000001.age"]
     sent = bundle.read_bundle((drive / "desktop-000001.age").read_bytes(), secret=SECRET)
     assert (sent.machine, sent.sequence) == ("desktop", 1)
-    assert sent.changes == json.loads(json.dumps(expected, default=bundle.encode))
+    assert sent.changes == json.loads(json.dumps(expected, default=encode))
     for path in drive.iterdir():  # the bundle, the machine file, no temporary file left
         # Sealed through the cipher adapter (secrecy itself: test_bundle, real cipher).
         assert path.read_bytes().startswith(FakeCipher.HEADER)

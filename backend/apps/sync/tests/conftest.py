@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from django.db import connection
+from django.db.migrations.recorder import MigrationRecorder
 from pytest_django.fixtures import Settings
 
 from apps.sync import adapters
@@ -86,6 +87,20 @@ def drive(tmp_path: Path, settings: Settings) -> Path:
     settings.SYNC_DIR = tmp_path / "drive"
     settings.SYNC_DIR.mkdir()
     return tmp_path / "drive" / adapters.FOLDER_NAME
+
+
+@pytest.fixture
+def without_test_app() -> Iterator[None]:
+    """The test database without the applied migrations of the test-only app `canarytest`: a child
+    with other settings does not know them and calls the database one of a newer app. They come
+    back afterwards, since every test of this process shares the database; its tables stay. The
+    test itself carries the `django_db` mark."""
+    test_app = MigrationRecorder.Migration.objects.filter(app="canarytest")
+    rows = list(test_app)
+    assert rows
+    test_app.delete()
+    yield
+    MigrationRecorder.Migration.objects.bulk_create(rows)
 
 
 @pytest.fixture

@@ -80,9 +80,11 @@ ALLOWED_NAMES = {
         "TOMBSTONE",
         "RecordShapes",
         "entry_link",
+        "every_record",  # the child process that reads a backup gives all of them
         "outbox_history",
         "outbox_revs_of",
         "read_rows",
+        "record_models",  # the same child tells which records were there before it migrates
         "record_of",
         "unsent_changes",
     },

@@ -8,15 +8,16 @@ built from a record of this database (`record_now`) and delivered as a sealed bu
 
 from __future__ import annotations
 
+import gzip
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from django.db import connection
+from django.db import connection, connections
 
 from apps.collection.services import add_item
 from apps.collection.tests.factories import make_collection
@@ -37,7 +38,7 @@ from apps.media.tests.factories import private_picture, upload
 from apps.people import services as people
 from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
-from apps.sync import bundle, services
+from apps.sync import adapters, bundle, services
 from apps.sync.models import Machine
 from apps.vault import internal
 from apps.vault import services as vault
@@ -158,6 +159,23 @@ def populate() -> UUID:
         common=not Country.objects.get(code="VN").common,
     )  # fmt: skip
     return picture.pk
+
+
+def close_thread_connections() -> None:
+    """Close this worker thread's SQLite handle (Django skips `.close()` on `:memory:`)."""
+    for conn in connections.all(initialized_only=True):
+        if conn.connection is not None:
+            conn.connection.close()
+            conn.connection = None
+
+
+def change_backup(path: Path, change: Callable[[Path], None]) -> None:
+    """Let `change` work on the database inside a sealed backup, as a plain file of its own."""
+    plain = path.with_name("changing.sqlite3")
+    plain.write_bytes(gzip.decompress(adapters.unseal(path.read_bytes(), SECRET)))
+    change(plain)
+    path.write_bytes(adapters.seal(gzip.compress(plain.read_bytes()), SECRET))
+    plain.unlink()
 
 
 def record_now(entity: str, entity_id: UUID) -> dict[str, Any] | None:

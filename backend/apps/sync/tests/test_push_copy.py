@@ -13,7 +13,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from django.db import DatabaseError, connection, connections
+from django.db import DatabaseError, connection
 from pytest_django.fixtures import Settings
 
 from apps.fiction.selectors import list_fiction
@@ -42,6 +42,7 @@ from apps.sync.tests.laptop import (
     NOW,
     PRIVATE,
     SECRET,
+    close_thread_connections,
     deliver,
     forget,
     fresh_sequence,
@@ -172,14 +173,6 @@ def _assert_matches_after_fresh_push(
     assert after["fresh_from"] == fresh_seq - 1
     assert after["last_push_at"] == push_at
     assert normalized == expected
-
-
-def _close_thread_connections() -> None:
-    """Close this worker thread's SQLite handle (Django skips `.close()` on `:memory:`)."""
-    for conn in connections.all(initialized_only=True):
-        if conn.connection is not None:
-            conn.connection.close()
-            conn.connection = None
 
 
 def _lose_live_db(live_path: Path, empty_db: Path) -> None:
@@ -1107,7 +1100,7 @@ def test_manual_backup_while_push_delivers_newest_restores_to_live_state(
         except BaseException as exc:
             backup_errors.append(exc)
         finally:
-            _close_thread_connections()
+            close_thread_connections()
 
     def run_push() -> None:
         try:
@@ -1116,7 +1109,7 @@ def test_manual_backup_while_push_delivers_newest_restores_to_live_state(
             push_errors.append(exc)
         finally:
             push_finished.set()
-            _close_thread_connections()
+            close_thread_connections()
 
     t_backup = threading.Thread(target=run_backup)
     t_push = threading.Thread(target=run_push)

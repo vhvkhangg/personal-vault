@@ -9,7 +9,7 @@ seals a consistent database file copy.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import batched
 from typing import Any
@@ -141,10 +141,18 @@ def _entry_record(entry_id: Any, shapes: RecordShapes) -> dict[str, Any] | None:
         )
         for model, link in shapes.children
     }
+    return _joined(entry, module, {label: rows for label, rows in children.items() if rows})
+
+
+def _joined(
+    entry: dict[str, Any],
+    module: dict[str, Any] | None,
+    children: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
     return {
         "entry": entry,
         "module": None if module is None else {"model": entry["kind"], "row": module},
-        "children": {label: rows for label, rows in children.items() if rows},
+        "children": children,
     }
 
 
@@ -154,6 +162,40 @@ def record_of(entity: str, entity_id: Any, shapes: RecordShapes) -> dict[str, An
         return _entry_record(entity_id, shapes)
     row = read_row(django_apps.get_model(entity), entity_id)
     return None if row is None else {"model": entity, "row": row}
+
+
+def record_models() -> dict[str, type[models.Model]]:
+    """The table that says which records of each kind there are."""
+    others = [m for m in synced_models() if has_rev(m) and not issubclass(m, Entry)]
+    return {ENTRY_ENTITY: Entry} | {m._meta.label_lower: m for m in others}
+
+
+def every_record(shapes: RecordShapes) -> Iterator[tuple[str, UUID, dict[str, Any]]]:
+    """Every record as `record_of` gives it, with its kind and id: one query for each table,
+    however many records there are. The queries read one state only inside a transaction."""
+    modules = {
+        kind: {row[model._meta.pk.attname]: row for row in _every_row(model)}
+        for kind, model in shapes.modules.items()
+    }
+    children: dict[UUID, dict[str, list[dict[str, Any]]]] = {}
+    for model, link in shapes.children:
+        for row in _every_row(model):
+            of_entry = children.setdefault(row[link], {})
+            of_entry.setdefault(model._meta.label_lower, []).append(row)
+    for entry in _every_row(Entry):
+        module = modules.get(entry["kind"], {}).get(entry["id"])
+        yield ENTRY_ENTITY, entry["id"], _joined(entry, module, children.get(entry["id"], {}))
+    for entity, model in record_models().items():
+        if entity != ENTRY_ENTITY:
+            for row in _every_row(model):
+                yield entity, row[model._meta.pk.attname], {"model": entity, "row": row}
+
+
+def _every_row(model: type[models.Model]) -> Iterator[dict[str, Any]]:
+    rows: QuerySet[Any, dict[str, Any]] = model._base_manager.order_by("pk").values(
+        *sorted(columns(model))
+    )
+    return rows.iterator()
 
 
 def unsent_changes() -> QuerySet[SyncChange]:

@@ -19,13 +19,11 @@ from tempfile import TemporaryDirectory
 from typing import Protocol
 from uuid import UUID
 
-from django.apps import apps
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import DatabaseError
 from django.db.migrations.exceptions import InconsistentMigrationHistory
-from django.db.migrations.loader import MigrationLoader
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
@@ -107,6 +105,21 @@ class NoBackupsFound(BackupError):
 class BackupNotListed(BackupError):
     def __init__(self) -> None:
         super().__init__("Không thấy bản sao lưu này trong thư mục đồng bộ.")
+
+
+class BadBackupName(BackupError):
+    def __init__(self) -> None:
+        super().__init__("Tên bản sao lưu không hợp lệ hoặc không thuộc máy này.")
+
+
+class BackupNotOpened(BackupError):
+    def __init__(self) -> None:
+        super().__init__("Không mở được bản sao lưu: file hỏng hoặc thiếu chìa khóa.")
+
+
+class BackupFromNewerApp(BackupError):
+    def __init__(self) -> None:
+        super().__init__("Bản sao lưu dùng phiên bản app mới hơn; hãy cập nhật app trước.")
 
 
 class MissingOwnBundles(BackupError):
@@ -292,7 +305,7 @@ def _folder(machine: str) -> adapters.BackupFolder:
 def _file(folder: adapters.BackupFolder, name: str) -> BackupFile:
     parsed = backups.parse_backup_name(name)
     if parsed is None or parsed[0] != folder.machine:
-        raise BackupError("Tên bản sao lưu không hợp lệ hoặc không thuộc máy này.")
+        raise BadBackupName
     return BackupFile(name, *parsed, folder.size(name))
 
 
@@ -446,7 +459,7 @@ def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
     try:
         return gzip.decompress(adapters.unseal(folder.read(name), secret))
     except adapters.CannotOpen, gzip.BadGzipFile, EOFError, zlib.error:
-        raise BackupError("Không mở được bản sao lưu: file hỏng hoặc thiếu chìa khóa.") from None
+        raise BackupNotOpened from None
 
 
 def _next_backup_slot(
@@ -617,11 +630,9 @@ def _check_schema(
         raise BackupError(error.public_message) from None
     except sqlite3.DatabaseError, ValueError:
         raise _problem(BackupProblem.DAMAGED_COPY) from None
-    known = MigrationLoader(None).disk_migrations
-    project_apps = {app.label for app in apps.get_app_configs() if app.name.startswith("apps.")}
-    if any(key[0] in project_apps and key not in known for key in applied):
-        raise BackupError("Bản sao lưu dùng phiên bản app mới hơn; hãy cập nhật app trước.")
-    return not known.keys() <= applied, is_same_machine
+    if adapters.is_from_newer_app(applied):
+        raise BackupFromNewerApp
+    return not adapters.migrations_here() <= applied, is_same_machine
 
 
 @sensitive_variables()

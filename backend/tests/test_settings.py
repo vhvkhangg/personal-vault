@@ -1,4 +1,5 @@
 import importlib
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,34 @@ def test_the_restore_server_uses_the_real_data_without_sync_login_or_the_apps_pa
         "CsrfViewMiddleware",
         "XFrameOptionsMiddleware",
     ]
+
+
+def test_the_child_that_reads_a_backup_has_nothing_of_the_owners() -> None:
+    name = "config.settings.backup_copy"
+    copy = importlib.import_module(name)
+    assert copy.BACKUP_COPY is True
+    database = copy.DATABASES["default"]
+    assert database["NAME"] == ":memory:"
+    assert "temp_store=MEMORY" in database["OPTIONS"]["init_command"]
+    assert "WAL" not in database["OPTIONS"]["init_command"]
+    assert not copy.DATA_DIR.exists()
+    with pytest.raises(OSError, match=r"."):  # nor can anything make it
+        copy.DATA_DIR.mkdir(parents=True)
+    assert copy.REAL_DATA_DIR == copy.DATA_DIR
+    assert (copy.SYNC_DIR, copy.IDEAVERSE_DIR, copy.OLLAMA_URL) == (None, None, None)
+    assert copy.SYNC_KEY_SERVICE == "PersonalVault-unset"
+    first = copy.SECRET_KEY
+    assert first != importlib.reload(copy).SECRET_KEY  # a random one each time
+    # `config.env` reads the owner's dotenv file and knows where their data is.
+    code = f"import sys, {name}; print('config.env' in sys.modules)"
+    child = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=settings.BACKEND_DIR,
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert child.stdout.strip() == "False"
 
 
 @pytest.mark.parametrize(("embed", "answer"), [(None, None), ("sample-embed", "sample-answer")])

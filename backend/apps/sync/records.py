@@ -1,19 +1,21 @@
-"""What a bundle carries: one item per changed record (docs/modules/sync.md → Slice 2).
+"""What a bundle carries: one item per changed record (docs/modules/sync.md → Slice 2), and every
+record at once (Looking into a backup (S9a)).
 
 Records are read through `vault.internal`, including PRIVATE and trashed rows. The
 import allow-list in `pyproject.toml` restricts this module to bundle transfer, sync
-selectors (the conflict page, which decides what a mode may see), and sync tests.
+selectors (the conflict page, which decides what a mode may see), the child process that
+reads a backup, and sync tests.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Iterator
 from itertools import batched
 from typing import Any
 from uuid import UUID
 
 from django.apps import apps as django_apps
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import QuerySet
 from django.views.decorators.debug import sensitive_variables
 
@@ -26,11 +28,15 @@ from apps.vault.internal import (
     outbox_history,
     outbox_revs_of,
     read_rows,
+    record_models,
     record_of,
     unsent_changes,
 )
 from apps.vault.internal import (
     entry_link as entry_link,
+)
+from apps.vault.internal import (
+    every_record as _every_record,
 )
 
 
@@ -277,6 +283,22 @@ def current_record(entity: str, entity_id: UUID) -> dict[str, Any] | None:
     """A record's full state here now, NSFW or not (the conflict page shows it beside the
     other machine's, once the selector has found that the mode may see it)."""
     return record_of(entity, entity_id, RecordShapes.now())
+
+
+def every_record() -> Iterator[tuple[str, UUID, dict[str, Any]]]:
+    """Every record of this database, NSFW and trashed too, with its kind and id."""
+    return _every_record(RecordShapes.now())
+
+
+def record_ids() -> dict[str, set[UUID]]:
+    """The ids of every kind of record whose table this database has: one that an older app made
+    may lack some."""
+    tables = set(connection.introspection.table_names())
+    return {
+        entity: set(model._base_manager.values_list("pk", flat=True))
+        for entity, model in record_models().items()
+        if model._meta.db_table in tables
+    }
 
 
 def record_rev(record: dict[str, Any] | None) -> UUID | None:

@@ -23,6 +23,7 @@ from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.ids import new_id
+from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -43,7 +44,7 @@ def test_every_synced_row_and_field_comes_back_from_a_bundle(keys: FakeKeys, dri
     data, items = _seal_all()
     opened = bundle.read_bundle(data, secret=SECRET)
     assert (opened.machine, opened.sequence) == ("desktop", 1)
-    assert opened.changes == json.loads(json.dumps(items, default=bundle.encode))
+    assert opened.changes == json.loads(json.dumps(items, default=encode))
     seen: set[str] = set()
     for item in opened.changes:
         for label, rows in records.rows_of(item["record"]).items():
@@ -143,14 +144,6 @@ def test_an_unknown_format_or_a_newer_app_is_refused() -> None:
     unknown_app = {**good["schema"], "unknown_test_app": "0001_initial"}  # type: ignore[dict-item]
     with pytest.raises(bundle.NewerSchema):
         bundle.read_bundle(_sealed({**good, "schema": unknown_app}), secret=SECRET)
-
-
-def test_values_travel_as_text_never_as_python_objects() -> None:
-    assert bundle.encode(UUID(int=1)) == "00000000-0000-0000-0000-000000000001"
-    assert bundle.encode(T0) == T0.isoformat()
-    with pytest.raises(TypeError):
-        bundle.encode(object())
-    assert new_id()  # ids stay UUIDv7 on both sides
 
 
 @pytest.mark.django_db

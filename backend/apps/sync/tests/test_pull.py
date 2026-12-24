@@ -34,6 +34,7 @@ from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from apps.sync.tests.laptop import forget, item, record_now, with_rev
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
 from shared.ids import new_id
+from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 
 SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
@@ -197,7 +198,7 @@ def test_a_record_seen_past_a_gap_makes_no_false_conflict(keys: FakeKeys, drive:
     assert created is not None
     created["module"]["row"]["external_id"] = "acc-x"
     edited_rev = new_id()
-    edited = with_rev(json.loads(json.dumps(created, default=bundle.encode)), edited_rev)
+    edited = with_rev(json.loads(json.dumps(created, default=encode)), edited_rev)
     edited["entry"]["rating"] = 8
     forget(account.pk)
 

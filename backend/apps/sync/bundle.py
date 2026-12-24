@@ -11,8 +11,7 @@ import re
 import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
-from decimal import Decimal
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -23,6 +22,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync.models import MACHINE_NAME_PATTERN
+from shared.plain_json import encode
 
 FORMAT, VERSION = "pv-sync", 3
 MACHINE_FORMAT, MACHINE_VERSION = "pv-sync-machine", 1
@@ -82,15 +82,6 @@ def parse_bundle_file_name(name: str) -> tuple[str, int] | None:
 def parse_machine_file_name(name: str) -> str | None:
     match = _MACHINE_FILE.fullmatch(name)
     return None if match is None else match["machine"]
-
-
-def encode(value: object) -> object:
-    """JSON for values Django stores: ids and decimals as text, times as ISO 8601."""
-    if isinstance(value, UUID | Decimal):
-        return str(value)
-    if isinstance(value, datetime | date):
-        return value.isoformat()
-    raise TypeError(type(value).__name__)
 
 
 def _our_apps() -> set[str]:

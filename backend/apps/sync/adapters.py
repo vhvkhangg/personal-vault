@@ -4,8 +4,9 @@ Slices 2 and 3, The key (S5a)): the key store (Windows Credential Manager throug
 with a key as the passphrase), the key files and the sync folders in Google Drive for
 desktop, the finder of Google Drive's folder (Turning on from the page (S5b)), the power
 status that proposes a machine name, the database files, the lock that lets one program at a
-time use them and the end of this process (Restore from the app (S8)). Tests pass a fake key
-store, a fake cipher, a fake finder, a fake power status, a fake end and a temporary folder.
+time use them, the end of this process (Restore from the app (S8)) and the child process that
+reads a backup (Looking into a backup (S9a)). Tests pass a fake key store, a fake cipher, a fake
+finder, a fake power status, a fake end, a fake reader and a temporary folder.
 
 The ring holds one key per line: the keys the app made and, on a machine set up before
 S5a, an old passphrase line, kept so older files still open. Sealing takes a single key;
@@ -24,6 +25,7 @@ import os
 import re
 import sqlite3
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -43,6 +45,7 @@ import keyring
 from django.conf import settings
 from django.db import DEFAULT_DB_ALIAS, connection, connections
 from django.db.backends.sqlite3.base import DatabaseWrapper
+from django.db.migrations.loader import MigrationLoader
 from django.views.decorators.debug import sensitive_variables
 from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 
@@ -879,6 +882,72 @@ def prepare_restore(path: Path, *, machine: str) -> tuple[set[tuple[str, str]], 
 
 class ForeignBackup(Exception):
     """The database inside the file belongs to a different machine."""
+
+
+def migrations_here() -> set[tuple[str, str]]:
+    return set(MigrationLoader(None).disk_migrations)
+
+
+def is_from_newer_app(applied: Iterable[tuple[str, str]]) -> bool:
+    """Whether a database with these migrations was used by a newer app: one of them, of any app,
+    is not here. A whole app may be new, so an unknown one counts too."""
+    return not migrations_here().issuperset(applied)
+
+
+class BackupReader(Protocol):
+    def read(self, data: bytes) -> bytes:
+        """What `backup_copy.read_copy` answers for the database `data`; `BackupNotRead` when
+        there is no answer."""
+        ...
+
+
+class BackupNotRead(Exception):
+    """No answer: too slow, or failed. It never says why, since that may hold private text."""
+
+
+_BACKEND = Path(__file__).resolve().parents[2]
+# What Windows and Python need of ours. Never `PV_…`, or where the owner's folders are.
+_CHILD_NEEDS = ("SYSTEMROOT", "TEMP", "TMP")
+
+
+@dataclass(frozen=True)
+class ChildProcessReader:
+    """Reads a backup in a process of its own, so that neither the database in use nor any file
+    ever meets the unsealed copy: it goes in and comes out through pipes."""
+
+    program: Path = _BACKEND / "manage.py"
+    time_limit: timedelta = timedelta(minutes=2)
+
+    @sensitive_variables()
+    def read(self, data: bytes) -> bytes:
+        try:
+            child = subprocess.run(  # noqa: S603 - our own program, and no shell
+                [sys.executable, str(self.program), "read_backup_copy"],
+                env=self._environment(),
+                input=data,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=self.time_limit.total_seconds(),
+                creationflags=subprocess.CREATE_NO_WINDOW,
+                check=False,
+            )
+        except OSError, subprocess.TimeoutExpired:  # the latter holds the output
+            raise BackupNotRead from None
+        if child.returncode != 0:
+            raise BackupNotRead
+        return child.stdout
+
+    @staticmethod
+    def _environment() -> dict[str, str]:
+        ours = {name: os.environ[name] for name in _CHILD_NEEDS if name in os.environ}
+        return ours | {
+            "DJANGO_SETTINGS_MODULE": "config.settings.backup_copy",
+            "PYTHONUTF8": "1",
+            "PYTHON_KEYRING_BACKEND": "keyring.backends.null.Keyring",
+        }
+
+
+backup_reader: BackupReader = ChildProcessReader()
 
 
 @contextmanager

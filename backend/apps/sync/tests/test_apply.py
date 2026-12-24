@@ -50,6 +50,7 @@ from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
 from shared.ids import new_id
+from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client
 
@@ -328,9 +329,7 @@ def test_a_bundle_with_a_bad_timestamp_is_refused_and_changes_nothing(
         "created_at": created_at, "schema": bundle.local_schema(), "changes": [edit],
         "gives_up": None, "asks": {},
     }  # fmt: skip
-    sealed = adapters.seal(
-        gzip.compress(json.dumps(payload, default=bundle.encode).encode()), SECRET
-    )
+    sealed = adapters.seal(gzip.compress(json.dumps(payload, default=encode).encode()), SECRET)
     desktop.mkdir(parents=True)
     (desktop / bundle.bundle_file_name("laptop", 1)).write_bytes(sealed)
 

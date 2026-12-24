@@ -184,6 +184,8 @@ ignore_imports = [
     "apps.sync.services.apply -> apps.sync.bundle",
     # The conflict page shows this machine's version beside the other's (PRIVATE only).
     "apps.sync.selectors -> apps.sync.records",
+    # The child process that reads a backup gives every record of it (opened in PRIVATE only).
+    "apps.sync.backup_copy -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.bundle",
     # The entry chunk integration tests build synthetic incoming sync records.
