@@ -33,6 +33,11 @@ session-start hook prints it every time.
   4. the small S9b with the choice per field: only a record still here is taken back, as an ordinary edit that keeps its NSFW mark as it is now; a purged
      one is only shown. This replaces the larger S9b in `docs/plans/s9-old-version.md`;
   5. S10, one status line. The sample files (A9) wait until just before real use.
+- **Working through the night** (owner, 2026-12-24; for this night only):
+  - The choice per field (4 above) is built without waiting for the owner to approve its spec. Every field is preselected, so one button saves it all
+    and the owner changes only what they want: the version of the machine in use; NSFW if either version is; a list (names, tags) as one whole.
+  - Codex's quota runs out: go on with Claude's own reviewers, but that part stays off `main` until Codex has seen it.
+  - Something new that needs the owner, ask-first items included: write it down, go on with what does not depend on it, ask once in the morning.
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.
