@@ -65,7 +65,15 @@ can accept with "ok". Claims are labelled verified / inference / assumption / es
   needs two unusual things at once is fixed when that costs few or a medium number of tokens; otherwise it is noted as a
   known limit and does not count as "left". Where such a case can stop the app, a plain "thử lại" is enough: the owner
   accepts trying again once or twice, for rare cases only. Trying again helps nobody who does not notice, so a rare case
-  that loses data silently or shows NSFW is told to the owner before it is left.
+  that loses data silently or shows NSFW is told to the owner before it is left. Applied the same way each time (owner, 2026-12-24):
+  1. **Count the accidents.** Ordinary, so 0: Drive late or out of order, a machine off for weeks, both machines editing one record,
+     restoring any listed backup (whatever the reason), a PIN that ends while a page is open. Rare starts at 2.
+  2. **Silent loss or NSFW shown**: fixed at 0–1; at 2 or more fixed when small (about 20 lines, no new state) or by removing code,
+     else told to the owner.
+  3. **What the owner can see** (a message, wrong words): fixed at 0–1; at 2 or more its price includes the review round it causes,
+     so it is usually noted.
+  4. **Ask about the mechanism**: at a second rare finding on a part already patched, can its cause, or the part, go? A plan names the
+     real situation each part is for.
 
 ## Phase review (owner decision, 2026-11-25)
 

@@ -20,16 +20,19 @@ session-start hook prints it every time.
   its cost was reading new content, the context filled up 23 times).
 - **S9a, looking into a backup, done** (2026-12-24, `sync.md` → Looking into a backup): "Xem bản cũ" on the sync page and "Bản cũ" on every
   entry's page. Tried in a real browser: every state, the search and paging, a damaged and a cleared backup, no PIN, a lock in another tab.
-- **Next: S9b, taking one record back** (`docs/plans/s9-old-version.md`), in a new session: spec → the owner approves → Codex checks the plan → build.
-  Settled: a gone record comes back as a new one with a new id; one still here is an ordinary edit and keeps its NSFW mark as it is now; a
-  gone ledger entry is only shown. Still open there: a wallet's dates, tags on their entries, links that a delete emptied.
 - **A busy machine is not a damaged file, done** (2026-12-24, `sync.md` → Slice 2, Use cases): the opening is tried again for up to a minute, then
   the app says that the machine is busy; nothing is recorded as damaged, given up or left out of a restore.
 - **Nothing made with the PIN leaves after it ended, done** (2026-12-24, `privacy.md` → Mode of a request, "Asked again"): one check for every page, in the
   middleware. Known limit (owner, 2026-12-24: leave it): a lock pressed in another tab in the same moment as a new password or a second login can be undone
   (Django keeps the session's data or key there, so the late save opens the PIN again).
 - **No real use and no data before the whole project is done**, backend to frontend (owner, 2026-12-24; `PROJECT-BRIEF.md` §11). Rare bugs: `workflow.md` → Review protocol.
-- **Is backup and sync too much?** (owner, 2026-12-24): an audit writes `docs/plans/simplify.md`; the owner decides on it before S9b.
+- **Is backup and sync too much?** Audited; the owner took every default of `docs/plans/simplify.md` (2026-12-24). In this order, one at a time:
+  1. an NSFW picture shows without the PIN while its story waits as a conflict (`docs/plans/nsfw-waits.md`): **in progress**;
+  2. seal with a key pair instead of a passphrase (sync format, approved; no support for old files);
+  3. rehearse two machines with two data folders (A8 of S11);
+  4. the small S9b with the choice per field: only a record still here is taken back, as an ordinary edit that keeps its NSFW mark as it is now; a purged
+     one is only shown. This replaces the larger S9b in `docs/plans/s9-old-version.md`;
+  5. S10, one status line. The sample files (A9) wait until just before real use.
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.
