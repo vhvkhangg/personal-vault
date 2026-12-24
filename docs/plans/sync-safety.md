@@ -64,5 +64,5 @@ Vietnamese texts, no command, no `.env`. The commands stay for tests and emergen
 S1 C3, purged record, resend history (done) · S1b a copy with every push (done) · S2 C13, C6 (done) · S3 C1 (done) · S4 C2 (done) · S5 the key, turning on from a
 page, folder kept in the app (done) · S6a image keys in backups (done) · S6b pictures kept on each machine (done) · S7 C4, C9 (now N4 of
 `nsfw-only.md`, which also drops C13, C6 and the hides of C4) · S8 restore
-from the app (S8a one app at a time and a restore cut off (done), S8b the page) · S9 lấy lại bản cũ · S10 one status with the next step · S11 A9, A8. Codex reviews each
+from the app (S8a one app at a time and a restore cut off, S8b the page; both done) · S9 lấy lại bản cũ · S10 one status with the next step (and: a temporary folder that an antivirus holds must not turn a good backup into a problem, `backup.py`; a full disk at the start named as such) · S11 A9, A8. Codex reviews each
 while its plan lasts, S1–S4 first.

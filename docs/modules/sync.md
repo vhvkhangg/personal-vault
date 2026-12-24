@@ -804,6 +804,8 @@ a restart).
   for. No answer for 30 minutes counts as "no". Closing the browser or the window before "Khôi phục" changes no data.
 - Preparing may already keep the chosen folder, write a missing key file back and deliver a bundle that was waiting,
   as the command does: all three are what the app does by itself.
+- An update that cannot migrate the database stops the start with its message and does not offer a restore: an older backup
+  is the wrong cure for a broken update, and would drop what was not synced.
 - The command stays, for emergencies. No text of the page names a command or an option.
 - **One program at a time**: the app, the restore page and the command each hold a lock file in the data dir while they
   run; Windows frees it however they end. The port cannot tell: on Windows two servers can share one.
@@ -812,7 +814,9 @@ a restart).
 
 **Privacy.** The page has no login: the users are in the database that is missing or replaced (part of the design
 approved 2026-12-21). It answers on 127.0.0.1 only, refuses forms sent by other sites, and shows machine names,
-times, sizes and fixed messages, never a record. `/` and `/admin/` lead to it; every other path answers 404. After a
+times, sizes and fixed messages, never a record. `/` and `/admin/` lead to it; every other path but its own forms
+answers 404. Its server refuses a body over 64 KiB: a tab of the app that is still open could send a picture, which would lie
+unencrypted in a temporary file. After a
 restore the owner signs in with the account of the backup.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)

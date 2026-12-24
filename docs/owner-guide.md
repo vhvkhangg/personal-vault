@@ -356,35 +356,21 @@ hai máy kịp đồng bộ. App không tự chọn hộ anh.
 
 ## 6. Khôi phục từ bản sao lưu
 
-Khi nào: ổ cứng hỏng, cài lại Windows, hoặc lỡ tay làm hỏng dữ liệu.
+**Máy này → Khôi phục từ bản sao lưu**. Trên máy mới, hoặc khi file dữ liệu bị mất hay hỏng, trang đó tự mở
+khi anh chạy `scripts\start.cmd`. Trang tự chỉ từng bước.
 
-Trên máy mới, hoặc khi file dữ liệu đã hỏng, không cần bấm **Bật đồng bộ** trước: cài app và
-Google Drive, đợi Drive tải xong, rồi làm như dưới. Lúc đó danh sách có bản của mọi máy. Chọn bản
-của máy nào thì máy này trở thành máy đó, nên chỉ chọn máy đã hỏng hoặc không dùng nữa. Nếu app
-chưa thấy thư mục, thêm `--folder "G:\My Drive\PersonalVault"` (đường dẫn thật trên máy) vào cuối lệnh.
+**Thay một máy đã hỏng**: làm bước 1 của phần 1, đợi Google Drive tải xong, bỏ qua bước 2 và chạy luôn
+`scripts\start.cmd`. Chọn bản của máy nào thì máy này trở thành máy đó, nên chỉ chọn máy đã hỏng hoặc không dùng nữa.
 
-1. Tắt app. Xem các bản sao lưu của máy này:
-   ```powershell
-   scripts\restore.cmd --list
-   ```
-2. Đợi Google Drive báo `PV-Sync` đã đồng bộ xong, rồi khôi phục bản muốn dùng (ví dụ
-   bản hôm qua):
-   ```powershell
-   scripts\restore.cmd <tên-tệp>
-   ```
-   Kiểm tra ngày, gõ `yes`. App đặt bản sao lưu vào chỗ cũ, rồi tự lấy lại những gì máy
-   này đã gửi lên Drive sau lúc sao lưu. Thường chỉ mất những gì chưa kịp đồng bộ (khoảng
-   15 phút, ước lượng).
-3. Nếu app báo thiếu gói: đợi Drive rồi chạy lại. Nếu chắc chắn các gói đó đã mất hẳn,
-   chạy lại với `--give-up`; app ghi rõ bỏ những gói nào, máy kia gửi lại phần nó đã
-   nhận, phần còn lại mất.
-4. Mở app, đăng nhập, xem thử một mục anh nhớ chắc. Nếu app trống hay sai: tắt app; trong
-   thư mục dữ liệu (`%LOCALAPPDATA%\PersonalVault`) chuyển `vault.sqlite3` (cùng
-   `vault.sqlite3-journal`, `vault.sqlite3-wal`, `vault.sqlite3-shm` nếu có) ra chỗ khác, rồi đổi tên
-   `vault.sqlite3.before-restore-<thời-điểm>` thành `vault.sqlite3` (và các tệp
-   `-journal`, `-wal`, `-shm` đi kèm nếu có). Mở app lại: anh có lại dữ liệu trước lúc khôi phục.
+**Muốn quay lại dữ liệu trước lúc khôi phục**: tắt app; trong thư mục dữ liệu (`%LOCALAPPDATA%\PersonalVault`) chuyển
+`vault.sqlite3` (cùng `vault.sqlite3-journal`, `vault.sqlite3-wal`, `vault.sqlite3-shm` nếu có) ra chỗ khác, rồi đổi tên
+`vault.sqlite3.before-restore-<thời-điểm>` thành `vault.sqlite3` (và các tệp `-journal`, `-wal`, `-shm` đi kèm nếu
+có). Mở app lại.
 
-**Diễn tập** mỗi phase lớn một lần: **Sao lưu ngay**, rồi làm 1–4 với bản vừa tạo.
+**Nếu trang khôi phục không mở được**: tắt app, chạy `scripts\restore.cmd --list` để xem các bản sao lưu, rồi
+`scripts\restore.cmd <tên-tệp>`.
+
+**Diễn tập** mỗi phase lớn một lần: **Sao lưu ngay**, khôi phục bản vừa tạo, rồi xem thử một mục anh nhớ chắc.
 
 ## 7. Quên mật khẩu, PIN
 
