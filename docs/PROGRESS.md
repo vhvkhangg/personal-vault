@@ -17,9 +17,19 @@ session-start hook prints it every time.
   slices S1–S11, S1–S6 done 2026-12-22;
   **now first: only NSFW is hidden** (owner, 2026-12-22), design `docs/plans/nsfw-only.md` approved;
   N1, N2, N3 (one rule, the admin without the PIN, separate collections, the NSFW section in the API) and N4 (restore without the old
-  database, picture keys and rare cases) done 2026-12-23; S8 (one app at a time, a restore cut off, restore from the app) done 2026-12-24; **now: stop before S9, the owner wants to add to it first** (owner, 2026-12-24; draft: `s9-old-version.md`, whose way of writing back Codex refuted: redesign it, S9a look and compare, S9b take back), then S9 to S11 of `sync-safety.md` and the choice per field in a conflict) → 5. the
+  database, picture keys and rare cases) done 2026-12-23; S8 (one app at a time, a restore cut off, restore from the app) done 2026-12-24; **now: "Before S9" below**, then S9 (draft: `s9-old-version.md`, whose way of writing back Codex refuted: redesign it, S9a look and compare, S9b take back) to S11 of `sync-safety.md` and the choice per field in a conflict) → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
+- **Before S9** (what the owner said on 2026-12-24), in this order:
+  1. Look at https://github.com/RinDig/icm-architect: what it is, and what is worth taking over here. Propose; the owner decides.
+  2. Tokens: the owner feels that Claude's quota went faster on 2026-12-23 and 24 and does not know whether that was useful work or a
+     fault. Find out where they went. Then audit the instructions (`CLAUDE.md`, `AGENTS.md`, rules, skills, hooks) for what
+     contradicts, is outdated or repeated; the owner read of `/doctor prompt-audit` for this (not checked: whether it exists).
+  3. Test runs of the app: allowed by the owner until the backend and the UI are both finished, since there is no real data before that.
+     Hard rule 3 in `AGENTS.md`, `.claude/rules/privacy.md` and the guard hook still forbid it: settle that change with the owner
+     first, then try S8 (the start, the restore page, the way back).
+  4. For `CLAUDE.md` → The loop, not written there yet: the implementer runs on Sonnet 5.6 or Opus 5.6, whichever fits the task, effort and
+     ultracode free to choose; Codex always on GPT-6.3-Astra, effort free to choose; offer the owner a new session when one gets long.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;
   `CLAUDE.md` → The loop).
 - The desktop is the main development machine (owner, 2026-12-21); its tools, dev data
