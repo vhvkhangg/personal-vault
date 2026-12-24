@@ -191,6 +191,11 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
   (format, version and schema checked; a wrong passphrase or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
+- **A busy machine is not a damaged file** (2026-12-24): age times this machine at every opening and refuses a file that
+  looks too slow to open, which a busy moment is enough for. The cipher adapter tries that one refusal again for up to 60 s; a wrong
+  key and a damaged file are still told at once. After 60 s: "Máy đang quá bận nên chưa mở được tệp đã khóa. Đợi một lát rồi
+  thử lại." (owner, 2026-12-24). Nothing is then recorded as damaged, missing a key or lost; a sync takes it up again at the next one, a
+  restore stops before it installs anything, also when only an image key of the old database could not be opened.
 
 ### Privacy
 - A bundle holds every record, PRIVATE ones and the trash included (full two-way sync,
@@ -656,11 +661,12 @@ minutes, estimate).
 ### A backup
 1. `VACUUM INTO` a temporary file in the data dir (a consistent copy while the app
    runs), then `PRAGMA integrity_check` on the copy; not "ok": stop with a problem.
-2. gzip, seal with the passphrase (the slice 2 cipher), write
+2. gzip, seal with the passphrase (the slice 2 cipher), open the sealed bytes again in memory and compare them with the
+   copy (a busy machine: no file is written), then write
    `PV-Backup\<machine>-<YYYYMMDD>-<HHMMSS>.bak.age` (local time) the slice 3 way:
    temporary name, then rename, never replacing a file. Delete the temporary copy.
-3. Check the new file: open it with the passphrase, unzip, compare its SHA-256 with the
-   copy. Only then record it (`Machine.last_backup_at`, its file name) and prune. A
+3. Check the new file: read it back and compare it with the sealed bytes, byte for byte.
+   Only then record it (`Machine.last_backup_at`, its file name) and prune. A
    file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
   included). The sealed image keys are in it; the pictures are not ([media.md](media.md) → Keys in the
