@@ -18,8 +18,8 @@ session-start hook prints it every time.
   small gaps it showed are closed and tried the same way (S8c, `sync.md` → Nothing left to guess).
 - **Tokens, to check**: measure the implementer again after a few jobs with the reading rule of 2026-12-24 (22 jobs before it: 56% of
   its cost was reading new content, the context filled up 23 times).
-- **Then S9** in two slices: S9a look and compare (reads only), S9b take back. Draft: `docs/plans/s9-old-version.md`; Codex refuted
-  its way of writing back, so redesign it and let Codex check the plan again.
+- **S9a, looking into a backup** (`sync.md` → Looking into a backup): approved by the owner 2026-12-24, design checked twice by Codex
+  (`docs/plans/s9-old-version.md`, S9b included). Two jobs: a1 reading a backup (`docs/plans/s9a1-read-a-backup.md`, **implementing**), then a2 comparing and the pages.
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.

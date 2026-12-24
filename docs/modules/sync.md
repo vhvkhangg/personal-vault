@@ -574,8 +574,7 @@ primary name ("(chưa có ở máy này)" when missing here), another link as th
 first of `name`, `name_vi`, `code` (a currency or a country reads its Vietnamese name), else
 the id. A
 child row reads "Tên: Mèo · Tên chính: Có"; rows are joined by " | ".
-Known limit: an amount shows in the currency's smallest unit (150000 for 1 500.00 USD);
-sync does not know currencies, and amounts in VND read as they are.
+An amount reads as money with its currency ("1 500.00 USD"), as each module registers it (with S9a).
 
 ### Messages
 | Case | Text |
@@ -863,6 +862,75 @@ Found by trying S8 in a real browser. All texts are fixed; none counts or names 
     keys is told: "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; nếu vẫn thiếu, chép
     các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
 - **"Sao lưu ngay" answers** "Đã sao lưu xong. Đợi Google Drive tải lên xong rồi hãy tắt máy."; a failure shows as before.
+
+### Looking into a backup (S9a of `docs/plans/sync-safety.md`)
+The owner sees what one record looked like on an earlier day, or what is gone or different since. It only shows;
+taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup holds NSFW entries too.
+
+**How the owner uses it**
+1. *A mistake noticed today.* The review of the story "Mèo" was overwritten. On its page: "Bản cũ", then "20/12/2026 08:15". The page shows both
+   versions side by side, "Nhận xét" coloured; the owner copies the old text back into the story.
+2. *Something is gone.* The owner cannot find a film. On Đồng bộ: "Xem bản cũ", a day, then the list "Đã mất": the film is there, "Xem" shows all it held.
+
+**The pages** (admin; fixed titles)
+- **Đồng bộ page**: the link "Xem bản cũ", after "Khôi phục từ bản sao lưu". **Page of an entry** (story, film, person…): the button "Bản cũ". Both also
+  show without the PIN and then ask for it, and lead on to where the owner was going.
+- **"Bản cũ"**: this machine's backups, newest first, each by its time ("20/12/2026 08:15"; of two made in one minute only the newer). Above them: "Chọn một
+  bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu. Trang này chỉ để xem, không thay đổi gì. Mở một bản sao lưu mất vài giây." From an entry: "Chọn một bản sao lưu để so “Mèo” khi đó với bây
+  giờ. …" (the rest is the same) and each time leads to that entry's comparison. None yet: "Máy này chưa có bản sao lưu nào. Bấm “Sao lưu ngay” ở trang Đồng bộ."
+- **The list** for one backup: "So với lúc 20/12/2026 08:15: 3 mục đã mất, 1 mục trong thùng rác, 25 mục đã đổi. Mục thêm sau lúc đó không nằm ở đây." Columns "Tình trạng" ("Đã mất",
+  "Trong thùng rác", "Đã đổi"), "Loại", "Tên", and "Xem". In that order of state, entries (story, film…) before other records, then by name; 50 a page
+  ("Trang trước", "Trang 1/2", "Trang sau"). A field "Tìm theo tên" (example "ví dụ: Mèo") with "Tìm" and "Bỏ tìm".
+  The name is the one in the backup; the search looks at every name the entry had then or has now, without minding capitals.
+  Nothing differs: "Không có gì khác: mọi thứ khi đó vẫn còn nguyên." Nothing found: "Không có mục nào tên như vậy trong các mục đã mất hoặc đã đổi."
+- **One record**: its kind and name, one sentence on its state, and the table "Trường", "Lúc 20/12/2026 08:15", "Bây giờ", as on the conflict page (What
+  the page shows), different rows coloured, line breaks kept.
+
+| State | Sentence |
+|:---|:---|
+| gone | Mục này không còn trên máy này. |
+| gone, and others beside it | … Đi cùng nó và cũng không còn: Ảnh: 3 · Người tham gia: 2. |
+| in the trash now, not then | Mục này đang ở trong thùng rác. |
+| changed | Các dòng tô màu là chỗ khác nhau. |
+| equal | Nội dung khi đó giống hệt bây giờ. |
+| here, not in the backup | Khi đó chưa có mục này. |
+
+  Below: "Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào mục đang có." (gone: "…, hãy chép nó vào một mục mới."), and "Quay lại".
+  Before it, when the backup has the NSFW mark and the entry here has not: "Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước khi chép nội dung
+  cũ vào." Gone, and NSFW in the backup: "Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới."
+
+**What counts as different**
+- The content the page shows, not the `rev`: a story edited and edited back is equal. "Cập nhật lúc" alone does not count, nor the time something went into the
+  trash, nor the place of a credit or a collection item: taking one item out moves all the later ones.
+- What belongs to a gone record and is gone too (its pictures, credits, collection places) is counted on its page, not listed on its own, unless it was
+  deleted on its own before.
+- A record without a name of its own reads as the entries it links, then its date: "Mèo – Nguyễn Văn Thử", "Ví thử – 18/12/2026".
+- A linked record that is gone now reads "Tên (đã mất)". An amount reads as money: "1 500.00 USD".
+- Known limit: a picture is named with its size and day, not shown.
+
+**Opening a backup.** A separate process reads the unsealed copy in memory and ends; it never opens the database in use, and no unsealed file is
+written. What was read stays in the app's memory until 10 minutes after its last use, so the next pages open at once.
+Meanwhile sync and backups go on; opening the restore page or changing the folder answers "Đang đồng bộ; thử lại sau ít giây."
+
+| Case | Text, on the page the owner came from |
+|:---|:---|
+| Sync is not on | Máy này chưa bật đồng bộ: bấm “Bật đồng bộ” ở trang Đồng bộ. |
+| The folder is gone or unreadable | Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại. |
+| The backup was cleared meanwhile | Bản sao lưu này không còn: app chỉ giữ một số bản cũ. Chọn một bản khác. |
+| It does not open | Không mở được bản sao lưu: file hỏng hoặc thiếu chìa khóa. |
+| Its database is damaged | Bản sao lưu này bị hỏng. Chọn một bản khác. |
+| Another machine's | Bản sao lưu này không phải của máy này. |
+| From a newer app | Bản sao lưu dùng phiên bản app mới hơn; hãy cập nhật app trước. |
+| Another one is being opened | Đang mở một bản sao lưu; thử lại sau ít giây. |
+| Too long, or any other failure | Chưa đọc được bản sao lưu này. Thử lại, hoặc chọn một bản khác. |
+
+**Privacy.** Without the PIN every page and every search leads to the PIN page before anything is read, whether the backup or the record exists or not.
+The services refuse any mode but PRIVATE as well. Addresses hold the backup's time, the kind of record and its id; the search
+goes in a POST body. No name in a title, a message or a log; error reports hide the values. The mode is asked again when the page is ready, so locking in another tab
+meanwhile gives the PIN page.
+
+Decisions (owner, 2026-12-24): what is gone with a record is counted on that record's page; the last update and the place in an order do not count as
+a change; "Bản cũ" shows on every entry's page, with and without the PIN; a deleted ledger entry can be looked at but not taken back in S9b.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the
