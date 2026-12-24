@@ -15,8 +15,9 @@ Follow `docs/workflow.md` → Review protocol.
    frontend included. Give each only: the patch path, the folder it applies to
    (`~/pv-agent/repo` for a job), the spec and plan paths, and the check command. In a
    second or third round: also the findings file and the patch of the round before
-   (`work-<n>.patch` beside `work.patch`), to judge the fixes first; the same reviewer,
-   resumed, already knows the code.
+   (`work-<n>.patch` beside `work.patch`), to judge the fixes first. Use a fresh reviewer; resume
+   the old one only within 5 minutes, after that its whole context is paid for again. A round that
+   changes only tests needs no reviewer, only your own read and the gate (owner, 2026-12-24).
    Run `/migration-review` yourself if migrations changed. Check the tests cover every
    rule the plan lists.
    Also ask Codex, for every slice (owner, 2026-12-23; `xhigh` for sync, restore, privacy or money):

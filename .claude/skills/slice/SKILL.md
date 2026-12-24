@@ -2,7 +2,6 @@
 name: slice
 description: Prepare one feature slice (spec → owner approval → plan), then run /implement.
 argument-hint: "[module] [slice name]"
-disable-model-invocation: true
 ---
 
 Prepare the slice **$ARGUMENTS** following `docs/workflow.md`. Read only the docs you

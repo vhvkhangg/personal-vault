@@ -267,6 +267,7 @@ def test_shell_reads_of_real_data_ask(guard: Guard) -> None:
         "uv run pytest",
         "git add scripts/start.cmd",
         "git diff -- scripts/start.cmd",
+        "cmd /c scripts\\try.cmd",  # the real launcher, on data of its own
         "rg config.settings.prod docs",
         "git add backend/apps/reader/ideaverse.py",
         "mkdir backend/apps/reader/tests/fixtures/ideaverse",

@@ -1,6 +1,6 @@
 ---
 name: check
-description: Run the single quality gate (format, lint, types, import contracts, migrations, tests, coverage, dependency audit). Use before reporting any work as done and before every commit.
+description: Run the single quality gate (format, lint, types, import contracts, migrations, tests, coverage, dependency audit). Use before reporting any work as done and before every commit that touches more than docs.
 ---
 
 Run:
