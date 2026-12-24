@@ -192,8 +192,9 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   (format, version and schema checked; a wrong passphrase or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
 - **A busy machine is not a damaged file** (2026-12-24): age times this machine at every opening and refuses a file that
-  looks too slow to open, which a busy moment is enough for. The cipher adapter tries that one refusal again for up to 60 s; a wrong
-  key and a damaged file are still told at once. After 60 s: "Máy đang quá bận nên chưa mở được tệp đã khóa. Đợi một lát rồi
+  looks too slow to open, which a busy moment is enough for. The cipher adapter tries that one refusal again for up to 60 s, and once it has given up,
+  each opening within the next 10 s only once, so a page of many pictures waits a minute in all. A wrong key and a damaged file are
+  still told at the first other answer (age has one error type: the refusal is known by its text, a damaged file by a work factor above 22). After 60 s: "Máy đang quá bận nên chưa mở được tệp đã khóa. Đợi một lát rồi
   thử lại." (owner, 2026-12-24). Nothing is then recorded as damaged, missing a key or lost; a sync takes it up again at the next one, a
   restore stops before it installs anything, also when only an image key of the old database could not be opened.
 

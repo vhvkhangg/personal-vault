@@ -229,8 +229,8 @@ says so (these texts with the PIN; without it the ones under Privacy):
    dọn bớt ổ đĩa, app sẽ tự tải tiếp." Uploading and viewing go on as usual.
 4. **The key file was deleted.** `PV-Media\keys` was emptied by mistake. The pictures still open, and the next
    sync with something to send, or the next backup, puts the file back.
-5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải hoặc thiếu
-   chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải, máy đang bận
+   hoặc thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới." (owner, 2026-12-24)
 6. No image at all: "Ảnh: chưa có ảnh nào." and no second line. Sync not turned on yet: neither line.
 
 ### Why the app keeps the pictures itself
@@ -308,6 +308,8 @@ its lines.
 - The numbers count NSFW images too, so without the PIN there are none: "Ảnh: đã giữ đủ trên máy này." / "Ảnh: còn ảnh chưa có trên
   máy này. App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng." (or the low-disk sentence), and "Chưa sao lưu được chìa khóa
   của một số ảnh: …" with its reason.
+- Opening a picture can take a minute on a busy machine: with the PIN, the app asks again whether it still holds before it sends
+  the picture or an error about it, and otherwise answers as the closed NSFW section does (403).
 - Every picture still goes through `get_media` first; where its bytes come from changes no answer for a
   hidden id (the same 404).
 - Names here carry ids only; logs carry ids and error types, never a path or a key.

@@ -23,8 +23,8 @@ session-start hook prints it every time.
 - **Next: S9b, taking one record back** (`docs/plans/s9-old-version.md`), in a new session: spec → the owner approves → Codex checks the plan → build.
   Settled: a gone record comes back as a new one with a new id; one still here is an ordinary edit and keeps its NSFW mark as it is now; a
   gone ledger entry is only shown. Still open there: a wallet's dates, tags on their entries, links that a delete emptied.
-- **A busy machine refuses a good sealed file** (found 2026-12-24): age times the machine at each opening, so a good backup can read as "file hỏng
-  hoặc thiếu chìa khóa", and `test_backup.py` can fail once in a gate run. Nothing is lost. Being fixed in a session of its own.
+- **A busy machine is not a damaged file, done** (2026-12-24, `sync.md` → Slice 2, Use cases): the opening is tried again for up to a minute, then
+  the app says that the machine is busy; nothing is recorded as damaged, given up or left out of a restore.
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.
