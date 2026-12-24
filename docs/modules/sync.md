@@ -574,7 +574,7 @@ primary name ("(chưa có ở máy này)" when missing here), another link as th
 first of `name`, `name_vi`, `code` (a currency or a country reads its Vietnamese name), else
 the id. A
 child row reads "Tên: Mèo · Tên chính: Có"; rows are joined by " | ".
-An amount reads as money with its currency ("1 500.00 USD"), as each module registers it (with S9a).
+An amount reads as money with its currency ("1500.00 USD"), as its module registers it (with S9a).
 
 ### Messages
 | Case | Text |
@@ -719,7 +719,8 @@ and Codex never run it (the guard hook refuses it).
 - `restore_backup <file name>`: refuses while the app or another restore runs,
   when this machine's later bundles are missing or unreadable (see below), when the
   file is another machine's, when it does not open with this machine's passphrase, fails the
-  integrity check, or has migrations this app does not know (a newer app); each with a
+  integrity check, or has migrations this app does not know, of any app (a newer app; whoever
+  removes an app or a migration one day must keep its name known here, or older backups no longer open); each with a
   fixed message and nothing changed. Otherwise it unseals the backup into a temporary
   folder and catches up there from this machine's later bundles (below), then shows the
   backup's date and asks for "yes", then:
@@ -895,7 +896,8 @@ taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup h
 | equal | Nội dung khi đó giống hệt bây giờ. |
 | here, not in the backup | Khi đó chưa có mục này. |
 
-  Below: "Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào mục đang có." (gone: "…, hãy chép nó vào một mục mới."), and "Quay lại".
+  Below: "Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào mục đang có." (gone: "…, hãy chép nó vào một mục mới."), then the links "Mở mục này"
+  (when it is here and not in the trash), "Chọn bản sao lưu khác" and "Xem mọi chỗ khác của bản này". "Xem" in the list opens a new tab, so the list stays as it was.
   Before it, when the backup has the NSFW mark and the entry here has not: "Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước khi chép nội dung
   cũ vào." Gone, and NSFW in the backup: "Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới."
 
@@ -905,7 +907,7 @@ taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup h
 - What belongs to a gone record and is gone too (its pictures, credits, collection places) is counted on its page, not listed on its own, unless it was
   deleted on its own before.
 - A record without a name of its own reads as the entries it links, then its date: "Mèo – Nguyễn Văn Thử", "Ví thử – 18/12/2026".
-- A linked record that is gone now reads "Tên (đã mất)". An amount reads as money: "1 500.00 USD".
+- A linked record that is gone now reads "Tên (đã mất)". An amount reads as money, in the form a field accepts: "1500.00 USD", "45000 VND".
 - Known limit: a picture is named with its size and day, not shown.
 
 **Opening a backup.** A separate process reads the unsealed copy in memory and ends; it never opens the database in use, and no unsealed file is

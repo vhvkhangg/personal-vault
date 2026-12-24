@@ -23,7 +23,7 @@ Looking into a backup (S9a). Redesigned 2026-12-24: Codex refuted two ways of wr
   any app** (`_check_schema` lets one of a wholly new app through: one shared function fixes both); migrates; prints one JSON object: the problem
   (damaged, newer), or the owner (name, id) and `[[entity, id, record], …]` from `sync.records.every_record()`, which wraps a batched
   `vault.internal.every_record()` (one query per table). The ids of each synced table are read before migrating too: a record that a migration
-  added to a table already there is left out (vault 0019 makes a tag group under a fixed id). A failure is an exit code, never an error's text.
+  added to a table already there is left out (vault 0019 makes a tag group under a fixed id), and a seed (`SEED_REV`) of a table that is new too. A failure is an exit code, never an error's text.
 - `sync/services/open_backup.py`:
   - `own_backups(*, mode) -> list[BackupFile]`: this machine's, newest first, by name only.
   - `open_backup(at, *, mode, now) -> OpenBackup` (`at`: the stamp in the file's name; result: local time and
