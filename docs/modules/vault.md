@@ -228,7 +228,7 @@ for groups and tags come with Phase 5.
 ### Privacy
 A tag used only on NSFW stories can say something by its name (owner's rule: only NSFW is hidden, 2026-12-22). So in PUBLIC mode:
 - A tag is left out when it sits on an NSFW entry (live or in the trash) and on no visible one. A tag used nowhere shows with count 0 on the machine
-  that made it (its outbox has a change of that tag), so a new tag does not seem lost; one from the other machine is left out until a visible entry uses it (owner, 2026-12-24). Counts count visible entries only. A group is left out only when it has tags and all of them are.
+  that made it (its outbox has the change that created it; a built-in tag counts as made on both), so a new tag does not seem lost; one from the other machine is left out until a visible entry uses it (owner, 2026-12-24). Counts count visible entries only. A group is left out only when it has tags and all of them are.
 - A left-out tag or group answers like an unknown id everywhere (filter, tagging, management). Tag ids travel in the
   query string (UUIDs only, never names).
 - An entry's tags are read through its entry (hidden entry → 404).

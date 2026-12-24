@@ -419,11 +419,14 @@ bundle is still checked before anything is written:
 conflict, and it is NSFW on the laptop from then on, so the story and the picture are hidden without the PIN. The laptop's own edit is kept, and the owner still chooses a version.
 - When a bundle brings a version of an entry marked NSFW (anything but a plain "no" counts), the entry is here without the mark and that version cannot apply, whatever the
   conflict, the entry here gets the mark and nothing else, with no new rev: a choice made on the other machine meanwhile must still apply here.
+  The same when this machine already has that very version (its rev) without the mark, and when a bundle writes an earlier, unmarked version while a marked one still waits.
+- Since the rev stays, a page that was open before is told apart by the mark too: the entry's form and the conflict page then answer with their stale text and write nothing.
 - "Giữ bản máy này" keeps this machine's version with the mark, as the page shows it; "Lấy bản máy kia" gives theirs.
 - Only when a bundle is applied, not when a held record is tried again: a mark the owner takes off here stays off until the other machine sends that entry marked again.
-- Tags: `vault.md` → a tag used nowhere shows without the PIN only on the machine that made it.
+- Tags: `vault.md` → a tag used nowhere shows without the PIN only on the machine that made it. So a conflict about a tag that is not here (its name taken, its group missing) needs the PIN too.
 - Rejected: holding back everything that names the entry until the choice. The other machine's delete, a restore, or one tag on two waiting stories each broke it.
-- Known limit: a restored older backup shows an entry as it was then until the bundle with the mark is there, and what was added to it since shows too.
+- Known limit: a restored older backup shows an entry as it was then until the bundle with the mark is there, and what was added to it since shows too. A tag of the other
+  machine that this one sent back after a restore counts as made here.
 
 ### A delete says what it took (C1 of `docs/plans/sync-safety.md`; owner, 2026-12-21)
 A delete takes other records with it (an entry's images, a person's relationships). One the

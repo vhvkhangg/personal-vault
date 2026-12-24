@@ -8,26 +8,39 @@ new group; the laptop, not synced yet, edits the story. After the laptop's sync 
    changes, and the conflict stays for the owner. The filter that exists then hides the entry and all that belongs to it. "Giữ bản máy này" keeps this machine's version with the mark, as
    the page shows it; "Lấy bản máy kia" gives theirs. No new rev: a choice already made on the other machine must still apply here. Only when a bundle is applied, never on a retry, so a mark
    the owner takes off here stays off until the other machine changes the entry again.
-2. **A tag used nowhere shows without the PIN only on the machine that made it** (its outbox has a change of that tag), or once a normal entry uses it. A group follows its tags, as now.
+2. **A tag used nowhere shows without the PIN only on the machine that made it** (its outbox has the change that created it), or once a normal entry uses it. A group follows its tags, as now.
 
 Rejected: holding back everything that names the entry until the conflict is settled. Codex found eight ways it breaks (the other machine deletes the story; a restore; two stories
 waiting for one tag), most from the holding itself. The rule above was tried on two machines with patches: both choices on either machine, and a purge on the desktop.
 
-## Change (about 40 lines)
-- `vault/replica.py`: `mark_nsfw(entity_id)`: sets the mark without a new rev and updates the indexes as `write_received` does.
-- `sync/services/apply.py`, `_apply_bundle_with`: after `_apply_items`, before the branch that leaves an own conflict in its slot, call it for each `vault.entry` item that is a conflict, is an
-  upsert and whose `nsfw` is not `False`. Not in `_retry_pass`.
-- `vault/selectors/tags.py`, `_visible_tags`: rule 2 in the one place that decides.
+## Read
+`docs/modules/sync.md` → "An NSFW mark does not wait", "One item: the rule", "Pages without the PIN", Slice 5 → "One resolution: the rule"; `docs/modules/vault.md` → the "Privacy" part on tags;
+`.claude/rules/privacy.md`, `backend.md`, `testing.md`. Only the functions named here.
 
-## Tests first (`sync/tests/test_nsfw_sync.py`, `vault` tag tests; PRIVATE as positive control)
+## Change (about 60 lines)
+- `vault/replica.py`: `mark_nsfw(entity_id)`: sets the mark on an entry that has none, with no new rev, and updates the indexes as `write_received` does.
+- `sync/services/apply.py`, `_apply_bundle_with`, after the loop that records the outcomes, in the same transaction, for each `vault.entry` upsert of the bundle that is not `STALE`: mark the
+  entry when (a) the item's own version is marked (`nsfw` is not `False`) and its outcome is `CONFLICT` or `SKIP`, or (b) an open conflict left on the entry holds a marked version.
+  (a) must also reach the items whose recording is skipped because an own conflict keeps the slot. Not in `_retry_pass`.
+- `vault/selectors/tags.py`, `_visible_tags`: rule 2 in the one place that decides. Made here = a change of that tag with no `base_rev`, or a built-in one (its rev is `SEED_REV`, or a change is based on it).
+- `sync/selectors.py`, `_apart_from_nsfw`: an upsert conflict on a tag that is not here is hidden.
+- Stale pages: `vault/admin_kit.py` `record_token` also hashes `nsfw`; `Seen` in `sync/services/resolve.py` also carries the mark shown here (`admin.py` puts it in the form), checked with the revs.
+
+No migration, no change of the bundle format, no new conflict kind.
+
+## Tests first (`sync/tests/test_nsfw_sync.py`, `vault` tag and admin tests; PRIVATE as positive control)
 1. The example: on the laptop PUBLIC lists no story, picture, credit, tag, group or conflict; the search and the AI's chunks do not have it; PRIVATE has all, with the laptop's own edit intact.
 2. Each choice on the laptop, and each on the desktop before the laptop has seen anything: both machines end equal, no conflict left, nothing new asked.
 3. The desktop purges the story while the laptop waits: nothing shows in PUBLIC on the laptop.
-4. After a restore, with an own conflict in the slot, a marked version from the other machine still marks the entry.
-5. The mark taken off on the laptop while the conflict waits: the next sync without news leaves it off.
-6. An unused tag from the other machine: hidden in PUBLIC, there in PRIVATE; shown once a normal entry has it; one made here shows.
-7. Existing tests that say a waiting mark shows nothing change only where rule 1 changes them; name each in the report.
+4. An own conflict keeps the slot (after a restore) and a marked version comes from the other machine: marked here.
+5. The same rev comes with the mark while the entry here has none: marked here.
+6. A marked version waits, then an earlier unmarked version of the other machine applies: still marked.
+7. The mark taken off on the laptop while the conflict waits: a sync without news of that entry leaves it off.
+8. A form of the story and a conflict page, both opened before the mark came: saving or choosing writes nothing, says the stale text, and the mark stays.
+9. An unused tag from the other machine: hidden in PUBLIC, there in PRIVATE, also after a rename here; shown once a normal entry has it. One made here shows; a built-in one shows, renamed or not.
+10. A new tag held because its name is taken here, or its group is missing: its conflict is in no PUBLIC list or page (404), and "Có xung đột trong mục NSFW…" shows.
+11. Existing tests change only where these rules change them; name each in the report.
 
 **Checks:** `uv run pytest -n auto -q backend/apps/sync backend/apps/vault`, then `uv run python scripts/check.py --fast`.
-**Known limit:** after a restore of a backup from before the mark, the entry and what is added again show until the other machine's bundle is there (as any mark until the next sync).
-**Done when** the tests pass, the gate is green, and P1 of the audit's probe prints 0.
+**Approved:** both rules (owner, 2026-12-24). Nothing on the ask-first list besides them: stop if something would be.
+**Done when** the tests pass, the gate is green, and the audit's probe of the leak prints 0.
