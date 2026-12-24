@@ -58,7 +58,7 @@ what a request may show then depends on its path (`PrivacyModeMiddleware`, N3c, 
 - Missing, malformed or expired values give PUBLIC.
 - **Asked again**: the mode is decided when a request starts, so for a request in PRIVATE mode the middleware asks the stored session once more when the answer
   is ready. If the PIN ended meanwhile (the lock or a logout in another tab, the 10 minutes), nothing of that answer is sent, not even an error: the section gives its 403, any
-  other page leads to the PIN page and from there on (after a save to where the save led, so nothing is entered twice). What was written stays written. An answer whose body is made while it is sent
+  other page leads to the PIN page and from there on (after a save to where the save led, or for a new entry to its list, so nothing is entered twice and no new id is told). What was written stays written. An answer whose body is made while it is sent
   would escape this, so with the PIN it is refused. A message made with the PIN shows only with the PIN (`users/message_storage.py`).
 - The PIN is hashed with Argon2, separate from the login password, with an attempt limit.
 

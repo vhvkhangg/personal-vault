@@ -145,7 +145,7 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
   Typing in an admin form pings the server at most once a minute, so the server's
   timer follows real keypresses;
 - asks again when an answer made in PRIVATE mode is ready ([privacy.md](../privacy.md) → Mode of a request, "Asked again"); not for a request that gave its own session
-  a new key (lock, logout, login, a new password or PIN), whose answer holds no record;
+  a new key (lock, a new password or PIN), which only leads on to a fixed page. The page after a logout is made without the PIN;
 - adds `Cache-Control: no-store` to every response for a logged-in user.
 
 ### Use cases (services)

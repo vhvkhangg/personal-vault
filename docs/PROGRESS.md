@@ -25,6 +25,9 @@ session-start hook prints it every time.
   gone ledger entry is only shown. Still open there: a wallet's dates, tags on their entries, links that a delete emptied.
 - **A busy machine is not a damaged file, done** (2026-12-24, `sync.md` → Slice 2, Use cases): the opening is tried again for up to a minute, then
   the app says that the machine is busy; nothing is recorded as damaged, given up or left out of a restore.
+- **Nothing made with the PIN leaves after it ended, done** (2026-12-24, `privacy.md` → Mode of a request, "Asked again"): one check for every page, in the
+  middleware. Found with it, still open and rare: a lock pressed in another tab in the same moment as a new password or a second login can be undone
+  (Django keeps the session's data or key there, so the late save opens the PIN again).
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.
