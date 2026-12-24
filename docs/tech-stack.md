@@ -64,5 +64,4 @@ Checked on PyPI 2026-11-25. All support Python 3.14.
 |:---|:---|:---|:---|:---|
 | Antigravity CLI (owner tool) | 1.6.1 | installed, `antigravity.google/docs` | 2026-12-21 | An implementer, run by `scripts/implement.py`. Its Windows sandbox needs Windows 11 24H2 or later. It updates itself; the script checks the barriers again after each update |
 | Claude Code CLI (owner tool) | 2.1.354 | installed, `code.claude.com/docs` | 2026-12-22 | Plans and reviews; also an implementer, run headless by `scripts/implement.py` (needs 2.1.295 or later for hooks that block when they fail). It updates itself; the barriers are checked again after each update |
-| Serena MCP | 2.1.0 | PyPI `serena-agent` | 2026-12-21 | `.mcp.json` starts `serena`; on each machine: `uv tool install -p 3.13 serena-agent==2.1.0` (the README's command). Latest stable, released 2026-10-19 |
 | Context7 MCP | remote, unpinned | `upstash/context7` README | 2026-11-25 | `.mcp.json`, `https://mcp.context7.com/mcp`, no API key. Sends only library names and topics |

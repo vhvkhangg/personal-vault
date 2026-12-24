@@ -1,9 +1,8 @@
 # Workflow
 
 How work is done in this repo. Summary and roles in [AGENTS.md](../AGENTS.md); owner
-decisions in [PROJECT-BRIEF.md §11](PROJECT-BRIEF.md). Superpowers is the process engine
-with three overrides: questions are batched, work happens on `main`, plans and specs live
-in `docs/plans/` and `docs/modules/`.
+decisions in [PROJECT-BRIEF.md §11](PROJECT-BRIEF.md). Work happens on `main`; plans and specs
+live in `docs/plans/` and `docs/modules/`.
 
 ## Slice steps
 

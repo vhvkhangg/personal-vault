@@ -40,8 +40,8 @@
         "hooks": [
           {
             "type": "command",
-            "shell": "bash",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" guard_paths"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" guard_paths",
+            "shell": "bash"
           }
         ]
       }
@@ -52,8 +52,8 @@
         "hooks": [
           {
             "type": "command",
-            "shell": "bash",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" format_file"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" format_file",
+            "shell": "bash"
           }
         ]
       }
@@ -64,8 +64,8 @@
         "hooks": [
           {
             "type": "command",
-            "shell": "bash",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" session_start"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" session_start",
+            "shell": "bash"
           }
         ]
       }
@@ -76,11 +76,14 @@
         "hooks": [
           {
             "type": "command",
-            "shell": "bash",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" pre_compact"
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/run.sh\" pre_compact",
+            "shell": "bash"
           }
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "superpowers@synced": false
   }
 }

@@ -20,12 +20,12 @@ change bundles in a Google Drive for desktop folder. Versions: `docs/tech-stack.
 - **Codex CLI** (GPT-6.3-Astra) reviews, read-only: the diff of every slice, and the plan of a risky one (sync, restore, privacy,
   money) before any code. On a Business account with double quota since 2026-12-23 (owner): use it freely.
 - The owner decides: approves specs and ask-first items. No prompts to copy between tools.
-Steps: `docs/workflow.md` → Slice steps. Superpowers applies with the overrides there.
+Steps: `docs/workflow.md` → Slice steps.
 
 ## Talking to the owner
 - Reply in Vietnamese. Code, comments, commit messages and docs in English.
 - Batch every question into one message, ranked by importance, each with a proposed
-  default the owner can accept with "ok". (Overrides Superpowers' one-question-at-a-time.)
+  default the owner can accept with "ok".
 - Label claims: verified / inference / assumption / estimate. Say when unsure.
 - Push back when a request or decision has a problem; do not agree for the sake of it.
 - Explain technical terms briefly; the owner is not expected to read code.
