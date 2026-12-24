@@ -237,14 +237,11 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
 # --- the conflict queue (slice 4) ------------------------------------------------------
 
 
-ConflictRow = ComparisonRow
-
-
 @dataclass(frozen=True)
 class ConflictDetail:
     conflict: Conflict
     kind: str
-    rows: list[ConflictRow]
+    rows: list[ComparisonRow]
     # What the resolve form sends back (slice 5): the record's rev here (None: absent)
     # and the incoming rev; and which choice deletes the record on both machines.
     here_rev: UUID | None

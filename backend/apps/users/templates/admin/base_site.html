@@ -3,8 +3,8 @@
 Overrides Django's admin/base_site.html (apps.users is listed before django.contrib.admin).
 - Fixed page title: browser history stores titles, and admin titles contain record names.
 - "Mở NSFW" leads to the PIN page and back to this page (its path only: the query can hold
-  a searched name; no path after a POST, whose address may answer nothing else);
-  "Đóng NSFW" ends PRIVATE mode at once.
+  a searched name; no path after a POST, whose address may answer nothing else, unless the
+  view says `answers_get`); "Đóng NSFW" ends PRIVATE mode at once.
 - Idle guard, only in PRIVATE mode, where the page may show an NSFW entry: after 10
   minutes without input the tab moves to the PIN page (a passive
   request, so idle tabs cannot keep PRIVATE alive). It checks often instead of trusting
@@ -27,7 +27,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
     var serverCheckMs = 15 * 1000;
     var lastInput = Date.now();
     var lastPing = Date.now();
-    var pinPage = "{% url 'privacy-unlock' %}"{% if request.method == "GET" %} + "?next=" + encodeURIComponent(window.location.pathname){% endif %};
+    var pinPage = "{% url 'privacy-unlock' %}"{% if request.method == "GET" or answers_get %} + "?next=" + encodeURIComponent(window.location.pathname){% endif %};
     function leave() { window.location.replace(pinPage); }
     function ping() {
       lastPing = Date.now();
@@ -84,7 +84,7 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
   <button type="submit" class="button">Đóng NSFW</button>
 </form>
 {% else %}
-<a href="{% url 'privacy-unlock' %}{% if request.method == "GET" %}?next={{ request.path|urlencode }}{% endif %}">Mở NSFW</a>
+<a href="{% url 'privacy-unlock' %}{% if request.method == "GET" or answers_get %}?next={{ request.path|urlencode }}{% endif %}">Mở NSFW</a>
 {% endif %}
 / <a href="{% url 'privacy-set-pin' %}">Đổi PIN</a> /
 {{ block.super }}

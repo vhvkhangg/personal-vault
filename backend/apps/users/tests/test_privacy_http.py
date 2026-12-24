@@ -8,11 +8,12 @@ from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.backends.db import SessionStore
-from django.test import Client
+from django.template.loader import render_to_string
+from django.test import Client, RequestFactory
 
 from apps.users import selectors, services
 from apps.users.tests.factories import OWNER_PASSWORD, OWNER_USERNAME, make_account
-from shared.privacy import PrivacyMode
+from shared.privacy import REQUEST_MODE_ATTR, PrivacyMode
 
 PIN = "271828"
 
@@ -359,6 +360,22 @@ def test_a_page_shown_after_a_post_leads_back_to_no_address(owner_client: Client
     unlock(owner_client)
     page = owner_client.post(url, {"text": "Kênh thử"}).content.decode()
     assert 'var pinPage = "/privacy/unlock/";' in page  # the idle guard goes there too
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", list(PrivacyMode))
+def test_a_page_that_answers_a_get_too_leads_back_after_a_post(mode: PrivacyMode) -> None:
+    request = RequestFactory().post("/admin/some/list/", {"q": "secret-term"})
+    request.user = make_account()
+    setattr(request, REQUEST_MODE_ATTR, mode)
+    context = {"has_permission": True, "answers_get": True}
+    page = render_to_string("admin/base_site.html", context, request=request)
+    if mode is PrivacyMode.PRIVATE:
+        guard = '"/privacy/unlock/" + "?next=" + encodeURIComponent(window.location.pathname);'
+        assert f"var pinPage = {guard}" in page
+    else:
+        assert '<a href="/privacy/unlock/?next=/admin/some/list/">Mở NSFW</a>' in page
+    assert "secret-term" not in page
 
 
 @pytest.mark.django_db

@@ -1,0 +1,29 @@
+{% extends "admin/base_site.html" %}
+{% block extrastyle %}{{ block.super }}
+<style>
+#old-record td { white-space: pre-wrap; }
+#old-record .differs { background: var(--message-warning-bg, #ffc); }
+</style>
+{% endblock %}
+{% block content %}
+<h2>{{ version.kind }}: {{ version.name }}</h2>
+<p>{{ sentence }}{% if version.gone_beside %} Đi cùng nó và cũng không còn: {% for kind, count in version.gone_beside.items %}{{ kind }}: {{ count }}{% if not forloop.last %} · {% endif %}{% endfor %}.{% endif %}</p>
+<table id="old-record">
+  <thead><tr><th>Trường</th><th>Lúc {{ local_time|date:"d/m/Y H:i" }}</th><th>Bây giờ</th></tr></thead>
+  <tbody>
+  {% for row in version.rows %}
+    {# No spaces inside a cell: they would show. #}
+    <tr{% if marks_rows and row.differs %} class="differs"{% endif %}><td>{{ row.field }}{% if marks_rows and row.differs %} (khác){% endif %}</td><td>{{ row.there }}</td><td>{{ row.here }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if version.lost_nsfw_mark %}
+<p>{% if is_gone %}Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới.{% else %}Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước khi chép nội dung cũ vào.{% endif %}</p>
+{% endif %}
+<p>Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào {% if is_gone %}một mục mới{% else %}mục đang có{% endif %}.</p>
+<ul>
+{% if own_page %}<li><a href="{{ own_page }}">Mở mục này</a></li>{% endif %}
+<li><a href="{% if entry_id %}{% url 'admin:sync_old_entry' entry_id %}{% else %}{% url 'admin:sync_old' %}{% endif %}">Chọn bản sao lưu khác</a></li>
+<li><a href="{% url 'admin:sync_old_backup' stamp %}">Xem mọi chỗ khác của bản này</a></li>
+</ul>
+{% endblock %}

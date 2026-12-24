@@ -11,8 +11,12 @@ _BACKUP_NAME = re.compile(rf"({MACHINE_NAME_PATTERN})-([0-9]{{8}}-[0-9]{{6}})\.b
 _TIMESTAMP = "%Y%m%d-%H%M%S"
 
 
+def stamp(local: datetime) -> str:
+    return f"{local:{_TIMESTAMP}}"
+
+
 def backup_name(machine: str, local: datetime) -> str:
-    return f"{machine}-{local:{_TIMESTAMP}}.bak.age"
+    return f"{machine}-{stamp(local)}.bak.age"
 
 
 def parse_backup_name(name: str) -> tuple[str, datetime] | None:

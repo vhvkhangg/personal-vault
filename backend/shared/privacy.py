@@ -10,6 +10,7 @@ from enum import StrEnum
 # Attributes the users middleware sets on each request (see apps.users.middleware).
 REQUEST_MODE_ATTR = "privacy_mode"
 NSFW_ONLY_ATTR = "privacy_nsfw_only"
+STILL_PRIVATE_ATTR = "privacy_still_private"  # asks the stored session again
 
 
 class PrivacyMode(StrEnum):
@@ -26,6 +27,14 @@ def request_mode(request: object) -> PrivacyMode:
     """The mode decided for this request; PUBLIC if it was never decided."""
     mode = getattr(request, REQUEST_MODE_ATTR, None)
     return mode if isinstance(mode, PrivacyMode) else PrivacyMode.PUBLIC
+
+
+def still_private(request: object) -> bool:
+    """Whether the PIN still holds, asked again once a page that took seconds is ready: it may
+    have been closed in another tab meanwhile. False when nobody can tell. After a False, send
+    nothing of the page."""
+    check = getattr(request, STILL_PRIVATE_ATTR, None)
+    return request_mode(request) is PrivacyMode.PRIVATE and callable(check) and check() is True
 
 
 def nsfw_only(request: object) -> bool:

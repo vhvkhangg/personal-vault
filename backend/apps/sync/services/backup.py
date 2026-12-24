@@ -148,6 +148,11 @@ class BackupFile:
     local_time: datetime
     size: int
 
+    @property
+    def stamp(self) -> str:
+        """The part of its name that `open_backup` takes, and that an address holds."""
+        return backups.stamp(self.local_time)
+
 
 class LeftBehind(StrEnum):
     """Changes of the old database that the restored one will not have."""

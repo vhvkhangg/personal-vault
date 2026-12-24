@@ -16,7 +16,7 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control
 
 from apps.users import selectors, services
-from shared.privacy import NSFW_ONLY_ATTR, REQUEST_MODE_ATTR, PrivacyMode
+from shared.privacy import NSFW_ONLY_ATTR, REQUEST_MODE_ATTR, STILL_PRIVATE_ATTR, PrivacyMode
 
 PASSIVE_HEADER = "X-PV-Passive"
 API_PATH = "/api/"
@@ -77,4 +77,9 @@ class PrivacyModeMiddleware:
         mode = PrivacyMode.PUBLIC if normal_api else session_mode
         setattr(request, REQUEST_MODE_ATTR, mode)
         setattr(request, NSFW_ONLY_ATTR, in_section)
+
+        def is_still_private() -> bool:
+            return services.is_still_private(request.session, now=services.clock.now())
+
+        setattr(request, STILL_PRIVATE_ATTR, is_still_private)
         return self.get_response(request)

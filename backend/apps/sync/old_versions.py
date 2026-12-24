@@ -77,6 +77,7 @@ class Differences:
 @dataclass(frozen=True)
 class OldVersion:
     state: State
+    model: str  # "<app>.<model>" of the record; of an entry, its module's
     kind: str
     name: str = field(repr=False)
     rows: list[ComparisonRow] = field(repr=False)  # `here`: now; `there`: in the backup
@@ -136,6 +137,7 @@ def old_version(
         state = _state(then, now)
         return OldVersion(
             state=state,
+            model=record["entry"]["kind"] if "entry" in record else record["model"],
             kind=_kind(record),
             name=_name(record, names),
             rows=_rows(_shown(now, links), _shown(then, links)),
@@ -143,6 +145,15 @@ def old_version(
             lost_nsfw_mark=_is_nsfw(then) and not _is_nsfw(now),
             is_open_here=now is not None and not _in_trash(now),
         )
+
+
+@sensitive_variables()
+@services.fixed_texts()
+def entry_name_now(entry_id: UUID, *, mode: PrivacyMode) -> str | None:
+    """The name of an entry that is on this machine, in the trash too; None when it is not."""
+    _require_pin(mode)
+    entry = records.current_record(ENTRY_ENTITY, entry_id)
+    return None if entry is None else _primary_name(entry) or EMPTY
 
 
 def _require_pin(mode: PrivacyMode) -> None:

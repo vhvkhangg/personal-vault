@@ -11,6 +11,7 @@ import json
 import re
 from collections.abc import Callable, Iterable, Iterator
 from difflib import unified_diff
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote_plus, urlencode
@@ -22,6 +23,7 @@ from django.contrib.admin.models import LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.migrations.recorder import MigrationRecorder
 from django.db.models import Model
 from django.test import Client
 from django.urls import URLPattern, URLResolver
@@ -43,8 +45,12 @@ from apps.people.models import (
 from apps.portability import admin_urls as import_urls
 from apps.portability.importers import IMPORTERS
 from apps.reader.models import Page
+from apps.sync import adapters as sync_adapters
+from apps.sync import services as sync
 from apps.sync.models import Conflict, ConflictKind
-from apps.sync.tests.laptop import item, record_now, with_rev
+from apps.sync.services.open_backup import LastOpened
+from apps.sync.tests.conftest import SerializeCopy
+from apps.sync.tests.laptop import NOW, item, record_now, with_rev
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup
 from apps.vault.selectors import NSFW_EXACT_MESSAGE
 from shared.clock import SystemClock
@@ -112,7 +118,21 @@ def _build() -> Fixtures:
     )
     make_owner_client()  # the one account: the history below belongs to it
     _save_collection_while_it_was_nsfw(fixtures)
+    _back_up()
     return fixtures
+
+
+def _back_up() -> None:
+    """A real backup of this vault. It leaves out that the test app's migrations ran, or the child
+    process, which does not have that app, would call the backup one of a newer app."""
+    test_app = MigrationRecorder.Migration.objects.filter(app="canarytest")
+    rows = list(test_app)
+    assert rows
+    test_app.delete()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sync_adapters, "database_copy", SerializeCopy())  # inside a transaction
+        assert sync.backup_now(now=NOW) == f"laptop-{BACKUP}.bak.age"
+    MigrationRecorder.Migration.objects.bulk_create(rows)
 
 
 def _form_of(client: Client, url: str) -> dict[str, Any]:
@@ -229,9 +249,25 @@ def _on_site(fixtures: Fixtures) -> list[Ask]:
     return [(f"/admin/r/{kind}/{pk}/", None) for pk in _ids_and_an_unknown_one(fixtures)]
 
 
+OLD = "/admin/sync/machine/old/"
+OPEN_BACKUP = "apps.sync.services.open_backup"  # the package names its function so
+BACKUP, NO_BACKUP = "20261201-160000", "20200101-000000"  # the one of `_back_up` (NOW), and none
 SEARCH = "/admin/assistant/chunk/search/"
 CHECK = "/admin/people/account/check/"
 WARD_PICKER = "/admin/autocomplete/?app_label=location&model_name=place&field_name=ward&term="
+
+
+def _old_records(fixtures: Fixtures) -> list[Ask]:
+    entries = [f"{ENTRY_ENTITY}/{pk}/" for pk in _ids_and_an_unknown_one(fixtures)]
+    hidden = Credit.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
+    assert hidden
+    credits = [f"people.credit/{pk}/" for pk in (*hidden, fixtures.missing_id)]
+    return [
+        (f"{OLD}{stamp}/{record}", None)
+        for stamp in (BACKUP, NO_BACKUP)
+        for record in (*entries, *credits)
+    ]
+
 
 # Every admin page besides the standard ones of a model, with the requests to send.
 CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
@@ -265,6 +301,16 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "assistant_chunk_ask": lambda _: [("/admin/assistant/chunk/ask/", None)],
     "sync_folder": lambda _: [("/admin/sync/machine/folder/", None)],
     "sync_restore": lambda _: [("/admin/sync/machine/restore/", None)],
+    "sync_old": lambda _: [(OLD, None)],
+    "sync_old_entry": lambda f: [
+        (f"{OLD}entry/{pk}/", None) for pk in _ids_and_an_unknown_one(f)
+    ],
+    "sync_old_backup": lambda _: [
+        (f"{OLD}{stamp}/", form)
+        for stamp in (BACKUP, NO_BACKUP)
+        for form in (None, {"q": CANARY}, {"q": "synthetic", "page": "2"})
+    ],
+    "sync_old_record": _old_records,
     "import:import": lambda _: [
         (f"/admin/import/{importer.module}/", None) for importer in IMPORTERS.all()
     ],
@@ -621,3 +667,23 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     assert CollectionItem.objects.filter(collection=shelf).count() == 2
     normal = owner.get(f"{_list_url(Collection)}{fixtures.public_collection}/change/")
     assert f"synthetic item note {CANARY}" not in normal.content.decode()
+
+
+@pytest.mark.django_db
+def test_with_the_pin_the_pages_of_a_backup_show_the_canary(
+    fixtures: Fixtures, owner: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Positive control of the four pages, through the real child process."""
+    monkeypatch.setattr(import_module(OPEN_BACKUP), "last_opened", LastOpened())
+    story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    unlock(owner)
+    assert f"{OLD}{BACKUP}/" in _send(owner, (OLD, None))[1]
+    assert CANARY in _send(owner, (f"{OLD}entry/{story.pk}/", None))[1]
+    assert CANARY in _send(owner, (f"{OLD}{BACKUP}/{ENTRY_ENTITY}/{story.pk}/", None))[1]
+    _delete_private(fixtures)
+    status, text = _send(owner, (f"{OLD}{BACKUP}/", {"q": CANARY}))
+    assert status == 200
+    # In the story's own row: the search field and the paging form hold the searched word anyway.
+    rows = re.findall(r"<tr>.*?</tr>", text, re.DOTALL)
+    [row] = [row for row in rows if f"/{ENTRY_ENTITY}/{story.pk}/" in row]
+    assert CANARY in row

@@ -1,0 +1,38 @@
+{% extends "admin/base_site.html" %}
+{% comment %}
+The search and the paging are posted, so no name gets into an address. The paging is a form of its
+own that sends the last search again: a word typed above and not searched yet stays out of it.
+"Xem" opens a new tab: Back to a page made by a POST would ask to send it again.
+{% endcomment %}
+{% block content %}
+<p>So với lúc {{ local_time|date:"d/m/Y H:i" }}: {{ found.gone }} mục đã mất, {{ found.trashed }} mục trong thùng rác, {{ found.changed }} mục đã đổi. Mục thêm sau lúc đó không nằm ở đây.</p>
+{% if has_differences %}
+<form method="post" action="{% url 'admin:sync_old_backup' stamp %}" autocomplete="off">{% csrf_token %}
+<label for="old-q">Tìm theo tên</label>
+<input type="text" name="q" id="old-q" value="{{ q }}" placeholder="ví dụ: Mèo" autocomplete="off">
+<input type="submit" value="Tìm">
+{% if q %}<a href="{% url 'admin:sync_old_backup' stamp %}">Bỏ tìm</a>{% endif %}
+</form>
+{% if lines %}
+<table>
+  <thead><tr><th>Tình trạng</th><th>Loại</th><th>Tên</th><th>Xem</th></tr></thead>
+  <tbody>
+  {% for state, line in lines %}
+    <tr><td>{{ state }}</td><td>{{ line.kind }}</td><td>{{ line.name }}</td>
+      <td><a href="{% url 'admin:sync_old_record' stamp line.entity line.entity_id %}" target="_blank" rel="noopener">Xem</a></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="{% url 'admin:sync_old_backup' stamp %}" autocomplete="off">{% csrf_token %}
+<input type="hidden" name="q" value="{{ q }}">
+{% if page.has_previous %}<button type="submit" name="page" value="{{ page.previous_page_number }}">Trang trước</button>{% endif %}
+Trang {{ page.number }}/{{ page.paginator.num_pages }}
+{% if page.has_next %}<button type="submit" name="page" value="{{ page.next_page_number }}">Trang sau</button>{% endif %}
+</form>
+{% else %}
+<p>Không có mục nào tên như vậy trong các mục đã mất hoặc đã đổi.</p>
+{% endif %}
+{% else %}
+<p>Không có gì khác: mọi thứ khi đó vẫn còn nguyên.</p>
+{% endif %}
+{% endblock %}

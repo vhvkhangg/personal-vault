@@ -59,6 +59,12 @@ def api_address(name: str, *args: object, mode: PrivacyMode) -> str:
     return reverse(f"{namespace}:{name}", args=args)
 
 
+def pin_page(request: HttpRequest) -> HttpResponseRedirect:
+    """To the PIN page, and from there back to this address."""
+    query = urlencode({"next": request.path})
+    return HttpResponseRedirect(f"{reverse('privacy-unlock')}?{query}")
+
+
 def record_token(rows: Iterable[Model]) -> str:
     """Hash the id and revision of the rows a change form shows."""
     parts = [[str(row.pk), str(getattr(row, "rev", ""))] for row in rows]
@@ -223,8 +229,7 @@ class StaleFormMixin(_EntryAdminBase):
             handle_as_public(request)
         elif made_in == PrivacyMode.PRIVATE:
             messages.warning(request, PAGE_CLOSED_MESSAGE)
-            query = urlencode({"next": request.path})
-            return HttpResponseRedirect(f"{reverse('privacy-unlock')}?{query}")
+            return pin_page(request)
         return None
 
     def changeform_view(
@@ -352,6 +357,15 @@ class EntryAdminMixin(StaleFormMixin, FormModeMixin):
             title, options = fieldsets[-1]
             fieldsets[-1] = (title, {**options, "fields": (*options["fields"], NSFW_FIELD)})
         return fieldsets
+
+    def render_change_form(
+        self, request: HttpRequest, context: dict[str, Any], add: bool = False,
+        change: bool = False, form_url: str = "", obj: Any = None,
+    ) -> Any:  # fmt: skip
+        """The button "Bản cũ" (`admin/change_form.html`): the backups to compare the entry with."""
+        if obj is not None:
+            context["old_versions_url"] = reverse("admin:sync_old_entry", args=[obj.pk])
+        return super().render_change_form(request, context, add, change, form_url, obj)
 
     # Pattern: Template Method — the module writes its own fields, then the kit writes the extras.
     def save_model(self, request: HttpRequest, obj: Any, form: Any, change: bool) -> None:

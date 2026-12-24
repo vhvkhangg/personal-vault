@@ -28,6 +28,7 @@ from apps.people import services as people
 from apps.people.models import PersonRole, Relationship
 from apps.people.tests.factories import link, make_account, make_person
 from apps.sync import selectors, services
+from apps.sync.comparison import ComparisonRow
 from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Machine
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, item, record_now, with_rev
@@ -518,10 +519,10 @@ def test_a_conflict_in_the_order_alone_says_so_without_a_number(
     assert public is not None
     assert with_pin is not None
     assert [row for row in public.rows if row.differs] == [
-        selectors.ConflictRow("Thứ tự", "(khác nhau)", "(khác nhau)", differs=True)
+        ComparisonRow("Thứ tự", "(khác nhau)", "(khác nhau)", differs=True)
     ]
     assert [row for row in with_pin.rows if row.differs] == [
-        selectors.ConflictRow("Thứ tự", str(here), "4321", differs=True)
+        ComparisonRow("Thứ tự", str(here), "4321", differs=True)
     ]
     page = make_owner_client().get(f"{QUEUE}{conflict.pk}/change/").content.decode()
     assert page.count("(khác nhau)") == 2

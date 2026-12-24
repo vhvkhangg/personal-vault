@@ -241,6 +241,21 @@ def touch(session: Session, *, now: datetime) -> None:
     session[LAST_ACTION_KEY] = now.isoformat()
 
 
+def is_still_private(session: SessionBase, *, now: datetime) -> bool:
+    """Whether the session as it is stored now, not as this request loaded it, is PRIVATE. The
+    click that this request answers counts too, though it is not stored yet.
+
+    When it is not, this request must not save its old copy: after the lock button or a logout
+    that row is gone, and Django would answer 400 instead of the PIN page.
+    """
+    stored = type(session)(session.session_key)
+    current = selectors.with_own_action(stored, session)
+    if selectors.privacy_mode(current, now=now) is PrivacyMode.PRIVATE:
+        return True
+    session.modified = False
+    return False
+
+
 def lock(session: Session) -> None:
     """Back to PUBLIC: on login and when PRIVATE has expired."""
     removed = session.pop(UNLOCKED_AT_KEY, None)

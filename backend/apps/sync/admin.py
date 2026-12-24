@@ -32,6 +32,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_http_methods, require_POST
 
+from apps.sync import admin_old_versions as old_pages
 from apps.sync import selectors, services
 from apps.sync.forms import ChooseFolderForm, LookFolderForm, RenameForm, TurnOnForm
 from apps.sync.models import Conflict, Machine, ProblemKind
@@ -200,6 +201,10 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         backup_now = self.admin_site.admin_view(require_POST(self.backup_now_view))
         ask_resend = self.admin_site.admin_view(require_POST(self.ask_resend_view))
         restore = self.admin_site.admin_view(_get_or_post(self.restore_view))
+        old = self.admin_site.admin_view(old_pages.backups_view)
+        old_entry = self.admin_site.admin_view(old_pages.entry_backups_view)
+        old_backup = self.admin_site.admin_view(old_pages.differences_view)
+        old_record = self.admin_site.admin_view(old_pages.record_view)
         return [
             path("sync-now/", sync_now, name="sync_sync_now"),
             path("backup-now/", backup_now, name="sync_backup_now"),
@@ -209,6 +214,10 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
             path("rename/", rename, name="sync_rename"),
             path("folder/", folder, name="sync_folder"),
             path("restore/", restore, name="sync_restore"),
+            path("old/", old, name="sync_old"),
+            path("old/entry/<uuid:entry_id>/", old_entry, name="sync_old_entry"),
+            path("old/<stamp>/", old_backup, name="sync_old_backup"),
+            path("old/<stamp>/<entity>/<uuid:entity_id>/", old_record, name="sync_old_record"),
             *super().get_urls(),
         ]
 

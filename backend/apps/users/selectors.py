@@ -42,6 +42,20 @@ def _read_time(session: Mapping[str, object], key: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def with_own_action(
+    stored: Mapping[str, object], own: Mapping[str, object]
+) -> Mapping[str, object]:
+    """The session as stored, with the action of the request at hand (`own`), which Django saves
+    only after its answer. Only within one unlock in one process, and when both times can be
+    read; otherwise the stored session as it is."""
+    stored_at, own_at = _read_time(stored, LAST_ACTION_KEY), _read_time(own, LAST_ACTION_KEY)
+    unlock = (UNLOCKED_AT_KEY, PROCESS_KEY)
+    if stored_at is None or own_at is None or any(stored.get(k) != own.get(k) for k in unlock):
+        return stored
+    later = max(stored_at, own_at).isoformat()
+    return {**{key: stored.get(key) for key in unlock}, LAST_ACTION_KEY: later}
+
+
 def privacy_mode(session: Mapping[str, object], *, now: datetime) -> PrivacyMode:
     """Decide PUBLIC or PRIVATE from the session. Anything unexpected gives PUBLIC."""
     process = session.get(PROCESS_KEY)
