@@ -3,9 +3,11 @@ Temporary folders only: no test looks at a real drive."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
+from pytest_django.fixtures import Settings
 
 from apps.sync import adapters
 from apps.sync.tests.fakes import FakeDriveFinder, make_unreadable
@@ -59,6 +61,23 @@ def test_network_and_cd_drives_are_never_looked_at() -> None:
         Path("E:\\"),
         Path("G:\\"),
     ]
+
+
+def test_with_a_stand_in_drive_no_drive_and_no_home_folder_is_looked_at(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _folders(tmp_path, "stand-in/My Drive")
+    settings.STAND_IN_DRIVE = tmp_path / "stand-in"
+
+    def never() -> None:
+        pytest.fail("the computer's own drives or home folder were looked at")
+
+    monkeypatch.setattr(os, "listdrives", never, raising=False)
+    monkeypatch.setattr(Path, "home", never)
+
+    found = adapters.WindowsDriveFinder().candidates()
+
+    assert found == [tmp_path / "stand-in" / "My Drive" / "PersonalVault"]
 
 
 def test_every_test_runs_with_a_finder_that_finds_nothing() -> None:

@@ -175,6 +175,110 @@ def test_prod_exits_before_the_secret_key_when_the_kept_file_cannot_be_read(
     assert not (real_data / env.SIGNING_KEY_FILENAME).exists()
 
 
+@pytest.fixture
+def local_app_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A temporary %LOCALAPPDATA%, where `prod` finds its own folders; never the real one."""
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(env, "_DOTENV", {})
+    for name in ("PV_TRY", "PV_DATA_DIR", "PV_SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("prod", "prod_restore"):
+        monkeypatch.delitem(sys.modules, f"config.settings.{name}", raising=False)
+    return tmp_path
+
+
+@pytest.mark.parametrize("name", ["prod", "prod_restore"])
+def test_a_try_run_has_its_own_data_key_entry_and_drive_whatever_data_dir_is_set(
+    local_app_data: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    elsewhere = local_app_data / "elsewhere"
+    monkeypatch.setenv("PV_TRY", "1")
+    monkeypatch.setenv("PV_DATA_DIR", str(elsewhere))
+    monkeypatch.setattr(env, "_DOTENV", {"PV_DATA_DIR": str(elsewhere)})
+
+    started = importlib.import_module(f"config.settings.{name}")
+
+    data = local_app_data / "PersonalVault-try"
+    assert data == started.DATA_DIR
+    assert started.DATABASES["default"]["NAME"] == data / "vault.sqlite3"
+    assert started.SYNC_KEY_SERVICE == "PersonalVault-try"
+    assert local_app_data / "PersonalVault-try-drive" == started.STAND_IN_DRIVE
+    # Cookies ignore the port: the two apps must not share the name of any.
+    assert started.SESSION_COOKIE_NAME == "sessionid-try"
+    assert started.CSRF_COOKIE_NAME == "csrftoken-try"
+    assert started.MESSAGE_STORAGE == "django.contrib.messages.storage.session.SessionStorage"
+    assert not elsewhere.exists()
+
+
+@pytest.mark.parametrize("is_try", [True, False])
+def test_a_try_run_takes_none_of_the_owners_settings(
+    local_app_data: Path, monkeypatch: pytest.MonkeyPatch, is_try: bool
+) -> None:
+    owners = {"PV_SECRET_KEY": "owners-key", "PV_EMBED_MODEL": "owners-embed"}
+    for name, value in owners.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(env, "_DOTENV", owners | {"PV_ANSWER_MODEL": "owners-answer"})
+    monkeypatch.delenv("PV_ANSWER_MODEL", raising=False)
+    if is_try:
+        monkeypatch.setenv("PV_TRY", "1")
+
+    prod = importlib.import_module("config.settings.prod")
+
+    models = (prod.EMBED_MODEL, prod.ANSWER_MODEL)
+    key_file = prod.DATA_DIR / env.SIGNING_KEY_FILENAME
+    if is_try:
+        assert models == ("bge-m3", "qwen3.5:4b")
+        assert key_file.read_text(encoding="utf-8") == prod.SECRET_KEY != "owners-key"
+    else:
+        assert models == ("owners-embed", "owners-answer")
+        assert prod.SECRET_KEY == "owners-key"
+        assert not key_file.exists()
+
+
+@pytest.mark.parametrize("name", ["prod", "prod_restore"])
+@pytest.mark.parametrize(("switch", "sees_the_vault"), [(None, True), ("1", False)])
+def test_a_try_run_has_no_ideaverse_vault_wherever_its_path_is_set(
+    local_app_data: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    switch: str | None,
+    sees_the_vault: bool,
+) -> None:
+    notes = local_app_data / "Ideaverse"
+    monkeypatch.setenv("IDEAVERSE_PATH", str(notes))
+    monkeypatch.setattr(env, "_DOTENV", {"IDEAVERSE_PATH": str(local_app_data / "Notes")})
+    if switch is not None:
+        monkeypatch.setenv("PV_TRY", switch)
+
+    started = importlib.import_module(f"config.settings.{name}")
+
+    assert (notes if sees_the_vault else None) == started.IDEAVERSE_DIR
+
+
+@pytest.mark.parametrize(
+    ("in_dotenv", "in_environment"), [(None, None), ("1", None), (None, "0"), (None, "true")]
+)
+def test_only_pv_try_1_in_the_environment_makes_a_try_run(
+    local_app_data: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    in_dotenv: str | None,
+    in_environment: str | None,
+) -> None:
+    if in_dotenv is not None:
+        monkeypatch.setattr(env, "_DOTENV", {"PV_TRY": in_dotenv})
+    if in_environment is not None:
+        monkeypatch.setenv("PV_TRY", in_environment)
+
+    prod = importlib.import_module("config.settings.prod")
+
+    assert local_app_data / "PersonalVault" == prod.DATA_DIR
+    assert prod.SYNC_KEY_SERVICE == "PersonalVault"
+    assert prod.STAND_IN_DRIVE is None
+    # Django's own cookie names and message storage, as before.
+    for name in ("SESSION_COOKIE_NAME", "CSRF_COOKIE_NAME", "MESSAGE_STORAGE"):
+        assert not hasattr(prod, name)
+
+
 def test_env_uses_stdlib_only_and_prod_checks_folders_before_creating_secret_key() -> None:
     import ast
 

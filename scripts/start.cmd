@@ -5,7 +5,11 @@ rem backend\apps\sync\services\leave.py).
 setlocal
 cd /d "%~dp0.."
 set "PYTHONPATH=%CD%\backend"
+rem The mode comes from the caller (try.cmd passes "try"), never from what the window inherited.
+set "PV_TRY="
 set "PV_PORT=8765"
+if "%~1"=="try" set "PV_TRY=1"
+if "%~1"=="try" set "PV_PORT=8766"
 set "PV_OPENED="
 
 set "DJANGO_SETTINGS_MODULE=config.settings.prod"

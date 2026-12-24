@@ -255,16 +255,22 @@ def test_the_page_still_renders_whole(on: Path, settings: Settings, lose: Loss) 
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("place", ["the vault", "beside the vault's notes", "the data dir"])
-def test_a_kept_folder_now_in_the_vault_or_the_data_dir_is_not_used(
+@pytest.mark.parametrize(
+    "place",
+    ["the vault", "beside the vault's notes", "the data dir", "outside the stand-in drive"],
+)
+def test_a_kept_folder_now_in_a_forbidden_place_is_not_used(
     on: Path, settings: Settings, tmp_path: Path, place: str
 ) -> None:
-    """The vault moved, or `sync-folder.txt` was edited, while the app runs."""
+    """The vault moved, or `sync-folder.txt` was edited, while the app runs; or a try run finds
+    a real folder kept."""
     make_fiction()
     if place == "the vault":
         settings.IDEAVERSE_DIR = on
     elif place == "beside the vault's notes":
         settings.IDEAVERSE_DIR = on.parent
+    elif place == "outside the stand-in drive":
+        settings.STAND_IN_DRIVE = tmp_path / "stand-in"
     else:
         write_sync_folder(Path(settings.DATA_DIR), Path(settings.DATA_DIR) / "Drive")
         (Path(settings.DATA_DIR) / "Drive").mkdir()

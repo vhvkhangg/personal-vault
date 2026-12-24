@@ -151,6 +151,9 @@ SYNC_KEY_SERVICE = "PersonalVault-unset"
 # its own fixed one; tests set a temp dir where they need one.
 SYNC_DIR: Path | None = None
 
+# Set by `prod` in a try run (`scripts/try.cmd`): the only place looked at for Google Drive.
+STAND_IN_DRIVE: Path | None = None
+
 # Sync by itself at start and every 15 minutes (docs/modules/sync.md → Slice 4): only
 # `prod` turns it on; development and tests sync on the button or the command.
 SYNC_AUTOMATIC = False

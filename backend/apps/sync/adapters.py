@@ -165,12 +165,16 @@ def chosen_base_dir() -> Path | None:
 class ForbiddenPlace(StrEnum):
     DATA = "data"  # unsealed data would go to Google Drive
     VAULT = "vault"  # the app only reads the Obsidian vault
+    OUTSIDE_STAND_IN = "outside-stand-in"  # a try run could reach the owner's real folders
 
 
 def forbidden_place(folder: Path) -> ForbiddenPlace | None:
     """The place `folder` lies in where the app must never keep the sync data, if any."""
     if folders_overlap(folder, Path(settings.DATA_DIR)):
         return ForbiddenPlace.DATA
+    stand_in = settings.STAND_IN_DRIVE
+    if stand_in is not None and not is_same_or_inside(folder, stand_in):
+        return ForbiddenPlace.OUTSIDE_STAND_IN
     if settings.IDEAVERSE_DIR is not None and is_same_or_inside(folder, settings.IDEAVERSE_DIR):
         return ForbiddenPlace.VAULT
     return None
@@ -247,6 +251,8 @@ class WindowsDriveFinder:
     """Look for Google Drive's folder by its name; makes nothing."""
 
     def candidates(self) -> list[Path]:
+        if settings.STAND_IN_DRIVE is not None:  # a try run: no real drive, no home folder
+            return drive_candidates([], settings.STAND_IN_DRIVE)
         if sys.platform != "win32":
             return drive_candidates([], Path.home())
         try:

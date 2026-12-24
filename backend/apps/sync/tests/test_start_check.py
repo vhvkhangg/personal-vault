@@ -14,6 +14,8 @@ from pathlib import Path
 from shutil import copyfile
 
 import pytest
+from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
 from django.core.management import call_command
 from pytest_django.fixtures import Settings
 from pytest_django.plugin import DjangoDbBlocker
@@ -364,3 +366,107 @@ def test_the_browser_is_opened_once_per_window_and_no_step_migrates_outside_the_
     assert 'set "PV_OPENED=1"' in parts["browser"]
     assert "uv run" not in parts["running"]
     assert "migrate" not in text
+
+
+@pytest.mark.parametrize(
+    ("argument", "mode"),
+    [("", {"PV_TRY": "", "PV_PORT": "8765"}), ("try", {"PV_TRY": "1", "PV_PORT": "8766"})],
+)
+def test_the_start_script_takes_its_mode_from_its_argument_whatever_was_inherited(
+    argument: str, mode: dict[str, str]
+) -> None:
+    lines = _parts()["start"].splitlines()
+    first_run = next(number for number, line in enumerate(lines) if line.startswith("uv run"))
+    values = {"PV_TRY": "inherited", "PV_PORT": "inherited"}
+    for line in lines[:first_run]:
+        found = re.fullmatch(r'(?:if "%~1"=="(\w+)" )?set "(PV_TRY|PV_PORT)=(\w*)"', line)
+        if found and found[1] in (None, argument):
+            values[found[2]] = found[3]
+    assert values == mode
+    # No other line, in any form, sets either of them.
+    setting = re.findall(r'set "?PV_(?:TRY|PORT)=', SCRIPT.read_text(encoding="utf-8"))
+    assert len(setting) == 4
+
+
+def test_the_restore_command_of_the_owner_is_never_a_try_run() -> None:
+    lines = SCRIPT.with_name("restore.cmd").read_text(encoding="utf-8").splitlines()
+    [run] = [number for number, line in enumerate(lines) if line.startswith("uv run")]
+    assert 'set "PV_TRY="' in lines[:run]
+
+
+# --- scripts/try.cmd ------------------------------------------------------------------------
+
+TRY_SCRIPT = SCRIPT.with_name("try.cmd")
+# Only the marker says that the set-up went through: a missing database alone is a case to try.
+SET_UP_DONE = 'if exist "%LOCALAPPDATA%\\PersonalVault-try\\ready.txt" goto :run'
+MARK_DONE = 'echo ready>"%LOCALAPPDATA%\\PersonalVault-try\\ready.txt" || goto :error'
+
+
+def _try_lines() -> list[str]:
+    text = TRY_SCRIPT.read_text(encoding="utf-8")
+    return [line for line in text.splitlines() if line and not line.lower().startswith("rem ")]
+
+
+def test_the_try_script_sets_its_switch_before_anything_runs_and_leaves_the_port() -> None:
+    lines = _try_lines()
+    assert lines[:4] == ["@echo off", "setlocal", 'cd /d "%~dp0.."', 'set "PV_TRY=1"']
+    assert not any("PV_PORT" in line for line in lines)
+
+
+def test_the_try_script_sets_up_again_until_the_account_is_made() -> None:
+    lines = _try_lines()
+    check, run, error = (lines.index(line) for line in (SET_UP_DONE, ":run", ":error"))
+    made = lines[check + 1 : run]
+    assert [line.split("manage.py ")[1].split()[0] for line in made if "manage.py" in line] == [
+        "migrate",
+        "createsuperuser",
+    ]
+    assert all(line.endswith(" || goto :error") for line in made if line.startswith("uv run"))
+    assert 'set "DJANGO_SETTINGS_MODULE=config.settings.prod"' in made
+    assert 'set "PYTHONPATH=%CD%\\backend"' in made
+    assert (
+        'if not exist "%LOCALAPPDATA%\\PersonalVault-try\\" '
+        'mkdir "%LOCALAPPDATA%\\PersonalVault-try" || goto :error'
+    ) in made
+    # The marker comes last, after the account: a step that fails jumps past it.
+    assert "createsuperuser" in made[-2]
+    assert made[-1] == MARK_DONE
+    assert [line for line in lines if "ready.txt" in line] == [SET_UP_DONE, MARK_DONE]
+    password = next(at for at, line in enumerate(made) if "DJANGO_SUPERUSER_PASSWORD=" in line)
+    assert password < len(made) - 2
+    assert not any("manage.py" in line for line in lines[:check] + lines[run:])
+    assert lines[run + 1 : error] == ['call "%~dp0start.cmd" try', "exit /b %errorlevel%"]
+    assert lines[-1] == "exit /b 1"
+
+
+def test_the_try_script_forgets_the_key_of_an_older_vault_before_a_set_up() -> None:
+    lines = _try_lines()
+    forget = [line for line in lines if "cmdkey" in line]
+    # Exactly the entries of a try run (test_settings.py), never the real ones; there may be none.
+    # `keyring` moves an entry it saves over to `user@service`, and reads it when the first is gone.
+    assert forget == [
+        f"cmdkey /delete:{entry} >nul 2>&1"
+        for entry in ("PersonalVault-try", f"{adapters.KEY_ENTRY}@PersonalVault-try")
+    ]
+    [migrate] = [line for line in lines if "manage.py migrate" in line]
+    first, last = (lines.index(line) for line in forget)
+    assert lines.index(SET_UP_DONE) < first < last < lines.index(migrate)
+
+
+@pytest.mark.django_db
+def test_the_account_command_of_the_try_script_makes_an_account_that_can_log_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    lines = _try_lines()
+    [command] = [line for line in lines if "createsuperuser" in line]
+    [password] = re.findall(
+        r'^set "DJANGO_SUPERUSER_PASSWORD=(.+)"$', "\n".join(lines), flags=re.MULTILINE
+    )
+    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", password)
+    arguments = command.removesuffix(" || goto :error").split("createsuperuser ")[1].split()
+
+    call_command("createsuperuser", *arguments, stdout=StringIO())
+
+    user = get_user_model().objects.get(username="try")
+    assert user.check_password(password)
+    validate_password(password, user)

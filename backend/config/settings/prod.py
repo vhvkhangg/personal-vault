@@ -17,9 +17,18 @@ except ValueError as error:
     raise SystemExit(str(error)) from None
 SECRET_KEY = env.load_or_create_secret_key(DATA_DIR)
 DATABASES = {"default": sqlite_database(DATA_DIR / "vault.sqlite3")}
-SYNC_KEY_SERVICE = "PersonalVault"  # the real sync keys
+SYNC_KEY_SERVICE = env.prod_key_service()  # the real sync keys, but for a try run
+STAND_IN_DRIVE = env.stand_in_drive()
 SYNC_AUTOMATIC = True  # the real app syncs by itself
-IDEAVERSE_DIR = env.ideaverse_path()
+IDEAVERSE_DIR = env.prod_ideaverse_dir()
+if env.is_try_run():
+    # Cookies ignore the port, so beside the real app in one browser a try run shares none of
+    # them. Django deletes a session cookie it does not know (opening the try app would sign the
+    # owner out), a login renews the CSRF token (an open form of the real app would get a 403),
+    # and a message kept in a cookie would show in the other app, or be lost to it.
+    SESSION_COOKIE_NAME = "sessionid-try"
+    CSRF_COOKIE_NAME = "csrftoken-try"
+    MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
 OLLAMA_URL = "http://127.0.0.1:11434"
 EMBED_MODEL = env.get("PV_EMBED_MODEL", EMBED_MODEL)
 ANSWER_MODEL = env.get("PV_ANSWER_MODEL", ANSWER_MODEL)

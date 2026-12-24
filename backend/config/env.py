@@ -51,8 +51,16 @@ def read_dotenv(path: Path) -> dict[str, str]:
 _DOTENV = read_dotenv(REPO_DIR / ".env")
 
 
+def is_try_run() -> bool:
+    """Whether `scripts/try.cmd` started this process: the real app on data of its own."""
+    # The environment only: a line left in `.env` would move the owner's app to an empty vault.
+    return os.environ.get("PV_TRY") == "1"
+
+
 def get(key: str, default: str = "") -> str:
-    value = os.environ.get(key) or _DOTENV.get(key) or default
+    """The setting `key` of this machine; in a try run always `default`, so that none of the
+    owner's settings, secrets included, reaches it."""
+    value = default if is_try_run() else os.environ.get(key) or _DOTENV.get(key) or default
     return os.path.expandvars(value)
 
 
@@ -61,8 +69,21 @@ def _local_app_data() -> Path:
 
 
 def prod_data_dir() -> Path:
-    """Where the owner's real data lives (database, media cache, signing key)."""
+    """Where the owner's real data lives (database, media cache, signing key); in a try run, a
+    folder of its own, whatever `PV_DATA_DIR` says."""
+    if is_try_run():
+        return _local_app_data() / "PersonalVault-try"
     return Path(get("PV_DATA_DIR") or _local_app_data() / "PersonalVault")
+
+
+def prod_key_service() -> str:
+    """The key store entry of the sync keys for `prod`."""
+    return "PersonalVault-try" if is_try_run() else "PersonalVault"
+
+
+def stand_in_drive() -> Path | None:
+    """The folder a try run takes for Google Drive, so it never looks at a real one."""
+    return _local_app_data() / "PersonalVault-try-drive" if is_try_run() else None
 
 
 def dev_data_dir() -> Path:
@@ -84,6 +105,11 @@ def dev_sync_dir() -> Path:
 def ideaverse_path() -> Path:
     """The Obsidian vault read by Reader and RAG (read only)."""
     return Path(get("IDEAVERSE_PATH") or Path.home() / "Downloads" / "Ideaverse")
+
+
+def prod_ideaverse_dir() -> Path | None:
+    """The vault `prod` reads; none in a try run, which holds synthetic data only."""
+    return None if is_try_run() else ideaverse_path()
 
 
 def load_or_create_secret_key(data_dir: Path) -> str:

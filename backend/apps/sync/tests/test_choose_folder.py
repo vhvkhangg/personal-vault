@@ -186,6 +186,30 @@ def test_a_failing_disk_gives_a_fixed_error_never_a_crash(
 
 
 @pytest.mark.django_db
+def test_a_try_run_takes_no_folder_outside_its_stand_in_drive(
+    keys: FakeKeys, google: Path, tmp_path: Path, settings: Settings
+) -> None:
+    stand_in = google.parents[1]
+    settings.STAND_IN_DRIVE = stand_in
+    real = tmp_path / "real" / "My Drive"
+    real.mkdir(parents=True)
+    before = _world(keys, tmp_path)
+    for outside in (real / "PersonalVault", stand_in / ".." / "real" / "My Drive"):
+        with pytest.raises(services.SetupError) as refused:
+            services.accepted_folder(str(outside))
+        assert refused.value.public_message == (
+            "Bản chạy thử chỉ dùng được thư mục Google Drive giả của nó."
+        )
+        with pytest.raises(type(refused.value)):  # the button checks everything again
+            services.turn_on(folder=outside, name="desktop", now=NOW)
+    assert _world(keys, tmp_path) == before
+
+    with pytest.raises(services.FolderHoldsData):  # the data dir is still told apart
+        services.accepted_folder(str(settings.DATA_DIR))
+    assert services.accepted_folder(str(google)) == google
+
+
+@pytest.mark.django_db
 def test_a_fixed_folder_is_the_only_one_accepted(
     keys: FakeKeys, drive: Path, tmp_path: Path
 ) -> None:

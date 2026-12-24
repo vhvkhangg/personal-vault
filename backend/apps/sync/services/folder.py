@@ -70,6 +70,10 @@ class FolderInVault(SetupError):
     )
 
 
+class FolderOutsideStandIn(SetupError):
+    public_message = "Bản chạy thử chỉ dùng được thư mục Google Drive giả của nó."
+
+
 class FixedFolder(SetupError):
     public_message = "Bản chạy thử dùng thư mục cố định, không đổi được."
 
@@ -100,6 +104,8 @@ def check_folder(path: Path) -> None:
             raise FolderHoldsData
         case adapters.ForbiddenPlace.VAULT:
             raise FolderInVault
+        case adapters.ForbiddenPlace.OUTSIDE_STAND_IN:
+            raise FolderOutsideStandIn
 
 
 _INVALID_NAME = 123  # Windows: a character no file name may hold, such as "|"

@@ -454,6 +454,16 @@ def test_a_named_folder_passes_the_same_checks_as_on_the_page(
     assert _names(new_pc) == {"app.lock"}
 
 
+def test_a_try_run_restores_from_no_folder_outside_its_stand_in_drive(
+    new_pc: Fleet, settings: Settings
+) -> None:
+    settings.STAND_IN_DRIVE = new_pc.google.with_name("StandIn")
+    refusal = "Bản chạy thử chỉ dùng được thư mục Google Drive giả của nó."
+    for arguments in (("--list",), (new_pc.backup, "--yes")):
+        assert _refused(*arguments, "--folder", str(new_pc.google)) == refusal
+    assert _names(new_pc) == {"app.lock"}
+
+
 def test_a_known_machine_refuses_a_named_folder(
     fleet: Fleet, monkeypatch: pytest.MonkeyPatch
 ) -> None:
