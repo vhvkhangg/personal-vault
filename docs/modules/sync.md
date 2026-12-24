@@ -873,9 +873,9 @@ taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup h
    versions side by side, "Nhận xét" coloured; the owner copies the old text back into the story.
 2. *Something is gone.* The owner cannot find a film. On Đồng bộ: "Xem bản cũ", a day, then the list "Đã mất": the film is there, "Xem" shows all it held.
 
-**The pages** (admin; fixed titles)
-- **Đồng bộ page**: the link "Xem bản cũ", after "Khôi phục từ bản sao lưu". **Page of an entry** (story, film, person…): the button "Bản cũ". Both also
-  show without the PIN and then ask for it, and lead on to where the owner was going.
+**The pages** (admin; all with the title "Bản cũ")
+- **Đồng bộ page**: the link "Xem bản cũ", after "Khôi phục từ bản sao lưu". **Page of an entry** (story, film, person…): the button "Bản cũ", not in the
+  small window of the pencil beside a field. Both also show without the PIN and then ask for it, and lead on to where the owner was going.
 - **"Bản cũ"**: this machine's backups, newest first, each by its time ("20/12/2026 08:15"; of two made in one minute only the newer). Above them: "Chọn một
   bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu. Trang này chỉ để xem, không thay đổi gì. Mở một bản sao lưu mất vài giây." From an entry: "Chọn một bản sao lưu để so “Mèo” khi đó với bây
   giờ. …" (the rest is the same) and each time leads to that entry's comparison. None yet: "Máy này chưa có bản sao lưu nào. Bấm “Sao lưu ngay” ở trang Đồng bộ."
@@ -885,7 +885,7 @@ taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup h
   The name is the one in the backup; the search looks at every name the entry had then or has now, without minding capitals.
   Nothing differs: "Không có gì khác: mọi thứ khi đó vẫn còn nguyên." Nothing found: "Không có mục nào tên như vậy trong các mục đã mất hoặc đã đổi."
 - **One record**: its kind and name, one sentence on its state, and the table "Trường", "Lúc 20/12/2026 08:15", "Bây giờ", as on the conflict page (What
-  the page shows), different rows coloured, line breaks kept.
+  the page shows), line breaks kept. When the record is on both sides, the different rows are coloured and have "(khác)" after the field's name.
 
 | State | Sentence |
 |:---|:---|

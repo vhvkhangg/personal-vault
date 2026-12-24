@@ -372,6 +372,15 @@ có). Mở app lại.
 
 **Diễn tập** mỗi phase lớn một lần: **Sao lưu ngay**, khôi phục bản vừa tạo, rồi xem thử một mục anh nhớ chắc.
 
+### Xem bản cũ của một mục
+
+Lỡ sửa hay xóa nhầm một mục thì không cần khôi phục cả app. Cần PIN, và chỉ để xem, không thay đổi gì:
+- **Lỡ sửa**: mở mục đó, bấm **Bản cũ**, chọn một ngày. Trang đặt nội dung ngày đó cạnh nội dung bây giờ; chép phần cần dùng vào mục đang có.
+- **Không thấy một mục đâu**: **Máy này → Xem bản cũ**, chọn một ngày. Danh sách cho biết mục nào đã mất, đang ở thùng rác hay đã đổi
+  so với hôm đó; bấm **Xem** để đọc lại nội dung.
+
+Máy nào xem bản sao lưu của máy đó. Mở một bản mất vài giây.
+
 ## 7. Quên mật khẩu, PIN
 
 - **Quên PIN**: tắt app, chạy lệnh dưới (gõ `RESET` khi lệnh hỏi "Gõ RESET để quên PIN

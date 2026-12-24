@@ -7,8 +7,8 @@ session-start hook prints it every time.
 ## Now
 - **Before Phase 9**, in the owner's order (2026-12-21, `docs/plans/pre9-review.md`): the new workflow, 16 small fixes,
   performance, the hang alarm and the comparison with other projects (`docs/plans/ideas.md`) are done. **Now: backup, sync and
-  restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S8 done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
-  Then S9 to S11, the choice per field in a conflict, the ideas to have before real data, the small ideas.
+  restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S8 and S9a done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
+  Then S9b to S11, the choice per field in a conflict, the ideas to have before real data, the small ideas.
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - **Asked for before S9** (owner, 2026-12-24): done. Nothing taken over from icm-architect; token use measured, rules for models,
   sessions and reading less in `CLAUDE.md` and `.agents/`; Superpowers and Serena off; `scripts\try.cmd` starts the real app on
@@ -18,8 +18,13 @@ session-start hook prints it every time.
   small gaps it showed are closed and tried the same way (S8c, `sync.md` → Nothing left to guess).
 - **Tokens, to check**: measure the implementer again after a few jobs with the reading rule of 2026-12-24 (22 jobs before it: 56% of
   its cost was reading new content, the context filled up 23 times).
-- **S9a, looking into a backup** (`sync.md` → Looking into a backup): approved by the owner 2026-12-24, design checked twice by Codex
-  (`docs/plans/s9-old-version.md`, S9b included). Three jobs: a1 reading a backup and a2 comparing are done; a3 the pages (`docs/plans/s9a3-pages.md`): **implementing**, then a try in the browser.
+- **S9a, looking into a backup, done** (2026-12-24, `sync.md` → Looking into a backup): "Xem bản cũ" on the sync page and "Bản cũ" on every
+  entry's page. Tried in a real browser: every state, the search and paging, a damaged and a cleared backup, no PIN, a lock in another tab.
+- **Next: S9b, taking one record back** (`docs/plans/s9-old-version.md`), in a new session: spec → the owner approves → Codex checks the plan → build.
+  Settled: a gone record comes back as a new one with a new id; one still here is an ordinary edit and keeps its NSFW mark as it is now; a
+  gone ledger entry is only shown. Still open there: a wallet's dates, tags on their entries, links that a delete emptied.
+- **A busy machine refuses a good sealed file** (found 2026-12-24): age times the machine at each opening, so a good backup can read as "file hỏng
+  hoặc thiếu chìa khóa", and `test_backup.py` can fail once in a gate run. Nothing is lost. Being fixed in a session of its own.
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.
