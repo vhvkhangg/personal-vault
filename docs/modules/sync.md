@@ -819,6 +819,49 @@ answers 404. Its server refuses a body over 64 KiB: a tab of the app that is sti
 unencrypted in a temporary file. After a
 restore the owner signs in with the account of the backup.
 
+### Nothing left to guess (S8c, owner 2026-12-24)
+Found by trying S8 in a real browser. All texts are fixed; none counts or names a record.
+
+- **Why the restore page is open**, above the backups while one can be chosen (also after a failed try). Nothing when the
+  database is whole or held by another program.
+  - No database: "Trang này mở vì trên máy này chưa có dữ liệu của Personal Vault. Muốn lấy lại dữ liệu cũ, hãy khôi phục bản
+    mới nhất."
+  - Damaged: "Trang này mở vì file dữ liệu của Personal Vault trên máy này bị hỏng. Nên khôi phục bản mới nhất; file hỏng được
+    cất lại, không bị xóa."
+- **What the button to leave does**, above it, in the same two cases.
+  - "Bắt đầu mới": "“Bắt đầu mới” mở Personal Vault chưa có dữ liệu nào. Chọn nút này khi đây là máy thứ hai của bạn hoặc bạn
+    muốn làm lại từ đầu. Các bản sao lưu vẫn còn nguyên."
+  - "Cứ mở Personal Vault": "“Cứ mở Personal Vault” thử mở app bằng file hỏng: app có thể thiếu dữ liệu hoặc báo lỗi. Nếu không
+    mở được, trang này sẽ hiện lại."
+- **The app cannot open a damaged database**: when migrating fails and the database is then found damaged, the app ends with the
+  code of the restore page and one line in the window, no traceback: "File dữ liệu của Personal Vault bị hỏng nên không mở được
+  app; trang khôi phục sẽ mở lại." The log names the type of the error. On a whole database a failure to migrate stops the
+  start as before.
+- **The waiting page finds whichever server opens.** The restore server sends `/admin/login/`, the address a waiting page asks for,
+  to the restore page, but answers 404 while it is ending. An answer of 500 or more ends the wait with: "Personal Vault đã chạy
+  nhưng báo lỗi. Đóng cửa sổ Personal Vault rồi mở lại; nếu dữ liệu bị hỏng, trang khôi phục sẽ mở."
+- **A second start** says "Personal Vault hoặc một lần khôi phục đang chạy trên máy này rồi.", from the first look at the data on.
+  The restore command keeps "Personal Vault đang chạy; hãy tắt app trước khi khôi phục."
+- **Before "yes"** the page and the command say when the restore leaves changes behind: those of the old database that were never
+  sent and are not in the prepared copy either (by their rev; one made before the backup is in the copy). A second sending is no
+  loss only when a bundle carried that rev before: a row marked sent without a bundle number never left this machine. A bundle
+  that waits in an old database not known to be the backup's machine counts too: nothing delivers it. In a doubt it warns: a warning
+  too many costs a look, one too few costs data.
+  - Some: "Trên máy này có thay đổi chưa đồng bộ và không có trong bản sao lưu này; sau khi khôi phục, chúng chỉ còn trong file
+    before-restore. Muốn giữ thì mở app và đồng bộ trước."
+  - The old database cannot be read to its end, and none was found: "Không đọc được hết dữ liệu cũ nên không biết có thay đổi nào
+    chưa đồng bộ hay không; nếu có, chúng chỉ còn trong file before-restore."
+  - No old database, or none left behind: nothing. A failure here never stops the restore.
+- **"Đồng bộ ngay" answers** at the top of the page, the same with and without the PIN:
+  - sent and received: "Đồng bộ xong: đã gửi và nhận phần mới."; only sent: "Đồng bộ xong: đã gửi phần mới."; only received or
+    applied: "Đồng bộ xong: đã nhận phần mới."; neither: "Đồng bộ xong: không có gì mới." They do not say whose: after a restore
+    this machine receives its own bundles.
+  - after sending, also: "Đợi Google Drive tải lên xong rồi hãy tắt máy."
+  - changes still wait: also "Vẫn còn thay đổi chưa gửi."; a problem of sync or backup stands on the page: also "Còn việc cần xem, ghi ở bên dưới."
+    With either one the message is a warning, not a success.
+  - it could not run: the error's own message, as an error. Only a computer that has no machine yet gets no message; one that lost its keys does.
+- **"Sao lưu ngay" answers** "Đã sao lưu xong. Đợi Google Drive tải lên xong rồi hãy tắt máy."; a failure shows as before.
+
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the
 last file never seen again), and a number used twice is never read by the other machine.

@@ -14,12 +14,8 @@ session-start hook prints it every time.
   sessions and reading less in `CLAUDE.md` and `.agents/`; Superpowers and Serena off; `scripts\try.cmd` starts the real app on
   data of its own (`AGENTS.md` hard rule 3).
 - **S8 tried in a real browser with it** (2026-12-24): the start, the restore page, the way back, a second start, a restore from the
-  app, one with the database gone, and a damaged database all lead where the spec says. **Proposed S8c**, waiting for the owner:
-  1. the restore page says why it opened (no data on this computer, or damaged data); now it shows only the backups;
-  2. "Cứ mở Personal Vault" on a badly damaged database: the page waits for ever and the window shows an English traceback;
-  3. a second start prints "hãy tắt app trước khi khôi phục", which is about restoring;
-  4. "Đồng bộ ngay" and "Sao lưu ngay" say nothing when they succeed;
-  5. the last question before a restore does not say that there are changes not sent yet.
+  app, one with the database gone, and a damaged database all lead where the spec says. **Now S8c**, the five
+  small gaps it showed (owner: before S9): `docs/plans/s8c-clear-words.md`, step: implementing.
 - **Tokens, to check**: measure the implementer again after a few jobs with the reading rule of 2026-12-24 (22 jobs before it: 56% of
   its cost was reading new content, the context filled up 23 times).
 - **Then S9** in two slices: S9a look and compare (reads only), S9b take back. Draft: `docs/plans/s9-old-version.md`; Codex refuted
