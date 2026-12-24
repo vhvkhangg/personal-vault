@@ -36,6 +36,7 @@ from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.text import normalize_name
 from tests.helpers import assert_pin_page, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
@@ -204,21 +205,27 @@ def _tag_only_on_nsfw_entries() -> Conflict:
 
 
 def _tag_named_like_a_hidden_one() -> Conflict:
-    """A clash: the name the laptop sent is the name of a tag hidden here."""
+    """A clash: the laptop gave a tag of a normal entry the name of a tag hidden here."""
     held = _tag_only_on_nsfw_entries()
-    record = held.incoming_item()["record"]
+    hidden = Tag.objects.get(pk=held.entity_id)
     held.delete()
-    record["row"]["id"] = theirs = new_id()
-    return _hold("vault.tag", theirs, record, kind=ConflictKind.CLASH)
+    tag = vault.create_tag(hidden.group_id, mode=PRIVATE, name="Tag thường")
+    vault.tag_entry(make_fiction().pk, tag.pk, mode=PRIVATE, now=T0)
+    record = _record("vault.tag", tag.pk)
+    record["row"] |= {"name": hidden.name, "normalized": hidden.normalized}
+    return _hold("vault.tag", tag.pk, record, kind=ConflictKind.CLASH)
 
 
 def _group_named_like_a_hidden_one() -> Conflict:
     held = _tag_only_on_nsfw_entries()
-    group = Tag.objects.get(pk=held.entity_id).group
+    hidden = Tag.objects.get(pk=held.entity_id).group
     held.delete()
+    group = vault.create_group(mode=PRIVATE, name="Nhóm của tag thường")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag thường")
+    vault.tag_entry(make_fiction().pk, tag.pk, mode=PRIVATE, now=T0)
     record = _record("vault.taggroup", group.pk)
-    record["row"]["id"] = theirs = new_id()
-    return _hold("vault.taggroup", theirs, record, kind=ConflictKind.CLASH)
+    record["row"] |= {"name": hidden.name, "normalized": hidden.normalized}
+    return _hold("vault.taggroup", group.pk, record, kind=ConflictKind.CLASH)
 
 
 def _account_with_the_id_of_a_hidden_one() -> Conflict:
@@ -279,6 +286,56 @@ def _key_not_readable_there() -> Conflict:
     return _hold("vault.tag", record["row"]["id"], record, kind=ConflictKind.CLASH)
 
 
+def _new_tag(name: str, group_id: UUID) -> tuple[UUID, dict[str, Any]]:
+    """A tag the laptop made, not here."""
+    theirs = new_id()
+    row = {"id": theirs, "group_id": group_id, "name": name, "normalized": normalize_name(name)}
+    return theirs, {"model": "vault.tag", "row": row}
+
+
+def _new_tag_whose_name_is_taken_here() -> Conflict:
+    """The tag here shows, but nobody can tell what the laptop's one is for."""
+    group = vault.create_group(mode=PUBLIC, name="Nhóm thường")
+    vault.create_tag(group.pk, mode=PUBLIC, name="Tag thường")
+    return _hold("vault.tag", *_new_tag("Tag thường", group.pk), kind=ConflictKind.CLASH)
+
+
+def _new_tag_whose_group_is_not_here() -> Conflict:
+    return _hold("vault.tag", *_new_tag("CANARY-PRIVATE", new_id()), kind=ConflictKind.MISSING_LINK)
+
+
+def _group_deleted_here_and_renamed_there() -> Conflict:
+    group = vault.create_group(mode=PUBLIC, name="Nhóm thường")
+    record = _record("vault.taggroup", group.pk)
+    vault.delete_group(group.pk, mode=PUBLIC)
+    record["row"] |= {"name": "CANARY-PRIVATE", "normalized": normalize_name("CANARY-PRIVATE")}
+    return _hold("vault.taggroup", group.pk, record, kind=ConflictKind.DELETED_HERE)
+
+
+def _unused_tag_renamed_on_both() -> Conflict:
+    """The tag here shows; the laptop's name for it may be for an NSFW entry that waits."""
+    group = vault.create_group(mode=PUBLIC, name="Nhóm thường")
+    tag = vault.create_tag(group.pk, mode=PUBLIC, name="Tag thường")
+    record = _record("vault.tag", tag.pk)
+    vault.rename_tag(tag.pk, mode=PUBLIC, name="Tag đổi ở đây")
+    record["row"] |= {"name": "CANARY-PRIVATE", "normalized": normalize_name("CANARY-PRIVATE")}
+    return _hold("vault.tag", tag.pk, record)
+
+
+def _group_renamed_on_both(there: str) -> Conflict:
+    group = vault.create_group(mode=PUBLIC, name="Nhóm thường")
+    record = _record("vault.taggroup", group.pk)
+    vault.update_group(
+        group.pk, mode=PUBLIC, name="Nhóm đổi ở đây", single_choice=False, position=group.position
+    )
+    record["row"] |= {"name": there, "normalized": normalize_name(there)}
+    return _hold("vault.taggroup", group.pk, record)
+
+
+def _empty_group_renamed_on_both() -> Conflict:
+    return _group_renamed_on_both("CANARY-PRIVATE")
+
+
 def _nothing_left_on_either_machine() -> Conflict:
     return _hold(ENTRY_ENTITY, new_id(), None, closed=True)
 
@@ -298,6 +355,9 @@ HIDDEN: list[Callable[[], Conflict]] = [
     _account_with_the_id_of_a_hidden_one, _second_me_beside_a_hidden_one,
     _delete_empties_the_holder_of_an_nsfw_account, _delete_empties_the_source_of_an_nsfw_film,
     _names_a_tag_hidden_here, _names_a_group_hidden_here, _key_not_readable_there,
+    _new_tag_whose_name_is_taken_here, _new_tag_whose_group_is_not_here,
+    _group_deleted_here_and_renamed_there,
+    _unused_tag_renamed_on_both, _empty_group_renamed_on_both,
     _nothing_left_on_either_machine, _kind_this_app_does_not_know,
 ]  # fmt: skip
 
@@ -414,9 +474,16 @@ def _tag_named_like_a_hidden_one_of_another_group() -> Conflict:
     for name in ("Nhóm một", "Nhóm hai"):
         group = vault.create_group(mode=PRIVATE, name=name)
         tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag cùng tên")
-        if name == "Nhóm một":
-            vault.tag_entry(_hidden_story().pk, tag.pk, mode=PRIVATE, now=T0)
+        story = _hidden_story() if name == "Nhóm một" else make_fiction()
+        vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
     return _hold("vault.tag", tag.pk, _record("vault.tag", tag.pk))
+
+
+def _group_of_a_used_tag_renamed_on_both() -> Conflict:
+    conflict = _group_renamed_on_both("Nhóm đổi ở máy kia")
+    tag = vault.create_tag(conflict.entity_id, mode=PUBLIC, name="Tag thường")
+    vault.tag_entry(make_fiction().pk, tag.pk, mode=PUBLIC, now=T0)
+    return conflict
 
 
 def _account_with_an_id_of_its_own() -> Conflict:
@@ -468,7 +535,8 @@ SHOWN: list[Callable[[], Conflict]] = [
     _ledger_entry, _wallet, _relationship_of_two_normal_people,
     _both_edited, _never_here, _deleted_with_normal_links, _credit_between_normal_entries,
     _item_between_normal_entries, _tag_on_normal_and_nsfw_entries, _normal_entry_in_the_trash,
-    _tag_named_like_a_hidden_one_of_another_group, _account_with_an_id_of_its_own,
+    _tag_named_like_a_hidden_one_of_another_group, _group_of_a_used_tag_renamed_on_both,
+    _account_with_an_id_of_its_own,
 ]  # fmt: skip
 
 

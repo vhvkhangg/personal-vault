@@ -1273,7 +1273,9 @@ def test_held_own_story_sent_again_on_the_same_rev_ends_as_sent(
 
     assert Entry.objects.get(pk=story.pk).rev == tagged_rev
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
-    assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
+    # The laptop's mark had not waited, so the version sent again has it.
+    assert Entry.objects.get(pk=story.pk).nsfw
+    assert not list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
 
 
 def _sent_then_deleted_there(machines: TwoMachines, title: str) -> tuple[Entry, UUID]:
@@ -1801,9 +1803,11 @@ def test_push_sends_a_local_change_even_with_an_open_own_conflict(
     assert [row["rev"] for row in opened.changes] == [str(marked.rev)]
     _load_test_db(peer)
     services.sync_now(now=NOW)
-    # The peer has the change of the other branch: the mark waits there as a conflict.
+    # The peer has the change of the other branch: that version waits there, its mark does not.
     held = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
     assert held.incoming_item()["rev"] == str(marked.rev)
+    assert before is not None
+    before["entry"]["nsfw"] = True
     assert record_now(ENTRY_ENTITY, story.pk) == before
 
 
@@ -1970,7 +1974,7 @@ def test_peer_bundles_apply_after_a_sibling_of_a_held_own_change_is_skipped(
     assert conflict.closed_at is None
     assert conflict.incoming_item()["rev"] == str(own_rev)
     here = Entry.objects.get(pk=public.pk)
-    assert (here.rev, here.nsfw) == (public.rev, False)
+    assert (here.rev, here.nsfw) == (public.rev, True)  # only the sibling's mark arrives
     assert Entry.objects.get(pk=other.pk).rev == third_rev
     assert ReceivedBundle.objects.filter(machine="laptop", applied_at__isnull=False).count() == 3
     assert not SyncProblem.objects.filter(machine="laptop").exists()
@@ -2031,8 +2035,8 @@ def test_restore_keeps_an_own_pending_revision_without_blocking_the_peer(
                          record=with_rev(shared, peer))])  # fmt: skip
     assert services.apply_received(now=NOW) == 1
     conflict = Conflict.objects.get(entity_id=story.pk, closed_at__isnull=True)
-    services.keep_here(conflict.pk, mode=PRIVATE, seen=services.Seen(here=own_edit.rev, there=peer),
-                       now=NOW)  # fmt: skip
+    seen = services.Seen(here=own_edit.rev, there=peer, nsfw=True)
+    services.keep_here(conflict.pk, mode=PRIVATE, seen=seen, now=NOW)
     kept = Entry.objects.get(pk=story.pk).rev
     assert services.sync_now(now=NOW).sent == 3
     second = make_fiction("Bản mới từ máy kia CANARY-PRIVATE")
@@ -2049,7 +2053,7 @@ def test_restore_keeps_an_own_pending_revision_without_blocking_the_peer(
     assert held.machine == "desktop"
     assert held.incoming_item()["rev"] == str(kept)
     here = Entry.objects.get(pk=story.pk)
-    assert (here.rev, here.nsfw) == (own_edit.rev, False)
+    assert (here.rev, here.nsfw) == (own_edit.rev, True)  # marked again by the laptop's version
     assert Entry.objects.get(pk=second.pk).rev == second.rev
     assert ReceivedBundle.objects.filter(machine="laptop", applied_at__isnull=False).count() == 2
     assert not SyncProblem.objects.filter(machine="laptop").exists()
@@ -2072,7 +2076,7 @@ def test_peer_edit_waiting_on_a_missing_own_bundle_retries_at_exact_base(
 
     assert services.sync_now(now=NOW).applied == 1
     here = Entry.objects.get(pk=story.pk)
-    assert (here.rev, here.nsfw) == (story.rev, False)
+    assert (here.rev, here.nsfw) == (story.rev, True)  # the edit waits, its mark does not
     _write_own(drive, 2)
     assert services.sync_now(now=NOW).applied == 2
 

@@ -3,7 +3,8 @@
 Each machine's received bundles are applied in sequence order, each in one transaction
 with its outcome. Each item follows the rule table (docs/sync-backup.md → Pull and
 apply): applied when it is based on what this machine has, skipped when this machine
-already has it, and otherwise kept as a conflict, with the record here left as it is.
+already has it, and otherwise kept as a conflict, with the record here left as it is, except
+that an NSFW mark does not wait: the entry here gets it at once.
 Outbox changes record settled own items as sent (so a later resend carries them), or
 recover dependents lost through a peer's earlier deletion (slice 5).
 
@@ -39,6 +40,7 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
     Tombstone,
+    is_nsfw_entry,
     merge_took,
     outbox_took,
 )
@@ -47,6 +49,7 @@ from apps.sync.services.secrets import folder_errors, load_keys
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from apps.vault.replica import (
+    ENTRY_ENTITY,
     Prepared,
     RefusedRecord,
     Shapes,
@@ -55,6 +58,7 @@ from apps.vault.replica import (
     dependents,
     link_exists,
     local_rev,
+    mark_nsfw,
     outbox_ancestors,
     prepare_received,
     record_model,
@@ -226,9 +230,13 @@ def _same_held_own(
 
 @sensitive_variables()
 def _merge_same_held_own(item: _Item, saved: dict[str, Any]) -> None:
-    """The same own version again: it keeps the history the held copy brought."""
+    """The same own version again: it keeps the history the held copy brought, and the mark it
+    got while it waited (`_mark_waiting_own_version`)."""
     if item.prepared is None:
         return
+    if is_nsfw_entry(saved["record"]) and not is_nsfw_entry(item.raw["record"]):
+        item.raw = _with_mark(item.raw)
+        item.prepared.rows[0].nsfw = True  # type: ignore[attr-defined]
     held_revs = {UUID(rev) for rev in saved.get("earlier_revs", [])}
     if saved["base_rev"] is not None:
         held_revs.add(UUID(saved["base_rev"]))
@@ -723,10 +731,12 @@ def _apply_bundle_with(
             ):  # fmt: skip
                 # The peer can resolve both revisions. Keep the own slot here without
                 # delaying the rest of the peer's stream.
+                _mark_waiting_own_version(item)
                 continue
             _preserve_held_successor(item, machine=received.machine, own=own)
             _record_outcome(item, machine=received.machine, sequence=received.sequence,
                             now=now, own=own)  # fmt: skip
+        _mark_what_waits_nsfw(items)
         if received.machine != own and opened.gives_up is not None:
             note_send_back(received.machine, first=opened.gives_up, before=received.sequence)
         # In the same transaction: a finished bundle is never looked at again, so a notice left
@@ -737,6 +747,49 @@ def _apply_bundle_with(
         received.applied_at = now
         received.save(update_fields=["applied_at"])
     return _BundleOutcome.APPLIED
+
+
+@sensitive_variables()
+def _mark_what_waits_nsfw(items: list[_Item]) -> None:
+    """An NSFW mark does not wait (docs/modules/sync.md): an entry of this bundle gets it here
+    when the marked version that came did not apply, or when the one that was written leaves a
+    marked one waiting. Never on a retry: a mark the owner takes off here stays off until a
+    bundle brings that entry marked again."""
+    entries = [item for item in items if item.entity == ENTRY_ENTITY and item.operation == UPSERT]
+    marked = {
+        item.entity_id
+        for item in entries
+        if item.outcome in (_Outcome.CONFLICT, _Outcome.SKIP) and is_nsfw_entry(item.raw["record"])
+    }
+    written = [item.entity_id for item in entries if item.outcome == _Outcome.APPLY]
+    for chunk in batched(written, 500, strict=False):
+        waiting = Conflict.objects.filter(
+            entity=ENTRY_ENTITY, entity_id__in=chunk, closed_at__isnull=True
+        )
+        marked |= {c.entity_id for c in waiting if is_nsfw_entry(c.incoming_item()["record"])}
+    for entity_id in marked:
+        mark_nsfw(entity_id)
+
+
+@sensitive_variables()
+def _with_mark(raw: dict[str, Any]) -> dict[str, Any]:
+    record = raw["record"]
+    return dict(raw, record=dict(record, entry=dict(record["entry"], nsfw=True)))
+
+
+@sensitive_variables()
+def _mark_waiting_own_version(item: _Item) -> None:
+    """The mark of a version of the other machine that gave way to an own one: the own one gets
+    it where it waits, on the same rev, so it still has it once it is written. Not one made
+    after that very version: it has no mark because the owner took it off."""
+    held = item.conflict
+    if held is None or not is_nsfw_entry(item.raw["record"]):
+        return
+    saved = held.incoming_item()
+    if saved["record"] is None or is_nsfw_entry(saved["record"]):
+        return
+    if str(item.rev) not in (saved["base_rev"], *saved.get("earlier_revs", [])):
+        Conflict.objects.filter(pk=held.pk).update(incoming=json.dumps(_with_mark(saved)))
 
 
 @sensitive_variables()

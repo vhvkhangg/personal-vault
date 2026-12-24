@@ -423,10 +423,17 @@ conflict, and it is NSFW on the laptop from then on, so the story and the pictur
 - Since the rev stays, a page that was open before is told apart by the mark too: the entry's form and the conflict page then answer with their stale text and write nothing.
 - "Giữ bản máy này" keeps this machine's version with the mark, as the page shows it; "Lấy bản máy kia" gives theirs.
 - Only when a bundle is applied, not when a held record is tried again: a mark the owner takes off here stays off until the other machine sends that entry marked again.
-- Tags: `vault.md` → a tag used nowhere shows without the PIN only on the machine that made it. So a conflict about a tag that is not here (its name taken, its group missing) needs the PIN too.
+  After a restore an own version may keep the conflict's place while a marked one of the other machine comes: that waiting version gets the mark too, on the same rev, unless it was made after
+  that very marked version (then the owner took the mark off on purpose).
+- Tags and tag groups: `vault.md` → Privacy. A name the other machine gave shows without the PIN only once an entry shown there uses it, so a conflict that brings a version of a tag or
+  a group in no such use needs the PIN too, whether or not it is here.
 - Rejected: holding back everything that names the entry until the choice. The other machine's delete, a restore, or one tag on two waiting stories each broke it.
-- Known limit: a restored older backup shows an entry as it was then until the bundle with the mark is there, and what was added to it since shows too. A tag of the other
-  machine that this one sent back after a restore counts as made here.
+- Known limit: a restored older backup shows an entry as it was then until the bundle with the mark is there, and what was added to it since shows too.
+- Known limit (rare, seen in a test): after a restore, two own bundles with edits of one entry, the first waiting for something; meanwhile the other machine's bundles bring that
+  entry marked. The second own bundle, without the mark, then takes it off here until the other machine settles its side. Telling that from an own bundle that takes the mark off on
+  purpose would need a record of where a mark came from. Also: a tag of the other machine that this one sent back after a restore counts as named here.
+- Known limit (rare, inferred by Codex; hides too much, never too little): an entry marked on the other machine, the mark then given up by a choice, a later edit here, and a restore of a backup from before all that:
+  the entry can end marked here and not there. Taking the mark off here settles it.
 
 ### A delete says what it took (C1 of `docs/plans/sync-safety.md`; owner, 2026-12-21)
 A delete takes other records with it (an entry's images, a person's relationships). One the

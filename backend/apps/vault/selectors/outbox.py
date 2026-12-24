@@ -19,13 +19,15 @@ from apps.vault.dependents import deleted_dependents as _deleted_dependents
 from apps.vault.dependents import dependents as _dependents
 from apps.vault.dependents import entity_of_model, has_rev, synced_models
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
+from apps.vault.models import TAG_ENTITY as TAG_ENTITY
+from apps.vault.models import TAG_GROUP_ENTITY as TAG_GROUP_ENTITY
 from apps.vault.models import Entry, SyncChange, Tag, TagGroup
 from apps.vault.selectors.tags import group_rows, tag_rows
 from apps.vault.selectors.visibility import _allowed, _allowed_children
 from shared.privacy import PrivacyMode
 
 RECORD_LABELS = {
-    ENTRY_ENTITY: "Bản ghi chính", "vault.taggroup": "Nhóm tag", "vault.tag": "Tag",
+    ENTRY_ENTITY: "Bản ghi chính", TAG_GROUP_ENTITY: "Nhóm tag", TAG_ENTITY: "Tag",
     "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
     "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
     "people.credit": "Người tham gia", "finance.category": "Danh mục",

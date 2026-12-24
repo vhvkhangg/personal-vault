@@ -135,7 +135,7 @@ def test_an_nsfw_version_that_takes_the_slot_hides_the_conflict_without_the_pin(
 
     slot = Conflict.objects.get(closed_at__isnull=True)
     assert slot.incoming_item()["rev"] == str(t)
-    assert not Entry.objects.get(pk=held.story).nsfw  # only the waiting version is
+    assert Entry.objects.get(pk=held.story).nsfw  # the version waits, its mark does not
     assert selectors.get_conflict(slot.pk, mode=PRIVATE) == slot
     assert selectors.get_conflict(slot.pk, mode=PUBLIC) is None
     assert selectors.has_hidden_conflict(mode=PUBLIC)

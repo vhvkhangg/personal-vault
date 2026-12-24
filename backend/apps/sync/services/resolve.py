@@ -120,13 +120,15 @@ class IncomingRefused(ResolveError):
 
 @dataclass(frozen=True)
 class Seen:
-    """The revs and new-here digest the conflict page showed: this machine's (None: absent),
-    the incoming one, and the digest of new-here records a delete would remove. A resolution
-    goes ahead only while all three are still current."""
+    """What the conflict page showed: this machine's rev (None: absent), the incoming one, the
+    digest of new-here records a delete would remove, and whether this machine's version had
+    the NSFW mark (sync can bring it without a new rev). A resolution goes ahead only while
+    all four are still current."""
 
     here: UUID | None
     there: UUID
     new_here: str = ""
+    nsfw: bool = False
 
 
 @dataclass(frozen=True)
@@ -157,11 +159,8 @@ def _open(conflict_id: UUID, *, mode: PrivacyMode, seen: Seen) -> _Open:
         if present and incoming["record"] is None
         else ""
     )
-    if conflict.closed_at is not None or (here, incoming_rev, digest) != (
-        seen.here,
-        seen.there,
-        seen.new_here,
-    ):
+    nsfw = selectors.nsfw_here(conflict, mode=mode)
+    if conflict.closed_at is not None or seen != Seen(here, incoming_rev, digest, nsfw):
         raise ConflictStale
     deleted = not present and deleted_here(conflict.entity, conflict.entity_id)
     return _Open(conflict, incoming, incoming_rev, present, deleted)

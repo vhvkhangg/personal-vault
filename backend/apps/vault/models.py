@@ -406,6 +406,8 @@ class Work(models.Model):
 # --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------
 
 ENTRY_ENTITY = "vault.entry"  # every entry kind is one record type for sync
+TAG_ENTITY = "vault.tag"
+TAG_GROUP_ENTITY = "vault.taggroup"
 
 
 class SyncOperation(models.TextChoices):

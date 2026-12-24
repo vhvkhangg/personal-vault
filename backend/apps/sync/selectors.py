@@ -32,6 +32,7 @@ from apps.sync.models import (
     ProblemKind,
     ReceivedBundle,
     SyncProblem,
+    is_nsfw_entry,
     new_here_digest,
     took_map,
 )
@@ -250,6 +251,7 @@ class ConflictDetail:
     take_deletes: bool
     new_here_summary: str = ""
     new_here_digest: str = ""
+    here_nsfw: bool = False  # sent back too: the mark can come without a new rev
 
 
 def new_here_dependents(
@@ -313,6 +315,14 @@ def new_here_for_conflict(conflict: Conflict, *, mode: PrivacyMode) -> list[vaul
     )
 
 
+def nsfw_here(conflict: Conflict, *, mode: PrivacyMode) -> bool:
+    """Whether this machine's version of `conflict` has the NSFW mark now. Without the PIN
+    never: such a conflict does not show (`_apart_from_nsfw`)."""
+    return mode is PrivacyMode.PRIVATE and is_nsfw_entry(
+        _current_record(conflict.entity, conflict.entity_id)
+    )
+
+
 def _new_here_summary(items: list[vault.Dependent]) -> str:
     if not items:
         return ""
@@ -358,10 +368,11 @@ def _hidden_here(entity: str, ids: Collection[UUID], *, mode: PrivacyMode) -> se
 def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set[UUID]:
     """The conflicts that touch no NSFW entry, by the rule the outbox has too
     (`vault.records_apart_from_nsfw`), for this machine's record and for the incoming one.
-    Hidden too: a delete that touches a hidden record, and a version that names a tag or
-    group hidden here or has a hidden record's unique key. Fail closed: a record that names
-    an entry unknown here, that is on neither machine any more or that this app cannot read
-    is not among them."""
+    Hidden too: a delete that touches a hidden record, a version that names a tag or group
+    hidden here or has a hidden record's unique key, and a version of a tag that no entry the
+    mode sees has here, or of a group without such a tag: the name it brings may be for an
+    NSFW entry. Fail closed: a record that names an entry unknown here, that is on neither
+    machine any more or that this app cannot read is not among them."""
     readable: list[tuple[Conflict, dict[str, Any] | None, Links]] = []
     by_entity: dict[str, set[UUID]] = {}
     named: Links = {}
@@ -382,6 +393,10 @@ def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set
     hidden = {entity: _hidden_here(entity, ids, mode=mode) for entity, ids in named.items()}
     here = {key: _pks_here(key, ids, mode=PrivacyMode.PRIVATE) for key, ids in by_entity.items()}
     apart = {key: _pks_here(key, ids, mode=mode) for key, ids in by_entity.items()}
+    used = {
+        key: vault.used_tags_or_groups(key, by_entity.get(key, set()), mode=mode)
+        for key in (vault.TAG_ENTITY, vault.TAG_GROUP_ENTITY)
+    }
 
     shown: set[UUID] = set()
     for conflict, record, links in readable:
@@ -392,7 +407,8 @@ def _apart_from_nsfw(conflicts: Iterable[Conflict], *, mode: PrivacyMode) -> set
             if not is_here or _delete_touches_a_hidden_one(conflict, mode=mode):
                 continue
         elif (
-            ("entry" in record and record["entry"].get("nsfw") is not False)
+            is_nsfw_entry(record)
+            or (entity in used and conflict.entity_id not in used[entity])
             or not links.get(vault.ENTRY_ENTITY, set()) <= allowed
             or any(ids & hidden.get(kind, set()) for kind, ids in links.items())
         ):
@@ -489,4 +505,5 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
         take_deletes=take_deletes,
         new_here_summary=_new_here_summary(new_here),
         new_here_digest=new_here_digest((d.entity, d.entity_id, d.rev) for d in new_here),
+        here_nsfw=is_nsfw_entry(here_record),
     )  # fmt: skip

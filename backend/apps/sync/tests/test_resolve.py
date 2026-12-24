@@ -129,7 +129,10 @@ def _seen(conflict: Conflict) -> services.Seen:
     detail = selectors.conflict_detail(conflict.id, mode=PRIVATE)
     assert detail is not None
     return services.Seen(
-        here=detail.here_rev, there=detail.there_rev, new_here=detail.new_here_digest
+        here=detail.here_rev,
+        there=detail.there_rev,
+        new_here=detail.new_here_digest,
+        nsfw=detail.here_nsfw,
     )
 
 
@@ -455,7 +458,8 @@ def test_resolving_on_both_machines_makes_one_new_conflict(desktop: Path) -> Non
 
 # --- exactly the version chosen: every pair of states, each choice ------------------------
 # An exhaustive table over a small finite space (stronger than sampling it): the result has
-# the NSFW mark of the version chosen, whatever the other version has.
+# the NSFW mark of the version chosen as the page shows it: this machine's has the mark too
+# once a marked version arrived.
 
 STATES = ["public", "nsfw", "deleted"]
 
@@ -490,7 +494,8 @@ def test_resolving_gives_exactly_the_chosen_nsfw_mark(
     _arrive(desktop, incoming)
     conflict = _conflict(story.pk)
     (_keep if choice == "keep" else _take)(conflict)
-    chosen = here if choice == "keep" else there
+    kept = "nsfw" if (here, there) == ("public", "nsfw") else here
+    chosen = kept if choice == "keep" else there
     result = Entry.objects.filter(pk=story.pk).first()
     assert (result is None) == (chosen == "deleted")
     if result is None:

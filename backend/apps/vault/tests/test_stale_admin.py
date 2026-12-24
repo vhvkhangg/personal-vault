@@ -209,6 +209,26 @@ def test_stale_fiction_form_saves_nothing(owner: Client) -> None:
     assert Fiction.objects.get(pk=story.pk).review == "Nhận xét từ tab khác"
 
 
+def test_a_mark_that_came_without_a_new_rev_makes_the_form_stale(owner: Client) -> None:
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    url = f"/admin/fiction/fiction/{story.pk}/change/"
+    token = change_token(owner, url)
+    Fiction.objects.filter(pk=story.pk).update(nsfw=True)  # as sync marks it: the rev stays
+    before = SyncChange.objects.count()
+
+    typed = {**token, "name": "Truyện CANARY-PRIVATE", "format": story.format, "review": "Gõ ở đây"}
+    response = owner.post(url, typed)
+
+    _assert_stale_refusal(
+        response,
+        typed_text="Gõ ở đây",
+        old_token=token[_token_name()],
+        changes_before=before,
+    )
+    here = Fiction.objects.get(pk=story.pk)
+    assert (here.rev, here.nsfw, here.review) == (story.rev, True, "")
+
+
 def test_stale_category_form_saves_nothing(owner: Client) -> None:
     cat = make_category("Ăn uống")
     url = f"/admin/finance/category/{cat.pk}/change/"

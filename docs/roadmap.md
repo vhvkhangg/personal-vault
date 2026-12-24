@@ -100,7 +100,8 @@ system, brief §7).
 ## Phase 9 — UI
 A Windows desktop app (owner, 2026-12-01): the React UI in a native window
 ([PROJECT-BRIEF.md §9](PROJECT-BRIEF.md)). First: 2–3 design directions for the owner to
-pick. React + Vite + TypeScript + Tailwind + shadcn/ui: window and privacy-mode control,
+pick, then clickable HTML mockups of the main flows on made-up data (add a story, search, open the NSFW section,
+settle a conflict), changed until the owner likes them, before any React code (2026-12-24). React + Vite + TypeScript + Tailwind + shadcn/ui: window and privacy-mode control,
 update check, sync status and the close-time reminder, poster cards and filters, quick dedup box,
 Reader, conflict screen, dashboard with charts, Playwright flows. The first slice that
 writes adds the stale check to the API: an edit sends the `rev` it saw

@@ -180,6 +180,7 @@ def _form(conflict: Conflict, **extra: str) -> dict[str, str]:
         "here_rev": here,
         "there_rev": str(detail.there_rev),
         "new_here": detail.new_here_digest,
+        "here_nsfw": "1" if detail.here_nsfw else "",
         **extra,
     }
 

@@ -8,6 +8,7 @@
 <input type="hidden" name="here_rev" value="{{ seen.here|default_if_none:'' }}">
 <input type="hidden" name="there_rev" value="{{ seen.there }}">
 <input type="hidden" name="new_here" value="{{ seen.new_here }}">
+<input type="hidden" name="here_nsfw" value="{{ seen.nsfw|yesno:'1,' }}">
 <input type="hidden" name="confirmed" value="1">
 <input type="submit" value="Xoá hẳn">
 <a href="{% url 'admin:sync_conflict_change' detail.conflict.pk %}">Quay lại</a>

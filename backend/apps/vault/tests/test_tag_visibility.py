@@ -14,20 +14,23 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from apps.vault import services
-from apps.vault.models import Entry, EntryTag, Tag, TagGroup
+from apps.vault.models import Entry, EntryTag, SyncChange, Tag, TagGroup
 from apps.vault.selectors import (
     NSFW_EXACT_MESSAGE,
     EntryNotFound,
     TagNotFound,
     get_tag,
+    group_rows,
     list_entries,
     list_entry_tags,
     list_tag_groups,
+    tag_rows,
     visible,
 )
 from apps.vault.tests.factories import make_entry
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
+from shared.text import normalize_name
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 PUBLIC = PrivacyMode.PUBLIC
@@ -68,6 +71,163 @@ def test_an_unused_tag_shows_with_no_count_in_both_modes() -> None:
     group = services.create_group(mode=PUBLIC, name="Nhóm mới")
     services.create_tag(group.pk, mode=PUBLIC, name="Tag mới")
     assert counts(PUBLIC)["Tag Mới"] == 0
+
+
+def from_the_other_machine(row: Tag | TagGroup) -> None:
+    """As sync leaves a received tag or group: here, with no change of it in the outbox here."""
+    SyncChange.objects.filter(entity_id=row.pk).delete()
+
+
+def renamed_there(row: Tag | TagGroup) -> None:
+    """As sync writes the other machine's rename: its name and its rev, no change here."""
+    name = "Tên máy kia CANARY-PRIVATE"
+    type(row)._base_manager.filter(pk=row.pk).update(
+        name=name, normalized=normalize_name(name), rev=new_id()
+    )
+
+
+# Where a tag or a group comes from, and whether the name it has now was given here.
+NAMED_HERE = {
+    "made here": True,
+    "made here, renamed here": True,
+    "made here, renamed there": False,
+    "made there": False,
+    "built-in": True,
+    "built-in, renamed there": False,
+}
+# The entries that have the tag: (NSFW, in the trash).
+USES: dict[str, list[tuple[bool, bool]]] = {
+    "unused": [],
+    "normal live": [(False, False)],
+    "normal in the trash": [(False, True)],
+    "NSFW live": [(True, False)],
+    "NSFW in the trash": [(True, True)],
+    "normal live and NSFW": [(False, False), (True, False)],
+}
+# The tag's group: (the other machine renamed it, a normal entry has another tag of it).
+GROUPS = {
+    "group named here": (False, False),
+    "group renamed there": (True, False),
+    "group renamed there, another tag of it in use": (True, True),
+}
+
+
+def _tag_from(origin: str) -> Tag:
+    if origin.startswith("built-in"):
+        tag = Tag.objects.get(name="HE")
+    else:
+        group = services.create_group(mode=PRIVATE, name="Nhóm CANARY-PRIVATE")
+        tag = services.create_tag(group.pk, mode=PRIVATE, name="Mèo CANARY-PRIVATE")
+    if origin == "made there":
+        from_the_other_machine(tag)
+    elif origin.endswith("renamed here"):
+        services.rename_tag(tag.pk, mode=PRIVATE, name="Mun CANARY-PRIVATE")
+    elif origin.endswith("renamed there"):
+        renamed_there(tag)
+    return tag
+
+
+def _group_from(origin: str) -> TagGroup:
+    if origin.startswith("built-in"):
+        group = TagGroup.objects.get(name="Thể loại")
+    else:
+        group = services.create_group(mode=PRIVATE, name="Nhóm CANARY-PRIVATE")
+    if origin == "made there":
+        from_the_other_machine(group)
+    elif origin.endswith("renamed here"):
+        services.update_group(
+            group.pk, mode=PRIVATE, name="Mun CANARY-PRIVATE", single_choice=False, position=9
+        )
+    elif origin.endswith("renamed there"):
+        renamed_there(group)
+    return group
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("use", USES)
+@pytest.mark.parametrize("origin", NAMED_HERE)
+@pytest.mark.parametrize("group", GROUPS)
+def test_a_tag_shows_on_a_visible_entry_or_with_names_from_here_and_no_nsfw_entry(
+    group: str, origin: str, use: str
+) -> None:
+    tag = _tag_from(origin)
+    group_renamed, other_in_use = GROUPS[group]
+    if group_renamed:
+        renamed_there(tag.group)
+    if other_in_use:
+        other = services.create_tag(tag.group_id, mode=PRIVATE, name="Tag thường")
+        services.tag_entry(make_entry().pk, other.pk, mode=PRIVATE, now=T0)
+    for nsfw, trashed in USES[use]:
+        entry = make_entry(nsfw=nsfw)
+        services.tag_entry(entry.pk, tag.pk, mode=PRIVATE, now=T0)
+        if trashed:
+            services.trash_entry(entry.pk, mode=PRIVATE, now=T0)
+    on_a_visible_one = (False, False) in USES[use]
+    on_an_nsfw_one = any(nsfw for nsfw, _ in USES[use])
+    group_in_use = on_a_visible_one or other_in_use
+    expected = on_a_visible_one or (
+        NAMED_HERE[origin] and not on_an_nsfw_one and (group_in_use or not group_renamed)
+    )
+
+    def shown(mode: PrivacyMode) -> bool:
+        listed = tag.pk in {t.id for g in list_tag_groups(mode=mode) for t in g.tags}
+        assert listed == tag_rows(mode=mode).filter(pk=tag.pk).exists()
+        try:
+            found = get_tag(tag.pk, mode=mode).pk == tag.pk
+        except TagNotFound:
+            found = False
+        assert listed == found
+        return listed
+
+    assert shown(PRIVATE)
+    assert shown(PUBLIC) == expected
+    # A built-in group has other built-in tags, unused; in any other group this tag is alone.
+    a_tag_may_show = expected or origin.startswith("built-in")
+    group_shows = group_in_use or (not group_renamed and a_tag_may_show)
+    for mode, shows in ((PUBLIC, group_shows), (PRIVATE, True)):
+        assert (tag.group_id in {g.id for g in list_tag_groups(mode=mode)}) == shows
+        assert group_rows(mode=mode).filter(pk=tag.group_id).exists() == shows
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("origin", NAMED_HERE)
+def test_an_empty_group_shows_only_with_a_name_from_here(origin: str) -> None:
+    group = _group_from(origin)
+    assert group.pk in {g.id for g in list_tag_groups(mode=PRIVATE)}
+    assert (group.pk in {g.id for g in list_tag_groups(mode=PUBLIC)}) == NAMED_HERE[origin]
+
+
+@pytest.mark.django_db
+def test_an_unused_tag_from_the_other_machine_needs_the_pin_until_a_normal_entry_has_it() -> None:
+    group = services.create_group(mode=PRIVATE, name="Nhóm mới")
+    tag = services.create_tag(group.pk, mode=PRIVATE, name="Mèo CANARY-PRIVATE")
+    from_the_other_machine(tag)
+    services.rename_tag(tag.pk, mode=PRIVATE, name="Mun CANARY-PRIVATE")  # not made by that
+    assert "Mun CANARY-PRIVATE" not in counts(PUBLIC)
+    assert group.name not in group_names(PUBLIC)
+    assert counts(PRIVATE)["Mun CANARY-PRIVATE"] == 0
+    assert group.name in group_names(PRIVATE)
+    with pytest.raises(TagNotFound):
+        get_tag(tag.pk, mode=PUBLIC)
+
+    entry = tagged("Mun CANARY-PRIVATE")
+    assert counts(PUBLIC)["Mun CANARY-PRIVATE"] == 1
+    assert group.name in group_names(PUBLIC)
+
+    services.trash_entry(entry, mode=PRIVATE, now=T0)  # on no page without the PIN any more
+    assert "Mun CANARY-PRIVATE" not in counts(PUBLIC)
+
+
+@pytest.mark.django_db
+def test_an_unused_tag_made_here_or_built_in_still_shows_once_renamed() -> None:
+    group = services.create_group(mode=PUBLIC, name="Nhóm mới")
+    made_here = services.create_tag(group.pk, mode=PUBLIC, name="Tag mới")
+    services.rename_tag(made_here.pk, mode=PUBLIC, name="Tag đổi tên")
+    assert not SyncChange.objects.filter(entity_id=Tag.objects.get(name="HE").pk).exists()
+    assert "HE" in counts(PUBLIC)
+    services.rename_tag(Tag.objects.get(name="HE").pk, mode=PUBLIC, name="Kết Đẹp")
+    services.rename_tag(Tag.objects.get(name="Kết Đẹp").pk, mode=PUBLIC, name="Kết Vui")
+    assert {"Tag Đổi Tên", "Kết Vui"} <= set(counts(PUBLIC))
 
 
 @pytest.mark.django_db

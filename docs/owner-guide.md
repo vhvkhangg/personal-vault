@@ -35,7 +35,8 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - **Mở app**: chạy `scripts\start.cmd`. Đăng nhập là dùng được mọi thứ bình thường, không cần PIN.
   Muốn xem hay thêm mục NSFW thì bấm **Mở NSFW** ở đầu trang rồi nhập PIN; bấm **Đóng NSFW** để giấu lại ngay, để yên 10 phút cũng tự đóng.
 - **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người, tài khoản và bộ sưu tập; ảnh ẩn
-  theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường.
+  theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường. Riêng tag mới tạo ở máy kia mà chưa mục
+  thường nào dùng thì phải mở NSFW mới thấy.
 - **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
   **Đồng bộ → Máy này → Đồng bộ ngay**.
 - **Sao lưu tự chạy**: mỗi ngày một lần khi app đang mở, vào `PV-Backup` trên Drive. App

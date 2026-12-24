@@ -37,9 +37,7 @@ from apps.vault.dependents import (
     entity_of_model as _entity_of_model,
 )
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
-from apps.vault.models import Entry, EntryName, SyncChange, SyncOperation
-
-TAG_ENTITY = "vault.tag"
+from apps.vault.models import TAG_ENTITY, Entry, EntryName, SyncChange, SyncOperation
 
 # The models a record is made of, worked out once per bundle.
 Shapes = internal.RecordShapes
@@ -305,6 +303,13 @@ def write_received(prepared: Prepared) -> None:
         indexing.index_entry(prepared.entity_id)
     elif prepared.entity == TAG_ENTITY:
         indexing.reindex_tag(prepared.entity_id)
+
+
+def mark_nsfw(entity_id: UUID) -> None:
+    """The mark of a version that waits, on the entry here without it, and nothing else. No new
+    rev: a choice made on the other machine meanwhile must still apply here."""
+    if Entry._base_manager.filter(pk=entity_id, nsfw=False).update(nsfw=True):
+        indexing.index_entry(entity_id)
 
 
 def restamp(entity: str, entity_id: UUID, *, rev: UUID) -> None:

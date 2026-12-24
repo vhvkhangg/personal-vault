@@ -101,6 +101,7 @@ ALLOWED_NAMES = {
         "delete_received",
         "link_exists",
         "local_rev",
+        "mark_nsfw",  # an NSFW mark does not wait for the owner's choice
         "outbox_ancestors",
         "prepare_received",
         "Link",

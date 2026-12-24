@@ -66,8 +66,12 @@ def pin_page(request: HttpRequest) -> HttpResponseRedirect:
 
 
 def record_token(rows: Iterable[Model]) -> str:
-    """Hash the id and revision of the rows a change form shows."""
-    parts = [[str(row.pk), str(getattr(row, "rev", ""))] for row in rows]
+    """Hash the id, revision and NSFW mark of the rows a change form shows (sync can bring the
+    mark without a new revision)."""
+    parts = [
+        [str(row.pk), str(getattr(row, "rev", "")), str(getattr(row, NSFW_FIELD, ""))]
+        for row in rows
+    ]
     return sha256(json.dumps(parts, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 

@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from itertools import batched
 from uuid import UUID
 
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, Exists, OuterRef, Q, QuerySet
 
-from apps.vault.models import Entry, EntryTag, Tag, TagGroup
+from apps.vault.models import (
+    TAG_ENTITY,
+    TAG_GROUP_ENTITY,
+    Entry,
+    EntryTag,
+    SyncChange,
+    Tag,
+    TagGroup,
+)
 from apps.vault.selectors.visibility import NotFoundError, get_entry, visible, visible_children
+from shared.ids import SEED_REV
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name, vietnamese_sort_key
 
@@ -32,24 +42,69 @@ class TagGroupView:
 def _visible_tags(*, mode: PrivacyMode) -> QuerySet[Tag]:
     """The one place that decides which tags a mode may see.
 
-    PRIVATE: every tag. PUBLIC: all but those that sit only on NSFW entries, in the trash
-    or not, because such a name alone could say what they are (docs/privacy.md → The
-    rule). A tag used nowhere shows, so a new tag does not seem lost.
+    PRIVATE: every tag. PUBLIC: those on an entry it shows, and of the others those with a
+    name from here (`_named_here`) that sit on no NSFW entry, in the trash or not: such a name
+    alone could say what the entry is (docs/privacy.md → The rule). So a new tag does not seem
+    lost here, and one the other machine made or renamed for an NSFW entry that still waits
+    does not show. A tag brings the name of its group, so that one must be fit to show too.
     """
     if mode is PrivacyMode.PRIVATE:
         return Tag.objects.all()
-    shown = visible_children(EntryTag.objects.all(), mode=mode)
     on_nsfw = EntryTag.objects.filter(entry__nsfw=True)
     return Tag.objects.filter(
-        Q(pk__in=shown.values("tag_id")) | ~Q(pk__in=on_nsfw.values("tag_id"))
+        Q(pk__in=_visible_uses(mode=mode).values("tag_id"))
+        | (
+            _named_here(TAG_ENTITY)
+            & ~Q(pk__in=on_nsfw.values("tag_id"))
+            & Q(group__in=_groups_with_a_name_to_show(mode=mode).values("pk"))
+        )
     )
 
 
+def _groups_with_a_name_to_show(*, mode: PrivacyMode) -> QuerySet[TagGroup]:
+    """Decided before the tags, which ask it: the groups with a tag on an entry the mode sees,
+    and those with a name from here. `_visible_groups` leaves out those with hidden tags only."""
+    return TagGroup.objects.filter(
+        Q(pk__in=_visible_uses(mode=mode).values("tag__group_id")) | _named_here(TAG_GROUP_ENTITY)
+    )
+
+
+def _visible_uses(*, mode: PrivacyMode) -> QuerySet[EntryTag]:
+    """The tags on entries the mode sees."""
+    return visible_children(EntryTag.objects.all(), mode=mode)
+
+
+def used_tags_or_groups(entity: str, ids: Collection[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    """Which of these tags (`TAG_ENTITY`) an entry the mode sees has, or which of these groups
+    (`TAG_GROUP_ENTITY`) have such a tag. Narrower than `_visible_tags`: a tag no entry has may
+    show by its name here, but that says nothing about a name another machine gave it."""
+    field = {TAG_ENTITY: "tag_id", TAG_GROUP_ENTITY: "tag__group_id"}[entity]
+    uses = _visible_uses(mode=mode).order_by()
+    return {
+        pk
+        for chunk in batched(ids, 500, strict=False)
+        for pk in uses.filter(**{f"{field}__in": chunk}).values_list(field, flat=True).distinct()
+    }
+
+
+def _named_here(entity: str) -> Q:
+    """The tags or groups whose name is from here, not only the row: untouched built-in ones,
+    and those this machine made (or built-in ones it renamed) when the change that gave them
+    their present rev is its own too. Applying a received record writes no change, so a name the
+    other machine gave is not from here until the owner takes it in a conflict or edits that row
+    here: they have the name in front of them then."""
+    changes = SyncChange.objects.filter(entity=entity).order_by()
+    made = changes.filter(Q(base_rev__isnull=True) | Q(base_rev=SEED_REV))
+    present = changes.filter(entity_id=OuterRef("pk"), rev=OuterRef("rev"))
+    return Q(rev=SEED_REV) | (Q(pk__in=made.values("entity_id")) & Q(Exists(present)))
+
+
 def _visible_groups(*, mode: PrivacyMode) -> QuerySet[TagGroup]:
-    """PRIVATE: every group. PUBLIC: all but those that have tags and none it may see."""
+    """PRIVATE: every group. PUBLIC: those with a name it may show that have a tag it may see
+    or no tag at all."""
     if mode is PrivacyMode.PRIVATE:
         return TagGroup.objects.all()
-    return TagGroup.objects.filter(
+    return _groups_with_a_name_to_show(mode=mode).filter(
         Q(pk__in=_visible_tags(mode=mode).values("group_id"))
         | ~Q(pk__in=Tag.objects.values("group_id"))
     )

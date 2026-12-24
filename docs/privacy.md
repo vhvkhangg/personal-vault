@@ -21,8 +21,8 @@ machines hold everything.
 - Reader pages, tags' groups, reference lists, platforms, finance, notes, places, sources
   and articles are never NSFW themselves.
 - A **tag** that sits only on NSFW entries is left out of normal pages, with its count; a tag used nowhere
-  shows on the machine that made it, so a new tag does not seem lost; on the other one it needs the PIN until a normal entry
-  uses it (owner, 2026-12-24: it may have been made for an NSFW entry whose tags wait in a conflict). A group shows unless every tag in it is left out this way.
+  shows on the machine that gave it its name, so a new tag does not seem lost; on the other one it needs the PIN until a normal entry
+  uses it (owner, 2026-12-24: it may have been named for an NSFW entry that waits in a conflict). A group shows unless every tag in it is left out this way; an empty one follows the rule of an unused tag.
 
 ## Mode of a request
 

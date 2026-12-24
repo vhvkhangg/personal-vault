@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from django.db import models
+from django.views.decorators.debug import sensitive_variables
 
 from apps.sync.backups import MACHINE_NAME_MAX_LENGTH
 from apps.sync.backups import MACHINE_NAME_PATTERN as MACHINE_NAME_PATTERN
@@ -81,6 +82,13 @@ def new_here_digest(items: Iterable[tuple[str, uuid.UUID, uuid.UUID]]) -> str:
         return ""
     payload = json.dumps(entries, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+@sensitive_variables()
+def is_nsfw_entry(record: dict[str, Any] | None) -> bool:
+    """Whether a record (as a bundle carries it) is an entry marked NSFW: anything but a plain
+    "no" counts."""
+    return record is not None and "entry" in record and record["entry"].get("nsfw") is not False
 
 
 class BackupProblem(models.TextChoices):

@@ -91,7 +91,7 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 - Chỉ thêm, đánh dấu hoặc bỏ dấu NSFW được khi đã nhập PIN.
 - Kiểm trùng ở trang thường mà trùng với mục NSFW thì chỉ hiện "Đã có trong mục NSFW".
 - NSFW đồng bộ như một thay đổi bình thường: máy kia có thể còn hiện mục đó đến lần đồng bộ tới. Từ lần đó mục được ẩn ngay, kể cả khi hai máy cùng sửa và tôi chưa chọn bản nào (2026-12-24).
-- Tag chưa mục nào dùng, tạo ở máy kia: chỉ hiện khi có PIN, tới khi một mục thường dùng nó (2026-12-24).
+- Tag hay nhóm tag chưa mục nào dùng mà tên do máy kia đặt: chỉ hiện khi có PIN, tới khi một mục thường dùng nó (2026-12-24).
 - URL chỉ chứa UUID, không chứa tiêu đề.
 - Bộ lọc đặt ở **một chỗ duy nhất** (selectors).
 
@@ -248,7 +248,7 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 - **App Windows, không dùng trình duyệt** (chủ dự án, 2026-12-01): giao diện React hiển thị trong một cửa sổ app riêng (đề xuất pywebview, dùng WebView2 có sẵn trong Windows 11), lõi Python chạy trong cùng tiến trình; đóng cửa sổ là dừng app. Chạy thử pywebview trên phiên bản Python đang dùng rồi mới chốt, ghi ADR. Trước phase 9 vẫn mở Django admin bằng trình duyệt.
 - Trong app: trạng thái đồng bộ luôn hiện; khi đóng app, nếu còn thay đổi chưa gửi thì tự gửi rồi mới thoát, kèm nhắc xem Google Drive đã tải lên xong chưa trước khi tắt máy.
 - Font Monaspace, có ligature (chủ dự án, 2026-12-21; Claude chọn họ nào cho chỗ nào, ví dụ Xenon và Krypton). Cần bản ≥ 1.400, bản đầu tiên hỗ trợ tiếng Việt (GitHub Releases, 2026-03-28); giấy phép OFL-1.1; font nằm sẵn trong app, không tải từ mạng.
-- Đầu phase 9: dựng thử 2–3 hướng thiết kế (màu, kiểu chữ, bố cục thẻ poster) để chủ dự án chọn. Thêm thư viện hiệu ứng chuyển động và biểu đồ; phiên bản chốt lúc đó.
+- Đầu phase 9: dựng thử 2–3 hướng thiết kế (màu, kiểu chữ, bố cục thẻ poster) để chủ dự án chọn, rồi trang mẫu HTML bấm thử được cho các luồng chính, sửa tới khi ưng mới viết React (2026-12-24). Thêm thư viện hiệu ứng chuyển động và biểu đồ; phiên bản chốt lúc đó.
 
 ---
 

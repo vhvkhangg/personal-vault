@@ -28,6 +28,8 @@ from apps.vault.selectors.names import (
 from apps.vault.selectors.outbox import (
     ENTRY_ENTITY,
     RECORD_LABELS,
+    TAG_ENTITY,
+    TAG_GROUP_ENTITY,
     Dependent,
     deleted_dependents,
     dependents,
@@ -67,6 +69,7 @@ from apps.vault.selectors.tags import (
     list_tag_groups,
     tag_rows,
     tags_by_entry,
+    used_tags_or_groups,
 )
 from apps.vault.selectors.visibility import (
     PRIMARY_NAME,
@@ -93,6 +96,8 @@ __all__ = [
     "PRIMARY_NAME",
     "RECORD_LABELS",
     "REFERENCE_MODELS",
+    "TAG_ENTITY",
+    "TAG_GROUP_ENTITY",
     "Dependent",
     "Duplicates",
     "EntryNotFound",
@@ -142,6 +147,7 @@ __all__ = [
     "search_module",
     "tag_rows",
     "tags_by_entry",
+    "used_tags_or_groups",
     "visible",
     "visible_children",
     "visible_entry_ids",
