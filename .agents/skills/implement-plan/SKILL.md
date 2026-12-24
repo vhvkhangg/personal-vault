@@ -32,7 +32,12 @@ silent for 5 minutes hangs: stop it, find the test with `-v`, never just start i
 1. **Read** the plan, the spec sections it links, and the rules for the files you will
    touch (`AGENTS.md` → Where things are): always `.claude/rules/coding-principles.md` and
    `.claude/rules/privacy.md`, plus `backend.md` for `backend/**` and `testing.md` for
-   tests. Read surrounding code only as far as the change needs.
+   tests. Read surrounding code only as far as the change needs: what you read stays in the
+   conversation and is most of its cost. In a file over about 300 lines, find the function or
+   heading first (`rg -n`), then read that part; never print a whole one to look something up,
+   and do not read again what you have already seen. In the canary scan
+   (`backend/tests/canary/`) read only the entries nearest to the one you add.
+   Read more, whole files too, when a part does not settle how the code behaves.
 2. **Tests first** for every rule the plan lists: write them, run them, see each fail for
    the right reason. Synthetic data only; NSFW test records carry `CANARY-PRIVATE`.
 3. **Implement** the simplest complete change (`AGENTS.md` → Simplest complete change), in

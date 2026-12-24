@@ -44,4 +44,6 @@ A plan is the whole task the implementer gets besides the spec: up to 2 pages wi
 goal, the files and functions to add or change, the tests to write first (one line per
 rule), the exact spec headings to read, the focused checks to run, the ask-first items
 already approved, and "done when". Settle every behaviour question in the spec or plan;
-the implementer is told to stop rather than guess.
+the implementer is told to stop rather than guess. Name functions, tests and headings, not whole
+files, so it reads only those. Split a slice whose parts can each pass the gate alone into a plan
+and a job each: a job that fills its context pays for it again (owner, 2026-12-24).
