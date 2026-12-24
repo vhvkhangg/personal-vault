@@ -16,7 +16,7 @@ from shutil import copyfile
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from pytest_django.fixtures import Settings
 from pytest_django.plugin import DjangoDbBlocker
 
@@ -41,7 +41,7 @@ ALREADY_RUNNING = int(services.ExitCode.ALREADY_RUNNING)
 LOCKED = (
     "Chương trình khác đang giữ file dữ liệu của app. Tắt nó (hoặc khởi động lại máy) rồi thử lại."
 )
-RUNNING = "Personal Vault đang chạy; hãy tắt app trước khi khôi phục."
+RUNNING = "Personal Vault hoặc một lần khôi phục đang chạy trên máy này rồi."
 
 
 @dataclass
@@ -265,6 +265,13 @@ def test_nothing_starts_and_nothing_is_touched_while_the_data_is_in_use(
         assert computer.check() == (ALREADY_RUNNING, RUNNING)
     assert computer.files() == before
     assert old.exists()
+
+
+def test_the_restore_command_keeps_its_own_sentence_of_a_second_start(computer: Computer) -> None:
+    [backup] = (computer.google / "PV-Backup").iterdir()
+    with held_by_another_program(computer.data), pytest.raises(CommandError) as refused:
+        call_command("restore_backup", backup.name, "--yes")
+    assert str(refused.value) == "Personal Vault đang chạy; hãy tắt app trước khi khôi phục."
 
 
 def test_the_data_is_free_again_after_the_check(computer: Computer) -> None:

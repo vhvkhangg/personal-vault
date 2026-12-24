@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from django.contrib import messages
 from django.core.management import CommandError, call_command
 from django.test import Client
 from pytest_django.fixtures import Settings
@@ -328,6 +329,20 @@ def test_admin_backup_and_its_status_work_in_both_modes(target: Path, mode: Priv
     status = selectors.machine_status(mode=mode)
     assert status.last_backup_name == file.name
     assert not status.backup_problem
+
+
+def test_the_backup_button_answers_that_it_is_done(target: Path) -> None:
+    response = make_owner_client().post(BUTTON, follow=True)
+    assert [(said.level, said.message) for said in response.context["messages"]] == [
+        (messages.SUCCESS, "Đã sao lưu xong. Đợi Google Drive tải lên xong rồi hãy tắt máy.")
+    ]
+
+
+def test_the_backup_button_says_no_success_when_it_fails(target: Path, settings: Settings) -> None:
+    settings.SYNC_DIR = None
+    response = make_owner_client().post(BUTTON, follow=True)
+    assert list(response.context["messages"]) == []
+    assert "Không đọc, ghi hoặc dọn được thư mục sao lưu" in response.content.decode()
 
 
 def test_backup_error_does_not_follow_the_owner_to_the_public_pin_page(

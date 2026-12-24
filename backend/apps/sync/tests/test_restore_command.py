@@ -223,11 +223,68 @@ def test_the_note_about_own_bundles_says_which_ones_are_dropped(
         sets_aside=False,
         is_machine_known=True,
         is_waiting_lost=False,
+        left_behind=services.LeftBehind.NONE,
     )
     assert services.restore_notes(choice) == [
         f"{dropped} Những gì máy kia chưa nhận từ các gói này sẽ mất; những gì nó đã nhận sẽ "
         "được gửi lại ở lần đồng bộ tới."
     ]
+
+
+@pytest.mark.parametrize(
+    ("left_behind", "note"),
+    [
+        (
+            services.LeftBehind.SOME,
+            "Trên máy này có thay đổi chưa đồng bộ và không có trong bản sao lưu này; sau khi "
+            "khôi phục, chúng chỉ còn trong file before-restore. Muốn giữ thì mở app và đồng bộ "
+            "trước.",
+        ),
+        (
+            services.LeftBehind.UNKNOWN,
+            "Không đọc được hết dữ liệu cũ nên không biết có thay đổi nào chưa đồng bộ hay không; "
+            "nếu có, chúng chỉ còn trong file before-restore.",
+        ),
+    ],
+)
+def test_the_note_about_changes_left_behind_follows_the_one_about_the_data_set_aside(
+    left_behind: services.LeftBehind, note: str
+) -> None:
+    name = "desktop-20261201-160000.bak.age"
+    choice = services.RestoreChoice(
+        backup=services.BackupFile(name, "desktop", datetime(2026, 12, 1, 16, 0), 1),
+        given_up=range(0),
+        takes_over=False,
+        sets_aside=True,
+        is_machine_known=False,
+        is_waiting_lost=False,
+        left_behind=left_behind,
+    )
+    notes = services.restore_notes(choice)
+    assert notes[:2] == [
+        "Dữ liệu đang có trên máy này được cất sang file before-restore, không bị xóa.",
+        note,
+    ]
+    assert len(notes) == 3
+
+
+def test_the_command_says_before_yes_that_changes_are_left_behind(
+    live_db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("CANARY-PRIVATE not sent")
+    adapters.database_copy.copy_to(live_db)
+    output = StringIO()
+
+    def decline() -> str:
+        assert "Trên máy này có thay đổi chưa đồng bộ" in output.getvalue()
+        return "no"
+
+    monkeypatch.setattr("builtins.input", decline)
+    call_command("restore_backup", name, stdout=output)
+
+    assert "Đã hủy" in output.getvalue()
+    assert "CANARY-PRIVATE" not in output.getvalue()
 
 
 def test_missing_own_bundles_come_with_their_numbers(live_db: Path, drive: Path) -> None:

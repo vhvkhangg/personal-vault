@@ -17,8 +17,8 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         try:
             needs_page = services.needs_restore_page(now=vault.clock.now())
-        except services.AppRunning as error:
-            self.stderr.write(str(error))
+        except services.AppRunning:
+            self.stderr.write(services.ALREADY_RUNNING_MESSAGE)
             raise SystemExit(services.ExitCode.ALREADY_RUNNING) from None
         except services.BackupError as error:
             self.stderr.write(str(error))

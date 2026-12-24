@@ -12,7 +12,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -28,7 +28,12 @@ from pytest_django.fixtures import Settings
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, services
 from apps.sync.models import Machine, OutgoingBundle
-from apps.sync.tests.damage import held_by_another_program, save_test_db
+from apps.sync.tests.damage import (
+    execute,
+    held_by_another_program,
+    overwrite_pages,
+    save_test_db,
+)
 from apps.sync.tests.fakes import FakeKeys, wait_until
 from apps.sync.tests.laptop import NOW, SECRET
 from shared.sync_folder import write_sync_folder
@@ -351,6 +356,55 @@ def test_the_app_migrates_an_older_database(older: Computer) -> None:
         assert LAST_MIGRATION in _applied(older.live)
         with closing(sqlite3.connect(older.live)) as db:
             assert db.execute("SELECT count(*) FROM vault_entry").fetchone() == (1,)
+
+
+CANNOT_OPEN = (
+    "File dữ liệu của Personal Vault bị hỏng nên không mở được app; trang khôi phục sẽ mở lại."
+)
+
+
+def _garbage(path: Path) -> None:
+    path.write_bytes(GARBAGE)
+
+
+def _first_pages_overwritten(path: Path) -> None:
+    overwrite_pages(path, "type = 'table' AND rootpage > 0")
+
+
+@pytest.mark.parametrize("damage", [_garbage, _first_pages_overwritten])
+def test_the_app_that_cannot_open_a_damaged_database_ends_with_the_code_of_the_restore_page(
+    older: Computer, damage: Callable[[Path], None]
+) -> None:
+    # As the app leaves it; a copy made by a test is not in this mode, and opening it sets it.
+    execute(older.live, "PRAGMA journal_mode=WAL")
+    damage(older.live)
+    before = older.live.read_bytes()
+
+    app = older.start_app()
+    _, error = app.communicate(timeout=120)
+
+    assert app.returncode == 10
+    assert CANNOT_OPEN in error.splitlines()
+    assert "Traceback" not in error
+    assert "CANARY-PRIVATE" not in error
+    assert older.live.read_bytes() == before
+
+
+def test_an_update_that_fails_on_a_whole_database_ends_with_its_own_error(
+    older: Computer,
+) -> None:
+    execute(
+        older.live,
+        "CREATE TRIGGER broken BEFORE INSERT ON django_migrations "
+        "BEGIN SELECT RAISE(ABORT, 'synthetic broken update'); END",
+    )
+
+    app = older.start_app()
+    _, error = app.communicate(timeout=120)
+
+    assert app.returncode == 1
+    assert "synthetic broken update" in error
+    assert CANNOT_OPEN not in error
 
 
 @pytest.mark.parametrize("has_database", [True, False])

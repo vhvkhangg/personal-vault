@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from django.contrib import messages
 from django.core.management import CommandError, call_command
 from django.db import DatabaseError
 from django.test import Client
@@ -15,7 +16,15 @@ from django.test import Client
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
-from apps.sync.models import Machine, OutgoingBundle, ProblemKind, ReceivedBundle, SyncProblem
+from apps.sync.models import (
+    BackupProblem,
+    Machine,
+    OutgoingBundle,
+    ProblemKind,
+    ReceivedBundle,
+    SyncProblem,
+)
+from apps.sync.services.lock import sync_lock
 from apps.sync.tests.fakes import FakeKeys, files_under, make_unreadable
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
@@ -23,6 +32,12 @@ from tests.helpers import make_owner_client, unlock
 SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 BUTTON = "/admin/sync/machine/sync-now/"
+SHUT_DOWN_LATER = "Đợi Google Drive tải lên xong rồi hãy tắt máy."
+MORE_TO_SEE = "Còn việc cần xem, ghi ở bên dưới."
+KEYS_NOT_FOUND = (
+    "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; nếu "
+    "vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
+)
 
 
 def _set_up(keys: FakeKeys) -> None:
@@ -55,9 +70,122 @@ def test_the_button_syncs_in_both_modes(keys: FakeKeys, drive: Path, mode: Priva
 def test_the_button_before_set_up_changes_nothing(keys: FakeKeys, drive: Path) -> None:
     client = make_owner_client()
     unlock(client)
-    assert client.post(BUTTON).status_code == 302
+    assert _press(client) == []  # the page itself offers to turn sync on
     assert not drive.exists()
     assert 'value="Bật đồng bộ"' in client.get("/admin/sync/machine/").content.decode()
+
+
+# --- what the button answers (S8c) ------------------------------------------------------------
+
+
+def _press(client: Client) -> list[tuple[int, str]]:
+    """The level and text of each message at the top of the page that follows."""
+    response = client.post(BUTTON, follow=True)
+    assert response.status_code == 200
+    return [(said.level, str(said.message)) for said in response.context["messages"]]
+
+
+def _bundle_of_the_laptop(drive: Path) -> None:
+    drive.mkdir(exist_ok=True)
+    data = bundle.make_bundle([], machine="laptop", sequence=1, now=NOW, secret=SECRET)
+    (drive / "laptop-000001.age").write_bytes(data)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("has_change", "has_bundle", "text"),
+    [
+        (True, True, f"Đồng bộ xong: đã gửi và nhận phần mới. {SHUT_DOWN_LATER}"),
+        (True, False, f"Đồng bộ xong: đã gửi phần mới. {SHUT_DOWN_LATER}"),
+        (False, True, "Đồng bộ xong: đã nhận phần mới."),
+        (False, False, "Đồng bộ xong: không có gì mới."),
+    ],
+)
+def test_the_button_says_what_was_sent_and_received(
+    keys: FakeKeys, drive: Path, has_change: bool, has_bundle: bool, text: str
+) -> None:
+    _set_up(keys)
+    services.sync_now(now=NOW)  # what a new database holds goes first
+    if has_change:
+        make_fiction("Truyện CANARY-PRIVATE")
+    if has_bundle:
+        _bundle_of_the_laptop(drive)
+    assert _press(make_owner_client()) == [(messages.SUCCESS, text)]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("mode", list(PrivacyMode))
+def test_changes_that_still_wait_make_it_a_warning_in_both_modes(
+    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch, mode: PrivacyMode
+) -> None:
+    class WrittenMeanwhile(adapters.SyncFolder):
+        def write_new(self, name: str, data: bytes) -> None:
+            super().write_new(name, data)
+            if name.startswith("desktop-"):
+                make_fiction("Truyện nữa CANARY-PRIVATE", nsfw=True)
+
+    _set_up(keys)
+    make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
+    monkeypatch.setattr(adapters, "SyncFolder", WrittenMeanwhile)
+    client = make_owner_client()
+    if mode is PrivacyMode.PRIVATE:
+        unlock(client)
+    assert _press(client) == [
+        (
+            messages.WARNING,
+            f"Đồng bộ xong: đã gửi phần mới. {SHUT_DOWN_LATER} Vẫn còn thay đổi chưa gửi.",
+        )
+    ]
+
+
+@pytest.mark.django_db
+def test_a_problem_of_sync_makes_it_a_warning(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    services.sync_now(now=NOW)
+    drive.mkdir(exist_ok=True)
+    (drive / "laptop-000002.age").write_bytes(b"x")  # 1 has not arrived
+    assert _press(make_owner_client()) == [
+        (messages.WARNING, f"Đồng bộ xong: không có gì mới. {MORE_TO_SEE}")
+    ]
+
+
+@pytest.mark.django_db
+def test_a_problem_of_the_backup_makes_it_a_warning(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    services.sync_now(now=NOW)
+    Machine.objects.update(backup_problem=BackupProblem.FOLDER, backup_problem_at=NOW)
+    assert _press(make_owner_client()) == [
+        (messages.WARNING, f"Đồng bộ xong: không có gì mới. {MORE_TO_SEE}")
+    ]
+
+
+@pytest.mark.django_db
+def test_a_machine_that_lost_its_keys_is_told_why_nothing_ran(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    keys.stored = None
+    # Not "turn sync on": the page of a machine that is set up has no such button.
+    assert _press(make_owner_client()) == [(messages.ERROR, KEYS_NOT_FOUND)]
+    with pytest.raises(services.KeysNotFound):  # also where a kept secret is opened
+        services.open_secret(b"sealed")
+
+
+@pytest.mark.django_db
+def test_the_button_says_received_when_an_earlier_bundle_is_only_applied(
+    keys: FakeKeys, drive: Path
+) -> None:
+    _set_up(keys)
+    services.sync_now(now=NOW)
+    _bundle_of_the_laptop(drive)
+    assert services.pull(now=NOW) == 1  # received before this run, applied in it
+    assert _press(make_owner_client()) == [(messages.SUCCESS, "Đồng bộ xong: đã nhận phần mới.")]
+
+
+@pytest.mark.django_db
+def test_a_second_sync_at_once_is_told_to_wait(keys: FakeKeys, drive: Path) -> None:
+    _set_up(keys)
+    client = make_owner_client()
+    with sync_lock():
+        assert _press(client) == [(messages.ERROR, services.SyncBusy.public_message)]
 
 
 @pytest.mark.django_db

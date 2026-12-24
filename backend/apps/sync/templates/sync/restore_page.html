@@ -11,6 +11,7 @@
 <main>
 <h1>Khôi phục từ bản sao lưu</h1>
 {% for notice in notices %}<p class="notice" role="alert">{{ notice }}</p>{% endfor %}
+{% if way_out.reason %}<p>{{ way_out.reason }}</p>{% endif %}
 {% if job.state == "asking" %}
 <p>Khôi phục bản sao lưu của máy “{{ job.choice.backup.machine }}” lúc {{ job.choice.backup.local_time|date:"H:i:s, d/m/Y" }}?</p>
 {% if notes %}<ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>{% endif %}
@@ -55,8 +56,9 @@
 </form>
 {% endif %}
 <h2>Không khôi phục</h2>
+{% if way_out.explanation %}<p>{{ way_out.explanation }}</p>{% endif %}
 <form method="post" action="{% url 'restore_leave' %}">{% csrf_token %}
-<button type="submit">{{ leave_label }}</button>
+<button type="submit">{{ way_out.leave_label }}</button>
 </form>
 {% elif job.state == "done" %}
 <p role="status">Đã khôi phục. Personal Vault sắp mở; trang tự tải lại.</p>

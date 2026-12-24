@@ -36,6 +36,22 @@ PAGE = "/khoi-phuc/"
 START, ANSWER, LEAVE, FOLDER = (f"{PAGE}{name}/" for name in ("start", "answer", "leave", "folder"))
 PREPARING = "Việc này có thể mất vài phút"
 REFRESH_SECONDS = 2
+NO_DATA_REASON = (
+    "Trang này mở vì trên máy này chưa có dữ liệu của Personal Vault. Muốn lấy lại dữ liệu cũ, "
+    "hãy khôi phục bản mới nhất."
+)
+DAMAGED_REASON = (
+    "Trang này mở vì file dữ liệu của Personal Vault trên máy này bị hỏng. Nên khôi phục bản mới "
+    "nhất; file hỏng được cất lại, không bị xóa."
+)
+START_NEW = (
+    "“Bắt đầu mới” mở Personal Vault chưa có dữ liệu nào. Chọn nút này khi đây là máy thứ hai của "
+    "bạn hoặc bạn muốn làm lại từ đầu. Các bản sao lưu vẫn còn nguyên."
+)
+OPEN_ANYWAY = (
+    "“Cứ mở Personal Vault” thử mở app bằng file hỏng: app có thể thiếu dữ liệu hoặc báo lỗi. Nếu "
+    "không mở được, trang này sẽ hiện lại."
+)
 # With the address: the page may be the answer to a form, whose own address takes no GET.
 REFRESH = f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}; url={PAGE}">'
 
@@ -240,6 +256,80 @@ def test_leaving_says_why_when_it_cannot(computer: Computer, process_end: FakePr
     assert process_end.codes == []
 
 
+# --- why it is open, and what leaving means -----------------------------------------------------
+
+
+def _damage_or_remove(path: Path, old: str) -> None:
+    if old == "damaged":
+        path.write_bytes(b"not a database " * 500)
+    else:
+        path.unlink()
+
+
+@pytest.mark.parametrize(
+    ("old", "reason", "explanation", "label"),
+    [
+        ("gone", NO_DATA_REASON, START_NEW, "Bắt đầu mới"),
+        ("damaged", DAMAGED_REASON, OPEN_ANYWAY, "Cứ mở Personal Vault"),
+    ],
+)
+def test_the_page_says_why_it_is_open_and_what_leaving_does(
+    computer: Computer, old: str, reason: str, explanation: str, label: str
+) -> None:
+    _damage_or_remove(computer.live, old)
+    page = computer.see()
+    assert page.index(reason) < page.index("Khôi phục bản này") < page.index(explanation)
+    assert page.index(explanation) < page.index(f'<button type="submit">{label}</button>')
+
+
+@pytest.mark.parametrize(
+    ("old", "reason", "explanation"),
+    [("gone", NO_DATA_REASON, START_NEW), ("damaged", DAMAGED_REASON, OPEN_ANYWAY)],
+)
+def test_why_it_is_open_is_still_said_after_a_failed_try(
+    computer: Computer, old: str, reason: str, explanation: str
+) -> None:
+    _damage_or_remove(computer.live, old)
+    for path in (computer.google / "PV-Backup").iterdir():
+        path.write_bytes(b"not a backup")
+    failed = computer.start()
+    assert services.current_restore.current().state is JobState.FAILED
+    assert failed.index('role="alert"') < failed.index(reason) < failed.index(explanation)
+
+
+def test_the_question_says_that_changes_are_left_behind_and_names_none(
+    computer: Computer,
+) -> None:
+    make_fiction("Truyện chưa gửi CANARY-PRIVATE", nsfw=True)
+    save_test_db(computer.live)  # in the old database only
+    asked = computer.start()  # `see` refuses a page that holds the canary
+    assert "Trên máy này có thay đổi chưa đồng bộ và không có trong bản sao lưu này" in asked
+
+
+def test_a_whole_database_has_no_reason_and_no_explanation(computer: Computer) -> None:
+    page = computer.see()
+    assert "Quay lại Personal Vault" in page
+    for text in (NO_DATA_REASON, DAMAGED_REASON, START_NEW, OPEN_ANYWAY):
+        assert text not in page
+
+
+def test_the_address_a_waiting_page_asks_for_is_404_while_the_server_ends(
+    computer: Computer, process_end: FakeProcessEnd
+) -> None:
+    response = computer.client.get("/admin/login/")
+    assert (response.status_code, response["Location"]) == (302, PAGE)
+    assert "no-store" in response["Cache-Control"]
+    assert computer.client.post("/admin/login/").status_code == 405
+
+    computer.post(LEAVE)
+
+    assert services.current_restore.current().state is JobState.LEAVING
+    ending = computer.client.get("/admin/login/")
+    assert ending.status_code == 404
+    assert "no-store" in ending["Cache-Control"]
+    assert process_end.ended.wait(10)
+
+
 # --- what stands in the way --------------------------------------------------------------------
 
 
@@ -334,11 +424,11 @@ def test_a_machine_whose_folder_holds_no_backup_is_told(computer: Computer) -> N
 def test_the_usual_addresses_lead_to_the_page_and_every_other_one_is_404(
     computer: Computer,
 ) -> None:
-    for address in ("/", "/admin/"):
+    for address in ("/", "/admin/", "/admin/login/"):
         response = computer.client.get(address)
         assert (response.status_code, response["Location"]) == (302, PAGE)
         assert "no-store" in response["Cache-Control"]
-    for address in ("/admin/login/", "/api/fiction", "/privacy/unlock/", "/khoi-phuc", "/x/"):
+    for address in ("/api/fiction", "/privacy/unlock/", "/khoi-phuc", "/x/"):
         assert computer.client.get(address).status_code == 404
 
 
@@ -348,6 +438,7 @@ def test_the_server_has_these_addresses_and_no_other() -> None:
     assert [(str(found.pattern), found.callback) for found in patterns] == [
         ("", views.home),
         ("admin/", views.home),
+        ("admin/login/", views.app_address),
         ("khoi-phuc/", views.show),
         ("khoi-phuc/start/", views.start),
         ("khoi-phuc/answer/", views.answer),

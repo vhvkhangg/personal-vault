@@ -11,15 +11,21 @@
 <h1>{{ title }}…</h1>
 <p role="status">Việc này mất vài giây. Trang tiếp theo tự mở.</p>
 <p>Nếu đợi lâu mà chưa mở: <a href="{{ address }}">Mở trang tiếp theo</a>. Nếu vẫn không mở được, xem thông báo trong cửa sổ Personal Vault.</p>
+<p id="broken" class="notice" role="alert" hidden>Personal Vault đã chạy nhưng báo lỗi. Đóng cửa sổ Personal Vault rồi mở lại; nếu dữ liệu bị hỏng, trang khôi phục sẽ mở.</p>
 </main>
-{# Only the server that opens next answers this address with 200; no server answers in between. #}
+{# The server that is ending never answers this address with 200, and none answers in between: the first 200, or error of 500 and more, is the next server's. #}
 <script>
 const address = "{{ address|escapejs }}";
 async function look() {
   try {
     const answer = await fetch(address, { cache: "no-store" });
     if (answer.status === 200) {
-      location.replace(address);
+      // What was really answered: asked again, a server that is ending may give a 404.
+      location.replace(answer.url);
+      return;
+    }
+    if (answer.status >= 500) {
+      document.getElementById("broken").hidden = false;
       return;
     }
   } catch (error) {

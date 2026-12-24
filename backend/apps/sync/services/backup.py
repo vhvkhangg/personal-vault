@@ -12,9 +12,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
+from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Protocol
+from uuid import UUID
 
 from django.apps import apps
 from django.conf import settings
@@ -41,6 +44,10 @@ from apps.sync.services.transfer import (
     check_restored_owner,
     claim_backup_owner,
 )
+from apps.vault import selectors as vault_selectors
+from apps.vault import services as vault
+from shared.privacy import PrivacyMode
+from shared.sqlite_errors import is_damage
 
 logger = logging.getLogger("sync.backup")
 _running = threading.Lock()
@@ -129,6 +136,14 @@ class BackupFile:
     size: int
 
 
+class LeftBehind(StrEnum):
+    """Changes of the old database that the restored one will not have."""
+
+    NONE = "none"
+    SOME = "some"
+    UNKNOWN = "unknown"  # the old database is not all readable, and none was found
+
+
 @dataclass(frozen=True)
 class RestoreChoice:
     """What the owner is told before "yes"."""
@@ -139,6 +154,7 @@ class RestoreChoice:
     sets_aside: bool  # a database is here, whole or not
     is_machine_known: bool  # False: no old database to compare the sync folder with
     is_waiting_lost: bool  # the old database alone holds an unsent bundle: it cannot be read
+    left_behind: LeftBehind
 
 
 def restore_notes(choice: RestoreChoice) -> list[str]:
@@ -154,6 +170,18 @@ def restore_notes(choice: RestoreChoice) -> list[str]:
         notes.append(
             "Dữ liệu đang có trên máy này được cất sang file before-restore, không bị xóa."
         )
+    match choice.left_behind:
+        case LeftBehind.SOME:
+            notes.append(
+                "Trên máy này có thay đổi chưa đồng bộ và không có trong bản sao lưu này; sau "
+                "khi khôi phục, chúng chỉ còn trong file before-restore. Muốn giữ thì mở app và "
+                "đồng bộ trước."
+            )
+        case LeftBehind.UNKNOWN:
+            notes.append(
+                "Không đọc được hết dữ liệu cũ nên không biết có thay đổi nào chưa đồng bộ hay "
+                "không; nếu có, chúng chỉ còn trong file before-restore."
+            )
     if not choice.is_machine_known:
         notes.append(
             "Chỉ khôi phục khi Google Drive đã tải xong thư mục PV-Sync. Gói nào đến muộn "
@@ -653,6 +681,38 @@ def _add_from_old_database(candidate: Path, *, now: datetime) -> None:
         logger.warning("the old database could not be opened (%s)", type(error).__name__)
 
 
+def _lacks_any(candidate: Path, revs: set[UUID]) -> bool:
+    with adapters.restore_connection(candidate):
+        changes = vault_selectors.list_changes(mode=PrivacyMode.PRIVATE)  # revs only, none shown
+        return any(
+            len(set(changes.filter(rev__in=chunk).values_list("rev", flat=True))) < len(chunk)
+            for chunk in batched(revs, 500, strict=False)
+        )
+
+
+def _left_behind(candidate: Path, *, is_same_machine: bool) -> LeftBehind:
+    """Whether changes stay only in the old database: never sent, and not in the copy either. In
+    a doubt it warns, since a warning too few costs data; nothing here stops the restore."""
+    try:
+        with adapters.offline_database() as old:
+            if old is None:
+                return LeftBehind.NONE
+            revs, is_complete = vault.old_unsent_revs(old)
+            if _lacks_any(candidate, revs):
+                return LeftBehind.SOME
+            # A waiting bundle is delivered only from a database of the backup's own machine.
+            if not is_same_machine and adapters.may_hold_waiting_bundle(old):
+                return LeftBehind.SOME
+    except (OSError, sqlite3.Error, DatabaseError) as error:  # the last one: from the copy
+        # A file that is no whole database is often the reason for this restore, and the note
+        # says so itself; anything else is worth a warning.
+        is_no_database = isinstance(error, sqlite3.Error) and is_damage(error)
+        level = logging.DEBUG if is_no_database else logging.WARNING
+        logger.log(level, "the old changes could not be read (%s)", type(error).__name__)
+        return LeftBehind.UNKNOWN
+    return LeftBehind.NONE if is_complete else LeftBehind.UNKNOWN
+
+
 def _refuse_incomplete(caught_up: _CaughtUp) -> None:
     result = caught_up.result
     if result.lost:
@@ -745,6 +805,7 @@ def _restore(
                     sets_aside=adapters.has_live_database(),
                     is_machine_known=live is not None,
                     is_waiting_lost=caught_up.is_waiting_lost,
+                    left_behind=_left_behind(candidate, is_same_machine=is_same_machine),
                 )
                 if confirm is not None and not confirm(choice):
                     return False

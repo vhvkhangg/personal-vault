@@ -27,6 +27,16 @@ class NotSetUp(SyncError):
     public_message = "Máy này chưa bật đồng bộ: bấm “Bật đồng bộ” ở trang Đồng bộ."
 
 
+class KeysNotFound(NotSetUp):
+    """A machine that is set up and finds no key anywhere: its page has no button to turn sync
+    on."""
+
+    public_message = (
+        "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; "
+        "nếu vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
+    )
+
+
 class SyncFolderFailed(SyncError):
     public_message = "Không đọc hoặc ghi được thư mục đồng bộ."
 
@@ -154,7 +164,9 @@ def require_keys() -> Keys:
     loaded = load_keys()
     if loaded is not None:
         return loaded
-    raise NotSetUp if read_key_sources().is_complete else SyncFolderFailed
+    if not read_key_sources().is_complete:
+        raise SyncFolderFailed
+    raise KeysNotFound if Machine.objects.exists() else NotSetUp
 
 
 def machine_key_id() -> UUID:
@@ -205,7 +217,7 @@ def open_secret(data: bytes) -> bytes:
         return opened
     sources = read_key_sources()
     if not ring_keys and not sources.file_keys:
-        raise NotSetUp if sources.is_complete else SyncFolderFailed
+        raise KeysNotFound if sources.is_complete else SyncFolderFailed
     # Each key takes about 2 s: those of the ring were tried already.
     opened = _opened_with(data, sync_keys.ordered(sources.file_keys - set(ring_keys)))
     if opened is None:

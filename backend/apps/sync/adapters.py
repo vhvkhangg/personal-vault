@@ -50,6 +50,7 @@ from apps.sync import keys as sync_keys
 from apps.sync.backups import MACHINE_NAME_PATTERN, parse_backup_name
 from shared.background import hold_background_work
 from shared.files import write_new_file
+from shared.sqlite_errors import is_damage
 from shared.sync_folder import (
     folders_overlap,
     is_same_or_inside,
@@ -673,7 +674,7 @@ def live_database() -> LiveDatabase:
     except OSError:
         return LiveDatabase.LOCKED
     except sqlite3.Error as error:
-        return LiveDatabase.DAMAGED if _is_damage(error) else LiveDatabase.LOCKED
+        return LiveDatabase.DAMAGED if is_damage(error) else LiveDatabase.LOCKED
 
 
 def _has_table(db: sqlite3.Connection) -> bool:
@@ -689,7 +690,7 @@ def offline_machine() -> OfflineMachine | NoMachine:
     except OSError:
         return NoMachine.LOCKED
     except sqlite3.Error as error:
-        return NoMachine.DAMAGED if _is_damage(error) else NoMachine.LOCKED
+        return NoMachine.DAMAGED if is_damage(error) else NoMachine.LOCKED
 
 
 def _can_open(path: Path) -> bool:
@@ -699,12 +700,6 @@ def _can_open(path: Path) -> bool:
             return True
     except FileNotFoundError:
         return False
-
-
-def _is_damage(error: sqlite3.Error) -> bool:
-    """By the code (its low byte), never the text; an error without one proves nothing."""
-    code = getattr(error, "sqlite_errorcode", None)
-    return code is not None and code & 0xFF in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
 
 
 def _offline_machine(db: sqlite3.Connection) -> OfflineMachine | NoMachine:
@@ -772,7 +767,7 @@ def _readable_numbers(
                 if _is_bundle_number(number):
                     found.append(number)
         except sqlite3.Error as error:
-            if not _is_damage(error):
+            if not is_damage(error):
                 raise
     return found
 
@@ -820,7 +815,7 @@ def _outgoing_row(
             "SELECT sequence, data FROM sync_outgoingbundle NOT INDEXED LIMIT 1"
         ).fetchone()
     except sqlite3.Error as error:
-        if not _is_damage(error):
+        if not is_damage(error):
             raise
         # The table is nearly always empty, and then a whole index says so.
         return None, bool(numbers) or not _is_waiting_index_empty(db)
@@ -838,9 +833,15 @@ def _is_waiting_index_empty(db: sqlite3.Connection) -> bool:
     try:
         return db.execute(query).fetchone() is None
     except sqlite3.Error as error:
-        if not _is_damage(error):
+        if not is_damage(error):
             raise
         return False
+
+
+def may_hold_waiting_bundle(db: sqlite3.Connection) -> bool:
+    """Whether a database that Django does not open holds, or may hold, a bundle not delivered."""
+    row, is_damaged = _outgoing_row(db, numbers=_waiting_numbers(db))
+    return row is not None or is_damaged
 
 
 def _machine_rows(db: sqlite3.Connection) -> list[tuple[object, object]]:

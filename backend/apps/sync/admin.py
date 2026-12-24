@@ -2,10 +2,10 @@
 machine and changes its folder (docs/modules/sync.md → Turning on from the page (S5b)):
 thin POST views over the services, whose refusals render the same page again with what was
 typed. It says only where the key is, never the key; a path is never in a URL. The status is
-rendered on the page itself (never kept in the messages store, which could outlive a lock),
-so it shows before set-up too, and nothing is kept on the shared admin object between
-requests. The "Đồng bộ ngay" button (slice 3) shows its outcome through that same status:
-the last bundle sent, what arrived, any problem.
+rendered on the page itself, so it shows before set-up too, and nothing is kept on the shared
+admin object between requests. The messages store could outlive a lock, so it gets fixed
+sentences only, which count and name no record. Among them are the answers of "Đồng bộ ngay"
+and "Sao lưu ngay" (S8c); what was sent, what arrived and any problem stand on the page.
 
 The conflict queue (slice 4): both versions side by side, from the selector that hides a
 conflict touching an NSFW entry without the PIN, and (slice 5) two POST views that resolve
@@ -15,7 +15,6 @@ deletes the record on both machines. Their messages are fixed texts, never a rec
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -61,6 +60,30 @@ def _turn_on_context(
         "path_form": LookFolderForm(initial={"path": path}),
         "folder_fixed": status.folder_fixed,
     }
+
+
+def _sync_answer(result: services.SyncResult, status: selectors.MachineStatus) -> tuple[int, str]:
+    """The level and text of what "Đồng bộ ngay" answers after a sync: fixed sentences that
+    count no record, so the same with and without the PIN."""
+    is_sent = result.sent is not None
+    match is_sent, result.received > 0 or result.applied > 0:
+        case True, True:
+            texts = ["Đồng bộ xong: đã gửi và nhận phần mới."]
+        case True, False:
+            texts = ["Đồng bộ xong: đã gửi phần mới."]
+        case False, True:
+            texts = ["Đồng bộ xong: đã nhận phần mới."]
+        case _:
+            texts = ["Đồng bộ xong: không có gì mới."]
+    if is_sent:
+        texts.append("Đợi Google Drive tải lên xong rồi hãy tắt máy.")
+    if status.has_unsent:
+        texts.append("Vẫn còn thay đổi chưa gửi.")
+    has_problem = bool(status.problems or status.backup_problem)
+    if has_problem:
+        texts.append("Còn việc cần xem, ghi ở bên dưới.")
+    level = messages.WARNING if status.has_unsent or has_problem else messages.SUCCESS
+    return level, " ".join(texts)
 
 
 @admin.register(Machine)
@@ -220,6 +243,7 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
             services.backup_now(now=vault.clock.now())
         except services.BackupError as error:
             return self.changelist_view(request, {"backup_feedback": str(error)})
+        messages.success(request, "Đã sao lưu xong. Đợi Google Drive tải lên xong rồi hãy tắt máy.")
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def restore_view(self, request: HttpRequest) -> HttpResponse:
@@ -241,16 +265,22 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return TemplateResponse(request, "sync/restore_confirm.html", context)
 
     def sync_now_view(self, request: HttpRequest) -> HttpResponse:
-        # A problem is kept for the status page; set-up gaps show there too.
+        result, failure = None, ""
         try:
-            with suppress(services.SyncError):
-                services.sync_now(now=vault.clock.now())
+            result = services.sync_now(now=vault.clock.now())
+        except services.SyncError as error:
+            failure = error.public_message
         except DatabaseError:
             return HttpResponse(
                 selectors.PROBLEM_MESSAGES[ProblemKind.UNEXPECTED],
                 status=503,
                 content_type="text/plain; charset=utf-8",
             )
+        status = selectors.machine_status(mode=request_mode(request))
+        if result is not None:
+            messages.add_message(request, *_sync_answer(result, status))
+        elif status.name is not None:  # before set-up the page itself says all
+            messages.error(request, failure)
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))
 
     def has_add_permission(self, request: HttpRequest) -> bool:

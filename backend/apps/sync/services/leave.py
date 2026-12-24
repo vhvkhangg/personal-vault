@@ -19,7 +19,8 @@ class ExitCode(IntEnum):
     ALREADY_RUNNING = 12
 
 
-# Each is answered with 200 by one of the two servers only, so the browser can tell them apart.
+# A waiting page asks for the next server's address until it gets a 200: the app has no restore
+# address, and the restore server answers the app's with 404 while it is ending.
 RESTORE_ADDRESS = "/khoi-phuc/"
 APP_ADDRESS = "/admin/login/"
 

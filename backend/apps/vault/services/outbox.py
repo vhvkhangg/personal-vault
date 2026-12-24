@@ -17,6 +17,7 @@ from uuid import UUID
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, QuerySet
 
+from apps.vault.adapters import old_unsent_revs as old_unsent_revs
 from apps.vault.dependents import Dependent, deleted_dependents
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation
 from shared.ids import new_id

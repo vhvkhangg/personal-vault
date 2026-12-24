@@ -28,6 +28,7 @@ CHOICE = services.RestoreChoice(
     sets_aside=True,
     is_machine_known=True,
     is_waiting_lost=False,
+    left_behind=services.LeftBehind.NONE,
 )
 MISSING = services.MissingOwnBundles(("000002",), is_waiting_missing=False)
 

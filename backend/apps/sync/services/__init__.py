@@ -11,6 +11,7 @@ from apps.sync.services.backup import (
     BackupError,
     BackupFile,
     BackupNotListed,
+    LeftBehind,
     MissingOwnBundles,
     NoBackupsFound,
     RestoreChoice,
@@ -60,6 +61,7 @@ from apps.sync.services.resolve import (
 from apps.sync.services.restore_job import Job, JobState, RestoreJob, current_restore
 from apps.sync.services.secrets import (
     Keys,
+    KeysNotFound,
     NotSetUp,
     SecretCannotOpen,
     SyncError,
@@ -86,7 +88,11 @@ from apps.sync.services.setup import (
     set_machine_name,
     turn_on,
 )
-from apps.sync.services.start import look_at_database, needs_restore_page
+from apps.sync.services.start import (
+    ALREADY_RUNNING_MESSAGE,
+    look_at_database,
+    needs_restore_page,
+)
 from apps.sync.services.transfer import (
     IdentityCheckStatus,
     NoSyncFolder,
@@ -100,6 +106,7 @@ from apps.sync.services.transfer import (
 )
 
 __all__ = [
+    "ALREADY_RUNNING_MESSAGE",
     "APP_ADDRESS",
     "RESTORE_ADDRESS",
     "AlreadyTurnedOn",
@@ -131,6 +138,8 @@ __all__ = [
     "JobState",
     "KeyNotFoundYet",
     "Keys",
+    "KeysNotFound",
+    "LeftBehind",
     "LiveDatabase",
     "MachineNameLocked",
     "MissingOwnBundles",

@@ -1,6 +1,7 @@
-"""SQLite FTS5 behind small functions (Pattern: Adapter). The only raw SQL in `vault`.
+"""SQLite behind small functions (Pattern: Adapter). The only raw SQL in `vault`: FTS5, and at
+the end the outbox of a database file that Django does not open.
 
-Callers pass normalized text (`shared.text.normalize_name`): it has no punctuation, so
+For FTS5, callers pass normalized text (`shared.text.normalize_name`): it has no punctuation, so
 every token can be quoted safely. Matches are returned as SQL (a subquery selecting
 `EntryName` ids as 32-character hex, how Django stores UUIDs in SQLite), not as a Python
 list, so a common word matching many names never exceeds SQLite's limit on query
@@ -15,10 +16,17 @@ cannot linger in the index and a delete never scans it.
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from typing import Any
+from uuid import UUID
 
 from django.db import connection
 from django.db.models.expressions import RawSQL
+
+from shared.sqlite_errors import is_damage
+
+logger = logging.getLogger("vault.adapters")
 
 WORDS = "vault_name_words"
 TRIGRAM = "vault_name_trigram"
@@ -123,3 +131,49 @@ def document_substring_match(normalized_query: str) -> RawSQL:
         params = [normalized_query, normalized_query]
     # Fixed SQL text; the query is a bound parameter, never part of the SQL.
     return RawSQL(sql, params)  # noqa: S611
+
+
+# --- the outbox of a database that Django does not open ----------------------------------------
+
+_HAS_OUTBOX = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vault_syncchange'"
+# A rev was carried only by a row marked sent with a real bundle number: one marked sent without
+# never left the machine, and a damaged number proves nothing. `NOT INDEXED`: the table itself is
+# read, so a damaged index cannot hide a row.
+_UNSENT_REVS = (
+    "SELECT rev FROM vault_syncchange AS change NOT INDEXED WHERE sent_at IS NULL AND NOT EXISTS "
+    "(SELECT 1 FROM vault_syncchange AS carried WHERE carried.entity = change.entity AND "
+    "carried.entity_id = change.entity_id AND carried.rev = change.rev AND "
+    "carried.sent_at IS NOT NULL AND carried.bundle > 0)"
+)
+
+
+def old_unsent_revs(db: sqlite3.Connection) -> tuple[set[UUID], bool]:
+    """The revs that `db` never sent: unsent, and no bundle carried that rev before. Also whether
+    it could be read to its end; without an outbox table there is nothing to read."""
+    revs: set[UUID] = set()
+    try:
+        if db.execute(_HAS_OUTBOX).fetchone() is None:
+            return revs, True
+    except sqlite3.DatabaseError as error:
+        # No database at all is often why the owner restores, and the note says so itself.
+        level = logging.DEBUG if is_damage(error) else logging.WARNING
+        logger.log(level, "no outbox read in the old database (%s)", type(error).__name__)
+        return revs, False
+    is_complete = True
+    try:
+        for (value,) in db.execute(_UNSENT_REVS):
+            try:
+                revs.add(UUID(str(value)))
+            except ValueError:
+                logger.warning("an old change has a damaged rev")
+                is_complete = False
+        # A page that lost its last write is a valid older one, and the query ends on it without
+        # a word: only the indexes still tell of the missing row.
+        checked = db.execute("PRAGMA integrity_check(vault_syncchange)").fetchall()
+        if checked != [("ok",)]:
+            logger.warning("the old outbox and its indexes disagree")
+            is_complete = False
+    except sqlite3.Error as error:
+        logger.warning("the old outbox is not all readable (%s)", type(error).__name__)
+        is_complete = False
+    return revs, is_complete

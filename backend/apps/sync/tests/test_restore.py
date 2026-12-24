@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import gzip
 import sqlite3
-from contextlib import closing, nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 from django.contrib.sessions.backends.db import SessionStore
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, connection, connections
 from pytest_django.fixtures import Settings
 
 from apps.fiction.selectors import list_fiction
@@ -27,11 +28,18 @@ from apps.sync.models import (
     Conflict,
     GiveUp,
     Machine,
+    OutgoingBundle,
     ProblemKind,
     ReceivedBundle,
     SyncProblem,
 )
-from apps.sync.tests.damage import held_by_another_program
+from apps.sync.tests.damage import (
+    execute,
+    held_by_another_program,
+    held_without_sharing,
+    overwrite_pages,
+    writes_lost,
+)
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import (
     LAPTOP_ID,
@@ -2193,3 +2201,218 @@ def test_own_give_up_does_not_hide_a_deleted_record_from_a_given_up_own_file(
     assert list_fiction(mode=PrivacyMode.PUBLIC).filter(pk=story.pk).exists()
     assert Entry.objects.get(pk=story.pk).rev == story_rev
     assert not SyncChange.objects.filter(entity_id=story.pk, sent_at__isnull=True).exists()
+
+
+# --- what the restore leaves behind (S8c) -----------------------------------------------------
+
+
+def _left_behind(name: str) -> services.LeftBehind:
+    """What the owner is told before "yes"; the answer is "no", so nothing changes."""
+    seen: list[services.LeftBehind] = []
+
+    def look(choice: services.RestoreChoice) -> bool:
+        seen.append(choice.left_behind)
+        return False
+
+    assert not services.restore_backup(name, now=NOW, confirm=look)
+    [left_behind] = seen
+    return left_behind
+
+
+def _backup_after_a_first_sync() -> str:
+    """With the identity file in the folder, which another machine's database is checked by."""
+    make_fiction("Truyện đầu CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    return services.backup_now(now=NOW)
+
+
+def _another_machine_id(path: Path) -> None:
+    execute(path, "UPDATE sync_machine SET machine_id = ?", uuid4().hex)
+
+
+def _damaged_machine_row(path: Path) -> None:
+    execute(path, "UPDATE sync_machine SET machine_id = 'not an id'")
+
+
+def test_an_unsent_change_made_after_the_backup_is_left_behind(restore_files: Path) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện sau CANARY-PRIVATE")
+    _save_test_db(restore_files)
+    assert _left_behind(name) is services.LeftBehind.SOME
+
+
+def test_an_unsent_change_made_before_the_backup_is_in_the_copy(restore_files: Path) -> None:
+    make_fiction("Truyện trước CANARY-PRIVATE")
+    name = services.backup_now(now=NOW)
+    _save_test_db(restore_files)
+    assert _left_behind(name) is services.LeftBehind.NONE
+
+
+def test_nothing_is_left_behind_when_everything_was_sent(restore_files: Path) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện đã gửi CANARY-PRIVATE")
+    assert services.sync_now(now=NOW).sent == 1
+    _save_test_db(restore_files)
+    assert _left_behind(name) is services.LeftBehind.NONE
+
+
+@pytest.mark.parametrize(
+    ("bundle_number", "expected"),
+    [(1, services.LeftBehind.NONE), (None, services.LeftBehind.SOME)],
+)
+def test_a_second_sending_is_no_loss_only_when_a_bundle_carried_the_rev(
+    restore_files: Path, bundle_number: int | None, expected: services.LeftBehind
+) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện gửi lại CANARY-PRIVATE")  # its revs are not in the copy
+    for change in list(SyncChange.objects.filter(sent_at__isnull=True)):
+        SyncChange.objects.create(
+            entity=change.entity,
+            entity_id=change.entity_id,
+            base_rev=change.base_rev,
+            rev=change.rev,
+            operation=change.operation,
+            sent_at=NOW,
+            bundle=bundle_number,
+        )
+    _save_test_db(restore_files)
+    assert _left_behind(name) is expected
+
+
+@pytest.mark.parametrize("has_waiting", [True, False])
+@pytest.mark.parametrize("made_foreign", [_another_machine_id, _damaged_machine_row])
+def test_a_bundle_waiting_in_a_database_not_of_the_backups_machine_is_left_behind(
+    restore_files: Path, made_foreign: Callable[[Path], None], has_waiting: bool
+) -> None:
+    name = _backup_after_a_first_sync()
+    if has_waiting:
+        OutgoingBundle.objects.create(sequence=2, data=b"waiting", created_at=NOW)
+    _save_test_db(restore_files)
+    made_foreign(restore_files)
+    expected = services.LeftBehind.SOME if has_waiting else services.LeftBehind.NONE
+    assert _left_behind(name) is expected
+
+
+def test_another_machines_backup_over_this_one_leaves_its_changes_behind(
+    restore_files: Path,
+) -> None:
+    name = _backup_after_a_first_sync()
+    make_fiction("Truyện của máy kia CANARY-PRIVATE")
+    _save_test_db(restore_files)
+    _another_machine_id(restore_files)
+    assert _left_behind(name) is services.LeftBehind.SOME
+
+
+def test_nothing_is_left_behind_without_an_old_database(restore_files: Path) -> None:
+    name = _backup_after_a_first_sync()
+    assert not restore_files.exists()
+    assert _left_behind(name) is services.LeftBehind.NONE
+
+
+def test_an_old_database_without_an_outbox_is_read_to_its_end(restore_files: Path) -> None:
+    name = services.backup_now(now=NOW)
+    _save_test_db(restore_files)
+    execute(restore_files, "DROP TABLE vault_syncchange")
+    assert _left_behind(name) is services.LeftBehind.NONE
+
+
+def test_a_damaged_outbox_leaves_it_unknown(restore_files: Path) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện sau CANARY-PRIVATE")
+    _save_test_db(restore_files)
+    overwrite_pages(restore_files, "type = 'table' AND name = 'vault_syncchange'")
+    assert _left_behind(name) is services.LeftBehind.UNKNOWN
+
+
+def test_a_change_that_only_an_index_of_the_outbox_still_has_leaves_it_unknown(
+    restore_files: Path,
+) -> None:
+    """A write that never reached the disk is no error: the table is a valid older page."""
+    name = services.backup_now(now=NOW)
+    _save_test_db(restore_files)
+    with writes_lost(restore_files, "type = 'table' AND name = 'vault_syncchange'"):
+        execute(
+            restore_files,
+            "INSERT INTO vault_syncchange (id, entity, entity_id, rev, operation, created_at) "
+            "VALUES (?, 'vault.entry', ?, ?, 'upsert', ?)",
+            uuid4().hex,
+            uuid4().hex,
+            uuid4().hex,
+            NOW.isoformat(),
+        )
+    assert _left_behind(name) is services.LeftBehind.UNKNOWN
+
+
+def test_a_damaged_bundle_number_does_not_make_a_change_a_carried_one(restore_files: Path) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện sau CANARY-PRIVATE")
+    _save_test_db(restore_files)
+    execute(restore_files, "UPDATE vault_syncchange SET bundle = 0 WHERE sent_at IS NULL")
+    assert _left_behind(name) is services.LeftBehind.SOME
+
+
+def test_a_copy_that_cannot_be_asked_leaves_it_unknown_and_restores(
+    restore_files: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện sau CANARY-PRIVATE")
+    _save_test_db(restore_files)
+    real = adapters.restore_connection
+
+    def refuse(run: Callable[..., object], sql: str, *args: object) -> object:
+        if '"vault_syncchange"."rev" IN' in sql:
+            raise DatabaseError("synthetic CANARY-PRIVATE")
+        return run(sql, *args)
+
+    @contextmanager
+    def failing_copy(path: Path) -> Iterator[None]:
+        with real(path), connections[DEFAULT_DB_ALIAS].execute_wrapper(refuse):
+            yield
+
+    monkeypatch.setattr(adapters, "restore_connection", failing_copy)
+    seen: list[services.LeftBehind] = []
+
+    def agree(choice: services.RestoreChoice) -> bool:
+        seen.append(choice.left_behind)
+        return True
+
+    assert services.restore_backup(name, now=NOW, confirm=agree)
+
+    assert seen == [services.LeftBehind.UNKNOWN]
+    [said] = [record for record in caplog.records if record.name == "sync.backup"]
+    assert said.levelname == "WARNING"
+    assert "DatabaseError" in said.getMessage()
+    assert "CANARY-PRIVATE" not in caplog.text
+
+
+def test_an_old_database_that_cannot_be_opened_leaves_it_unknown_and_restores(
+    restore_files: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    name = services.backup_now(now=NOW)
+    make_fiction("Truyện sau CANARY-PRIVATE")
+    _save_test_db(restore_files)
+    seen: list[services.LeftBehind] = []
+    with ExitStack() as hold:
+
+        class HeldAfterTheFirstLook(adapters.SqliteCopy):
+            """Another program takes the old file once the restore is under way."""
+
+            def is_intact(self, path: Path) -> bool:
+                hold.enter_context(held_without_sharing(restore_files))
+                return super().is_intact(path)
+
+        def agree(choice: services.RestoreChoice) -> bool:
+            seen.append(choice.left_behind)
+            hold.close()
+            return True
+
+        monkeypatch.setattr(adapters, "database_copy", HeldAfterTheFirstLook())
+        assert services.restore_backup(name, now=NOW, confirm=agree)
+
+    assert seen == [services.LeftBehind.UNKNOWN]
+    [said] = [record for record in caplog.records if record.name == "sync.backup"]
+    assert said.levelname == "WARNING"  # not the quiet level of a file that is no database
+    assert "PermissionError" in said.getMessage()
+    assert "CANARY-PRIVATE" not in caplog.text
+    with closing(sqlite3.connect(restore_files)) as db:
+        assert db.execute("SELECT count(*) FROM vault_entry").fetchone() == (0,)

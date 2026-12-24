@@ -20,6 +20,9 @@ from apps.sync.services.backup import (
 
 logger = logging.getLogger("sync.start")
 
+# A second start, from the first look at the data on. The restore command has its own sentence.
+ALREADY_RUNNING_MESSAGE = "Personal Vault hoặc một lần khôi phục đang chạy trên máy này rồi."
+
 
 def needs_restore_page(*, now: datetime) -> bool:
     """Put right what a cut-off restore left, then whether the restore page opens instead of the

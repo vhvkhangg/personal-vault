@@ -154,6 +154,7 @@ NOT_WRITES = {
     "move_sent_changes": "a resend replaces delivery numbers in the outbox only",
     "records_carried_since": "a read of which records were carried by replaced bundles",
     "recoverable_unsent_changes": "a read of unsent outbox rows that are not deliberate resends",
+    "old_unsent_revs": "a read of a database file that Django does not open",
     "ask_resend": "records a local recovery request",
     "check_machine_name": "a check", "check_folder_passphrase": "a check",
     "load_keys": "local key read and repair",

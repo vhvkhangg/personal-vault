@@ -22,6 +22,10 @@ QUESTION = (
     "một bản sao lưu và đồng ý. Khôi phục lấy lại bản sao lưu cộng với mọi thứ đã đồng bộ; thay "
     "đổi chưa đồng bộ sẽ không có trong đó, nên hãy bấm “Đồng bộ ngay” trước nếu muốn giữ."
 )
+BROKEN = (
+    "Personal Vault đã chạy nhưng báo lỗi. Đóng cửa sổ Personal Vault rồi mở lại; nếu dữ liệu bị "
+    "hỏng, trang khôi phục sẽ mở."
+)
 
 
 class SlowEnd(FakeProcessEnd):
@@ -94,12 +98,28 @@ def test_agreeing_ends_the_app_and_waits_for_the_restore_page(process_end: FakeP
     script = page.split("<script>", 1)[1]
     assert 'const address = "/khoi\\u002Dphuc/";' in script  # as `escapejs` writes the hyphen
     assert "fetch(address" in script
-    assert script.index("answer.status === 200") < script.index("location.replace(address)")
+    # To what was really answered: asked again, a server that is ending may give a 404.
+    assert script.index("answer.status === 200") < script.index("location.replace(answer.url)")
+    assert "location.replace(address)" not in script
     assert '<a href="/khoi-phuc/">' in page  # without a script
     # The other server may never open.
     assert "Nếu vẫn không mở được, xem thông báo trong cửa sổ Personal Vault." in page
     assert process_end.ended.wait(10)
     assert process_end.codes == [10]
+
+
+@pytest.mark.django_db
+def test_the_waiting_page_says_when_the_app_answers_with_an_error(
+    process_end: FakeProcessEnd,
+) -> None:
+    page = make_owner_client().post(CONFIRM).content.decode()
+    assert f'<p id="broken" class="notice" role="alert" hidden>{BROKEN}</p>' in html.unescape(page)
+    script = page.split("<script>", 1)[1]
+    failed = script.index("answer.status >= 500")
+    shown = script.index('document.getElementById("broken").hidden = false;')
+    # Shown, and no further question: `return` leaves before the next one is scheduled.
+    assert failed < shown < script.index("return;", shown) < script.rindex("setTimeout(look")
+    assert process_end.ended.wait(10)
 
 
 @pytest.mark.django_db

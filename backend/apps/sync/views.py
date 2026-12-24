@@ -5,9 +5,10 @@ never reads the database through Django. A folder's path is never in a URL."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import HttpRequest, HttpResponse, HttpResponseNotFound, HttpResponseRedirect
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST, require_safe
@@ -20,17 +21,61 @@ _NO_OWN_BACKUP = (
     "Chưa thấy bản sao lưu nào của máy này trong thư mục đồng bộ. Đợi Google Drive tải xong rồi "
     "thử lại."
 )
-_LEAVE_LABELS = {
-    LiveDatabase.NONE: "Bắt đầu mới",
-    LiveDatabase.DAMAGED: "Cứ mở Personal Vault",
-}
 _CAN_START = (JobState.CHOOSING, JobState.FAILED)
+
+
+@dataclass(frozen=True)
+class _WayOut:
+    """What the page says of the database it found: the button that opens the app without a
+    restore, why the page is open and what that button does."""
+
+    leave_label: str
+    reason: str = ""
+    explanation: str = ""
+
+
+_WAYS_OUT = {
+    LiveDatabase.NONE: _WayOut(
+        "Bắt đầu mới",
+        reason=(
+            "Trang này mở vì trên máy này chưa có dữ liệu của Personal Vault. Muốn lấy lại dữ liệu "
+            "cũ, hãy khôi phục bản mới nhất."
+        ),
+        explanation=(
+            "“Bắt đầu mới” mở Personal Vault chưa có dữ liệu nào. Chọn nút này khi đây là máy thứ "
+            "hai của bạn hoặc bạn muốn làm lại từ đầu. Các bản sao lưu vẫn còn nguyên."
+        ),
+    ),
+    LiveDatabase.DAMAGED: _WayOut(
+        "Cứ mở Personal Vault",
+        reason=(
+            "Trang này mở vì file dữ liệu của Personal Vault trên máy này bị hỏng. Nên khôi phục "
+            "bản mới nhất; file hỏng được cất lại, không bị xóa."
+        ),
+        explanation=(
+            "“Cứ mở Personal Vault” thử mở app bằng file hỏng: app có thể thiếu dữ liệu hoặc báo "
+            "lỗi. Nếu không mở được, trang này sẽ hiện lại."
+        ),
+    ),
+}
+# A whole database, or one that another program holds.
+_WAY_BACK = _WayOut("Quay lại Personal Vault")
 
 
 @never_cache
 @require_safe
 def home(request: HttpRequest) -> HttpResponse:
     """The usual addresses of the app."""
+    return HttpResponseRedirect(services.RESTORE_ADDRESS)
+
+
+@never_cache
+@require_safe
+def app_address(request: HttpRequest) -> HttpResponse:
+    """The address a waiting page asks for. It leads to this page, but is a 404 while this server
+    ends: the waiting page must get its 200 from the server that opens next."""
+    if services.current_restore.current().state is JobState.LEAVING:
+        return HttpResponseNotFound()
     return HttpResponseRedirect(services.RESTORE_ADDRESS)
 
 
@@ -125,10 +170,9 @@ def _to_choose(job: Job) -> dict[str, Any]:
         problem = str(error)
         is_about_folder = isinstance(error, services.NoBackupsFound | services.SyncFolderUnreadable)
         can_name_folder = is_about_folder or job.folder is not None
-    found = services.look_at_database()
     return {
         "backups": backups,
         "problem": "" if problem == job.message else problem,
         "can_name_folder": can_name_folder,
-        "leave_label": _LEAVE_LABELS.get(found, "Quay lại Personal Vault"),
+        "way_out": _WAYS_OUT.get(services.look_at_database(), _WAY_BACK),
     }
