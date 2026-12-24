@@ -99,7 +99,7 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 
 - **Một passphrase chung do tôi nhập**, mã hóa theo chuẩn age/scrypt. Dùng cho gói đồng bộ, bản sao lưu và mọi media (mọi ảnh đều mã hóa, cả ảnh PUBLIC; chủ dự án chốt 2026-12-14).
 - Mỗi máy nhập passphrase một lần, lưu vào Windows Credential Manager qua `keyring`.
-- Tôi tự cất passphrase trong Google Password Manager hoặc Bitwarden, và chép thêm một bản ra giấy. Quên passphrase là mất bản sao lưu. (Thay 2026-12-21: app tự tạo và giữ chìa khóa, xem mục 11.)
+- Tôi tự cất passphrase trong Google Password Manager hoặc Bitwarden, và chép thêm một bản ra giấy. Quên passphrase là mất bản sao lưu. (Thay 2026-12-21: app tự tạo và giữ chìa khóa, xem mục 11. Từ 2026-12-24 chìa khóa là cặp khóa age X25519, không còn passphrase hay scrypt.)
 - Sao lưu: mỗi ngày chạy `VACUUM INTO` → mã hóa → `PV-Backup/` trên Drive. Giữ 14 bản theo ngày và 12 bản theo tháng.
 - Khôi phục: có lệnh khôi phục. Bộ test tự động khôi phục vào DB tạm. Diễn tập khôi phục tay một lần mỗi phase lớn.
 - Mã hóa ổ đĩa: không bắt buộc.

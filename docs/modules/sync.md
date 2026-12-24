@@ -134,13 +134,11 @@ shows this machine's name, whether it holds the key, and how many changes wait. 
   default elsewhere, so development
   never reads or overwrites the real one), behind a small `KeyStore` adapter (Pattern:
   Adapter) that tests replace with a fake; test settings make any real use fail loudly.
-  It is NFC-normalised wherever it is used, so composed or decomposed Vietnamese accents
-  (Unikey settings on the two machines) give the same key.
 
 ### What a bundle holds (format version 1)
 A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 (`desktop-000042.age`, so a sort by name is the order; slice 3 writes it), made of:
-`age passphrase encryption (scrypt)` of `gzip` of UTF-8 JSON:
+an age file (`age-encryption.org/v1`) sealed to the sync key's own X25519 pair, holding `gzip` of UTF-8 JSON:
 
 ```json
 {"format": "pv-sync", "version": 1, "machine": "desktop", "sequence": 42,
@@ -189,14 +187,8 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
   next sync tries again. Once its own file is there, that file must open before anything is sealed,
   the first image key too.
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
-  (format, version and schema checked; a wrong passphrase or a damaged file is one
+  (format, version and schema checked; a wrong key or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
-- **A busy machine is not a damaged file** (2026-12-24): age times this machine at every opening and refuses a file that
-  looks too slow to open, which a busy moment is enough for. The cipher adapter tries that one refusal again for up to 60 s, and once it has given up,
-  each opening within the next 10 s only once, so a page of many pictures waits a minute in all. A wrong key and a damaged file are
-  still told at the first other answer (age has one error type: the refusal is known by its text, a damaged file by a work factor above 22). After 60 s: "Máy đang quá bận nên chưa mở được tệp đã khóa. Đợi một lát rồi
-  thử lại." (owner, 2026-12-24). Nothing is then recorded as damaged, missing a key or lost; a sync takes it up again at the next one, a
-  restore stops before it installs anything, also when only an image key of the old database could not be opened.
 
 ### Privacy
 - A bundle holds every record, PRIVATE ones and the trash included (full two-way sync,
@@ -213,14 +205,11 @@ A bundle is one file, `<machine>-<sequence>.age` with the sequence in 6 digits
 - Round trip: every synced model (the record table of slice 1) of a populated database
   → bundle → read back → the same values; every field of every synced model appears in
   its record (a forgotten field fails), and a new synced model without a serialiser fails.
-- A wrong passphrase, a damaged file, an unknown format or version, a newer schema:
+- A wrong key, a damaged file, an unknown format or version, a newer schema:
   one fixed error each, nothing applied.
 - No plain text: the bundle bytes contain no record value (the canary marker) and start
   with the age header.
-- The cipher is an adapter too (`Cipher`): age's scrypt takes about a second per call on
-  purpose, so most sync tests use a fast fake with the same contract (a wrong passphrase
-  or a damaged file does not open). The file, wrong-passphrase, accent and whole-database
-  round-trip tests keep the real age cipher.
+- Every test seals with the real age (`shared/sealing.py`): it takes milliseconds.
 - Name rules; the key goes through the `KeyStore` fake and is never printed.
 - Architecture: `sync` imports no feature app; only `sync` and indexing read
   `vault.internal`.
@@ -397,7 +386,7 @@ rev of its tombstone (kept, below); a record never seen has none.
   outbox rows (later) must keep the latest tombstone of each record.
 
 ### What apply refuses (a trust boundary)
-Bundles open only with the shared passphrase (age is authenticated encryption), but a
+Only a holder of the sync key can open a bundle or make one that opens, but a
 bundle is still checked before anything is written:
 - the entity, module and child labels must be synced models of this app; columns must be
   that model's columns (a newer app is already refused by schema; a column missing
@@ -671,7 +660,7 @@ other machine's version until the cleanup slice. Resolving no longer keeps a hid
 
 ### What the owner gets
 Each machine copies its whole database with every push and at least once a day, sealed with
-the passphrase, into
+the sync key, into
 `PV-Backup\` next to `PV-Sync\` in the Google Drive folder, and keeps 14 days and 12
 months of copies. Admin shows the last backup and any problem, with a "Sao lưu ngay"
 button. After a disk failure or a bad change, `scripts\restore.cmd` puts a chosen
@@ -682,8 +671,8 @@ minutes, estimate).
 ### A backup
 1. `VACUUM INTO` a temporary file in the data dir (a consistent copy while the app
    runs), then `PRAGMA integrity_check` on the copy; not "ok": stop with a problem.
-2. gzip, seal with the passphrase (the slice 2 cipher), open the sealed bytes again in memory and compare them with the
-   copy (a busy machine: no file is written), then write
+2. gzip, seal with the sync key, open the sealed bytes again in memory and compare them with the
+   copy (a difference: no file is written), then write
    `PV-Backup\<machine>-<YYYYMMDD>-<HHMMSS>.bak.age` (local time) the slice 3 way:
    temporary name, then rename, never replacing a file. Delete the temporary copy.
 3. Check the new file: read it back and compare it with the sealed bytes, byte for byte.
@@ -745,7 +734,7 @@ and Codex never run it (the guard hook refuses it).
   new computer that pushes before every own bundle has downloaded could reuse a number.
 - `restore_backup <file name>`: refuses while the app or another restore runs,
   when this machine's later bundles are missing or unreadable (see below), when the
-  file is another machine's, when it does not open with this machine's passphrase, fails the
+  file is another machine's, when it does not open with this machine's keys, fails the
   integrity check, or has migrations this app does not know, of any app (a newer app; whoever
   removes an app or a migration one day must keep its name known here, or older backups no longer open); each with a
   fixed message and nothing changed. Otherwise it unseals the backup into a temporary
@@ -1332,33 +1321,36 @@ No passphrase, no `.env`, no command. Built in two slices: **the key** (S5a), th
 page** (S5b).
 
 ### The key (S5a)
-- The app makes the key itself: `pv1-` + the UTC time (`yyyymmddhhmmss`) + `-` + 52 base32 characters
-  (32 random bytes, `secrets`), e.g. `pv1-20261222083000-K7QF…`. It is used exactly where the passphrase
-  was: sealing does not change (age passphrase), so bundles, identity files, backups and image keys keep
-  their format.
+- The app makes the key itself: `pv2-` + the UTC time (`yyyymmddhhmmss`) + `-` + an age identity (an X25519
+  secret key, 74 characters), e.g. `pv2-20261222083000-AGE-SECRET-KEY-1…`. Bundles, identity files, backups and
+  image keys are sealed to its public half, and only the identity opens them. **A key pair, not a passphrase**
+  (owner, 2026-12-24): the key is random, so a step made slow to protect weak passwords guarded nothing, cost a second or more per file
+  and failed on a busy machine; now it takes milliseconds (measured: 15 MB in 29 ms).
+  - The public half is written nowhere, not even in a log: whoever has it can make a file that opens here.
+  - A line whose age checksum is wrong (a letter changed by hand) is no key.
+  - Older keys (`pv1-…`, a typed passphrase) and what they sealed are not read: nothing was in use (owner, 2026-12-24).
 - **Each key has its own file** in the sync base folder (the folder holding `PV-Sync`, `PV-Backup`,
-  `PV-Media`): `PV-Chia-khoa-<yyyymmdd of the key>-<its first 8 random characters>.txt` (when another key
-  holds that name, the whole random part), written once with the fixed text below and never rewritten,
+  `PV-Media`): `PV-Chia-khoa-<yyyymmdd of the key>-<first 8 hex digits of the key's SHA-256>.txt` (when a file of that name
+  does not hold this key, all 64 digits), so the name gives nothing of the key away; written once with the fixed text below and never rewritten,
   replaced or removed by the app. A key file is the source; the ring in Windows Credential Manager (the
-  entry that held the passphrase, one key per line) is each machine's copy: at most 15 keys (the
-  oldest that have a file; a line with no file yet is always kept, so none is lost), repaired from the files at the next read when a write was lost
+  entry "sync-passphrase", one key per line; a line that is no key is ignored) is each machine's copy: at most 13 keys (what
+  fits in the 2,560 bytes Windows gives an entry; the
+  oldest that have a file; a key with no file yet is always kept, so none is lost), repaired from the files at the next read when a write was lost
   or failed (a failure is logged without the key, never an error).
-- **The keys known** are the union of that ring and every well-formed "Chìa khóa: pv1-…" line in every
+- **The keys known** are the union of that ring and every well-formed "Chìa khóa: pv2-…" line in every
   readable `PV-Chia-khoa*.txt` (copies Drive renamed in a clash included; any other line is ignored). One
   service reads them for every use (sync, backup, restore, apply, a new image key) and writes back what is
   missing (opening an image key tries the ring first, reads the files only when that fails, and writes
-  nothing, so a stalled Drive never holds up a picture kept here; 2026-12-22): the ring gets the union; a generated key the ring has but no file holds gets its file (a ring
-  line that is not a generated key, such as an old passphrase, is never published). Repairs run only once
+  nothing, so a stalled Drive never holds up a picture kept here; 2026-12-22): the ring gets the union; a key the ring has but no file holds gets its file. Repairs run only once
   the machine is set up; turning on reads without writing until its checks pass. The status page only
   compares the ring with the key files (S5b). A folder that cannot be read leaves the ring as it is; opening
   still works with the ring when a file cannot be written, only sealing waits.
-- **Order**: by the time inside the key, then by text (a ring line that is not a generated key, such as a
-  test secret, comes first). Opening tries each in turn. **Sealing uses the oldest key that has a key file
+- **Order**: by the time inside the key, then by text. Opening tries each in turn. **Sealing uses the oldest key that has a key file
   in the folder** (read back after writing), so the other machine can always get it; if no key has a
   file and none can be written, nothing is sealed (the folder error). Two keys appear only when both
   machines turned on before Drive caught up; both are kept, and both machines end up sealing with the
   older one.
-- **Turning on decides the key**, counting generated keys only (an old passphrase alone could never seal): keys
+- **Turning on decides the key**: keys
   known → use them. None, and the folder holds no file in `PV-Sync`, `PV-Backup` or `PV-Media` and no
   `PV-Chia-khoa*.txt` → make one (first machine). None, but the folder already holds data, or a key file
   that gives no key yet → nothing is saved: "Thư mục đồng bộ đã có dữ liệu nhưng chưa thấy chìa khóa. Google Drive đang tải thì đợi một lát
@@ -1373,11 +1365,11 @@ page** (S5b).
   Đừng xóa hay sửa file này. Ai có file này thì đọc được dữ liệu của bạn.
   Máy mới hoặc máy hỏng: cài Personal Vault, bật đồng bộ với thư mục này; app tự lấy chìa khóa ở đây.
   Có thể có vài file chìa khóa (hai máy bật đồng bộ cùng lúc): giữ tất cả.
-  Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org), dùng chìa khóa làm
-  passphrase. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là SQLite. Ảnh trong PV-Media mở bằng
+  Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org). Chép phần bắt đầu bằng
+  AGE-SECRET-KEY-1 ở dòng cuối vào một file riêng, rồi chạy: age -d -i <file đó> -o <file mới> <file .age>. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là SQLite. Ảnh trong PV-Media mở bằng
   khóa ảnh trong PV-Media/keys (cũng mở bằng chìa khóa này).
 
-  Chìa khóa: pv1-…
+  Chìa khóa: pv2-…-AGE-SECRET-KEY-1…
   ```
 - Messages (fixed): own identity file that no key opens: "Chưa mở được file nhận diện của máy này
   bằng các chìa khóa đang có. Google Drive đang tải thì đợi một lát; nếu vẫn vậy, chép các file
@@ -1397,7 +1389,7 @@ page** (S5b).
   Credential Manager and the key files only (owner, 2026-12-21: a leak is the lesser harm than a lost key).
   `sensitive_variables` covers it as it covered the passphrase.
 - Known limits: a key is lost only when its file and every machine holding it are lost. Credential
-  Manager holds about 15 keys; more are read from the files each time. Restoring onto a new machine from
+  Manager holds 13 keys; more are read from the files each time. Restoring onto a new machine from
   the page is S8 (C9); the command does it without turning sync on first.
 
 ### Turning on from the page (S5b)

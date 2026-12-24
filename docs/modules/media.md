@@ -107,13 +107,12 @@ with the UI (Phase 9).
 - **Every image is encrypted**, PUBLIC ones too (owner, 2026-12-14): hiding an entry
   hides its images at once with no file to move, and Explorer and Drive web never show
   a picture. Consequence: losing the sync key loses the images as well as the backups.
-- Encryption uses an age X25519 key per machine, not the sync key itself: a sync key
-  (scrypt) open takes about 2 s on the laptop, an X25519 open of a 3 MB picture about
-  10 ms (verified 2026-12-14). Each machine's key is the file `PV-Media/keys/<key id>.age`
+- Encryption uses an age X25519 key per machine, not the sync key itself (made when a sync key took about 2 s to open a
+  file; since 2026-12-25 it is as fast). Each machine's key is the file `PV-Media/keys/<key id>.age`
   (`key id` = the machine's sync `machine_id`), sealed with the sync key, created on the
   machine's first upload; each image row names the key that sealed it. Per-machine keys
   mean two machines never race to create one shared key. A key is opened once per app
-  process (about 2 s for the first picture after a start) and kept in memory only; a
+  process and kept in memory only; a
   failed open (key missing) is remembered for 60 s, so a list of images tries each
   key at most once a minute. A machine never makes a new key while any image row names
   its key id (after a restore, Drive may not have downloaded `keys/` yet): it answers
@@ -229,8 +228,8 @@ says so (these texts with the PIN; without it the ones under Privacy):
    dọn bớt ổ đĩa, app sẽ tự tải tiếp." Uploading and viewing go on as usual.
 4. **The key file was deleted.** `PV-Media\keys` was emptied by mistake. The pictures still open, and the next
    sync with something to send, or the next backup, puts the file back.
-5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải, máy đang bận
-   hoặc thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới." (owner, 2026-12-24)
+5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải
+   hoặc thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
 6. No image at all: "Ảnh: chưa có ảnh nào." and no second line. Sync not turned on yet: neither line.
 
 ### Why the app keeps the pictures itself
@@ -308,7 +307,7 @@ its lines.
 - The numbers count NSFW images too, so without the PIN there are none: "Ảnh: đã giữ đủ trên máy này." / "Ảnh: còn ảnh chưa có trên
   máy này. App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng." (or the low-disk sentence), and "Chưa sao lưu được chìa khóa
   của một số ảnh: …" with its reason.
-- Opening a picture can take a minute on a busy machine. When the PIN ends meanwhile, neither it nor an error about it is sent
+- When the PIN ends while a picture is opened, neither it nor an error about it is sent
   ([privacy.md](../privacy.md) → Mode of a request, "Asked again").
 - Every picture still goes through `get_media` first; where its bytes come from changes no answer for a
   hidden id (the same 404).
