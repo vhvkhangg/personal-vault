@@ -936,8 +936,8 @@ Meanwhile sync and backups go on; opening the restore page or changing the folde
 
 **Privacy.** Without the PIN every page and every search leads to the PIN page before anything is read, whether the backup or the record exists or not.
 The services refuse any mode but PRIVATE as well. Addresses hold the backup's time, the kind of record and its id; the search
-goes in a POST body. No name in a title, a message or a log; error reports hide the values. The mode is asked again when the page is ready, so locking in another tab
-meanwhile gives the PIN page.
+goes in a POST body. No name in a title, a message or a log; error reports hide the values. Opening takes seconds; when the PIN ends
+meanwhile the PIN page opens, as on every page ([privacy.md](../privacy.md) → Mode of a request, "Asked again").
 
 Decisions (owner, 2026-12-24): what is gone with a record is counted on that record's page; the last update and the place in an order do not count as
 a change; "Bản cũ" shows on every entry's page, with and without the PIN; a deleted ledger entry can be looked at but not taken back in S9b.

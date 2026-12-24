@@ -308,8 +308,8 @@ its lines.
 - The numbers count NSFW images too, so without the PIN there are none: "Ảnh: đã giữ đủ trên máy này." / "Ảnh: còn ảnh chưa có trên
   máy này. App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng." (or the low-disk sentence), and "Chưa sao lưu được chìa khóa
   của một số ảnh: …" with its reason.
-- Opening a picture can take a minute on a busy machine: with the PIN, the app asks again whether it still holds before it sends
-  the picture or an error about it, and otherwise answers as the closed NSFW section does (403).
+- Opening a picture can take a minute on a busy machine. When the PIN ends meanwhile, neither it nor an error about it is sent
+  ([privacy.md](../privacy.md) → Mode of a request, "Asked again").
 - Every picture still goes through `get_media` first; where its bytes come from changes no answer for a
   hidden id (the same 404).
 - Names here carry ids only; logs carry ids and error types, never a path or a key.

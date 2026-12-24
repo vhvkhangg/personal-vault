@@ -144,6 +144,8 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
   a path that matches no page (the browser's own `/favicon.ico` request).
   Typing in an admin form pings the server at most once a minute, so the server's
   timer follows real keypresses;
+- asks again when an answer made in PRIVATE mode is ready ([privacy.md](../privacy.md) → Mode of a request, "Asked again"); not for a request that gave its own session
+  a new key (lock, logout, login, a new password or PIN), whose answer holds no record;
 - adds `Cache-Control: no-store` to every response for a logged-in user.
 
 ### Use cases (services)
