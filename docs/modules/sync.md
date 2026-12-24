@@ -376,9 +376,8 @@ rev of its tombstone (kept, below); a record never seen has none.
 | tombstone | never seen | skip |
 | upsert or tombstone | anything else | conflict: local untouched |
 
-- A record with an open conflict stays untouched by later items too, whatever they carry: NSFW is a field like any
-  other (owner, 2026-12-22), so a mark made on the other machine shows here once its change applies or is chosen. Two
-  versions with the same rev are the same version: nothing here is ever changed without a new rev.
+- A record with an open conflict stays untouched by later items too, whatever they carry, with one exception, the NSFW mark
+  (next section). Nothing else here is ever changed without a new rev.
   The conflict keeps the newest incoming version. An item that applies by the rule (the other machine
   resolved it) closes the open conflict on its record as "giải quyết ở máy kia".
 - Writing a record: an entry's row, its kind's module row, and its children made equal
@@ -414,6 +413,17 @@ bundle is still checked before anything is written:
 - An item that points at a record this machine does not have after the bundle (held as a
   conflict, or never received): a conflict ("thiếu bản ghi liên kết"), so no bundle
   half-applies. It is tried again when the record it needs arrives or is resolved.
+
+### An NSFW mark does not wait (owner, 2026-12-24; replaces "a field like any other" of 2026-12-22 for conflicts)
+*Example.* The desktop marks a story NSFW and adds a picture and a tag "Mèo". The laptop edited the same story before it synced. After its sync the story is a
+conflict, and it is NSFW on the laptop from then on, so the story and the picture are hidden without the PIN. The laptop's own edit is kept, and the owner still chooses a version.
+- When a bundle brings a version of an entry marked NSFW (anything but a plain "no" counts), the entry is here without the mark and that version cannot apply, whatever the
+  conflict, the entry here gets the mark and nothing else, with no new rev: a choice made on the other machine meanwhile must still apply here.
+- "Giữ bản máy này" keeps this machine's version with the mark, as the page shows it; "Lấy bản máy kia" gives theirs.
+- Only when a bundle is applied, not when a held record is tried again: a mark the owner takes off here stays off until the other machine sends that entry marked again.
+- Tags: `vault.md` → a tag used nowhere shows without the PIN only on the machine that made it.
+- Rejected: holding back everything that names the entry until the choice. The other machine's delete, a restore, or one tag on two waiting stories each broke it.
+- Known limit: a restored older backup shows an entry as it was then until the bundle with the mark is there, and what was added to it since shows too.
 
 ### A delete says what it took (C1 of `docs/plans/sync-safety.md`; owner, 2026-12-21)
 A delete takes other records with it (an entry's images, a person's relationships). One the

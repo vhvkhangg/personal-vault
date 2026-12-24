@@ -21,7 +21,8 @@ machines hold everything.
 - Reader pages, tags' groups, reference lists, platforms, finance, notes, places, sources
   and articles are never NSFW themselves.
 - A **tag** that sits only on NSFW entries is left out of normal pages, with its count; a tag used nowhere
-  shows, so a new tag does not seem lost. A group shows unless every tag in it is left out this way.
+  shows on the machine that made it, so a new tag does not seem lost; on the other one it needs the PIN until a normal entry
+  uses it (owner, 2026-12-24: it may have been made for an NSFW entry whose tags wait in a conflict). A group shows unless every tag in it is left out this way.
 
 ## Mode of a request
 
@@ -96,7 +97,7 @@ Special cases:
   machine only sealed. Sync apply writes through `vault.replica`, which only apply and resolve may
   import. Without the PIN the conflict page and the outbox page leave out whatever touches an NSFW entry (one rule, fail
   closed: `modules/sync.md` → Pages without the PIN); a hidden conflict is told by a yes or no, never a number. A mark made on the other machine
-  shows here once its change applies (owner, 2026-12-22).
+  works here from the sync that brings it, even when the rest of that version waits as a conflict (owner, 2026-12-24).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
   a guessable static path, and never written to disk unsealed.
 - **Caches** are keyed by mode.

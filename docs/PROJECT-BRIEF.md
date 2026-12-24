@@ -90,7 +90,8 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 - Phần NSFW có danh sách, tìm kiếm, thùng rác và export riêng, **không có hỏi AI**; AI không đọc, không lưu gì từ mục NSFW.
 - Chỉ thêm, đánh dấu hoặc bỏ dấu NSFW được khi đã nhập PIN.
 - Kiểm trùng ở trang thường mà trùng với mục NSFW thì chỉ hiện "Đã có trong mục NSFW".
-- NSFW đồng bộ như một thay đổi bình thường: máy kia có thể còn hiện mục đó đến lần đồng bộ tới.
+- NSFW đồng bộ như một thay đổi bình thường: máy kia có thể còn hiện mục đó đến lần đồng bộ tới. Từ lần đó mục được ẩn ngay, kể cả khi hai máy cùng sửa và tôi chưa chọn bản nào (2026-12-24).
+- Tag chưa mục nào dùng, tạo ở máy kia: chỉ hiện khi có PIN, tới khi một mục thường dùng nó (2026-12-24).
 - URL chỉ chứa UUID, không chứa tiêu đề.
 - Bộ lọc đặt ở **một chỗ duy nhất** (selectors).
 
