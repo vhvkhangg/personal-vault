@@ -2,13 +2,12 @@ from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse
 from ninja import File, Form, Router, Status, UploadedFile
-from ninja.errors import HttpError
 
 from apps.media import selectors, services
 from apps.media.models import ContentType, Media
 from apps.media.schemas import MediaErrorOut, MediaOut, MediaPatch
 from apps.vault.schemas import ErrorOut
-from shared.privacy import SECTION_CLOSED, PrivacyMode, request_mode, still_private
+from shared.privacy import request_mode
 
 router = Router(tags=["media"])
 EXTENSIONS = {
@@ -48,14 +47,7 @@ def delete_media(request: HttpRequest, media_id: UUID) -> Status[None]:
 
 
 def _picture_response(request: HttpRequest, media_id: UUID, *, small: bool) -> HttpResponse:
-    mode = request_mode(request)
-    try:
-        picture = services.read_picture(media_id, mode=mode, small=small)
-    finally:
-        # Opening may take a minute on a busy machine, and the PIN may have ended meanwhile. Then
-        # an error is not told either: it would say that there is such a picture.
-        if mode is PrivacyMode.PRIVATE and not still_private(request):
-            raise HttpError(403, SECTION_CLOSED)
+    picture = services.read_picture(media_id, mode=request_mode(request), small=small)
     response = HttpResponse(picture.data, content_type=picture.content_type)
     filename = f"{media_id}.{EXTENSIONS[ContentType(picture.content_type)]}"
     response["Content-Disposition"] = f'inline; filename="{filename}"'

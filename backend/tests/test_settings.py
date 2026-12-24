@@ -235,7 +235,7 @@ def test_a_try_run_has_its_own_data_key_entry_and_drive_whatever_data_dir_is_set
     # Cookies ignore the port: the two apps must not share the name of any.
     assert started.SESSION_COOKIE_NAME == "sessionid-try"
     assert started.CSRF_COOKIE_NAME == "csrftoken-try"
-    assert started.MESSAGE_STORAGE == "django.contrib.messages.storage.session.SessionStorage"
+    assert started.MESSAGE_STORAGE == "apps.users.message_storage.PinSessionStorage"
     assert not elsewhere.exists()
 
 
@@ -303,8 +303,9 @@ def test_only_pv_try_1_in_the_environment_makes_a_try_run(
     assert local_app_data / "PersonalVault" == prod.DATA_DIR
     assert prod.SYNC_KEY_SERVICE == "PersonalVault"
     assert prod.STAND_IN_DRIVE is None
-    # Django's own cookie names and message storage, as before.
-    for name in ("SESSION_COOKIE_NAME", "CSRF_COOKIE_NAME", "MESSAGE_STORAGE"):
+    assert prod.MESSAGE_STORAGE == "apps.users.message_storage.PinFallbackStorage"
+    # Django's own cookie names, as before.
+    for name in ("SESSION_COOKIE_NAME", "CSRF_COOKIE_NAME"):
         assert not hasattr(prod, name)
 
 

@@ -882,7 +882,7 @@ def test_the_report_of_a_page_that_fails_hides_the_values(
         assert owner.post(LIST, {"q": CANARY}).status_code == 500
     [report] = reports
     assert "no session" in report
-    assert "still_private" in report
+    assert "is_still_private" in report
     assert CANARY not in report
     assert CANARY not in caplog.text
 

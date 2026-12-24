@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -5,6 +6,7 @@ from uuid import UUID
 import pytest
 from django.test import Client
 
+from apps.fiction.tests.factories import make_fiction
 from apps.location.models import Place, Province, Ward
 from apps.location.tests.factories import PRIVATE, T0, country_id, make_place
 from apps.media import services as media
@@ -12,7 +14,7 @@ from apps.media.tests.factories import configure_drive, drop_copies, picture_byt
 from apps.vault import services as vault
 from apps.vault.models import RATING_MESSAGE, Tag
 from shared.ids import new_id
-from tests.helpers import change_token, form_token, make_owner_client, unlock
+from tests.helpers import assert_pin_page, change_token, form_token, make_owner_client, unlock
 
 LIST = "/admin/location/place/"
 ADD = f"{LIST}add/"
@@ -311,6 +313,32 @@ def test_place_photos_show_main_first_and_media_add_preset(
     for value in ("not-a-uuid", str(new_id())):
         html = owner.get(MEDIA_ADD, {"entry": value}).content.decode()
         assert f'<option value="{place.pk}" selected>' not in html
+
+
+def test_a_place_page_is_not_sent_once_the_pin_ended(
+    owner: Client,
+    settings: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pin_ends: Callable[[Client], None],
+) -> None:
+    """Its photos may take a while to open, and with the PIN it offers every tag, also one that
+    only an NSFW entry has."""
+    place = make_place()
+    configure_drive(settings, tmp_path, monkeypatch)
+    [photo] = media.add_media(place.pk, mode=PRIVATE, files=[upload()])
+    group = vault.create_group(mode=PRIVATE, name="Synthetic group")
+    tag = vault.create_tag(group.pk, mode=PRIVATE, name="CANARY-PRIVATE")
+    vault.tag_entry(make_fiction("CANARY-PRIVATE", nsfw=True).pk, tag.pk, mode=PRIVATE, now=T0)
+    edit = f"{LIST}{place.pk}/change/"
+    assert "CANARY-PRIVATE" not in owner.get(edit).content.decode()
+    unlock(owner)
+    page = owner.get(edit).content.decode()
+    assert "CANARY-PRIVATE" in page
+    assert f"/api/nsfw/media/{photo.pk}/small" in page
+
+    pin_ends(owner)
+    assert_pin_page(owner.get(edit), back_to=edit)
 
 
 def test_place_address_truncates_and_deletion_moves_to_trash(owner: Client) -> None:

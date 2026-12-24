@@ -9,9 +9,10 @@ class UsersConfig(AppConfig):
     verbose_name = "Đăng nhập"
 
     def ready(self) -> None:
-        from django.contrib.auth.signals import user_logged_in
+        from django.contrib.auth.signals import user_logged_in, user_logged_out
 
         user_logged_in.connect(_start_public, dispatch_uid="users.start_public_on_login")
+        user_logged_out.connect(_end_public, dispatch_uid="users.end_public_on_logout")
 
 
 def _start_public(sender: object, request: Any, **kwargs: Any) -> None:
@@ -21,3 +22,12 @@ def _start_public(sender: object, request: Any, **kwargs: Any) -> None:
 
     if request is not None:
         services.lock(request.session)
+
+
+def _end_public(sender: object, request: Any, **kwargs: Any) -> None:
+    """The page after a logout is made without the PIN: Django draws the waiting messages on it,
+    and one made with the PIN may name an NSFW entry. Wiring only."""
+    from shared.privacy import handle_as_public
+
+    if request is not None:
+        handle_as_public(request)

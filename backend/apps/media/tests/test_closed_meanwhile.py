@@ -20,12 +20,14 @@ from apps.sync.tests.fakes import FakeCipher
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import assert_pin_page, lock_in_another_tab, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 PRIVATE = PrivacyMode.PRIVATE
 CLOSED = {"detail": "Nhập PIN để mở phần NSFW."}
 LIST = "/admin/media/media/"
+ADD = f"{LIST}add/"
+SECTION = "/api/nsfw/media"
 
 
 class SlowCipher(FakeCipher):
@@ -74,9 +76,7 @@ def _picture(data: bytes, *, nsfw: bool) -> Media:
 
 
 def _locked_in_another_tab(owner: Client, clock: FakeClock) -> None:
-    other = Client()
-    other.cookies["sessionid"] = str(owner.session.session_key)
-    assert other.post("/privacy/lock/").status_code == 302
+    lock_in_another_tab(owner)
 
 
 def _ten_minutes_pass(owner: Client, clock: FakeClock) -> None:
@@ -167,18 +167,63 @@ def test_an_ordinary_picture_is_sent_whatever_happens_to_the_pin(
     assert file == "small" or response.content == picture_bytes()
 
 
-def test_the_list_of_pictures_is_not_sent_once_the_lock_is_pressed(
-    owner: Client, clock: FakeClock, slow: SlowCipher
+@ENDS
+def test_the_list_of_pictures_is_not_sent_once_the_pin_ended(
+    owner: Client,
+    clock: FakeClock,
+    slow: SlowCipher,
+    end: Callable[[Client, FakeClock], None],
 ) -> None:
-    """It needs no check of its own: opening it is an action of the owner, so its 10 minutes start
-    anew, and the lock removes the session that Django would save, so nothing of it is sent."""
     _picture(private_picture(), nsfw=True)
     assert "CANARY-PRIVATE" in owner.get(LIST).content.decode()
     image_keys._identities.clear()
-    slow.meanwhile = lambda: _locked_in_another_tab(owner, clock)
+    slow.meanwhile = lambda: end(owner, clock)
 
     response = owner.get(LIST)
 
     assert slow.meanwhile is None
-    assert response.status_code == 400
-    assert "CANARY-PRIVATE" not in response.content.decode()
+    assert_pin_page(response, back_to=LIST)
+
+
+def test_the_page_that_adds_pictures_is_not_sent_once_the_pin_ended(
+    owner: Client, drive: Path, pin_ends: Callable[[Client], None]
+) -> None:
+    make_fiction("Synthetic CANARY-PRIVATE story", nsfw=True)
+    assert "CANARY-PRIVATE" in owner.get(ADD).content.decode()
+    pin_ends(owner)
+    assert_pin_page(owner.get(ADD), back_to=ADD)
+
+
+def test_pictures_added_as_the_pin_ended_are_there_once(
+    owner: Client, drive: Path, pin_ends: Callable[[Client], None]
+) -> None:
+    """They were saved, so the PIN page leads on to the list, not back to the form."""
+    entry = make_fiction("Synthetic CANARY-PRIVATE story", nsfw=True)
+    pin_ends(owner)
+    response = owner.post(ADD, {"entry": entry.pk, "pictures": upload(data=private_picture())})
+    assert_pin_page(response, back_to=LIST)
+    assert Media.objects.count() == 1
+
+    unlock(owner)
+    page = owner.get(LIST).content.decode()
+    assert "Synthetic CANARY-PRIVATE story" in page
+    assert "Đã thêm 1 ảnh." not in page  # it went with the answer
+    another = upload(data=private_picture(color="blue"))
+    response = owner.post(ADD, {"entry": entry.pk, "pictures": another})
+    assert response["Location"] == LIST
+    assert "Đã thêm 1 ảnh." in owner.get(LIST).content.decode()
+
+
+def test_the_section_does_not_say_what_it_added_once_the_pin_ended(
+    owner: Client, drive: Path, pin_ends: Callable[[Client], None]
+) -> None:
+    entry = make_fiction("Synthetic CANARY-PRIVATE story", nsfw=True)
+    added = owner.post(SECTION, {"entry": entry.pk, "files": upload(data=private_picture())})
+    assert (added.status_code, len(added.json())) == (201, 1)
+
+    pin_ends(owner)
+    another = upload(data=private_picture(color="blue"))
+    response = owner.post(SECTION, {"entry": entry.pk, "files": another})
+    assert (response.status_code, response.json()) == (403, CLOSED)
+    assert "no-store" in response["Cache-Control"]
+    assert Media.objects.count() == 2  # what was written stays

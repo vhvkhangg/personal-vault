@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from django.apps import apps as django_apps
+from django.conf import settings
 from django.db.models import Model
 
 from apps.vault.models import Entry
@@ -550,11 +551,7 @@ def _mode_strings() -> set[str]:
         user_selectors.LAST_ACTION_KEY,
         user_selectors.PROCESS_KEY,
     }
-    attributes = {
-        privacy.REQUEST_MODE_ATTR,
-        privacy.NSFW_ONLY_ATTR,
-        privacy.STILL_PRIVATE_ATTR,
-    }
+    attributes = {privacy.REQUEST_MODE_ATTR, privacy.NSFW_ONLY_ATTR}
     return {*keys, *attributes, "privacy_mode", "session"}
 
 
@@ -600,10 +597,8 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
             "session",
             "privacy_mode",
             "privacy_nsfw_only",
-            "privacy_still_private",
             "REQUEST_MODE_ATTR",
             "NSFW_ONLY_ATTR",
-            "STILL_PRIVATE_ATTR",
         }:
             if node.attr != "session" or node not in allowed_sessions:
                 found.append(node.attr)
@@ -614,14 +609,12 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
             "PROCESS_KEY",
             "REQUEST_MODE_ATTR",
             "NSFW_ONLY_ATTR",
-            "STILL_PRIVATE_ATTR",
         }:
             found.append(node.id)
         elif isinstance(node, ast.alias) and node.name in {
             "privacy_mode",
             "REQUEST_MODE_ATTR",
             "NSFW_ONLY_ATTR",
-            "STILL_PRIVATE_ATTR",
         }:
             found.append(node.name)
         elif isinstance(node, ast.Constant) and node.value in MODE_STRINGS:
@@ -638,10 +631,7 @@ def test_checker_finds_mode_deciders() -> None:
         "setattr(request, privacy.NSFW_ONLY_ATTR, True)\n"
         "request.privacy_nsfw_only = True\n"
         "setattr(request, 'privacy_nsfw_only', True)\n"
-        "setattr(request, STILL_PRIVATE_ATTR, yes)\n"
-        "request.privacy_still_private = yes\n"
         "nsfw_only(request)\n"  # reading the scope decides nothing
-        "still_private(request)\n"
     )
     assert set(mode_deciders(source)) == {
         "session",
@@ -651,8 +641,6 @@ def test_checker_finds_mode_deciders() -> None:
         "NSFW_ONLY_ATTR",
         "privacy_nsfw_only",
         "'privacy_nsfw_only'",
-        "STILL_PRIVATE_ATTR",
-        "privacy_still_private",
     }
 
 
@@ -703,7 +691,7 @@ def attribute_setters(source: str) -> list[str]:
         and isinstance(node.func, ast.Name)
         and node.func.id == "setattr"
         and isinstance(node.args[1], ast.Name)
-        and node.args[1].id in {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR", "STILL_PRIVATE_ATTR"}
+        and node.args[1].id in {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR"}
     ]
 
 
@@ -715,9 +703,17 @@ def test_only_the_middleware_opens_the_nsfw_section() -> None:
         if (found := set(attribute_setters(path.read_text(encoding="utf-8"))))
     }
     assert setters == {
-        "apps/users/middleware.py": {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR", "STILL_PRIVATE_ATTR"},
+        "apps/users/middleware.py": {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR"},
         "shared/privacy.py": {"REQUEST_MODE_ATTR"},  # `handle_as_public` only hides
     }
+
+
+def test_the_pin_is_asked_about_after_the_messages_are_stored() -> None:
+    """`PrivacyModeMiddleware` asks when the answer is ready. Messages kept in the session after
+    that would have the old session saved again."""
+    order = settings.MIDDLEWARE
+    asks = order.index("apps.users.middleware.PrivacyModeMiddleware")
+    assert asks < order.index("django.contrib.messages.middleware.MessageMiddleware")
 
 
 SCOPE = "only_nsfw"

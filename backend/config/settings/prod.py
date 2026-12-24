@@ -28,7 +28,7 @@ if env.is_try_run():
     # and a message kept in a cookie would show in the other app, or be lost to it.
     SESSION_COOKIE_NAME = "sessionid-try"
     CSRF_COOKIE_NAME = "csrftoken-try"
-    MESSAGE_STORAGE = "django.contrib.messages.storage.session.SessionStorage"
+    MESSAGE_STORAGE = "apps.users.message_storage.PinSessionStorage"
 OLLAMA_URL = "http://127.0.0.1:11434"
 EMBED_MODEL = env.get("PV_EMBED_MODEL", EMBED_MODEL)
 ANSWER_MODEL = env.get("PV_ANSWER_MODEL", ANSWER_MODEL)

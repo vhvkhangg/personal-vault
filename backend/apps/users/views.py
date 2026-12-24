@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlencode
-
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
@@ -56,8 +54,7 @@ def set_pin_view(request: HttpRequest) -> HttpResponse:
     mode = request_mode(request)
     if account_has_pin() and mode is not PrivacyMode.PRIVATE:
         # Changing the PIN needs the current one first (docs/modules/users.md).
-        query = urlencode({"next": reverse("privacy-set-pin")})
-        return redirect(f"{reverse('privacy-unlock')}?{query}")
+        return redirect(services.pin_page_address(reverse("privacy-set-pin")))
     form = SetPinForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:

@@ -36,7 +36,7 @@ from apps.vault import services as vault
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
-from tests.helpers import make_owner_client, unlock
+from tests.helpers import assert_pin_page, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
@@ -570,6 +570,19 @@ def test_the_page_says_only_whether_changes_wait() -> None:
     assert selectors.machine_status(mode=PRIVATE).waiting == waiting
     unlock(client)
     assert f"thay đổi chờ gửi: {waiting}" in _body(client)
+
+
+def test_the_page_with_its_counts_is_not_sent_once_the_pin_ended(
+    pin_ends: Callable[[Client], None],
+) -> None:
+    _nsfw_here()
+    client = make_owner_client()
+    unlock(client)
+    page = _body(client)
+    assert "xung đột đang chờ: 1<" in page
+    assert f"thay đổi chờ gửi: {SyncChange.objects.count()}" in page
+    pin_ends(client)
+    assert_pin_page(client.get(MACHINE), back_to=MACHINE)
 
 
 @pytest.fixture

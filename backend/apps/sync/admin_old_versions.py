@@ -24,7 +24,7 @@ from apps.sync.old_versions import OldVersion, State, differences, entry_name_no
 from apps.vault import services as vault
 from apps.vault.admin_kit import pin_page
 from apps.vault.selectors import ENTRY_ENTITY
-from shared.privacy import PrivacyMode, request_mode, still_private
+from shared.privacy import PrivacyMode, request_mode
 
 _LINES_A_PAGE = 50
 _STATES = {State.GONE: "Đã mất", State.TRASHED: "Trong thùng rác", State.CHANGED: "Đã đổi"}
@@ -40,25 +40,19 @@ _SENTENCES = {
 def _only_with_pin[**P](
     view: Callable[Concatenate[HttpRequest, P], TemplateResponse],
 ) -> Callable[Concatenate[HttpRequest, P], HttpResponse]:
-    """Ask for the PIN before anything is read, and again when the page is ready: opening a backup
-    takes seconds, and the owner may have locked in another tab meanwhile. Then nothing of what came
-    out is sent, be it an error or that there is no such record."""
+    """Ask for the PIN before anything is read. Opening a backup takes seconds: whether the PIN
+    still holds when the page is ready, `PrivacyModeMiddleware` asks, as for every page."""
 
     @wraps(view)
     @sensitive_variables()
     def with_pin(request: HttpRequest, /, *args: P.args, **kwargs: P.kwargs) -> HttpResponse:
         if request_mode(request) is not PrivacyMode.PRIVATE:
             return pin_page(request)
-        try:
-            page = view(request, *args, **kwargs)
-            # A template that fails: its frames, in an error report, hold the names it shows.
-            with services.fixed_texts():
-                page.render()
-        except Http404:
-            if still_private(request):
-                raise
-            return pin_page(request)
-        return page if still_private(request) else pin_page(request)
+        page = view(request, *args, **kwargs)
+        # A template that fails: its frames, in an error report, hold the names it shows.
+        with services.fixed_texts():
+            page.render()
+        return page
 
     return with_pin
 

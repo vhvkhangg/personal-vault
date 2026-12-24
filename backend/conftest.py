@@ -1,14 +1,19 @@
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import datetime
 
 import pytest
+from django.test import Client
 from pytest_django.fixtures import Settings
 
 from apps.feed import adapters
 from apps.feed.tests.factories import OfflineFetcher
 from apps.sync import adapters as sync_adapters
 from apps.sync.tests.fakes import FakeDriveFinder, FakeProcessEnd
+from apps.users import services as user_services
+from apps.users.selectors import IDLE_TIMEOUT
 from config.settings import restore_page
+from tests.helpers import lock_in_another_tab, while_answering
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +36,33 @@ def process_end(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeProcessEnd]:
     for thread in threading.enumerate():
         if thread.name == "pv-leave":  # it lets go of the folder only when it ends
             thread.join(10)
+
+
+@pytest.fixture(params=["the lock in another tab", "ten minutes"])
+def pin_ends(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[Client], None]:
+    """Call it with a client whose PIN is open: the PIN ends while its next request is answered."""
+
+    class Clock:
+        current = user_services.clock.now()
+
+        def now(self) -> datetime:
+            return self.current
+
+    clock = Clock()
+    monkeypatch.setattr(user_services, "clock", clock)
+
+    def ten_minutes_pass() -> None:
+        clock.current += IDLE_TIMEOUT
+
+    def arrange(client: Client) -> None:
+        if request.param == "ten minutes":
+            while_answering(client, ten_minutes_pass)
+        else:
+            while_answering(client, lambda: lock_in_another_tab(client))
+
+    return arrange
 
 
 @pytest.fixture

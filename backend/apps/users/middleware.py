@@ -4,35 +4,38 @@ The path decides for the API: under `/api/nsfw/` (the NSFW section) a view runs 
 the PIN open; under the rest of `/api/` nothing NSFW ever shows, PIN or not. Every other
 page (the admin, the PIN pages) follows the session.
 
+An answer made with the PIN is sent only if the PIN still holds when it is ready: it may have
+ended meanwhile, by the lock in another tab or after 10 minutes. This is the one place that asks.
+
 Also keeps every logged-in response out of the browser cache.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from urllib.parse import urljoin, urlsplit
 
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.template.response import TemplateResponse
 from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control
 
 from apps.users import selectors, services
-from shared.privacy import (
-    NSFW_ONLY_ATTR,
-    REQUEST_MODE_ATTR,
-    SECTION_CLOSED,
-    STILL_PRIVATE_ATTR,
-    PrivacyMode,
-)
+from shared.privacy import NSFW_ONLY_ATTR, REQUEST_MODE_ATTR, PrivacyMode, request_mode
 
 PASSIVE_HEADER = "X-PV-Passive"
 API_PATH = "/api/"
 NSFW_PATH = "/api/nsfw/"
+# The one answer (403) of the NSFW section without the PIN, whatever was asked.
+SECTION_CLOSED = "Nhập PIN để mở phần NSFW."
 NOT_LOGGED_IN = "Unauthorized"  # as the API answers any request without a login
 PASSIVE_VIEWS = frozenset(
     f"{namespace}:{name}"
     for namespace in ("api", "api-nsfw")
     for name in ("privacy_status", "media_small")
 )
+_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)  # a UUID
 
 
 def _is_passive(request: HttpRequest) -> bool:
@@ -49,6 +52,36 @@ def _is_passive(request: HttpRequest) -> bool:
     except Resolver404:
         return True
     return match.view_name in PASSIVE_VIEWS
+
+
+def _without_new_id(path: str, *, asked: str) -> str:
+    """`path`, or when it holds an id that the `asked` path did not (an entry just added), the
+    list where that entry stands; "" when no list comes before the id."""
+    new_id = next((found for found in _ID.finditer(path) if found[0] not in asked), None)
+    if new_id is None:
+        return path
+    before = path[: new_id.start()]
+    try:
+        is_list = resolve(before).view_name.endswith("_changelist")
+    except Resolver404:
+        is_list = False
+    return before if is_list else ""
+
+
+def _way_back(request: HttpRequest, dropped: HttpResponse) -> str:
+    """Where the PIN page leads when the PIN ended before `dropped` was sent; "" is the admin
+    home. Never with a query, which can hold a searched name, nor an id the request did not hold."""
+    if request.method in ("GET", "HEAD"):
+        # Whatever the answer was: another way back would tell whether the record exists.
+        return request.path
+    if dropped.has_header("Location"):
+        # What was posted is done: on to where that led, so it is not done twice.
+        return _without_new_id(
+            urlsplit(urljoin(request.path, dropped["Location"])).path, asked=request.path
+        )
+    if isinstance(dropped, TemplateResponse) and (dropped.context_data or {}).get("answers_get"):
+        return request.path
+    return ""  # the address may answer nothing but a POST
 
 
 class PrivacyModeMiddleware:
@@ -83,8 +116,21 @@ class PrivacyModeMiddleware:
         setattr(request, REQUEST_MODE_ATTR, mode)
         setattr(request, NSFW_ONLY_ATTR, in_section)
 
-        def is_still_private() -> bool:
-            return services.is_still_private(request.session, now=services.clock.now())
-
-        setattr(request, STILL_PRIVATE_ATTR, is_still_private)
-        return self.get_response(request)
+        own_key = request.session.session_key
+        response = self.get_response(request)
+        if request_mode(request) is not PrivacyMode.PRIVATE:
+            return response
+        if request.session.session_key != own_key:
+            # The lock button, a new password or PIN: they only lead on to a fixed page. A "no"
+            # would also keep the new key from the browser: the owner logged out. (A logout is
+            # handled as public, see `users/apps.py`.)
+            return response
+        if response.streaming:
+            raise TypeError("a streaming answer is made after the PIN was asked about")
+        if services.is_still_private(request.session, now=services.clock.now()):
+            return response
+        # The renewed CSRF cookie would tell that the dropped page had a form.
+        request.META.pop("CSRF_COOKIE_NEEDS_UPDATE", None)
+        if in_section:
+            return JsonResponse({"detail": SECTION_CLOSED}, status=403)
+        return HttpResponseRedirect(services.pin_page_address(_way_back(request, response)))

@@ -16,10 +16,12 @@ from collections.abc import MutableMapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from itertools import pairwise
+from urllib.parse import urlencode
 
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.sessions.backends.base import SessionBase
 from django.db import transaction
+from django.urls import reverse
 from django.views.decorators.debug import sensitive_variables
 
 from apps.users import selectors
@@ -254,6 +256,12 @@ def is_still_private(session: SessionBase, *, now: datetime) -> bool:
         return True
     session.modified = False
     return False
+
+
+def pin_page_address(back_to: str = "") -> str:
+    """The address of the PIN page, which leads on to `back_to` (without it, to the admin home)."""
+    address = reverse("privacy-unlock")
+    return f"{address}?{urlencode({'next': back_to})}" if back_to else address
 
 
 def lock(session: Session) -> None:

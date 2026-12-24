@@ -120,6 +120,8 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 X_FRAME_OPTIONS = "DENY"
+# A message made with the PIN shows only with the PIN (docs/privacy.md → Mode of a request).
+MESSAGE_STORAGE = "apps.users.message_storage.PinFallbackStorage"
 
 LANGUAGE_CODE = "vi"
 LOCALE_PATHS = [BACKEND_DIR / "locale"]

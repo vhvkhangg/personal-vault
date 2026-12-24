@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Callable
+from typing import Any, ClassVar
+from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import Client
+from django.http import HttpRequest, HttpResponse
+from django.test import Client, override_settings
 
 from apps.users import services as user_services
 from shared.privacy import PrivacyMode
@@ -35,6 +39,47 @@ def unlock(client: Client) -> None:
     """Enter the PIN, as the owner does, to switch the session to PRIVATE."""
     response = client.post("/privacy/unlock/", {"pin": PIN, "next": "/admin/"})
     assert response.status_code == 302
+
+
+class Meanwhile:
+    """Innermost middleware: `act` happens once, when the view has made its answer and before
+    the other middleware sees it."""
+
+    act: ClassVar[Callable[[], object] | None] = None
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        act, Meanwhile.act = Meanwhile.act, None
+        if act is not None:
+            act()
+        return response
+
+
+def while_answering(client: Client, act: Callable[[], object]) -> None:
+    """Let `act` happen while the next request of `client` is answered."""
+    with override_settings(MIDDLEWARE=[*settings.MIDDLEWARE, "tests.helpers.Meanwhile"]):
+        client.handler.load_middleware()
+    Meanwhile.act = act
+
+
+def lock_in_another_tab(client: Client) -> None:
+    """The lock button in another tab of the same browser, which shares its cookies."""
+    other = Client()
+    other.cookies["sessionid"] = str(client.session.session_key)
+    assert other.post("/privacy/lock/").status_code == 302
+    client.cookies["sessionid"] = other.cookies["sessionid"].value
+
+
+def assert_pin_page(response: Any, *, back_to: str) -> None:
+    """The answer leads to the PIN page and from there to `back_to`, and holds nothing else."""
+    assert response.status_code == 302
+    assert response["Location"] == f"/privacy/unlock/?{urlencode({'next': back_to})}"
+    assert response.content == b""
+    assert "CANARY-PRIVATE" not in f"{response.serialize_headers()!r}{response.cookies}"
+    assert "no-store" in response["Cache-Control"]
 
 
 def form_token(response: Any) -> dict[str, str]:
