@@ -717,14 +717,14 @@ and Codex never run it (the guard hook refuses it).
 - `restore_backup --list`: this machine's backups, newest first, with date and size.
 - Before restoring, wait until Google Drive shows `PV-Sync` fully synced (owner guide → 6): a
   new computer that pushes before every own bundle has downloaded could reuse a number.
-- `restore_backup <file name>`: refuses when the app answers on its port,
+- `restore_backup <file name>`: refuses while the app or another restore runs,
   when this machine's later bundles are missing or unreadable (see below), when the
   file is another machine's, when it does not open with this machine's passphrase, fails the
   integrity check, or has migrations this app does not know (a newer app); each with a
   fixed message and nothing changed. Otherwise it unseals the backup into a temporary
   folder and catches up there from this machine's later bundles (below), then shows the
   backup's date and asks for "yes", then:
-  1. moves `vault.sqlite3` and its `-wal`/`-shm` files to
+  1. moves `vault.sqlite3` and its `-journal`/`-wal`/`-shm` files to
      `vault.sqlite3.before-restore-<YYYYMMDD-HHMMSS>` (+ suffixes) in the data dir,
      never deleting them; a file Windows keeps open makes it stop before anything moves;
   2. writes the caught-up copy as `vault.sqlite3` (temporary name, then rename);
@@ -732,8 +732,8 @@ and Codex never run it (the guard hook refuses it).
   Plain copies of the database exist only in temporary folders in the data dir, named by
   the app's own three prefixes (`pv-backup-`, `pv-restore-`, `pv-identity-`, matched exactly;
   nothing else is ever removed); each backup or restore first removes those not changed for
-  an hour (left by a crash; one in use is newer). No lock between processes.
-  An older backup is migrated by `start.cmd` as usual.
+  an hour (left by a crash; one in use is newer). One program at a time uses the data: see Restore from the app (S8).
+  An older backup is migrated when the app starts, as usual.
 - A new computer, or a database that is gone or damaged: see the next heading.
 
 ### Restore without the old database (N4a, C9 of `docs/plans/sync-safety.md`)
@@ -928,7 +928,7 @@ sent; its changes are all here already and are skipped.
 - Pruning (pure): 14 days with backups and 12 months, gaps of weeks, several per day,
   the newest always kept, other machines' names untouched.
 - Restore round trip into a temporary data dir: the old files moved aside, not deleted;
-  rows equal the backup; sessions gone. Refusals: app answering on the port, another
+  rows equal the backup; sessions gone. Refusals: app running, another
   machine's backup, wrong passphrase, damaged file, newer migrations; each changes
   nothing.
 - Catching up: a machine pushes bundles 1..5, a backup taken after 2 is restored, the

@@ -17,7 +17,7 @@ session-start hook prints it every time.
   slices S1–S11, S1–S6 done 2026-12-22;
   **now first: only NSFW is hidden** (owner, 2026-12-22), design `docs/plans/nsfw-only.md` approved;
   N1, N2, N3 (one rule, the admin without the PIN, separate collections, the NSFW section in the API) and N4 (restore without the old
-  database, picture keys and rare cases) done 2026-12-23; **next: S8** (`docs/plans/s8a-restore-base.md`, then `s8b-restore-page.md`: plans checked by Codex, start `/implement`), then S9–S11 of `sync-safety.md` and the choice per field in a conflict) → 5. the
+  database, picture keys and rare cases) done 2026-12-23; S8a (one app at a time, a restore cut off) done 2026-12-24; **next: S8b** (`docs/plans/s8b-restore-page.md`: plan checked by Codex, start `/implement`), then **stop before S9: the owner wants to add to it first** (owner, 2026-12-24; draft: `s9-old-version.md`), then S9 to S11 of `sync-safety.md` and the choice per field in a conflict) → 5. the
   ideas to have before real data, then the small ones (owner, 2026-12-21).
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - Code is written by a separate headless Claude Code until 2027-01-03 (owner, 2026-12-22;

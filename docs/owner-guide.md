@@ -380,9 +380,9 @@ chưa thấy thư mục, thêm `--folder "G:\My Drive\PersonalVault"` (đường
    nhận, phần còn lại mất.
 4. Mở app, đăng nhập, xem thử một mục anh nhớ chắc. Nếu app trống hay sai: tắt app; trong
    thư mục dữ liệu (`%LOCALAPPDATA%\PersonalVault`) chuyển `vault.sqlite3` (cùng
-   `vault.sqlite3-wal`, `vault.sqlite3-shm` nếu có) ra chỗ khác, rồi đổi tên
-   `vault.sqlite3.before-restore-<thời-điểm>` thành `vault.sqlite3` (và các tệp `-wal`,
-   `-shm` đi kèm nếu có). Mở app lại: anh có lại dữ liệu trước lúc khôi phục.
+   `vault.sqlite3-journal`, `vault.sqlite3-wal`, `vault.sqlite3-shm` nếu có) ra chỗ khác, rồi đổi tên
+   `vault.sqlite3.before-restore-<thời-điểm>` thành `vault.sqlite3` (và các tệp
+   `-journal`, `-wal`, `-shm` đi kèm nếu có). Mở app lại: anh có lại dữ liệu trước lúc khôi phục.
 
 **Diễn tập** mỗi phase lớn một lần: **Sao lưu ngay**, rồi làm 1–4 với bản vừa tạo.
 
