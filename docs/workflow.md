@@ -14,7 +14,7 @@ live in `docs/plans/` and `docs/modules/`.
 | 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex | Claude | `/review` |
 | 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Implementer | `implement.py continue` |
 | 6 | **Gate**, from Claude's own read of the diff on, beside the reviewers; green on the final patch, then apply, commit, push | Claude | `implement.py check`, `apply` |
-| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it) | Claude | (end of `/review`) |
+| 7 | **Close**: spec, docs, diagrams, `docs/PROGRESS.md`; delete the plan (git keeps it); in the same commit as the code | Claude | (end of `/review`) |
 
 Claude runs steps 2–7 without the owner (owner, 2026-12-21). Each slice ends with
 something the owner can use, at least through Django admin.
@@ -61,6 +61,11 @@ can accept with "ok". Claims are labelled verified / inference / assumption / es
   many rounds that takes (owner, 2026-12-21). When the rounds stop converging, look for the common
   cause and redesign instead of patching; ask the owner when stuck. Nits are listed once and never
   looped on.
+- **Rare cases** (owner, 2026-12-24): for each finding ask first how likely it is for one person with two machines. One that
+  needs two unusual things at once is fixed when that costs few or a medium number of tokens; otherwise it is noted as a
+  known limit and does not count as "left". Where such a case can stop the app, a plain "thử lại" is enough: the owner
+  accepts trying again once or twice, for rare cases only. Trying again helps nobody who does not notice, so a rare case
+  that loses data silently or shows NSFW is told to the owner before it is left.
 
 ## Phase review (owner decision, 2026-11-25)
 
