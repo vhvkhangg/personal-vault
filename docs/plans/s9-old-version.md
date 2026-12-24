@@ -43,14 +43,14 @@ Looking into a backup (S9a). Redesigned 2026-12-24: Codex refuted two ways of wr
 - **Content, not `rev`**: both sides in one JSON form (`shared/plain_json.py`, the `encode` of `bundle.py` moved there). Equal when the fields the
   page shows are, but for: `updated_at`; the place of a credit or collection item (`_STORED_PLACES`; the order of tag groups counts);
   `deleted_at`, of which only "in the trash or not" counts; the ids of child rows; and their order, except where the model's own
-  `ordering` uses the id (follow decisions of one day).
+  `ordering` uses the id: then that ordering counts (follow decisions: the day, then the id).
 - **Amounts read as money**: a small declarative registry in `sync/hooks.py` (finance registers `amount`, `to_amount`, `opening_balance` with the links that lead
   to their currency), so the page shows `format_amount` with the currency's code, on the conflict page too (its known limit goes). The raw
   150000 for 1 500.00 USD would be copied back a hundred times too large.
 - The live side is read whole inside one short transaction, compared after it.
 - `differences(opened, *, mode, search="") -> Differences`: gone (in the backup, not here) and changed; what is only here is not listed. A gone
-  record with a CASCADE link to another gone one is not a line of its own, it is counted on that one's page, **unless it has a delete of its own** (a
-  tombstone in the outbox or in `sync.Tombstone`): a ledger entry deleted before its wallet stays a line.
+  record that went with another one of the backup that is gone too is not a line of its own, it is counted on that one's page: the newest tombstone
+  of the other (outbox or `sync.Tombstone`) names it in its `took`. A ledger entry deleted before its wallet is not in there and stays a line.
 - `old_version(opened, entity, entity_id, *, mode) -> OldVersion | None`: state (gone, in the trash, changed, equal, not in this
   backup), the rows, and what is gone beside it by kind. `entity` must be a synced record kind, checked before any read.
 ### Pages (`sync/admin.py`, templates)

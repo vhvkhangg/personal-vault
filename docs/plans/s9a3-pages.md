@@ -16,16 +16,18 @@ Jobs 1 and 2 (done) give `services.own_backups`, `services.open_backup`, `sync/o
      general one) with the text in an `errornote`. An unknown record: 404.
    - The list: a form with "Tìm theo tên" (`autocomplete="off"`, placeholder), the paging as buttons of the same form, "Xem" in a new tab (Back to a page made by a POST would ask to send it again).
    - The record: line breaks kept (`white-space: pre-wrap`), rows that differ coloured **and** marked with a word for who cannot see the colour, links as in the spec.
-   - `sensitive_variables()` on every function that holds records, names or rows, in `old_versions.py` too (the live side now runs in the app); `sensitive_post_parameters("q")`; no Django messages.
+   - "Mở mục này" stands only when `is_open_here` and the record has a page that opens: its model (an entry: its module's) is registered in `admin.site` and that admin's `get_object(request, id)` finds it. A collection item, or the credit
+     of a story in the trash, has none (test both).
+   - `sensitive_variables()` on every function that holds records, names or rows; `sensitive_post_parameters("q")`; no Django messages.
    - The link "Xem bản cũ" in `machine_change_list.html`; the button "Bản cũ" on every entry's change page: `EntryAdminMixin` gives `old_versions_url` to the page, `users/templates/admin/change_form.html` shows it.
-3. **Lists to extend**: `test_architecture.py`, `tests/canary/test_admin_canary.py` (below).
+3. **Left from job 2**: `ConflictRow` in `sync/selectors.py` is only another name for `ComparisonRow`: use that one.
+4. **Lists to extend**: `test_architecture.py`, `tests/canary/test_admin_canary.py` (below).
 
 ## Tests first (synthetic data; `apps/sync/tests/` unless named)
 - `test_old_pages.py`: each text and state of the spec; paging and search by POST; the button on a story's page in both modes, the link on the sync page; no name in an address, a title, a log or Django's error report of a failed search; without the PIN each page, the search, an unknown backup and an unknown record answer
   alike, and the backup is never opened; with the PIN the canary name of an NSFW story shows (positive control).
 - `apps/users/tests/`: `still_private` is false when nobody set it, after the lock button in another tab, after 10 minutes, and when the request is marked passive; then the answer is the PIN page (302, not 400), the old session is not saved again, and nothing of the page is sent.
 - Canary: the four pages in `CUSTOM_PAGES`, with a real backup of the canary vault, hidden and unknown ids and a search for the canary.
-
 
 Focused checks: `uv run pytest` on these files, `backend/tests/test_architecture.py`, `backend/tests/test_owner_text.py`, `backend/tests/canary/test_admin_canary.py`, `apps/users/tests`;
 `uv run python scripts/check.py --fast`. Measure once with 10 000 synthetic entries and report the seconds of the list, the first time and the second.

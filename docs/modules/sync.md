@@ -567,7 +567,7 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
 Both versions field by field, in the owner's words: the field's Vietnamese name
 (`capfirst(verbose_name)`; every shown field has one, a test checks it: "Tạo lúc",
 "Vào thùng rác lúc"…), a child group under its plural name ("Tên của mục"…). Left
-out: the primary key, `rev`, `kind`, `normalized`, `sha256`, `key` and a child row's
+out: the primary key, `rev`, an entry's `kind`, `normalized`, `sha256`, `key` and a child row's
 link to its own entry. Values: a choice's label, "Có"/"Không", "—" when empty, a moment
 as "18/12/2026 09:30" (local time) and a date as "18/12/2026", a link to an entry as its
 primary name ("(chưa có ở máy này)" when missing here), another link as the target's
@@ -904,11 +904,12 @@ taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup h
 **What counts as different**
 - The content the page shows, not the `rev`: a story edited and edited back is equal. "Cập nhật lúc" alone does not count, nor the time something went into the
   trash, nor the place of a credit or a collection item: taking one item out moves all the later ones.
-- What belongs to a gone record and is gone too (its pictures, credits, collection places) is counted on its page, not listed on its own, unless it was
-  deleted on its own before.
+- What went with a gone record (its pictures, credits, collection places) is counted on its page, not listed on its own, unless it was
+  deleted on its own before. The delete itself noted what it took. Known limits: a delete from before 2026-12-21 noted nothing, so each is a line; after
+  a delete that was undone by the other machine, one deleted alone later may still be counted on the other's page; a relationship of two people deleted one on each machine is counted on both pages.
 - A record without a name of its own reads as the entries it links, then its date: "Mèo – Nguyễn Văn Thử", "Ví thử – 18/12/2026".
 - A linked record that is gone now reads "Tên (đã mất)". An amount reads as money, in the form a field accepts: "1500.00 USD", "45000 VND".
-- Known limit: a picture is named with its size and day, not shown.
+- Known limit: a picture is not shown, only named ("Mèo – 02/06/2026"), with its size among the rows.
 
 **Opening a backup.** A separate process reads the unsealed copy in memory and ends; it never opens the database in use, and no unsealed file is
 written. What was read stays in the app's memory until 10 minutes after its last use, so the next pages open at once.
