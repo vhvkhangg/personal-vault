@@ -14,13 +14,10 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync import keys as sync_keys
+from apps.sync.errors import SyncError as SyncError
 from apps.sync.models import Machine
 
 logger = logging.getLogger("sync.secrets")
-
-
-class SyncError(Exception):
-    public_message = "Đồng bộ chưa xong."
 
 
 class NotSetUp(SyncError):

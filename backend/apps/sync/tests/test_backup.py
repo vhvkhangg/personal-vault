@@ -18,7 +18,7 @@ from pytest_django.fixtures import Settings
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync.models import Machine
-from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.fakes import FakeCipher, FakeKeys
 from apps.sync.tests.laptop import SECRET
 from apps.sync.timer import SyncTimer
 from shared.privacy import PrivacyMode
@@ -138,6 +138,35 @@ def test_a_failed_readback_deletes_only_the_new_backup(
     machine = Machine.objects.get()
     assert machine.last_backup_at is None
     assert (machine.backup_problem, machine.backup_problem_at) == ("check_failed", NOW)
+
+
+@pytest.mark.parametrize("what", ["does not open", "holds something else"])
+def test_a_sealed_copy_that_is_not_the_database_is_never_written(
+    target: Path, monkeypatch: pytest.MonkeyPatch, what: str
+) -> None:
+    services.backup_now(now=NOW - timedelta(days=1))  # leaves the identity file too
+    before = [path.name for path in target.iterdir()]
+
+    class BadSealing(FakeCipher):
+        def encrypt(self, data: bytes, secret: str) -> bytes:
+            if what == "does not open":
+                return super().encrypt(data, secret)[:-1]
+            return super().encrypt(gzip.compress(b"different from the copy"), secret)
+
+    monkeypatch.setattr(adapters, "cipher", BadSealing())
+    written: list[str] = []
+    real = adapters.BackupFolder.write_new
+
+    def noting(self: adapters.BackupFolder, name: str, data: bytes) -> None:
+        written.append(name)
+        real(self, name, data)
+
+    monkeypatch.setattr(adapters.BackupFolder, "write_new", noting)
+    with pytest.raises(services.BackupError, match="Không xác minh được"):
+        services.backup_now(now=NOW)
+    assert written == []
+    assert [path.name for path in target.iterdir()] == before
+    assert Machine.objects.get().backup_problem == "check_failed"
 
 
 def test_no_machine_key_or_folder_has_a_fixed_error(

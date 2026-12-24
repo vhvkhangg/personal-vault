@@ -51,6 +51,7 @@ from pyrage import DecryptError, passphrase  # type: ignore[import-untyped]
 
 from apps.sync import keys as sync_keys
 from apps.sync.backups import MACHINE_NAME_PATTERN, parse_backup_name
+from apps.sync.errors import MachineBusy
 from shared.background import hold_background_work
 from shared.files import write_new_file
 from shared.sqlite_errors import is_damage
@@ -107,15 +108,45 @@ class CannotOpen(Exception):
 
 class Cipher(Protocol):
     """Passphrase encryption; `decrypt` raises CannotOpen for a wrong passphrase or a
-    damaged file."""
+    damaged file, and MachineBusy when this machine was too busy to tell."""
 
     def encrypt(self, data: bytes, secret: str) -> bytes: ...
     def decrypt(self, data: bytes, secret: str) -> bytes: ...
 
 
+# How age starts its refusal of a file that looks too slow to open here. `DecryptError` has no
+# kinds, so only this text tells it from a wrong key.
+_TOO_SLOW = "Excessive work parameter for passphrase."
+_WORK_FACTOR = re.compile(rb"age-encryption\.org/v1\n-> scrypt [A-Za-z0-9+/]+ ([0-9]{1,3})\n")
+# age seals for about 1 s of work, a factor of 20 here; opening one of 22 already takes 4 GiB.
+MAX_WORK_FACTOR = 22
+BUSY_WAIT_SECONDS = 0.1
+BUSY_SECONDS = 60
+BUSY_PAUSE_SECONDS = 10  # this soon after giving up, an opening is tried only once
+
+
+def _is_busy_refusal(error: DecryptError, data: bytes) -> bool:
+    """Whether age refused `data` only because this machine is slow now. A damaged factor gets the
+    same refusal, and would for ever."""
+    header = _WORK_FACTOR.match(data)
+    return (
+        str(error).startswith(_TOO_SLOW)
+        and header is not None
+        and int(header[1]) <= MAX_WORK_FACTOR
+    )
+
+
 class AgeCipher:
     """age passphrase (scrypt) encryption. scrypt is slow by design (about a second per
-    call), so most tests use a fast fake (`apps/sync/tests/fakes.py`)."""
+    call), so most tests use a fast fake (`apps/sync/tests/fakes.py`).
+
+    At each opening age times a tiny scrypt and refuses a file that would take much longer here
+    than it should. A busy moment is enough for that, so this one refusal is tried again: for a
+    minute in all, not for each file, since a page may open fifty."""
+
+    def __init__(self) -> None:
+        # No lock: one assignment is whole, and a race costs at most a wait too many or too few.
+        self._gave_up_at: float | None = None
 
     @sensitive_variables()
     def encrypt(self, data: bytes, secret: str) -> bytes:
@@ -124,11 +155,25 @@ class AgeCipher:
 
     @sensitive_variables()
     def decrypt(self, data: bytes, secret: str) -> bytes:
-        try:
-            opened: bytes = passphrase.decrypt(data, secret)
-        except DecryptError, ValueError, TypeError:
-            raise CannotOpen from None
-        return opened
+        started, gave_up_at = time.monotonic(), self._gave_up_at
+        has_just_given_up = gave_up_at is not None and started - gave_up_at < BUSY_PAUSE_SECONDS
+        patience = 0 if has_just_given_up else BUSY_SECONDS
+        while True:
+            try:
+                opened: bytes = passphrase.decrypt(data, secret)
+            except DecryptError as error:
+                if not _is_busy_refusal(error, data):
+                    raise CannotOpen from None
+            except ValueError, TypeError:
+                raise CannotOpen from None
+            else:
+                self._gave_up_at = None
+                return opened
+            now = time.monotonic()
+            if now - started >= patience:
+                self._gave_up_at = now
+                raise MachineBusy
+            time.sleep(BUSY_WAIT_SECONDS)
 
 
 # The one cipher; most tests replace it with a fake.
@@ -144,6 +189,8 @@ def seal(data: bytes, secret: str) -> bytes:
 
 @sensitive_variables()
 def unseal(data: bytes, secret: str) -> bytes:
+    """Open with the first key that does. `MachineBusy` surfaces: this key may be the right one, so
+    going on to the next could end in a false `CannotOpen`."""
     for line in sync_keys.ring_lines(secret):
         try:
             return cipher.decrypt(data, normalized(line))

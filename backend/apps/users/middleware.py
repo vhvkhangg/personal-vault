@@ -16,12 +16,17 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control
 
 from apps.users import selectors, services
-from shared.privacy import NSFW_ONLY_ATTR, REQUEST_MODE_ATTR, STILL_PRIVATE_ATTR, PrivacyMode
+from shared.privacy import (
+    NSFW_ONLY_ATTR,
+    REQUEST_MODE_ATTR,
+    SECTION_CLOSED,
+    STILL_PRIVATE_ATTR,
+    PrivacyMode,
+)
 
 PASSIVE_HEADER = "X-PV-Passive"
 API_PATH = "/api/"
 NSFW_PATH = "/api/nsfw/"
-SECTION_CLOSED = "Nhập PIN để mở phần NSFW."
 NOT_LOGGED_IN = "Unauthorized"  # as the API answers any request without a login
 PASSIVE_VIEWS = frozenset(
     f"{namespace}:{name}"

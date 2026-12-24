@@ -14,6 +14,7 @@ from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
+from apps.sync.errors import MachineBusy
 from apps.sync.models import Machine
 from apps.sync.services.lost import last_received_sequence
 from apps.sync.services.secrets import (
@@ -157,9 +158,12 @@ def is_settled(machine: Machine) -> bool:
 
 def is_bound_to_folder(machine: Machine) -> bool:
     """`is_settled` for choosing another folder, where "not known" counts as no: the owner must
-    be able to leave a folder that is gone."""
+    be able to leave a folder that is gone. `MachineBusy` surfaces: that folder is there, and a
+    "no" would skip the check that the new one is this machine's."""
     try:
         return is_settled(machine)
+    except MachineBusy:
+        raise
     except SyncError:
         return False
 
@@ -189,7 +193,10 @@ class FolderChoices:
 def folder_choices(*, extra: Path | None = None) -> FolderChoices:
     """The folders to offer, `extra` (one the owner asked to look at) first."""
     machine = Machine.objects.first()
-    is_bound = machine is not None and is_bound_to_folder(machine)
+    try:
+        is_bound = machine is not None and is_bound_to_folder(machine)
+    except MachineBusy:
+        is_bound = True  # the careful text; this page also shows the refusal, so it must open
     taken: set[str] = set()
     folders = []
     for path in _offered(extra):

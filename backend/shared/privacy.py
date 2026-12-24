@@ -12,6 +12,9 @@ REQUEST_MODE_ATTR = "privacy_mode"
 NSFW_ONLY_ATTR = "privacy_nsfw_only"
 STILL_PRIVATE_ATTR = "privacy_still_private"  # asks the stored session again
 
+# The one answer (403) of the NSFW section without the PIN, whatever was asked.
+SECTION_CLOSED = "Nhập PIN để mở phần NSFW."
+
 
 class PrivacyMode(StrEnum):
     PUBLIC = "PUBLIC"

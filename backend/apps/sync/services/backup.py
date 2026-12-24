@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import gzip
-import hashlib
 import logging
 import sqlite3
 import threading
@@ -28,6 +27,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters, backups, hooks
+from apps.sync.errors import MachineBusy
 from apps.sync.models import BackupProblem, Machine, ReceivedBundle
 from apps.sync.services import transfer
 from apps.sync.services.folder import SetupError, accepted_folder, check_folder
@@ -115,6 +115,13 @@ class BadBackupName(BackupError):
 class BackupNotOpened(BackupError):
     def __init__(self) -> None:
         super().__init__("Không mở được bản sao lưu: file hỏng hoặc thiếu chìa khóa.")
+
+
+class BackupBusy(BackupError):
+    """`MachineBusy` for a backup or a restore: the file may be good, so never `BackupNotOpened`."""
+
+    def __init__(self) -> None:
+        super().__init__(MachineBusy.public_message, problem=BackupProblem.UNEXPECTED)
 
 
 class BackupFromNewerApp(BackupError):
@@ -460,11 +467,18 @@ def _backup_keys() -> Keys:
 
 
 @sensitive_variables()
-def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
+def _open_sealed(sealed: bytes, *, secret: str) -> bytes:
     try:
-        return gzip.decompress(adapters.unseal(folder.read(name), secret))
+        return gzip.decompress(adapters.unseal(sealed, secret))
+    except MachineBusy:
+        raise BackupBusy from None
     except adapters.CannotOpen, gzip.BadGzipFile, EOFError, zlib.error:
         raise BackupNotOpened from None
+
+
+@sensitive_variables()
+def _opened(folder: adapters.BackupFolder, name: str, *, secret: str) -> bytes:
+    return _open_sealed(folder.read(name), secret=secret)
 
 
 def _next_backup_slot(
@@ -502,10 +516,19 @@ def _seal_copy(
             raise _problem(BackupProblem.CHECK_FAILED)
         try:
             claim_backup_owner(machine, keys=keys, now=now)
+        except MachineBusy:
+            raise BackupBusy from None  # the folder is fine
         except SyncError as error:
             raise BackupError(error.public_message, problem=BackupProblem.FOLDER) from None
         data = path.read_bytes()
         sealed = adapters.seal(gzip.compress(data, compresslevel=6), sealing)
+        # Checked before it is written: a busy machine then leaves no unchecked file behind.
+        try:
+            holds_copy = _open_sealed(sealed, secret=keys.ring) == data
+        except BackupNotOpened:
+            holds_copy = False
+        if not holds_copy:
+            raise _problem(BackupProblem.CHECK_FAILED)
         try:
             folder.write_new(name, sealed)
         except FileExistsError:
@@ -513,13 +536,10 @@ def _seal_copy(
         except OSError:
             raise _problem(BackupProblem.FOLDER) from None
         try:
-            matches = (
-                hashlib.sha256(data).digest()
-                == hashlib.sha256(_opened(folder, name, secret=keys.ring)).digest()
-            )
-        except BackupError, OSError:
-            matches = False
-        if not matches:
+            is_written = folder.read(name) == sealed
+        except OSError:
+            is_written = False
+        if not is_written:
             try:
                 folder.delete(name)
             except OSError:
@@ -687,12 +707,15 @@ def _catch_up_candidate(
 
 def _add_from_old_database(candidate: Path, *, now: datetime) -> None:
     """Let the modules bring into the copy what neither it nor the bundles have. The old
-    database may be the very reason for the restore, so nothing here stops it."""
+    database may be the very reason for the restore, so nothing here stops it but a busy machine:
+    that says nothing against what the old database has, and the restore can be tried again."""
     try:
         with adapters.offline_database() as old:
             if old is not None:
                 with adapters.restore_connection(candidate):
                     hooks.run_before_install(old=old, now=now)
+    except MachineBusy:
+        raise BackupBusy from None
     except (OSError, sqlite3.Error) as error:
         logger.warning("the old database could not be opened (%s)", type(error).__name__)
 

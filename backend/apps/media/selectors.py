@@ -86,8 +86,8 @@ def key_note(*, mode: PrivacyMode) -> str | None:
         return None
     shown = f"{count} ảnh" if mode is PrivacyMode.PRIVATE else "một số ảnh"
     return (
-        f"Chưa sao lưu được chìa khóa của {shown}: Google Drive đang tải hoặc thiếu chìa "
-        "khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+        f"Chưa sao lưu được chìa khóa của {shown}: Google Drive đang tải, máy đang bận hoặc thiếu "
+        "chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
     )
 
 

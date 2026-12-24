@@ -5,6 +5,7 @@ services`), never from a submodule.
 """
 
 from apps.sync.adapters import LiveDatabase
+from apps.sync.errors import MachineBusy
 from apps.sync.services.apply import CannotApply, apply_received
 from apps.sync.services.backup import (
     AppRunning,
@@ -162,6 +163,7 @@ __all__ = [
     "KeysNotFound",
     "LeftBehind",
     "LiveDatabase",
+    "MachineBusy",
     "MachineNameLocked",
     "MissingOwnBundles",
     "NameTaken",

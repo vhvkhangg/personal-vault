@@ -636,17 +636,17 @@ def resend_dependents(entity: str, entity_id: UUID, *, now: datetime) -> None:
 
 
 @sensitive_variables()
-def _read_items(
+def _open_received(
     received: ReceivedBundle, *, folder: adapters.SyncFolder, secret: str
-) -> tuple[bundle.Bundle, list[_Item]]:
+) -> bundle.Bundle:
     name = bundle.bundle_file_name(received.machine, received.sequence)
     try:
         opened = bundle.read_bundle(folder.read(name), secret=secret)
-        if (opened.machine, opened.sequence) != (received.machine, received.sequence):
-            raise CannotApply
     except OSError, bundle.BundleError:
         raise CannotApply from None
-    return opened, _checked_items(opened, shapes=current_shapes())
+    if (opened.machine, opened.sequence) != (received.machine, received.sequence):
+        raise CannotApply
+    return opened
 
 
 def _check_created_at(created_at: str) -> None:
@@ -692,13 +692,16 @@ def _apply_bundle_with(
     received: ReceivedBundle, shares_slot: Callable[[_Item], bool], *,
     folder: adapters.SyncFolder, secret: str, now: datetime, own: str | None,
 ) -> _BundleOutcome:  # fmt: skip
+    # Before the transaction, whose write lock others wait for: opening takes a second or more, and
+    # up to a minute on a busy machine.
+    opened = _open_received(received, folder=folder, secret=secret)
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at
         # once never apply a bundle twice.
         received = ReceivedBundle.objects.get(pk=received.pk)
         if received.applied_at is not None:
             return _BundleOutcome.SKIPPED
-        opened, items = _read_items(received, folder=folder, secret=secret)
+        items = _checked_items(opened, shapes=current_shapes())
         for item in items:
             _decide(item, machine=received.machine, sequence=received.sequence, own=own)
         protected = [item for item in items if shares_slot(item)] if received.machine == own else []

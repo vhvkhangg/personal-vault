@@ -119,6 +119,20 @@ def test_a_module_acts_after_a_failed_sync(order: list[str], error: Exception) -
 
 
 @pytest.mark.django_db
+def test_a_sync_put_off_by_a_busy_machine_is_logged_and_is_no_problem(
+    order: list[str], drive: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    def busy(*, now: datetime) -> services.SyncResult:
+        raise services.MachineBusy
+
+    SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1), run=busy).loop()
+    assert caplog.messages == ["automatic sync put off: the machine is busy"]
+    assert not SyncProblem.objects.exists()
+    assert order == ["backup", "after"]
+    assert len(list((drive.parent / "PV-Backup").iterdir())) == 1
+
+
+@pytest.mark.django_db
 def test_a_module_acts_after_a_failed_backup(order: list[str], drive: Path) -> None:
     (drive.parent / "PV-Backup").write_bytes(b"a file where the folder should be")
     SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1)).loop()

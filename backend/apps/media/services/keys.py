@@ -253,7 +253,9 @@ def keep_old_keys(*, old: sqlite3.Connection, now: datetime) -> None:
     """Before a restored copy is installed: add the keys that only the database it replaces
     keeps, by the rule of a key file: only one that opens. SQLite reads damaged bytes without
     an error, and once kept they would block the good copy of the file or of the other
-    machine. One left out is not lost: the replaced database is set aside, never deleted."""
+    machine. One left out is not lost: the replaced database is set aside, never deleted.
+
+    `MachineBusy` surfaces: the key may be good, and the restore would say it is done without it."""
     already = set(MediaKey.objects.values_list("pk", flat=True))
     for key_id, sealed in adapters.old_keys(old):
         if key_id in already:
@@ -264,5 +266,7 @@ def keep_old_keys(*, old: sqlite3.Connection, now: datetime) -> None:
         try:
             _unseal(sealed)
             _keep(key_id, sealed, now=now)
+        except sync.MachineBusy:
+            raise
         except (OSError, DatabaseError, sync.SyncError, errors.MediaCannotOpen) as error:
             logger.warning("old image key %s not kept (%s)", key_id, type(error).__name__)

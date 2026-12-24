@@ -40,8 +40,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 def _note(count: int) -> str:
     return (
-        f"Chưa sao lưu được chìa khóa của {count} ảnh: Google Drive đang tải hoặc thiếu chìa "
-        "khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+        f"Chưa sao lưu được chìa khóa của {count} ảnh: Google Drive đang tải, máy đang bận hoặc "
+        "thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
     )
 
 

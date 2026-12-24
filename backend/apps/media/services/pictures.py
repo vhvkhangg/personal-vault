@@ -165,6 +165,8 @@ def _open_picture(row: Media, *, mode: PrivacyMode, small: bool) -> bytes:
     if here is not None:
         try:
             return copies.open_checked(row, here, small=small, folder=None, mode=mode)
+        except sync.MachineBusy:
+            raise  # the folder's copy needs the same key: another minute, or "missing" by mistake
         except (errors.MediaFileMissing, errors.MediaCannotOpen, sync.SyncError) as error:
             logger.info("copy of image %s did not open (%s)", row.pk, type(error).__name__)
     folder = adapters.media_folder()
@@ -204,6 +206,7 @@ def picture_problem(media: Media) -> str | None:
         sync.NotSetUp,
         sync.NoSyncFolder,
         sync.SyncFolderFailed,
+        sync.MachineBusy,
     ) as error:
         return error.public_message
     return None
