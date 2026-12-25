@@ -57,6 +57,7 @@ from apps.vault.models import (
     TAG_GROUP_ENTITY,
     Currency,
     Entry,
+    RunStatus,
     SyncChange,
     SyncOperation,
 )
@@ -170,11 +171,24 @@ def _every_kind_examples(
         tag = vault.create_tag(group.pk, mode=PRIVATE, name="Cổ đại")
         vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)
         update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"review": "Cũ"})
+        old_run = vault.add_run(
+            story.pk,
+            mode=PRIVATE,
+            now=T0,
+            run=vault.RunData(RunStatus.DONE, started_on="05/2019", ended_on="2020", note="Lần cũ"),
+        )
 
         def mutate() -> None:
             update_fiction(story.pk, mode=PRIVATE, now=LATER, changes={"review": "Mới"})
             vault.rename_entry(story.pk, mode=PRIVATE, now=LATER, text="Truyện mới")
             vault.set_entry_tags(story.pk, [], mode=PRIVATE, now=LATER)
+            vault.remove_run(old_run.pk, mode=PRIVATE, now=LATER)
+            vault.add_run(
+                story.pk,
+                mode=PRIVATE,
+                now=LATER,
+                run=vault.RunData(RunStatus.IN_PROGRESS, started_on="2025", note="Lần mới"),
+            )
 
         return ENTRY_ENTITY, story.pk, mutate
 

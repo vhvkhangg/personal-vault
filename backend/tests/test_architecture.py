@@ -383,6 +383,7 @@ SELECTOR_MODE_EXEMPT = {
 PURE_SELECTOR_HELPERS = {
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
+    ("vault/selectors/works.py", "in_run_order"),
     ("vault/selectors/works.py", "work_lines"),
 }
 # These selectors read the shipped administrative catalogue, which has no owner data.

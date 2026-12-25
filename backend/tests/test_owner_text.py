@@ -180,6 +180,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("vault.TagGroup", "nhóm tag"),
         ("vault.Tag", "tag"),
         ("vault.EntryTag", "tag của mục"),
+        ("vault.WorkRun", "lần đọc/xem"),
         ("vault.Country", "quốc gia"),
         ("vault.Language", "ngôn ngữ"),
         ("vault.Currency", "tiền tệ"),
@@ -234,6 +235,11 @@ vault.Tag|group|nhóm
 vault.Tag|name|tên
 vault.EntryTag|entry|mục
 vault.EntryTag|tag|tag
+vault.WorkRun|entry|mục
+vault.WorkRun|status|kết quả
+vault.WorkRun|started_on|bắt đầu|Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ.
+vault.WorkRun|ended_on|kết thúc|Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ.
+vault.WorkRun|note|ghi chú|Ví dụ: Đọc bản dịch cũ.
 vault.Country|code|mã
 vault.Country|alpha3|mã 3 chữ
 vault.Language|code|mã
@@ -365,6 +371,11 @@ def test_model_field_text_matches_the_spec(
     ("model", "name", "expected"),
     [
         ("vault.SyncChange", "operation", [("upsert", "tạo / sửa"), ("tombstone", "xóa hẳn")]),
+        (
+            "vault.WorkRun",
+            "status",
+            [("in_progress", "Đang đọc/xem"), ("done", "Đã đọc/xem"), ("dropped", "Bỏ dở")],
+        ),
     ],
 )
 def test_choice_values_and_labels_match_the_spec(

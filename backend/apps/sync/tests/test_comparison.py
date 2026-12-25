@@ -335,3 +335,27 @@ def test_a_field_goes_with_one_group_only(monkeypatch: pytest.MonkeyPatch) -> No
 def test_the_mark_and_the_moment_of_an_entry_have_the_names_the_page_uses() -> None:
     columns = {f"{ENTRY_ENTITY}.{column.attname}" for column in Entry._meta.local_concrete_fields}
     assert {MARK, MOMENT} <= columns
+
+
+def test_partial_date_columns_format_stored_dates_and_keep_unreadable_text() -> None:
+    from apps.fiction.tests.factories import T0
+    from apps.vault import services as vault
+    from apps.vault.models import RunStatus
+
+    story = make_fiction("Truyện hiển thị ngày")
+    vault.add_run(
+        story.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=vault.RunData(RunStatus.DONE, started_on="05/2019", ended_on="12/06/2020"),
+    )
+
+    def spoil_date(record: dict[str, Any]) -> None:
+        record["children"]["vault.workrun"][0]["started_on"] = "not-a-date"
+
+    rows = _rows(ENTRY_ENTITY, story.pk, spoil_date)
+    here, there, differs = rows["Lần đọc/xem"]
+    assert differs is True
+    assert "05/2019" in here
+    assert "12/06/2020" in here
+    assert "not-a-date" in there

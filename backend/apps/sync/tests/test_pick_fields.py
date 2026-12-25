@@ -47,6 +47,7 @@ from apps.sync.tests.held import (
     MARK,
     PRIVATE,
     PUBLIC,
+    detail_of,
     hold,
     picks,
     record_of,
@@ -56,7 +57,15 @@ from apps.sync.tests.held import (
 from apps.sync.tests.laptop import NOW, SECRET, TwoMachines, record_now, snapshot
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, SyncOperation, Tag, TagGroup
+from apps.vault.models import (
+    ENTRY_ENTITY,
+    Entry,
+    RunStatus,
+    SyncChange,
+    SyncOperation,
+    Tag,
+    TagGroup,
+)
 from shared.money import AMOUNT_LIMIT
 from shared.privacy import PrivacyMode
 
@@ -692,3 +701,50 @@ def test_a_flow_of_the_other_kind_comes_with_its_category(desktop: Path) -> None
     settle(hold(LEDGER, entry.pk, record), f"{LEDGER}.flow")
     entry.refresh_from_db()
     assert (entry.flow, entry.category_id, entry.note) == ("income", income.pk, FINANCE_NOTE)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_machines_adding_runs_make_one_list_choice_with_formatted_dates(
+    machines: TwoMachines,
+) -> None:
+    story = make_fiction("Truyện hai máy")
+    machines.sync_both()
+    laptop_run = vault.add_run(
+        story.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=vault.RunData(RunStatus.DONE, started_on="05/2019", ended_on="2020", note="Bản laptop"),
+    )
+    machines.on("desktop")
+    vault.add_run(
+        story.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=vault.RunData(
+            RunStatus.DONE, started_on="06/2021", ended_on="12/08/2021", note="Bản desktop"
+        ),
+    )
+    machines.on("laptop")
+    machines.sync_both()
+
+    conflict = Conflict.objects.get(closed_at__isnull=True)
+    detail = detail_of(conflict)
+    assert set(picks(conflict)) == {"vault.workrun"}
+    [run_row] = [row for row in detail.rows if row.choice == "vault.workrun"]
+    assert "05/2019" in run_row.there
+    assert "06/2021" in run_row.here
+    assert "12/08/2021" in run_row.here
+
+    assert settle(conflict, "vault.workrun") == []
+    desktop_rev = Entry.objects.get(pk=story.pk).rev
+    assert [r.pk for r in vault_reads.list_runs(story.pk, mode=PRIVATE)] == [laptop_run.pk]
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+    machines.sync_both()
+    assert [r.pk for r in vault_reads.list_runs(story.pk, mode=PRIVATE)] == [laptop_run.pk]
+    assert Entry.objects.get(pk=story.pk).rev == desktop_rev
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()
+
+    machines.on("desktop")
+    assert Entry.objects.get(pk=story.pk).rev == desktop_rev
+    assert not Conflict.objects.filter(entity_id=story.pk, closed_at__isnull=True).exists()

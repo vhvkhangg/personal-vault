@@ -43,7 +43,7 @@ from apps.sync.models import Machine
 from apps.sync.tests.fakes import key_at
 from apps.vault import internal
 from apps.vault import services as vault
-from apps.vault.models import Country, Entry, NameLanguage, SyncChange
+from apps.vault.models import Country, Entry, NameLanguage, RunStatus, SyncChange
 from apps.vault.selectors import ReferenceList
 from shared.privacy import PrivacyMode
 
@@ -124,6 +124,14 @@ def populate() -> UUID:
     [picture] = add_media(story.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0)
     vault.add_name(story.pk, mode=PRIVATE, text="Alias", language=NameLanguage.EN,
                    primary=False, now=T0)  # fmt: skip
+    vault.add_run(
+        story.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=vault.RunData(
+            RunStatus.DONE, started_on="05/2019", ended_on="2020", note="Lần đọc CANARY-PRIVATE"
+        ),
+    )
     group = vault.create_group(mode=PRIVATE, name="Nhóm")
     tag = vault.create_tag(group.pk, mode=PRIVATE, name="Tag")
     vault.tag_entry(story.pk, tag.pk, mode=PRIVATE, now=T0)

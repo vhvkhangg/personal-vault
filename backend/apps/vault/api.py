@@ -15,7 +15,7 @@ from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
 from apps.vault import selectors, services
-from apps.vault.models import Entry, EntryName, ReferenceItem, Tag
+from apps.vault.models import Entry, EntryName, ReferenceItem, Tag, WorkRun
 from apps.vault.schemas import (
     MAX_TAG_FILTER,
     CountryOut,
@@ -35,6 +35,9 @@ from apps.vault.schemas import (
     NsfwIn,
     RatingIn,
     ReferenceOut,
+    RunIn,
+    RunOut,
+    RunPatch,
     SearchIn,
     TagGroupOut,
     TagOut,
@@ -285,4 +288,51 @@ def set_nsfw(request: HttpRequest, entry_id: UUID, payload: NsfwIn) -> Status[No
     services.set_nsfw(
         entry_id, mode=request_mode(request), nsfw=payload.nsfw, now=services.clock.now()
     )
+    return Status(204, None)
+
+
+# --- reading and watching runs (docs/modules/vault.md → Reading and watching runs) -----
+
+
+@router.get("/{entry_id}/runs", response={200: list[RunOut], 404: ErrorOut}, summary="Runs")
+def list_runs(request: HttpRequest, entry_id: UUID) -> list[WorkRun]:
+    return selectors.list_runs(entry_id, mode=request_mode(request))
+
+
+@router.post(
+    "/{entry_id}/runs", response={201: RunOut, 400: ErrorOut, 404: ErrorOut}, summary="Add a run"
+)
+def add_run(request: HttpRequest, entry_id: UUID, payload: RunIn) -> Status[WorkRun]:
+    run = services.add_run(
+        entry_id,
+        mode=request_mode(request),
+        now=services.clock.now(),
+        run=services.RunData(
+            status=payload.status,
+            started_on=payload.started_on,
+            ended_on=payload.ended_on,
+            note=payload.note,
+        ),
+    )
+    return Status(201, run)
+
+
+runs_router = Router(tags=["runs"])
+
+
+@runs_router.patch(
+    "/{run_id}", response={200: RunOut, 400: ErrorOut, 404: ErrorOut}, summary="Change a run"
+)
+def update_run(request: HttpRequest, run_id: UUID, payload: RunPatch) -> WorkRun:
+    return services.update_run(
+        run_id,
+        mode=request_mode(request),
+        now=services.clock.now(),
+        changes=payload.dict(exclude_unset=True),
+    )
+
+
+@runs_router.delete("/{run_id}", response={204: None, 404: ErrorOut}, summary="Remove a run")
+def remove_run(request: HttpRequest, run_id: UUID) -> Status[None]:
+    services.remove_run(run_id, mode=request_mode(request), now=services.clock.now())
     return Status(204, None)

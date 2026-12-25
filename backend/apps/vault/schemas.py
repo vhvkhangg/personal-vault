@@ -2,9 +2,16 @@ from datetime import datetime
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
-from apps.vault.models import NAME_MAX_LENGTH, RATING_MAX, RATING_MIN, Entry, NameLanguage
+from apps.vault.models import (
+    NAME_MAX_LENGTH,
+    RATING_MAX,
+    RATING_MIN,
+    Entry,
+    NameLanguage,
+    RunStatus,
+)
 from apps.vault.selectors import MODULE_SEARCH_MAX, PRIMARY_NAME
 
 MAX_TAG_FILTER = 20  # one query join per tag; more is never a real filter
@@ -154,3 +161,29 @@ class CountryOut(ReferenceOut):
 class CurrencyOut(ReferenceOut):
     symbol: str
     minor_units: int
+
+
+class RunIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    status: RunStatus
+    started_on: str | None = ""
+    ended_on: str | None = ""
+    note: str | None = ""
+
+
+class RunPatch(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    status: RunStatus | None = None
+    started_on: str | None = None
+    ended_on: str | None = None
+    note: str | None = None
+
+
+class RunOut(Schema):
+    id: UUID
+    status: str
+    started_on: str
+    ended_on: str
+    note: str

@@ -20,6 +20,7 @@ def index_entry(entry_id: UUID) -> None:
     normalized_names = internal.normalized_names_of(entry_id)
     tags = internal.tag_names_of(entry_id)
     texts = list(tags)
+    texts.extend(internal.run_notes_of(entry_id))
     texts.extend(
         text for source in search_sources.sources_for(entry.kind) for text in source(entry)
     )

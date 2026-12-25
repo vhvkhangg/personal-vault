@@ -9,6 +9,7 @@ from django.db import models
 from django.utils import timezone
 
 from shared.ids import new_id
+from shared.partial_date import PartialDateField
 
 RATING_MIN = 1
 RATING_MAX = 10
@@ -16,6 +17,14 @@ RATING_MAX = 10
 RATING_MESSAGE = "Điểm là số nguyên từ 1 đến 10, hoặc để trống."
 DUPLICATE_NAME_MESSAGE = "Mục này đã có tên đó (không phân biệt chữ hoa, chữ thường và dấu câu)."
 WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
+RUN_DATE_HELP = "Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ."
+SECOND_OPEN_RUN_MESSAGE = (
+    "Mục này đang có một lần đọc/xem chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
+)
+OPEN_RUN_HAS_END_MESSAGE = (
+    "Lần đang đọc/xem thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả thành đã "
+    "xong hay bỏ dở."
+)
 
 
 class Entry(models.Model):
@@ -401,6 +410,56 @@ class Work(models.Model):
                 violation_error_message=WORK_YEAR_MESSAGE,
             ),
         ]
+
+
+class RunStatus(models.TextChoices):
+    """The result of one reading or watching run (same values as `ProgressStatus`)."""
+
+    IN_PROGRESS = "in_progress", "Đang đọc/xem"
+    DONE = "done", "Đã đọc/xem"
+    DROPPED = "dropped", "Bỏ dở"
+
+
+class WorkRun(models.Model):
+    """One reading of a story or watching of a film (docs/modules/vault.md → Reading and
+    watching runs). A child record of its entry, hidden with it."""
+
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    entry = models.ForeignKey(
+        Entry, on_delete=models.CASCADE, related_name="runs", verbose_name="mục"
+    )
+    status = models.CharField(verbose_name="kết quả", max_length=20, choices=RunStatus.choices)
+    started_on = PartialDateField(verbose_name="bắt đầu", help_text=RUN_DATE_HELP)
+    ended_on = PartialDateField(verbose_name="kết thúc", help_text=RUN_DATE_HELP)
+    note = models.TextField(
+        verbose_name="ghi chú",
+        help_text="Ví dụ: Đọc bản dịch cũ.",
+        blank=True,
+        default="",
+    )
+
+    class Meta:
+        verbose_name = "lần đọc/xem"
+        verbose_name_plural = "lần đọc/xem"
+        # Only for the conflict and old version pages (`sync.comparison.in_own_order`), so runs
+        # sort by date there instead of by rendered text; readers use `in_run_order`.
+        ordering = ["started_on", "ended_on", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["entry"],
+                condition=models.Q(status=RunStatus.IN_PROGRESS),
+                name="vault_workrun_one_open",
+                violation_error_message=SECOND_OPEN_RUN_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status=RunStatus.IN_PROGRESS) | models.Q(ended_on=""),
+                name="vault_workrun_open_has_no_end",
+                violation_error_message=OPEN_RUN_HAS_END_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.id)
 
 
 # --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------

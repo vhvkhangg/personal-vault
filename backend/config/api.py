@@ -45,6 +45,7 @@ from apps.vault.api import (
     dedup_router,
     names_router,
     reference_router,
+    runs_router,
     search_router,
     tags_router,
     trash_router,
@@ -70,6 +71,7 @@ api.add_router("/privacy/", privacy_router)
 api.add_router("/entries", entries_router)
 api.add_router("/dedup", dedup_router)
 api.add_router("/names", names_router)
+api.add_router("/runs", runs_router)
 api.add_router("/tags", tags_router)
 api.add_router("/trash", trash_router)
 api.add_router("/search", search_router)

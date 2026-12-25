@@ -31,6 +31,8 @@ from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.clock import local_text
 from shared.money import format_amount
+from shared.partial_date import PartialDateField
+from shared.partial_date import show as show_partial_date
 from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 
@@ -177,6 +179,11 @@ def _text(column: Field[Any, Any], value: object, *, links: LinkNames) -> str:
         return local_text(value, zone=timezone.get_current_timezone())
     if isinstance(value, date):
         return value.strftime("%d/%m/%Y")
+    if isinstance(column, PartialDateField):
+        if isinstance(value, str):
+            with suppress(ValueError):
+                return show_partial_date(value)
+        return str(value)
     if isinstance(column, ForeignKey):
         return links.name_of(column, value)
     return str(value)

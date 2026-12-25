@@ -479,3 +479,87 @@ def test_an_undated_watched_episode_syncs_watched_with_no_date(
         (ep2.pk, False, None),
     ]
     assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_runs_arrive_as_they_are_and_removed_ones_go(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.fiction.tests.factories import make_fiction
+    from apps.sync.tests.laptop import TwoMachines
+    from apps.vault import services as vault
+    from apps.vault.models import RunStatus
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+
+    story = make_fiction("Truyện đồng bộ lần đọc")
+    first = vault.add_run(
+        story.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=NOW,
+        run=vault.RunData(RunStatus.DONE, started_on="05/2019", ended_on="2020", note="Lần cũ"),
+    )
+    second = vault.add_run(
+        story.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=NOW,
+        run=vault.RunData(RunStatus.IN_PROGRESS, started_on="12/05/2025", note="Đang đọc"),
+    )
+    machines.sync_both()
+
+    arrived = vault_selectors.list_runs(story.pk, mode=PrivacyMode.PRIVATE)
+    assert [(r.pk, r.status, r.started_on, r.ended_on, r.note) for r in arrived] == [
+        (first.pk, RunStatus.DONE, "2019-05", "2020", "Lần cũ"),
+        (second.pk, RunStatus.IN_PROGRESS, "2025-05-12", "", "Đang đọc"),
+    ]
+    assert not Conflict.objects.exists()
+
+    vault.remove_run(first.pk, mode=PrivacyMode.PRIVATE, now=NOW)
+    machines.sync_both()
+
+    remaining = vault_selectors.list_runs(story.pk, mode=PrivacyMode.PRIVATE)
+    assert [r.pk for r in remaining] == [second.pk]
+    assert not Conflict.objects.exists()
+
+
+@pytest.mark.django_db
+def test_a_bundle_with_non_stored_run_date_is_refused(keys: FakeKeys, drive: Path) -> None:
+    from apps.fiction.tests.factories import make_fiction
+    from apps.sync.models import ProblemKind, SyncProblem
+    from apps.sync.tests.laptop import item, record_now, with_rev
+    from apps.vault import services as vault
+    from apps.vault.models import RunStatus
+    from shared.ids import new_id
+
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    story = make_fiction("Truyện ngày sai")
+    run = vault.add_run(
+        story.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=NOW,
+        run=vault.RunData(RunStatus.DONE, started_on="05/2019"),
+    )
+    peer = record_now(ENTRY_ENTITY, story.pk)
+    assert peer is not None
+    peer["children"]["vault.workrun"][0]["started_on"] = "05/2019"
+    rev = new_id()
+    deliver(
+        drive,
+        [
+            item(
+                ENTRY_ENTITY,
+                story.pk,
+                base=Entry.objects.get(pk=story.pk).rev,
+                rev=rev,
+                record=with_rev(peer, rev),
+            )
+        ],
+    )
+
+    assert services.apply_received(now=NOW) == 0
+    assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
+    assert vault_selectors.get_run(run.pk, mode=PrivacyMode.PRIVATE).started_on == "2019-05"

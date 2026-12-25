@@ -85,7 +85,13 @@ from apps.vault.selectors.visibility import (
     visible_entry_ids,
     visible_links,
 )
-from apps.vault.selectors.works import work_lines
+from apps.vault.selectors.works import (
+    RunNotFound,
+    get_run,
+    in_run_order,
+    list_runs,
+    work_lines,
+)
 
 __all__ = [
     "ENTRY_ENTITY",
@@ -109,6 +115,7 @@ __all__ = [
     "ReferenceCache",
     "ReferenceList",
     "ReferenceNotFound",
+    "RunNotFound",
     "SearchGroup",
     "SearchPage",
     "TagGroupView",
@@ -127,11 +134,13 @@ __all__ = [
     "get_entry_or_trashed",
     "get_name",
     "get_reference",
+    "get_run",
     "get_tag",
     "get_tag_group",
     "get_trashed_entry",
     "group_rows",
     "has_key_of_a_hidden_record",
+    "in_run_order",
     "in_trash",
     "kind_label",
     "list_changes",
@@ -139,6 +148,7 @@ __all__ = [
     "list_entry_tags",
     "list_names",
     "list_reference",
+    "list_runs",
     "list_tag_groups",
     "list_trash",
     "other_names_by_entry",
