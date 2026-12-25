@@ -932,7 +932,8 @@ kept, so the next one only looks at what came after. The app never changes a bal
 - It stores only what the owner saw. Whether it agrees is **computed on every view**, never stored: an edit of an old transaction, a new opening balance or
   what the other machine sends needs no update of a check and cannot leave a wrong "Khớp" behind.
 - It is added and deleted, never changed (a typing mistake: delete, type again), so two machines never edit the same one. No unique rule on
-  wallet and date: a check on each machine the same day is two true facts. The same balance typed again, when it is that wallet's newest check of that date, returns the one that exists.
+  wallet and date: a check on each machine the same day is two true facts. The same figure typed twice is two checks: what each
+  one sees depends on when it was typed, so returning the older one could hide a new difference.
 - Constraints: the balance range (`AMOUNT_LIMIT_MESSAGE`), the date range 01/01/1900–31/12/2100. A migration that only adds a table; the bundle format stays (a machine with
   an older app asks to be updated first).
 
@@ -954,7 +955,7 @@ With *s* what an entry does to this wallet (money in is positive) and *d* the di
 |:---|:---|
 | −*s* = *d* | Bỏ giao dịch này thì khớp: có thể ghi thừa, nhầm ví, hoặc ngân hàng chưa tính. |
 | −2*s* = *d* | Đổi chiều giao dịch này (Chi thành Thu, hoặc ngược lại) thì khớp. A transfer: Đổi chiều giao dịch này (đổi chỗ hai ví, và hai số tiền nếu khác tiền tệ) thì khớp. |
-| an entry of the same dates that does not touch this wallet, in a wallet of the same currency, with *s* = *d* on one side | Đang ghi ở ví khác: chuyển sang ví này thì khớp. |
+| an entry of the same dates (never before this wallet's start) that does not touch this wallet, in a wallet of the same currency, with *s* = *d* on one side | Đang ghi ở ví khác: chuyển sang ví này thì khớp. |
 
 The third rule looks at every wallet but this one, each side of a transfer included, and leaves out an entry that names this wallet. At most 20 hints (`HINT_LIMIT`), the newest.
 These are hints: several can fit by chance, and none may.
@@ -1027,7 +1028,7 @@ shown as an amount. Canary: probes for both pages, the wallet list's column, the
 
 ### Tests (written first)
 Agreement: the moment of the check and any later one of its day, a check typed on a later day, entry order, transfers both ways and across currencies, negative balances, a trashed wallet, `opened_on` itself and before it; a property test
-against adding up by hand; an edit, a deletion and a new opening balance change an old result; the last one that agreed, and none; each hint and its near misses; the same check twice; refusals; closed wallet;
+against adding up by hand; an edit, a deletion and a new opening balance change an old result; the last one that agreed, and none; each hint and its near misses; the same figure typed again after a new entry; refusals; closed wallet;
 number of queries; the API; the pages with every text, the way back, 200 rows; the walk-throughs; export; outbox, and a round trip between two machines: a check made before the other's
 entries arrive, checks on both the same day, the missing entry added on both, a wallet deleted there; canary; migration forward and back.
 

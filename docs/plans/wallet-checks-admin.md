@@ -26,6 +26,7 @@ Approved by the owner (2026-12-25): the spec. No model change, no migration, no 
 - The way back: add, change and delete with `?check=`; "save and add another" as before; a bad, unknown or deleted check id behaves as without it; prefilled for *d* > 0 and < 0, and not when it agrees.
 - Wallet list: the three texts; `before_start` skipped. The number of queries of the list, the page and the export stays the same with 2 and with 20 wallets, checks and entries.
 - Canary: both pages, the wallet list, the prefilled form.
+- `test_wallet_checks.py`, `test_create_wallet_check_defaults_to_today_in_vietnam_time_and_records_every_call`: it takes "today" from the real clock and can fail around midnight; fixed moments with `uuid7_at` instead.
 
 ## Checks to run
 `uv run pytest backend/apps/finance backend/tests/test_architecture.py backend/tests/test_owner_text.py`, `uv run pytest -n auto backend/tests/canary -k "wallet or ledger or finance"`, then `uv run python scripts/check.py --fast`.
