@@ -30,14 +30,13 @@ from apps.sync.models import (
     SyncProblem,
 )
 from apps.sync.services.transfer import OtherMachinePassphrase
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
-from apps.sync.tests.laptop import forget, item, record_now, with_rev
+from apps.sync.tests.fakes import FakeKeys, key_at
+from apps.sync.tests.laptop import SECRET, forget, item, record_now, with_rev
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
 from shared.ids import new_id
 from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 
-SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
 
@@ -79,20 +78,14 @@ def _rated(entry_id: UUID, base: UUID, rating: int) -> dict[str, Any]:
     return item(ENTRY_ENTITY, entry_id, base=base, rev=rev, record=with_rev(record, rev))
 
 
-class CountingCipher(FakeCipher):
-    """Counts the bundles it opens, or tries to; machine identity files do not count."""
+class Opened:
+    """The bundle files opened, or tried; machine identity files do not count."""
 
-    def __init__(self) -> None:
-        self.bundles = 0
+    def __init__(self, drive: Path) -> None:
+        self.drive, self.bundles = drive, 0
 
-    def decrypt(self, data: bytes, secret: str) -> bytes:
-        # The body is readable in the fake file, so a bundle counts even when it cannot open.
-        try:
-            payload = json.loads(gzip.decompress(data[len(self.HEADER) + 32 :]))
-        except OSError, EOFError, ValueError:
-            payload = {}
-        self.bundles += payload.get("format") == bundle.FORMAT
-        return super().decrypt(data, secret)
+    def note(self, data: bytes) -> None:
+        self.bundles += data in {path.read_bytes() for path in self.drive.glob("*-0*.age")}
 
     def taken(self) -> int:
         """How many bundles were opened since the last call."""
@@ -101,10 +94,15 @@ class CountingCipher(FakeCipher):
 
 
 @pytest.fixture
-def opened(drive: Path, monkeypatch: pytest.MonkeyPatch) -> CountingCipher:
-    counter = CountingCipher()
-    monkeypatch.setattr(adapters, "cipher", counter)
-    return counter
+def opened(drive: Path, monkeypatch: pytest.MonkeyPatch) -> Opened:
+    noted, real = Opened(drive), adapters.unseal
+
+    def unseal(data: bytes, ring: str) -> bytes:
+        noted.note(data)
+        return real(data, ring)
+
+    monkeypatch.setattr(adapters, "unseal", unseal)
+    return noted
 
 
 def _seen() -> list[int]:
@@ -226,7 +224,7 @@ def test_a_record_seen_past_a_gap_makes_no_false_conflict(keys: FakeKeys, drive:
 
 @pytest.mark.django_db
 def test_a_second_pull_opens_no_unchanged_file_and_finds_the_closing_bundle(
-    keys: FakeKeys, drive: Path, opened: CountingCipher
+    keys: FakeKeys, drive: Path, opened: Opened
 ) -> None:
     _set_up(keys)
     _laptop_writes(drive, 1, 3)
@@ -244,7 +242,7 @@ def test_a_second_pull_opens_no_unchanged_file_and_finds_the_closing_bundle(
 
 @pytest.mark.django_db
 def test_a_changed_file_past_a_gap_is_opened_again(
-    keys: FakeKeys, drive: Path, opened: CountingCipher
+    keys: FakeKeys, drive: Path, opened: Opened
 ) -> None:
     _set_up(keys)
     _laptop_writes(drive, 1, 3)
@@ -262,7 +260,7 @@ def test_a_changed_file_past_a_gap_is_opened_again(
 
 @pytest.mark.django_db
 def test_a_seen_give_up_is_opened_again_once_the_gap_reaches_it(
-    keys: FakeKeys, drive: Path, opened: CountingCipher
+    keys: FakeKeys, drive: Path, opened: Opened
 ) -> None:
     _set_up(keys)
     _laptop_writes(drive, 1)
@@ -391,18 +389,18 @@ def test_a_receipt_written_while_a_file_is_read_leaves_no_seen_row(
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize("why", ["peer identity", "other passphrase", "own identity", "read-only"])
+@pytest.mark.parametrize("why", ["peer identity", "other key", "own identity", "read-only"])
 def test_nothing_is_opened_ahead_without_a_gap(
     keys: FakeKeys,
     drive: Path,
-    opened: CountingCipher,
+    opened: Opened,
     monkeypatch: pytest.MonkeyPatch,
     why: str,
 ) -> None:
     _set_up(keys)
     make_fiction("Truyện máy này")
     assert services.push(now=NOW) == 1
-    other = "một passphrase hoàn toàn khác" if why == "other passphrase" else SECRET
+    other = key_at(5) if why == "other key" else SECRET
     _laptop_writes(drive, 1, 2, secret=other)
     expected: type[Exception] | None = None
     if why == "peer identity":
@@ -434,7 +432,7 @@ def test_nothing_is_opened_ahead_without_a_gap(
 
 @pytest.mark.django_db
 def test_an_unknown_peer_identity_stops_the_first_sync_and_opens_nothing(
-    keys: FakeKeys, drive: Path, opened: CountingCipher
+    keys: FakeKeys, drive: Path, opened: Opened
 ) -> None:
     """Before this machine has its own identity file, a damaged one there stops the sync."""
     _set_up(keys)
@@ -461,9 +459,9 @@ def test_an_unreadable_bundle_stops_that_machine(keys: FakeKeys, drive: Path) ->
 
 
 @pytest.mark.django_db
-def test_another_passphrase_is_named_and_nothing_is_received(keys: FakeKeys, drive: Path) -> None:
+def test_another_key_is_named_and_nothing_is_received(keys: FakeKeys, drive: Path) -> None:
     _set_up(keys)
-    _laptop_writes(drive, 1, secret="một passphrase hoàn toàn khác")
+    _laptop_writes(drive, 1, secret=key_at(5))
     assert services.pull(now=NOW) == 0
     assert _problem() == (ProblemKind.OTHER_PASSPHRASE, None)
     assert _received() == []

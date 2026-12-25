@@ -40,7 +40,7 @@ from apps.people.models import (
 )
 from apps.people.tests.factories import make_account, make_person
 from apps.sync import services as sync_services
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import NOW, SECRET, deliver, item, record_now, with_rev
 from apps.vault import services as vault
 from apps.vault.models import (
@@ -458,7 +458,6 @@ def test_sync_apply_between_opening_and_saving_makes_form_stale(
     keys = FakeKeys()
     keys.set(SECRET)
     monkeypatch.setattr(sync_adapters, "keys", keys)
-    monkeypatch.setattr(sync_adapters, "cipher", FakeCipher())
     sync_services.set_machine_name("desktop")
 
     note = make_note("Ghi chú đồng bộ CANARY-PRIVATE", body="Bản ban đầu")

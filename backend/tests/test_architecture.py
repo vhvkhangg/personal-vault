@@ -921,6 +921,22 @@ def test_markdown_parsers_do_not_import_django() -> None:
         assert all(module.split(".")[0] != "django" for module in modules), path
 
 
+def test_only_shared_sealing_imports_pyrage() -> None:
+    backend = APPS_DIR.parent
+    users: set[str] = set()
+    for path in backend.rglob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                modules = [node.module or ""]
+            else:
+                continue
+            if any(module.split(".")[0] == "pyrage" for module in modules):
+                users.add(path.relative_to(backend).as_posix())
+    assert users == {"shared/sealing.py"}
+
+
 def test_vault_imports_no_other_app() -> None:
     violations = [
         f"{path.relative_to(APPS_DIR).as_posix()}: {', '.join(sorted(extra))}"

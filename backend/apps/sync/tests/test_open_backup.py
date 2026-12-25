@@ -26,7 +26,7 @@ from apps.sync import adapters, services
 from apps.sync.models import Machine
 from apps.sync.services.lock import changing_folder
 from apps.sync.services.open_backup import LastOpened
-from apps.sync.tests.fakes import FakeKeys, make_unreadable, wait_until
+from apps.sync.tests.fakes import FakeKeys, key_at, make_unreadable, wait_until
 from apps.sync.tests.laptop import NOW, SECRET, close_thread_connections
 from shared.privacy import PrivacyMode
 
@@ -254,10 +254,9 @@ def test_a_machine_that_lost_its_keys_does_not_open_it(
 def test_looking_puts_no_missing_key_back(on: Path, reader: FakeReader, keys: FakeKeys) -> None:
     """A sync or a backup repairs the key files and the key store; looking changes nothing."""
     [key_file] = on.glob("PV-Chia-khoa*")
-    other = "pv1-20261201090500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
-    text = key_file.read_text(encoding="utf-8")
+    text = key_file.read_text(encoding="utf-8").replace(SECRET, key_at(5))
     key_file.unlink()
-    (on / "PV-Chia-khoa-khac.txt").write_text(text.replace(SECRET, other), encoding="utf-8")
+    (on / "PV-Chia-khoa-khac.txt").write_text(text, encoding="utf-8")
     before = {path: path.read_bytes() for path in on.rglob("*") if path.is_file()}
 
     assert _open().records

@@ -120,28 +120,19 @@ def test_a_picture_holds_the_folder_until_its_row_is_saved(
     on: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[str] = []
-    real = media_adapters.key_cipher
+    real = media_adapters.MediaFolder.write_new
 
-    class ChangesWhileSealing:
-        def new_identity(self) -> str:
-            return real.new_identity()
-
-        def is_identity(self, text: str) -> bool:
-            return real.is_identity(text)
-
-        def encrypt(self, data: bytes, *, identity: str) -> bytes:
+    def write_new(self: media_adapters.MediaFolder, rel: str, data: bytes) -> None:
+        if not rel.startswith("keys/"):
             _changes_are_refused(on)
             seen.append("file")
-            return real.encrypt(data, identity=identity)
-
-        def decrypt(self, data: bytes, *, identity: str) -> bytes:
-            return real.decrypt(data, identity=identity)
+        real(self, rel, data)
 
     def row_saved(**kwargs: Any) -> None:
         _changes_are_refused(on)
         seen.append("row")
 
-    monkeypatch.setattr(media_adapters, "key_cipher", ChangesWhileSealing())
+    monkeypatch.setattr(media_adapters.MediaFolder, "write_new", write_new)
     post_save.connect(row_saved, sender=Media)
     try:
         media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()])

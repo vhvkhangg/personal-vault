@@ -34,7 +34,7 @@ type Records = dict[tuple[str, UUID], dict[str, Any]]
 pytestmark = [
     # Not `transaction=True`: such a test leaves the database without the seeded rows.
     pytest.mark.django_db,
-    pytest.mark.usefixtures("real_cipher", "without_test_app"),
+    pytest.mark.usefixtures("without_test_app"),
 ]
 
 

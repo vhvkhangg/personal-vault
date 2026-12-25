@@ -20,20 +20,19 @@ from apps.media.tests.factories import upload
 from apps.sync import adapters, bundle, services
 from apps.sync import keys as sync_keys
 from apps.sync.models import Machine
-from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, files_under, make_unreadable
+from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, files_under, key_at, make_unreadable
 from shared.privacy import PrivacyMode
 from shared.sync_folder import SYNC_FOLDER_FILENAME, read_sync_folder, write_sync_folder
 
 NOW = datetime(2026, 12, 22, 8, 30, tzinfo=UTC)
 PRIVATE = PrivacyMode.PRIVATE
-KEY = "pv1-20261222083000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-OTHER_KEY = "pv1-20261222083500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+KEY, OTHER_KEY = key_at(30), key_at(35)
 FIRST_TEXT = "Đây là máy đầu tiên: app sẽ tạo thư mục và chìa khóa."
 
 
 def _write_key(base: Path, key: str = KEY) -> None:
     base.mkdir(parents=True, exist_ok=True)
-    adapters.write_key_file(base, sync_keys.key_file_name(key), sync_keys.key_file_text(key))
+    adapters.write_key_file(base, key)
 
 
 def _write_identity(

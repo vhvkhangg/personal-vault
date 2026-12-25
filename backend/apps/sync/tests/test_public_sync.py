@@ -673,8 +673,8 @@ DISK_FULL = (
     "ổ đĩa, app sẽ tự tải tiếp."
 )
 KEYS = (
-    "Chưa sao lưu được chìa khóa của một số ảnh: Google Drive đang tải, máy đang bận hoặc "
-    "thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+    "Chưa sao lưu được chìa khóa của một số ảnh: Google Drive đang tải hoặc thiếu chìa khóa "
+    "đồng bộ. App tự thử lại ở lần sao lưu tới."
 )
 
 

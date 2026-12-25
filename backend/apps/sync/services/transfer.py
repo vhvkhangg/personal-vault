@@ -7,8 +7,7 @@ the functions that hold the secret or records hide their locals from Django's er
 reports (which honour that only when DEBUG is off, as in real use).
 
 They run from the admin, with or without the PIN, the timer or the owner's command, and
-carry every record whatever the mode. Errors are fixed texts, never a record value or the
-passphrase.
+carry every record whatever the mode. Errors are fixed texts, never a record value or a key.
 """
 
 from __future__ import annotations
@@ -413,8 +412,8 @@ def _closing_bundle(
     session: Session, machine: str, number: int, name: str, *, gap: int
 ) -> bundle.Bundle | None:
     """The peer bundle in this file when it gives up `gap`. Every readable one is remembered:
-    an unchanged file that closes nothing is not opened again (each costs a slow decrypt),
-    and the gap stays known if the app stops before the receipt and the file then vanishes."""
+    an unchanged file that closes nothing is not opened again, and the gap stays known if the
+    app stops before the receipt and the file then vanishes."""
     try:
         data = session.folder.read(name)
     except OSError:

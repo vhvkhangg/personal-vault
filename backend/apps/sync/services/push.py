@@ -149,7 +149,7 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
         raise transfer.SyncFolderFailed
     # Past every file of ours too: a bundle written before a crash is never replaced.
     sequence = (fresh_from if fresh else known) + 1
-    # Seal outside any transaction so scrypt does not hold SQLite's write lock.
+    # Outside any transaction: sealing a large bundle does not hold SQLite's write lock.
     data = bundle.make_bundle(
         items,
         machine=machine.name,

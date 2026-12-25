@@ -17,7 +17,7 @@ from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
 from apps.sync.models import Machine
-from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, files_under, make_unreadable
+from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, files_under, key_at, make_unreadable
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
 from shared.sync_folder import SYNC_FOLDER_FILENAME, read_sync_folder
@@ -27,8 +27,7 @@ PAGE = "/admin/sync/machine/"
 TURN_ON, LOOK, RENAME, FOLDER = (
     f"{PAGE}{name}/" for name in ("turn-on", "look-folder", "rename", "folder")
 )
-KEY = "pv1-20261222083000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-OTHER_KEY = "pv1-20261222083500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+KEY, OTHER_KEY = key_at(30), key_at(35)
 FIRST_TEXT = "Đây là máy đầu tiên: app sẽ tạo thư mục và chìa khóa."
 NO_DRIVE = (
     "Chưa thấy Google Drive for desktop trên máy này. Cài và đăng nhập Google Drive rồi bấm "
@@ -63,7 +62,7 @@ def _chosen(page: str) -> list[str]:
 
 def _write_key(base: Path, key: str = KEY) -> None:
     base.mkdir(parents=True, exist_ok=True)
-    adapters.write_key_file(base, sync_keys.key_file_name(key), sync_keys.key_file_text(key))
+    adapters.write_key_file(base, key)
 
 
 def _write_identity(base: Path, name: str, *, secret: str = KEY) -> Path:
@@ -103,6 +102,7 @@ def test_the_first_machine_turns_on_with_one_button(
     [key_file] = google.glob("PV-Chia-khoa*.txt")
     assert sync_keys.keys_in_file(key_file.read_text(encoding="utf-8")) == [keys.get()]
     assert (keys.get() or "?") not in page
+    assert "AGE-SECRET-KEY-1" not in page
     assert str(google) in page
     assert "Đồng bộ ngay" in page
     assert "Tìm lại" not in page
@@ -331,23 +331,23 @@ def test_the_folder_page_without_a_machine_goes_to_turning_on(
 @pytest.mark.parametrize(
     ("ring", "files", "readable", "expected"),
     [
-        ([KEY], [KEY], True, "có ở máy này và trong thư mục đồng bộ"),
-        ([KEY, OTHER_KEY], [KEY, OTHER_KEY], True, "có ở máy này và trong thư mục đồng bộ"),
+        (["one"], ["one"], True, "có ở máy này và trong thư mục đồng bộ"),
+        (["one", "two"], ["one", "two"], True, "có ở máy này và trong thư mục đồng bộ"),
         (
-            [KEY, OTHER_KEY],
-            [KEY],
+            ["one", "two"],
+            ["one"],
             True,
             "có ở máy này, chưa có trong thư mục đồng bộ (app tự chép ở lần đồng bộ tới)",
         ),
         (
-            ["an old line"],
-            [KEY],
+            ["no key"],
+            ["one"],
             True,
             "có trong thư mục đồng bộ, chưa có ở máy này (app tự lấy ở lần đồng bộ tới)",
         ),
-        ([KEY], [KEY], False, "có ở máy này; chưa đọc được thư mục đồng bộ"),
+        (["one"], ["one"], False, "có ở máy này; chưa đọc được thư mục đồng bộ"),
         ([], [], True, "chưa có"),
-        (["an old line"], [], False, "chưa có"),
+        (["no key"], [], False, "chưa có"),
     ],
 )
 def test_the_key_line_says_where_the_key_is_and_writes_nothing(
@@ -361,17 +361,19 @@ def test_the_key_line_says_where_the_key_is_and_writes_nothing(
     readable: bool,
     expected: str,
 ) -> None:
+    lines = {"one": KEY, "two": OTHER_KEY, "no key": "a plain sentence"}
     services.set_machine_name("desktop")
-    for key in files:
-        _write_key(drive.parent, key)
-    keys.stored = sync_keys.ring_text(ring) or None
+    for name in files:
+        _write_key(drive.parent, lines[name])
+    keys.stored = sync_keys.ring_text(lines[name] for name in ring) or None
     before = files_under(tmp_path), keys.get()
     if not readable:
         make_unreadable(monkeypatch, drive.parent)
     assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == expected
     page = _text(owner.get(PAGE))
     assert f"Chìa khóa: {expected}" in page
-    assert not any(key in page for key in (KEY, OTHER_KEY, "an old line"))
+    assert not any(line in page for line in lines.values())
+    assert "AGE-SECRET-KEY-1" not in page
     assert (files_under(tmp_path), keys.get()) == before
 
 
@@ -450,3 +452,4 @@ def test_no_path_and_no_key_reach_the_log(
         owner.post(f"{PAGE}sync-now/")
     assert "PersonalVault" not in caplog.text
     assert (keys.get() or "?") not in caplog.text
+    assert "AGE-SECRET-KEY-1" not in caplog.text

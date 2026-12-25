@@ -17,8 +17,8 @@ from apps.people import services as people
 from apps.people.models import CreditRole
 from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, records, services
-from apps.sync.tests.fakes import FakeKeys
-from apps.sync.tests.laptop import populate
+from apps.sync.tests.fakes import FakeKeys, key_at
+from apps.sync.tests.laptop import SECRET, populate
 from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
@@ -27,7 +27,6 @@ from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
-SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 
 
 def _seal_all() -> tuple[bytes, list[dict[str, Any]]]:
@@ -99,7 +98,7 @@ def test_a_record_made_and_deleted_before_sending_travels_as_a_delete() -> None:
 
 
 @pytest.mark.django_db
-def test_no_plain_text_in_the_file(keys: FakeKeys, drive: Path, real_cipher: None) -> None:
+def test_no_plain_text_in_the_file(keys: FakeKeys, drive: Path) -> None:
     keys.set(SECRET)
     services.set_machine_name("desktop")
     populate()
@@ -110,11 +109,11 @@ def test_no_plain_text_in_the_file(keys: FakeKeys, drive: Path, real_cipher: Non
 
 
 @pytest.mark.django_db
-def test_a_bundle_that_cannot_be_read_says_so_and_nothing_more(real_cipher: None) -> None:
+def test_a_bundle_that_cannot_be_read_says_so_and_nothing_more() -> None:
     make_fiction("Truyện CANARY-PRIVATE")
     data, _ = _seal_all()
     with pytest.raises(bundle.UnreadableBundle) as wrong:
-        bundle.read_bundle(data, secret="một passphrase khác hẳn")
+        bundle.read_bundle(data, secret=key_at(5))
     assert "CANARY" not in str(wrong.value)
     assert SECRET not in str(wrong.value)
     damaged = data[:-40] + bytes(40)

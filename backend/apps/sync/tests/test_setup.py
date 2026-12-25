@@ -19,13 +19,12 @@ from apps.media.tests.factories import picture_bytes, upload
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
 from apps.sync.models import Machine, ProblemKind, SyncProblem
-from apps.sync.tests.fakes import FakeKeys, FakePower, files_under, make_unreadable
+from apps.sync.tests.fakes import FakeKeys, FakePower, files_under, key_at, make_unreadable
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
 NOW = datetime(2026, 12, 22, 8, 30, 0, tzinfo=UTC)
-KEY_1 = "pv1-20261222083000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-KEY_2 = "pv1-20261222083500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+KEY_1, KEY_2 = key_at(30), key_at(35)
 
 
 def _write_machine_file(drive: Path, machine: str, *, secret: str = KEY_1) -> None:
@@ -36,7 +35,7 @@ def _write_machine_file(drive: Path, machine: str, *, secret: str = KEY_1) -> No
 
 
 def _write_key_file(base: Path, key: str = KEY_1) -> Path:
-    return adapters.write_key_file(base, sync_keys.key_file_name(key), sync_keys.key_file_text(key))
+    return adapters.write_key_file(base, key)
 
 
 @pytest.mark.django_db
@@ -78,7 +77,7 @@ def test_turn_on_first_machine_makes_key_and_file_without_prompt(
     assert machine.name == "desktop"
     stored = keys.get()
     assert stored is not None
-    assert sync_keys.KEY.fullmatch(stored)
+    assert sync_keys.is_key(stored)
     [key_file] = list(drive.parent.glob("PV-Chia-khoa*.txt"))
     assert sync_keys.keys_in_file(key_file.read_text(encoding="utf-8")) == [stored]
     assert not drive.exists()  # identity file claimed at first sync, not turn-on
@@ -86,6 +85,7 @@ def test_turn_on_first_machine_makes_key_and_file_without_prompt(
     assert out.out.strip() == "Đã bật đồng bộ cho máy “desktop”."
     assert stored not in out.out + out.err
     assert stored not in caplog.text
+    assert "AGE-SECRET-KEY-1" not in out.out + out.err + caplog.text
 
 
 @pytest.mark.django_db
@@ -315,7 +315,7 @@ def test_sync_setup_command_reports_refused_turn_on_as_command_error(
 def test_turn_on_refuses_when_key_file_cannot_be_written_and_saves_nothing(
     keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse_write(base: Path, name: str, text: str) -> Path:
+    def refuse_write(base: Path, key: str) -> Path:
         raise PermissionError("read-only folder")
 
     monkeypatch.setattr(adapters, "write_key_file", refuse_write)
@@ -337,37 +337,6 @@ def test_turn_on_refuses_when_key_file_readback_does_not_hold_key(
         services.turn_on(name="desktop", now=NOW)
     assert not Machine.objects.exists()
     assert keys.get() is None
-
-
-@pytest.mark.django_db
-def test_turn_on_with_only_old_passphrase_and_empty_folder_makes_new_key(
-    keys: FakeKeys, drive: Path
-) -> None:
-    legacy = "old passphrase line"
-    keys.set(legacy)
-
-    machine = services.turn_on(name="desktop", now=NOW)
-    assert machine.name == "desktop"
-    [written] = list(drive.parent.glob("PV-Chia-khoa*.txt"))
-    [new_key] = sync_keys.keys_in_file(written.read_text(encoding="utf-8"))
-    assert keys.get() == sync_keys.ring_text([legacy, new_key])
-    loaded = services.load_keys()
-    assert loaded == services.Keys(ring=sync_keys.ring_text([legacy, new_key]), sealing=new_key)
-
-
-@pytest.mark.django_db
-def test_turn_on_with_only_old_passphrase_and_data_refuses_even_if_it_opens_identity(
-    keys: FakeKeys, drive: Path
-) -> None:
-    legacy = "old passphrase line"
-    keys.set(legacy)
-    _write_machine_file(drive, "laptop", secret=legacy)
-
-    with pytest.raises(services.KeyNotFoundYet):
-        services.turn_on(name="desktop", now=NOW)
-    assert not Machine.objects.exists()
-    assert keys.get() == legacy
-    assert list(drive.parent.glob("PV-Chia-khoa*.txt")) == []
 
 
 @pytest.mark.django_db
@@ -408,19 +377,17 @@ def test_turn_on_refuses_when_key_file_is_empty_or_non_utf8(
 
 
 @pytest.mark.django_db
-def test_key_text_only_counts_generated_key_in_this_machines_ring(
-    keys: FakeKeys, drive: Path
-) -> None:
+def test_key_text_only_counts_a_key_in_this_machines_ring(keys: FakeKeys, drive: Path) -> None:
     # A second machine not yet turned on sees key files in Drive, not in its own ring.
     _write_key_file(drive.parent, KEY_1)
     not_here = "có trong thư mục đồng bộ, chưa có ở máy này (app tự lấy ở lần đồng bộ tới)"
     assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == not_here
 
-    # A legacy non-generated passphrase line alone does not count either.
-    keys.set("old passphrase line")
+    # A line that is no key does not count either.
+    keys.set("a plain sentence")
     assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == not_here
 
-    # Turning on stores the generated key in this machine's ring.
+    # Turning on stores the key in this machine's ring.
     services.turn_on(name="laptop", now=NOW)
     both = "có ở máy này và trong thư mục đồng bộ"
     assert selectors.machine_status(mode=PrivacyMode.PRIVATE).key_text == both
@@ -447,20 +414,10 @@ def test_admin_shows_key_status_and_never_exposes_key(keys: FakeKeys, drive: Pat
     assert "desktop" in after
     assert "Chìa khóa: có ở máy này" in after
     assert stored not in after
+    assert "AGE-SECRET-KEY-1" not in after
     assert "passphrase" not in after.casefold()
     assert "sync_setup" not in after
     assert client.get("/admin/sync/machine/add/").status_code == 403
-
-
-@pytest.mark.django_db
-def test_decomposed_accents_in_legacy_ring_line_still_open(
-    keys: FakeKeys, real_cipher: None
-) -> None:
-    import unicodedata
-
-    legacy = "một câu thật dài để thử"
-    sealed = adapters.seal(b"thu", unicodedata.normalize("NFD", legacy))
-    assert adapters.unseal(sealed, unicodedata.normalize("NFC", legacy)) == b"thu"
 
 
 @pytest.mark.django_db

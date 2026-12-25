@@ -15,7 +15,6 @@ from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
-from apps.sync import keys as sync_keys
 from apps.sync.models import (
     BackupProblem,
     Machine,
@@ -26,10 +25,10 @@ from apps.sync.models import (
 )
 from apps.sync.services.lock import sync_lock
 from apps.sync.tests.fakes import FakeKeys, files_under, make_unreadable
+from apps.sync.tests.laptop import SECRET
 from shared.privacy import PrivacyMode
 from tests.helpers import make_owner_client, unlock
 
-SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 BUTTON = "/admin/sync/machine/sync-now/"
 SHUT_DOWN_LATER = "Đợi Google Drive tải lên xong rồi hãy tắt máy."
@@ -196,9 +195,7 @@ def test_sync_now_stops_with_the_folder_error_when_pv_sync_cannot_be_read(
     # PV-Sync itself, or one identity file's metadata, fails to read for a moment: never
     # mistaken for an empty folder, so no identity file and no bundle is written.
     _set_up(keys)
-    adapters.write_key_file(
-        drive.parent, sync_keys.key_file_name(SECRET), sync_keys.key_file_text(SECRET)
-    )
+    adapters.write_key_file(drive.parent, SECRET)
     drive.mkdir()
     (drive / bundle.machine_file_name("laptop")).write_bytes(
         bundle.make_machine_file(machine="laptop", machine_id=uuid4(), secret=SECRET)

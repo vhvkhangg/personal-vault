@@ -7,13 +7,14 @@ import pytest
 from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
-from apps.media import adapters, errors, services
+from apps.media import errors, services
 from apps.media.models import MediaKey
 from apps.media.tests.factories import T0, drop_copies, picture_bytes, private_picture, upload
 from apps.sync import services as sync
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
 from shared.privacy import PrivacyMode
+from shared.sealing import new_identity
 from shared.sync_folder import write_sync_folder
 from tests.helpers import make_owner_client, unlock
 
@@ -144,7 +145,7 @@ def test_an_upload_without_the_key_file_works_the_same_with_and_without_the_pin(
         key_file.unlink()  # Drive has the encrypted images, but the key file is absent.
     MediaKey.objects.all().delete()
     if kept:
-        identity = adapters.key_cipher.new_identity().encode("ascii")
+        identity = new_identity().encode("ascii")
         MediaKey.objects.create(
             key=sync.machine_key_id(), sealed=sync.seal_secret(identity), kept_at=T0
         )

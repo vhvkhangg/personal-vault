@@ -3,13 +3,14 @@
 
 from __future__ import annotations
 
-import ast
 import gzip
 import logging
 import os
+import re
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta, timezone
+from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,121 +26,121 @@ from apps.media.tests.factories import drop_copies, picture_bytes, private_pictu
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
 from apps.sync.models import Machine, SyncProblem
-from apps.sync.services.secrets import read_key_sources
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.services.secrets import read_key_sources, store_ring
+from apps.sync.tests.fakes import FakeKeys, key_at
 from shared.privacy import PrivacyMode
+from shared.sealing import CannotOpen
 
 T1 = datetime(2026, 12, 22, 8, 30, 0, tzinfo=UTC)
 T2 = datetime(2026, 12, 22, 8, 35, 0, tzinfo=UTC)
-K1 = "pv1-20261222083000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-K2 = "pv1-20261222083500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+K1, K2 = key_at(30), key_at(35)
 
 
-_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
-
-
-def _key(minute: int, char: str | None = None) -> str:
-    token = (_ALPHABET[minute % len(_ALPHABET)] if char is None else char) * 52
-    return f"pv1-2026122208{minute:02d}00-{token}"
+def _no_keys(key: str) -> list[str]:
+    """Lines that look like `key` or like an older one, and are no key."""
+    mistyped = key[:-1] + ("P" if key.endswith("Q") else "Q")
+    return [mistyped, "pv1-20261222083000-" + "A" * 52, "a plain sentence", key.lower(), f"{key} x"]
 
 
 def test_make_key_format_utc_and_uniqueness() -> None:
     local = datetime(2026, 12, 22, 15, 30, 5, tzinfo=timezone(timedelta(hours=7)))
     first = sync_keys.make_key(local)
     second = sync_keys.make_key(local)
-    assert sync_keys.KEY.fullmatch(first)
-    assert sync_keys.KEY.fullmatch(second)
-    assert first.startswith("pv1-20261222083005-")
+    assert sync_keys.is_key(first)
+    assert sync_keys.is_key(second)
+    assert re.fullmatch(r"pv2-20261222083005-AGE-SECRET-KEY-1[0-9A-Z]{58}", first)
     assert first != second
 
 
-def test_ordered_sorts_non_generated_first_then_time_then_text_without_duplicates() -> None:
-    same_time_a = "pv1-20261222083000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-    same_time_b = "pv1-20261222083000-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
-    earlier = "pv1-20261221000000-ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
-    legacy_b = "passphrase cu b"
-    legacy_a = "passphrase cu a"
-
-    result = sync_keys.ordered(
-        [same_time_b, legacy_b, earlier, same_time_a, legacy_a, same_time_b, earlier]
-    )
-    assert result == [legacy_a, legacy_b, earlier, same_time_a, same_time_b]
+def test_ordered_sorts_by_time_then_text_without_duplicates() -> None:
+    same_time = sorted(sync_keys.make_key(T1) for _ in range(2))
+    earlier = sync_keys.make_key(T1 - timedelta(days=1))
+    assert sync_keys.ordered([*reversed(same_time), earlier, *same_time]) == [earlier, *same_time]
 
 
-def test_keys_in_file_ignores_malformed_and_other_lines() -> None:
-    text = (
-        "\ufeffĐây là chìa khóa của Personal Vault.\n"
-        f"Chìa khóa: {K2}   \n"
-        "Chìa khóa: not-a-key\n"
-        f"Chìa khóa: {K1} extra\n"
-        f"Chìa khóa: {K1.lower()}\n"
-        f"{K1}\n"
-        "Chìa khóa: pv1-20261222083000-0189AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\n"
-        f"Chìa khóa: {K1}\n"
-    )
+def test_a_key_file_and_the_ring_ignore_every_line_that_is_no_key() -> None:
+    lines = "".join(f"Chìa khóa: {line}\n" for line in [f"{K2}   ", *_no_keys(K1), K1])
+    text = f"\ufeffĐây là chìa khóa của Personal Vault.\n{key_at(40)}\n{lines}"
     assert sync_keys.keys_in_file(text) == [K1, K2]
+    assert sync_keys.ring_lines("\r\n".join([K2, *_no_keys(K1), "", K1])) == [K2, K1]
 
 
 def test_key_file_name_and_text_match_spec() -> None:
-    key = "pv1-20261222083000-K7QFX3M2" + "A" * 44
-    assert sync_keys.key_file_name(key, long=False) == "PV-Chia-khoa-20261222-K7QFX3M2.txt"
-    assert (
-        sync_keys.key_file_name(key, long=True) == f"PV-Chia-khoa-20261222-K7QFX3M2{'A' * 44}.txt"
+    digest = sha256(K1.encode()).hexdigest()
+    assert sync_keys.key_file_name(K1) == f"PV-Chia-khoa-20261222-{digest[:8]}.txt"
+    assert sync_keys.key_file_name(K1, long=True) == f"PV-Chia-khoa-20261222-{digest}.txt"
+    text = sync_keys.key_file_text(K1)
+    assert text == (
+        "Đây là chìa khóa của Personal Vault. Nó mở các gói đồng bộ, bản sao lưu và ảnh trong thư "
+        "mục này.\n"
+        "Đừng xóa hay sửa file này. Ai có file này thì đọc được dữ liệu của bạn.\n"
+        "Máy mới hoặc máy hỏng: cài Personal Vault, bật đồng bộ với thư mục này; app tự lấy chìa "
+        "khóa ở đây.\n"
+        "Có thể có vài file chìa khóa (hai máy bật đồng bộ cùng lúc): giữ tất cả.\n"
+        "Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org). Chép phần "
+        "bắt đầu bằng AGE-SECRET-KEY-1 ở dòng cuối vào một file riêng, rồi chạy: age -d -i <file "
+        "đó> -o <file mới> <file .age>. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là "
+        "SQLite. Ảnh trong PV-Media mở bằng khóa ảnh trong PV-Media/keys (cũng mở bằng chìa khóa "
+        "này).\n\n"
+        f"Chìa khóa: {K1}\n"
     )
-    text = sync_keys.key_file_text(key)
-    for expected in (
-        (
-            "Đây là chìa khóa của Personal Vault. Nó mở các gói đồng bộ, bản sao lưu và ảnh "
-            "trong thư mục này."
-        ),
-        "Đừng xóa hay sửa file này. Ai có file này thì đọc được dữ liệu của bạn.",
-        (
-            "Máy mới hoặc máy hỏng: cài Personal Vault, bật đồng bộ với thư mục này; app tự "
-            "lấy chìa khóa ở đây."
-        ),
-        "Có thể có vài file chìa khóa (hai máy bật đồng bộ cùng lúc): giữ tất cả.",
-        "age-encryption.org",
-        "PV-Media/keys",
-        f"Chìa khóa: {key}",
-    ):
-        assert expected in text
-    assert sync_keys.keys_in_file(text) == [key]
+    assert sync_keys.keys_in_file(text) == [K1]
 
 
-def test_ring_lines_and_ring_text_keep_spaces_exactly() -> None:
-    spaced = "  old secret with spaces  "
-    ring = sync_keys.ring_text([spaced, K1])
-    assert sync_keys.ring_lines(ring) == [spaced, K1]
-    sealed = adapters.seal(b"payload", spaced)
-    assert adapters.unseal(sealed, ring) == b"payload"
-
-
-def test_write_key_file_uses_long_name_when_taken_by_another_key(tmp_path: Path) -> None:
-    clash_a = "pv1-20261222083000-ABCDEFGH" + "A" * 44
-    clash_b = "pv1-20261222083500-ABCDEFGH" + "B" * 44
-    short = sync_keys.key_file_name(clash_a, long=False)
-    assert sync_keys.key_file_name(clash_b, long=False) == short
-
-    first_path = adapters.write_key_file(tmp_path, short, sync_keys.key_file_text(clash_a))
-    second_path = adapters.write_key_file(tmp_path, short, sync_keys.key_file_text(clash_b))
-    assert first_path == tmp_path / short
-    assert second_path == tmp_path / sync_keys.key_file_name(clash_b, long=True)
-    assert sync_keys.keys_in_file(first_path.read_text(encoding="utf-8")) == [clash_a]
-    assert sync_keys.keys_in_file(second_path.read_text(encoding="utf-8")) == [clash_b]
-
-
-def test_ring_unseals_with_either_of_two_keys_and_refuses_unknown_with_real_age(
-    real_cipher: None,
+def test_write_key_file_uses_long_name_when_a_damaged_file_has_the_short_one(
+    tmp_path: Path,
 ) -> None:
-    sealed_1 = adapters.seal(b"one", K1)
-    sealed_2 = adapters.seal(b"two", K2)
-    sealed_other = adapters.seal(b"three", _key(40, "C"))
-    ring = sync_keys.ring_text([K1, K2])
+    short = sync_keys.key_file_name(K1)
+    (tmp_path / short).write_bytes(b"synthetic damage")
+    path = adapters.write_key_file(tmp_path, K1)
+    assert path == tmp_path / sync_keys.key_file_name(K1, long=True)
+    assert sync_keys.keys_in_file(path.read_text(encoding="utf-8")) == [K1]
+    assert (tmp_path / short).read_bytes() == b"synthetic damage"
 
-    assert adapters.unseal(sealed_1, ring) == b"one"
-    assert adapters.unseal(sealed_2, ring) == b"two"
-    with pytest.raises(adapters.CannotOpen):
-        adapters.unseal(sealed_other, ring)
+
+def test_ring_unseals_with_either_of_two_keys_and_refuses_unknown() -> None:
+    ring = sync_keys.ring_text([K1, K2])
+    assert adapters.unseal(adapters.seal(b"one", K1), ring) == b"one"
+    assert adapters.unseal(adapters.seal(b"two", K2), ring) == b"two"
+    with pytest.raises(CannotOpen):
+        adapters.unseal(adapters.seal(b"three", key_at(40)), ring)
+
+
+def test_what_is_no_key_seals_and_opens_nothing_and_is_never_shown() -> None:
+    sealed = adapters.seal(b"one", K1)
+    for line in ["", *_no_keys(K1), f"{K1}\n{K2}"]:
+        with pytest.raises(ValueError, match=r"^Sealing requires one sync key\.$"):
+            adapters.seal(b"one", line)
+    for line in ["", *_no_keys(K1)]:
+        with pytest.raises(CannotOpen, match=r"^$"):
+            adapters.unseal(sealed, line)
+
+
+def test_the_ring_holds_as_many_keys_as_one_windows_entry() -> None:
+    def size(count: int) -> int:
+        return len(sync_keys.ring_text(key_at(i) for i in range(count)).encode("utf-16-le"))
+
+    assert size(sync_keys.MAX_RING_KEYS) <= 2560 < size(sync_keys.MAX_RING_KEYS + 1)
+
+
+@pytest.mark.django_db
+def test_no_file_and_no_log_gives_a_key_away(
+    keys: FakeKeys, drive: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Whoever has the public half can make a file that opens here, so it is written nowhere."""
+    with caplog.at_level(logging.DEBUG):
+        services.turn_on(name="desktop", now=T1)
+        [row] = add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=T1)
+        services.sync_now(now=T1)
+        read_picture(row.pk, mode=PrivacyMode.PRIVATE, small=False)
+    files = [path for path in drive.parent.rglob("*") if path.is_file()]
+    sealed = [path.read_bytes() for path in files if path.suffix == ".age"]
+    [key_file] = [path.read_bytes() for path in files if path.suffix != ".age"]
+    assert len(sealed) == 6  # identity, bundle, backup, image key, picture, small picture
+    for data in (*sealed, key_file, caplog.text.encode()):
+        assert not re.search(rb"age1[0-9a-z]{58}", data, re.IGNORECASE)
+    for data in (*sealed, caplog.text.encode()):
+        assert b"AGE-SECRET-KEY-1" not in data.upper()
 
 
 @pytest.mark.django_db
@@ -173,7 +174,7 @@ def test_load_keys_reads_file_only_drive_clash_copy_and_unions_with_older_sealin
     base = drive.parent
     services.set_machine_name("desktop")
     # Drive clash copy name is read.
-    clash = base / "PV-Chia-khoa-20261222-AAAAAAAA (1).txt"
+    clash = base / sync_keys.key_file_name(K1).replace(".txt", " (1).txt")
     clash.write_text(sync_keys.key_file_text(K1), encoding="utf-8")
 
     # File only: ring is populated from the clash copy without creating a duplicate file.
@@ -207,7 +208,7 @@ def test_unwritable_key_file_refuses_push_backup_and_image_key_but_keeps_opening
     keys.set(K1)
     story = make_fiction("Truyện không ghi được chìa khóa")
 
-    def refuse_write(base: Path, name: str, text: str) -> Path:
+    def refuse_write(base: Path, key: str) -> Path:
         raise PermissionError("read-only sync base folder")
 
     monkeypatch.setattr(adapters, "write_key_file", refuse_write)
@@ -248,44 +249,51 @@ def test_unwritable_key_file_refuses_push_backup_and_image_key_but_keeps_opening
 
 
 @pytest.mark.django_db
-def test_old_passphrase_in_ring_is_never_published_to_a_key_file(
-    keys: FakeKeys, drive: Path
+@pytest.mark.parametrize("how", ["turning on", "a sync"])
+def test_a_ring_with_an_ignored_line_opens_and_is_written_again_without_it(
+    keys: FakeKeys, drive: Path, how: str
 ) -> None:
-    base = drive.parent
-    services.set_machine_name("desktop")
-    legacy = "passphrase cu cua may nay"
-    keys.set(legacy)
+    sealed = adapters.seal(b"one", K1)
+    stored = f"a plain sentence\n{K1}"
+    keys.set(stored)
+    assert services.load_keys() == services.Keys(ring=K1, sealing=None)
+    assert keys.get() == stored  # not set up yet: nothing is written
+    if how == "a sync":
+        services.set_machine_name("desktop")
+        assert services.open_secret(sealed) == b"one"
+        services.sync_now(now=T1)
+    else:
+        services.turn_on(name="desktop", now=T1)
+    assert keys.get() == K1
+    assert services.open_secret(sealed) == b"one"
 
-    loaded = services.load_keys()
-    assert loaded == services.Keys(ring=legacy, sealing=None)
-    assert list(base.glob("PV-Chia-khoa*.txt")) == []
-    assert keys.get() == legacy  # never dropped
 
-    # Once a generated key file arrives, sealing uses it and the legacy line stays in ring.
-    adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
-    loaded = services.load_keys()
-    assert loaded == services.Keys(ring=sync_keys.ring_text([legacy, K1]), sealing=K1)
-    assert keys.get() == sync_keys.ring_text([legacy, K1])
-    assert [p.name for p in base.glob("PV-Chia-khoa*.txt")] == [sync_keys.key_file_name(K1)]
+def test_a_key_stored_after_the_ring_was_read_stays(keys: FakeKeys, drive: Path) -> None:
+    """A backup reads the keys, a sync then stores one more, and the backup goes on."""
+    keys.set(K1)
+    adapters.write_key_file(drive.parent, K1)
+    sources = read_key_sources()
+    both = sync_keys.ring_text([K1, K2])
+    keys.set(both)
+    store_ring(sources, sources.file_keys)
+    assert keys.get() == both
 
 
 @pytest.mark.django_db
-def test_ring_keeps_at_most_15_oldest_keys_while_later_files_still_open(
+def test_ring_keeps_the_13_oldest_keys_while_later_files_still_open(
     keys: FakeKeys, drive: Path
 ) -> None:
     base = drive.parent
     services.set_machine_name("desktop")
-    all_twenty = [_key(i) for i in range(20)]
-    for key in all_twenty:
-        adapters.write_key_file(base, sync_keys.key_file_name(key), sync_keys.key_file_text(key))
+    all_keys = [key_at(i) for i in range(14)]
+    for key in all_keys:
+        adapters.write_key_file(base, key)
 
     loaded = services.load_keys()
-    assert loaded is not None
-    assert loaded.sealing == all_twenty[0]
-    assert sync_keys.ring_lines(keys.get() or "") == all_twenty[:15]
-    assert sync_keys.ring_lines(loaded.ring) == all_twenty
-    # A payload sealed with the 20th key still opens from the files.
-    assert services.open_secret(adapters.seal(b"late", all_twenty[19])) == b"late"
+    assert loaded == services.Keys(ring=sync_keys.ring_text(all_keys), sealing=all_keys[0])
+    assert keys.get() == sync_keys.ring_text(all_keys[:13])
+    # What the 14th key sealed still opens from the files.
+    assert services.open_secret(adapters.seal(b"late", all_keys[13])) == b"late"
 
 
 @pytest.mark.django_db
@@ -330,14 +338,12 @@ def test_opening_writes_no_key_file_and_no_ring_and_the_next_sync_repairs_both(
     base = drive.parent
     services.set_machine_name("desktop")
     keys.set(K1)
-    in_file = adapters.write_key_file(
-        base, sync_keys.key_file_name(K2), sync_keys.key_file_text(K2)
-    )
+    in_file = adapters.write_key_file(base, K2)
 
     assert services.open_secret(adapters.seal(b"one", K1)) == b"one"
     assert services.open_secret(adapters.seal(b"two", K2)) == b"two"  # only in the folder
     with pytest.raises(services.SecretCannotOpen):
-        services.open_secret(adapters.seal(b"other", _key(40, "C")))
+        services.open_secret(adapters.seal(b"other", key_at(40)))
 
     assert list(base.iterdir()) == [in_file]
     assert keys.get() == K1
@@ -345,32 +351,6 @@ def test_opening_writes_no_key_file_and_no_ring_and_the_next_sync_repairs_both(
     services.sync_now(now=T2)
     assert (base / sync_keys.key_file_name(K1)).is_file()
     assert keys.get() == sync_keys.ring_text([K1, K2])
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("ring", [[K1, K2], []])
-def test_opening_tries_each_key_once(
-    keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch, ring: list[str]
-) -> None:
-    class Noting(FakeCipher):
-        def decrypt(self, data: bytes, secret: str) -> bytes:
-            tried.append(secret)
-            return super().decrypt(data, secret)
-
-    tried: list[str] = []
-    in_folder = [K1, K2, _key(50, "D")]
-    services.set_machine_name("desktop")
-    if ring:
-        keys.set(sync_keys.ring_text(ring))
-    for key in in_folder:
-        adapters.write_key_file(
-            drive.parent, sync_keys.key_file_name(key), sync_keys.key_file_text(key)
-        )
-    sealed = adapters.seal(b"other", _key(40, "C"))
-    monkeypatch.setattr(adapters, "cipher", Noting())
-    with pytest.raises(services.SecretCannotOpen):
-        services.open_secret(sealed)
-    assert tried == in_folder
 
 
 @pytest.mark.django_db
@@ -413,7 +393,7 @@ def test_ring_write_failure_is_logged_without_key_and_does_not_fail(
 ) -> None:
     base = drive.parent
     services.set_machine_name("desktop")
-    adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
+    adapters.write_key_file(base, K1)
 
     def fail_set(passphrase: str) -> None:
         raise adapters.KeyStoreError
@@ -435,7 +415,7 @@ def test_real_credential_manager_translates_plain_backend_exception_on_set(
 
     base = drive.parent
     services.set_machine_name("desktop")
-    adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
+    adapters.write_key_file(base, K1)
 
     monkeypatch.setattr(adapters, "keys", adapters.CredentialManagerKeys())
     monkeypatch.setattr(keyring, "get_password", lambda service, entry: None)
@@ -473,9 +453,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     laptop_media_keys = laptop_base / adapters.MEDIA_FOLDER_NAME / "keys"
     laptop_key = sync_keys.make_key(T2)
     laptop_base.mkdir()
-    adapters.write_key_file(
-        laptop_base, sync_keys.key_file_name(laptop_key), sync_keys.key_file_text(laptop_key)
-    )
+    adapters.write_key_file(laptop_base, laptop_key)
     laptop_sync.mkdir(parents=True)
     laptop_backup.mkdir(parents=True)
     laptop_media_keys.mkdir(parents=True)
@@ -495,7 +473,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     desktop = services.turn_on(name="desktop", now=T1)
     desktop_key = keys.get()
     assert desktop_key is not None
-    assert sync_keys.KEY.fullmatch(desktop_key)
+    assert sync_keys.is_key(desktop_key)
     story = make_fiction("Truyện trước khi Drive đồng bộ CANARY-PRIVATE")
     [pic] = add_media(
         story.pk,
@@ -558,7 +536,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     assert adapters.unseal(sealed_by_laptop, desktop_key) == b"new-laptop-secret"
     # No key file was lost or overwritten.
     assert sorted(
-        k for text in adapters.key_file_texts(base) for k in sync_keys.keys_in_file(text)
+        k for text in adapters.read_key_files(base)[0] for k in sync_keys.keys_in_file(text)
     ) == [desktop_key, laptop_key]
     assert desktop.name == "desktop"
 
@@ -571,26 +549,11 @@ def test_windows_power_status_flag_mapping() -> None:
     assert adapters.battery_flag_has_battery(255) is False
 
 
-def test_keys_module_has_no_django_imports() -> None:
-    source = Path(sync_keys.__file__).read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    modules = [node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)] + [
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    ]
-    assert all(module.split(".")[0] != "django" for module in modules)
-
-
-def test_key_file_helpers_refuse_non_generated_key_without_leaking_secret() -> None:
-    legacy = "my-secret-CANARY-PRIVATE-passphrase"
-    with pytest.raises(ValueError, match="Not a generated sync key") as name_exc:
-        sync_keys.key_file_name(legacy)
-    assert legacy not in str(name_exc.value)
-    with pytest.raises(ValueError, match="Not a generated sync key") as text_exc:
-        sync_keys.key_file_text(legacy)
-    assert legacy not in str(text_exc.value)
+def test_key_file_helpers_refuse_what_is_no_key_without_showing_it() -> None:
+    for line in _no_keys(K1):
+        for helper in (sync_keys.key_file_name, sync_keys.key_file_text):
+            with pytest.raises(ValueError, match=r"^Not a sync key\.$"):
+                helper(line)
 
 
 @pytest.mark.django_db
@@ -599,7 +562,7 @@ def test_reading_keys_reads_files_handles_unreadable_folder_and_returns_none_whe
 ) -> None:
     assert read_key_sources().to_keys() is None
     assert services.load_keys() is None
-    adapters.write_key_file(drive.parent, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
+    adapters.write_key_file(drive.parent, K1)
     assert read_key_sources().to_keys() == services.Keys(ring=K1, sealing=K1)
     assert keys.get() is None  # read-only: never writes Credential Manager
 
@@ -651,7 +614,7 @@ def test_restore_opens_backup_sealed_with_second_key_in_ring(
     adapters.database_copy.copy_to(data_dir / "vault.sqlite3")
 
     # Older K1 arrives so the ring is K1 (first) then K2 (second).
-    adapters.write_key_file(drive.parent, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
+    adapters.write_key_file(drive.parent, K1)
     loaded = services.load_keys()
     assert loaded == services.Keys(ring=sync_keys.ring_text([K1, K2]), sealing=K1)
 
@@ -668,7 +631,7 @@ def test_load_keys_reads_valid_file_beside_non_utf8_file_and_key_named_directory
 ) -> None:
     base = drive.parent
     services.set_machine_name("desktop")
-    adapters.write_key_file(base, sync_keys.key_file_name(K1), sync_keys.key_file_text(K1))
+    adapters.write_key_file(base, K1)
     (base / "PV-Chia-khoa-x.txt").write_bytes(b"\xff\xfe\x00\x80")
     (base / "PV-Chia-khoa-y.txt").mkdir()
 

@@ -1,4 +1,4 @@
-"""Pattern: Adapter — access to the shared folder, the copies kept here, age and Pillow."""
+"""Pattern: Adapter — access to the shared folder, the copies kept here and Pillow."""
 
 from __future__ import annotations
 
@@ -14,21 +14,13 @@ from datetime import UTC
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
-from typing import Protocol
 from uuid import UUID
 
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 from PIL import Image, ImageOps, ImageSequence, UnidentifiedImageError
-from pyrage import (  # type: ignore[import-untyped]
-    DecryptError,
-    IdentityError,
-    decrypt,
-    encrypt,
-    x25519,
-)
 
-from apps.media.errors import DamagedPicture, MediaCannotOpen, NotAPicture, TooManyPixels
+from apps.media.errors import DamagedPicture, NotAPicture, TooManyPixels
 from apps.media.models import ContentType, Media
 from apps.sync.services import base_dir
 from shared.files import replace_file, write_new_file
@@ -130,43 +122,6 @@ class LocalPictures:
 
 def local_pictures() -> LocalPictures:
     return LocalPictures(Path(settings.DATA_DIR) / "media")
-
-
-class KeyCipher(Protocol):
-    def new_identity(self) -> str: ...
-    def is_identity(self, text: str) -> bool: ...
-    def encrypt(self, data: bytes, *, identity: str) -> bytes: ...
-    def decrypt(self, data: bytes, *, identity: str) -> bytes: ...
-
-
-class X25519Cipher:
-    def new_identity(self) -> str:
-        return str(x25519.Identity.generate())
-
-    @sensitive_variables()
-    def is_identity(self, text: str) -> bool:
-        try:
-            x25519.Identity.from_str(text)
-        except IdentityError:
-            return False
-        return True
-
-    @sensitive_variables()
-    def encrypt(self, data: bytes, *, identity: str) -> bytes:
-        recipient = x25519.Identity.from_str(identity).to_public()
-        sealed: bytes = encrypt(data, [recipient])
-        return sealed
-
-    @sensitive_variables()
-    def decrypt(self, data: bytes, *, identity: str) -> bytes:
-        try:
-            opened: bytes = decrypt(data, [x25519.Identity.from_str(identity)])
-        except DecryptError, ValueError, TypeError:
-            raise MediaCannotOpen from None
-        return opened
-
-
-key_cipher: KeyCipher = X25519Cipher()
 
 
 def old_keys(db: sqlite3.Connection) -> Iterator[tuple[UUID, bytes | None]]:

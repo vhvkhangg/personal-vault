@@ -14,13 +14,12 @@ from pytest_django.fixtures import Settings
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import bundle, records, services
 from apps.sync.models import Machine, ProblemKind, SyncProblem
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeKeys, key_at
+from apps.sync.tests.laptop import SECRET
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.plain_json import encode
 
-SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
-OTHER_KEY = "pv1-20261201090500-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
 
@@ -58,8 +57,7 @@ def test_push_writes_the_waiting_changes_as_one_bundle(keys: FakeKeys, drive: Pa
     assert (sent.machine, sent.sequence) == ("desktop", 1)
     assert sent.changes == json.loads(json.dumps(expected, default=encode))
     for path in drive.iterdir():  # the bundle, the machine file, no temporary file left
-        # Sealed through the cipher adapter (secrecy itself: test_bundle, real cipher).
-        assert path.read_bytes().startswith(FakeCipher.HEADER)
+        assert path.read_bytes().startswith(b"age-encryption.org/v1\n")
     assert sorted(p.name for p in drive.iterdir()) == ["desktop-000001.age", "desktop.machine.age"]
     assert _unsent() == 0
     machine = Machine.objects.get()
@@ -142,13 +140,13 @@ def test_only_the_changes_read_for_the_bundle_are_marked_sent() -> None:
 
 
 @pytest.mark.django_db
-def test_sync_needs_a_name_a_passphrase_and_a_folder(
+def test_sync_needs_a_name_a_key_and_a_folder(
     keys: FakeKeys, drive: Path, settings: Settings
 ) -> None:
     with pytest.raises(services.NotSetUp):
         services.push(now=NOW)
     services.set_machine_name("desktop")
-    with pytest.raises(services.NotSetUp):  # no passphrase yet
+    with pytest.raises(services.NotSetUp):  # no key yet
         services.push(now=NOW)
     keys.set(SECRET)
     settings.SYNC_DIR = None
@@ -183,7 +181,7 @@ def test_a_missing_own_key_is_not_taken_for_another_machine(keys: FakeKeys, driv
     services.push(now=NOW)  # this machine's id file, sealed with SECRET
     for path in drive.parent.glob("PV-Chia-khoa*.txt"):
         path.unlink()
-    keys.set(OTHER_KEY)
+    keys.set(key_at(5))
     with pytest.raises(services.PassphraseChanged):
         services.sync_now(now=NOW)
     problem = SyncProblem.objects.get()

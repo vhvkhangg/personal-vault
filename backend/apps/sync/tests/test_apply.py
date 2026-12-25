@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from django.apps import apps as django_apps
+from django.db import connection
 
 from apps.feed import selectors as feed_reads
 from apps.feed import services as feed
@@ -763,6 +764,26 @@ def test_sync_now_applies_what_it_receives(desktop: Path) -> None:
     result = services.sync_now(now=NOW)
     assert result.applied == 1
     assert Entry.objects.get(pk=story.pk).rating == 5
+
+
+@pytest.mark.django_db(transaction=True)
+def test_no_file_is_opened_inside_a_transaction_while_bundles_are_applied(
+    desktop: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deliver(desktop, [])
+    data = (desktop / "laptop-000001.age").read_bytes()
+    ReceivedBundle.objects.all().delete()
+    real, inside = adapters.unseal, list[bool]()
+
+    def unseal(asked: bytes, ring: str) -> bytes:
+        if asked == data:
+            inside.append(connection.in_atomic_block)
+        return real(asked, ring)
+
+    monkeypatch.setattr(adapters, "unseal", unseal)
+    assert services.sync_now(now=NOW).applied == 1
+    # Received, then applied: each opens the file, and neither holds SQLite's write lock.
+    assert inside == [False, False]
 
 
 @pytest.mark.django_db

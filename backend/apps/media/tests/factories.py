@@ -11,10 +11,10 @@ from PIL.PngImagePlugin import PngInfo
 
 from apps.media import adapters as media_adapters
 from apps.sync import adapters, services
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeKeys, key_at
 
 T0 = datetime(2026, 12, 14, 3, 5, tzinfo=UTC)
-TEST_KEY = "pv1-20261214030500-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+TEST_KEY = key_at(0)
 
 
 def data_dir_beside(folder: Path) -> Path:
@@ -40,7 +40,6 @@ def bind_drive(settings: Any, folder: Path, monkeypatch: pytest.MonkeyPatch) -> 
     fake_keys = FakeKeys()
     fake_keys.set(TEST_KEY)
     monkeypatch.setattr(adapters, "keys", fake_keys)
-    monkeypatch.setattr(adapters, "cipher", FakeCipher())
     return folder / "PV-Media"
 
 

@@ -36,7 +36,7 @@ from apps.sync.models import (
     ReceivedBundle,
     SyncProblem,
 )
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import (
     LAPTOP_ID,
     NOW,
@@ -747,19 +747,19 @@ def test_another_process_pushing_between_steps_2_and_3_raises_sync_busy(
     services.push(now=NOW)
     story = make_fiction("Truyện đang đợi CANARY-PRIVATE")
     intervened = False
+    real_seal = adapters.seal
 
-    class SimulateOtherProcess(FakeCipher):
-        def encrypt(self, data: bytes, secret: str) -> bytes:
-            nonlocal intervened
-            if not intervened and b'"pv-sync"' in gzip.decompress(data):
-                intervened = True
-                if other_process == "sequence_moved":
-                    Machine.objects.update(sequence=1)
-                else:
-                    OutgoingBundle.objects.create(sequence=1, data=b"other", created_at=NOW)
-            return super().encrypt(data, secret)
+    def seal_beside_another_process(data: bytes, key: str) -> bytes:
+        nonlocal intervened
+        if not intervened and b'"pv-sync"' in gzip.decompress(data):
+            intervened = True
+            if other_process == "sequence_moved":
+                Machine.objects.update(sequence=1)
+            else:
+                OutgoingBundle.objects.create(sequence=1, data=b"other", created_at=NOW)
+        return real_seal(data, key)
 
-    monkeypatch.setattr(adapters, "cipher", SimulateOtherProcess())
+    monkeypatch.setattr(adapters, "seal", seal_beside_another_process)
     with pytest.raises(services.SyncBusy):
         services.push(now=NOW)
 

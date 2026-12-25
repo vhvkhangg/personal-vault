@@ -29,6 +29,7 @@ from apps.sync.services.lock import changing_folder
 from apps.users.tests.test_privacy_http import FakeClock
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
+from shared.sealing import new_identity
 from shared.sync_folder import write_sync_folder
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
@@ -267,8 +268,7 @@ def test_an_upload_never_replaces_a_different_kept_key(drive: Path) -> None:
 
 
 def _sealed_key() -> bytes:
-    identity = adapters.key_cipher.new_identity()
-    return sync_adapters.seal(identity.encode("ascii"), TEST_KEY)
+    return sync_adapters.seal(new_identity().encode("ascii"), TEST_KEY)
 
 
 # --- on opening ---------------------------------------------------------------------------------

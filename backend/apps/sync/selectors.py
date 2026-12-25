@@ -129,7 +129,7 @@ def _folder_status() -> tuple[str, FolderState, str]:
         if chosen is not None:
             path = str(chosen)
             adapters.require_kept_base(chosen)
-            texts = adapters.key_file_texts(chosen)
+            texts = adapters.read_key_files(chosen)[0]
             state = FolderState.OK
     except adapters.FolderForbidden:  # it is there, so "not found" would be wrong
         path, state = "", FolderState.GONE
@@ -142,9 +142,8 @@ def _folder_status() -> tuple[str, FolderState, str]:
 
 @sensitive_variables()
 def _key_text(in_files: set[str], *, readable: bool) -> str:
-    """Where the generated keys are, compared without repairing anything; never a key."""
-    ring = sync_keys.ring_lines(adapters.keys.get() or "")
-    here = {key for key in ring if sync_keys.is_generated(key)}
+    """Where the keys are, compared without repairing anything; never a key."""
+    here = set(sync_keys.ring_lines(adapters.keys.get() or ""))
     if here and not readable:
         return "có ở máy này; chưa đọc được thư mục đồng bộ"
     if here and here <= in_files:

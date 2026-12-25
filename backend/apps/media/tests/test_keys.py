@@ -23,14 +23,15 @@ from apps.media.tests.factories import T0, TEST_KEY, picture_bytes, private_pict
 from apps.sync import adapters as sync_adapters
 from apps.sync import keys as sync_keys
 from apps.sync import services as sync
-from apps.sync.tests.fakes import make_unreadable
+from apps.sync.tests.fakes import key_at, make_unreadable
 from apps.users.tests.test_privacy_http import FakeClock
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
+from shared.sealing import new_identity
 from shared.sync_folder import write_sync_folder
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
-OTHER_KEY = "pv1-20261214031000-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+OTHER_KEY = key_at(5)
 FIRST = UUID("aaaaaaaa-0000-7000-8000-00000000000a")
 SECOND = UUID("bbbbbbbb-0000-7000-8000-00000000000b")
 pytestmark = pytest.mark.django_db
@@ -58,7 +59,7 @@ def _restart() -> None:
 
 @pytest.fixture
 def opened(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
-    """Every sealed key given to `open_secret`, which takes 2 s each in real use."""
+    """Every sealed key given to `open_secret`."""
     seen: list[bytes] = []
     real = sync.open_secret
 
@@ -71,8 +72,7 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
 
 
 def _sealed_key(*, secret: str = TEST_KEY) -> bytes:
-    identity = adapters.key_cipher.new_identity()
-    return sync_adapters.seal(identity.encode("ascii"), secret)
+    return sync_adapters.seal(new_identity().encode("ascii"), secret)
 
 
 def _put(drive: Path, name: str, data: bytes) -> Path:
@@ -100,13 +100,6 @@ def _opens(row: Media, *, color: str, mode: PrivacyMode = PRIVATE) -> bool:
 
 def _kept(key_id: UUID) -> bytes:
     return bytes(MediaKey.objects.get(pk=key_id).sealed)
-
-
-def test_is_identity_accepts_only_an_image_key() -> None:
-    cipher = adapters.X25519Cipher()
-    assert cipher.is_identity(cipher.new_identity())
-    for text in ("", "synthetic text", "AGE-SECRET-KEY-1", cipher.new_identity()[:-1]):
-        assert not cipher.is_identity(text)
 
 
 def test_the_index_still_finds_the_old_keys_past_a_damaged_page(tmp_path: Path) -> None:
@@ -504,7 +497,6 @@ def test_ten_views_of_a_damaged_picture_open_each_key_once(
 def test_an_error_while_looking_for_a_key_reports_no_key(
     drive: Path, monkeypatch: pytest.MonkeyPatch, fails: str
 ) -> None:
-    monkeypatch.setattr(sync_adapters, "cipher", sync_adapters.AgeCipher())  # hides the key
     row = _add()
     [identity] = image_keys._identities.values()
     (drive / services.small_path(row)).write_bytes(b"synthetic damaged picture")

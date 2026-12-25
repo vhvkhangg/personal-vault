@@ -27,10 +27,11 @@ from apps.media.tests.factories import (
 from apps.sync import adapters as sync_adapters
 from apps.sync import services as sync
 from apps.sync.models import Machine
-from apps.sync.tests.fakes import FakeCipher
+from apps.sync.tests.fakes import key_at
 from apps.users.tests.test_privacy_http import FakeClock
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
+from shared.sealing import new_identity
 
 PRIVATE = PrivacyMode.PRIVATE
 
@@ -112,16 +113,6 @@ def test_small_picture_returns_first_gif_frame_without_enlarging() -> None:
         assert pixel[0] > 200
 
 
-def test_key_cipher_round_trip_and_wrong_identity() -> None:
-    cipher = adapters.X25519Cipher()
-    identity = cipher.new_identity()
-    sealed = cipher.encrypt(b"synthetic image", identity=identity)
-    assert b"synthetic image" not in sealed
-    assert cipher.decrypt(sealed, identity=identity) == b"synthetic image"
-    with pytest.raises(errors.MediaCannotOpen):
-        cipher.decrypt(sealed, identity=cipher.new_identity())
-
-
 @pytest.mark.django_db
 def test_sealed_paths_and_picture_round_trip(drive: Path) -> None:
     entry = make_fiction("Synthetic CANARY-PRIVATE storage entry", nsfw=True)
@@ -192,7 +183,7 @@ def test_missing_machine_key_is_not_recreated_when_the_trash_references_it(
     assert set(drive.rglob("*.age")) == existing_files
 
 
-OTHER_KEY = "pv1-20261214031000-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+OTHER_KEY = key_at(5)
 
 
 def _use_only_key(drive: Path, key: str) -> None:
@@ -206,37 +197,35 @@ def _use_only_key(drive: Path, key: str) -> None:
 def test_failed_key_open_is_retried_after_one_minute(
     drive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class CountingCipher(FakeCipher):
-        opens = 0
+    opened: list[bytes] = []
+    real = sync.open_secret
 
-        def decrypt(self, data: bytes, secret: str) -> bytes:
-            self.opens += 1
-            return super().decrypt(data, secret)
+    def counting(data: bytes) -> bytes:
+        opened.append(data)
+        return real(data)
 
     entry = make_fiction("Synthetic image with an unavailable key")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
     drop_copies()
-    cipher = CountingCipher()
     clock = FakeClock(T0)
-    monkeypatch.setattr(sync_adapters, "cipher", cipher)
+    monkeypatch.setattr(sync, "open_secret", counting)
     monkeypatch.setattr(vault, "clock", clock)
     monkeypatch.setattr(image_keys, "_identities", {})
     _use_only_key(drive, OTHER_KEY)
 
     assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
     assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
-    assert cipher.opens == 1
+    assert len(opened) == 1
     clock.current += timedelta(seconds=61)
     _use_only_key(drive, TEST_KEY)
     assert services.picture_problem(row) is None
-    assert cipher.opens == 2
+    assert len(opened) == 2
 
 
 def _replace_key_file(drive: Path, row: Media) -> None:
     """Another key under the same id: the file and the kept copy are then two cache entries."""
-    identity = adapters.key_cipher.new_identity().encode("ascii")
     path = drive / services.key_path(row.key)
-    path.write_bytes(sync_adapters.seal(identity, TEST_KEY))
+    path.write_bytes(sync_adapters.seal(new_identity().encode("ascii"), TEST_KEY))
 
 
 @pytest.mark.django_db

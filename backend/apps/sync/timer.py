@@ -56,8 +56,6 @@ class SyncTimer:
     def _sync(self) -> None:
         try:
             self._run(now=self._now())
-        except services.MachineBusy:  # no problem to show: the next run takes it up again
-            logger.warning("automatic sync put off: the machine is busy")
         except services.SyncError:
             pass  # already kept as a problem, or sync is not set up on this machine
         except Exception as error:  # a bug must not end automatic sync for good

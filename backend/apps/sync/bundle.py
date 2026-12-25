@@ -1,6 +1,6 @@
-"""The bundle file, format version 3 (docs/modules/sync.md → Slice 4, Slice 8): age
-passphrase encryption of gzip of UTF-8 JSON. Made and read in memory only: no plain file
-is ever written. Errors are fixed texts, never a value or the passphrase; the secret and
+"""The bundle file, format version 3 (docs/modules/sync.md → Slice 4, Slice 8): gzip of UTF-8
+JSON, sealed with the sync key. Made and read in memory only: no plain file
+is ever written. Errors are fixed texts, never a value or a key; the secret and
 the plain text are hidden from Django's error pages (`sensitive_variables`)."""
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import adapters
 from apps.sync.models import MACHINE_NAME_PATTERN
 from shared.plain_json import encode
+from shared.sealing import CannotOpen
 
 FORMAT, VERSION = "pv-sync", 3
 MACHINE_FORMAT, MACHINE_VERSION = "pv-sync-machine", 1
@@ -178,16 +179,17 @@ def read_bundle(data: bytes, *, secret: str) -> Bundle:
     )
 
 
+@sensitive_variables()
 def _open(data: bytes, secret: str) -> object:
     try:
         return json.loads(gzip.decompress(adapters.unseal(data, secret)).decode("utf-8"))
-    except adapters.CannotOpen, OSError, EOFError, zlib.error, ValueError, RecursionError:
+    except CannotOpen, OSError, EOFError, zlib.error, ValueError, RecursionError:
         raise UnreadableBundle from None
 
 
 @sensitive_variables("secret")
 def make_machine_file(*, machine: str, machine_id: UUID, secret: str) -> bytes:
-    """This machine's name and random id, sealed: whoever opens it shares the passphrase."""
+    """This machine's name and random id, sealed: whoever opens it shares the key."""
     payload = {
         "format": MACHINE_FORMAT,
         "version": MACHINE_VERSION,

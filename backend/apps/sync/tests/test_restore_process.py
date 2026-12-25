@@ -61,7 +61,7 @@ from config.settings.restore_page import *
 
 pytestmark = [
     pytest.mark.django_db(transaction=True),
-    pytest.mark.usefixtures("real_cipher", "without_test_app"),
+    pytest.mark.usefixtures("without_test_app"),
 ]
 
 

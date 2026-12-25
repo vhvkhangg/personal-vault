@@ -60,9 +60,7 @@ def _empty_of(items: list[dict[str, Any]]) -> None:
 
 
 @pytest.mark.django_db
-def test_a_populated_database_comes_back_whole(
-    keys: FakeKeys, drive: Path, real_cipher: None
-) -> None:
+def test_a_populated_database_comes_back_whole(keys: FakeKeys, drive: Path) -> None:
     keys.set(SECRET)
     services.set_machine_name("desktop")
     picture_id = populate()

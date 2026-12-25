@@ -700,8 +700,7 @@ def _apply_bundle_with(
     received: ReceivedBundle, shares_slot: Callable[[_Item], bool], *,
     folder: adapters.SyncFolder, secret: str, now: datetime, own: str | None,
 ) -> _BundleOutcome:  # fmt: skip
-    # Before the transaction, whose write lock others wait for: opening takes a second or more, and
-    # up to a minute on a busy machine.
+    # Before the transaction, whose write lock others wait for: Drive can be slow to give the file.
     opened = _open_received(received, folder=folder, secret=secret)
     with transaction.atomic():
         # Checked again inside the transaction (it holds the write lock): two syncs at

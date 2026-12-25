@@ -40,6 +40,7 @@ from apps.people.models import CreditRole, FollowStatus
 from apps.people.tests.factories import make_person
 from apps.sync import adapters, bundle, services
 from apps.sync.models import Machine
+from apps.sync.tests.fakes import key_at
 from apps.vault import internal
 from apps.vault import services as vault
 from apps.vault.models import Country, Entry, NameLanguage, SyncChange
@@ -47,7 +48,7 @@ from apps.vault.selectors import ReferenceList
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
-SECRET = "pv1-20261201090000-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+SECRET = key_at(0)
 EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 NOW = datetime(2026, 12, 1, 9, tzinfo=UTC)
 LAPTOP_ID = uuid4()

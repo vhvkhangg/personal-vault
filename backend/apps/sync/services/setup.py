@@ -276,7 +276,7 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
         _check_move(existing, folder, secret=ring)
 
     new_key: str | None = None
-    if sync_keys.has_generated(sync_keys.ring_lines(ring)):
+    if keys is not None:
         check = check_folder_passphrase(ring, folder=folder)
         if check.status is IdentityCheckStatus.CANNOT_OPEN:
             raise OtherMachinePassphrase
@@ -295,9 +295,7 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
     try:
         base.mkdir(exist_ok=True)
         if new_key is not None:
-            adapters.write_key_file(
-                base, sync_keys.key_file_name(new_key), sync_keys.key_file_text(new_key)
-            )
+            adapters.write_key_file(base, new_key)
             file_key_set.add(new_key)
     except OSError:
         raise SyncFolderFailed from None
@@ -313,7 +311,7 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
             chosen = name if name is not None else propose_name(machine_id, claimed=claimed)
             machine = Machine.objects.create(name=chosen, machine_id=machine_id)
 
-    store_ring(sources.ring_keys, file_key_set)
+    store_ring(sources, file_key_set)
     return machine
 
 

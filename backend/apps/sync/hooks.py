@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from apps.sync.errors import MachineBusy
 from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("sync.hooks")
@@ -79,13 +78,10 @@ def path_to_currency(label: str, field: str) -> tuple[str, ...] | None:
 
 
 @contextmanager
-def _guarded(name: str, when: str, *, lets_out: tuple[type[Exception], ...] = ()) -> Iterator[None]:
-    """A failing hook stops neither the next one nor `sync`, whose work is worth more; only an
-    error in `lets_out` does."""
+def _guarded(name: str, when: str) -> Iterator[None]:
+    """A failing hook stops neither the next one nor `sync`, whose work is worth more."""
     try:
         yield
-    except lets_out:
-        raise
     except Exception as error:
         # The original message may hold local paths or private data.
         logger.error("%s failed %s (%s)", name, when, type(error).__name__)
@@ -98,10 +94,8 @@ def run_before_backup(*, now: datetime) -> None:
 
 
 def run_before_install(*, old: sqlite3.Connection, now: datetime) -> None:
-    """`MachineBusy` surfaces: nothing is installed yet, and going on would leave out something
-    good that only the old database has."""
     for name, hook in _hooks.items():
-        with _guarded(name, "before a restore", lets_out=(MachineBusy,)):
+        with _guarded(name, "before a restore"):
             hook.before_install(old=old, now=now)
 
 

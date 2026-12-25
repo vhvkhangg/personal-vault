@@ -40,7 +40,7 @@ from apps.sync.tests.damage import (
     overwrite_pages,
     writes_lost,
 )
-from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.fakes import FakeKeys, key_at
 from apps.sync.tests.laptop import (
     LAPTOP_ID,
     NOW,
@@ -149,7 +149,7 @@ def test_refused_restore_leaves_every_file_untouched(
     if reason == "foreign":
         path = path.rename(folder / name.replace("desktop", "laptop"))
     if reason == "wrong-key":
-        path.write_bytes(adapters.seal(b"sealed", "a different synthetic passphrase"))
+        path.write_bytes(adapters.seal(adapters.unseal(path.read_bytes(), SECRET), key_at(5)))
     if reason == "bad-gzip":
         path.write_bytes(adapters.seal(b"not gzip", SECRET))
     if reason == "bad-sqlite":

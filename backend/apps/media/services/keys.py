@@ -21,6 +21,7 @@ from apps.media import adapters, errors, selectors
 from apps.media.models import MediaKey
 from apps.sync import services as sync
 from apps.vault import services as vault
+from shared import sealing
 from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("media.keys")
@@ -50,12 +51,12 @@ def _keep(key_id: UUID, sealed: bytes, *, now: datetime) -> None:
 
 @sensitive_variables()
 def _unseal(sealed: bytes) -> str:
-    """The image key in `sealed`. Slow: the sync key takes about 2 s."""
+    """The image key in `sealed`."""
     try:
         identity = sync.open_secret(sealed).decode("ascii")
     except UnicodeError, sync.SecretCannotOpen:
         raise errors.MediaCannotOpen from None
-    if not adapters.key_cipher.is_identity(identity):
+    if not sealing.is_identity(identity):
         raise errors.MediaCannotOpen
     return identity
 
@@ -110,8 +111,8 @@ def _sealed_copies(key_id: UUID, *, folder: adapters.MediaFolder | None) -> Iter
 @sensitive_variables()
 def _decrypted(data: bytes, *, identity: str) -> bytes | None:
     try:
-        return adapters.key_cipher.decrypt(data, identity=identity)
-    except errors.MediaCannotOpen:
+        return sealing.unseal(data, identity=identity)
+    except sealing.CannotOpen:
         return None
 
 
@@ -162,7 +163,7 @@ def can_open(key_id: UUID, *, folder: adapters.MediaFolder, mode: PrivacyMode) -
 def _make_key(key_id: UUID, *, folder: adapters.MediaFolder) -> None:
     """Write this machine's key and keep it, before anything is sealed with it."""
     known = (identity for copy, identity in _identities.items() if copy[0] == key_id)
-    identity = next(known, None) or adapters.key_cipher.new_identity()
+    identity = next(known, None) or sealing.new_identity()
     sealed = sync.seal_secret(identity.encode("ascii"))
     try:
         folder.write_new(key_path(key_id), sealed)
@@ -253,20 +254,16 @@ def keep_old_keys(*, old: sqlite3.Connection, now: datetime) -> None:
     """Before a restored copy is installed: add the keys that only the database it replaces
     keeps, by the rule of a key file: only one that opens. SQLite reads damaged bytes without
     an error, and once kept they would block the good copy of the file or of the other
-    machine. One left out is not lost: the replaced database is set aside, never deleted.
-
-    `MachineBusy` surfaces: the key may be good, and the restore would say it is done without it."""
+    machine. One left out is not lost: the replaced database is set aside, never deleted."""
     already = set(MediaKey.objects.values_list("pk", flat=True))
     for key_id, sealed in adapters.old_keys(old):
         if key_id in already:
-            continue  # before it is opened, which is slow
+            continue
         if sealed is None or len(sealed) > MAX_KEY_FILE_SIZE:
             logger.warning("image key %s not readable in the old database", key_id)
             continue
         try:
             _unseal(sealed)
             _keep(key_id, sealed, now=now)
-        except sync.MachineBusy:
-            raise
         except (OSError, DatabaseError, sync.SyncError, errors.MediaCannotOpen) as error:
             logger.warning("old image key %s not kept (%s)", key_id, type(error).__name__)

@@ -27,10 +27,11 @@ from apps.media.tests.factories import drop_copies, picture_bytes, private_pictu
 from apps.sync import adapters, hooks, selectors, services
 from apps.sync.models import Machine
 from apps.sync.tests.damage import execute, overwrite_pages, save_test_db, writes_lost
-from apps.sync.tests.fakes import FakeKeys
+from apps.sync.tests.fakes import FakeKeys, key_at
 from apps.sync.tests.laptop import NOW, SECRET
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
+from shared.sealing import new_identity
 from tests.helpers import make_owner_client, unlock
 
 PRIVATE, PUBLIC = PrivacyMode.PRIVATE, PrivacyMode.PUBLIC
@@ -40,8 +41,8 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 def _note(count: int) -> str:
     return (
-        f"Chưa sao lưu được chìa khóa của {count} ảnh: Google Drive đang tải, máy đang bận hoặc "
-        "thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
+        f"Chưa sao lưu được chìa khóa của {count} ảnh: Google Drive đang tải hoặc thiếu chìa khóa "
+        "đồng bộ. App tự thử lại ở lần sao lưu tới."
     )
 
 
@@ -78,8 +79,7 @@ def base(
 def _other_key(base: Path) -> tuple[UUID, bytes]:
     """The laptop's key file, as Drive brings it."""
     key_id = uuid4()
-    identity = media_adapters.key_cipher.new_identity()
-    sealed = adapters.seal(identity.encode("ascii"), SECRET)
+    sealed = adapters.seal(new_identity().encode("ascii"), SECRET)
     path = base / "PV-Media" / media.key_path(key_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(sealed)
@@ -302,7 +302,7 @@ def _changed_inside(sealed: bytes) -> bytes:
 
 @pytest.fixture
 def opened(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
-    """Every sealed key given to `open_secret`, which takes about 2 s each in real use."""
+    """Every sealed key given to `open_secret`."""
     seen: list[bytes] = []
     real = services.open_secret
 
@@ -352,8 +352,7 @@ def test_an_old_key_is_not_kept_while_no_sync_key_here_opens_it(
 ) -> None:
     live = _live(settings)
     (locked, _), (other, other_bytes) = _kept_in(live).items()
-    identity = media_adapters.key_cipher.new_identity()
-    sealed = adapters.seal(identity.encode("ascii"), SECRET.replace("A", "B"))
+    sealed = adapters.seal(new_identity().encode("ascii"), key_at(5))
     execute(live, "UPDATE media_mediakey SET sealed = ? WHERE key = ?", sealed, locked)
 
     assert services.restore_backup(older, now=NOW)

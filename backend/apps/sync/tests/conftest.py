@@ -1,5 +1,5 @@
-"""Shared sync fixtures: a fake key store, a fast fake cipher and a temporary sync folder,
-so tests never touch the real Credential Manager or the real Google Drive folder."""
+"""Shared sync fixtures: a fake key store and a temporary sync folder, so tests never touch the
+real Credential Manager or the real Google Drive folder."""
 
 from __future__ import annotations
 
@@ -12,11 +12,9 @@ from django.db.migrations.recorder import MigrationRecorder
 from pytest_django.fixtures import Settings
 
 from apps.sync import adapters
-from apps.sync.tests.fakes import FakeCipher, FakeDriveFinder, FakeKeys, FakePower
+from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, FakePower
 
-# The cipher and database copy the app ships with, taken before any test replaces them:
-# `real_cipher` puts this very object back, so a change to the default is tested.
-PRODUCTION_CIPHER = adapters.cipher
+# The database copy the app ships with, taken before any test replaces it.
 PRODUCTION_DATABASE_COPY = adapters.database_copy
 
 
@@ -42,12 +40,6 @@ def keys() -> Iterator[FakeKeys]:
 
 
 @pytest.fixture(autouse=True)
-def fast_cipher(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every sync test uses the fake cipher unless it asks for `real_cipher`."""
-    monkeypatch.setattr(adapters, "cipher", FakeCipher())
-
-
-@pytest.fixture(autouse=True)
 def fake_power(monkeypatch: pytest.MonkeyPatch) -> FakePower:
     """Keep proposed machine names deterministic across laptop and desktop dev machines."""
     fake = FakePower(battery=False)
@@ -68,13 +60,6 @@ def transaction_database_copy(
     ) and "transactional_db" not in request.fixturenames
     if in_transaction:
         monkeypatch.setattr(adapters, "database_copy", SerializeCopy())
-
-
-@pytest.fixture
-def real_cipher(fast_cipher: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The app's own age cipher, for tests about the sealed file and the passphrase."""
-    assert isinstance(PRODUCTION_CIPHER, adapters.AgeCipher)
-    monkeypatch.setattr(adapters, "cipher", PRODUCTION_CIPHER)
 
 
 @pytest.fixture

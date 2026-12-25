@@ -14,10 +14,14 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync import keys as sync_keys
-from apps.sync.errors import SyncError as SyncError
 from apps.sync.models import Machine
+from shared.sealing import CannotOpen
 
 logger = logging.getLogger("sync.secrets")
+
+
+class SyncError(Exception):
+    public_message = "Đồng bộ chưa xong."
 
 
 class NotSetUp(SyncError):
@@ -60,6 +64,7 @@ class Keys:
 @dataclass(frozen=True)
 class KeySources:
     base: Path | None  # None: no folder chosen, or not known (then not readable either)
+    stored: str = field(repr=False)  # the whole text in Credential Manager; "" for none
     ring_keys: list[str] = field(repr=False)
     file_keys: set[str] = field(repr=False)
     folder_readable: bool  # False only when a folder failed to read, never for "none chosen"
@@ -80,11 +85,11 @@ class KeySources:
 
 @sensitive_variables()
 def read_key_sources(base: Path | None = None) -> KeySources:
-    """Read Credential Manager lines and the key files of `base` (by default the folder in
+    """Read the keys in Credential Manager and the key files of `base` (by default the folder in
     use) once, without writing anything. A folder that is gone or unreadable gives no key to
     seal with; the ring still opens."""
-    raw = adapters.keys.get()
-    ring_keys = sync_keys.ring_lines(raw) if raw is not None else []
+    stored = adapters.keys.get() or ""
+    ring_keys = sync_keys.ring_lines(stored)
     try:
         if base is None:
             base = adapters.sync_base_dir()
@@ -92,6 +97,7 @@ def read_key_sources(base: Path | None = None) -> KeySources:
     except OSError:
         return KeySources(
             base=base,
+            stored=stored,
             ring_keys=ring_keys,
             file_keys=set(),
             folder_readable=False,
@@ -99,6 +105,7 @@ def read_key_sources(base: Path | None = None) -> KeySources:
         )
     return KeySources(
         base=base,
+        stored=stored,
         ring_keys=ring_keys,
         file_keys={key for text in texts for key in sync_keys.keys_in_file(text)},
         folder_readable=True,
@@ -108,7 +115,7 @@ def read_key_sources(base: Path | None = None) -> KeySources:
 
 @sensitive_variables()
 def _desired_ring(ring_keys: list[str], file_key_set: set[str]) -> list[str]:
-    """Keep any unbacked ring lines (so no key is lost) plus the oldest backed keys up to 15."""
+    """Keep any unbacked ring key (so none is lost) plus the oldest backed ones that fit."""
     ring_only = sync_keys.ordered(key for key in ring_keys if key not in file_key_set)
     backed = sync_keys.ordered(file_key_set)
     slots = max(0, sync_keys.MAX_RING_KEYS - len(ring_only))
@@ -116,13 +123,15 @@ def _desired_ring(ring_keys: list[str], file_key_set: set[str]) -> list[str]:
 
 
 @sensitive_variables()
-def store_ring(ring_keys: list[str], file_key_set: set[str]) -> None:
-    """Rewrite Credential Manager when the stored ring differs; log failures without any key."""
-    desired = _desired_ring(ring_keys, file_key_set)
-    if not desired or desired == ring_keys:
+def store_ring(sources: KeySources, file_key_set: set[str]) -> None:
+    """Rewrite Credential Manager when the text read from it differs, an ignored line included;
+    log failures without any key. It is not read again: a key that another sync stored since then
+    would look like a difference, and be removed."""
+    desired = sync_keys.ring_text(_desired_ring(sources.ring_keys, file_key_set))
+    if not desired or desired == sources.stored:
         return
     try:
-        adapters.keys.set(sync_keys.ring_text(desired))
+        adapters.keys.set(desired)
     except adapters.KeyStoreError:
         logger.warning("could not update sync key ring")
 
@@ -138,19 +147,15 @@ def load_keys() -> Keys | None:
     file_keys = set(sources.file_keys)
     if Machine.objects.exists():
         for key in sync_keys.ordered(sources.ring_keys):
-            if sync_keys.is_generated(key) and key not in file_keys:
+            if key not in file_keys:
                 try:
                     adapters.require_kept_base(sources.base)
-                    adapters.write_key_file(
-                        sources.base,
-                        sync_keys.key_file_name(key),
-                        sync_keys.key_file_text(key),
-                    )
+                    adapters.write_key_file(sources.base, key)
                 except OSError:
                     logger.warning("could not write sync key file")
                 else:
                     file_keys.add(key)
-        store_ring(sources.ring_keys, file_keys)
+        store_ring(sources, file_keys)
     return replace(sources, file_keys=file_keys).to_keys()
 
 
@@ -193,10 +198,10 @@ def seal_secret(data: bytes) -> bytes:
 
 
 @sensitive_variables()
-def _opened_with(data: bytes, ring: list[str]) -> bytes | None:
+def _opened_with(data: bytes, ring: str) -> bytes | None:
     try:
-        return adapters.unseal(data, sync_keys.ring_text(ring))
-    except adapters.CannotOpen:
+        return adapters.unseal(data, ring)
+    except CannotOpen:
         return None
 
 
@@ -207,16 +212,13 @@ def open_secret(data: bytes) -> bytes:
     sync and backup repairs the ring and the key files (`load_keys`)."""
     if not Machine.objects.exists():
         raise NotSetUp
-    raw = adapters.keys.get()
-    ring_keys = sync_keys.ring_lines(raw) if raw is not None else []
-    opened = _opened_with(data, ring_keys)
+    opened = _opened_with(data, adapters.keys.get() or "")
     if opened is not None:
         return opened
     sources = read_key_sources()
-    if not ring_keys and not sources.file_keys:
+    if not sources.ring_keys and not sources.file_keys:
         raise KeysNotFound if sources.is_complete else SyncFolderFailed
-    # Each key takes about 2 s: those of the ring were tried already.
-    opened = _opened_with(data, sync_keys.ordered(sources.file_keys - set(ring_keys)))
+    opened = _opened_with(data, sync_keys.ring_text(sync_keys.ordered(sources.file_keys)))
     if opened is None:
         raise SecretCannotOpen
     return opened

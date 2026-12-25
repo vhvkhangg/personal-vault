@@ -18,7 +18,7 @@ from apps.media import services as media
 from apps.media.tests.factories import upload
 from apps.sync import adapters, bundle, services
 from apps.sync.models import Machine, ReceivedBundle
-from apps.sync.tests.fakes import FakeKeys, make_unreadable
+from apps.sync.tests.fakes import FakeKeys, key_at, make_unreadable
 from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
 from shared.sync_folder import read_sync_folder
@@ -172,7 +172,7 @@ def test_a_picture_already_in_a_bundle_does_not_keep_the_folder(
 def test_naming_reads_the_folder_outside_a_transaction(
     keys: FakeKeys, on: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Drive and scrypt take seconds: SQLite's write lock is not for that."""
+    """Drive can take seconds: SQLite's write lock is not for that."""
     _write_identity(on, machine_id=uuid4(), secret=keys.get() or "")
     outside = len(connection.savepoint_ids)
     depths: list[int] = []
@@ -189,7 +189,7 @@ def test_naming_reads_the_folder_outside_a_transaction(
 
 def test_an_identity_no_key_opens_answers_nothing(on: Path) -> None:
     """It may be ours, sealed with a key still on its way: no form, and the text says it."""
-    _write_identity(on, machine_id=Machine.objects.get().machine_id, secret="another key")
+    _write_identity(on, machine_id=Machine.objects.get().machine_id, secret=key_at(5))
     assert not services.can_rename()
     with pytest.raises(services.PassphraseChanged):
         services.rename_machine("laptop")
@@ -198,7 +198,7 @@ def test_an_identity_no_key_opens_answers_nothing(on: Path) -> None:
 def test_the_identity_is_opened_only_when_its_name_is_there(
     keys: FakeKeys, on: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Opening takes about a second: never on every page view of a machine not settled yet."""
+    """Drive can be slow: never on every page view of a machine not settled yet."""
     opened: list[str] = []
     real = bundle.read_machine_file
 

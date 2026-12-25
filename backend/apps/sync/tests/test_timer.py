@@ -68,7 +68,7 @@ def test_one_sync_at_a_time(keys: FakeKeys, drive: Path) -> None:
     real_get = keys.get
 
     def get_while_syncing() -> str | None:
-        """A second sync starts while the first one reads the passphrase."""
+        """A second sync starts while the first one reads the keys."""
         if not tried:
             tried.append(True)
             with pytest.raises(services.SyncBusy):
@@ -116,20 +116,6 @@ def test_a_module_acts_after_a_failed_sync(order: list[str], error: Exception) -
 
     SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1), run=broken).loop()
     assert order == ["backup", "after"]
-
-
-@pytest.mark.django_db
-def test_a_sync_put_off_by_a_busy_machine_is_logged_and_is_no_problem(
-    order: list[str], drive: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    def busy(*, now: datetime) -> services.SyncResult:
-        raise services.MachineBusy
-
-    SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1), run=busy).loop()
-    assert caplog.messages == ["automatic sync put off: the machine is busy"]
-    assert not SyncProblem.objects.exists()
-    assert order == ["backup", "after"]
-    assert len(list((drive.parent / "PV-Backup").iterdir())) == 1
 
 
 @pytest.mark.django_db

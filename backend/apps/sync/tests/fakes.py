@@ -1,20 +1,19 @@
-"""Fakes for the sync adapters: tests never touch the real Credential Manager, and most
-skip scrypt's deliberate slowness."""
+"""Fakes for the sync adapters: tests never touch the real Credential Manager. And their keys."""
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import os
 import threading
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from apps.sync.adapters import CannotOpen
+from apps.sync import keys as sync_keys
 
 
 def wait_until(is_so: Callable[[], bool], *, seconds: float = 30) -> None:
@@ -110,25 +109,8 @@ class FakeProcessEnd:
         self.ended.set()
 
 
-class FakeCipher:
-    """A fast `Cipher` with age's contract (a wrong passphrase or a damaged file does not
-    open) but no secrecy: the data stays readable. Tests about the file itself use the
-    real cipher (the `real_cipher` fixture)."""
-
-    HEADER = b"fake-cipher/v1\n"
-
-    def encrypt(self, data: bytes, secret: str) -> bytes:
-        return self.HEADER + self._tag(data, secret) + data
-
-    def decrypt(self, data: bytes, secret: str) -> bytes:
-        start = len(self.HEADER) + hashlib.sha256().digest_size
-        body, tag = data[start:], data[len(self.HEADER) : start]
-        if not data.startswith(self.HEADER) or not hmac.compare_digest(
-            tag, self._tag(body, secret)
-        ):
-            raise CannotOpen
-        return body
-
-    @staticmethod
-    def _tag(data: bytes, secret: str) -> bytes:
-        return hmac.new(secret.encode("utf-8"), data, hashlib.sha256).digest()
+@cache
+def key_at(minute: int) -> str:
+    """The sync key made at 08:`minute` UTC on 22/12/2026: real, and another one in each process,
+    so it never goes into a `parametrize` value or id."""
+    return sync_keys.make_key(datetime(2026, 12, 22, 8, minute, tzinfo=UTC))

@@ -1,4 +1,4 @@
-"""The PIN ends while a picture opens, which may take a minute on a busy machine (docs/privacy.md):
+"""The PIN ends while a picture opens, since Google Drive can be slow (docs/privacy.md):
 nothing of an NSFW picture, or of a page that names its entry, is sent then."""
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from apps.media.models import Media
 from apps.media.services import keys as image_keys
 from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
 from apps.sync import adapters as sync_adapters
-from apps.sync.tests.fakes import FakeCipher
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
 from shared.privacy import PrivacyMode
@@ -30,17 +29,10 @@ ADD = f"{LIST}add/"
 SECTION = "/api/nsfw/media"
 
 
-class SlowCipher(FakeCipher):
-    """Something happens while it opens a file."""
+class SlowOpening:
+    """Something happens while a file is opened."""
 
-    def __init__(self) -> None:
-        self.meanwhile: Callable[[], object] | None = None
-
-    def decrypt(self, data: bytes, secret: str) -> bytes:
-        if self.meanwhile is not None:
-            happens, self.meanwhile = self.meanwhile, None
-            happens()
-        return super().decrypt(data, secret)
+    meanwhile: Callable[[], object] | None = None
 
 
 @pytest.fixture
@@ -58,12 +50,19 @@ def owner(clock: FakeClock) -> Client:
 
 
 @pytest.fixture
-def slow(drive: Path, monkeypatch: pytest.MonkeyPatch) -> SlowCipher:
-    cipher = SlowCipher()
-    monkeypatch.setattr(sync_adapters, "cipher", cipher)
+def slow(drive: Path, monkeypatch: pytest.MonkeyPatch) -> SlowOpening:
+    opening, real = SlowOpening(), sync_adapters.unseal
+
+    def unseal(data: bytes, ring: str) -> bytes:
+        if opening.meanwhile is not None:
+            happens, opening.meanwhile = opening.meanwhile, None
+            happens()
+        return real(data, ring)
+
+    monkeypatch.setattr(sync_adapters, "unseal", unseal)
     monkeypatch.setattr(image_keys, "_identities", {})
     monkeypatch.setattr(image_keys, "_retry_key_after", {})
-    return cipher
+    return opening
 
 
 def _picture(data: bytes, *, nsfw: bool) -> Media:
@@ -91,7 +90,7 @@ ENDS = pytest.mark.parametrize("end", [_locked_in_another_tab, _ten_minutes_pass
 def test_an_nsfw_picture_is_not_sent_once_the_pin_ended(
     owner: Client,
     clock: FakeClock,
-    slow: SlowCipher,
+    slow: SlowOpening,
     end: Callable[[Client, FakeClock], None],
     file: str,
 ) -> None:
@@ -109,7 +108,7 @@ def test_an_nsfw_picture_is_not_sent_once_the_pin_ended(
 def test_an_nsfw_picture_that_does_not_open_says_nothing_once_the_pin_ended(
     owner: Client,
     clock: FakeClock,
-    slow: SlowCipher,
+    slow: SlowOpening,
     monkeypatch: pytest.MonkeyPatch,
     end: Callable[[Client, FakeClock], None],
 ) -> None:
@@ -128,7 +127,7 @@ def test_an_nsfw_picture_that_does_not_open_says_nothing_once_the_pin_ended(
 
 @pytest.mark.parametrize("file", ["file", "small"])
 def test_an_nsfw_picture_is_sent_while_the_pin_holds(
-    owner: Client, clock: FakeClock, slow: SlowCipher, file: str
+    owner: Client, clock: FakeClock, slow: SlowOpening, file: str
 ) -> None:
     row = _picture(private_picture(), nsfw=True)
 
@@ -155,7 +154,7 @@ def test_an_nsfw_picture_is_sent_while_the_pin_holds(
 def test_an_ordinary_picture_is_sent_whatever_happens_to_the_pin(
     owner: Client,
     clock: FakeClock,
-    slow: SlowCipher,
+    slow: SlowOpening,
     end: Callable[[Client, FakeClock], None],
     file: str,
 ) -> None:
@@ -171,7 +170,7 @@ def test_an_ordinary_picture_is_sent_whatever_happens_to_the_pin(
 def test_the_list_of_pictures_is_not_sent_once_the_pin_ended(
     owner: Client,
     clock: FakeClock,
-    slow: SlowCipher,
+    slow: SlowOpening,
     end: Callable[[Client, FakeClock], None],
 ) -> None:
     _picture(private_picture(), nsfw=True)

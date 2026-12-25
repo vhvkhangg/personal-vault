@@ -18,7 +18,7 @@ from pytest_django.fixtures import Settings
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync.models import Machine
-from apps.sync.tests.fakes import FakeCipher, FakeKeys
+from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import SECRET
 from apps.sync.timer import SyncTimer
 from shared.privacy import PrivacyMode
@@ -45,7 +45,6 @@ def test_backup_seals_a_consistent_database_and_prunes_after_verification(
     target: Path,
     settings: Settings,
     tmp_path: Path,
-    real_cipher: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entry = make_fiction("Truyện CANARY-PRIVATE")
@@ -147,13 +146,14 @@ def test_a_sealed_copy_that_is_not_the_database_is_never_written(
     services.backup_now(now=NOW - timedelta(days=1))  # leaves the identity file too
     before = [path.name for path in target.iterdir()]
 
-    class BadSealing(FakeCipher):
-        def encrypt(self, data: bytes, secret: str) -> bytes:
-            if what == "does not open":
-                return super().encrypt(data, secret)[:-1]
-            return super().encrypt(gzip.compress(b"different from the copy"), secret)
+    real_seal = adapters.seal
 
-    monkeypatch.setattr(adapters, "cipher", BadSealing())
+    def bad_seal(data: bytes, key: str) -> bytes:
+        if what == "does not open":
+            return real_seal(data, key)[:-1]
+        return real_seal(gzip.compress(b"different from the copy"), key)
+
+    monkeypatch.setattr(adapters, "seal", bad_seal)
     written: list[str] = []
     real = adapters.BackupFolder.write_new
 
