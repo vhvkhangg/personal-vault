@@ -376,8 +376,11 @@ có). Mở app lại.
 
 ### Xem bản cũ của một mục
 
-Lỡ sửa hay xóa nhầm một mục thì không cần khôi phục cả app. Cần PIN, và chỉ để xem, không thay đổi gì:
-- **Lỡ sửa**: mở mục đó, bấm **Bản cũ**, chọn một ngày. Trang đặt nội dung ngày đó cạnh nội dung bây giờ; chép phần cần dùng vào mục đang có.
+Lỡ sửa hay xóa nhầm một mục thì không cần khôi phục cả app. Cần PIN:
+- **Lỡ sửa**: mở mục đó, bấm **Bản cũ**, chọn một ngày. Trang đặt nội dung ngày đó cạnh nội dung bây giờ, chỗ khác nhau được tô màu và chọn sẵn bản cũ.
+  Chỗ nào muốn giữ như đang có thì chọn **Bây giờ**, rồi bấm **Lấy lại**. Ví dụ: lấy lại nhận xét cũ mà vẫn giữ các tập đã đánh dấu xem.
+- **Lỡ bỏ vào thùng rác**: làm y như vậy, **Lấy lại** đưa mục đó ra khỏi thùng rác. Mục đã xóa hẳn thì chỉ xem được, muốn dùng lại thì chép sang một mục mới.
+- Dấu NSFW luôn giữ như bây giờ. Mục khi đó là NSFW mà bây giờ không thì trang nhắc đánh dấu NSFW trước.
 - **Không thấy một mục đâu**: **Máy này → Xem bản cũ**, chọn một ngày. Danh sách cho biết mục nào đã mất, đang ở thùng rác hay đã đổi
   so với hôm đó; bấm **Xem** để đọc lại nội dung.
 

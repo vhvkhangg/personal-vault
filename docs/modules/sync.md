@@ -1024,7 +1024,8 @@ No button, and why:
 
 **The rule.** An ordinary edit, in one transaction. First inside it, each refused with nothing written:
 - the PIN still holds, as the stored session says (this click counted), else the PIN page opens;
-- the record is here with the rev and the NSFW mark that the page showed, every choice the page offered has a side and there is no other, and none of the cases above holds now.
+- the record is here with the rev and the NSFW mark that the page showed, the links of the old version that are gone are those the page knew of (a holder purged while the page was open would empty the row without a word), every choice
+  the page offered has a side and there is no other, and none of the cases above holds now.
 
 Then the record as it is now, with the chosen fields of the backup put in and out of the trash, passes the module's own rules (Choosing per field) and is written with a new rev. The outbox gets one ordinary change based on the rev
 that was here, so changes not sent yet keep their place, and the other machine applies it like any edit. A link to something gone is left out or emptied, as its delete did. The search index and the AI's follow.
@@ -1038,10 +1039,12 @@ Every row on "Bây giờ" and not in the trash: nothing is written.
 | A link it cannot do without is gone | Chưa lấy lại được: bản cũ cần một mục không còn trên máy này. Chọn “Bây giờ” ở dòng có “(đã mất)”. |
 | A link neither here nor known as deleted (after a restore, or it waits in a conflict) | Chưa lấy lại được: một mục mà bản cũ nhắc tới chưa về tới máy này. Đồng bộ rồi thử lại, hoặc chọn “Bây giờ” ở dòng có “(đã mất)”. |
 | A clash | Chưa lấy lại được: bản cũ trùng hoặc vướng một bản ghi đang có, ví dụ trùng tên hoặc trùng ID. Sửa bản ghi đó trước, hoặc chọn “Bây giờ” ở dòng đó. |
+| Data of the backup that no longer fits this app | Chưa lấy lại được: bản cũ có dữ liệu mà app này không nhận. |
 | Purged meanwhile | the page as for a gone record |
 
 **Privacy.** Only with the PIN, asked for before anything is read and again inside the write; the service refuses any other mode. Why the mark must be there first: the old text was written while it was hidden, and
-without the mark it would show in PUBLIC and reach the AI's index. The form holds names of fields, a rev and the mark, never a value; the message is a fixed text.
+without the mark it would show in PUBLIC and reach the AI's index. The form holds names of fields, a rev, the mark and the ids of what is gone, never a value; the message is a fixed text.
+Known limit: a tag or group used nowhere in the backup, with a name the other machine gave it, counts as named here once taken back, as when it is edited here (`vault.md` → Privacy).
 
 Rejected (2026-12-24): bringing a purged record back. Under its old id a picture showed in PUBLIC on the other machine; under a new one the same money could count twice.
 

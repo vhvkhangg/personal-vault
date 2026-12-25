@@ -7,8 +7,8 @@ session-start hook prints it every time.
 ## Now
 - **Before Phase 9**, in the owner's order (2026-12-21, `docs/plans/pre9-review.md`): the new workflow, 16 small fixes,
   performance, the hang alarm and the comparison with other projects (`docs/plans/ideas.md`) are done. **Now: backup, sync and
-  restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S8 and S9a done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
-  Then S9b to S11, the choice per field in a conflict, the ideas to have before real data, the small ideas.
+  restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S9 done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
+  Then S10, S11, the ideas to have before real data, the small ideas.
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - **Asked for before S9** (owner, 2026-12-24): done. Nothing taken over from icm-architect; token use measured, rules for models,
   sessions and reading less in `CLAUDE.md` and `.agents/`; Superpowers and Serena off; `scripts\try.cmd` starts the real app on
@@ -29,14 +29,9 @@ session-start hook prints it every time.
   2. seal with a key pair instead of a passphrase: **done** (2026-12-25, `sync.md` → The key (S5a)); opening is instant, so the retries for a busy machine are gone (about 900 lines less);
   3. rehearse two machines with two data folders (A8 of S11): **done** (2026-12-25, `backend/apps/sync/tests/test_rehearsal.py`: eight ordinary days, no fault of the app found);
      Then **pictures sealed with the sync key itself**, the image key of each machine goes (owner, 2026-12-25): **done** (2026-12-25, `media.md` → Storage and encryption; about 1,700 lines less);
-  4. **now**: the small S9b with the choice per field: only a record still here is taken back, as an ordinary edit that keeps its NSFW mark as it is now; a purged
-     one is only shown (approved by the owner, 2026-12-25). **The choice per field is done** (2026-12-25, `sync.md` → Choosing per field); **now** `docs/plans/take-back.md` (`sync.md` → Taking an old version back);
-  5. S10, one status line. The sample files (A9) wait until just before real use.
-- **Working through the night** (owner, 2026-12-24; for this night only):
-  - The choice per field (4 above) is built without waiting for the owner to approve its spec. Every field is preselected, so one button saves it all
-    and the owner changes only what they want: the version of the machine in use; NSFW if either version is; a list (names, tags) as one whole.
-  - Codex's quota runs out: go on with Claude's own reviewers, but that part stays off `main` until Codex has seen it.
-  - Something new that needs the owner, ask-first items included: write it down, go on with what does not depend on it, ask once in the morning.
+  4. the small S9b with the choice per field: **done** (2026-12-25, `sync.md` → Choosing per field, Taking an old version back). Tried in a real browser: the choices of both
+     pages, a conflict hidden without the PIN; taking back with every row on "Bây giờ", from the trash, with a new NSFW mark, and with the PIN closed meanwhile;
+  5. **now**: S10, one status line (`docs/plans/sync-safety.md` → Slices), first its spec. The sample files (A9) wait until just before real use.
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
