@@ -107,18 +107,10 @@ with the UI (Phase 9).
 - **Every image is encrypted**, PUBLIC ones too (owner, 2026-12-14): hiding an entry
   hides its images at once with no file to move, and Explorer and Drive web never show
   a picture. Consequence: losing the sync key loses the images as well as the backups.
-- Encryption uses an age X25519 key per machine, not the sync key itself (made when a sync key took about 2 s to open a
-  file; since 2026-12-25 it is as fast). Each machine's key is the file `PV-Media/keys/<key id>.age`
-  (`key id` = the machine's sync `machine_id`), sealed with the sync key, created on the
-  machine's first upload; each image row names the key that sealed it. Per-machine keys
-  mean two machines never race to create one shared key. A key is opened once per app
-  process and kept in memory only; a
-  failed open (key missing) is remembered for 60 s, so a list of images tries each
-  key at most once a minute. A machine never makes a new key while any image row names
-  its key id (after a restore, Drive may not have downloaded `keys/` yet): it answers
-  "Ảnh chưa tải về máy này…" instead, so no second key can replace the one those
-  images need (Claude, 2026-12-14, review). The first picture needs no PIN (owner, 2026-12-23): the
-  key is made and answered alike in both modes, counting hidden images too; the answer says only that a file is missing.
+- Both files are sealed with the sync key itself ([sync.md](sync.md) → The key (S5a)), as bundles and backups are, and open with any sync key this machine or the
+  folder has. No key of their own (owner, 2026-12-25; until then each machine had one, made when a sync key took about 2 s to open a file). So whatever
+  opens a backup opens its pictures too, and there is no second kind of key to keep, back up or lose. Adding a picture follows the same rule as sending a bundle: nothing is
+  sealed unless the keys here open every machine's identity file.
 - Files are written whole under a temporary name, then renamed (the sync folder rule).
   The app never rewrites or deletes a media file: deleting an image removes its row only.
   So a restored backup always finds its files, and an upload that fails after writing
@@ -187,7 +179,7 @@ hidden); not set up → 400 with the sync message.
   the same request.
 - Known limit (Claude, 2026-12-14): the original is checked against its `sha256` when
   opened; the small picture is not. Someone who can write to the Drive folder could put
-  one sealed small picture in place of another sealed by the same machine key. That is
+  one sealed small picture in place of another. That is
   outside the threat model (`docs/privacy.md`: privacy is a display mode against someone
   looking at the screen), so it is accepted. Such a small picture, once kept on a machine, stays there also
   after the file on Drive is put right.
@@ -211,14 +203,12 @@ picture (size, upright, GIF first frame, WebP); no temporary upload file; admin
 walk-throughs 1–3 and 6–8 through the services; HTTP headers; canary; sync table, outbox
 and owner-text checks.
 
-## Keys in the backups, pictures kept on each machine (S6 of `docs/plans/sync-safety.md`, 2026-12-22)
+## Pictures kept on each machine (S6b of `docs/plans/sync-safety.md`)
 
-Approved by the owner (2026-12-22): both machines keep every picture. Two slices: **S6a** the image
-keys, **S6b** the pictures. Where this section differs from the ones
-above, it wins once its slice is built.
+Approved by the owner (2026-12-22): both machines keep every picture. Where this section differs from the ones above, it wins.
 
 ### What the owner gets
-Nothing to press or remember. A picture still opens when its key file is gone from Google Drive, when
+Nothing to press or remember. A picture still opens when
 Google Drive is not running, and with no internet. The sync page (admin → Đồng bộ → Máy này) has one line that
 says so (these texts with the PIN; without it the ones under Privacy):
 1. **Everything is here.** "Ảnh: 120 ảnh, đã giữ đủ trên máy này."
@@ -226,11 +216,7 @@ says so (these texts with the PIN; without it the ones under Privacy):
    Google Drive đang chạy và có mạng." An hour later the number is smaller; the owner did nothing.
 3. **Disk almost full.** "Ảnh: 120 ảnh, 40 ảnh chưa có trên máy này. Ổ đĩa còn dưới 5 GB nên app tạm ngừng tải:
    dọn bớt ổ đĩa, app sẽ tự tải tiếp." Uploading and viewing go on as usual.
-4. **The key file was deleted.** `PV-Media\keys` was emptied by mistake. The pictures still open, and the next
-   sync with something to send, or the next backup, puts the file back.
-5. **A key not here yet.** A second line: "Chưa sao lưu được chìa khóa của 3 ảnh: Google Drive đang tải
-   hoặc thiếu chìa khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
-6. No image at all: "Ảnh: chưa có ảnh nào." and no second line. Sync not turned on yet: neither line.
+4. No image at all: "Ảnh: chưa có ảnh nào." Sync not turned on yet: no line.
 
 ### Why the app keeps the pictures itself
 The approved design only counted the pictures that exist online alone and told the owner how to keep
@@ -244,23 +230,7 @@ them. That cannot be built on Google Drive:
   and a picture has three homes: two machines and Drive.
 - Cost: disk space on each machine, as much as the pictures take (brief: < 20 GB, estimate).
 
-### S6a: the image keys
-- `MediaKey` keeps the bytes of a key file as they are (sealed with the sync key) in the database. The
-  daily backup is a copy of the database, so it holds them with **no change to the backup format**.
-- **Kept when**: this machine makes or uses its key (before any picture is sealed with it); and at the start of
-  every backup, for each file `PV-Media/keys/<uuid>.age` whose id has no copy yet, so each machine keeps
-  the other's key too. A file is kept only if it opens and holds an image key; otherwise it is tried
-  again at the next backup. Other names and files above 10 KB are ignored.
-- **Put back when**: at the start of a backup, and when this machine needs its own key for an upload, a kept key whose file is missing is written again, byte for byte.
-- **Never replaced**: neither an existing key file nor a kept copy is ever overwritten, also when they
-  differ. To open a picture the app tries the key in the file, then the kept one; the picture fails only
-  when both do. A new picture is sealed with the key in the file, or with the kept one when the file does
-  not open.
-- A new key for this machine is made only when there is no file, no kept copy and no image row naming it.
-- Nothing about keys stops or fails a backup: a folder that cannot be listed or written is logged (ids
-  only) and the backup goes on.
-
-### S6b: the pictures
+### How they are kept
 - Place: `<data dir>/media/<YYYY-MM>/`, the same names and the same sealed bytes as in `PV-Media`. No
   decrypted picture is ever written to disk. Development and tests use their own data dir.
 - **Kept when**:
@@ -270,13 +240,13 @@ them. That cannot be built on Google Drive:
     sealed). If keeping it fails, it is shown all the same;
   - in the background, after each automatic sync and its backup check (at start and every 15 minutes), also
     when that sync failed: newest image first, its small picture before its original, no new file started
-    after 5 minutes. The next automatic sync waits for the run, so it comes up to 5 minutes later. A file that cannot be read is skipped until the next run. Pictures whose key does not
-    open here are not read at all, so a missing key never downloads the same files again and again.
+    after 5 minutes. The next automatic sync waits for the run, so it comes up to 5 minutes later. A file that cannot be read is skipped until the next run. A file that does not open here is
+    tried again at the next run: a missing sync key is already told on the sync page.
 - **Checked first**: a file read from Drive is kept only if it opens, and an original only if it matches its
   `sha256`. A copy here that no longer opens, or does not match, is replaced by a good one from Drive when
   the picture is opened.
-- **Opening** a picture looks here first, with the key kept in the database, and then touches nothing in the
-  sync folder (the image key itself is opened with this machine's own sync keys first). When that does not
+- **Opening** a picture looks here first, with this machine's own sync keys, and then touches nothing in the
+  sync folder. When that does not
   give the picture, it is read from Drive as before, and the answer is Drive's. So a kept picture opens with the folder gone or Drive closed; adding still needs the folder. Sync
   must still be turned on for both, which is asked first.
 - **Room**: nothing is kept while the disk of the data dir has less than 5 GB plus 31 MB (one largest picture,
@@ -292,21 +262,15 @@ them. That cannot be built on Google Drive:
   its row only.
 - The owner guide loses its "Available offline" advice: it would only store everything twice.
 
-### Model (not synced)
-| Model | Fields | Notes |
-|:---|:---|:---|
-| `MediaKey` (khóa ảnh) | `key` (UUID, primary key, "khóa"), `sealed` (bytes, "nội dung đã khóa"), `kept_at` ("ngày giữ") | One machine's own copy, so no `rev` and no outbox row; not in admin, API, search, export or RAG |
-
 ### Code
-`sync` may not import `media` (media already imports sync), so `media` registers what it does before a
-backup, before a restored copy is installed, after an automatic sync and for the page (Pattern: Registry,
+`sync` may not import `media` (media already imports sync), so `media` registers what it does
+after an automatic sync and for the page (Pattern: Registry,
 as `vault.index_hooks`). One that fails is logged by its error type and stops nothing: the page opens without
 its lines.
 
 ### Privacy
 - The numbers count NSFW images too, so without the PIN there are none: "Ảnh: đã giữ đủ trên máy này." / "Ảnh: còn ảnh chưa có trên
-  máy này. App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng." (or the low-disk sentence), and "Chưa sao lưu được chìa khóa
-  của một số ảnh: …" with its reason.
+  máy này. App tự tải dần khi đang mở; cần Google Drive đang chạy và có mạng." (or the low-disk sentence).
 - When the PIN ends while a picture is opened, neither it nor an error about it is sent
   ([privacy.md](../privacy.md) → Mode of a request, "Asked again").
 - Every picture still goes through `get_media` first; where its bytes come from changes no answer for a
@@ -314,25 +278,14 @@ its lines.
 - Names here carry ids only; logs carry ids and error types, never a path or a key.
 
 ### Tests (written first)
-- Keys: own key kept when made; the other machine's kept at a backup; one that does not open is not kept
-  and is tried again; wrong names and big files ignored; a missing file put back with the same bytes; a
-  different file or copy never replaced, and pictures of either key open; no new key while a copy exists;
-  a folder that fails does not fail the backup; the same answers in both modes; an
-  upload never replaces a different kept key.
-- Round trip: add an image, back up, empty `PV-Media/keys` and the key table, restore, open the image.
+- Round trip: add an image, back up, restore into an empty data dir with only the key files: the image opens.
 - Pictures: kept on upload, on opening and in the background; upload succeeds when the copy fails; newest
-  first; the 5 minutes; the room (just under, just over); an unreadable file skipped; a key that does not open:
-  nothing read; a wrong `sha256` not kept; a damaged copy replaced; opened with the folder gone; changing
+  first; the 5 minutes; the room (just under, just over); an unreadable file skipped;
+  a wrong `sha256` not kept; a damaged copy replaced; opened with the folder gone; changing
   folder during a run; same sealed bytes.
 - Page: each text above with its numbers, trashed entries counted; no number in PUBLIC mode; canary.
 
 ### Limits and deferred
-- Restoring a backup made before a key was kept takes that key from the database it replaces, under the
-  rule for a file: only if it opens and holds an image key (sync.md → Restore without the old database).
-  Otherwise it comes back from its file at the next backup; the replaced database is set aside, not deleted.
-- Two different valid keys under one id (one machine's database running on two computers): the file's key seals
-  new pictures and only the kept one is in the backups, so losing that file loses those pictures. The app itself
-  never makes a second key.
 - A picture whose file on Drive is damaged or gone, with no copy here, stays in the number not here yet; the
   Ảnh list shows which one and why.
 - Deferred: writing a picture deleted from Drive back from a machine that keeps it (Drive's trash holds it

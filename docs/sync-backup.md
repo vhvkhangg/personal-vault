@@ -83,8 +83,8 @@ flowchart TD
 
 The app makes the key; the owner types nothing. Each key is a file in the sync base folder, with a copy in
 Windows Credential Manager on each machine ([modules/sync.md](modules/sync.md) → The key (S5a)). Used for
-sync bundles, backups and media (every image is sealed with a per-machine key that this key seals:
-[modules/media.md](modules/media.md); every machine and backup keeps those). It is lost only when its file and every machine holding it are lost.
+sync bundles, backups and media (every image too:
+[modules/media.md](modules/media.md)). It is lost only when its file and every machine holding it are lost.
 
 ## Required tests
 

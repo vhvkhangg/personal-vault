@@ -184,8 +184,7 @@ an age file (`age-encryption.org/v1`) sealed to the sync key's own X25519 pair, 
   The same rule guards the services: while this machine has no identity file in the folder,
   nothing sealed (identity, bundle, backup, image) is written there unless the keys open every other
   machine's identity file; it is reported as the "other passphrase" problem of that machine, and the
-  next sync tries again. Once its own file is there, that file must open before anything is sealed,
-  the first image key too.
+  next sync tries again. Once its own file is there, that file must open before anything is sealed.
 - `make_bundle(changes, *, machine, sequence) -> bytes` and `read_bundle(data) -> Bundle`
   (format, version and schema checked; a wrong key or a damaged file is one
   fixed error, never a partial read). In memory only: no plain file is ever written.
@@ -472,7 +471,7 @@ One rule in the selectors (`_apart_from_nsfw`, `vault.records_apart_from_nsfw`) 
   Known limit: a normal entry in the trash here with a hidden tag shows that tag's bare id.
 - The stored place of a credit or a collection item ("Thứ tự") shows only as "(khác nhau)" when the versions differ, never as a number.
 - When a hidden one is open, the list and Máy này say "Có xung đột trong mục NSFW, nhập PIN để xem.", no number.
-- **Máy này** works fully; without the PIN its texts count no records ("Có thay đổi chưa gửi." / "Đã gửi hết.", pictures and keys alike:
+- **Máy này** works fully; without the PIN its texts count no records ("Có thay đổi chưa gửi." / "Đã gửi hết.", pictures alike:
   `media.md`), and the number of open conflicts is of those shown.
 - With the PIN: everything, as before.
 
@@ -679,9 +678,8 @@ minutes, estimate).
    Only then record it (`Machine.last_backup_at`, its file name) and prune. A
    file that fails this check is deleted (it is this machine's own, just written).
 - Content: the database file as it is (every table, sessions and sync bookkeeping
-  included). The sealed image keys are in it; the pictures are not ([media.md](media.md) → Keys in the
-  backups). A module that must save something first registers in `sync/hooks.py`; its failure never
-  stops a backup. The timer also lets each registered module act after its sync and backup check.
+  included). The pictures are not in it ([media.md](media.md) → Pictures kept
+  on each machine). The timer lets each module registered in `sync/hooks.py` act after its sync and backup check.
 - **With every push** (2026-12-21; a transactional outbox): a push with something to send seals
   bundle N, then records the push and keeps the sealed bundle in the database in one transaction
   (`OutgoingBundle`), then makes a backup, then writes that bundle to `PV-Sync` and forgets it.
@@ -776,9 +774,6 @@ A restore must work exactly when the database is gone, so it does not need sync 
   their vectors when the app next fills them.
 - Before "yes" it says that this computer becomes that machine, to be done only when the old one is dead or no longer
   used (two computers with one name break sync), and that a database already here is set aside, never deleted.
-- After "yes" and before the copy is installed, modules may take from the old database what is on this machine only and the copy
-  lacks (`sync/hooks.py` → `before_install`; the image keys, [media.md](media.md)). It never replaces what the copy has, and a
-  failure there never stops the restore.
 - Afterwards sync is on under the old name, the owner signs in with the account of the backup, and the next sync
   brings what the other machine sent since.
 
@@ -1323,7 +1318,7 @@ page** (S5b).
 ### The key (S5a)
 - The app makes the key itself: `pv2-` + the UTC time (`yyyymmddhhmmss`) + `-` + an age identity (an X25519
   secret key, 74 characters), e.g. `pv2-20261222083000-AGE-SECRET-KEY-1…`. Bundles, identity files, backups and
-  image keys are sealed to its public half, and only the identity opens them. **A key pair, not a passphrase**
+  pictures are sealed to its public half, and only the identity opens them. **A key pair, not a passphrase**
   (owner, 2026-12-24): the key is random, so a step made slow to protect weak passwords guarded nothing, cost a second or more per file
   and failed on a busy machine; now it takes milliseconds (measured: 15 MB in 29 ms).
   - The public half is written nowhere, not even in a log: whoever has it can make a file that opens here.
@@ -1339,8 +1334,8 @@ page** (S5b).
   or failed (a failure is logged without the key, never an error).
 - **The keys known** are the union of that ring and every well-formed "Chìa khóa: pv2-…" line in every
   readable `PV-Chia-khoa*.txt` (copies Drive renamed in a clash included; any other line is ignored). One
-  service reads them for every use (sync, backup, restore, apply, a new image key) and writes back what is
-  missing (opening an image key tries the ring first, reads the files only when that fails, and writes
+  service reads them for every use (sync, backup, restore, apply, adding a picture) and writes back what is
+  missing (opening a picture tries the ring first, reads the files only when that fails, and writes
   nothing, so a stalled Drive never holds up a picture kept here; 2026-12-22): the ring gets the union; a key the ring has but no file holds gets its file. Repairs run only once
   the machine is set up; turning on reads without writing until its checks pass. The status page only
   compares the ring with the key files (S5b). A folder that cannot be read leaves the ring as it is; opening
@@ -1366,8 +1361,8 @@ page** (S5b).
   Máy mới hoặc máy hỏng: cài Personal Vault, bật đồng bộ với thư mục này; app tự lấy chìa khóa ở đây.
   Có thể có vài file chìa khóa (hai máy bật đồng bộ cùng lúc): giữ tất cả.
   Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org). Chép phần bắt đầu bằng
-  AGE-SECRET-KEY-1 ở dòng cuối vào một file riêng, rồi chạy: age -d -i <file đó> -o <file mới> <file .age>. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là SQLite. Ảnh trong PV-Media mở bằng
-  khóa ảnh trong PV-Media/keys (cũng mở bằng chìa khóa này).
+  AGE-SECRET-KEY-1 ở dòng cuối vào một file riêng, rồi chạy: age -d -i <file đó> -o <file mới> <file .age>. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là SQLite. Ảnh trong
+  PV-Media không nén: mở khóa xong là xem được.
 
   Chìa khóa: pv2-…-AGE-SECRET-KEY-1…
   ```
