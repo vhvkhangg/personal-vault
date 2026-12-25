@@ -991,6 +991,7 @@ deletes another half before they synced. Any other entry has "Xóa", the usual d
   Saving that form when the difference is no longer the one it was opened with (a second press, or a sync that brought the missing entry) is refused.
   "Lưu và thêm mới" leads to the form with what is still missing, or to an empty one when the check agrees. When an entry of the check's own day was entered after it (so also after a first part saved from this form today)
   it fills in the wallet, the date and Thu or Chi, and leaves the amount to the owner.
+  Known limit: a form opened with the PIN and saved after it ended opens again empty, without the check: nothing is saved.
 - **"Xóa lần đối chiếu này"**: a button on the result, at once (two numbers, quick to type again).
 
 | Case | Text |
