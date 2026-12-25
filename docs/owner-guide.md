@@ -37,10 +37,12 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - **NSFW** là dấu duy nhất để giấu một mục. Đánh dấu được cho truyện, phim, người, tài khoản và bộ sưu tập; ảnh ẩn
   theo mục chứa nó. Mọi thứ khác, kể cả tài chính và người quen, hiện bình thường. Riêng tag mới tạo ở máy kia mà chưa mục
   thường nào dùng thì phải mở NSFW mới thấy.
+- **Dòng trạng thái** ở đầu trang chủ admin và trang Máy này cho biết đồng bộ và sao lưu đang ra sao: xanh lá là không có việc gì phải làm,
+  xanh dương là app đang tự lo, vàng là có việc cho anh, kèm nút để làm.
 - **Đồng bộ tự chạy**: lúc mở app và mỗi 15 phút khi app đang mở. Muốn chạy ngay: admin →
   **Đồng bộ → Máy này → Đồng bộ ngay**.
 - **Sao lưu tự chạy**: mỗi ngày một lần khi app đang mở, vào `PV-Backup` trên Drive. App
-  giữ 14 bản theo ngày và 12 bản theo tháng. Muốn sao lưu ngay: **Máy này → Sao lưu
+  giữ 14 bản theo ngày và 12 bản theo tháng. **Đồng bộ ngay** cũng làm luôn bản của hôm nay nếu chưa có. Muốn thêm một bản nữa: **Máy này → Sao lưu
   ngay**.
 - **Tắt app**: đóng cửa sổ đen của `start.cmd` (hoặc bấm Ctrl+C trong đó).
 

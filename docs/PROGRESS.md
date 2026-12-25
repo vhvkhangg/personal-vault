@@ -7,8 +7,8 @@ session-start hook prints it every time.
 ## Now
 - **Before Phase 9**, in the owner's order (2026-12-21, `docs/plans/pre9-review.md`): the new workflow, 16 small fixes,
   performance, the hang alarm and the comparison with other projects (`docs/plans/ideas.md`) are done. **Now: backup, sync and
-  restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S9 done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
-  Then S10, S11, the ideas to have before real data, the small ideas.
+  restore** (`docs/plans/sync-safety.md`, S1–S11): S1–S10 done, and with them "only NSFW is hidden" (`docs/plans/nsfw-only.md`).
+  Then the ideas to have before real data, the small ideas; S11 (sample files) just before real use.
   **Phase 9 (UI) waits until the owner says so**; there is no hurry.
 - **Asked for before S9** (owner, 2026-12-24): done. Nothing taken over from icm-architect; token use measured, rules for models,
   sessions and reading less in `CLAUDE.md` and `.agents/`; Superpowers and Serena off; `scripts\try.cmd` starts the real app on
@@ -31,7 +31,9 @@ session-start hook prints it every time.
      Then **pictures sealed with the sync key itself**, the image key of each machine goes (owner, 2026-12-25): **done** (2026-12-25, `media.md` → Storage and encryption; about 1,700 lines less);
   4. the small S9b with the choice per field: **done** (2026-12-25, `sync.md` → Choosing per field, Taking an old version back). Tried in a real browser: the choices of both
      pages, a conflict hidden without the PIN; taking back with every row on "Bây giờ", from the trash, with a new NSFW mark, and with the PIN closed meanwhile;
-  5. **now**: S10, one status line (`sync.md` → One status line, approved 2026-12-25; plan `docs/plans/status-line.md`): with the implementer. The sample files (A9) wait until just before real use.
+  5. S10, one status line: **done** (2026-12-25, `sync.md` → One status line). Tried in a real browser: not turned on, no backup today, changes waiting, the folder gone and back with one press, a bundle that
+     cannot be used, asked for and answered, conflicts without and with the PIN, a phone's width. The sample files (A9) wait until just before real use.
+- **Next**: the ideas to have before real data (`docs/plans/ideas.md`: unknown watch date, reading runs), a spec for the owner first.
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.

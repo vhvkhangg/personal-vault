@@ -758,8 +758,8 @@ minutes, estimate).
   skipped, with no conflict (see "Each record's history"). Nothing is lost.
 - Known limit: a manual backup made after N was written but before Drive uploaded it, then the
   disk lost: N is missing for the other machine, which asks for it as for any gap.
-- When otherwise: the automatic timer (real app only), at each tick after `sync_now`, makes one if
-  this machine has none dated today (local date); a failed sync does not stop it. Also
+- When otherwise: the automatic timer (real app only), at each tick after `sync_now`, and "Đồng bộ ngay" make one if
+  this machine has none dated today (local date) or the last try left a problem; a failed sync does not stop it. Also
   "Sao lưu ngay" in admin and `manage.py backup_now`. One backup at a
   time per process, like sync.
 - Needs `sync_setup` done and the folder set; otherwise the fixed message, no file.
@@ -772,6 +772,7 @@ machine's are never touched), after a new backup is checked:
   calendar days: a laptop left off for a month still has 14 copies);
 - keep the newest file of each of the 12 most recent months that have a backup;
 - delete every other file of this machine. The newest file is always kept.
+An old file that cannot be removed is logged and tried again after the next backup: the new one is good.
 `PV-Backup` is the only place the app deletes files; `PV-Sync` stays append-only.
 
 ### Restore (`scripts\restore.cmd`, the owner only)
@@ -918,7 +919,7 @@ Found by trying S8 in a real browser. All texts are fixed; none counts or names 
     applied: "Đồng bộ xong: đã nhận phần mới."; neither: "Đồng bộ xong: không có gì mới." They do not say whose: after a restore
     this machine receives its own bundles.
   - after sending, also: "Đợi Google Drive tải lên xong rồi hãy tắt máy."
-  - changes still wait: also "Vẫn còn thay đổi chưa gửi."; a problem of sync or backup stands on the page: also "Còn việc cần xem, ghi ở bên dưới."
+  - the next sync has something to send: also "Vẫn còn thay đổi chưa gửi."; a problem of sync or backup stands on the page: also "Còn việc cần xem, ghi ở bên dưới."
     With either one the message is a warning, not a success.
   - it could not run: the error's own message, as an error. Only a computer that has no machine yet gets no message. One that lost its
     keys is told: "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; nếu vẫn thiếu, chép
@@ -1615,7 +1616,7 @@ này" when the ring holds one, "trong thư mục" when every one the ring holds 
 
 ### What the owner gets
 One sentence that says how sync and backup are, and the one thing to do next with its button. It stands at the top of the admin home
-page, which the owner sees every day, and at the top of Máy này, where everything the page shows today stays below it under "Chi tiết".
+page, which the owner sees every day (and of the page of each app, built from the same template), and at the top of Máy này, where everything the page shows today stays below it under "Chi tiết".
 
 ### How the owner uses it
 1. **An ordinary morning.** Home page, green: "Không có việc gì phải làm. Sao lưu gần nhất: hôm nay 08:15. Nhận từ máy “laptop-7f3a9c”: hôm qua 21:40." No button.
@@ -1646,7 +1647,7 @@ One thing at a time; when it is done, the next one shows. Machine names are the 
 | 12 | A bundle of this machine is missing or cannot be used (after a restore) | "Đang chờ một phần dữ liệu của máy này. Đợi Google Drive tải xong, app tự nhận tiếp." | — |
 | 13 | The next sync has something to send: changes, a sealed bundle that did not leave yet, a request or an answer to one | "Có thay đổi chưa gửi. App tự gửi trong khoảng 15 phút; sắp tắt máy thì bấm “Đồng bộ ngay”." | "Đồng bộ ngay" |
 | 14 | A bundle of another machine is missing or cannot be used, and that machine was not asked | "Đang chờ một phần dữ liệu của máy “…”. Đợi Google Drive tải xong, app tự nhận tiếp; nếu đã tải xong mà vẫn vậy, nhờ máy đó gửi lại ở trang Đồng bộ." | "Mở trang Đồng bộ" |
-| 15 | The same, and the request has left this machine | "Đã nhờ máy “…” gửi lại. Mở Personal Vault trên máy đó và đợi nó đồng bộ." | — |
+| 15 | Another machine was asked to send something again, the request has left this machine, and what it asks for has not come | "Đã nhờ máy “…” gửi lại. Mở Personal Vault trên máy đó và đợi nó đồng bộ." | — |
 | 16 | No backup dated today | "Hôm nay chưa sao lưu. App tự làm trong khoảng 15 phút." | "Đồng bộ ngay" |
 | 17 | None of these | "Không có việc gì phải làm. Sao lưu gần nhất: {time}." and, once something came from another machine, " Nhận từ máy “{name}”: {time}." (the latest one) | — |
 
@@ -1662,10 +1663,11 @@ One thing at a time; when it is done, the next one shows. Machine names are the 
 ### What changes beside it
 - **The home page never waits for Google Drive.** The line reads the database, `sync-folder.txt` and the free disk space only: what the last run found is kept as a
   problem. Máy này reads the folder anyway and hands what it found to the line.
-- **"Đồng bộ ngay" does what the app does every 15 minutes**: the sync, then a backup when one is due, also when the sync failed. So one button answers every row.
+- **"Đồng bộ ngay" does what the app does every 15 minutes**: the sync, then a backup when one is due, also when the sync failed (not beside another sync: that one looks after its own). So one button answers every row.
 - **A backup is due** when none is dated today, or when the last try left a problem: a folder that came back is tried again by itself, not only the next day.
 - **An old backup that cannot be removed** leaves no problem: the new one is good, and the next backup tries again (it is logged). Else a good backup would count as failed, and a full one would be made every 15 minutes. The text
   of the folder problem is now "Không đọc hoặc ghi được thư mục sao lưu trong thư mục đồng bộ."
+- **Another folder or another name** ends the problems found with the old one; the next sync finds again what still holds.
 - **No key at all** on a machine that is set up: sync keeps it as a missing key of this machine, and the backup says "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải
   xong rồi thử lại; nếu vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ." instead of "bấm “Bật đồng bộ”", a button this machine does not have.
 - **A temporary folder that an antivirus still holds** never makes a backup or a restore fail, neither its own at the end nor an old one at the start: it is logged, and a later backup removes it.
@@ -1677,4 +1679,5 @@ The line has the same rules as Máy này (Pages without the PIN): no number, no 
 same, but every conflict is row 10. The home page asks for the login as before.
 
 ### Deferred
-An API for the line comes with the UI (Phase 9). Known limits: the 15 minutes hold in the real app only (development has no timer); a machine that has been silent for weeks is only seen by its date.
+An API for the line comes with the UI (Phase 9). Known limits: the 15 minutes hold in the real app only (development has no timer); a machine that has been silent for weeks is only seen by its date. After a rename because of a shared name, row 7 can
+show until the next backup if the backup met that name before any sync did. A second request to one machine, for a damaged file the owner then deletes, can leave row 15 out until its next bundle arrives.
