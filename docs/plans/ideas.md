@@ -8,12 +8,12 @@ here against the specs. Ideas only, no code (several are GPL or AGPL). Approved 
 An item leaves this file when it gets a spec, and the file goes when it is empty.
 
 ## Before real data (missing history cannot be filled in later)
-- **Full export that can be read back** (`portability`, L; Ryot): a versioned JSON of
-  everything, tested by rebuilding an empty vault. Was deferred; PRIVATE mode only.
-- **Possible duplicate transactions** (`finance`, S; Actual): same wallet, amount, direction
-  and near dates, as a list to look through; never merged by itself.
 - **Compare a wallet with its real balance** (`finance`, M; Actual): type the bank's balance on
   a date, see the difference and the entries behind it.
+
+## Later (owner, 2026-12-24: `simplify.md`, item 7)
+- **Full export that can be read back** (`portability`, L; Ryot): a versioned JSON of
+  everything, tested by rebuilding an empty vault. Was deferred; PRIVATE mode only.
 - **Image check** (`media`, M; Immich): which images are missing, damaged or not downloaded
   yet on this machine; read-only.
 

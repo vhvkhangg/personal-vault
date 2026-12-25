@@ -805,3 +805,92 @@ the browser's month field.
 Settled in review (Claude, 2026-12-13): a block per currency with a wallet row (balances
 show in an empty month); shares as text;
 "Chung" and months before 01/1900 without links; children's shares of the whole month.
+
+## Possible duplicates
+
+### What the owner gets
+A list to look through of transactions that may have been entered twice (on both machines the same evening, or today
+and again two days later). For each group the owner deletes the extra one, or says "Không trùng" and never sees that
+group again. The app never deletes or merges by itself.
+
+### How the owner uses it (admin)
+1. **Ghi hai lần**: Tài chính → Giao dịch shows the button "Có thể trùng (1)". The page has one group: 25/12/2026 · Chi ·
+   Tiền mặt · Ăn uống · 250 000 VND "Ăn tối", entered 25/12 at 19:40 on the desktop, and the same without a note, entered
+   at 22:15 on the laptop. "Xóa" on the second opens the usual delete page; confirmed, the list comes back without the group.
+2. **Mua thật hai lần**: coffee, 45 000 VND, each morning from 21/12 to 25/12, is one group of five. "Không trùng" once and it is
+   gone. The coffee of 26/12 brings back only what is near it: 26/12 with those of 23, 24 and 25/12.
+3. **Phí hằng tháng**, 65 000 VND on the 1st of each month: never listed, the dates are too far apart.
+4. **Rút tiền ghi hai kiểu**: Chuyển tiền "Ngân hàng A → Tiền mặt" 2 000 000 and, the same day, a Chi of 2 000 000 from
+   Ngân hàng A: one group, since the money left the wallet twice.
+5. **Bấm nhầm "Không trùng"**: open one of those transactions, untick "Không trùng", save; the group is back.
+
+### Which ones are listed
+- Two transactions are a **pair** when their dates are at most 3 days apart (`NEAR_DAYS`) and the same amount left the same
+  wallet in both, or came into the same wallet in both. Chi and the sending side of a transfer are money out; Thu and the
+  receiving side are money in. Two transfers are a pair only when both wallets are the same too (1 000 000 to
+  Tiết kiệm and 1 000 000 to Tiền mặt are two different moves).
+- Category and note are not compared: the second time they are often typed differently. The owner sees both.
+- A pair whose two transactions both carry the mark "Không trùng" is not listed. Pairs that share a transaction form one
+  **group**, so a habit is one press, not one per day.
+- Only visible entries (Slice 2) count: one of a wallet in the trash is neither listed nor counted. A closed wallet's are
+  listed: "Không trùng" works on them, deleting gives `WalletClosed`, which says what to do.
+- Groups newest first (by their newest transaction), and newest first inside a group (date, then id).
+
+### The mark
+- `LedgerEntry.not_duplicate` ("không trùng", default false), help text "Bỏ chọn để app hỏi lại giao dịch này có bị ghi hai lần
+  không.". A mark on the transaction, not a record of pairs: one more column that syncs like any other, no new
+  kind of record; the sync format stays (a machine with an older app asks to be updated first, as after any migration).
+- It answers for the transaction as it was: when its type, a wallet, an amount or the date changes to another value, the mark goes, even if
+  the same save sends it. A new note or category keeps it.
+- Known limit: two pairs marked separately on two machines before they synced stay hidden, although the four now lie near each other.
+  Choosing per field in a conflict takes the mark together with type, wallet and amounts, not with the date.
+
+### Reads and writes
+- `duplicates.duplicate_groups(*, mode)` → groups of `LedgerEntry`, from `selectors.ledger_rows`; computed on every view, nothing stored.
+- `services.mark_not_duplicates(entry_ids, *, mode)`: all or none, in one transaction; a missing or hidden id is `LedgerEntryNotFound`; one that
+  already has the mark is left as it is; through `save_record`. Allowed in a closed wallet: no balance changes.
+- `update_ledger_entry` takes the key `not_duplicate` (true or false; anything else `InvalidLedgerValue`) and applies the rule above.
+
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/ledger/duplicates` | `[{entries: […]}]`, each entry as in `/api/ledger` |
+| POST | `/api/ledger/not-duplicates` | `{entries: [ids]}` → 204; 404 when one is missing |
+
+An entry in the API gains `not_duplicate`; PATCH takes it.
+
+### Admin
+- **Button** on the ledger list, left of "Báo cáo tháng": "Có thể trùng (3)", the number of groups; "Có thể trùng" when there is none.
+- **Page** `ledgerentry/duplicates/`, title "Giao dịch có thể trùng". On top: "Các giao dịch cùng ví, cùng số tiền, cùng là tiền ra
+  hoặc cùng là tiền vào, cách nhau không quá 3 ngày. App chỉ liệt kê, không tự xóa hay gộp. Ghi hai lần thì bấm “Xóa” ở dòng thừa. Đúng là
+  hai lần khác nhau thì bấm “Không trùng”: nhóm đó không hiện lại nữa."
+- **Each group** is a table: Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · "Sửa", "Xóa"; under it the button "Không trùng". "Nhập
+  lúc" ("25/12/2026 19:40", Vietnam time) comes from the id, which holds the moment it was made. A date that another row
+  of the group has too reads "25/12/2026 (cùng ngày)".
+- "Xóa" is the existing delete page with its check for a newer version; after deleting, this list opens again, not the ledger.
+- "Không trùng" carries a token of the rows shown. When one of them changed or is gone, nothing is marked and the list opens with the newest version.
+- At most 50 groups at a time, the newest.
+- The change form shows the tick box "Không trùng" only when the mark is set; the add form never.
+
+| Case | Text |
+|:-|:-|
+| Nothing to show | Không có giao dịch nào có thể trùng. |
+| More than 50 groups | Đang hiện 50 nhóm mới nhất trong 63 nhóm. Xử lý xong nhóm nào thì nhóm cũ hơn hiện ra. |
+| Marked | Đã ghi là không trùng. Muốn app hỏi lại thì mở một giao dịch trong nhóm và bỏ chọn “Không trùng”. |
+| Changed meanwhile | Nhóm này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, nên chưa ghi gì. Đây là bản mới nhất: xem lại, rồi bấm “Không trùng” lần nữa nếu đúng. |
+
+### Privacy notes
+Works the same without the PIN, as all of finance. The address holds ids and fixed words only; logs hold nothing. Export: the mark is not in `ledger.md`.
+Canary: probes for the page, the button's count and both endpoints.
+
+### Tests (written first)
+The pair rule: 3 and 4 days apart, another wallet, amount or direction, transfer with transfer, transfer with Chi and with Thu, across currencies; groups
+that chain; a property test against comparing every pair; the mark hides, a new entry brings back only what is near it, each change that
+clears it and each that keeps it; trash and closed wallets; all or none; order; the API; the page with its texts, count, 50 groups, token, the way back
+after deleting; the walk-throughs; outbox and a round trip between two machines; canary; migration forward and back.
+
+### Decisions
+Owner, 2026-12-25: the mark is remembered, 3 days, transfers count, no warning on saving.
+Approach: Actual and Firefly III look for duplicates while importing a bank file and then merge or skip by themselves; everything here is typed by hand,
+so a list the owner decides on fits better. Rejected: a record per pair (a new synced kind for the same result), no mark at all (every
+habit would stay in the list for good), the same date only (misses what is typed again a day later), a warning on every save (a daily coffee
+would warn every day).

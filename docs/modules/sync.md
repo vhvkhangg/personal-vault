@@ -675,7 +675,7 @@ both versions; each row that differs has this machine's side chosen already. The
 | Account | platform, handle, ID, link |
 | Place | street, ward, province, country · latitude, longitude |
 | Wallet | currency, opening balance, first day |
-| Ledger entry | kind, wallet, amount, category, the other wallet, the amount it received |
+| Ledger entry | kind, wallet, amount, category, the other wallet, the amount it received, the mark “không trùng” |
 | Credit | role, character |
 | Article | link, site |
 
