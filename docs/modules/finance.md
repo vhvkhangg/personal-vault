@@ -943,7 +943,7 @@ kept, so the next one only looks at what came after. The app never changes a bal
   spoil the check made at noon, and a coffee of the morning entered late still completes it. A check typed on a later day is that day's closing balance: only the end of the day counts.
 - Entries of the day after the moment that agreed (the last such moment) are listed under "Khớp.", so an entry made twice there is seen, with its link "Có thể trùng".
 - Known limit: when another entry of the same day was entered between the check and the forgotten one, the check stays "Lệch"; the page then asks for a new check instead of offering an amount that is no longer right.
-- **Difference** = the balance typed − the app's at the end of that day.
+- **Difference** = the balance typed − the app's at the end of that day. When the check agrees it is 0 and the app's balance is the one of the moment that agreed.
 - A check dated before the wallet's `opened_on` (moved later since, or by the other machine) cannot be compared: it is listed as such and counts nowhere.
 - **The last one that agreed**, for a check: the newest other check before it (`checked_on`, then id) that agrees now. The transactions behind a difference are the
   wallet's own, dated from that check's day (the whole day) to this one's; with no such check, all of them up to this one's day.
@@ -984,7 +984,7 @@ deletes another half before they synced. Any other entry has "Xóa", the usual d
   each opens `wallet/<id>/checks/<check_id>/`, the same page with that check's result). Saving leads to the new check's page.
 - **Form**: Ngày (today) · Số dư thực tế · "Đối chiếu". Help texts: "Ngày bạn xem số dư. Không sau hôm nay."; "Số ngân hàng đang hiện, hoặc tiền mặt đếm được, ví dụ 1500000 (VND), 12.34
   (USD). Thẻ tín dụng hay khoản nợ: số âm, ví dụ -2000000 khi còn nợ 2 triệu. Không dùng dấu ngăn hàng nghìn."
-- **Result**: both figures and the text of the table below; when off, the hints, then the transactions, newest first (Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · Thao tác), at most 200 with
+- **Result**: the date, both figures (one when they agree) and the text of the table below; when off, the hints, then the transactions, newest first (Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · Thao tác), at most 200 with
   a link to the wallet's ledger for the rest (hints look at all). The hints are the same table with the column "Gợi ý". "Sửa", "Xóa" and "Ghi khoản còn thiếu" come back to this check once saved or deleted.
 - **"Ghi khoản còn thiếu"** opens the usual add form: this wallet, Thu when *d* > 0, Chi when *d* < 0, the amount, the check's date. The address carries the check's id, never the amount. Nothing is saved until the owner saves. Not shown for a closed wallet, nor when an entry of the check's own day was entered after it (below).
   Saving that form when the check agrees meanwhile (a second press, or a sync that brought the missing entry) is refused.
