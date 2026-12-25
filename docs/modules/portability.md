@@ -58,11 +58,11 @@ Xuất lúc 2026-11-26 14:05 (giờ Việt Nam) · 3 mục
 
 Columns:
 - **Truyện** (`fiction.md`): Tên · Tên khác · Định dạng · Quốc gia · Ngôn ngữ gốc · Năm
-  · Phát hành · Trạng thái (Muốn đọc…) · Tiến độ · Số chương · Tác giả (the visible
+  · Phát hành · Trạng thái (Muốn đọc…) · Tiến độ · Các lần đọc ([vault.md](vault.md) → Reading and watching runs) · Số chương · Tác giả (the visible
   credits; other roles as "Tên (Họa sĩ)") · Tag · Điểm (1–10)
   · Yêu thích (★) · Nhận xét.
 - **Phim** (`film.md`): Tên · Tên khác · Định dạng · Hình thức · Quốc gia · Ngôn ngữ gốc
-  · Năm · Phát hành · Trạng thái (Muốn xem…) · Tiến độ · Tập ("đã xem 8/12", empty for
+  · Năm · Phát hành · Trạng thái (Muốn xem…) · Tiến độ · Các lần xem · Tập ("đã xem 8/12", empty for
   none) · Đạo diễn · Diễn viên ("Tên (vai X)") · Người tham gia khác ("Tên (Biên
   kịch)") · Chuyển thể từ · Tag · Điểm · Yêu thích · Nhận xét. Not every episode.
 - A person, source story or tag that is hidden (NSFW) is left out of the row that names it.
@@ -166,7 +166,7 @@ adds `.md` files and Ghi chú.
 
 ### Columns
 The export's columns, so an exported table can come back, plus "NSFW";
-"Tập" (episodes) is not imported. Only "Tên" is required. Empty means unset.
+"Tập" (episodes) is not imported, and finished runs come in through a simpler column of their own. Only "Tên" is required. Empty means unset.
 
 | Column | Value | Example |
 |:---|:---|:---|
@@ -179,6 +179,7 @@ The export's columns, so an exported table can come back, plus "NSFW";
 | Phát hành | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn | Hoàn thành |
 | Trạng thái | Truyện: Muốn đọc, Đang đọc, Đã đọc, Tạm dừng, Bỏ dở · Phim: Muốn xem, Đang xem, Đã xem, Tạm dừng, Bỏ dở | Đã đọc |
 | Tiến độ | text, at most 50 characters | Extra 2 |
+| Lần đọc (Truyện), Lần xem (Phim) | finished runs separated by `;`: the end, or "bắt đầu → kết thúc" (`->` too), one side may be empty; dates as `2019`, `05/2019`, `12/05/2019` | 2019; 03/2024 → 05/2024 |
 | Số chương (Truyện) | whole number ≥ 0 | 1200 |
 | Tác giả (Truyện) | people separated by `;`; another role as "Tên (Họa sĩ)" or "Tên (Khác)" | Lâm Vân; Mộc Lan (Họa sĩ) |
 | Đạo diễn (Phim) | people separated by `;` | Trần Minh |
@@ -267,6 +268,8 @@ Phim rows.
 | Row: yes/no | "{Cột}: ghi ✓ nếu có, để trống nếu không (đang là “{v}”)." |
 | Row: reference | "{Cột}: không tìm thấy “{v}” trong danh sách." |
 | Row: Tiến độ | "Tiến độ: tối đa 50 ký tự." |
+| Row: run | "{Cột}: không đọc được “{v}”. Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay." |
+| Row: run reversed | "{Cột}: “{v}” có ngày bắt đầu sau ngày kết thúc." |
 | Row: role | "{Cột}: vai trò “{r}” không dùng ở đây; dùng: {labels}." |
 | Row: role missing (Người tham gia khác) | "{Cột}: ghi vai trò trong ngoặc, ví dụ “Đỗ An (Biên kịch)”; dùng: {labels}." |
 | Row: character too long | "Diễn viên: tên vai tối đa 100 ký tự." |
