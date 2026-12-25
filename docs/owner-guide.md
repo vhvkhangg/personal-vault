@@ -88,6 +88,20 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - App chỉ liệt kê, không tự xóa hay gộp. Hai máy chưa đồng bộ mà mỗi máy xóa một dòng khác nhau của
   cùng một nhóm thì sau khi đồng bộ app báo xung đột để chọn giữ dòng nào.
 
+### Đối chiếu ví với số dư thật
+
+- Ở **Tài chính → Ví**, bấm **Đối chiếu** ở dòng của ví. Nhập **Số dư thực tế** ngân hàng đang hiện (hoặc tiền mặt đếm được) rồi
+  bấm **Đối chiếu**. Thẻ tín dụng còn nợ 2 triệu thì nhập `-2000000`.
+- **Khớp** thì xong: danh sách ví ghi "Khớp đến 25/12/2026", lần sau chỉ phải xem các giao dịch từ ngày đó.
+- **Lệch** thì app cho biết lệch bao nhiêu, liệt kê các giao dịch kể từ lần khớp trước, và ở phần **Gợi ý** chỉ ra giao dịch nào
+  có thể ghi thừa, ghi ngược chiều (Chi thành Thu) hay đang nằm ở ví khác. Gợi ý chỉ là khả năng, nhìn lại rồi hãy sửa.
+- Quên ghi một khoản: bấm **Ghi khoản còn thiếu**. App điền sẵn ví, ngày và số tiền; chọn danh mục rồi lưu. Chưa bấm lưu thì
+  chưa có gì được ghi. Khoản này tính vào báo cáo tháng như mọi giao dịch.
+- Sửa hay xóa xong app quay lại lần đối chiếu và tự tính lại, không phải nhập lại số dư.
+- Nhập nhầm số dư: bấm **Xóa lần đối chiếu này** rồi nhập lại.
+- Sau này sửa một giao dịch cũ thì cột **Đối chiếu** có thể đổi từ "Khớp" thành "Lệch". Đó là dấu hiệu nên xem lại.
+- Dùng hai máy: đồng bộ cả hai trước khi đối chiếu, vì máy kia có thể còn giao dịch chưa gửi.
+
 ### Báo cáo tháng
 
 - Vào **Tài chính → Giao dịch → Báo cáo tháng** (có cả nút ở danh sách Ví). Chọn

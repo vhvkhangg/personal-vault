@@ -94,7 +94,7 @@ The visibility filter: [privacy.md](privacy.md).
 
 ## Sync records (Phase 5)
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
-reference rows, platforms, relationships, credits, finance categories, ledger entries,
+reference rows, platforms, relationships, credits, finance categories, ledger entries, wallet checks,
 collection items and images (a link has its own rev and
 leaves its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
 id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried

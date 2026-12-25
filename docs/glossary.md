@@ -29,6 +29,7 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Loại người | Person role (`PersonRole`) | Người sáng tác, Người của công chúng, Người quen, Chính tôi |
 | Chính tôi | Me (`PersonRole.ME`) | The owner as a Person |
 | Ví | Wallet | A finance account holding one currency |
+| Lần đối chiếu | Wallet check | The balance a wallet really had on a date, compared with the app's |
 | Giao dịch | Ledger entry | One income (Thu), expense (Chi) or transfer (Chuyển tiền) in a wallet |
 | Danh mục | Category | Finance category |
 | Tỷ giá | Exchange rate | Shown on a cross-currency transfer, derived from its two amounts |

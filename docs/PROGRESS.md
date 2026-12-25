@@ -40,7 +40,7 @@ session-start hook prints it every time.
   relationships, tags and tag groups, and several at once. Tried in a real browser with ledger entries: one and two changed in another tab, going back, deleting.
 - **Possible duplicate transactions, done** (2026-12-25, `finance.md` → Possible duplicates): the button "Có thể trùng (N)" on the ledger, "Xóa" and "Không trùng". Tried in a real browser: an entry
   typed twice, its twin deleted or changed in another tab, a daily coffee and a new one, a withdrawal entered in two ways, a monthly fee, taking the mark back, an empty ledger, a phone's width.
-- **Now**: comparing a wallet with its real balance (`finance.md` → Wallet checks), spec approved 2026-12-25; step: implementing (`docs/plans/wallet-checks-admin.md`; the core is built).
+- **Now**: comparing a wallet with its real balance (`finance.md` → Wallet checks), spec approved 2026-12-25; step: implementing (`docs/plans/wallet-checks-look.md`, the last part; the rest is built and tried in a browser).
   The full export and the image check come later (`simplify.md`, item 7).
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.

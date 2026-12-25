@@ -3,8 +3,8 @@
 Codex compared the module specs with Yamtrack, Ryot, Monica, Karakeep, Actual, Firefly III,
 FreshRSS, Miniflux, Immich, Khoj and SilverBullet (2026-12-21); Claude checked what exists
 here against the specs. Ideas only, no code (several are GPL or AGPL). Approved by the owner
-(2026-12-21): the first two groups after the sync and restore work (group 3 of
-`pre9-review.md`), each still with its own spec to approve; the rest where its heading says.
+(2026-12-21); the group to have before real data is built (2026-12-25 to 2026-12-26). Each still
+needs its own spec to approve, when its heading says.
 An item leaves this file when it gets a spec, and the file goes when it is empty.
 
 ## Later (owner, 2026-12-24: `simplify.md`, item 7)
