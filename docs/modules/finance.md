@@ -902,3 +902,142 @@ Approach: Actual and Firefly III look for duplicates while importing a bank file
 so a list the owner decides on fits better. Rejected: a record per pair (a new synced kind for the same result), no mark at all (every
 habit would stay in the list for good), the same date only (misses what is typed again a day later), a warning on every save (a daily coffee
 would warn every day).
+
+## Wallet checks
+
+### What the owner gets
+The owner types the balance a wallet really has (the bank app, the cash counted) on a date. The app says whether it agrees
+and, when it does not, by how much and which transactions since the last check that agreed may be the reason. Each check is
+kept, so the next one only looks at what came after. The app never changes a balance or a transaction by itself.
+
+### How the owner uses it (admin)
+1. **Khớp**: Tài chính → Ví → "Đối chiếu" in the row of Ngân hàng A. Ngày is today, 25/12/2026; Số dư thực tế `18300000`. "Khớp." The
+   wallet list now reads "Khớp đến 25/12/2026".
+2. **Lệch, ghi hai lần**: on 31/12 the bank shows 17 800 000, the app 17 550 000. The page says "Thực tế nhiều hơn app 250 000 VND…", lists what is
+   dated 25/12 to 31/12, and above it the Chi of 250 000 "Ăn tối": "Bỏ giao dịch này thì khớp…", with a link "Có thể trùng". The extra one deleted
+   there, the check reads "Khớp" when opened again: nothing to type a second time.
+3. **Quên ghi**: Tiền mặt has 37 000 less than the app. "Ghi khoản còn thiếu" opens the add form with Tiền mặt, Chi, 37000 and the check's date
+   filled in; the owner picks a category ("Khác" when unknown), changes the amount if only part of it is known, and saves. The check opens again: "Khớp".
+4. **Ghi ngược chiều**: a refund of 100 000 entered as Chi makes the app 200 000 too low; that transaction is pointed out: "Đổi chiều…".
+5. **Nhầm ví**: lunch paid by card, entered under Tiền mặt. Checking Ngân hàng A points it out: "Đang ghi ở ví khác…".
+6. **Thẻ tín dụng**: the bank says "dư nợ 2 000 000"; the owner types `-2000000`. Typed without the minus, the page asks whether it was meant.
+7. **Sửa giao dịch cũ**: a transaction of 20/12 changed in January: the check of 25/12 now reads "Lệch 50 000 VND (25/12/2026)" in the
+   wallet list, until the change is undone or a newer check agrees.
+
+### Model
+| Model | Kind | Fields |
+|:---|:---|:---|
+| `WalletCheck` (Lần đối chiếu) | A synced record with its own `rev`, as a ledger entry | `wallet` (FK `Wallet`, CASCADE), `checked_on` (date), `balance` (big int, minor units, may be negative), `rev` |
+
+- It stores only what the owner saw. Whether it agrees is **computed on every view**, never stored: an edit of an old transaction, a new opening balance or
+  what the other machine sends needs no update of a check and cannot leave a wrong "Khớp" behind.
+- It is added and deleted, never changed (a typing mistake: delete, type again), so two machines never edit the same one. No unique rule on
+  wallet and date: a check on each machine the same day is two true facts. The same balance typed again, when it is that wallet's newest check of that date, returns the one that exists.
+- Constraints: the balance range (`AMOUNT_LIMIT_MESSAGE`), the date range 01/01/1900–31/12/2100. A migration that only adds a table; the bundle format stays (a machine with
+  an older app asks to be updated first).
+
+### When a check agrees
+- The app's balance of a date = opening balance + every visible entry (Slice 2) up to and including that date.
+- **The day of the check**: a check typed on its own day (Vietnam time, from the moment in its id) is a figure from the middle of that day, and entries come before and after it. It agrees when its
+  balance equals the app's with that day's entries entered before the check, or after any of the ones entered later, in the order they were entered (their ids). A dinner entered in the evening does not
+  spoil the check made at noon, and a coffee of the morning entered late still completes it. A check typed on a later day is that day's closing balance: only the end of the day counts.
+- Entries of the day after the moment that agreed (the last such moment) are listed under "Khớp.", so an entry made twice there is seen, with its link "Có thể trùng".
+- Known limit: when another entry of the same day was entered between the check and the forgotten one, the check stays "Lệch"; the page then asks for a new check instead of offering an amount that is no longer right.
+- **Difference** = the balance typed − the app's at the end of that day.
+- A check dated before the wallet's `opened_on` (moved later since, or by the other machine) cannot be compared: it is listed as such and counts nowhere.
+- **The last one that agreed**, for a check: the newest other check before it (`checked_on`, then id) that agrees now. The transactions behind a difference are the
+  wallet's own, dated from that check's day (the whole day) to this one's; with no such check, all of them up to this one's day.
+
+### What is pointed out
+With *s* what an entry does to this wallet (money in is positive) and *d* the difference, each from the transactions above:
+| Rule | Text |
+|:---|:---|
+| −*s* = *d* | Bỏ giao dịch này thì khớp: có thể ghi thừa, nhầm ví, hoặc ngân hàng chưa tính. |
+| −2*s* = *d* | Đổi chiều giao dịch này (Chi thành Thu, hoặc ngược lại) thì khớp. A transfer: Đổi chiều giao dịch này (đổi chỗ hai ví, và hai số tiền nếu khác tiền tệ) thì khớp. |
+| an entry of the same dates that does not touch this wallet, in a wallet of the same currency, with *s* = *d* on one side | Đang ghi ở ví khác: chuyển sang ví này thì khớp. |
+
+The third rule looks at every wallet but this one, each side of a transfer included, and leaves out an entry that names this wallet. At most 20 hints (`HINT_LIMIT`), the newest.
+These are hints: several can fit by chance, and none may.
+
+An entry in a group of [possible duplicates](#possible-duplicates) has the link "Có thể trùng" (`ledgerentry/duplicates/?entry=<id>`: that page with this group only; no such group any more: the whole list) in place of "Xóa", here and in the list: its delete is safe when each machine
+deletes another half before they synced. Any other entry has "Xóa", the usual delete page. If each machine deletes a different entry that fits, the check reads "Lệch" again after the sync.
+
+### Reads and writes (`checks.py`, services)
+- `checks.wallet_checks(wallet_id, *, mode)`: every check with its result, newest first; `checks.latest_results(wallet_ids, *, mode)` for the wallet list and export;
+  `checks.check_detail(check_id, *, mode)`: the result, the last one that agreed, the transactions and the hints. All use one function that
+  compares, from `selectors.ledger_rows`; the number of queries does not grow with checks, wallets or entries.
+- `services.create_wallet_check(wallet_id, *, mode, now, balance, checked_on=None)` (default today) and `services.delete_wallet_check(check_id, *, mode)`, through `insert_record` and `delete_record`.
+- A closed wallet can be checked and its checks deleted: no balance changes. A wallet in the trash is 404 and its checks show nowhere. Checks do not stop
+  a wallet without entries from being deleted; they go with it.
+
+| Method | Path | Purpose |
+|:---|:---|:---|
+| GET | `/api/wallets/{id}/checks` | `[{id, checked_on, balance, state, ledger_balance, difference}]`, newest first; `state` is `matched`, `off` or `before_start` (then the last two are null) |
+| POST | `/api/wallets/{id}/checks` | `{balance, checked_on}` → 201, as below |
+| GET | `/api/wallets/{id}/checks/{check_id}` | The check, `since` (`{id, checked_on}` of the last one that agreed, or null), `entries` (the newest 200, as in `/api/ledger`; when `matched`, those of its day after the moment that agreed), `entry_count` (all of them) and `hints` (`[{entry, reason}]`, `reason` `extra`, `wrong_way` or `other_wallet`). Hints only when `off`; `before_start` has neither |
+| DELETE | `/api/wallets/{id}/checks/{check_id}` | 204. A check of another wallet is 404, here as above |
+
+### Admin
+- **Wallet list**: a column "Đối chiếu" after "Số dư": "Khớp đến 25/12/2026", "Lệch 50 000 VND (25/12/2026)" (the amount without a sign), or "Đối chiếu" when there is none; always the link to the page.
+  It shows the newest check that can be compared. The wallet's change page has the same link.
+- **Page** `wallet/<id>/checks/`, title "Đối chiếu ví": the wallet's name and today's balance in the app, the form, the result of the newest check, then "Các lần đối chiếu" (Ngày · Số dư thực tế · Kết quả;
+  each opens `wallet/<id>/checks/<check_id>/`, the same page with that check's result). Saving leads to the new check's page.
+- **Form**: Ngày (today) · Số dư thực tế · "Đối chiếu". Help texts: "Ngày bạn xem số dư. Không sau hôm nay."; "Số ngân hàng đang hiện, hoặc tiền mặt đếm được, ví dụ 1500000 (VND), 12.34
+  (USD). Thẻ tín dụng hay khoản nợ: số âm, ví dụ -2000000 khi còn nợ 2 triệu. Không dùng dấu ngăn hàng nghìn."
+- **Result**: both figures and the text of the table below; when off, the hints, then the transactions, newest first (Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · Thao tác), at most 200 with
+  a link to the wallet's ledger for the rest (hints look at all). The hints are the same table with the column "Gợi ý". "Sửa", "Xóa" and "Ghi khoản còn thiếu" come back to this check once saved or deleted.
+- **"Ghi khoản còn thiếu"** opens the usual add form: this wallet, Thu when *d* > 0, Chi when *d* < 0, the amount, the check's date. The address carries the check's id, never the amount. Nothing is saved until the owner saves. Not shown for a closed wallet, nor when an entry of the check's own day was entered after it (below).
+  Saving that form when the check agrees meanwhile (a second press, or a sync that brought the missing entry) is refused.
+- **"Xóa lần đối chiếu này"**: a button on the result, at once (two numbers, quick to type again).
+
+| Case | Text |
+|:---|:---|
+| Agrees | Khớp. |
+| Agrees, with later entries of that day | Giao dịch cùng ngày ghi sau lúc khớp (then the list) |
+| The add form, the check agrees meanwhile | Lần đối chiếu này đã khớp nên chưa ghi gì: có thể khoản này vừa được ghi hoặc đồng bộ về. Vẫn muốn ghi thì vào Giao dịch → Thêm. |
+| *d* > 0 | Thực tế nhiều hơn app 250 000 VND: có thể thiếu một khoản thu, hoặc một khoản chi bị ghi thừa. |
+| *d* < 0 | Thực tế ít hơn app 37 000 VND: có thể thiếu một khoản chi, hoặc một khoản thu bị ghi thừa. |
+| Under both | Dùng hai máy thì đồng bộ cả hai trước: máy kia có thể còn giao dịch chưa gửi. |
+| The figure typed is positive and the app's is the same below zero | Số vừa nhập đúng bằng số dư trong app nhưng ngược dấu. Thẻ tín dụng hay khoản nợ thì nhập số âm: xóa lần này rồi nhập lại. |
+| Off, typed on its own day, and an entry of that day was entered after it | Có giao dịch cùng ngày được ghi sau lần đối chiếu này nên số lệch có thể không còn đúng. Xem lại số dư thực tế rồi đối chiếu lại. |
+| Off, a newer check agrees | Lần đối chiếu ngày 31/12/2026 sau đó đã khớp, nên có thể bỏ qua lần này. |
+| List, after one that agreed | Giao dịch từ lần khớp ngày 25/12/2026 đến 31/12/2026 |
+| List, none agreed before | Chưa có lần nào khớp trước đó, nên đây là mọi giao dịch của ví đến ngày đó. Số dư đầu là 1 500 000 VND: kiểm tra cả số này. ("Số dư đầu" links to the wallet) |
+| More than 200 | Đang hiện 200 giao dịch mới nhất trong 340. ("Xem tất cả" links to the wallet's ledger) |
+| More than 20 hints | Đang hiện 20 gợi ý mới nhất. |
+| No transaction in between | Không có giao dịch nào trong khoảng này. |
+| Before the wallet's start | Ngày này trước ngày bắt đầu của ví nên không so được. |
+| Closed wallet, off | Ví đã đóng: bỏ chọn "Đã đóng" ở ví rồi mới ghi, sửa hay xóa giao dịch của ví. (`WalletClosed`) |
+| No check yet | Chưa đối chiếu lần nào. |
+| Deleted | Đã xóa lần đối chiếu. |
+| Balance missing or badly typed (`InvalidWalletAmount`), too large (`FinanceAmountOutOfRange`) | the texts of Slice 1 |
+| `InvalidCheckDate` (after today, or not a date) | Ngày đối chiếu không được sau hôm nay. |
+| `CheckBeforeWalletStart` | Ngày đối chiếu không được trước ngày bắt đầu của ví. Chọn ngày sau, hoặc sửa ngày bắt đầu của ví. |
+| `WalletCheckNotFound` | Không tìm thấy. |
+
+### Export
+`wallets.md` gains "Đối chiếu gần nhất" after "Số dư": "Khớp 2026-12-25" or "Lệch 50000 VND 2026-12-25" with the difference's sign, empty when there is none.
+
+### Sync
+Checks travel as credits do. A wallet without entries deleted for good on one machine while the other added a check: a conflict on both, answered as any other; nothing is lost silently.
+
+### Privacy notes
+Works the same without the PIN, as all of finance. The address holds ids and fixed words only; logs hold nothing; `WalletCheck.__str__` returns the id. Sync: "Lần đối chiếu" in the label map, its balance
+shown as an amount. Canary: probes for both pages, the wallet list's column, the prefilled add form and every endpoint.
+
+### Tests (written first)
+Agreement: the moment of the check and any later one of its day, a check typed on a later day, entry order, transfers both ways and across currencies, negative balances, a trashed wallet, `opened_on` itself and before it; a property test
+against adding up by hand; an edit, a deletion and a new opening balance change an old result; the last one that agreed, and none; each hint and its near misses; the same check twice; refusals; closed wallet;
+number of queries; the API; the pages with every text, the way back, 200 rows; the walk-throughs; export; outbox, and a round trip between two machines: a check made before the other's
+entries arrive, checks on both the same day, the missing entry added on both, a wallet deleted there; canary; migration forward and back.
+
+### Deferred
+A reminder to check, a check of several wallets at once, bank statement import: when the owner asks.
+
+### Decisions
+Owner, 2026-12-25: checks are remembered; the prefilled "Ghi khoản còn thiếu", which counts in the monthly report as any entry; the hint about another wallet; an old check that stops agreeing
+shows in the column only, with no warning on saving.
+Approach: Beancount keeps the figure seen as a fact of its own and compares it again on every run; that fits here, where old transactions can change on two machines. Actual and Firefly III have the
+owner tick off each transaction against the bank, then lock them or add a correcting transaction by themselves; rejected: hundreds of ticks a month by hand, a new version of every
+ticked transaction to sync, and a booking the owner did not make. Rejected too: storing nothing (every difference would list the wallet's whole history again), storing "khớp" as a mark (an old edit
+would make it untrue).

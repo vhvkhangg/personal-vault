@@ -7,10 +7,6 @@ here against the specs. Ideas only, no code (several are GPL or AGPL). Approved 
 `pre9-review.md`), each still with its own spec to approve; the rest where its heading says.
 An item leaves this file when it gets a spec, and the file goes when it is empty.
 
-## Before real data (missing history cannot be filled in later)
-- **Compare a wallet with its real balance** (`finance`, M; Actual): type the bank's balance on
-  a date, see the difference and the entries behind it.
-
 ## Later (owner, 2026-12-24: `simplify.md`, item 7)
 - **Full export that can be read back** (`portability`, L; Ryot): a versioned JSON of
   everything, tested by rebuilding an empty vault. Was deferred; PRIVATE mode only.
