@@ -508,7 +508,7 @@ One rule in the selectors (`_apart_from_nsfw`, `vault.records_apart_from_nsfw`) 
 
 Decisions (owner, 2026-12-01): applying and the conflict queue are slice 4, resolving
 conflicts slice 5 (keep this machine's version or take the other's, for the whole record;
-per field later if needed), backups slice 6, the real run slice 8; automatic sync at start
+per field since 2026-12-25), backups slice 6, the real run slice 8; automatic sync at start
 and every 15 minutes in the real app process, never in development or tests; the queue
 keeps the other machine's version in the database until resolved; the second machine
 starts empty (records made separately on both before the first sync would become
@@ -689,6 +689,7 @@ both versions; each row that differs has this machine's side chosen already. The
   ("Chưa lưu được: Lấy hết các mục ra trước khi đổi dấu NSFW của bộ sưu tập."). Else its items would show nowhere.
 - The form must say a side for every choice the page offered and no other, or it is a stale page.
 - After a refusal other than a stale page, the page shows the owner's choices again, not the first ones: the address then names the fields chosen from the other machine, never a value.
+  Above the table it then says only "Đây là các lựa chọn vừa rồi của bạn. Đổi chỗ cần sửa rồi bấm “Lưu lựa chọn”."
 
 | Case | Text |
 |:-|:-|
@@ -697,6 +698,7 @@ both versions; each row that differs has this machine's side chosen already. The
 | A link not here, a clash, data this app does not read | the texts of "Lấy bản máy kia" (Messages) |
 
 **Privacy.** As for the two buttons: without the PIN only a conflict that touches no NSFW entry can be opened or settled; a hidden id is 404. The checks run in the mode of the request, so a refusal tells nothing of what is hidden.
+A page made with the PIN saves nothing by field after the PIN ended: the PIN page opens and leads back to the conflict ([privacy.md](../privacy.md) → Django admin).
 The form and the address hold names of fields and "here" / "there", never a value.
 
 Left as they are: a link to something in the trash, a ward merged since, a film without episodes that gets some. Nothing is lost: a link to something in the trash is kept and shows again once that is restored.

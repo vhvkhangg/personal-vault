@@ -62,7 +62,7 @@ flowchart TD
 - Delete on one side and edit on the other is a conflict.
 - An NSFW mark is just a field change and follows the same rule.
 - The conflict screen shows both versions field by field; the owner keeps this
-  machine's version or takes the other's (whole record; per field later if needed),
+  machine's version or takes the other's (whole record, or per field),
   which becomes a new local write sent based on the other machine's rev
   ([modules/sync.md](modules/sync.md) → Slice 5).
 

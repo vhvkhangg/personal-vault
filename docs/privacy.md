@@ -110,7 +110,7 @@ Special cases:
 Admin is the only UI until Phase 9. After the login every page opens without the PIN and shows everything but NSFW (owner, 2026-12-23).
 "Mở NSFW" in the header asks for the PIN; until "Đóng NSFW" or the 10 minutes, entry pages also show NSFW entries, with the box, column
 and filter "NSFW".
-- An add or change page carries the mode it was made in (`pv_mode`). Made with the PIN and saved after it ended: nothing is saved and the PIN page
+- An add or change page, and a conflict's "Lưu lựa chọn", carries the mode it was made in (`pv_mode`). Made with the PIN and saved after it ended: nothing is saved and the PIN page
   opens. Made without the PIN and saved with it open: handled without it, so what the page did not show stays as it is.
 - Lists take only the filters they offer; the history page names the changed fields only with the PIN.
 - "Các hành động gần đây" lists ids only, in both modes.

@@ -1,6 +1,6 @@
 # Taking an old version back
 
-**Goal.** On the page of S9a that shows one record then and now, "Lấy lại" puts the old content back into a record that is still here (the trash included), with a choice per row. Comes after `pick-fields.md` is on `main` and uses its rows,
+**Goal.** On the page of S9a that shows one record then and now, "Lấy lại" puts the old content back into a record that is still here (the trash included), with a choice per row. It uses the rows of the choice per field in a conflict (built 2026-12-25),
 `with_fields_of`, `check_edited` and `_rows.html`.
 
 **Read:** `docs/modules/sync.md` → "Looking into a backup (S9a)", "Taking an old version back (S9b)", "Choosing per field"; `docs/privacy.md` → "Mode of a request"; `.claude/rules/*.md`. Code: `sync/old_versions.py`, `sync/admin_old_versions.py`,

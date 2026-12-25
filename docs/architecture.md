@@ -73,7 +73,7 @@ flowchart BT
   The exceptions are named, each with its reason, in `ALLOWED_NAMES` of
   `backend/tests/test_architecture.py`: the shared base records and enums of
   `vault.models`, the shared schemas and admin kit, the registries (`vault.kinds`,
-  `vault.index_hooks`, `vault.record_checks`,
+  `vault.index_hooks`, `vault.record_checks`, `sync.hooks`,
   `assistant.entry_sources`, the portability exporters and importers) and
   `people.imports` (the credit columns of the CSV/JSON import,
   [modules/portability.md](modules/portability.md)).

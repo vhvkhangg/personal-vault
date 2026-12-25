@@ -88,6 +88,10 @@ external system. A file past ~400 lines becomes a package (`people` has
   model gets its Vietnamese name in `RECORD_LABELS` (`vault/selectors/outbox.py`).
 - A check that a received row must pass beyond its constraints (finance's category
   flow) registers with `vault.record_checks.register` and raises `IntegrityError`.
+- In a conflict the owner picks a side per field ([modules/sync.md](modules/sync.md) → Choosing per field). Fields that
+  say something only together (an amount and its wallet) register with `sync.hooks.register_together`; a rule of the
+  services that a mixed version could break registers with `vault.record_checks.register_edit`, or the record gets its
+  reason in `NO_EDIT_CHECK` of `backend/tests/test_architecture.py`.
 - Optional registries in `AppConfig.ready()`: a RAG chunk source
   (`assistant.entry_sources.register`, in `chunk_sources.py`, which reads only the
   entry's own records, like a search source) and an importer

@@ -340,8 +340,9 @@ Ví dụ: anh sửa điểm của cùng một truyện trên laptop (8) và trê
 hai máy kịp đồng bộ. App không tự chọn hộ anh.
 
 1. Admin → **Đồng bộ → Xung đột**: mở dòng đó, app hiện hai bản cạnh nhau.
-2. Bấm **Giữ bản máy này** hoặc **Lấy bản máy kia**. Lựa chọn có hiệu lực ngay ở máy
-   này; lần đồng bộ tới, máy kia tự đóng xung đột của nó.
+2. Mỗi chỗ khác nhau đã chọn sẵn bản của máy đang dùng. Đổi chỗ anh muốn rồi bấm **Lưu lựa chọn**, ví dụ
+   lấy điểm bên này, nhận xét bên kia. Muốn lấy nguyên một bản thì bấm **Giữ bản máy này** hoặc
+   **Lấy bản máy kia**. Lựa chọn có hiệu lực ngay ở máy này; lần đồng bộ tới, máy kia tự đóng xung đột của nó.
    Trong lúc chờ anh chọn, bản ở máy này giữ nguyên.
 3. Nếu lựa chọn đó xóa hẳn một bản ghi, app hỏi lại một lần, vì xóa là xóa trên cả hai
    máy.
