@@ -8,8 +8,6 @@ here against the specs. Ideas only, no code (several are GPL or AGPL). Approved 
 An item leaves this file when it gets a spec, and the file goes when it is empty.
 
 ## Before real data (missing history cannot be filled in later)
-- **Unknown watch date** (`film`, S; Yamtrack): an episode can be watched with no date; today
-  a missing date becomes today, also for a whole season.
 - **Reading and watching runs** (`Work`, M; Yamtrack): each reread or rewatch keeps its own
   dates and note.
 - **Full export that can be read back** (`portability`, L; Ryot): a versioned JSON of
@@ -41,6 +39,8 @@ An item leaves this file when it gets a spec, and the file goes when it is empty
   the sentence around each backlink (M; SilverBullet); jump to a page, recent ones first (S;
   SilverBullet); saved news searches (S; FreshRSS); sync status that says the next safe step
   (S; Actual; most of the texts exist).
+- A date the API gets as a number is read as a day (0 becomes 1/1/1970) in `film`, `finance` and
+  `people`: accept only `YYYY-MM-DD`, in one shared type (S; Codex, 2026-12-25).
 
 ## With the journal (Phase 10)
 - One event shared by several people (M; Monica).

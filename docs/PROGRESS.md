@@ -33,8 +33,8 @@ session-start hook prints it every time.
      pages, a conflict hidden without the PIN; taking back with every row on "Bây giờ", from the trash, with a new NSFW mark, and with the PIN closed meanwhile;
   5. S10, one status line: **done** (2026-12-25, `sync.md` → One status line). Tried in a real browser: not turned on, no backup today, changes waiting, the folder gone and back with one press, a bundle that
      cannot be used, asked for and answered, conflicts without and with the PIN, a phone's width. The sample files (A9) wait until just before real use.
-- **Now: unknown watch date** (`film.md` → Unknown watch date; plan `docs/plans/unknown-watch-date.md`): spec approved (owner, 2026-12-25), implementing.
-- **Next**: the other ideas to have before real data (`docs/plans/ideas.md`: reading and watching runs first), a spec for the owner first.
+- **Unknown watch date, done** (2026-12-25, `film.md` → Unknown watch date), the first of the ideas to have before real data. Tried in a real browser through the API and on the film's admin page.
+- **Next**: the other ideas to have before real data (`docs/plans/ideas.md`), reading and watching runs first, a spec for the owner first; it asks again about a date known only to the year and about the watch date of a film without episodes.
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.

@@ -26,7 +26,7 @@ while a conflict is open, the NSFW mark as it is now, and each module's rules. B
 **Conditions for 2** (Codex): the public key is written nowhere (whoever has it can make a valid file); a file name gives nothing of the key away; "a later bundle was
 seen, then vanished" stays known; Windows can store 13 such keys, not 15.
 
-In `ideas.md`, unknown watch date and reading runs stay before real use: that history cannot be filled in later.
+In `ideas.md`, reading runs stay before real use: that history cannot be filled in later.
 
 ## Keep, and why
 - **Replaying this machine's own bundles after a restore** (about 600 code, 3,000 tests, E). Without it 24 cases looked fine, but two ordinary ones broke (V, run): Drive

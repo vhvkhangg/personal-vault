@@ -89,6 +89,12 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   để xem các giao dịch đó trong tháng; bấm một tháng trong bảng 12 tháng để mở báo cáo
   tháng đó.
 
+### Phim: số tập đã xem
+
+- Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập và đã xem bao nhiêu, ví dụ "Mùa 1: 12 tập, đã
+  xem 10 (4 tập không rõ ngày)". "Không rõ ngày" là tập đã xem mà không nhớ xem hôm nào; app không tự điền ngày thay anh.
+- Thêm tập và đánh dấu đã xem phải chờ giao diện mới.
+
 ### Ghi chú
 
 - Vào **Ghi chú → Thêm**. Nhập **Tiêu đề** (bắt buộc, ví dụ "Cách pha cà phê phin") và
