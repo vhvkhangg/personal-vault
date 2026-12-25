@@ -33,6 +33,7 @@ from apps.collection.models import Collection, CollectionItem
 from apps.fiction.models import Fiction
 from apps.fiction.services import update_fiction
 from apps.film.models import Film
+from apps.finance.models import WalletCheck
 from apps.media.models import Media
 from apps.people.models import (
     ACCOUNT_EXISTS_MESSAGE,
@@ -291,6 +292,8 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     ],
     "finance_ledger_duplicates": lambda f: [
         ("/admin/finance/ledgerentry/duplicates/", None),
+        (f"/admin/finance/ledgerentry/duplicates/?entry={f.private_ids[0]}", None),
+        (f"/admin/finance/ledgerentry/duplicates/?entry={f.missing_id}", None),
         (
             "/admin/finance/ledgerentry/duplicates/",
             {"entries": str(f.private_ids[0]), "pv_state": "wrong"},
@@ -302,6 +305,13 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
         ),
         ("/admin/finance/ledgerentry/duplicates/", None),
     ],
+    "finance_wallet_checks": lambda f: [
+        (f"/admin/finance/wallet/{f.public_wallet}/checks/", None),
+        (f"/admin/finance/wallet/{f.public_wallet}/checks/", {"balance": "bad"}),
+        (f"/admin/finance/wallet/{f.private_ids[0]}/checks/", None),
+        (f"/admin/finance/wallet/{f.missing_id}/checks/", None),
+    ],
+    "finance_wallet_check": lambda f: _wallet_check_asks(f),
     "people_check": lambda _: [
         (CHECK, None),
         (CHECK, {"text": "https://www.tiktok.com/@synthetic_nobody", "platform": ""}),
@@ -493,11 +503,13 @@ def test_a_custom_admin_page_hides_nsfw_without_the_pin(
         for leak in _leaks(text, ask, secrets)
     ] == []
     unknown = str(fixtures.missing_id)
-    by_path = {ask[0]: answer for ask, answer in zip(asks, answers, strict=True)}
-    for path, (status, text) in by_path.items():
+    by_request = {
+        (ask[0], ask[1] is not None): answer for ask, answer in zip(asks, answers, strict=True)
+    }
+    for (path, is_post), (status, text) in by_request.items():
         for pk in fixtures.private_ids:
             if str(pk) in path:
-                expected_status, expected = by_path[path.replace(str(pk), unknown)]
+                expected_status, expected = by_request[(path.replace(str(pk), unknown), is_post)]
                 assert (status, text.replace(str(pk), unknown)) == (expected_status, expected)
     same = [
         (ask, answer)
@@ -788,3 +800,70 @@ def test_ledger_duplicates_page_and_button_show_the_group(
     groups = api_response.json()
     assert len(groups) == 1
     assert len(groups[0]["entries"]) == 2
+
+
+def _public_wallet_check_id(fixtures: Fixtures) -> UUID:
+    assert fixtures.public_wallet is not None
+    check_id = (
+        WalletCheck.objects.filter(wallet_id=fixtures.public_wallet)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    assert check_id is not None
+    return check_id
+
+
+def _wallet_check_asks(fixtures: Fixtures) -> list[Ask]:
+    check_id = _public_wallet_check_id(fixtures)
+    return [
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/{check_id}/", None),
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/{fixtures.private_ids[0]}/", None),
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/{fixtures.missing_id}/", None),
+        (f"/admin/finance/wallet/{fixtures.private_ids[0]}/checks/{check_id}/", None),
+        (f"/admin/finance/wallet/{fixtures.missing_id}/checks/{check_id}/", None),
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/{fixtures.private_ids[0]}/", {}),
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/{fixtures.missing_id}/", {}),
+    ]
+
+
+@pytest.mark.django_db
+def test_wallet_checks_pages_list_column_and_prefilled_form_hide_nsfw(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    check_id = _public_wallet_check_id(fixtures)
+    asks: list[Ask] = [
+        ("/admin/finance/wallet/", None),
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/", None),
+        (f"/admin/finance/wallet/{fixtures.public_wallet}/checks/{check_id}/", None),
+        (f"/admin/finance/ledgerentry/add/?check={check_id}", None),
+        (f"/admin/finance/ledgerentry/add/?check={fixtures.private_ids[0]}", None),
+        (f"/admin/finance/ledgerentry/add/?check={fixtures.missing_id}", None),
+    ]
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+
+    # Positive controls: wallet list column, both check pages, and prefilled add form.
+    assert answers[0][0] == 200
+    assert "Lệch 45 000 VND" in answers[0][1]
+    for status, html in answers[1:3]:
+        assert status == 200
+        assert "Thực tế ít hơn app 45 000 VND" in html
+        assert "Ghi khoản còn thiếu" in html
+        assert "Đang ghi ở ví khác" in html
+        assert "Có thể trùng" in html
+    assert answers[3][0] == 200
+    assert 'value="45000"' in answers[3][1]
+    assert str(fixtures.public_wallet) in answers[3][1]
+
+    # Private id on ?check= behaves identically to an unknown id.
+    unknown = str(fixtures.missing_id)
+    assert (answers[4][0], answers[4][1].replace(str(fixtures.private_ids[0]), unknown)) == (
+        answers[5][0],
+        answers[5][1],
+    )
+    _check_same_without_hidden(owner, asks, answers, fixtures)

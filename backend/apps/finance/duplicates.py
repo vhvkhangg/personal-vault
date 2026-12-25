@@ -164,13 +164,20 @@ def count_duplicate_groups(*, mode: PrivacyMode) -> int:
     return len(_duplicate_id_groups(mode=mode))
 
 
+def grouped_ids(*, mode: PrivacyMode) -> set[UUID]:
+    return {entry_id for group in _duplicate_id_groups(mode=mode) for entry_id in group}
+
+
 def duplicate_group_for(entry_id: UUID, *, mode: PrivacyMode) -> tuple[LedgerEntry, ...]:
     """Return the rows of the duplicate group holding `entry_id`, or an empty tuple."""
     with transaction.atomic(savepoint=False):
         group = next((ids for ids in _duplicate_id_groups(mode=mode) if entry_id in ids), None)
         if group is None:
             return ()
-        by_id = selectors.ledger_rows(mode=mode).in_bulk(group)
+        by_id = selectors.with_ledger_wallet_names(
+            selectors.ledger_rows(mode=mode),
+            mode=mode,
+        ).in_bulk(group)
     return tuple(by_id[pk] for pk in group)
 
 

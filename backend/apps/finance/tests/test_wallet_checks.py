@@ -979,33 +979,41 @@ def test_create_wallet_check_defaults_to_today_in_vietnam_time_and_records_every
     assert str(default_day) == str(default_day.pk)
     assert SyncChange.objects.filter(entity="finance.walletcheck").count() == 1
 
-    # Same day: noon check agrees (100k), evening Chi 20k entered, owner types 100k again ->
-    # second check is inserted (off by 20k) while the noon check stays matched.
-    real_now = datetime.now(tz=UTC)
-    today = timezone.localdate(real_now)
-    same_day_wallet = make_wallet("Ví trong ngày", opened_on=START, opening_balance="100000")
-    noon = services.create_wallet_check(
-        same_day_wallet.pk, mode=PUBLIC, now=real_now, balance="100000", checked_on=today
+    # Typing the same figure twice through the service still inserts two checks and outbox rows.
+    second_call = services.create_wallet_check(
+        wallet.pk, mode=PUBLIC, now=NOW, balance="100000", checked_on=DAY
     )
-    services.create_ledger_entry(
-        mode=PUBLIC,
-        now=real_now,
-        flow=LedgerFlow.EXPENSE,
-        wallet_id=same_day_wallet.pk,
-        category_id=expense.pk,
-        amount="20000",
-        occurred_on=today,
-    )
-    evening = services.create_wallet_check(
-        same_day_wallet.pk, mode=PUBLIC, now=real_now, balance="100000", checked_on=today
-    )
-    assert evening.pk != noon.pk
-    assert WalletCheck.objects.filter(wallet=same_day_wallet).count() == 2
+    assert second_call.pk != default_day.pk
+    assert WalletCheck.objects.filter(wallet=wallet).count() == 2
     assert (
         SyncChange.objects.filter(
-            entity="finance.walletcheck", entity_id__in=[noon.pk, evening.pk]
+            entity="finance.walletcheck", entity_id__in=[default_day.pk, second_call.pk]
         ).count()
         == 2
+    )
+
+    # Same day (fixed Vietnam-time moments): noon check agrees (100k), evening Chi 20k entered,
+    # second check of 100k is off by 20k while the noon check stays matched.
+    same_day_wallet = make_wallet("Ví trong ngày", opened_on=START, opening_balance="100000")
+    noon = _make_raw_check(
+        same_day_wallet,
+        checked_on=DAY,
+        balance=100_000,
+        check_id=uuid7_at(datetime(2026, 12, 13, 5, 0, tzinfo=UTC), 1),
+    )
+    _make_raw_entry(
+        entry_id=uuid7_at(datetime(2026, 12, 13, 11, 0, tzinfo=UTC), 2),
+        flow=LedgerFlow.EXPENSE,
+        wallet=same_day_wallet,
+        category=expense,
+        amount=20_000,
+        occurred_on=DAY,
+    )
+    evening = _make_raw_check(
+        same_day_wallet,
+        checked_on=DAY,
+        balance=100_000,
+        check_id=uuid7_at(datetime(2026, 12, 13, 12, 0, tzinfo=UTC), 3),
     )
     same_day_results = {
         r.check.pk: r for r in checks.wallet_checks(same_day_wallet.pk, mode=PUBLIC)
@@ -1021,22 +1029,18 @@ def test_create_wallet_check_defaults_to_today_in_vietnam_time_and_records_every
     ) == (CheckState.OFF, 80_000, 20_000)
 
     # Next day for that date: noon check made on `yesterday` agrees (100k), evening Chi 20k entered,
-    # owner types 100k again the next day (`today`) for `yesterday` -> second check is off by 20k
-    # while the first stays matched.
-    yesterday = today - timedelta(days=1)
+    # owner types 100k again later for `yesterday` -> second check is off by 20k while the first
+    # stays matched.
+    yesterday = date(2026, 6, 12)
     next_day_wallet = make_wallet("Ví hôm sau", opened_on=START, opening_balance="100000")
     first_yday = _make_raw_check(
         next_day_wallet,
         checked_on=yesterday,
         balance=100_000,
-        check_id=uuid7_at(
-            datetime(yesterday.year, yesterday.month, yesterday.day, 5, 0, tzinfo=UTC), 1
-        ),
+        check_id=uuid7_at(datetime(2026, 6, 12, 5, 0, tzinfo=UTC), 1),
     )
     _make_raw_entry(
-        entry_id=uuid7_at(
-            datetime(yesterday.year, yesterday.month, yesterday.day, 11, 0, tzinfo=UTC), 2
-        ),
+        entry_id=uuid7_at(datetime(2026, 6, 12, 11, 0, tzinfo=UTC), 2),
         flow=LedgerFlow.EXPENSE,
         wallet=next_day_wallet,
         category=expense,
@@ -1044,7 +1048,7 @@ def test_create_wallet_check_defaults_to_today_in_vietnam_time_and_records_every
         occurred_on=yesterday,
     )
     second_yday = services.create_wallet_check(
-        next_day_wallet.pk, mode=PUBLIC, now=real_now, balance="100000", checked_on=yesterday
+        next_day_wallet.pk, mode=PUBLIC, now=NOW, balance="100000", checked_on=yesterday
     )
     assert second_yday.pk != first_yday.pk
     assert WalletCheck.objects.filter(wallet=next_day_wallet).count() == 2

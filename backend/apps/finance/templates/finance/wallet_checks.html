@@ -1,0 +1,120 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='finance' %}">Tài chính</a></li>
+    <li><a href="{% url 'admin:finance_wallet_changelist' %}">Ví</a></li>
+    <li><a href="{% url 'admin:finance_wallet_change' wallet.pk %}">{{ wallet_name }}</a></li>
+    <li aria-current="page">Đối chiếu ví</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+  <p><strong>{{ wallet_name }}</strong> · Số dư trong app: <strong>{{ wallet_balance }}</strong></p>
+
+  {% if can_change %}
+    <section style="margin-bottom: 2rem;">
+      <form method="post" action="{% url 'admin:finance_wallet_checks' wallet.pk %}">
+        {% csrf_token %}
+        {{ form.non_field_errors }}
+        <fieldset class="module aligned">
+          {% for field in form %}
+            <div class="form-row{% if field.errors %} errors{% endif %}">
+              {{ field.errors }}
+              <div>
+                {{ field.label_tag }}
+                {{ field }}
+                {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+              </div>
+            </div>
+          {% endfor %}
+        </fieldset>
+        <div class="submit-row">
+          <button type="submit" class="button default">Đối chiếu</button>
+        </div>
+      </form>
+    </section>
+  {% endif %}
+
+  {% if detail %}
+    <section style="margin-bottom: 2rem;">
+      <h2>Kết quả ngày {{ detail.date_text }}</h2>
+      {% if detail.ledger_balance_text %}
+        <p>Thực tế: <strong>{{ detail.balance_text }}</strong> · Trong app: <strong>{{ detail.ledger_balance_text }}</strong></p>
+      {% else %}
+        <p>Số dư: <strong>{{ detail.balance_text }}</strong></p>
+      {% endif %}
+
+      <p>{{ detail.summary_text }}</p>
+      {% if detail.sync_note %}<p>{{ detail.sync_note }}</p>{% endif %}
+      {% if detail.sign_note %}<p>{{ detail.sign_note }}</p>{% endif %}
+      {% if detail.entered_after_note %}<p>{{ detail.entered_after_note }}</p>{% endif %}
+      {% if detail.later_match_note %}<p>{{ detail.later_match_note }}</p>{% endif %}
+      {% if detail.closed_note %}<p>{{ detail.closed_note }}</p>{% endif %}
+
+      <div style="margin: 0.75rem 0; display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        {% if detail.missing_entry_url %}
+          <a class="button" href="{{ detail.missing_entry_url }}">Ghi khoản còn thiếu</a>
+        {% endif %}
+        {% if can_change %}
+          <form method="post" action="{% url 'admin:finance_wallet_check' wallet.pk detail.check_id %}">
+            {% csrf_token %}
+            <button type="submit" class="button">Xóa lần đối chiếu này</button>
+          </form>
+        {% endif %}
+      </div>
+
+      {% if detail.hints %}
+        <h3>Gợi ý</h3>
+        {% if detail.more_hints_note %}<p>{{ detail.more_hints_note }}</p>{% endif %}
+        {% include "finance/wallet_check_entries.html" with rows=detail.hints show_hint=True only %}
+      {% endif %}
+
+      {% if detail.show_entries_section %}
+        {% if detail.entries_heading %}
+          <h3>{{ detail.entries_heading }}</h3>
+        {% else %}
+          <p>Chưa có lần nào khớp trước đó, nên đây là mọi giao dịch của ví đến ngày đó. <a href="{% url 'admin:finance_wallet_change' wallet.pk %}">Số dư đầu</a> là {{ detail.opening_balance_text }}: kiểm tra cả số này.</p>
+        {% endif %}
+        {% if detail.more_entries_note %}
+          <p>{{ detail.more_entries_note }} <a href="{{ wallet_ledger_url }}">Xem tất cả</a></p>
+        {% endif %}
+        {% if detail.entries %}
+          {% include "finance/wallet_check_entries.html" with rows=detail.entries show_hint=False only %}
+        {% else %}
+          <p>Không có giao dịch nào trong khoảng này.</p>
+        {% endif %}
+      {% endif %}
+    </section>
+  {% elif not history %}
+    <p>Chưa đối chiếu lần nào.</p>
+  {% endif %}
+
+  {% if history %}
+    <section>
+      <h2>Các lần đối chiếu</h2>
+      <div class="results" style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Ngày</th>
+              <th scope="col">Số dư thực tế</th>
+              <th scope="col">Kết quả</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in history %}
+              <tr>
+                <td><a href="{{ row.url }}"{% if row.is_current %} aria-current="page"{% endif %}>{{ row.date_text }}</a></td>
+                <td style="white-space: nowrap;">{{ row.balance_text }}</td>
+                <td>{{ row.result_text }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

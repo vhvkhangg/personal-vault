@@ -375,6 +375,9 @@ class StaleDeleteMixin(_StaleDeleteBase):
         context[STALE_CHECK_FIELD] = self._delete_token(request, (obj,))
         return super().render_delete_form(request, context)
 
+    def stale_delete_query(self, request: HttpRequest) -> str:
+        return ""
+
     def delete_view(
         self,
         request: HttpRequest,
@@ -390,12 +393,12 @@ class StaleDeleteMixin(_StaleDeleteBase):
                 if request.POST.get(STALE_CHECK_FIELD) != expected:
                     messages.warning(request, STALE_DELETE_MESSAGE)
                     opts = self.opts
-                    return HttpResponseRedirect(
-                        reverse(
-                            f"admin:{opts.app_label}_{opts.model_name}_change",
-                            args=[obj.pk],
-                        )
+                    target = reverse(
+                        f"admin:{opts.app_label}_{opts.model_name}_change",
+                        args=[obj.pk],
                     )
+                    query = self.stale_delete_query(request)
+                    return HttpResponseRedirect(f"{target}?{query}" if query else target)
             return super().delete_view(request, object_id, extra_context)
 
     @admin.action(

@@ -7,12 +7,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.options import IS_POPUP_VAR
-from django.contrib.admin.utils import unquote
+from django.contrib.admin.utils import flatten_fieldsets, unquote
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import ForeignKey, Q, QuerySet
@@ -22,9 +23,10 @@ from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from apps.finance import duplicates, reports, selectors, services
+from apps.finance import checks, displays, duplicates, reports, selectors, services
+from apps.finance.admin_wallet_checks import WalletChecksAdminMixin
 from apps.finance.displays import category_path, ledger_rate
-from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet
+from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet, WalletCheck
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import (
@@ -53,6 +55,21 @@ DUPLICATES_STALE_MESSAGE = (
 DUPLICATES_DELETE_STALE_MESSAGE = (
     "Nhóm này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, "
     "nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi bấm “Xóa” lần nữa nếu vẫn cần."
+)
+CHECK_DIFFERENCE_FIELD = "pv_difference"
+_CHECK_DETAIL_CACHE_ATTR = "_pv_ledger_check_detail"
+CHECK_ALREADY_MATCHED_MESSAGE = (
+    "Lần đối chiếu này đã khớp nên chưa ghi gì: có thể khoản này vừa được ghi hoặc đồng bộ về. "
+    "Vẫn muốn ghi thì vào Giao dịch → Thêm."
+)
+CHECK_DIFFERENCE_CHANGED_MESSAGE = (
+    "Số lệch đã thay đổi sau khi trang này mở ra nên chưa ghi gì: "
+    "có thể khoản này vừa được ghi hoặc đồng bộ về. "
+    "Mở lại lần đối chiếu để xem số lệch mới."
+)
+CHECK_DELETED_MESSAGE = (
+    "Lần đối chiếu này đã bị xóa sau khi trang này mở ra nên chưa ghi gì. "
+    "Vẫn muốn ghi thì vào Giao dịch → Thêm."
 )
 
 if TYPE_CHECKING:
@@ -176,7 +193,7 @@ class CurrencyChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
 
 
 @admin.register(Wallet)
-class WalletAdmin(EntryAdminMixin, WalletAdminBase):
+class WalletAdmin(WalletChecksAdminMixin, EntryAdminMixin, WalletAdminBase):
     change_list_template = "finance/wallet_change_list.html"
     form = WalletForm
     list_display = [
@@ -184,6 +201,7 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
         "wallet_type",
         "currency_code",
         "balance_text",
+        "check_link",
         "ledger_link",
         "opened_on",
         "closed",
@@ -210,13 +228,14 @@ class WalletAdmin(EntryAdminMixin, WalletAdminBase):
             fields.remove("closed")
         else:
             fields[fields.index("currency")] = "currency_display"
-            fields.insert(fields.index("opened_on"), "current_balance")
+            pos = fields.index("opened_on")
+            fields[pos:pos] = ["current_balance", "check_link"]
         return tuple(fields)
 
     def get_readonly_fields(
         self, request: HttpRequest, obj: Wallet | None = None
     ) -> tuple[str, ...]:
-        return ("currency_display", "current_balance") if obj is not None else ()
+        return ("currency_display", "current_balance", "check_link") if obj is not None else ()
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
@@ -482,7 +501,7 @@ class LedgerForm(LedgerFormBase):
             self.initial.setdefault("flow", LedgerFlow.EXPENSE)
             open_ids = list(choices.values_list("pk", flat=True)[:2])
             if len(open_ids) == 1:
-                self.initial["wallet"] = open_ids[0]
+                self.initial.setdefault("wallet", open_ids[0])
             elif not open_ids:
                 self.fields[
                     "wallet"
@@ -637,6 +656,16 @@ def _parse_entry_ids(raw: str) -> list[UUID] | None:
     return ids
 
 
+def _parse_query_uuid(request: HttpRequest, name: str) -> UUID | None:
+    raw = request.GET.get(name)
+    if not raw:
+        return None
+    try:
+        return UUID(raw)
+    except ValueError:
+        return None
+
+
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
     change_list_template = "finance/ledger_change_list.html"
@@ -699,15 +728,23 @@ class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
         if request.method == "GET":
             if not self.has_view_or_change_permission(request):
                 raise PermissionDenied
-            found = duplicates.duplicate_groups(
-                mode=request_mode(request), limit=DUPLICATE_PAGE_LIMIT
+            mode = request_mode(request)
+            entry_id = _parse_query_uuid(request, "entry")
+            selected = (
+                duplicates.duplicate_group_for(entry_id, mode=mode) if entry_id is not None else ()
             )
-            groups = tuple(self._duplicate_group_view(group) for group in found.groups)
+            if selected:
+                groups: tuple[_DuplicateGroupView, ...] = (self._duplicate_group_view(selected),)
+                total = 1
+            else:
+                found = duplicates.duplicate_groups(mode=mode, limit=DUPLICATE_PAGE_LIMIT)
+                groups = tuple(self._duplicate_group_view(group) for group in found.groups)
+                total = found.total
             context = {
                 **self.admin_site.each_context(request),
                 "title": "Giao dịch có thể trùng",
                 "groups": groups,
-                "total": found.total,
+                "total": total,
                 "can_change": self.has_change_permission(request),
             }
             return TemplateResponse(request, "finance/ledger_duplicates.html", context)
@@ -775,6 +812,97 @@ class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
     ) -> tuple[str, ...]:
         return ("rate_text",) if obj is not None and ledger_rate(obj) else ()
 
+    def _permitted_check_id(self, request: HttpRequest) -> UUID | None:
+        if not (
+            request.user.has_perm("finance.view_wallet")
+            or request.user.has_perm("finance.change_wallet")
+        ):
+            return None
+        return _parse_query_uuid(request, "check")
+
+    def _valid_check(self, request: HttpRequest) -> WalletCheck | None:
+        check_id = self._permitted_check_id(request)
+        if check_id is None:
+            return None
+        try:
+            return selectors.get_wallet_check(check_id, mode=request_mode(request))
+        except selectors.WalletCheckNotFound:
+            return None
+
+    def _read_check_detail(self, request: HttpRequest) -> checks.CheckDetail | None:
+        check_id = self._permitted_check_id(request)
+        if check_id is None:
+            return None
+        try:
+            return checks.check_detail(check_id, mode=request_mode(request))
+        except selectors.WalletCheckNotFound:
+            return None
+
+    def _check_detail(self, request: HttpRequest) -> checks.CheckDetail | None:
+        if not hasattr(request, _CHECK_DETAIL_CACHE_ATTR):
+            setattr(request, _CHECK_DETAIL_CACHE_ATTR, self._read_check_detail(request))
+        return cast(checks.CheckDetail | None, getattr(request, _CHECK_DETAIL_CACHE_ATTR))
+
+    def _check_return_url(self, request: HttpRequest) -> str | None:
+        check = self._valid_check(request)
+        if check is None:
+            return None
+        return reverse("admin:finance_wallet_check", args=[check.wallet_id, check.pk])
+
+    def render_change_form(
+        self,
+        request: HttpRequest,
+        context: dict[str, Any],
+        add: bool = False,
+        change: bool = False,
+        form_url: str = "",
+        obj: Any = None,
+    ) -> Any:
+        if change:
+            check = self._valid_check(request)
+            if check is not None:
+                preserved = list(context.get("preserved_qsl") or ())
+                preserved.append(("check", str(check.pk)))
+                context["preserved_qsl"] = preserved
+        return super().render_change_form(request, context, add, change, form_url, obj)
+
+    def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, str | list[str]]:
+        initial = super().get_changeform_initial_data(request)
+        initial.pop("check", None)
+        detail = self._check_detail(request)
+        if detail is None or detail.result.state is not checks.CheckState.OFF:
+            return initial
+        check = detail.result.check
+        wallet = check.wallet
+        if wallet.closed:
+            return initial
+        initial["wallet"] = str(wallet.pk)
+        initial["occurred_on"] = check.checked_on.isoformat()
+        diff = detail.result.difference
+        if diff is not None:
+            initial["flow"] = LedgerFlow.INCOME if diff > 0 else LedgerFlow.EXPENSE
+            if not detail.entered_after:
+                initial["amount"] = format_amount(
+                    abs(diff), minor_units=wallet.currency.minor_units
+                )
+        return initial
+
+    def _uses_difference_field(self, request: HttpRequest) -> bool:
+        detail = self._check_detail(request)
+        return (detail is not None and detail.result.state is checks.CheckState.OFF) or (
+            request.method == "POST" and CHECK_DIFFERENCE_FIELD in request.POST
+        )
+
+    def get_fieldsets(self, request: HttpRequest, obj: Any = None) -> Any:
+        fieldsets = list(super().get_fieldsets(request, obj))
+        if obj is None and self._uses_difference_field(request):
+            name, options = fieldsets[-1]
+            fieldsets[-1] = (
+                name,
+                {**options, "fields": (*options["fields"], CHECK_DIFFERENCE_FIELD)},
+            )
+        return fieldsets
+
     def get_form(
         self,
         request: HttpRequest,
@@ -782,37 +910,62 @@ class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
         change: bool = False,
         **kwargs: Any,
     ) -> type[LedgerForm]:
+        fields = (
+            kwargs["fields"]
+            if "fields" in kwargs
+            else flatten_fieldsets(self.get_fieldsets(request, obj))
+        )
+        if fields is not None and CHECK_DIFFERENCE_FIELD in fields:
+            kwargs["fields"] = [name for name in fields if name != CHECK_DIFFERENCE_FIELD]
         form_class = cast(type[LedgerForm], super().get_form(request, obj, change, **kwargs))
         mode = request_mode(request)
+        detail = None if change else self._check_detail(request)
+        has_difference_field = False if change else self._uses_difference_field(request)
+        expected_difference = (
+            str(detail.result.difference)
+            if detail is not None
+            and detail.result.state is checks.CheckState.OFF
+            and detail.result.difference is not None
+            else None
+        )
 
         class RequestLedgerForm(form_class):  # type: ignore[valid-type, misc]
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, mode=mode, **kwargs)
+                if has_difference_field:
+                    self.fields[CHECK_DIFFERENCE_FIELD] = forms.CharField(
+                        required=False, widget=forms.HiddenInput, initial=expected_difference or ""
+                    )
+
+            def clean(self) -> dict[str, Any]:
+                data: dict[str, Any] = super().clean() or {}
+                if detail is None:
+                    if has_difference_field:
+                        self.add_error(None, CHECK_DELETED_MESSAGE)
+                    return data
+                if detail.result.state is checks.CheckState.BEFORE_START:
+                    return data
+                if detail.result.state is checks.CheckState.MATCHED:
+                    self.add_error(None, CHECK_ALREADY_MATCHED_MESSAGE)
+                    return data
+                posted = self.data.get(self.add_prefix(CHECK_DIFFERENCE_FIELD))
+                if posted != expected_difference:
+                    self.add_error(None, CHECK_DIFFERENCE_CHANGED_MESSAGE)
+                return data
 
         return cast(type[LedgerForm], RequestLedgerForm)
 
     @admin.display(description="ví")
     def wallet_text(self, obj: LedgerEntry) -> str:
-        source = obj.wallet_name or ""
-        return f"{source} → {obj.to_wallet_name or ''}" if obj.to_wallet_id is not None else source
+        return displays.wallet_text(obj)
 
     @admin.display(description="danh mục")
     def category_text(self, obj: LedgerEntry) -> str:
-        return category_path(obj.category) if obj.category is not None else ""
+        return displays.category_text(obj)
 
     @admin.display(description="số tiền")
     def amount_text(self, obj: LedgerEntry) -> str:
-        currency = obj.wallet.currency
-        source = f"{display_amount(obj.amount, minor_units=currency.minor_units)} {currency.code}"
-        if (
-            obj.to_amount is None
-            or obj.to_wallet is None
-            or currency.pk == obj.to_wallet.currency_id
-        ):
-            return source
-        destination = obj.to_wallet.currency
-        amount = display_amount(obj.to_amount, minor_units=destination.minor_units)
-        return f"{source} → {amount} {destination.code}"
+        return displays.amount_text(obj)
 
     @admin.display(description="tỷ giá")
     def rate_text(self, obj: LedgerEntry) -> str:
@@ -875,14 +1028,63 @@ class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
                     return HttpResponseRedirect(reverse("admin:finance_ledger_duplicates"))
             return super().delete_view(request, object_id, extra_context)
 
+    def stale_delete_query(self, request: HttpRequest) -> str:
+        check = self._valid_check(request)
+        return urlencode({"check": str(check.pk)}) if check is not None else ""
+
+    def _clean_addanother_redirect(
+        self, request: HttpRequest, response: HttpResponse
+    ) -> HttpResponse:
+        if (
+            "_addanother" not in request.POST
+            or IS_POPUP_VAR in request.POST
+            or not isinstance(response, HttpResponseRedirect)
+            or "check" not in request.GET
+        ):
+            return response
+        detail = self._read_check_detail(request)
+        if detail is not None and detail.result.state is checks.CheckState.OFF:
+            return response
+        parts = urlsplit(response["Location"])
+        kept = [(k, v) for k, v in parse_qsl(parts.query) if k != "check"]
+        return HttpResponseRedirect(urlunsplit(parts._replace(query=urlencode(kept))))
+
+    def response_add(
+        self, request: HttpRequest, obj: LedgerEntry, post_url_continue: str | None = None
+    ) -> HttpResponse:
+        return self._clean_addanother_redirect(
+            request, super().response_add(request, obj, post_url_continue)
+        )
+
+    def response_change(self, request: HttpRequest, obj: LedgerEntry) -> HttpResponse:
+        return self._clean_addanother_redirect(request, super().response_change(request, obj))
+
+    def response_post_save_add(
+        self, request: HttpRequest, obj: LedgerEntry
+    ) -> HttpResponseRedirect:
+        url = self._check_return_url(request)
+        if url is not None:
+            return HttpResponseRedirect(url)
+        return super().response_post_save_add(request, obj)
+
+    def response_post_save_change(
+        self, request: HttpRequest, obj: LedgerEntry
+    ) -> HttpResponseRedirect:
+        url = self._check_return_url(request)
+        if url is not None:
+            return HttpResponseRedirect(url)
+        return super().response_post_save_change(request, obj)
+
     def response_delete(self, request: HttpRequest, obj_display: str, obj_id: Any) -> HttpResponse:
         response = super().response_delete(request, obj_display, obj_id)
-        if (
-            IS_POPUP_VAR not in request.POST
-            and request.GET.get("from") == "duplicates"
-            and self.has_view_or_change_permission(request)
-        ):
-            return HttpResponseRedirect(reverse("admin:finance_ledger_duplicates"))
+        if IS_POPUP_VAR not in request.POST:
+            if request.GET.get("from") == "duplicates" and self.has_view_or_change_permission(
+                request
+            ):
+                return HttpResponseRedirect(reverse("admin:finance_ledger_duplicates"))
+            url = self._check_return_url(request)
+            if url is not None:
+                return HttpResponseRedirect(url)
         return response
 
     def delete_model(self, request: HttpRequest, obj: LedgerEntry) -> None:
