@@ -815,12 +815,41 @@ deleted meanwhile, Django's "no longer there" page comes instead and the typed t
 The API gets the same rule with its first real client (Phase 9): an edit
 sends the `rev` it saw.
 
-**Deleting a run or a follow decision** works the same way (owner, 2026-12-25): its confirmation page shows
-what would go (the run's line with the whole note; the decision's status, date, reason and place) and
-carries the token. When the record changed after that page was made, nothing is deleted; the record's own
-page opens with the newest version and says "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi
+**Deleting a record that has no trash** works the same way (owner, 2026-12-25): runs, follow decisions,
+ledger entries, categories, credits, relationships, tags and tag groups. The confirmation page says "Xóa hẳn
+<loại> này? Mục này không vào Thùng rác.", shows what would go, and carries the token of that record. When
+the record changed after that page was made, or the token is missing, nothing is deleted; the record's own page
+opens with the newest version and says "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi
 trang xóa mở ra, nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi bấm Xóa lần nữa nếu vẫn muốn xóa."
-Runs are deleted one at a time.
+
+What would go is one line, its empty parts left out:
+
+| Record | Line |
+|:-|:-|
+| run | the run's line with the whole note |
+| follow decision | account · decision · date · reason · place |
+| ledger entry | "25/12/2026 · Chi · Tiền mặt · Ăn uống › Cà phê · 45 000 VND · cà phê sáng" |
+| category | "Chi · Ăn uống › Cà phê" |
+| credit | "Phim A · Nguyễn Văn A · Diễn viên · Nhân vật chính · thứ tự 1" |
+| relationship | "Nguyễn Văn A — Trần Thị B · <kiểu> · không còn liên lạc · bạn đại học" (contact only when it ended) |
+| tag, tag group | "Kết thúc: HE", "Kết thúc" |
+
+**Several at once** ("Xóa các … đã chọn", every kind above but runs and categories, which are deleted one at a
+time): the page asks "Xóa hẳn các mục này? Chúng không vào Thùng rác.", lists each line and carries one token over all of them. When any of them changed or is gone,
+none is deleted; the same page comes back with the newest version of those still there and a new token, and says
+"Có mục đã chọn đã thay đổi hoặc không còn (đồng bộ hoặc tab khác) sau khi trang xóa mở ra, nên chưa xóa gì. Đây
+là bản mới nhất: xem lại, rồi xác nhận lần nữa nếu vẫn muốn xóa." When none is left, the list opens and says
+"Các mục đã chọn không còn nữa, nên không có gì để xóa." One token, all or nothing, was chosen over a token per
+row (which would delete some and leave the owner to find out which) and over deleting one at a time (tedious for
+wrong ledger entries).
+
+- What cannot be deleted (a tag group with tags, a category in use, an entry of a closed wallet) is refused with
+  its own reason, as before.
+- PUBLIC mode: a hidden record answers like a missing one, alone and among several; the texts are fixed, with no
+  name and no count of what is not shown.
+- Pictures have no such check: a picture never changes once added, so the one the owner saw is the one deleted;
+  only the "Ảnh chính" tick can change. Entries go to the trash, so they need none either.
+- Known limit: putting a tag on more entries does not change the tag, so deleting it is not refused for that.
 
 Creating a named entry (Phase 8 review): `create_named_entry(model, *, mode, now,
 names, nsfw, **fields)` refuses an empty name list and an NSFW mark without the PIN or on

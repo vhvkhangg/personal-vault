@@ -36,6 +36,8 @@ session-start hook prints it every time.
 - **Unknown watch date, done** (2026-12-25, `film.md` → Unknown watch date), the first of the ideas to have before real data. Tried in a real browser through the API and on the film's admin page.
 - **Reading and watching runs, done** (2026-12-25, `vault.md` → Reading and watching runs). Tried in a real browser: adding, fixing and deleting runs of a story and a film, dates known only to
   the year or month and wrong ones, export, import, an NSFW story without the PIN, a phone's width; a run and a follow decision changed after their delete page was made are not deleted.
+- **Nothing newer is deleted for good**: the check of runs and follow decisions on the other records without a trash (owner, 2026-12-25;
+  `vault.md` → A form opened before a change). Implementing `docs/plans/delete-check.md`.
 - **Next**: the other ideas to have before real data (`docs/plans/ideas.md`), first the full export that can be read back; its spec needs the owner's approval.
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
