@@ -720,7 +720,7 @@ per repeat is how Yamtrack does it (assumption, not checked in its code).
 - A second run `in_progress` on the same entry is refused.
 - A run never changes the work's own `status`, `progress`, rating or episode marks, nor they a run (adding an old run while rereading would change the status wrongly).
 - No rating per run; the note can say it.
-- **Order**: the run in progress last, the others by start (by end when there is no start), those without
+- **Order**: the run in progress last, the others by start (by end when there is no start), then by end, those without
   any date first (an unknown date is usually an old one), then in the order they were added. "Lần 1, 2…" is the place in this order, never stored.
 - Every write stamps the entry; a change that changes nothing writes nothing.
 
