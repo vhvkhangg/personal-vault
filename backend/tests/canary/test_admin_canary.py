@@ -74,7 +74,7 @@ MODELS = sorted(admin.site._registry, key=lambda model: model._meta.label_lower)
 ROW_PAGES = ("change", "delete", "history")
 STANDARD_PAGES = ("changelist", "add", *ROW_PAGES)
 MAX_ROWS = 12  # the fixture rows come first
-HIDDEN_NOTICE = "Có xung đột trong mục NSFW, nhập PIN để xem."
+HIDDEN_NOTICE = "Có xung đột cần PIN để xem."
 PAGE_MODE = re.compile(r'<input type="hidden" name="pv_mode" value="(\w*)">')
 
 

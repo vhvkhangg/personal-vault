@@ -162,6 +162,17 @@ def populate() -> UUID:
     return picture.pk
 
 
+def snapshot() -> dict[str, dict[str, dict[str, Any]]]:
+    """Every row of every synced model in this database, by model label and primary key."""
+    return {
+        m._meta.label_lower: {
+            str(row[m._meta.pk.attname]): row
+            for row in m._base_manager.values(*sorted(internal.columns(m)))
+        }
+        for m in internal.synced_models()
+    }
+
+
 def close_thread_connections() -> None:
     """Close this worker thread's SQLite handle (Django skips `.close()` on `:memory:`)."""
     for conn in connections.all(initialized_only=True):

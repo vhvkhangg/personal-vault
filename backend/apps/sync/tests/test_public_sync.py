@@ -47,7 +47,7 @@ RELATIONSHIP = "people.relationship"
 ITEM = "collection.collectionitem"
 MACHINE = "/admin/sync/machine/"
 QUEUE = "/admin/sync/conflict/"
-HIDDEN_NOTICE = "Có xung đột trong mục NSFW, nhập PIN để xem."
+HIDDEN_NOTICE = "Có xung đột cần PIN để xem."
 
 
 @pytest.fixture(autouse=True)

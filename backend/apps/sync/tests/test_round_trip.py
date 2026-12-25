@@ -22,21 +22,10 @@ from apps.media.tests.factories import picture_bytes, private_picture, upload
 from apps.sync import records, selectors, services
 from apps.sync.models import Conflict, ConflictClosed, ConflictKind, Machine
 from apps.sync.tests.fakes import FakeKeys
-from apps.sync.tests.laptop import NOW, SECRET, deliver, populate
-from apps.vault import internal
+from apps.sync.tests.laptop import NOW, SECRET, deliver, populate, snapshot
 from apps.vault import selectors as vault_selectors
 from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange
 from shared.privacy import PrivacyMode
-
-
-def _snapshot() -> dict[str, dict[str, dict[str, Any]]]:
-    return {
-        m._meta.label_lower: {
-            str(row[m._meta.pk.attname]): row
-            for row in m._base_manager.values(*sorted(internal.columns(m)))
-        }
-        for m in internal.synced_models()
-    }
 
 
 def _empty_of(items: list[dict[str, Any]]) -> None:
@@ -66,13 +55,13 @@ def test_a_populated_database_comes_back_whole(keys: FakeKeys, drive: Path) -> N
     picture_id = populate()
     _, items = records.unsent_items()
     items = [dict(i, id=str(i["id"])) for i in items]
-    before = _snapshot()
+    before = snapshot()
     _empty_of(items)
-    assert _snapshot() != before
+    assert snapshot() != before
     deliver(drive, items)
     assert services.apply_received(now=NOW) == 1
     assert not Conflict.objects.exists()
-    assert _snapshot() == before
+    assert snapshot() == before
     assert (
         media.read_picture(picture_id, mode=PrivacyMode.PRIVATE, small=False).data
         == private_picture()

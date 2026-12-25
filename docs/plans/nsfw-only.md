@@ -37,7 +37,7 @@ bundles, the login password.
   15 minutes when both run; owner accepted). All code that hides ahead of time goes: hides read from waiting bundles, saved with
   receipts, carried by a resend or a give-up.
 - **Conflicts** stay the owner's choice. One where either version is NSFW is shown only in the section; the normal page
-  says "Có xung đột trong mục NSFW, nhập PIN để xem." so that it is not forgotten.
+  says "Có xung đột cần PIN để xem." so that it is not forgotten.
 - **A restore gives back the backup plus everything already synced**, nothing more. What was deleted, marked or edited and not synced
   yet (at most about 15 minutes, estimate) is as it was before. The database it replaces is kept aside, never deleted.
 - **It works on a damaged database and on a new computer**: the machine is chosen from the backups found; a file that is only in use

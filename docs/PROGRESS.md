@@ -27,8 +27,8 @@ session-start hook prints it every time.
 - **Is backup and sync too much?** Audited; the owner took every default of `docs/plans/simplify.md` (2026-12-24). In this order, one at a time:
   1. an NSFW picture shows without the PIN while its story waits as a conflict: **done** (2026-12-25, `sync.md` → An NSFW mark does not wait; `vault.md` → Privacy);
   2. seal with a key pair instead of a passphrase: **done** (2026-12-25, `sync.md` → The key (S5a)); opening is instant, so the retries for a busy machine are gone (about 900 lines less);
-  3. rehearse two machines with two data folders (A8 of S11): **now**, `docs/plans/rehearsal.md`;
-     Then **pictures sealed with the sync key itself**, the image key of each machine goes (owner, 2026-12-25): `docs/plans/picture-key.md`;
+  3. rehearse two machines with two data folders (A8 of S11): **done** (2026-12-25, `backend/apps/sync/tests/test_rehearsal.py`: eight ordinary days, no fault of the app found);
+     Then **pictures sealed with the sync key itself**, the image key of each machine goes (owner, 2026-12-25): **now**, `docs/plans/picture-key.md`;
   4. the small S9b with the choice per field: only a record still here is taken back, as an ordinary edit that keeps its NSFW mark as it is now; a purged
      one is only shown. This replaces the larger S9b in `docs/plans/s9-old-version.md`;
   5. S10, one status line. The sample files (A9) wait until just before real use.
@@ -37,8 +37,7 @@ session-start hook prints it every time.
     and the owner changes only what they want: the version of the machine in use; NSFW if either version is; a list (names, tags) as one whole.
   - Codex's quota runs out: go on with Claude's own reviewers, but that part stays off `main` until Codex has seen it.
   - Something new that needs the owner, ask-first items included: write it down, go on with what does not depend on it, ask once in the morning.
-- **To tell the owner in the morning** (from 1, nothing blocks): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore; and the
-  text "Có xung đột trong mục NSFW, nhập PIN để xem." now also stands for a conflict about an unused tag or a normal story with one. Proposed: "Có xung đột cần PIN để xem."
+- **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
 - The repo is public since 2026-12-21 (owner), so CI runs again. No real data, name or secret may ever reach a commit.

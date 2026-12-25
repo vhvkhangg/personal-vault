@@ -470,7 +470,7 @@ One rule in the selectors (`_apart_from_nsfw`, `vault.records_apart_from_nsfw`) 
   empty its link; a record that is on neither machine or cannot be read. A hidden id is 404.
   Known limit: a normal entry in the trash here with a hidden tag shows that tag's bare id.
 - The stored place of a credit or a collection item ("Thứ tự") shows only as "(khác nhau)" when the versions differ, never as a number.
-- When a hidden one is open, the list and Máy này say "Có xung đột trong mục NSFW, nhập PIN để xem.", no number.
+- When a hidden one is open, the list and Máy này say "Có xung đột cần PIN để xem.", no number.
 - **Máy này** works fully; without the PIN its texts count no records ("Có thay đổi chưa gửi." / "Đã gửi hết.", pictures alike:
   `media.md`), and the number of open conflicts is of those shown.
 - With the PIN: everything, as before.
