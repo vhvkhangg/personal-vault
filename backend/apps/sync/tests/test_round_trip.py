@@ -816,8 +816,16 @@ def test_opposite_deletes_of_marked_rows_brought_back_by_new_entry_raise_conflic
     machines.sync_both()  # laptop -> desktop
 
     # Before any sync: desktop deletes A, laptop deletes B.
+    assert set(LedgerEntry.objects.filter(not_duplicate=True).values_list("pk", flat=True)) == {
+        a.pk,
+        b.pk,
+    }
     finance.delete_duplicate_entry(a.pk, mode=PrivacyMode.PUBLIC)
     machines.on("laptop")
+    assert set(LedgerEntry.objects.filter(not_duplicate=True).values_list("pk", flat=True)) == {
+        a.pk,
+        b.pk,
+    }
     finance.delete_duplicate_entry(b.pk, mode=PrivacyMode.PUBLIC)
 
     machines.sync_both()  # laptop -> desktop
@@ -842,8 +850,6 @@ def test_opposite_deletes_of_marked_rows_brought_back_by_new_entry_raise_conflic
     assert a.pk in laptop_live
     assert b.pk in desktop_live
     assert c.pk in laptop_live & desktop_live
-    gone = {a.pk, b.pk, c.pk} - (laptop_live | desktop_live)
-    assert gone <= laptop_conflicts | desktop_conflicts
 
 
 @pytest.mark.django_db(transaction=True)

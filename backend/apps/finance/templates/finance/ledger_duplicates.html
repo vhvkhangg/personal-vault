@@ -17,7 +17,7 @@
   {% endif %}
 
   {% for group in groups %}
-    <section>
+    <section style="margin-bottom: 2rem;">
       <div class="results" style="overflow-x: auto;">
         <table>
           <thead>
@@ -39,7 +39,7 @@
                 <td>{{ row.flow_text }}</td>
                 <td>{{ row.wallet_text }}</td>
                 <td>{{ row.category_text }}</td>
-                <td>{{ row.amount_text }}</td>
+                <td style="white-space: nowrap;">{{ row.amount_text }}</td>
                 <td>{{ row.note }}</td>
                 <td>{{ row.entered_at }}</td>
                 <td><a href="{{ row.change_url }}">Sửa</a> · <a href="{{ row.delete_url }}">Xóa</a></td>
@@ -49,7 +49,7 @@
         </table>
       </div>
       {% if can_change %}
-        <form method="post" action="{% url 'admin:finance_ledger_duplicates' %}">
+        <form method="post" action="{% url 'admin:finance_ledger_duplicates' %}" style="margin-top: 0.5rem;">
           {% csrf_token %}
           <input type="hidden" name="entries" value="{{ group.entry_ids }}">
           <input type="hidden" name="pv_state" value="{{ group.token }}">

@@ -775,7 +775,7 @@ def test_ledger_duplicates_page_and_button_show_the_group(
 
     page_status, page_text = _send(owner, ("/admin/finance/ledgerentry/duplicates/", None))
     assert page_status == 200
-    assert page_text.count("<section>") == 1
+    assert page_text.count("</section>") == 1
     tbody = re.search(r"<tbody>(.*?)</tbody>", page_text, re.DOTALL)
     assert tbody is not None
     assert tbody.group(1).count("<tr>") == 2

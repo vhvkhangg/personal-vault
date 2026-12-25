@@ -28,7 +28,9 @@ def next_rev(base: uuid.UUID, change: str) -> uuid.UUID:
     Why: the same change applied to the same version on two machines yields one version, so
     sync skips it instead of raising a conflict between equal rows. Keeps `base`'s first
     48 bits (the timestamp) and sets version 7 and the RFC variant (ADR-0003). Use only for
-    a change whose result depends on nothing but the version before it; everything else uses
+    a deterministic change whose result depends on nothing beyond `base` and `change`;
+    `change` must name everything else the change depends on (for example the id of the
+    deleted row), otherwise two different changes pass for one. Everything else uses
     `new_id()`.
     """
     digest = hashlib.sha256(base.bytes + change.encode("utf-8")).digest()

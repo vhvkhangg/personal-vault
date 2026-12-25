@@ -286,7 +286,7 @@ def test_walkthrough_2_habit_marking_and_new_coffee_and_same_day_label(owner: Cl
 
     page = owner.get(ADMIN_DUPLICATES)
     html = page.content.decode()
-    assert html.count("<section>") == 1
+    assert html.count("</section>") == 1
     # Distinct dates -> no "(cùng ngày)" anywhere
     assert "(cùng ngày)" not in html
     for day in range(21, 26):
@@ -344,7 +344,7 @@ def test_walkthrough_4_transfer_and_expense_plus_escaping_same_day_and_v4_dash(
 
     page = owner.get(ADMIN_DUPLICATES)
     html = page.content.decode()
-    assert html.count("<section>") == 1
+    assert html.count("</section>") == 1
     assert f"Ngân hàng A {MARK} → Tiền mặt {MARK}" in html
     assert "2 000 000 VND" in html
     # "(cùng ngày)" only on 10/12 (two rows), NOT on 11/12 (one row)
@@ -369,7 +369,7 @@ def test_fifty_one_groups_shows_fifty_and_limit_notice(owner: Client) -> None:
     assertContains(owner.get(ADMIN_LEDGER), "Có thể trùng (51)")
     page = owner.get(ADMIN_DUPLICATES)
     html = page.content.decode()
-    assert html.count("<section>") == 50
+    assert html.count("</section>") == 50
     assert (
         "Đang hiện 50 nhóm mới nhất trong 51 nhóm. Xử lý xong nhóm nào thì nhóm cũ hơn hiện ra."
         in html
@@ -437,7 +437,7 @@ def test_post_stale_or_bad_token_marks_nothing_and_third_entry_does_not_stop_mar
     assert LedgerEntry.objects.get(pk=b1.pk).not_duplicate is True
     assert LedgerEntry.objects.get(pk=b2.pk).not_duplicate is True
     assert LedgerEntry.objects.get(pk=b3.pk).not_duplicate is False
-    assert page.content.decode().count("<section>") == 1
+    assert page.content.decode().count("</section>") == 1
 
 
 def test_duplicates_view_methods_and_permissions(owner: Client) -> None:
@@ -681,7 +681,7 @@ def test_change_form_shows_not_duplicate_only_when_marked_and_unticking_restores
     assert saved.status_code == 302
     first.refresh_from_db()
     assert first.not_duplicate is False
-    assert owner.get(ADMIN_DUPLICATES).content.decode().count("<section>") == 1
+    assert owner.get(ADMIN_DUPLICATES).content.decode().count("</section>") == 1
 
 
 # --- Query count scales flat ----------------------------------------------------------------
