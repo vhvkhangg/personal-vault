@@ -340,6 +340,7 @@ ELSEWHERE = {
     "sync_rename": _SYNC,
     "sync_conflict_keep": "a hidden id is 404: tested in apps/sync (test_public_sync)",
     "sync_conflict_take": "a hidden id is 404: tested in apps/sync (test_public_sync)",
+    "sync_conflict_fields": "a hidden id is 404: tested in apps/sync (test_public_sync)",
 }
 
 
@@ -511,7 +512,9 @@ def test_the_pages_of_a_model_hide_nsfw_without_the_pin(
     ] == []
     for (path, _), (status, text) in zip(asks, answers, strict=True):
         if path.endswith(("/add/", "/change/")) and status == 200:
-            assert PAGE_MODE.findall(text) == ["PUBLIC"], path
+            # Once in admin's own form, and in the form a conflict has for a side per field.
+            carriers = 1 + text.count('<form method="post" id="pick-fields"')
+            assert PAGE_MODE.findall(text) == ["PUBLIC"] * carriers, path
 
     url, unknown = _list_url(model), str(fixtures.missing_id)
     for page in ROW_PAGES:

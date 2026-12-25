@@ -1,6 +1,6 @@
 """Writes on an entry's shared fields and the trash (docs/modules/vault.md → Slices 3, 6).
 
-Ids are resolved through `selectors.get_entry` (or `get_trashed_entry`) with the
+Ids are resolved through `selectors.get_entry` (or its variants for the trash) with the
 caller's mode, so in PUBLIC mode a hidden entry cannot be changed and looks exactly like
 a missing one.
 """
@@ -14,7 +14,13 @@ from django.db import transaction
 
 from apps.vault import delete_guards, mark_hooks
 from apps.vault.models import RATING_MAX, RATING_MESSAGE, RATING_MIN, Entry
-from apps.vault.selectors import VaultError, get_entry, get_trashed_entry, in_trash
+from apps.vault.selectors import (
+    VaultError,
+    get_entry,
+    get_entry_or_trashed,
+    get_trashed_entry,
+    in_trash,
+)
 from apps.vault.services.core import NsfwNeedsPin, check_nsfw, save_with_stamp
 from apps.vault.services.outbox import delete_record
 from shared.privacy import PrivacyMode
@@ -24,6 +30,19 @@ class InvalidRating(VaultError, ValueError):
     """A rating must be a whole number from 1 to 10, or empty."""
 
     public_message = RATING_MESSAGE
+
+
+def follow_new_mark(entry_id: UUID, *, mode: PrivacyMode, nsfw: bool) -> list[str]:
+    """What the modules do just before an entry's mark changes (`mark_hooks`), as sentences for
+    the owner; nothing when it stays. For every write that brings a mark: by hand, and a version
+    mixed in a conflict, whose entry may be in the trash here."""
+    entry = get_entry_or_trashed(entry_id, mode=mode)
+    if entry.nsfw == nsfw:
+        return []
+    if mode is not PrivacyMode.PRIVATE:
+        raise NsfwNeedsPin
+    check_nsfw(entry.kind, mode=mode, nsfw=nsfw)
+    return mark_hooks.before_mark(entry, nsfw=nsfw)
 
 
 @transaction.atomic
@@ -39,7 +58,7 @@ def set_nsfw_with_notes(
     check_nsfw(entry.kind, mode=mode, nsfw=nsfw)
     if entry.nsfw == nsfw:
         return entry, []  # nothing to change: no write, no sync churn
-    notes = mark_hooks.before_mark(entry, nsfw=nsfw)
+    notes = follow_new_mark(entry_id, mode=mode, nsfw=nsfw)
     entry.nsfw = nsfw
     save_with_stamp(entry, now=now, fields=["nsfw"])
     return entry, notes

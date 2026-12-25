@@ -8,17 +8,19 @@ sentences only, which count and name no record. Among them are the answers of "�
 and "Sao lưu ngay" (S8c); what was sent, what arrived and any problem stand on the page.
 
 The conflict queue (slice 4): both versions side by side, from the selector that hides a
-conflict touching an NSFW entry without the PIN, and (slice 5) two POST views that resolve
-it, "Giữ bản máy này" and "Lấy bản máy kia", with a confirmation page for a choice that
-deletes the record on both machines. Their messages are fixed texts, never a record value."""
+conflict touching an NSFW entry without the PIN, and (slice 5) three POST views that resolve
+it: "Giữ bản máy này" and "Lấy bản máy kia", with a confirmation page for a choice that
+deletes the record on both machines, and "Lưu lựa chọn", a side for each field. Their messages
+are fixed texts, never a record value, and an address names fields only."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlencode
 from uuid import UUID
 
 from django.conf import settings
@@ -38,6 +40,7 @@ from apps.sync.forms import ChooseFolderForm, LookFolderForm, RenameForm, TurnOn
 from apps.sync.models import Conflict, Machine, ProblemKind
 from apps.vault import services as vault
 from apps.vault.admin_filters import RecordTypeFilter
+from apps.vault.admin_kit import check_page_mode
 from apps.vault.selectors import record_label
 from shared.privacy import PrivacyMode, request_mode
 
@@ -336,6 +339,35 @@ def _seen(request: HttpRequest) -> services.Seen:
     )
 
 
+_PICK = "pick-"
+_PICKED = "picked"  # in the address after a refusal: the page shows the owner's choices again
+
+
+def _picks(request: HttpRequest) -> dict[str, services.Side]:
+    """The side of each choice, from the form; ValueError on an unknown side."""
+    return {
+        name.removeprefix(_PICK): services.Side(request.POST[name])
+        for name in request.POST
+        if name.startswith(_PICK)
+    }
+
+
+def _said(picks: Mapping[str, services.Side]) -> str:
+    """One machine for every field is that machine's button, and says the same."""
+    sides = set(picks.values())
+    if services.Side.THERE not in sides:
+        return _KEEP.done
+    return "Đã lưu lựa chọn." if services.Side.HERE in sides else _TAKE.done
+
+
+def _chosen_there(request: HttpRequest, detail: selectors.ConflictDetail) -> Collection[str]:
+    """The choices that stand on the other machine's side: the owner's after a refusal (the
+    address names them, and a name the page does not have picks nothing), else the first ones."""
+    if _PICKED in request.GET:
+        return request.GET.getlist("there")
+    return detail.preselected_there
+
+
 @admin.register(Conflict)
 class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     list_display = ["record", "kind", "machine", "sequence", "detected_at", "closed_how"]
@@ -365,7 +397,9 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
     def get_urls(self) -> list[URLPattern]:
         keep = self.admin_site.admin_view(require_POST(self.keep_view))
         take = self.admin_site.admin_view(require_POST(self.take_view))
+        fields = self.admin_site.admin_view(require_POST(self.fields_view))
         return [
+            path("<uuid:conflict_id>/fields/", fields, name="sync_conflict_fields"),
             path("<uuid:conflict_id>/keep/", keep, name="sync_conflict_keep"),
             path("<uuid:conflict_id>/take/", take, name="sync_conflict_take"),
             *super().get_urls(),
@@ -401,6 +435,34 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         messages.success(request, choice.done)
         return HttpResponseRedirect(reverse("admin:sync_conflict_changelist"))
 
+    def fields_view(self, request: HttpRequest, conflict_id: UUID) -> HttpResponse:
+        change_page = reverse("admin:sync_conflict_change", args=[conflict_id])
+        closed = check_page_mode(request, back_to=change_page)
+        if closed is not None:  # before the look-up: a hidden id answers like an unknown one
+            return closed
+        mode = request_mode(request)
+        if selectors.get_conflict(conflict_id, mode=mode) is None:
+            raise Http404
+        try:
+            seen, picks = _seen(request), _picks(request)
+        except ValueError:
+            messages.error(request, services.ConflictStale.public_message)
+            return HttpResponseRedirect(change_page)
+        try:
+            notes = services.resolve_by_field(
+                conflict_id, mode=mode, seen=seen, picks=picks, now=vault.clock.now()
+            )
+        except services.ConflictStale as stale:  # the choices start again
+            messages.error(request, stale.public_message)
+            return HttpResponseRedirect(change_page)
+        except services.ResolveError as refused:
+            messages.error(request, refused.public_message)
+            there = sorted(choice for choice, side in picks.items() if side is services.Side.THERE)
+            kept = urlencode({_PICKED: "1", "there": there}, doseq=True)
+            return HttpResponseRedirect(f"{change_page}?{kept}")
+        messages.success(request, " ".join([_said(picks), *notes]))
+        return HttpResponseRedirect(reverse("admin:sync_conflict_changelist"))
+
     @method_decorator(sensitive_variables())
     def change_view(
         self,
@@ -417,7 +479,9 @@ class ConflictAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         if detail is None:
             raise Http404
         choices = [(choice, choice.deletes(detail)) for choice in (_KEEP, _TAKE)]
-        context = {**(extra_context or {}), "conflict_detail": detail, "conflict_choices": choices}
+        context = {**(extra_context or {}), "conflict_detail": detail, "conflict_choices": choices,
+                   "chosen_there": _chosen_there(request, detail),
+                   "picked_before": _PICKED in request.GET}  # fmt: skip
         return super().change_view(request, object_id, form_url, context)
 
     def has_add_permission(self, request: HttpRequest) -> bool:

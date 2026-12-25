@@ -59,10 +59,33 @@ def api_address(name: str, *args: object, mode: PrivacyMode) -> str:
     return reverse(f"{namespace}:{name}", args=args)
 
 
-def pin_page(request: HttpRequest) -> HttpResponseRedirect:
-    """To the PIN page, and from there back to this address."""
-    query = urlencode({"next": request.path})
+def pin_page(request: HttpRequest, *, back_to: str | None = None) -> HttpResponseRedirect:
+    """To the PIN page, and from there back to this address, or to `back_to`."""
+    query = urlencode({"next": back_to or request.path})
     return HttpResponseRedirect(f"{reverse('privacy-unlock')}?{query}")
+
+
+def check_page_mode(request: HttpRequest, *, back_to: str | None = None) -> HttpResponse | None:
+    """Before a posted form is read: compare the mode its page was made in (`PAGE_MODE_FIELD`)
+    with the mode now.
+
+    - made with the PIN, now closed: the box or the link the owner set is not in the
+      form any more, so nothing is read or saved and the PIN page opens (and leads to
+      `back_to` when this address takes only a POST);
+    - made without the PIN, now open: handled without it, so a hidden link the page
+      showed as empty stays as it is.
+    """
+    if request.method != "POST" or PAGE_MODE_FIELD not in request.POST:
+        return None
+    made_in, now = request.POST[PAGE_MODE_FIELD], request_mode(request)
+    if made_in == now:
+        return None
+    if now is PrivacyMode.PRIVATE:
+        handle_as_public(request)
+    elif made_in == PrivacyMode.PRIVATE:
+        messages.warning(request, PAGE_CLOSED_MESSAGE)
+        return pin_page(request, back_to=back_to)
+    return None
 
 
 def record_token(rows: Iterable[Model]) -> str:
@@ -216,25 +239,8 @@ class StaleFormMixin(_EntryAdminBase):
         return (obj,)
 
     def keep_page_mode(self, request: HttpRequest) -> HttpResponse | None:
-        """Before a posted add or change form is read: compare the mode its page was made in
-        (`PAGE_MODE_FIELD`, `admin/change_form.html`) with the mode now.
-
-        - made with the PIN, now closed: the box or the link the owner set is not in the
-          form any more, so nothing is read or saved and the PIN page opens;
-        - made without the PIN, now open: handled without it, so a hidden link the page
-          showed as empty stays as it is.
-        """
-        if request.method != "POST" or PAGE_MODE_FIELD not in request.POST:
-            return None
-        made_in, now = request.POST[PAGE_MODE_FIELD], request_mode(request)
-        if made_in == now:
-            return None
-        if now is PrivacyMode.PRIVATE:
-            handle_as_public(request)
-        elif made_in == PrivacyMode.PRIVATE:
-            messages.warning(request, PAGE_CLOSED_MESSAGE)
-            return pin_page(request)
-        return None
+        """`check_page_mode` for an add or change form (`admin/change_form.html` sends it)."""
+        return check_page_mode(request)
 
     def changeform_view(
         self, request: HttpRequest, object_id: str | None = None, form_url: str = "",

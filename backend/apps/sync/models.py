@@ -264,6 +264,7 @@ class ConflictClosed(models.TextChoices):
     APPLIED_AFTER_CLASH = "applied_after_clash", "đã áp dụng khi hết trùng"
     KEPT_HERE = "kept_here", "giữ bản máy này"
     TOOK_THERE = "took_there", "lấy bản máy kia"
+    CHOSEN_BY_FIELD = "chosen_by_field", "chọn từng trường"
 
 
 class Conflict(models.Model):

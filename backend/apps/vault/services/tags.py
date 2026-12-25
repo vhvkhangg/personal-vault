@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -16,9 +16,11 @@ from apps.vault.selectors import (
     NSFW_EXACT_MESSAGE,
     VaultError,
     get_entry,
+    get_entry_or_trashed,
     get_tag,
     get_tag_group,
     list_entry_tags,
+    tag_rows,
 )
 from apps.vault.selectors.tags import _visible_groups, _visible_tags
 from apps.vault.selectors.visibility import _allowed_children
@@ -118,6 +120,13 @@ def group_has_multi_tag_entries(group_id: UUID, *, mode: PrivacyMode) -> bool:
     )
 
 
+def check_single_choice(group: TagGroup, *, single_choice: bool, mode: PrivacyMode) -> None:
+    """May the group as it is now get this mark?"""
+    turning_on = single_choice and not group.single_choice
+    if turning_on and group_has_multi_tag_entries(group.pk, mode=mode):
+        raise GroupHasMultiTagEntries
+
+
 def create_group(
     *, mode: PrivacyMode, name: str, single_choice: bool = False, position: int | None = None
 ) -> TagGroup:
@@ -144,9 +153,7 @@ def update_group(
     group_id: UUID, *, mode: PrivacyMode, name: str, single_choice: bool, position: int
 ) -> TagGroup:
     group = get_tag_group(group_id, mode=mode)
-    turning_on = single_choice and not group.single_choice
-    if turning_on and group_has_multi_tag_entries(group_id, mode=mode):
-        raise GroupHasMultiTagEntries
+    check_single_choice(group, single_choice=single_choice, mode=mode)
     cleaned = clean_group_name(name, mode=mode, exclude_id=group_id)
     values = (cleaned, single_choice, position)
     if (group.name, group.single_choice, group.position) == values:
@@ -240,14 +247,28 @@ def untag_entry(entry_id: UUID, tag_id: UUID, *, mode: PrivacyMode, now: datetim
 def check_tag_choice(tag_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[UUID]:
     """Resolve the chosen ids and enforce each single-choice group."""
     wanted = dict.fromkeys(tag_ids)
-    tags = [get_tag(tag_id, mode=mode) for tag_id in wanted]
+    _one_per_single_choice_group(get_tag(tag_id, mode=mode) for tag_id in wanted)
+    return set(wanted)
+
+
+def _one_per_single_choice_group(tags: Iterable[Tag]) -> None:
     single_choice_groups: set[UUID] = set()
     for tag in tags:
         if tag.group.single_choice:
             if tag.group_id in single_choice_groups:
                 raise OneTagPerGroup
             single_choice_groups.add(tag.group_id)
-    return set(wanted)
+
+
+def check_new_tags(entry_id: UUID, tag_ids: Collection[UUID], *, mode: PrivacyMode) -> None:
+    """The same rule for tags the owner did not type (a version mixed in a conflict): only when
+    they are not those the entry has, in the trash or not. A hidden tag counts as little as an
+    unknown one; a conflict that names one is itself hidden."""
+    entry = get_entry_or_trashed(entry_id, mode=mode)
+    current = set(EntryTag.objects.filter(entry=entry).values_list("tag_id", flat=True))
+    if set(tag_ids) != current:
+        tags = tag_rows(mode=mode).filter(pk__in=tag_ids)
+        _one_per_single_choice_group(tags.select_related("group"))
 
 
 @transaction.atomic

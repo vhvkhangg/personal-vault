@@ -8,28 +8,32 @@
 {% if conflict_detail.new_here_summary %}
 <p>Xóa mục này sẽ xóa cả những thứ chỉ máy này có: {{ conflict_detail.new_here_summary }}.</p>
 {% endif %}
+{% if conflict_detail.can_pick and picked_before %}
+<p>Đây là các lựa chọn vừa rồi của bạn. Đổi chỗ cần sửa rồi bấm “Lưu lựa chọn”.</p>
+{% elif conflict_detail.can_pick %}
+<p>Mỗi chỗ khác nhau đã chọn sẵn bản của máy này. Đổi chỗ nào bạn muốn rồi bấm “Lưu lựa chọn”.{% if conflict_detail.asks_mark %} Riêng dấu NSFW chọn sẵn “Có”.{% endif %}</p>
+{% elif conflict_detail.is_on_both %}
+<p>Hai bản chỉ khác thời điểm sửa. Bấm “Giữ bản máy này” để đóng xung đột.</p>
 {% endif %}
-<table>
-  <thead><tr><th>Trường</th><th>Máy này</th><th>Máy {{ conflict_detail.conflict.machine }}</th></tr></thead>
-  <tbody>
-  {% for row in conflict_detail.rows %}
-    <tr{% if row.differs %} style="background: var(--message-warning-bg, #ffc)"{% endif %}>
-      <td>{{ row.field }}</td><td>{{ row.here }}</td><td>{{ row.there }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+{% endif %}
+{% with other="Máy "|add:conflict_detail.conflict.machine %}
+{% include "sync/_rows.html" with rows=conflict_detail.rows can_pick=conflict_detail.can_pick chosen_there=chosen_there here_title="Máy này" there_title=other only %}
+{% endwith %}
 {% endblock %}
 {% block content %}{{ block.super }}
 {% if not conflict_detail.conflict.closed_at %}
 {# Outside admin's own form: forms cannot be nested. #}
 <div class="submit-row" id="conflict-choices">
+{% if conflict_detail.can_pick %}
+<form method="post" id="pick-fields" action="{% url 'admin:sync_conflict_fields' conflict_detail.conflict.pk %}">{% csrf_token %}
+<input type="hidden" name="pv_mode" value="{{ request.privacy_mode }}">
+{% include "sync/_seen.html" %}
+<input type="submit" value="Lưu lựa chọn">
+</form>
+{% endif %}
 {% for choice, deletes in conflict_choices %}
 <form method="post" action="{% url 'admin:sync_conflict_'|add:choice.name conflict_detail.conflict.pk %}">{% csrf_token %}
-<input type="hidden" name="here_rev" value="{{ conflict_detail.here_rev|default_if_none:'' }}">
-<input type="hidden" name="there_rev" value="{{ conflict_detail.there_rev }}">
-<input type="hidden" name="new_here" value="{{ conflict_detail.new_here_digest }}">
-<input type="hidden" name="here_nsfw" value="{{ conflict_detail.here_nsfw|yesno:'1,' }}">
+{% include "sync/_seen.html" %}
 <input type="submit" value="{{ choice.label }}">{% if deletes %} (xóa hẳn ở cả hai máy){% endif %}
 </form>
 {% endfor %}

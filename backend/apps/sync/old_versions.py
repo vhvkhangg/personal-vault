@@ -11,7 +11,6 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from functools import cache
-from operator import itemgetter
 from typing import Any
 from uuid import UUID
 
@@ -22,7 +21,15 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import comparison, records, services
-from apps.sync.comparison import EMPTY, STORED_PLACES, ComparisonRow, comparison_columns
+from apps.sync.comparison import (
+    EMPTY,
+    STORED_PLACES,
+    ComparisonRow,
+    Record,
+    comparison_columns,
+    in_own_order,
+    order_that_counts,
+)
 from apps.sync.models import Tombstone, took_map
 from apps.vault import selectors as vault
 from apps.vault.models import EntryName
@@ -32,7 +39,6 @@ from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name, vietnamese_sort_key
 
-type Record = dict[str, Any]
 type Key = tuple[str, UUID]  # the kind of a record and its id
 type Records = Mapping[Key, Record]
 
@@ -140,7 +146,7 @@ def old_version(
             model=record["entry"]["kind"] if "entry" in record else record["model"],
             kind=_kind(record),
             name=_name(record, names),
-            rows=_rows(_shown(now, links), _shown(then, links)),
+            rows=_rows(comparison.shown(now, links=links), comparison.shown(then, links=links)),
             gone_beside=_gone_beside(key, opened.records, mode) if state is State.GONE else {},
             lost_nsfw_mark=_is_nsfw(then) and not _is_nsfw(now),
             is_open_here=now is not None and not _in_trash(now),
@@ -201,23 +207,6 @@ def _content_columns(label: str, *, child: bool) -> list[tuple[str, str]]:
     return [(column, name) for column, name in names if name not in _NOT_COUNTED]
 
 
-@cache
-def _order_that_counts(label: str) -> list[str]:
-    """The model's own order when it asks the id: of two follow decisions of one day the later one
-    is the current, which their contents do not tell. Else empty."""
-    ordering = [str(name) for name in django_apps.get_model(label)._meta.ordering]
-    return ordering if {"id", "-id"} & set(ordering) else []
-
-
-@sensitive_variables()
-def _in_own_order(label: str, rows: list[Record]) -> list[Record]:
-    model = django_apps.get_model(label)
-    for name in reversed(_order_that_counts(label)):  # a sort keeps the order of what is equal
-        column = model._meta.get_field(name.removeprefix("-")).attname
-        rows = sorted(rows, key=itemgetter(column), reverse=name.startswith("-"))
-    return rows
-
-
 @sensitive_variables()
 def _content(record: Record) -> dict[str, list[tuple[object, ...]]]:
     """All that counts of a record, by model. Child rows count without their ids: a tag taken off
@@ -231,9 +220,9 @@ def _content(record: Record) -> dict[str, list[tuple[object, ...]]]:
                 row[column] is not None if name == _IN_TRASH else row[column]
                 for column, name in columns
             )
-            for row in _in_own_order(label, rows)
+            for row in in_own_order(label, rows)
         ]
-        content[label] = values if _order_that_counts(label) else sorted(values, key=repr)
+        content[label] = values if order_that_counts(label) else sorted(values, key=repr)
     return content
 
 
@@ -398,15 +387,6 @@ class _LinksThenAndNow:
             return None
         rows = records.rows_of(self.then.get((kind, found))).get(target._meta.label_lower, [])
         return rows[0] if rows else None
-
-
-@sensitive_variables()
-def _shown(record: Record | None, links: _LinksThenAndNow) -> comparison.Shown:
-    if record is None or "entry" not in record:
-        return comparison.shown(record, links=links)
-    children = {label: _in_own_order(label, rows) for label, rows in record["children"].items()}
-    in_order = [label for label in children if _order_that_counts(label)]
-    return comparison.shown(record | {"children": children}, links=links, in_order=in_order)
 
 
 @sensitive_variables()

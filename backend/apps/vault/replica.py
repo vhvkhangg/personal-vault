@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -38,6 +39,7 @@ from apps.vault.dependents import (
 )
 from apps.vault.models import ENTRY_ENTITY as ENTRY_ENTITY
 from apps.vault.models import TAG_ENTITY, Entry, EntryName, SyncChange, SyncOperation
+from shared.privacy import PrivacyMode
 
 # The models a record is made of, worked out once per bundle.
 Shapes = internal.RecordShapes
@@ -273,20 +275,38 @@ def _keep_local(instance: models.Model, missing: frozenset[str]) -> bool:
 
 
 @sensitive_variables()
-def write_received(prepared: Prepared) -> None:
-    """Write a record as received: its rows, and an entry's children made equal to it."""
-    empty: frozenset[str] = frozenset()
+def _rows_to_write(prepared: Prepared) -> list[tuple[models.Model, bool]]:
+    """Each row as it will stand here, and whether it is here now."""
+    found = []
     entry = (
         prepared.rows[0]
         if prepared.entity == ENTRY_ENTITY and isinstance(prepared.rows[0], Entry)
         else None
     )
     for row in prepared.rows:
-        present = _keep_local(row, prepared.missing.get(type(row), empty))
+        present = _keep_local(row, prepared.missing.get(type(row), frozenset()))
         if entry is not None and row is not entry and isinstance(row, Entry):
             # Expose incoming base Entry fields (such as deleted_at) to module record checks.
             for col in Entry._meta.local_concrete_fields:
                 setattr(row, col.attname, getattr(entry, col.attname))
+        found.append((row, present))
+    return found
+
+
+@sensitive_variables()
+def check_edited(prepared: Prepared, *, mode: PrivacyMode, now: datetime) -> None:
+    """The modules' own rules on a version that neither machine had (`record_checks.Edit`): raises
+    the `VaultError` of the service that would refuse it, and writes nothing."""
+    children = {model: rows for model, (_, rows) in prepared.children.items()}
+    for row, _ in _rows_to_write(prepared):
+        record_checks.check_edit(record_checks.Edit(row, children, mode=mode, now=now))
+
+
+@sensitive_variables()
+def write_received(prepared: Prepared) -> None:
+    """Write a record as received: its rows, and an entry's children made equal to it."""
+    empty: frozenset[str] = frozenset()
+    for row, present in _rows_to_write(prepared):
         record_checks.check_received(row)
         row.save_base(raw=True, force_insert=not present, force_update=present)
     for model, (link, rows) in prepared.children.items():

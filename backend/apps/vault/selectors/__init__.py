@@ -6,6 +6,7 @@ selectors`), never from a submodule. Every function takes the privacy mode keywo
 """
 
 from apps.vault.selectors.entries import (
+    get_entry_or_trashed,
     get_trashed_entry,
     kind_label,
     list_entries,
@@ -123,6 +124,7 @@ __all__ = [
     "find_reference",
     "find_tags",
     "get_entry",
+    "get_entry_or_trashed",
     "get_name",
     "get_reference",
     "get_tag",

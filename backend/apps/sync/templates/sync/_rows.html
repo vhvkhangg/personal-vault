@@ -1,0 +1,15 @@
+{# Two versions side by side. With `can_pick` each choice has two round buttons of the form `pick-fields`, which stands elsewhere: this table is inside admin's own form. #}
+<table>
+  <thead><tr><th>Trường</th><th>{{ here_title }}</th><th>{{ there_title }}</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr{% if row.differs %} style="background: var(--message-warning-bg, #ffc)"{% endif %}>
+      {% if can_pick and row.choice and not row.follows %}
+      <td>{{ row.field }}</td><td><label><input type="radio" name="pick-{{ row.choice }}" value="here" form="pick-fields"{% if row.choice not in chosen_there %} checked{% endif %}> {{ row.here }}</label></td><td><label><input type="radio" name="pick-{{ row.choice }}" value="there" form="pick-fields"{% if row.choice in chosen_there %} checked{% endif %}> {{ row.there }}</label></td>
+      {% else %}
+      <td>{{ row.field }}{% if can_pick and row.follows %} (chọn cùng “{{ row.follows }}”){% endif %}</td><td>{{ row.here }}</td><td>{{ row.there }}</td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>

@@ -1,6 +1,6 @@
-"""What a module does after each automatic sync, its lines on the sync page, and which of its
-fields hold money. `sync` may not import the modules, so they register here (Pattern: Registry,
-as `vault.delete_guards`)."""
+"""What a module does after each automatic sync, its lines on the sync page, which of its fields
+hold money and which say something only together. `sync` may not import the modules, so they
+register here (Pattern: Registry, as `vault.delete_guards`)."""
 
 from __future__ import annotations
 
@@ -48,6 +48,23 @@ def register_amounts(paths: Mapping[tuple[str, str], tuple[str, ...]]) -> None:
 def path_to_currency(label: str, field: str) -> tuple[str, ...] | None:
     """None when the field holds no money."""
     return _amounts.get((label, field))
+
+
+_groups: dict[str, tuple[str, ...]] = {}  # by each of its fields
+
+
+def register_together(*groups: tuple[str, ...]) -> None:
+    """Fields the owner chooses as one, each as "<model label>.<attname>": a year with another
+    machine's month would be a birthday nobody typed. A field is in one group at most."""
+    for group in groups:
+        for field in group:
+            if field in _groups:
+                raise ValueError(f"{field} is in a group already")
+        _groups.update(dict.fromkeys(group, group))
+
+
+def group_of(field: str) -> tuple[str, ...] | None:
+    return _groups.get(field)
 
 
 @contextmanager

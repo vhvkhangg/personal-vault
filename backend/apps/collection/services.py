@@ -103,8 +103,9 @@ def check_item_entry(entry: Entry, *, nsfw: bool) -> None:
 
 
 def check_new_mark(collection_id: UUID) -> None:
-    """The mark of a collection changes only while its page shows no item."""
-    if selectors.items_in_order(collection_id, mode=PrivacyMode.PRIVATE).exists():
+    """The mark of a collection changes only while its page shows no item. One in the trash
+    counts its items too: a choice in a conflict may mark it and bring it back."""
+    if selectors.has_items(collection_id, mode=PrivacyMode.PRIVATE):
         raise CollectionNotEmpty
 
 

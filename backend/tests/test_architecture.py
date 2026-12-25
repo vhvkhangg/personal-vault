@@ -62,18 +62,21 @@ ALLOWED_NAMES = {
         "TaggedEntryForm",
         "TitledEntryForm",
         "api_address",  # pictures and exports: the normal path or the NSFW section
+        "check_page_mode",  # a form of its own, outside admin's add and change forms
         "entry_tag_choices",
         "pin_page",  # where a page that needs the PIN leads without it
     },
     "apps.vault.admin_filters": {
         "RecordTypeFilter"
     },  # outbox and conflicts share this display filter
-    "apps.vault.record_checks": {"register", "register_delete"},  # enforce cross-record sync rules
+    # Enforce cross-record sync rules, and a module's own on a version the owner mixed.
+    "apps.vault.record_checks": {"Edit", "register", "register_delete", "register_edit"},
     "apps.vault.delete_guards": {"register"},  # a module guards its entries against deletion
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
-    # A module acts around backup and sync, adds page lines and says which fields hold money.
-    "apps.sync.hooks": {"register", "register_amounts"},
+    # A module acts around backup and sync, adds page lines, and says which fields hold money and
+    # which say something only together.
+    "apps.sync.hooks": {"register", "register_amounts", "register_together"},
     "apps.reader.scan_hooks": {"ScannedText", "register"},  # assistant receives each scan
     "apps.reader.schemas": {"ErrorOut"},  # Reader and assistant return the same 404
     "apps.reader.sources": {"IDEAVERSE_KEY", "label_of", "location_of"},
@@ -97,6 +100,7 @@ ALLOWED_NAMES = {
         "Prepared",
         "RefusedRecord",
         "Shapes",
+        "check_edited",  # a version mixed by the owner passes the module's own rules
         "current_shapes",
         "delete_received",
         "link_exists",
@@ -395,7 +399,7 @@ FINANCE_SELECTORS_OF_BOTH_MODES = {
     ("finance/selectors.py", name)
     for name in (
         "category_rows", "list_categories", "ordered_category_rows", "get_category",
-        "wallet_currency", "wallet_has_entries", "wallet_entry_dates",
+        "stored_wallet", "wallet_has_entries", "wallet_entry_dates",
         "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_category",
         "ledger_category_options",
     )
@@ -988,6 +992,87 @@ def test_a_child_row_names_no_entry_but_its_owner() -> None:
     }
     assert links
     assert {label: count for label, count in links.items() if count != 1} == {}
+
+
+# Constraints over several columns whose columns are not one choice, with the reason.
+NOT_CHOSEN_TOGETHER = {"people_relationship_ordered_pair": "the two people never change"}
+
+
+def test_the_columns_of_a_constraint_are_chosen_together() -> None:
+    """In a conflict the owner picks a side per field (docs/modules/sync.md → Choosing per
+    field): columns that one constraint ties would make a version the database refuses."""
+    from django.db.models import CheckConstraint, Q
+
+    from apps.sync import hooks
+    from apps.vault import internal
+
+    apart, listed = [], set()
+    for model in internal.synced_models():
+        if not issubclass(model, Entry) and not internal.has_rev(model):
+            continue  # a child row: its whole list is one choice
+        for constraint in model._meta.constraints:
+            if not isinstance(constraint, CheckConstraint):
+                continue
+            assert isinstance(constraint.condition, Q), constraint.name
+            names = constraint.condition.referenced_base_fields
+            fields = model._meta.concrete_fields
+            columns = {field.attname for field in fields if names & {field.name, field.attname}}
+            assert len(columns) == len(names) > 0, constraint.name
+            if len(columns) == 1:
+                continue
+            if constraint.name in NOT_CHOSEN_TOGETHER:
+                listed.add(constraint.name)
+                continue
+            label = model._meta.label_lower
+            groups = {hooks.group_of(f"{label}.{column}") for column in columns}
+            if len(groups) != 1 or None in groups:
+                apart.append(constraint.name)
+    assert apart == []
+    assert listed == set(NOT_CHOSEN_TOGETHER)
+
+
+_BY_DATABASE = "what an edit may break here, the database refuses"
+_SHIPPED = (
+    "a row of the shipped list: its names and whether it is common, with no rule between them"
+)
+# Kinds of record a mixed version of which no rule of the module has to look at.
+NO_EDIT_CHECK = {
+    "collection.collection": "one free text; its mark has `mark_hooks`",
+    "collection.collectionitem": "its two ends never change",
+    "feed.article": "its link and site are one choice",
+    "fiction.fiction": "no rule over two fields",
+    "film.film": "no rule over two fields; its episodes are one list",
+    "knowledge.note": "no rule over two fields",
+    "location.place": "its address is one choice, and so are its coordinates",
+    "media.media": _BY_DATABASE,
+    "people.account": _BY_DATABASE,
+    "people.credit": "its role and character are one choice; its ends never change",
+    "people.person": _BY_DATABASE,
+    "people.platform": _BY_DATABASE,
+    "people.relationship": _BY_DATABASE,
+    "vault.country": _SHIPPED,
+    "vault.currency": _SHIPPED,
+    "vault.language": _SHIPPED,
+    "vault.tag": _BY_DATABASE,
+}
+
+
+def test_every_synced_record_has_an_edit_check_or_a_reason() -> None:
+    from apps.vault import internal, record_checks
+
+    kinds = {
+        model._meta.label_lower
+        for model in internal.synced_models()
+        if model.__module__.startswith("apps.")
+        and (issubclass(model, Entry) or internal.has_rev(model))
+    }
+    checked = {model._meta.label_lower for model in record_checks._edit_checks}
+    assert checked == {
+        "vault.entry", "vault.taggroup", "finance.wallet", "finance.ledgerentry",
+        "finance.category", "feed.source",
+    }  # fmt: skip
+    assert not checked & set(NO_EDIT_CHECK)
+    assert checked | set(NO_EDIT_CHECK) == kinds
 
 
 def test_every_editable_synced_admin_uses_stale_form_mixin() -> None:

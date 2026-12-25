@@ -1,8 +1,10 @@
 """What the comparison rows say on the conflict page (docs/modules/sync.md → What the page shows):
-a relationship's kind, and amounts as money. Then and now of a backup: `test_old_versions`."""
+a relationship's kind, amounts as money, and what the owner chooses together (Choosing per field).
+Then and now of a backup: `test_old_versions`."""
 
 from __future__ import annotations
 
+import copy
 import json
 from collections.abc import Callable
 from datetime import date
@@ -10,15 +12,17 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from django.apps import apps as django_apps
 
 from apps.fiction.tests.factories import make_fiction
 from apps.finance.tests.factories import book, currency_id, make_category, make_wallet, transfer
 from apps.people.models import RelationshipKind
 from apps.people.tests.factories import link, make_person
-from apps.sync import comparison, selectors
+from apps.sync import comparison, hooks, selectors
 from apps.sync.models import Conflict, ConflictKind
+from apps.sync.tests.held import MARK, MOMENT, detail_of, hold, record_of
 from apps.sync.tests.laptop import NOW, item, record_now, with_rev
-from apps.vault.models import ENTRY_ENTITY
+from apps.vault.models import ENTRY_ENTITY, Entry
 from shared.ids import new_id
 from shared.plain_json import encode
 from shared.privacy import PrivacyMode
@@ -133,3 +137,201 @@ def test_an_amount_whose_currency_is_not_found_says_so() -> None:
     assert _rows(ENTRY_ENTITY, wallet.pk, unknown_currency)["Số dư đầu"] == (
         "1500000 VND", "1500000 (đơn vị nhỏ nhất)", True,
     )  # fmt: skip
+
+
+# --- what the owner chooses, and what goes together (Choosing per field) ---------------------
+
+STORY = "fiction.fiction"
+NAMES, TAGS = "vault.entryname", "vault.entrytag"
+DECISIONS = "people.followdecision"
+# The table of the spec, in its order.
+TOGETHER = {
+    ("people.person.birth_year", "people.person.birth_month", "people.person.birth_day"),
+    ("people.account.platform_id", "people.account.handle", "people.account.external_id",
+     "people.account.url"),
+    ("location.place.street", "location.place.ward_id", "location.place.province_id",
+     "location.place.country_id"),
+    ("location.place.latitude", "location.place.longitude"),
+    ("finance.wallet.currency_id", "finance.wallet.opening_balance", "finance.wallet.opened_on"),
+    ("finance.ledgerentry.flow", "finance.ledgerentry.wallet_id", "finance.ledgerentry.amount",
+     "finance.ledgerentry.category_id", "finance.ledgerentry.to_wallet_id",
+     "finance.ledgerentry.to_amount"),
+    ("people.credit.role", "people.credit.character"),
+    ("feed.article.url", "feed.article.site"),
+}  # fmt: skip
+
+
+def test_a_row_that_differs_has_a_choice_and_the_others_have_none() -> None:
+    story = make_fiction()
+    record = record_of(ENTRY_ENTITY, story.pk)
+    record["entry"] |= {"rating": 8, "updated_at": NOW}
+    record["module"]["row"]["review"] = "Hay"
+    record["children"][NAMES][0]["text"] = "Tên khác"
+
+    rows = detail_of(hold(ENTRY_ENTITY, story.pk, record)).rows
+
+    assert {row.choice for row in rows if row.differs} == {
+        "vault.entry.rating", f"{STORY}.review", NAMES, "",
+    }  # fmt: skip
+    [moment] = [row for row in rows if row.differs and not row.choice]
+    assert moment.field == "Sửa lần cuối"
+    assert {(row.choice, row.follows) for row in rows if not row.differs} == {("", "")}
+    assert {row.follows for row in rows} == {""}
+    assert comparison.choices_of(rows) == {"vault.entry.rating", f"{STORY}.review", NAMES}
+
+
+def test_the_rows_of_one_choice_stand_together_under_the_first_that_differs() -> None:
+    entry = book(make_wallet(), make_category(), "45000", occurred_on=DAY)
+    record = record_of(LEDGER, entry.pk)
+    record["row"] |= {
+        "amount": 46_000, "wallet_id": make_wallet("Ví hai").pk, "note": "Khác",
+        "occurred_on": date(2026, 12, 14),
+    }  # fmt: skip
+
+    rows = detail_of(hold(LEDGER, entry.pk, record)).rows
+
+    fields = [row.field for row in rows]
+    first = fields.index("Số tiền")
+    assert fields[first : first + 2] == ["Số tiền", "Ví"]
+    chosen = {row.field: (row.choice, row.follows) for row in rows if row.differs}
+    assert chosen == {
+        "Số tiền": (f"{LEDGER}.flow", ""),
+        "Ví": (f"{LEDGER}.flow", "Số tiền"),
+        "Ghi chú": (f"{LEDGER}.note", ""),
+        "Ngày": (f"{LEDGER}.occurred_on", ""),
+    }
+    alone = [row.field for row in rows if row.field != "Ví"]
+    assert alone == sorted(alone)  # only what follows leaves its place
+
+
+def test_a_group_that_is_equal_has_no_choice() -> None:
+    entry = book(make_wallet(), make_category(), "45000", occurred_on=DAY)
+    record = record_of(LEDGER, entry.pk)
+    record["row"]["note"] = "Khác"
+    rows = detail_of(hold(LEDGER, entry.pk, record)).rows
+    assert comparison.choices_of(rows) == {f"{LEDGER}.note"}
+
+
+def _follow_decisions(*ids: UUID, account: UUID) -> list[dict[str, Any]]:
+    return [
+        {"id": one, "account_id": account, "status": status, "decided_on": DAY, "reason": "",
+         "seen_at": ""}
+        for one, status in zip(ids, ("followed", "unfollowed"), strict=True)
+    ]  # fmt: skip
+
+
+def test_two_decisions_of_one_day_in_another_order_differ() -> None:
+    account, first, second = (UUID(int=number) for number in (1, 2, 3))
+
+    def shown(*ids: UUID) -> comparison.Shown:
+        children = {DECISIONS: _follow_decisions(*ids, account=account)}
+        return comparison.shown(
+            {"entry": {}, "module": None, "children": children},
+            links=selectors._ConflictLinks(PRIVATE, {}),
+        )
+
+    [row] = comparison.comparison_rows(shown(first, second), shown(second, first), mode=PRIVATE)
+    assert (row.differs, row.choice) == (True, DECISIONS)
+    assert row.here.index("Đã unfollow") < row.there.index("Đã unfollow")  # the newest first
+    [same] = comparison.comparison_rows(shown(first, second), shown(first, second), mode=PRIVATE)
+    assert (same.differs, same.choice) == (False, "")
+
+
+def test_two_lists_whose_order_says_nothing_are_equal_in_any_order() -> None:
+    story = make_fiction()
+    record = record_of(ENTRY_ENTITY, story.pk)
+    [name] = record["children"][NAMES]
+    more = {**name, "id": new_id(), "text": "Alias", "normalized": "alias", "is_primary": False}
+    record["children"][NAMES] = [name, more]
+    turned = copy.deepcopy(record)
+    turned["children"][NAMES].reverse()
+    links = selectors._ConflictLinks(PRIVATE, {})
+    rows = comparison.comparison_rows(
+        comparison.shown(record, links=links), comparison.shown(turned, links=links), mode=PRIVATE
+    )
+    assert not any(row.differs for row in rows)
+
+
+def _version(**changes: Any) -> dict[str, Any]:
+    """An entry with a module row and two lists."""
+    return {
+        "entry": {"id": 1, "rating": changes.get("rating"), "favorite": changes.get("favorite")},
+        "module": {"model": STORY, "row": {"entry_ptr_id": 1, "review": changes.get("review")}},
+        "children": {
+            label: rows
+            for label, rows in ((NAMES, changes.get("names")), (TAGS, changes.get("tags")))
+            if rows
+        },
+    }
+
+
+def test_a_version_with_some_fields_of_the_other_one() -> None:
+    base = _version(rating=1, favorite=False, review="cũ", names=[{"text": "A"}])
+    other = _version(rating=2, favorite=True, review="mới", names=[{"text": "B"}])
+    before = copy.deepcopy((base, other))
+
+    for choices, expected in (
+        ({"vault.entry.rating"}, _version(rating=2, favorite=False, review="cũ",
+                                          names=[{"text": "A"}])),
+        ({f"{STORY}.review"}, _version(rating=1, favorite=False, review="mới",
+                                       names=[{"text": "A"}])),
+        ({NAMES}, _version(rating=1, favorite=False, review="cũ", names=[{"text": "B"}])),
+        (set(), base),
+    ):  # fmt: skip
+        mixed = comparison.with_fields_of(base, other, choices)
+        assert mixed == expected
+        mixed["entry"]["rating"] = 9
+        mixed["children"][NAMES][0]["text"] = "Z"
+        assert (base, other) == before
+
+
+def test_a_list_that_is_empty_on_one_side_is_taken_as_empty() -> None:
+    tagged, bare = _version(tags=[{"tag_id": 1}]), _version()
+    assert comparison.with_fields_of(tagged, bare, {TAGS})["children"] == {TAGS: []}
+    assert comparison.with_fields_of(bare, tagged, {TAGS})["children"] == {TAGS: [{"tag_id": 1}]}
+
+
+def test_a_name_brings_its_search_form_and_a_column_not_sent_stays() -> None:
+    base = {"model": "vault.tag", "row": {"name": "Mèo", "normalized": "meo", "group_id": 1}}
+    other = {"model": "vault.tag", "row": {"name": "Chó", "normalized": "cho"}}
+    mixed = comparison.with_fields_of(base, other, {"vault.tag.name", "vault.tag.group_id"})
+    assert mixed["row"] == {"name": "Chó", "normalized": "cho", "group_id": 1}
+    older = {"model": "vault.tag", "row": {"group_id": 2}}
+    mixed = comparison.with_fields_of(base, older, {"vault.tag.name", "vault.tag.group_id"})
+    assert mixed["row"] == {"name": "Mèo", "normalized": "meo", "group_id": 2}
+
+
+def test_only_the_fields_of_the_spec_go_together() -> None:
+    assert set(hooks._groups.values()) == TOGETHER
+
+
+@pytest.mark.parametrize("group", sorted(TOGETHER), ids=lambda group: group[0])
+def test_a_pick_takes_every_field_that_goes_with_it(group: tuple[str, ...]) -> None:
+    columns = [field.rpartition(".")[2] for field in group]
+    label = group[0].rpartition(".")[0]
+    model = django_apps.get_model(label)
+    assert set(columns) <= {column.attname for column in model._meta.local_concrete_fields}
+
+    def version(value: str) -> dict[str, Any]:
+        row = {**dict.fromkeys(columns, value), "note": value}
+        if issubclass(model, Entry):
+            return {"entry": {}, "module": {"model": label, "row": row}, "children": {}}
+        return {"model": label, "row": row}
+
+    mixed = comparison.with_fields_of(version("kia"), version("này"), {group[0]})
+    row = mixed["module"]["row"] if "module" in mixed else mixed["row"]
+    assert row == {**dict.fromkeys(columns, "này"), "note": "kia"}
+
+
+def test_a_field_goes_with_one_group_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hooks, "_groups", dict(hooks._groups))
+    before = dict(hooks._groups)
+    with pytest.raises(ValueError, match=r"people\.credit\.role"):
+        hooks.register_together(("people.credit.position", "people.credit.role"))
+    assert hooks._groups == before
+    assert hooks.group_of("people.credit.position") is None
+
+
+def test_the_mark_and_the_moment_of_an_entry_have_the_names_the_page_uses() -> None:
+    columns = {f"{ENTRY_ENTITY}.{column.attname}" for column in Entry._meta.local_concrete_fields}
+    assert {MARK, MOMENT} <= columns

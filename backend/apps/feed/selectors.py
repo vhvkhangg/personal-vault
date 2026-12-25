@@ -62,6 +62,13 @@ def visible_source_ids(source_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[
     return set(sources.values_list("pk", flat=True))
 
 
+def stored_address(source_id: UUID, *, mode: PrivacyMode) -> str | None:
+    """The address of a source, in the trash too: for a sync check, never for a page."""
+    source = Source.objects.filter(pk=source_id)
+    rows = vault.visible(source, mode=mode) | vault.in_trash(source, mode=mode)
+    return rows.values_list("url", flat=True).first()
+
+
 def source_address_match(
     url: str, *, mode: PrivacyMode, excluding: UUID | None
 ) -> Literal["visible", "hidden"] | None:

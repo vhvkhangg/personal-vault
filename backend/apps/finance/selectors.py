@@ -165,9 +165,9 @@ def get_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> LedgerEntry:
     return entry
 
 
-def wallet_currency(wallet_id: UUID) -> UUID | None:
-    """Stored currency for sync checks, including trashed wallets."""
-    return Wallet.objects.filter(pk=wallet_id).values_list("currency_id", flat=True).first()
+def stored_wallet(wallet_id: UUID) -> Wallet | None:
+    """The wallet as it is here, in the trash too: for the sync checks, never for a page."""
+    return Wallet.objects.filter(pk=wallet_id).first()
 
 
 def wallet_has_entries(wallet_id: UUID) -> bool:

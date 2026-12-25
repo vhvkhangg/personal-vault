@@ -1,0 +1,5 @@
+{# What the page showed, sent back with any choice. #}
+<input type="hidden" name="here_rev" value="{{ conflict_detail.here_rev|default_if_none:'' }}">
+<input type="hidden" name="there_rev" value="{{ conflict_detail.there_rev }}">
+<input type="hidden" name="new_here" value="{{ conflict_detail.new_here_digest }}">
+<input type="hidden" name="here_nsfw" value="{{ conflict_detail.here_nsfw|yesno:'1,' }}">

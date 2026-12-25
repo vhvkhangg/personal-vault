@@ -4,11 +4,13 @@ callers decide what a mode may see."""
 
 from __future__ import annotations
 
+import copy
 import dataclasses
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import cache, partial
 from itertools import batched
 from typing import Any, Protocol
 from uuid import UUID
@@ -29,7 +31,10 @@ from shared.money import format_amount
 from shared.privacy import PrivacyMode
 
 EMPTY = "—"
+# What a field's `to_python` raises on a value it cannot read (a day that is a number: TypeError).
+_UNREADABLE = (ValidationError, TypeError, ValueError)
 
+type Record = dict[str, Any]
 type Links = dict[str, set[UUID]]  # record ids by kind
 type FieldKey = tuple[str, str]  # its label, and "<model>.<column>" (a child group: its model)
 
@@ -50,6 +55,10 @@ class ComparisonRow:
     here: str = dataclasses.field(repr=False)  # this machine, now
     there: str = dataclasses.field(repr=False)  # the other machine, or the backup
     differs: bool
+    # What the owner picks a side for, one name for all the rows that go together:
+    # "<model>.<column>", or a child group's model; "" for a row that is equal or never asked.
+    choice: str = ""
+    follows: str = ""  # the field of the row that has the buttons; "" for that row itself
 
 
 @dataclass(frozen=True)
@@ -191,7 +200,7 @@ def _shown_value(
     column: Field[Any, Any], row: Mapping[str, Any], *, links: LinkNames
 ) -> ShownValue:
     value: object = row[column.attname]
-    with suppress(ValidationError):  # shown as it came
+    with suppress(*_UNREADABLE):  # shown as it came
         value = column.to_python(value)
     identity = value.astimezone(UTC).isoformat() if isinstance(value, datetime) else str(value)
     path = hooks.path_to_currency(column.model._meta.label_lower, column.name)
@@ -215,12 +224,37 @@ def _row_fields(
     }
 
 
+@cache
+def order_that_counts(label: str) -> list[str]:
+    """The model's own order when it asks the id: of two follow decisions of one day the later one
+    is the current, which their contents do not tell. Else empty."""
+    ordering = [str(name) for name in django_apps.get_model(label)._meta.ordering]
+    return ordering if {"id", "-id"} & set(ordering) else []
+
+
 @sensitive_variables()
-def shown(
-    record: dict[str, Any] | None, *, links: LinkNames, in_order: Collection[str] = ()
-) -> Shown:
+def in_own_order(label: str, rows: list[Record]) -> list[Record]:
+    model = django_apps.get_model(label)
+    for name in reversed(order_that_counts(label)):  # a sort keeps the order of what is equal
+        column = model._meta.get_field(name.removeprefix("-"))
+        rows = sorted(rows, key=partial(_place_by, column), reverse=name.startswith("-"))
+    return rows
+
+
+@sensitive_variables()
+def _place_by(column: Field[Any, Any], row: Record) -> tuple[bool, Any]:
+    """The value as Django's field reads it, for a bundle may hold an id as a number; one that an
+    older app did not send, or that this app cannot read, comes before the others."""
+    with suppress(*_UNREADABLE):
+        value = column.to_python(row.get(column.attname))
+        return value is not None, value
+    return False, None
+
+
+@sensitive_variables()
+def shown(record: Record | None, *, links: LinkNames) -> Shown:
     """A record as field → text: an entry's own and module fields, then one line per kind of
-    child row. `in_order`: the kinds of child row whose order says something, and is kept."""
+    child row, its rows in their own order when that says something."""
     if record is None:
         return {}
     if "entry" not in record:
@@ -229,7 +263,9 @@ def shown(
     if record["module"] is not None:
         found |= _row_fields(record["module"]["model"], record["module"]["row"], links=links)
     for label, rows in sorted(record["children"].items()):
-        child_fields = [_row_fields(label, row, links=links, child=True) for row in rows]
+        child_fields = [
+            _row_fields(label, row, links=links, child=True) for row in in_own_order(label, rows)
+        ]
         lines = [
             " · ".join(f"{key[0]}: {value.text}" for key, value in fields.items())
             for fields in child_fields
@@ -237,7 +273,7 @@ def shown(
         identity = [
             tuple(str(value.identity) for value in fields.values()) for fields in child_fields
         ]
-        if label not in in_order:
+        if not order_that_counts(label):
             lines.sort()
             identity.sort()
         group = capfirst(str(django_apps.get_model(label)._meta.verbose_name_plural))
@@ -252,9 +288,12 @@ _PLACE_DIFFERS = "(khác nhau)"
 
 
 @sensitive_variables()
-def comparison_rows(here: Shown, there: Shown, *, mode: PrivacyMode) -> list[ComparisonRow]:
-    """One row per field. Without the PIN a stored place shows only that it differs, or a
-    conflict in the order alone would offer two versions that look alike."""
+def comparison_rows(
+    here: Shown, there: Shown, *, mode: PrivacyMode, never_asked: Collection[str] = ()
+) -> list[ComparisonRow]:
+    """One row per field, those that differ with their choice unless `never_asked`. Without the
+    PIN a stored place shows only that it differs, or a conflict in the order alone would offer
+    two versions that look alike."""
     absent = ShownValue(EMPTY, "")
     rows = []
     for key in sorted(set(here) | set(there)):
@@ -264,5 +303,62 @@ def comparison_rows(here: Shown, there: Shown, *, mode: PrivacyMode) -> list[Com
             if not differs:
                 continue
             texts = _PLACE_DIFFERS, _PLACE_DIFFERS
-        rows.append(ComparisonRow(key[0], *texts, differs))
-    return rows
+        choice = _together(key[1])[0] if differs and key[1] not in never_asked else ""
+        rows.append(ComparisonRow(key[0], *texts, differs, choice))
+    return _under_the_first(rows)
+
+
+def _together(field: str) -> tuple[str, ...]:
+    """The fields the owner picks with this one, itself among them."""
+    return hooks.group_of(field) or (field,)
+
+
+@sensitive_variables()
+def _under_the_first(rows: list[ComparisonRow]) -> list[ComparisonRow]:
+    """The rows of one choice right under its first one, which has the buttons."""
+    first: dict[str, int] = {}
+    for place, row in enumerate(rows):
+        if row.choice:
+            first.setdefault(row.choice, place)
+    placed = sorted((first.get(row.choice, place), place) for place, row in enumerate(rows))
+    return [
+        rows[place]
+        if place == leader
+        else dataclasses.replace(rows[place], follows=rows[leader].field)
+        for leader, place in placed
+    ]
+
+
+def choices_of(rows: Iterable[ComparisonRow]) -> frozenset[str]:
+    return frozenset(row.choice for row in rows if row.choice)
+
+
+@sensitive_variables()
+def with_fields_of(base: Record, other: Record, choices: Collection[str]) -> Record:
+    """A copy of `base` with those choices taken from `other`, another version of the same record:
+    a list whole, a column with all that goes with it. A column `other` does not have (an older
+    app sent it) stays; a list it does not have is empty."""
+    mixed = copy.deepcopy(base)
+    for field in {each for choice in choices for each in _together(choice)}:
+        label, _, column = field.rpartition(".")
+        if "." not in label:  # "<app>.<model>": the kind of a child row
+            mixed["children"][field] = copy.deepcopy(other["children"].get(field, []))
+            continue
+        # The form a name is searched by is no row of its own: it goes with the name.
+        columns = (column, "normalized") if column == "name" else (column,)
+        mine, theirs = _own_row(mixed, label), _own_row(other, label)
+        mine.update({name: theirs[name] for name in columns if name in theirs})
+    return mixed
+
+
+@sensitive_variables()
+def _own_row(record: Record, label: str) -> Record:
+    """The one row a record has in this table (not a child row)."""
+    if "entry" not in record:
+        row = record["row"]
+    elif label == vault.ENTRY_ENTITY:
+        row = record["entry"]
+    else:
+        row = record["module"]["row"]
+    found: Record = row
+    return found

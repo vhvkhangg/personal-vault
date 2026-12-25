@@ -1,7 +1,7 @@
 """What a module does when an entry is marked NSFW or the mark is taken off (Pattern:
 Registry).
 
-`services.set_nsfw_with_notes` calls every hook for every entry, just before the mark
+`services.follow_new_mark` calls every hook for every entry, just before the mark
 changes and in the same transaction. A hook refuses the change by raising a `VaultError`;
 otherwise it returns what it did, as a sentence for the owner, or "".
 """

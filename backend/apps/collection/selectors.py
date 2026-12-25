@@ -58,6 +58,13 @@ def items_in_order(collection_id: UUID, *, mode: PrivacyMode) -> QuerySet[Collec
     return item_rows(mode=mode).filter(collection_id=collection_id)
 
 
+def has_items(collection_id: UUID, *, mode: PrivacyMode) -> bool:
+    """Whether its page shows an item, or would once the collection is out of the trash."""
+    items = CollectionItem.objects.filter(collection_id=collection_id)
+    rows = vault.visible_links(items, mode=mode, ends=("entry",))
+    return rows.filter(collection__nsfw=F("entry__nsfw")).exists()
+
+
 def list_collections(
     *,
     mode: PrivacyMode,

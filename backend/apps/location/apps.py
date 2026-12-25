@@ -13,6 +13,7 @@ class LocationConfig(AppConfig):
         from apps.location.models import Place
         from apps.location.search_sources import place_text
         from apps.portability.exporters import register as register_export
+        from apps.sync.hooks import register_together
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
@@ -20,3 +21,12 @@ class LocationConfig(AppConfig):
         register_source(Place.entry_kind(), place_text)
         register_chunks(Place.entry_kind(), place_chunks)
         register_export(EXPORTER)
+        register_together(
+            (
+                "location.place.street",
+                "location.place.ward_id",
+                "location.place.province_id",
+                "location.place.country_id",
+            ),
+            ("location.place.latitude", "location.place.longitude"),
+        )

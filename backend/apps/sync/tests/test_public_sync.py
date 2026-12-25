@@ -381,13 +381,16 @@ def test_a_conflict_that_touches_an_nsfw_entry_is_hidden_without_the_pin(
     for choose in (services.keep_here, services.take_there):
         with pytest.raises(services.ConflictNotFound):
             choose(hidden.pk, mode=PUBLIC, seen=seen, now=NOW)
+    with pytest.raises(services.ConflictNotFound):
+        services.resolve_by_field(hidden.pk, mode=PUBLIC, seen=seen, picks={}, now=NOW)
 
     client = make_owner_client()
     page = client.get(f"{QUEUE}{hidden.pk}/change/")
     unknown = client.get(f"{QUEUE}{uuid4()}/change/")
     assert page.status_code == unknown.status_code == 404
     form = {"here_rev": "", "there_rev": hidden.incoming_item()["rev"], "confirmed": "1"}
-    for choice in ("keep", "take"):
+    form["pick-vault.entry.rating"] = "there"
+    for choice in ("keep", "take", "fields"):
         assert client.post(f"{QUEUE}{hidden.pk}/{choice}/", form).status_code == 404
     before = hidden.closed_at
     hidden.refresh_from_db()
@@ -586,11 +589,12 @@ def test_a_conflict_in_the_order_alone_says_so_without_a_number(
     with_pin = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
     assert public is not None
     assert with_pin is not None
+    choice = f"{conflict.entity}.position"
     assert [row for row in public.rows if row.differs] == [
-        ComparisonRow("Thứ tự", "(khác nhau)", "(khác nhau)", differs=True)
+        ComparisonRow("Thứ tự", "(khác nhau)", "(khác nhau)", differs=True, choice=choice)
     ]
     assert [row for row in with_pin.rows if row.differs] == [
-        ComparisonRow("Thứ tự", str(here), "4321", differs=True)
+        ComparisonRow("Thứ tự", str(here), "4321", differs=True, choice=choice)
     ]
     page = make_owner_client().get(f"{QUEUE}{conflict.pk}/change/").content.decode()
     assert page.count("(khác nhau)") == 2

@@ -433,6 +433,45 @@ def test_nsfw_entries_never_answer_through_the_single_choice_rule() -> None:
     assert services.group_has_multi_tag_entries(setting.pk, mode=PRIVATE) is True
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("trashed", [False, True])
+def test_new_tags_of_a_hidden_entry_are_not_found_like_those_of_an_unknown_one(
+    trashed: bool,
+) -> None:
+    """Its own two tags too, which would pass as not new."""
+    names = ("HE", "BE")  # one of them only: a single-choice group
+    pair = [Tag.objects.get(name=name).pk for name in names]
+    for name in names:
+        tagged(name)  # on a normal entry, so the tags themselves are no secret
+    hidden, normal = (tagged("HE", nsfw=nsfw, trashed=trashed) for nsfw in (True, False))
+    EntryTag.objects.create(entry_id=hidden, tag_id=pair[1])
+    for entry_id in (hidden, new_id()):
+        for tag_ids in (pair, pair[:1], []):
+            with pytest.raises(EntryNotFound):
+                services.check_new_tags(entry_id, tag_ids, mode=PUBLIC)
+    services.check_new_tags(hidden, pair, mode=PRIVATE)
+    for mode in (PUBLIC, PRIVATE):
+        services.check_new_tags(normal, pair[:1], mode=mode)
+        with pytest.raises(services.OneTagPerGroup):
+            services.check_new_tags(normal, pair, mode=mode)
+
+
+@pytest.mark.django_db
+def test_new_tags_say_nothing_of_a_hidden_tag() -> None:
+    group = services.create_group(mode=PRIVATE, name="Riêng CANARY-PRIVATE", single_choice=True)
+    tags = [
+        services.create_tag(group.pk, mode=PRIVATE, name=f"Bí Mật {n} CANARY-PRIVATE")
+        for n in range(2)
+    ]
+    for tag in tags:
+        tagged(tag.name, nsfw=True)
+    entry = tagged()
+    for tag_ids in ([tag.pk for tag in tags], [new_id(), new_id()]):
+        services.check_new_tags(entry, tag_ids, mode=PUBLIC)
+    with pytest.raises(services.OneTagPerGroup):
+        services.check_new_tags(entry, [tag.pk for tag in tags], mode=PRIVATE)
+
+
 # --- property: PUBLIC tag counts are the counts as if hidden entries did not exist ----
 
 TAG_NAMES = ["HE", "BE", "1v1", "Cổ Trang", "Hiện Đại"]

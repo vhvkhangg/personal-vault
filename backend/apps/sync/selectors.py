@@ -236,6 +236,10 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
 
 # --- the conflict queue (slice 4) ------------------------------------------------------
 
+NSFW_CHOICE = f"{vault.ENTRY_ENTITY}.nsfw"
+# A mixed version gets the moment of the choice.
+_NEVER_ASKED = frozenset({f"{vault.ENTRY_ENTITY}.updated_at"})
+
 
 @dataclass(frozen=True)
 class ConflictDetail:
@@ -251,6 +255,16 @@ class ConflictDetail:
     new_here_summary: str = ""
     new_here_digest: str = ""
     here_nsfw: bool = False  # sent back too: the mark can come without a new rev
+    can_pick: bool = False  # open, on both machines, and with something to choose
+    preselected_there: frozenset[str] = frozenset()  # the choices that start on the other side
+
+    @property
+    def is_on_both(self) -> bool:
+        return self.here_rev is not None and not self.take_deletes
+
+    @property
+    def asks_mark(self) -> bool:
+        return self.can_pick and any(row.choice == NSFW_CHOICE for row in self.rows)
 
 
 def new_here_dependents(
@@ -474,6 +488,38 @@ class _ConflictLinks:
         return comparison.row_here(column, value, mode=self.mode)
 
 
+@dataclass(frozen=True)
+class ConflictVersions:
+    """A conflict's two records now, whole (None: absent there), and their rows for the page."""
+
+    here: dict[str, Any] | None = field(repr=False)
+    there: dict[str, Any] | None = field(repr=False)
+    rows: list[ComparisonRow]
+
+    @property
+    def choices(self) -> frozenset[str]:
+        """What the owner picks a side for: nothing when only one machine has the record."""
+        if self.here is None or self.there is None:
+            return frozenset()
+        return comparison.choices_of(self.rows)
+
+
+@sensitive_variables()
+def conflict_versions(conflict: Conflict, *, mode: PrivacyMode) -> ConflictVersions:
+    """For a conflict the mode may see (`get_conflict`)."""
+    here = _current_record(conflict.entity, conflict.entity_id)
+    there = conflict.incoming_item()["record"]
+    ids = set[UUID]().union(
+        *(links_of(record).get(vault.ENTRY_ENTITY, ()) for record in (here, there))
+    )
+    links = _ConflictLinks(mode, vault.dedup_primary_names(ids, mode=mode))
+    rows = comparison.comparison_rows(
+        comparison.shown(here, links=links), comparison.shown(there, links=links),
+        mode=mode, never_asked=_NEVER_ASKED,
+    )  # fmt: skip
+    return ConflictVersions(here, there, rows)
+
+
 @sensitive_variables()
 def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail | None:
     """Both versions field by field: this machine's now, and the other machine's; and
@@ -481,16 +527,9 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
     conflict = get_conflict(conflict_id, mode=mode)
     if conflict is None:
         return None
-    here_record = _current_record(conflict.entity, conflict.entity_id)
-    incoming = conflict.incoming_item()
-    there_record = incoming["record"]
-    ids = set[UUID]().union(
-        *(links_of(record).get(vault.ENTRY_ENTITY, ()) for record in (here_record, there_record))
-    )
-    links = _ConflictLinks(mode, vault.dedup_primary_names(ids, mode=mode))
-    here = comparison.shown(here_record, links=links)
-    there = comparison.shown(there_record, links=links)
-    rows = comparison.comparison_rows(here, there, mode=mode)
+    versions = conflict_versions(conflict, mode=mode)
+    here_record, incoming = versions.here, conflict.incoming_item()
+    only_there = is_nsfw_entry(incoming["record"]) and not is_nsfw_entry(here_record)
     take_deletes = here_record is not None and incoming["record"] is None
     new_here = (
         new_here_for_conflict(conflict, mode=mode)
@@ -498,11 +537,13 @@ def conflict_detail(conflict_id: UUID, *, mode: PrivacyMode) -> ConflictDetail |
         else []
     )
     return ConflictDetail(
-        conflict, ConflictKind(conflict.kind).label, rows,
+        conflict, ConflictKind(conflict.kind).label, versions.rows,
         here_rev=_record_rev(here_record), there_rev=UUID(incoming["rev"]),
         keep_deletes=here_record is None and incoming["record"] is not None,
         take_deletes=take_deletes,
         new_here_summary=_new_here_summary(new_here),
         new_here_digest=new_here_digest((d.entity, d.entity_id, d.rev) for d in new_here),
         here_nsfw=is_nsfw_entry(here_record),
+        can_pick=conflict.closed_at is None and bool(versions.choices),
+        preselected_there=versions.choices & {NSFW_CHOICE} if only_there else frozenset(),
     )  # fmt: skip

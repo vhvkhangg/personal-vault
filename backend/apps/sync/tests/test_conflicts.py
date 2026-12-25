@@ -45,6 +45,12 @@ def _a_conflict(keys: FakeKeys, drive: Path) -> Conflict:
     return Conflict.objects.get()
 
 
+def _table(page: str) -> str:
+    """What the comparison shows, without the round buttons, which hold names of fields."""
+    table = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
+    return re.sub(r"</?label>|<input[^>]*> ", "", table)
+
+
 @pytest.mark.django_db
 def test_an_nsfw_conflict_is_listed_in_private_mode_only(keys: FakeKeys, drive: Path) -> None:
     conflict = _a_conflict(keys, drive)
@@ -81,7 +87,7 @@ def test_admin_shows_the_queue_in_private_mode(keys: FakeKeys, drive: Path) -> N
     assert "<td>Điểm</td>" in page
     assert "Tên: Truyện CANARY-PRIVATE" in page
     assert "Tên chính: Có" in page
-    comparison = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
+    comparison = _table(page)
     assert "<td>Tạo lúc</td>" in comparison
     assert "<td>Vào thùng rác lúc</td>" in comparison
     assert "Created at" not in comparison
@@ -117,10 +123,12 @@ def test_ledger_conflict_shows_names_choices_and_missing_wallet(
     services.apply_received(now=NOW)
     conflict = Conflict.objects.get()
     page = _private_client().get(f"/admin/sync/conflict/{conflict.pk}/change/").content.decode()
-    comparison = page.split("<th>Trường</th>", 1)[1].split("</table>", 1)[0]
+    comparison = _table(page)
     here, there = (row.names.get().text for row in (wallet, other))
     expected = "(chưa có ở máy này)" if missing else there
-    assert f"<td>Ví</td><td>{here}</td><td>{expected}</td>" in comparison
+    # Without its wallet the amount there has no currency, so it differs too and stands first.
+    name = "Ví (chọn cùng “Số tiền”)" if missing else "Ví"
+    assert f"<td>{name}</td><td>{here}</td><td>{expected}</td>" in comparison
     detail = selectors.conflict_detail(conflict.pk, mode=PRIVATE)
     assert detail is not None
     assert next(row for row in detail.rows if row.field == "Ví").differs

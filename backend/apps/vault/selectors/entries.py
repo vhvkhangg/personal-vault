@@ -15,6 +15,7 @@ from apps.vault.selectors.visibility import (
     _with_entry_fields,
     entry_rows,
     in_trash,
+    visible,
 )
 from shared.privacy import PrivacyMode
 from shared.text import vietnamese_sort_key
@@ -47,6 +48,15 @@ def list_trash(*, mode: PrivacyMode, only_nsfw: bool = False) -> QuerySet[Entry]
     """Trashed entries visible in `mode`, newest deletion first."""
     entries = Entry.objects.order_by("-deleted_at", "-id")
     return _with_entry_fields(in_trash(entries, mode=mode, only_nsfw=only_nsfw))
+
+
+def get_entry_or_trashed(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
+    """An entry, live or in the trash; a hidden or missing one raises the same EntryNotFound."""
+    found = Entry.objects.filter(pk=entry_id)
+    entry = (visible(found, mode=mode) | in_trash(found, mode=mode)).first()
+    if entry is None:
+        raise EntryNotFound
+    return entry
 
 
 def get_trashed_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:

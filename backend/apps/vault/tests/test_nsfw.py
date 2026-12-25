@@ -3,10 +3,11 @@ and only for the kinds that can have it (docs/privacy.md → The rule)."""
 
 from datetime import UTC, datetime
 from itertools import product
+from uuid import UUID
 
 import pytest
 
-from apps.vault import services
+from apps.vault import mark_hooks, services
 from apps.vault.models import Entry, NameLanguage, SyncChange
 from apps.vault.selectors import EntryNotFound
 from apps.vault.tests.factories import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND, make_entry
@@ -61,6 +62,42 @@ def test_a_hidden_id_is_not_found_before_anything_else(nsfw: bool) -> None:
         with pytest.raises(EntryNotFound):
             services.set_nsfw(entry_id, mode=PUBLIC, nsfw=nsfw, now=NOW)
     assert Entry.objects.get(pk=hidden.pk).rev == hidden.rev
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("nsfw", [False, True])
+@pytest.mark.parametrize("trashed", [False, True])
+def test_what_follows_a_mark_does_not_tell_a_hidden_id_from_an_unknown_one(
+    nsfw: bool, trashed: bool
+) -> None:
+    hidden = make_entry(nsfw=True)
+    if trashed:
+        services.trash_entry(hidden.pk, mode=PRIVATE, now=NOW)
+    for entry_id in (hidden.pk, new_id()):
+        with pytest.raises(EntryNotFound):
+            services.follow_new_mark(entry_id, mode=PUBLIC, nsfw=nsfw)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("trashed", [False, True])
+def test_what_follows_a_mark_asks_the_hooks_for_an_entry_in_the_trash_too(
+    trashed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[UUID, bool]] = []
+
+    def hook(entry: Entry, nsfw: bool) -> str:
+        asked.append((entry.pk, nsfw))
+        return "Đã làm."
+
+    monkeypatch.setattr(mark_hooks, "_hooks", [hook])
+    entry = make_entry()
+    if trashed:
+        services.trash_entry(entry.pk, mode=PRIVATE, now=NOW)
+    assert services.follow_new_mark(entry.pk, mode=PRIVATE, nsfw=False) == []
+    assert services.follow_new_mark(entry.pk, mode=PRIVATE, nsfw=True) == ["Đã làm."]
+    assert asked == [(entry.pk, True)]
+    with pytest.raises(services.NsfwNeedsPin):  # a normal entry is no secret
+        services.follow_new_mark(entry.pk, mode=PUBLIC, nsfw=True)
 
 
 @pytest.mark.django_db
