@@ -1610,3 +1610,71 @@ này" when the ring holds one, "trong thư mục" when every one the ring holds 
 - Known limits: Windows installed again with the old folder still in Drive cannot take back its old name and
   backups from the page yet (S8; the restore command does); a sync folder deleted for good, with no copy anywhere, has no
   button yet.
+
+## One status line (S10 of `docs/plans/sync-safety.md`; owner, 2026-12-25)
+
+### What the owner gets
+One sentence that says how sync and backup are, and the one thing to do next with its button. It stands at the top of the admin home
+page, which the owner sees every day, and at the top of Máy này, where everything the page shows today stays below it under "Chi tiết".
+
+### How the owner uses it
+1. **An ordinary morning.** Home page, green: "Không có việc gì phải làm. Sao lưu gần nhất: hôm nay 08:15. Nhận từ máy “laptop-7f3a9c”: hôm qua 21:40." No button.
+2. **Three stories added, the laptop about to be closed.** Blue: "Có thay đổi chưa gửi. App tự gửi trong khoảng 15 phút; sắp tắt máy thì bấm “Đồng bộ ngay”."
+   with "Đồng bộ ngay". Pressed → Máy này with "Đồng bộ xong: đã gửi phần mới. Đợi Google Drive tải lên xong rồi hãy tắt máy." and the green line.
+3. **Google Drive not running.** Yellow: "Không đọc hoặc ghi được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi bấm “Đồng bộ ngay”." with the button.
+   One press puts sync and backup right.
+4. **The same story edited on both machines.** Yellow: "Có xung đột đang chờ bạn chọn." with "Xem xung đột". An NSFW one, without the PIN: "Có xung đột cần PIN để
+   xem." with "Mở NSFW", which leads to the conflicts after the PIN.
+5. **Sync not turned on yet.** Yellow: "Chưa bật đồng bộ nên chưa có bản sao lưu nào." with "Bật đồng bộ", which opens Máy này.
+
+### The rule: the first row that holds
+One thing at a time; when it is done, the next one shows. Machine names are the only values in a text.
+
+| # | When | Text | Button |
+|:-|:---|:---|:---|
+| 1 | The disk of the data dir has less than 1 GB free | "Ổ đĩa của máy này gần đầy (còn dưới 1 GB) nên app có thể không lưu được. Dọn bớt ổ đĩa." | — |
+| 2 | Sync is not turned on | "Chưa bật đồng bộ nên chưa có bản sao lưu nào." | "Bật đồng bộ" → Máy này |
+| 3 | No folder chosen on this computer | "Máy này chưa chọn thư mục đồng bộ." | "Chọn thư mục" → the folder page |
+| 4 | Backup: the copy of the database is damaged | "File dữ liệu của app có thể bị hỏng. Bấm “Đồng bộ ngay” để thử lại; nếu vẫn vậy, bấm “Khôi phục từ bản sao lưu” ở trang Đồng bộ." | "Đồng bộ ngay" |
+| 5 | Another machine uses this name | "Có máy khác cũng dùng tên của máy này. Đổi tên ở trang Đồng bộ; nếu trang đó không có nút “Đổi tên”, kiểm tra xem đã chọn đúng thư mục đồng bộ chưa." | "Mở trang Đồng bộ" |
+| 6 | Sync or backup: a key is missing (this machine's or the other's) | "Thiếu chìa khóa đồng bộ. Mở Google Drive, đợi nó tải xong rồi bấm “Đồng bộ ngay”; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ." | "Đồng bộ ngay" |
+| 7 | Sync or backup: the folder failed; or Máy này just found it gone | "Không đọc hoặc ghi được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi bấm “Đồng bộ ngay”." | "Đồng bộ ngay" |
+| 8 | A bundle from a newer app | "Có dữ liệu do bản Personal Vault mới hơn tạo. Cập nhật app trên máy này rồi mở lại." | — |
+| 9 | Sync or backup failed otherwise (unexpected, a backup that does not verify) | "Lần đồng bộ hoặc sao lưu gần nhất gặp lỗi. Bấm “Đồng bộ ngay” để thử lại." | "Đồng bộ ngay" |
+| 10 | An open conflict this mode may see | "Có xung đột đang chờ bạn chọn." | "Xem xung đột" → the open ones |
+| 11 | An open conflict that needs the PIN | "Có xung đột cần PIN để xem." | "Mở NSFW" → the PIN, then the open ones |
+| 12 | A bundle of this machine is missing or cannot be used (after a restore) | "Đang chờ một phần dữ liệu của máy này. Đợi Google Drive tải xong, app tự nhận tiếp." | — |
+| 13 | The next sync has something to send: changes, a sealed bundle that did not leave yet, a request or an answer to one | "Có thay đổi chưa gửi. App tự gửi trong khoảng 15 phút; sắp tắt máy thì bấm “Đồng bộ ngay”." | "Đồng bộ ngay" |
+| 14 | A bundle of another machine is missing or cannot be used, and that machine was not asked | "Đang chờ một phần dữ liệu của máy “…”. Đợi Google Drive tải xong, app tự nhận tiếp; nếu đã tải xong mà vẫn vậy, nhờ máy đó gửi lại ở trang Đồng bộ." | "Mở trang Đồng bộ" |
+| 15 | The same, and the request has left this machine | "Đã nhờ máy “…” gửi lại. Mở Personal Vault trên máy đó và đợi nó đồng bộ." | — |
+| 16 | No backup dated today | "Hôm nay chưa sao lưu. App tự làm trong khoảng 15 phút." | "Đồng bộ ngay" |
+| 17 | None of these | "Không có việc gì phải làm. Sao lưu gần nhất: {time}." and, once something came from another machine, " Nhận từ máy “{name}”: {time}." (the latest one) | — |
+
+- Colour: rows 1–11 yellow (to do), 12–16 blue (the app is at it), 17 green. The words say it too, so the colour alone never matters.
+- **Why this order**: first what stops the app, then what stops sync and backup, the exact cause before the general one (a missing key also leaves "the folder failed" with the backup). A conflict stands above changes that wait: only
+  the owner can end it, and what waits goes out by itself or at the next start. What this machine can send stands above what it waits for.
+- Time: "hôm nay 08:15", "hôm qua 21:40", else "22/12/2026 08:15"; local time.
+- **"Không có việc gì phải làm", not "Đã an toàn"** (the text first drafted): the app sees that a file is in the Google Drive folder, not that Google uploaded it. With the account full
+  or signed out it would call unsafe data safe. Under the line Máy này says: "App không biết Google Drive đã tải lên xong chưa: xem biểu tượng Google Drive trước khi tắt máy."
+- "Nhận từ máy …" is when something last arrived here. A machine with nothing new writes no bundle, so "máy kia đồng bộ hôm qua" could not be known.
+- On Máy này a button that would only open Máy này is left out.
+
+### What changes beside it
+- **The home page never waits for Google Drive.** The line reads the database, `sync-folder.txt` and the free disk space only: what the last run found is kept as a
+  problem. Máy này reads the folder anyway and hands what it found to the line.
+- **"Đồng bộ ngay" does what the app does every 15 minutes**: the sync, then a backup when one is due, also when the sync failed. So one button answers every row.
+- **A backup is due** when none is dated today, or when the last try left a problem: a folder that came back is tried again by itself, not only the next day.
+- **An old backup that cannot be removed** leaves no problem: the new one is good, and the next backup tries again (it is logged). Else a good backup would count as failed, and a full one would be made every 15 minutes. The text
+  of the folder problem is now "Không đọc hoặc ghi được thư mục sao lưu trong thư mục đồng bộ."
+- **No key at all** on a machine that is set up: sync keeps it as a missing key of this machine, and the backup says "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải
+  xong rồi thử lại; nếu vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ." instead of "bấm “Bật đồng bộ”", a button this machine does not have.
+- **A temporary folder that an antivirus still holds** never makes a backup or a restore fail, neither its own at the end nor an old one at the start: it is logged, and a later backup removes it.
+- **A full disk is named.** Where the app says that another program holds its data file, or that the database could not be replaced, and where updating the database at the start fails, less
+  than 1 GB free on the disk of the data dir gives instead: "Ổ đĩa của máy này gần đầy (còn dưới 1 GB). Dọn bớt ổ đĩa rồi thử lại." At the start the window shows it and stays open. A damaged database still leads to the restore page.
+
+### Privacy
+The line has the same rules as Máy này (Pages without the PIN): no number, no record, a bare yes or no for changes that wait, and row 11 for a hidden conflict. With the PIN the texts are the
+same, but every conflict is row 10. The home page asks for the login as before.
+
+### Deferred
+An API for the line comes with the UI (Phase 9). Known limits: the 15 minutes hold in the real app only (development has no timer); a machine that has been silent for weeks is only seen by its date.
