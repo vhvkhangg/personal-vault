@@ -518,7 +518,7 @@ duplicates); a conflict is resolved on one machine only (admin says so).
 
 ### What the owner gets
 The conflict page (admin) gets two buttons: **"Giữ bản máy này"** and
-**"Lấy bản máy kia"**, for the whole record (per field later, if needed). The choice is
+**"Lấy bản máy kia"**, for the whole record, and since 2026-12-25 a choice per field (Choosing per field, below). The choice is
 applied here at once, the conflict closes with how it was resolved, and the next sync
 carries the result to the other machine, where the same record's conflict (if it has one)
 closes by itself as "giải quyết ở máy kia". A choice that deletes a record asks once more
@@ -647,13 +647,61 @@ An amount reads as money with its currency ("1500.00 USD"), as its module regist
   resolve tests check every change it writes.
 
 ### Deferred
-- Per-field choice; resolving many conflicts at once.
+- Resolving many conflicts at once.
 - Closed conflicts keep the other machine's version until old bundles and sent outbox rows
   are cleared (a later slice), which clears both.
 
 Decisions (owner, 2026-12-02): the spec as written; a choice that deletes is permanent on both machines after a
 confirmation page; a record held for a clash is retried by itself; no bulk resolution yet; closed conflicts keep the
 other machine's version until the cleanup slice. Resolving no longer keeps a hide (owner, 2026-12-22).
+
+### Choosing per field (owner, 2026-12-22, 2026-12-24)
+**How the owner uses it.** *Both machines edited the story "Mèo": 8 points and a new review on the laptop, a tag "Hay" on the desktop.* On the desktop the page shows
+both versions; each row that differs has this machine's side chosen already. The owner picks the laptop's side for "Điểm" and "Nhận xét", then "Lưu lựa chọn": the story has all three.
+
+**The page**, when both machines have the record (deleted or never here on one side: the two buttons only, as before):
+- Each row that differs has two round buttons, one in each machine's cell. Chosen already: this machine's side; for "NSFW" the side that says "Có".
+- Above the table: "Mỗi chỗ khác nhau đã chọn sẵn bản của máy này. Đổi chỗ nào bạn muốn rồi bấm “Lưu lựa chọn”.", and with an "NSFW" row that differs also "Riêng dấu NSFW chọn sẵn “Có”."
+- Buttons, in this order: "Lưu lựa chọn", then "Giữ bản máy này" and "Lấy bản máy kia" for the whole record, which take no notice of the round buttons.
+- "Sửa lần cuối" is never asked: a mixed version gets the moment of the choice. When nothing else differs there is no "Lưu lựa chọn", and the page says "Hai bản chỉ khác thời điểm sửa. Bấm “Giữ bản máy này” để
+  đóng xung đột."
+- Two lists with the same rows in another order differ where the order says something, as on the page of a backup (two follow decisions of one day: the later one counts).
+- **A list is one choice** (names, tags, episodes, follow decisions), an empty one too, and so are **fields that say something only together**; the first of those rows that differ has the buttons, the next ones
+  stand right under it with "(chọn cùng “Số tiền”)" after their name:
+
+| Record | One choice |
+|:-|:-|
+| Person | year, month and day of birth |
+| Account | platform, handle, ID, link |
+| Place | street, ward, province, country · latitude, longitude |
+| Wallet | currency, opening balance, first day |
+| Ledger entry | kind, wallet, amount, category, the other wallet, the amount it received |
+| Credit | role, character |
+| Article | link, site |
+
+**The rule.** One transaction, with the stale-page check of the two buttons:
+- Nothing chosen from the other machine = "Giữ bản máy này"; everything chosen from it = "Lấy bản máy kia", so exactly one machine's version, with today's texts.
+- Anything else is a **mixed version**, which neither machine had: the other machine's record with the fields chosen here put in, written and sent like "Lấy bản máy kia" (a new rev based on the incoming rev,
+  links to deleted records cut, the search index) and closed as "chọn từng trường". A hidden helper column goes with the field it is made from (a name's search form).
+- **The module's own rules decide on a mixed version** before it is written, with the functions its services use: at most one tag of a "chỉ chọn một" group on an entry; such a mark on a group whose entries have two;
+  a wallet's first day after its first ledger entry; a ledger entry's wallets, date and amounts; a category's parent; an RSS address already there. Everything else is refused by the database, as for the two buttons.
+- **A mixed version whose NSFW mark is not the one here** does what marking does by hand ([collection.md](collection.md)): the entry leaves the collections of the other kind, and a collection that still has items is refused
+  ("Chưa lưu được: Lấy hết các mục ra trước khi đổi dấu NSFW của bộ sưu tập."). Else its items would show nowhere.
+- The form must say a side for every choice the page offered and no other, or it is a stale page.
+- After a refusal other than a stale page, the page shows the owner's choices again, not the first ones: the address then names the fields chosen from the other machine, never a value.
+
+| Case | Text |
+|:-|:-|
+| Saved | Đã lưu lựa chọn. (then what the mark did: "Đã lấy mục này khỏi 2 bộ sưu tập.") |
+| A module's rule | Chưa lưu được: + the module's own text, e.g. "Chưa lưu được: Ngày giao dịch không được trước ngày bắt đầu của ví. Muốn ghi sớm hơn thì sửa ngày bắt đầu của ví." |
+| A link not here, a clash, data this app does not read | the texts of "Lấy bản máy kia" (Messages) |
+
+**Privacy.** As for the two buttons: without the PIN only a conflict that touches no NSFW entry can be opened or settled; a hidden id is 404. The checks run in the mode of the request, so a refusal tells nothing of what is hidden.
+The form and the address hold names of fields and "here" / "there", never a value.
+
+Left as they are: a link to something in the trash, a ward merged since, a film without episodes that gets some. None loses or hides anything, and the owner can change each by hand.
+
+Rejected: a base version to choose by itself what only one machine changed (no old version is kept); a choice per tag or per name (the owner: a list is one whole).
 
 ## Slice 6 — Backups and restore
 
@@ -876,19 +924,19 @@ Found by trying S8 in a real browser. All texts are fixed; none counts or names 
 - **"Sao lưu ngay" answers** "Đã sao lưu xong. Đợi Google Drive tải lên xong rồi hãy tắt máy."; a failure shows as before.
 
 ### Looking into a backup (S9a of `docs/plans/sync-safety.md`)
-The owner sees what one record looked like on an earlier day, or what is gone or different since. It only shows;
-taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup holds NSFW entries too.
+The owner sees what one record looked like on an earlier day, or what is gone or different since. Looking changes nothing;
+taking a record back is the next section (S9b). Only with the PIN (approved 2026-12-21): a backup holds NSFW entries too.
 
 **How the owner uses it**
 1. *A mistake noticed today.* The review of the story "Mèo" was overwritten. On its page: "Bản cũ", then "20/12/2026 08:15". The page shows both
-   versions side by side, "Nhận xét" coloured; the owner copies the old text back into the story.
+   versions side by side, "Nhận xét" coloured; "Lấy lại" puts the old text back (next section).
 2. *Something is gone.* The owner cannot find a film. On Đồng bộ: "Xem bản cũ", a day, then the list "Đã mất": the film is there, "Xem" shows all it held.
 
 **The pages** (admin; all with the title "Bản cũ")
 - **Đồng bộ page**: the link "Xem bản cũ", after "Khôi phục từ bản sao lưu". **Page of an entry** (story, film, person…): the button "Bản cũ", not in the
   small window of the pencil beside a field. Both also show without the PIN and then ask for it, and lead on to where the owner was going.
 - **"Bản cũ"**: this machine's backups, newest first, each by its time ("20/12/2026 08:15"; of two made in one minute only the newer). Above them: "Chọn một
-  bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu. Trang này chỉ để xem, không thay đổi gì. Mở một bản sao lưu mất vài giây." From an entry: "Chọn một bản sao lưu để so “Mèo” khi đó với bây
+  bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu. Mở một bản sao lưu mất vài giây." From an entry: "Chọn một bản sao lưu để so “Mèo” khi đó với bây
   giờ. …" (the rest is the same) and each time leads to that entry's comparison. None yet: "Máy này chưa có bản sao lưu nào. Bấm “Sao lưu ngay” ở trang Đồng bộ."
 - **The list** for one backup: "So với lúc 20/12/2026 08:15: 3 mục đã mất, 1 mục trong thùng rác, 25 mục đã đổi. Mục thêm sau lúc đó không nằm ở đây." Columns "Tình trạng" ("Đã mất",
   "Trong thùng rác", "Đã đổi"), "Loại", "Tên", and "Xem". In that order of state, entries (story, film…) before other records, then by name; 50 a page
@@ -907,10 +955,9 @@ taking a record back is S9b. Only with the PIN (approved 2026-12-21): a backup h
 | equal | Nội dung khi đó giống hệt bây giờ. |
 | here, not in the backup | Khi đó chưa có mục này. |
 
-  Below: "Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào mục đang có." (gone: "…, hãy chép nó vào một mục mới."), then the links "Mở mục này"
+  Below, for a gone record: "Mục đã mất thì chỉ xem được. Muốn dùng lại nội dung cũ, hãy chép nó vào một mục mới."; for one still here what the next section says; then the links "Mở mục này"
   (when it is here and not in the trash), "Chọn bản sao lưu khác" and "Xem mọi chỗ khác của bản này". "Xem" in the list opens a new tab, so the list stays as it was.
-  Before it, when the backup has the NSFW mark and the entry here has not: "Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước khi chép nội dung
-  cũ vào." Gone, and NSFW in the backup: "Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới."
+  Before it, for one gone that was NSFW in the backup: "Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới."
 
 **What counts as different**
 - The content the page shows, not the `rev`: a story edited and edited back is equal. "Cập nhật lúc" alone does not count, nor the time something went into the
@@ -944,7 +991,57 @@ goes in a POST body. No name in a title, a message or a log; error reports hide 
 meanwhile the PIN page opens, as on every page ([privacy.md](../privacy.md) → Mode of a request, "Asked again").
 
 Decisions (owner, 2026-12-24): what is gone with a record is counted on that record's page; the last update and the place in an order do not count as
-a change; "Bản cũ" shows on every entry's page, with and without the PIN; a deleted ledger entry can be looked at but not taken back in S9b.
+a change; "Bản cũ" shows on every entry's page, with and without the PIN; a deleted ledger entry can be looked at but not taken back.
+
+### Taking an old version back (S9b; owner, 2026-12-24)
+Only a record **still here**, in the trash too. One purged, or deleted without a trash, is only shown: copied by hand.
+
+**How the owner uses it**
+1. *A review overwritten, then twenty episodes ticked.* On the film's page: "Bản cũ", "20/12/2026 08:15". Every row that differs has the old side chosen already. The owner picks "Bây giờ" for "Tập", then "Lấy lại":
+   the old review is back and the episodes stay ticked.
+2. *Thrown away by mistake and changed before that.* The story is in the trash: "Lấy lại" takes it out, with the old content.
+
+**The page** is the record's page of S9a, for a record that is changed or in the trash:
+- Each row that differs has two round buttons ("Lúc 20/12/2026 08:15", chosen already, and "Bây giờ"), one choice for a list and for fields that belong together, as on the conflict page. Below: "Dòng nào
+  chọn “Bây giờ” thì giữ như đang có." and the button "Lấy lại".
+- **Never asked, always as it is now**: the NSFW mark (its row, when it differs, says "(giữ như bây giờ)"), "Tạo lúc", the place of a credit or a collection item, the code and number of decimals of a currency.
+  "Sửa lần cuối" becomes the moment of taking back. What comes back is never in the trash; for one in the trash now the page says "Lấy lại thì mục này ra khỏi thùng rác."
+- A row that names something gone reads "Tên (đã mất)" (S9a). When there is one: "Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống."
+- Afterwards: "Đã lấy lại bản cũ.", on the record's own page, or on this page when it has none.
+
+No button, and why:
+
+| Case | Text |
+|:-|:-|
+| The record has an open conflict | Mục này đang có xung đột chờ bạn chọn. Giải quyết xung đột đó trước rồi hãy lấy lại. (with the link "Mở xung đột") |
+| Hidden then, not now: an entry | Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước rồi hãy lấy lại. |
+| The same, in the trash now | Khi đó mục này là NSFW, bây giờ thì không. Lấy nó ra khỏi thùng rác và đánh dấu NSFW trước rồi hãy lấy lại. |
+| The same, of a record that belongs to an NSFW entry (a credit, a relationship, a collection item, a picture) | Khi đó nó thuộc về một mục NSFW, bây giờ thì không. Đánh dấu NSFW cho mục đó trước rồi hãy lấy lại. |
+| A tag or a tag group that was then only on NSFW entries, and shows without the PIN now | Khi đó tag này chỉ gắn với mục NSFW, bây giờ thì không. Muốn dùng lại tên cũ thì tự đổi tên nó. |
+| Only the mark, the trash or what does not count differs, and it is not in the trash now | Không có gì để lấy lại. |
+
+**The rule.** An ordinary edit, in one transaction. First inside it, each refused with nothing written:
+- the PIN still holds, as the stored session says (this click counted), else the PIN page opens;
+- the record is here with the rev and the NSFW mark that the page showed, every choice the page offered has a side and there is no other, and none of the cases above holds now.
+
+Then the record as it is now, with the chosen fields of the backup put in and out of the trash, passes the module's own rules (Choosing per field) and is written with a new rev. The outbox gets one ordinary change based on the rev
+that was here, so changes not sent yet keep their place, and the other machine applies it like any edit. A link to something gone is left out or emptied, as its delete did. The search index and the AI's follow.
+Every row on "Bây giờ" and not in the trash: nothing is written.
+
+| Case | Text, on the same page, with the owner's choices kept |
+|:-|:-|
+| Changed meanwhile | Mục này vừa thay đổi. Xem lại rồi bấm lại. (the choices start again) |
+| Every row on "Bây giờ" | Mọi dòng đang chọn “Bây giờ” nên không có gì để lấy lại. |
+| A module's rule | Chưa lấy lại được: + the module's own text |
+| A link it cannot do without is gone | Chưa lấy lại được: bản cũ cần một mục không còn trên máy này. Chọn “Bây giờ” ở dòng có “(đã mất)”. |
+| A link neither here nor known as deleted (after a restore, or it waits in a conflict) | Chưa lấy lại được: một mục mà bản cũ nhắc tới chưa về tới máy này. Đồng bộ rồi thử lại, hoặc chọn “Bây giờ” ở dòng có “(đã mất)”. |
+| A clash | Chưa lấy lại được: bản cũ trùng hoặc vướng một bản ghi đang có, ví dụ trùng tên hoặc trùng ID. Sửa bản ghi đó trước, hoặc chọn “Bây giờ” ở dòng đó. |
+| Purged meanwhile | the page as for a gone record |
+
+**Privacy.** Only with the PIN, asked for before anything is read and again inside the write; the service refuses any other mode. Why the mark must be there first: the old text was written while it was hidden, and
+without the mark it would show in PUBLIC and reach the AI's index. The form holds names of fields, a rev and the mark, never a value; the message is a fixed text.
+
+Rejected (2026-12-24): bringing a purged record back. Under its old id a picture showed in PUBLIC on the other machine; under a new one the same money could count twice.
 
 ### Fresh numbers after a restore (C2 of `docs/plans/sync-safety.md`, 2026-12-22)
 A restored machine may not know all the numbers it used (Google Drive still downloading, or the
