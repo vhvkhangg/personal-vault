@@ -95,6 +95,18 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   xem 10 (4 tập không rõ ngày)". "Không rõ ngày" là tập đã xem mà không nhớ xem hôm nào; app không tự điền ngày thay anh.
 - Thêm tập và đánh dấu đã xem phải chờ giao diện mới.
 
+### Từng lần đọc, lần xem
+
+- Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang (phim là **Thêm một lần xem**). Chọn **Kết quả**, điền
+  **Bắt đầu**, **Kết thúc**, **Ghi chú** nếu nhớ, rồi bấm **Lưu lại**. Trang hiện ngay dòng mới, ví dụ
+  "Lần 1: 2019 → 05/2020 · Đã đọc · Đọc bản dịch cũ". Thêm truyện hay phim mới cũng có sẵn ô này.
+- Nhớ tới đâu ghi tới đó: `12/05/2019`, `05/2019` hoặc `2019`. Không nhớ thì để trống, app không tự điền ngày thay anh.
+- Đang đọc lại thì chọn **Đang đọc** và để trống Kết thúc. Đọc xong, bấm vào dòng đó, đổi thành **Đã đọc** và
+  điền Kết thúc. Mỗi truyện, phim chỉ có một lần đang đọc, đang xem.
+- Sửa hay xóa một lần: bấm vào dòng của nó. Xóa là mất hẳn, không vào Thùng rác.
+- Phim lẻ: ngày xem ghi ở đây, chỉ cần Kết thúc là đủ.
+- Thêm một lần đọc không đổi Trạng thái, Tiến độ hay điểm; anh tự đổi nếu muốn.
+
 ### Ghi chú
 
 - Vào **Ghi chú → Thêm**. Nhập **Tiêu đề** (bắt buộc, ví dụ "Cách pha cà phê phin") và
@@ -207,6 +219,8 @@ Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục
   sẵn (tạo ở **Dữ liệu chung → Tag**). Tác giả, đạo diễn hay diễn viên chưa có thì app
   tự tạo **Người sáng tác** mới. Ghi vai trò trong ngoặc, ví dụ "Mộc Lan (Họa sĩ)" hoặc
   "Lê Hà (vai Tiểu Vân)".
+- Cột **Lần đọc** (phim là **Lần xem**) nhận những lần đã xong, cách nhau bằng `;`, ví dụ `2019; 03/2024 → 05/2024`:
+  một ngày đứng riêng là ngày kết thúc. Gõ `->` thay cho mũi tên cũng được.
 - Sau khi bấm Xem trước, file chờ 30 phút. Nhập chỉ thêm mục mới, không bao giờ sửa mục
   đang có. Mỗi file tối đa 2 MB và 1.000 dòng.
 - **Nhập ghi chú Obsidian (file `.md`)**: ở ô chọn file, mở thư mục ghi chú, Ctrl+A rồi

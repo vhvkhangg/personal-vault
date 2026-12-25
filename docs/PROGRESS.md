@@ -34,9 +34,9 @@ session-start hook prints it every time.
   5. S10, one status line: **done** (2026-12-25, `sync.md` → One status line). Tried in a real browser: not turned on, no backup today, changes waiting, the folder gone and back with one press, a bundle that
      cannot be used, asked for and answered, conflicts without and with the PIN, a phone's width. The sample files (A9) wait until just before real use.
 - **Unknown watch date, done** (2026-12-25, `film.md` → Unknown watch date), the first of the ideas to have before real data. Tried in a real browser through the API and on the film's admin page.
-- **Now: reading and watching runs** (owner approved the spec, 2026-12-25; `vault.md` → Reading and watching runs), the core (table, rules, API, search, sync) is built;
-  implementing `docs/plans/work-runs-2.md` (admin, export, import, assistant).
-- **Next**: the other ideas to have before real data (`docs/plans/ideas.md`).
+- **Reading and watching runs, done** (2026-12-25, `vault.md` → Reading and watching runs). Tried in a real browser: adding, fixing and deleting runs of a story and a film, dates known only to
+  the year or month and wrong ones, export, import, an NSFW story without the PIN, a phone's width; a run and a follow decision changed after their delete page was made are not deleted.
+- **Next**: the other ideas to have before real data (`docs/plans/ideas.md`), first the full export that can be read back; its spec needs the owner's approval.
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.

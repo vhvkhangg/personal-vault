@@ -1,7 +1,8 @@
 # Fiction (`fiction`)
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Built on the `Work` base
-([vault.md](vault.md) → Phase 3 — `Work`) and the vault core.
+([vault.md](vault.md) → Phase 3 — `Work`) and the vault core. Each reading with its dates and note:
+[vault.md](vault.md) → Reading and watching runs.
 
 ## Purpose
 The owner's list of stories (novels, web novels, light novels, comics, manhua, manhwa,

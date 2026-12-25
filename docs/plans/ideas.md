@@ -8,8 +8,6 @@ here against the specs. Ideas only, no code (several are GPL or AGPL). Approved 
 An item leaves this file when it gets a spec, and the file goes when it is empty.
 
 ## Before real data (missing history cannot be filled in later)
-- **Reading and watching runs** (`Work`, M; Yamtrack): each reread or rewatch keeps its own
-  dates and note.
 - **Full export that can be read back** (`portability`, L; Ryot): a versioned JSON of
   everything, tested by rebuilding an empty vault. Was deferred; PRIVATE mode only.
 - **Possible duplicate transactions** (`finance`, S; Actual): same wallet, amount, direction
@@ -36,6 +34,7 @@ An item leaves this file when it gets a spec, and the file goes when it is empty
 ## With the UI (Phase 9)
 - Collections that fill themselves from saved filters (M; Karakeep); notes with no tag and no
   collection (S; Karakeep); next episode, with a warning about a gap (S; Yamtrack, Ryot);
+  "Đọc lại" / "Xem lại", one press that starts a run today and sets the status (S);
   the sentence around each backlink (M; SilverBullet); jump to a page, recent ones first (S;
   SilverBullet); saved news searches (S; FreshRSS); sync status that says the next safe step
   (S; Actual; most of the texts exist).

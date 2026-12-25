@@ -95,7 +95,7 @@ watched it and does not know when. The app never makes a date up.
   empty date as "—".
 
 **Not included**: ticking episodes in the admin (they wait for the UI, as before), a date known
-only to the month or year, watch dates of a film without episodes (reading and watching runs).
+only to the month or year. When a film without episodes was watched is one of its runs ([vault.md](vault.md) → Reading and watching runs).
 
 **Tests**: each rule above, in the service and once through the API; the admin line with and
 without unknown dates; an undated watched episode reaches the other machine as it is.
@@ -126,5 +126,5 @@ not searched; marking one watched sets today's date, editable; cast as free text
 Phase 4; the "adapted from" link with Phase 4.
 
 Decisions (owner, 2026-12-25): "đã xem tới tập N" with no date means no known date; one tick still
-means today; ticking episodes in the admin waits for the UI; a date known only to the year is
-asked again with the reading and watching runs.
+means today; ticking episodes in the admin waits for the UI; a date known only to the month or year is
+for runs, an episode keeps a full date or none.

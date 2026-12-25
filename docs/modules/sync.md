@@ -25,7 +25,7 @@ ids only.
 A change names one **record**; slice 3 sends the record's full state after the change.
 | Record (entity) | What it includes | Its `rev` |
 |:---|:---|:---|
-| An entry (`vault.entry`, any kind) | The entry, its module row (story, film, person, account…), names, tag links, episodes, follow decisions, and the links it holds in a column (`Account.holder`, `Film.adapted_from`) | `Entry.rev` (exists) |
+| An entry (`vault.entry`, any kind) | The entry, its module row (story, film, person, account…), names, tag links, episodes, reading and watching runs, follow decisions, and the links it holds in a column (`Account.holder`, `Film.adapted_from`) | `Entry.rev` (exists) |
 | A relationship (`people.relationship`) | The link row | new `rev` |
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
@@ -37,7 +37,7 @@ A change names one **record**; slice 3 sends the record's full state after the c
   credit write no longer gives both people (or the work) a new rev. Otherwise adding a
   credit on one machine and editing the person on the other would look like a conflict on
   the person, although they changed different things. `vault.bump_rev` goes away.
-- **Child rows** (names, tag links, episodes, decisions) have no rev: they travel with
+- **Child rows** (names, tag links, episodes, runs, decisions) have no rev: they travel with
   their entry, and every child write already stamps the entry (`save_with_stamp`).
 - **Not synced:** the login account, PIN and lock state (each machine has its own, owner
   2026-11-30); sessions; the outbox itself; the search and name indexes (rebuilt from the
@@ -157,7 +157,7 @@ an age file (`age-encryption.org/v1`) sealed to the sync key's own X25519 pair, 
   second machine starts empty and receives it as new (slice 3, assumption: it is not set
   up as a copy of the first).
 - An entry's record: its `Entry` fields, its kind's module row (story, film, person,
-  account…), and its children (names, tag links, episodes, follow decisions). Another
+  account…), and its children (names, tag links, episodes, runs, follow decisions). Another
   record: its fields. Values: ids as text, dates and times as ISO 8601 in UTC, links as
   the id of the row they name, never a name.
 - Who serialises what: `vault.internal` (the one read scope that sees every row) reads
@@ -666,7 +666,7 @@ both versions; each row that differs has this machine's side chosen already. The
 - "Sửa lần cuối" is never asked: a mixed version gets the moment of the choice. When nothing else differs there is no "Lưu lựa chọn", and the page says "Hai bản chỉ khác thời điểm sửa. Bấm “Giữ bản máy này” để
   đóng xung đột."
 - Two lists with the same rows in another order differ where the order says something, as on the page of a backup (two follow decisions of one day: the later one counts).
-- **A list is one choice** (names, tags, episodes, follow decisions), an empty one too, and so are **fields that say something only together**; the first of those rows that differ has the buttons, the next ones
+- **A list is one choice** (names, tags, episodes, runs, follow decisions), an empty one too, and so are **fields that say something only together**; the first of those rows that differ has the buttons, the next ones
   stand right under it with "(chọn cùng “Số tiền”)" after their name:
 
 | Record | One choice |

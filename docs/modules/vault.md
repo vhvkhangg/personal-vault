@@ -741,7 +741,8 @@ The dates come out as stored (`2019-05`).
 ### Admin
 - The story and film pages: "Các lần đọc" / "Các lần xem", one line per run linking to its page, "—" when none; and the box
   "Thêm một lần đọc" / "Thêm một lần xem" (Kết quả, Bắt đầu, Kết thúc, Ghi chú), on the add page too. Nothing filled = no run.
-- A run's own page fixes or deletes it, then goes back to the story or film. New ones are added only on the work's page.
+  "Lưu" with a new run stays on the page, which shows its line.
+- A run's own page names its story or film, fixes or deletes the run, then goes back there. New ones are added only on the work's page.
 - A line reads "Lần {n}: {dates} · {result} · {note}". Dates: both "2019 → 05/2020"; the same twice "2019"; only the end "05/2020";
   only the start "2019 → không rõ", in progress "từ 2019"; none "không rõ ngày". The note is cut at 100 characters here only.
 - Help under both dates: "Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ."
@@ -813,6 +814,13 @@ every admin form that changes a synced record. Known limit: when the record itse
 deleted meanwhile, Django's "no longer there" page comes instead and the typed text is lost.
 The API gets the same rule with its first real client (Phase 9): an edit
 sends the `rev` it saw.
+
+**Deleting a run or a follow decision** works the same way (owner, 2026-12-25): its confirmation page shows
+what would go (the run's line with the whole note; the decision's status, date, reason and place) and
+carries the token. When the record changed after that page was made, nothing is deleted; the record's own
+page opens with the newest version and says "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi
+trang xóa mở ra, nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi bấm Xóa lần nữa nếu vẫn muốn xóa."
+Runs are deleted one at a time.
 
 Creating a named entry (Phase 8 review): `create_named_entry(model, *, mode, now,
 names, nsfw, **fields)` refuses an empty name list and an NSFW mark without the PIN or on
