@@ -38,8 +38,10 @@ session-start hook prints it every time.
   the year or month and wrong ones, export, import, an NSFW story without the PIN, a phone's width; a run and a follow decision changed after their delete page was made are not deleted.
 - **Nothing newer is deleted for good, done** (2026-12-25, `vault.md` → A form opened before a change): ledger entries, categories, credits,
   relationships, tags and tag groups, and several at once. Tried in a real browser with ledger entries: one and two changed in another tab, going back, deleting.
-- **Next**: the other ideas to have before real data (`docs/plans/ideas.md`), first possible duplicate transactions (owner, 2026-12-25): being built (`docs/plans/ledger-duplicates.md`).
-  Then comparing a wallet with its real balance. The full export and the image check come later (`simplify.md`, item 7).
+- **Possible duplicate transactions, done** (2026-12-25, `finance.md` → Possible duplicates): the button "Có thể trùng (N)" on the ledger, "Xóa" and "Không trùng". Tried in a real browser: an entry
+  typed twice, its twin deleted or changed in another tab, a daily coffee and a new one, a withdrawal entered in two ways, a monthly fee, taking the mark back, an empty ledger, a phone's width.
+- **Next**: the other ideas to have before real data (`docs/plans/ideas.md`), first comparing a wallet with its real balance: its spec, for the owner to approve.
+  The full export and the image check come later (`simplify.md`, item 7).
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.

@@ -86,7 +86,7 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Chuyển tiền cũng được so: rút 2 triệu ghi một lần là Chuyển tiền, một lần là Chi từ cùng ví thì hiện thành một nhóm.
 - Sửa loại, ví, số tiền hay ngày của một giao dịch thì dấu **Không trùng** của nó mất, app xem lại từ đầu.
 - App chỉ liệt kê, không tự xóa hay gộp. Hai máy chưa đồng bộ mà mỗi máy xóa một dòng khác nhau của
-  cùng một nhóm thì sau khi đồng bộ app báo xung đột để anh chọn, không mất dòng nào.
+  cùng một nhóm thì sau khi đồng bộ app báo xung đột để chọn giữ dòng nào.
 
 ### Báo cáo tháng
 
