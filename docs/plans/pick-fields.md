@@ -23,7 +23,8 @@ The second plan (`take-back.md`) uses the same rows, the same mixing and the sam
   (not from the form) must equal `picks.keys()`, and both records must exist, else `ConflictStale`. None `there`: what `keep_here` does; all `there`: what `take_there` does; else base = the incoming record, the choices picked `here` put in,
   `updated_at` = `now` for an entry, `prepare_received`, links as in `_write_there`, `check_edited`, `write_chosen`, then the same end as `take_there` (`_finish`, `record_applied_change`, `retry_held`). Split the bodies of the two functions so that nothing is
   copied and no transaction is opened twice. When the mark of the result is not the one here, the
-  hooks of `vault.mark_hooks` run before the write, through a small service of `vault` shared with `set_nsfw_with_notes`; `resolve_by_field` returns their notes for the message. A `VaultError` of a check or a hook becomes `FieldsRefused(ResolveError)` whose `public_message` is "Chưa lưu được: " + its text.
+  hooks of `vault.mark_hooks` run before the write, through a small service of `vault` shared with `set_nsfw_with_notes`; `resolve_by_field` returns their notes for the message. `collection.services.check_new_mark` must
+  count the items of a collection that is itself in the trash as well (`items_in_order` calls it empty, and the hook would then delete them). A `VaultError` of a check or a hook becomes `FieldsRefused(ResolveError)` whose `public_message` is "Chưa lưu được: " + its text.
 - **`sync/models.py`**: `ConflictClosed.CHOSEN_BY_FIELD` "chọn từng trường"; a choices-only migration.
 - **`sync/selectors.py`**: `ConflictDetail` gains `can_pick` (open, both records there, something to choose) and `preselected_there: frozenset[str]` (`vault.entry.nsfw` when only the other version has the mark, else empty).
   Never asked on this page: `vault.entry.updated_at`.
@@ -42,7 +43,7 @@ The second plan (`take-back.md`) uses the same rows, the same mixing and the sam
 6. The spec's walk-through on two machines (`laptop.py`): the mixed story here; one outbox change based on the incoming rev; the laptop applies it and closes its own conflict; `updated_at` is `now`; `closed_how`.
 7. None `there` gives exactly `keep_here`'s result, all `there` exactly `take_there`'s (rev base, `updated_at`, the stored version this app cannot read can still be kept).
 8. NSFW: chosen already "Có" whichever machine has it, both ways round; the owner can pick "Không"; the picture of a story that ends NSFW does not show in PUBLIC; the search and the AI's index follow the result. A changed mark takes a story out of the collections of the
-   other kind (with their outbox changes and the note) and is refused for a collection with items; an unchanged one asks nothing.
+   other kind (with their outbox changes and the note) and is refused for a collection with items, also one in the trash here that the other machine has live, with its items still there; an unchanged one asks nothing.
 9. Each check of the list, through `resolve_by_field`, with its own text: a mixed version refused and nothing written (records, outbox, conflict, index); the ledger entry whose date comes from here and wallet from there, and one that
    is in a closed wallet here.
 10. A link not here, a link deleted here (a tag dropped, a holder emptied), a clash: as `take_there`.

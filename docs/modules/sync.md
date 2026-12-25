@@ -655,7 +655,7 @@ Decisions (owner, 2026-12-02): the spec as written; a choice that deletes is per
 confirmation page; a record held for a clash is retried by itself; no bulk resolution yet; closed conflicts keep the
 other machine's version until the cleanup slice. Resolving no longer keeps a hide (owner, 2026-12-22).
 
-### Choosing per field (owner, 2026-12-22, 2026-12-24)
+### Choosing per field (owner, 2026-12-22, 2026-12-24, 2026-12-25)
 **How the owner uses it.** *Both machines edited the story "Mèo": 8 points and a new review on the laptop, a tag "Hay" on the desktop.* On the desktop the page shows
 both versions; each row that differs has this machine's side chosen already. The owner picks the laptop's side for "Điểm" and "Nhận xét", then "Lưu lựa chọn": the story has all three.
 
@@ -685,7 +685,7 @@ both versions; each row that differs has this machine's side chosen already. The
   links to deleted records cut, the search index) and closed as "chọn từng trường". A hidden helper column goes with the field it is made from (a name's search form).
 - **The module's own rules decide on a mixed version** before it is written, with the functions its services use: at most one tag of a "chỉ chọn một" group on an entry; such a mark on a group whose entries have two;
   a wallet's first day after its first ledger entry; a ledger entry's wallets, date and amounts; a category's parent; an RSS address already there. Everything else is refused by the database, as for the two buttons.
-- **A mixed version whose NSFW mark is not the one here** does what marking does by hand ([collection.md](collection.md)): the entry leaves the collections of the other kind, and a collection that still has items is refused
+- **A mixed version whose NSFW mark is not the one here** does what marking does by hand ([collection.md](collection.md)): the entry leaves the collections of the other kind, and a collection that still has items, one in the trash here too, is refused
   ("Chưa lưu được: Lấy hết các mục ra trước khi đổi dấu NSFW của bộ sưu tập."). Else its items would show nowhere.
 - The form must say a side for every choice the page offered and no other, or it is a stale page.
 - After a refusal other than a stale page, the page shows the owner's choices again, not the first ones: the address then names the fields chosen from the other machine, never a value.
@@ -699,7 +699,7 @@ both versions; each row that differs has this machine's side chosen already. The
 **Privacy.** As for the two buttons: without the PIN only a conflict that touches no NSFW entry can be opened or settled; a hidden id is 404. The checks run in the mode of the request, so a refusal tells nothing of what is hidden.
 The form and the address hold names of fields and "here" / "there", never a value.
 
-Left as they are: a link to something in the trash, a ward merged since, a film without episodes that gets some. None loses or hides anything, and the owner can change each by hand.
+Left as they are: a link to something in the trash, a ward merged since, a film without episodes that gets some. Nothing is lost: a link to something in the trash is kept and shows again once that is restored.
 
 Rejected: a base version to choose by itself what only one machine changed (no old version is kept); a choice per tag or per name (the owner: a list is one whole).
 
@@ -993,7 +993,7 @@ meanwhile the PIN page opens, as on every page ([privacy.md](../privacy.md) → 
 Decisions (owner, 2026-12-24): what is gone with a record is counted on that record's page; the last update and the place in an order do not count as
 a change; "Bản cũ" shows on every entry's page, with and without the PIN; a deleted ledger entry can be looked at but not taken back.
 
-### Taking an old version back (S9b; owner, 2026-12-24)
+### Taking an old version back (S9b; owner, 2026-12-24, 2026-12-25)
 Only a record **still here**, in the trash too. One purged, or deleted without a trash, is only shown: copied by hand.
 
 **How the owner uses it**
@@ -1017,7 +1017,7 @@ No button, and why:
 | Hidden then, not now: an entry | Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước rồi hãy lấy lại. |
 | The same, in the trash now | Khi đó mục này là NSFW, bây giờ thì không. Lấy nó ra khỏi thùng rác và đánh dấu NSFW trước rồi hãy lấy lại. |
 | The same, of a record that belongs to an NSFW entry (a credit, a relationship, a collection item, a picture) | Khi đó nó thuộc về một mục NSFW, bây giờ thì không. Đánh dấu NSFW cho mục đó trước rồi hãy lấy lại. |
-| A tag or a tag group that was then only on NSFW entries, and shows without the PIN now | Khi đó tag này chỉ gắn với mục NSFW, bây giờ thì không. Muốn dùng lại tên cũ thì tự đổi tên nó. |
+| A tag that was then on an NSFW entry and on no normal one outside the trash, or a group with such a tag and no other in use, whatever holds now | Khi đó tên này chỉ dùng cho mục NSFW nên không lấy lại ở đây được. Muốn dùng lại thì tự đổi tên. |
 | Only the mark, the trash or what does not count differs, and it is not in the trash now | Không có gì để lấy lại. |
 
 **The rule.** An ordinary edit, in one transaction. First inside it, each refused with nothing written:

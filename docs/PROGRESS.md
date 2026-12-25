@@ -30,7 +30,7 @@ session-start hook prints it every time.
   3. rehearse two machines with two data folders (A8 of S11): **done** (2026-12-25, `backend/apps/sync/tests/test_rehearsal.py`: eight ordinary days, no fault of the app found);
      Then **pictures sealed with the sync key itself**, the image key of each machine goes (owner, 2026-12-25): **done** (2026-12-25, `media.md` → Storage and encryption; about 1,700 lines less);
   4. **now**: the small S9b with the choice per field: only a record still here is taken back, as an ordinary edit that keeps its NSFW mark as it is now; a purged
-     one is only shown. Spec in `sync.md` (Choosing per field; Taking an old version back), plans `docs/plans/pick-fields.md`, then `take-back.md`; **waits for the owner's ok on the summary**;
+     one is only shown. Spec in `sync.md` (Choosing per field; Taking an old version back), plans `docs/plans/pick-fields.md`, then `take-back.md` (approved by the owner, 2026-12-25);
   5. S10, one status line. The sample files (A9) wait until just before real use.
 - **Working through the night** (owner, 2026-12-24; for this night only):
   - The choice per field (4 above) is built without waiting for the owner to approve its spec. Every field is preselected, so one button saves it all

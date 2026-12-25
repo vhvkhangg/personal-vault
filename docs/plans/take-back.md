@@ -9,14 +9,14 @@
 ## Change
 - **`shared/privacy.py`**: `still_private(request) -> bool` calls what the middleware left on the request (`STILL_PRIVATE_ATTR`); nothing there means `False`. `users/middleware.py` sets it to a call of `is_still_private` for this request, and uses it itself.
 - **`sync/old_versions.py`**: `OldVersion` gains `can_take_back`, `why_not` (an enum: `CONFLICT`, `NSFW_THEN`, `NSFW_THEN_IN_TRASH`, `NSFW_LINK_THEN`, `NSFW_TAG_THEN`, `NOTHING`), `conflict_id`, `has_lost_links`, `rev`, `is_nsfw`, `is_in_trash`. The rows get their choices with
-  `never_asked` = the columns the spec lists (one constant here). "Hidden then, not now": an entry by its own mark; another record when an entry it links had the mark in the backup and none it links has it here; a tag or a group when in the backup
-  it is on an NSFW entry and on no other, and `records_apart_from_nsfw(…, mode=PUBLIC)` has it now.
+  `never_asked` = the columns the spec lists (one constant here). "Hidden then, not now": an entry by its own mark; another record when an entry it links had the mark in the backup and none it links has it here; a tag (or a group: any of its tags) that in the backup
+  is on an NSFW entry and on no entry without the mark outside the trash, whatever holds now: its new rev would count as a name given here and show it.
   `lost_nsfw_mark` keeps its meaning for a gone entry.
 - **`sync/services/take_back.py`** (new; layer and allow-lists for `vault.replica` and `sync.records` in `pyproject.toml`): `take_back(opened: OpenBackup, entity, entity_id, *, picks: Mapping[str, Side], seen: SeenNow, mode, still_private: Callable[[], bool], now)`.
   `SeenNow`: rev and mark. It refuses any mode but PRIVATE first, then opens the transaction, asks `still_private()` first inside it, and checks what the spec lists, in its order. The record here now is the base,
   the choices picked `there` come from the backup; `deleted_at` empty, `updated_at` = `now` for an entry; `prepare_received` with the rev here, links as in `_write_there` (known as deleted: cut; else missing: refused), `check_edited`, `write_chosen` with a new rev,
   `vault.record_change(base_rev=<the rev that was here>)`. The mapping of links, clashes and refusals is shared with `resolve.py`, not copied; the texts are this page's.
-  What decides whether it can be taken back is one function, used by the page and again inside the transaction. Errors: `TakeBackError` with `public_message`; `PinEnded` leads to the PIN page.
+  What decides whether it can be taken back is one function, used by the page and again inside the transaction. Errors: `TakeBackError` with `public_message`; `PinEnded`: the view redirects to its own address, and the middleware leads from there to the PIN page and back.
   `old_versions` is above `services` in the layers: what both need (the never-asked columns, the choices, "hidden then") lives in `comparison.py`.
   The mark never changes here, so no hook of `mark_hooks` runs.
 - **`sync/admin_old_versions.py`**: `record_view` takes a POST too, at the same address, so the way back from the PIN page holds; `_only_with_pin` renders only a `TemplateResponse` and hands on a redirect. The backup again through `open_backup`, `BackupError` as on the page. A refusal shows the record's page with its text and the
@@ -31,7 +31,7 @@
 4. In the trash now: comes out, with and without other differences; "Bây giờ" on every row still takes it out.
 5. Each row of "No button, and why": the text, no button, and a POST that writes nothing.
 6. Hidden then, not now: an entry; one in the trash; a credit, a relationship and a collection item of an entry that lost its mark; an account whose holder was NSFW can still be taken back; a tag and a group
-   that were only on NSFW entries, and one that was on both.
+   that were only on NSFW entries, one that was on both, one that was on an NSFW entry and a trashed normal one.
 7. The PIN: without it the PIN page and nothing read; ended between the page and the write (the lock in another tab, ten minutes): nothing written, the PIN page; `mode=PUBLIC` refused by the service; `still_private` is `False` for a request without the middleware.
 8. Seen: the rev changed, the mark changed (`mark_nsfw` leaves the rev), a conflict opened meanwhile, purged meanwhile, a choice missing or unknown: nothing written.
     A lock in another tab after a save that worked: the PIN page, then this page again, saved once.
