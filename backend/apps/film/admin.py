@@ -145,8 +145,16 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
     @admin.display(description="tập")
     def episodes(self, obj: Film) -> SafeString | str:
         seasons = getattr(obj, SEASONS_ATTR, ())
-        lines = ((s.season, s.episodes, s.watched) for s in seasons)
-        return format_html_join("", "<p>Mùa {}: {} tập, đã xem {}</p>", lines) or "—"
+        lines = (
+            (
+                s.season,
+                s.episodes,
+                s.watched,
+                f" ({s.undated} tập không rõ ngày)" if s.undated else "",
+            )
+            for s in seasons
+        )
+        return format_html_join("", "<p>Mùa {}: {} tập, đã xem {}{}</p>", lines) or "—"
 
     @admin.display(description="người tham gia")
     def credits(self, obj: Film) -> SafeString:

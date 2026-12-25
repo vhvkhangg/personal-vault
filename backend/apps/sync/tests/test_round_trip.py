@@ -14,6 +14,7 @@ import pytest
 from django.apps import apps as django_apps
 from django.db import connection
 from django.db.models import ProtectedError
+from pytest_django.fixtures import Settings
 
 from apps.film.tests.factories import make_film
 from apps.media import services as media
@@ -449,3 +450,32 @@ def test_sync_applies_wallet_trash_or_delete_when_entries_deleted_in_same_bundle
         assert finance_selectors.list_wallets(mode=PrivacyMode.PRIVATE) == []
     else:
         assert not Wallet.objects.filter(pk=wallet.pk).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_undated_watched_episode_syncs_watched_with_no_date(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.film import selectors as film_selectors
+    from apps.film import services as film
+    from apps.sync.tests.laptop import TwoMachines
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    machines = TwoMachines(settings.DATA_DIR)
+
+    movie = make_film("Phim bộ")
+    [ep1, ep2] = film.add_episodes(
+        movie.pk, mode=PrivacyMode.PRIVATE, now=NOW, season=1, first=1, last=2
+    )
+    film.update_episode(
+        ep1.pk, mode=PrivacyMode.PRIVATE, now=NOW, changes={"watched": True, "watched_on": None}
+    )
+    machines.sync_both()
+    received = list(film_selectors.list_episodes(movie.pk, mode=PrivacyMode.PRIVATE))
+    assert [(ep.pk, ep.watched, ep.watched_on) for ep in received] == [
+        (ep1.pk, True, None),
+        (ep2.pk, False, None),
+    ]
+    assert not Conflict.objects.exists()

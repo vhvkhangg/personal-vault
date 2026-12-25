@@ -1,5 +1,7 @@
 """Film admin writes through the services."""
 
+from datetime import date
+
 import pytest
 from django.test import Client
 
@@ -80,9 +82,29 @@ def test_admin_shows_a_bad_year_as_a_form_error(admin_client: Client) -> None:
 def test_admin_shows_the_episodes_by_season(admin_client: Client) -> None:
     film = make_film()
     services.add_episodes(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=4)
-    services.mark_watched_up_to(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, number=3)
+    services.mark_watched_up_to(
+        film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, number=3, watched_on=date(2026, 6, 1)
+    )
     page = admin_client.get(f"/admin/film/film/{film.pk}/change/").content.decode()
     assert "Mùa 1: 4 tập, đã xem 3" in page
+    assert "không rõ ngày" not in page
+
+
+@pytest.mark.django_db
+def test_admin_shows_undated_watched_episodes_count(admin_client: Client) -> None:
+    film = make_film()
+    [ep1, *_] = services.add_episodes(
+        film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=4
+    )
+    services.update_episode(
+        ep1.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=T0,
+        changes={"watched": True, "watched_on": date(2026, 6, 1)},
+    )
+    services.mark_watched_up_to(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, number=3)
+    page = admin_client.get(f"/admin/film/film/{film.pk}/change/").content.decode()
+    assert "Mùa 1: 4 tập, đã xem 3 (2 tập không rõ ngày)" in page
 
 
 @pytest.mark.django_db

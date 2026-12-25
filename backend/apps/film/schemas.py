@@ -90,6 +90,7 @@ class EpisodeRangeIn(Schema):
 class WatchedUpToIn(Schema):
     season: int = Field(1, ge=1, le=EPISODE_NUMBER_MAX)
     number: int = Field(ge=1, le=EPISODE_NUMBER_MAX)
+    watched_on: date | None = None
 
 
 class EpisodePatch(Schema):

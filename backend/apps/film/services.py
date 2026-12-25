@@ -172,8 +172,9 @@ def add_episodes(
 def _episode_values(
     episode: Episode, changes: Mapping[str, object], *, now: datetime
 ) -> dict[str, Any]:
-    """The checked new values of an episode; marking watched dates it today (Vietnam
-    time) unless a date is given, unmarking clears the date."""
+    """The checked new values of an episode; going from unwatched to watched with no
+    `watched_on` key dates it today (Vietnam time), any other watched change keeps the
+    given or existing date (None included), and unmarking clears the date."""
     if set(changes) - EPISODE_FIELDS:
         raise InvalidEpisodeValue
     values: dict[str, Any] = {}
@@ -195,7 +196,7 @@ def _episode_values(
         if changes.get("watched_on") is not None:
             raise InvalidEpisodeValue
         watched_on = None
-    elif watched_on is None:
+    elif not episode.watched and "watched_on" not in changes:
         watched_on = timezone.localdate(now)
     values["watched"], values["watched_on"] = watched, watched_on
     return values
@@ -219,16 +220,24 @@ def update_episode(
 
 @transaction.atomic
 def mark_watched_up_to(
-    film_id: UUID, *, mode: PrivacyMode, now: datetime, season: int, number: int
+    film_id: UUID,
+    *,
+    mode: PrivacyMode,
+    now: datetime,
+    season: int,
+    number: int,
+    watched_on: date | None = None,
 ) -> Film:
     """Every episode up to `season`/`number` (earlier seasons included) becomes watched,
-    dated today; episodes already watched keep their date."""
+    with `watched_on` (None when unknown); episodes already watched are not touched."""
     film = selectors.get_film(film_id, mode=mode)
     if not (_is_number(season) and _is_number(number)):
         raise InvalidEpisodeRange
+    if watched_on is not None and type(watched_on) is not date:
+        raise InvalidEpisodeValue
     before = Q(season__lt=season) | Q(season=season, number__lte=number)
     marked = Episode.objects.filter(before, film=film, watched=False).update(
-        watched=True, watched_on=timezone.localdate(now)
+        watched=True, watched_on=watched_on
     )
     if marked:
         vault.save_with_stamp(film, now=now, fields=[])

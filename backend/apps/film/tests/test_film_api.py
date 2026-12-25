@@ -107,6 +107,56 @@ def test_the_episode_list_over_http(client_public: Client) -> None:
 
 
 @pytest.mark.django_db
+def test_unknown_watch_date_over_http(client_public: Client) -> None:
+    film = make_film()
+    base = f"/api/film/{film.pk}/episodes"
+    added = send(client_public, "post", base, {"season": 1, "first": 1, "last": 5}).json()
+
+    undated = send(
+        client_public,
+        "patch",
+        f"/api/episodes/{added[0]['id']}",
+        {"watched": True, "watched_on": None},
+    )
+    assert undated.status_code == 200
+    assert (undated.json()["watched"], undated.json()["watched_on"]) == (True, None)
+
+    ticked = send(client_public, "patch", f"/api/episodes/{added[1]['id']}", {"watched": True})
+    assert ticked.status_code == 200
+    assert ticked.json()["watched"] is True
+    assert ticked.json()["watched_on"] is not None
+
+    # Watched-up-to without a date leaves newly marked episode 3 undated; then with a date
+    # marks episode 4 with that date while keeping earlier episodes as they were.
+    up_to_undated = send(client_public, "post", f"{base}/watched-up-to", {"season": 1, "number": 3})
+    assert up_to_undated.status_code == 200
+    up_to_dated = send(
+        client_public,
+        "post",
+        f"{base}/watched-up-to",
+        {"season": 1, "number": 4, "watched_on": "2026-12-20"},
+    )
+    assert up_to_dated.status_code == 200
+
+    items = client_public.get(base).json()["items"]
+    assert [(e["number"], e["watched"], e["watched_on"]) for e in items] == [
+        (1, True, None),
+        (2, True, ticked.json()["watched_on"]),
+        (3, True, None),
+        (4, True, "2026-12-20"),
+        (5, False, None),
+    ]
+
+    bad_date = send(
+        client_public,
+        "post",
+        f"{base}/watched-up-to",
+        {"season": 1, "number": 5, "watched_on": "khong-phai-ngay"},
+    )
+    assert bad_date.status_code == 422
+
+
+@pytest.mark.django_db
 def test_hidden_films_and_their_episodes_answer_like_missing_ones(client_public: Client) -> None:
     hidden = make_film("Riêng CANARY-PRIVATE", nsfw=True)
     services.add_episodes(hidden.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=1)

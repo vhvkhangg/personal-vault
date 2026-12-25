@@ -130,6 +130,7 @@ def mark_watched_up_to(request: HttpRequest, entry_id: UUID, payload: WatchedUpT
         now=vault.clock.now(),
         season=payload.season,
         number=payload.number,
+        watched_on=payload.watched_on,
     )
 
 

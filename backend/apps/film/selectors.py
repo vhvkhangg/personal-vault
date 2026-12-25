@@ -126,14 +126,29 @@ class SeasonSummary:
     season: int
     episodes: int
     watched: int
+    undated: int
 
 
 def episodes_by_season(film_id: UUID, *, mode: PrivacyMode) -> list[SeasonSummary]:
-    """How many episodes each season of a visible film has, and how many are watched."""
+    """How many episodes each season of a visible film has, how many are watched, and how
+    many of those have no watch date."""
     rows = (
         list_episodes(film_id, mode=mode)
         .order_by("season")
         .values("season")
-        .annotate(episodes=Count("pk"), watched=Count("pk", filter=Q(watched=True)))
+        .annotate(
+            episodes=Count("pk"),
+            # Distinct alias from the `watched` column so `Q(watched=True)` below reads the field.
+            watched_count=Count("pk", filter=Q(watched=True)),
+            undated=Count("pk", filter=Q(watched=True, watched_on__isnull=True)),
+        )
     )
-    return [SeasonSummary(**row) for row in rows]
+    return [
+        SeasonSummary(
+            season=row["season"],
+            episodes=row["episodes"],
+            watched=row["watched_count"],
+            undated=row["undated"],
+        )
+        for row in rows
+    ]
