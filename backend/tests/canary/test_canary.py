@@ -421,6 +421,20 @@ def test_the_listed_answer_of_the_probe_has_sources(
     assert job["state"] == "done"
 
 
+@pytest.mark.django_db
+def test_the_wallet_check_probe_returns_a_hint(owner: Client, fixtures: Fixtures) -> None:
+    probe = next(
+        p for p in PROBES if p.endpoint == ("GET", "/api/wallets/{entry_id}/checks/{check_id}")
+    )
+    answers = []
+    for req in all_requests(probe, fixtures):
+        response = send(owner, probe, req)
+        if response.status_code == 200:
+            answers.append(response.json())
+    assert len(answers) == 1
+    assert any(hint["reason"] == "other_wallet" for hint in answers[0]["hints"])
+
+
 def test_every_endpoint_is_probed_or_allowlisted() -> None:
     known = endpoints()
     probed = {probe.endpoint for probe in PROBES}

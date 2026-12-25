@@ -1,4 +1,4 @@
-"""Wallets, categories and ledger entries."""
+"""Wallets, categories, ledger entries and wallet checks."""
 
 from datetime import date
 from typing import TYPE_CHECKING
@@ -26,6 +26,7 @@ LEDGER_TRANSFER_MESSAGE = (
     "Chuyển tiền cần một ví nhận khác ví chuyển; Thu và Chi không có ví nhận hay số tiền nhận."
 )
 LEDGER_DATE_RANGE_MESSAGE = "Ngày giao dịch phải từ 01/01/1900 đến 31/12/2100."
+CHECK_DATE_RANGE_MESSAGE = "Ngày đối chiếu phải từ 01/01/1900 đến 31/12/2100."
 NOTE_MAX_LENGTH = 200
 WALLET_DATE_RANGE_MESSAGE = "Ngày bắt đầu phải từ 01/01/1900 đến 31/12/2100."
 DUPLICATE_CATEGORY_MESSAGE = "Đã có danh mục cùng tên ở cấp này."
@@ -216,6 +217,36 @@ class LedgerEntry(models.Model):
                 condition=models.Q(occurred_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
                 name="finance_ledger_occurred_on_range",
                 violation_error_message=LEDGER_DATE_RANGE_MESSAGE,
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return str(self.pk)
+
+
+class WalletCheck(models.Model):
+    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
+    wallet = models.ForeignKey(Wallet, models.CASCADE, related_name="+", verbose_name="ví")
+    checked_on = models.DateField("ngày")
+    balance = models.BigIntegerField("số dư thực tế")
+    rev = models.UUIDField(default=new_id, editable=False)
+
+    class Meta:
+        verbose_name = "lần đối chiếu"
+        verbose_name_plural = "lần đối chiếu"
+        indexes = [
+            models.Index(fields=["wallet", "checked_on"], name="finance_check_wallet_date"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(balance__gt=-AMOUNT_LIMIT, balance__lt=AMOUNT_LIMIT),
+                name="finance_walletcheck_balance_range",
+                violation_error_message=AMOUNT_LIMIT_MESSAGE,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(checked_on__range=(FIRST_OPENED_ON, LAST_OPENED_ON)),
+                name="finance_walletcheck_checked_on_range",
+                violation_error_message=CHECK_DATE_RANGE_MESSAGE,
             ),
         ]
 

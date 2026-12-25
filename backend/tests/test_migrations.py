@@ -28,6 +28,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "finance_wallet" not in tables
     assert "finance_category" not in tables
     assert "finance_ledgerentry" not in tables
+    assert "finance_walletcheck" not in tables
     assert "knowledge_note" not in tables
     assert "collection_collection" not in tables
     assert "collection_collectionitem" not in tables
@@ -46,6 +47,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "finance_wallet",
         "finance_category",
         "finance_ledgerentry",
+        "finance_walletcheck",
         "knowledge_note",
         "collection_collection",
         "collection_collectionitem",
@@ -840,6 +842,42 @@ def test_finance_not_duplicate_migrates_forward_and_backward() -> None:
         call_command("migrate", *previous, verbosity=0)
         reverted = old_ledger.objects.get(pk=entry_id)
         assert (reverted.amount, reverted.note) == (45_000, "Ghi chú thử")
+    finally:
+        call_command("migrate", "finance", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finance_wallet_check_migrates_forward_and_backward() -> None:
+    from datetime import date
+
+    from apps.finance.models import Wallet, WalletCheck
+    from apps.vault.models import Currency
+
+    currency = Currency.objects.create(
+        code="TCK", name_vi="Thử đối chiếu", name_en="Check test", symbol="T", minor_units=0
+    )
+    wallet = Wallet.objects.create(
+        kind="finance.wallet",
+        wallet_type="cash",
+        currency=currency,
+        opening_balance=100_000,
+        opened_on=date(2026, 1, 1),
+    )
+    previous = ("finance", "0007_ledgerentry_not_duplicate")
+    check_id = WalletCheck.objects.create(
+        wallet=wallet, checked_on=date(2026, 12, 1), balance=100_000
+    ).pk
+    assert WalletCheck.objects.filter(pk=check_id).exists()
+    try:
+        call_command("migrate", *previous, verbosity=0)
+        assert "finance_walletcheck" not in connection.introspection.table_names()
+        assert Wallet.objects.filter(pk=wallet.pk).exists()
+        call_command("migrate", "finance", verbosity=0)
+        assert "finance_walletcheck" in connection.introspection.table_names()
+        recreated = WalletCheck.objects.create(
+            wallet=wallet, checked_on=date(2026, 12, 2), balance=-50_000
+        )
+        assert recreated.balance == -50_000
     finally:
         call_command("migrate", "finance", verbosity=0)
 

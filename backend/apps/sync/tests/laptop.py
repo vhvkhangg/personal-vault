@@ -119,6 +119,7 @@ def populate() -> UUID:
         mode=PRIVATE, now=FINANCE_NOW, flow=LedgerFlow.EXPENSE, wallet_id=wallet.pk,
         category_id=category.pk, amount="45000", note="Chi thử CANARY-PRIVATE",
     )  # fmt: skip
+    finance.create_wallet_check(wallet.pk, mode=PRIVATE, now=FINANCE_NOW, balance="1455000")
     make_category("Con", parent_id=category.pk)
     story = make_fiction("Truyện CANARY-PRIVATE", nsfw=True)
     [picture] = add_media(story.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0)

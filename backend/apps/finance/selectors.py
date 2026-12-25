@@ -9,7 +9,15 @@ from uuid import UUID
 from django.db.models import BigIntegerField, Case, F, OuterRef, Q, QuerySet, Subquery, Sum, When
 from django.db.models.functions import Coalesce
 
-from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
+from apps.finance.models import (
+    Category,
+    CategoryFlow,
+    LedgerEntry,
+    LedgerFlow,
+    Wallet,
+    WalletCheck,
+    WalletType,
+)
 from apps.vault import selectors as vault
 from apps.vault.models import Currency
 from shared.privacy import PrivacyMode
@@ -24,6 +32,10 @@ class CategoryNotFound(vault.NotFoundError):
 
 class LedgerEntryNotFound(vault.NotFoundError):
     """No transaction this mode can see with this id."""
+
+
+class WalletCheckNotFound(vault.NotFoundError):
+    """No wallet check this mode can see with this id."""
 
 
 def wallet_rows(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[Wallet]:
@@ -237,3 +249,20 @@ def filter_ledger_category(rows: QuerySet[LedgerEntry], category_id: UUID) -> Qu
 
 def ledger_category_options() -> QuerySet[Category]:
     return ordered_category_rows().select_related("parent").order_by("flow", F("tree_order"), "pk")
+
+
+def wallet_check_rows(*, mode: PrivacyMode) -> QuerySet[WalletCheck]:
+    rows = WalletCheck.objects.select_related("wallet__currency")
+    return vault.visible_links(rows, mode=mode, ends=("wallet",)).order_by("-checked_on", "-pk")
+
+
+def get_wallet_check(
+    check_id: UUID, *, mode: PrivacyMode, wallet_id: UUID | None = None
+) -> WalletCheck:
+    rows = wallet_check_rows(mode=mode).filter(pk=check_id)
+    if wallet_id is not None:
+        rows = rows.filter(wallet_id=wallet_id)
+    check = rows.first()
+    if check is None:
+        raise WalletCheckNotFound
+    return check

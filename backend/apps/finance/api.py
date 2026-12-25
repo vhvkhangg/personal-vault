@@ -8,7 +8,7 @@ from django.utils import timezone
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.finance import duplicates, reports, selectors, services
+from apps.finance import checks, duplicates, reports, selectors, services
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
 from apps.finance.schemas import (
     CategoryIn,
@@ -21,10 +21,14 @@ from apps.finance.schemas import (
     LedgerPatch,
     NotDuplicatesIn,
     ReportOut,
+    WalletCheckDetailOut,
+    WalletCheckIn,
+    WalletCheckOut,
     WalletDetailOut,
     WalletIn,
     WalletOut,
     WalletPatch,
+    check_detail_payload,
 )
 from apps.vault import services as vault
 from apps.vault.schemas import MAX_TAG_FILTER, ErrorOut
@@ -83,6 +87,58 @@ def update_wallet(request: HttpRequest, entry_id: UUID, payload: WalletPatch) ->
         entry_id, mode=mode, now=vault.clock.now(), changes=payload.model_dump(exclude_unset=True)
     )
     return selectors.with_wallet_details(wallet, mode=mode)
+
+
+@wallets_router.get(
+    "/{entry_id}/checks",
+    response={200: list[WalletCheckOut], 404: ErrorOut},
+    summary="Wallet checks",
+)
+def list_wallet_checks(request: HttpRequest, entry_id: UUID) -> list[WalletCheckOut]:
+    return [
+        WalletCheckOut.from_result(result)
+        for result in checks.wallet_checks(entry_id, mode=request_mode(request))
+    ]
+
+
+@wallets_router.post(
+    "/{entry_id}/checks",
+    response={201: WalletCheckDetailOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Add wallet check",
+)
+def create_wallet_check(
+    request: HttpRequest, entry_id: UUID, payload: WalletCheckIn
+) -> Status[dict[str, object]]:
+    mode = request_mode(request)
+    check = services.create_wallet_check(
+        entry_id,
+        mode=mode,
+        now=vault.clock.now(),
+        balance=payload.balance,
+        checked_on=payload.checked_on,
+    )
+    detail = checks.check_detail(check.pk, mode=mode, wallet_id=entry_id)
+    return Status(201, check_detail_payload(detail))
+
+
+@wallets_router.get(
+    "/{entry_id}/checks/{check_id}",
+    response={200: WalletCheckDetailOut, 404: ErrorOut},
+    summary="One wallet check",
+)
+def get_wallet_check(request: HttpRequest, entry_id: UUID, check_id: UUID) -> dict[str, object]:
+    detail = checks.check_detail(check_id, mode=request_mode(request), wallet_id=entry_id)
+    return check_detail_payload(detail)
+
+
+@wallets_router.delete(
+    "/{entry_id}/checks/{check_id}",
+    response={204: None, 404: ErrorOut},
+    summary="Delete wallet check",
+)
+def delete_wallet_check(request: HttpRequest, entry_id: UUID, check_id: UUID) -> Status[None]:
+    services.delete_wallet_check(check_id, mode=request_mode(request), wallet_id=entry_id)
+    return Status(204, None)
 
 
 @categories_router.get("", response=list[CategoryOut], summary="Category tree")

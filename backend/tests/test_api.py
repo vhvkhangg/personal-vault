@@ -151,6 +151,8 @@ def test_openapi_schema_lists_every_endpoint(client: Client) -> None:
         "limit",
         "offset",
     }
+    assert set(paths["/api/wallets/{entry_id}/checks"]) == {"get", "post"}
+    assert set(paths["/api/wallets/{entry_id}/checks/{check_id}"]) == {"get", "delete"}
     assert set(paths["/api/ledger"]) == {"get", "post"}
     assert set(paths["/api/ledger/{entry_id}"]) == {"get", "patch", "delete"}
     assert set(paths["/api/ledger/report"]) == {"get"}

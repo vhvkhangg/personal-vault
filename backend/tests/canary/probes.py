@@ -23,7 +23,7 @@ from apps.collection.models import Collection, CollectionItem
 from apps.feed.models import Article, Item, Source
 from apps.fiction.models import Fiction
 from apps.film.models import Episode, Film
-from apps.finance.models import Category, LedgerEntry, Wallet
+from apps.finance.models import Category, LedgerEntry, Wallet, WalletCheck
 from apps.knowledge.models import Note
 from apps.location.admin_units import read_units
 from apps.location.models import Place
@@ -65,7 +65,7 @@ PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
 # Records nothing hides: they cannot be marked NSFW, and PUBLIC mode shows them all. A
 # route that reads them by id has no PRIVATE id of its own to send.
 NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
-    {Platform, Wallet, LedgerEntry, Category, Note, Place, Source, Item, Article, Page}
+    {Platform, Wallet, WalletCheck, LedgerEntry, Category, Note, Place, Source, Item, Article, Page}
 )
 
 
@@ -1181,6 +1181,26 @@ PROBES = [
         mutates=True,
         differential_ignore=("updated_at",),  # the time of this request, not data
     ),
+    shown(
+        endpoint=("GET", "/api/wallets/{entry_id}/checks"),
+        path=f"/api/wallets/{ID}/checks",
+    ),
+    shown(
+        endpoint=("POST", "/api/wallets/{entry_id}/checks"),
+        path=f"/api/wallets/{ID}/checks",
+        body='{"balance": "100"}',
+        mutates=True,
+        differential_ignore=("id",),  # new on every call
+    ),
+    shown(
+        endpoint=("GET", "/api/wallets/{entry_id}/checks/{check_id}"),
+        path=f"/api/wallets/{PUBLIC_WALLET}/checks/{ID}",
+    ),
+    shown(
+        endpoint=("DELETE", "/api/wallets/{entry_id}/checks/{check_id}"),
+        path=f"/api/wallets/{PUBLIC_WALLET}/checks/{ID}",
+        mutates=True,
+    ),
     *(
         shown(endpoint=("GET", "/api/categories"), path=f"/api/categories{query}")
         for query in ("", "?flow=expense", "?flow=income")
@@ -1560,6 +1580,8 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     "/api/people/{entry_id}/accounts": (Person,),
     "/api/platforms/{platform_id}": (Platform,),
     "/api/wallets/{entry_id}": (Wallet,),
+    "/api/wallets/{entry_id}/checks": (Wallet,),
+    "/api/wallets/{entry_id}/checks/{check_id}": (WalletCheck,),
     "/api/ledger/{entry_id}": (LedgerEntry,),
     "/api/categories/{category_id}": (Category,),
     "/api/notes/{entry_id}": (Note,),

@@ -7,6 +7,7 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import ConfigDict, Field, StrictBool
 
+from apps.finance.checks import CheckDetail, CheckResult, CheckState, HintReason
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
 from apps.finance.reports import CategoryLine, CurrencyBlock, MonthlyReport, MonthTotals, WalletLine
 from apps.vault.schemas import EntryOut, EntryTagOut, NameIn, NameOut
@@ -274,3 +275,75 @@ class NotDuplicatesIn(Schema):
     model_config = ConfigDict(extra="forbid")
 
     entries: list[UUID] = Field(min_length=1, max_length=1000)
+
+
+class WalletCheckIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    balance: str
+    checked_on: date | None = None
+
+
+def _check_fields(result: CheckResult) -> dict[str, object]:
+    units = result.check.wallet.currency.minor_units
+    return {
+        "id": result.check.pk,
+        "checked_on": result.check.checked_on,
+        "balance": format_amount(result.check.balance, minor_units=units),
+        "state": result.state,
+        "ledger_balance": (
+            None
+            if result.ledger_balance is None
+            else format_amount(result.ledger_balance, minor_units=units)
+        ),
+        "difference": (
+            None
+            if result.difference is None
+            else format_amount(result.difference, minor_units=units)
+        ),
+    }
+
+
+class WalletCheckOut(Schema):
+    id: UUID
+    checked_on: date
+    balance: str
+    state: CheckState
+    ledger_balance: str | None
+    difference: str | None
+
+    @classmethod
+    def from_result(cls, result: CheckResult) -> WalletCheckOut:
+        return cls.model_validate(_check_fields(result))
+
+
+class WalletCheckSinceOut(Schema):
+    id: UUID
+    checked_on: date
+
+
+class WalletCheckHintOut(Schema):
+    entry: LedgerOut
+    reason: HintReason
+
+
+class WalletCheckDetailOut(WalletCheckOut):
+    since: WalletCheckSinceOut | None
+    entries: list[LedgerOut]
+    entry_count: int
+    hints: list[WalletCheckHintOut]
+
+
+def check_detail_payload(detail: CheckDetail) -> dict[str, object]:
+    """Raw payload for `WalletCheckDetailOut`, keeping ORM entries for ninja's single pass."""
+    return {
+        **_check_fields(detail.result),
+        "since": (
+            None
+            if detail.since is None
+            else {"id": detail.since.pk, "checked_on": detail.since.checked_on}
+        ),
+        "entries": detail.entries,
+        "entry_count": detail.entry_count,
+        "hints": detail.hints,
+    }

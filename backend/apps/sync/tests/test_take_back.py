@@ -44,7 +44,7 @@ from apps.people import services as people
 from apps.people.models import Credit, CreditRole, FollowStatus, RelationshipKind
 from apps.people.tests.factories import link, make_account, make_person
 from apps.sync import comparison, records, services
-from apps.sync.old_versions import OldVersion, WhyNot, old_version
+from apps.sync.old_versions import OldVersion, State, WhyNot, old_version
 from apps.sync.services import Side
 from apps.sync.tests.held import hold, record_of
 from apps.sync.tests.laptop import forget, snapshot
@@ -74,6 +74,8 @@ DAY = date(2026, 12, 13)
 CREDIT, RELATIONSHIP = "people.credit", "people.relationship"
 ITEM, MEDIA = "collection.collectionitem", "media.media"
 PLATFORM, LEDGER, CATEGORY = "people.platform", "finance.ledgerentry", "finance.category"
+WALLET_CHECK = "finance.walletcheck"
+NEVER_EDITED = frozenset({WALLET_CHECK})
 COUNTRY, LANGUAGE, CURRENCY = "vault.country", "vault.language", "vault.currency"
 
 
@@ -459,8 +461,9 @@ def test_every_synced_kind_taken_back_whole_equals_the_backup(
     shapes = internal.RecordShapes.now()
     all_kinds = set(shapes.modules) | (set(internal.record_models()) - {ENTRY_ENTITY})
     examples = _every_kind_examples(settings, tmp_path, monkeypatch)
-    # A synced kind without an example fails here.
-    assert set(examples) == all_kinds
+    # A synced kind without an example (or explicit never-edited test) fails here.
+    assert not set(examples) & NEVER_EDITED
+    assert set(examples) | NEVER_EDITED == all_kinds
 
     for kind, build in sorted(examples.items()):
         entity, pk, mutate = build()
@@ -483,6 +486,43 @@ def test_every_synced_kind_taken_back_whole_equals_the_backup(
             rev_after,
             SyncOperation.UPSERT,
         ), kind
+
+
+def test_wallet_check_in_backup_is_unchanged_and_deleted_one_is_read_only() -> None:
+    wallet = make_wallet("Ví đối chiếu")
+    check = finance.create_wallet_check(
+        wallet.pk, mode=PRIVATE, now=FINANCE_NOW, balance="1500000", checked_on=DAY
+    )
+    then = _backup()
+
+    # Never edited: its version in a backup is unchanged and cannot be taken back.
+    unchanged = _one(then, WALLET_CHECK, check.pk)
+    assert (unchanged.state, unchanged.can_take_back, unchanged.why_not) == (
+        State.EQUAL,
+        False,
+        WhyNot.NOTHING,
+    )
+    with pytest.raises(services.TakeBackNotAllowed) as refused:
+        _take(then, WALLET_CHECK, check.pk)
+    assert refused.value.reason is WhyNot.NOTHING
+
+    # A deleted check can be looked at in the backup, and taking it back is refused.
+    finance.delete_wallet_check(check.pk, mode=PRIVATE)
+    gone = _one(then, WALLET_CHECK, check.pk)
+    assert (gone.state, gone.can_take_back, gone.rev) == (State.GONE, False, None)
+    by_field = {row.field: (row.here, row.there, row.differs) for row in gone.rows}
+    assert by_field["Số dư thực tế"] == (comparison.EMPTY, "1500000 VND", True)
+    with pytest.raises(services.RecordGone):
+        services.take_back(
+            then,
+            WALLET_CHECK,
+            check.pk,
+            picks={},
+            seen=services.SeenNow(rev=check.rev),
+            mode=PRIVATE,
+            still_private=lambda: True,
+            now=TAKEN_AT,
+        )
 
 
 # --- 3. never asked, each alone ----------------------------------------------------------------

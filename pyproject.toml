@@ -121,7 +121,7 @@ name = "App layers: api/admin -> schemas -> services -> selectors -> adapters ->
 type = "layers"
 containers = ["apps.users", "apps.vault", "apps.fiction", "apps.film", "apps.people", "apps.sync", "apps.finance", "apps.knowledge", "apps.collection", "apps.media", "apps.location", "apps.feed"]
 # Parentheses mark a layer optional: an app creates only the files it needs.
-layers = ["(urls)", "(api) | (admin) | (templatetags) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(admin_old_versions)", "(admin_kit) | (admin_filters) | (schemas) | (forms)", "(old_versions) | (status_line)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports) | (duplicates)", "(selectors)", "(comparison)", "(records)", "(kinds)", "(record_checks)", "(search_sources) | (chunk_sources) | (index_hooks) | (hooks) | (delete_guards) | (mark_hooks)", "(internal)", "(dependents)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
+layers = ["(urls)", "(api) | (admin) | (templatetags) | (sync_checks) | (auth) | (middleware) | (views) | (exports) | (imports) | (timer)", "(admin_old_versions)", "(admin_kit) | (admin_filters) | (schemas) | (forms)", "(old_versions) | (status_line)", "(services)", "(bundle)", "(replica)", "(indexing)", "(reports) | (duplicates) | (checks)", "(selectors)", "(comparison)", "(records)", "(kinds)", "(record_checks)", "(search_sources) | (chunk_sources) | (index_hooks) | (hooks) | (delete_guards) | (mark_hooks)", "(internal)", "(dependents)", "(displays)", "(adapters) | (parsing)", "(reference_loader) | (admin_units)", "models"]
 
 [[tool.importlinter.contracts]]
 name = "portability layers (no models)"

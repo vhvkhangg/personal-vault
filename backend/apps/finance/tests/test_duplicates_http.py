@@ -24,6 +24,7 @@ from apps.finance.tests.factories import (
     make_wallet,
     receive_ledger_entry,
     transfer,
+    uuid7_at,
 )
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
@@ -69,11 +70,6 @@ def freeze_finance_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def owner() -> Client:
     return make_owner_client()
-
-
-def _uuidv7_at(moment: datetime, *, seq: int = 1) -> UUID:
-    ms = int(moment.timestamp() * 1000)
-    return UUID(int=(ms << 80) | (7 << 76) | (0b10 << 62) | seq)
 
 
 def _group_forms(html: str) -> list[tuple[str, str]]:
@@ -206,7 +202,7 @@ def test_walkthrough_1_entered_twice_and_delete_returns_to_duplicates(owner: Cli
 
     # Walk-through 1: desktop at 19:40 VN (12:40 UTC) and laptop at 22:15 VN (15:15 UTC)
     desktop_entry = LedgerEntry.objects.create(
-        id=_uuidv7_at(datetime(2026, 12, 25, 12, 40, tzinfo=UTC), seq=1),
+        id=uuid7_at(datetime(2026, 12, 25, 12, 40, tzinfo=UTC), seq=1),
         flow=LedgerFlow.EXPENSE,
         wallet=cash,
         category=food,
@@ -215,7 +211,7 @@ def test_walkthrough_1_entered_twice_and_delete_returns_to_duplicates(owner: Cli
         note="Ăn tối",
     )
     laptop_entry = LedgerEntry.objects.create(
-        id=_uuidv7_at(datetime(2026, 12, 25, 15, 15, tzinfo=UTC), seq=2),
+        id=uuid7_at(datetime(2026, 12, 25, 15, 15, tzinfo=UTC), seq=2),
         flow=LedgerFlow.EXPENSE,
         wallet=cash,
         category=food,

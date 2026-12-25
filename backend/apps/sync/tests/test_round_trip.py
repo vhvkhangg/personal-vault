@@ -970,3 +970,294 @@ def test_a_bundle_with_non_stored_run_date_is_refused(keys: FakeKeys, drive: Pat
     assert services.apply_received(now=NOW) == 0
     assert SyncProblem.objects.get(machine="laptop").kind == ProblemKind.CANNOT_APPLY
     assert vault_selectors.get_run(run.pk, mode=PrivacyMode.PRIVATE).started_on == "2019-05"
+
+
+def _two_finance_machines(
+    keys: FakeKeys, tmp_path: Path, settings: Settings
+) -> tuple[Any, Any, Any]:
+    from datetime import date
+
+    from apps.finance.tests.factories import make_category, make_wallet
+    from apps.sync.tests.laptop import TwoMachines
+    from apps.vault.models import Currency
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir(exist_ok=True)
+    keys.set(SECRET)
+    Currency.objects.get_or_create(
+        code="VND",
+        defaults={
+            "name_vi": "Đồng Việt Nam",
+            "name_en": "Vietnamese dong",
+            "symbol": "₫",
+            "minor_units": 0,
+        },
+    )
+    machines = TwoMachines(settings.DATA_DIR)
+    wallet = make_wallet("Ví đối chiếu", opened_on=date(2026, 1, 1), opening_balance="1500000")
+    category = make_category("Ăn uống đối chiếu")
+    machines.sync_both()  # desktop -> laptop (now on laptop)
+    machines.on("desktop")
+    return machines, wallet, category
+
+
+@pytest.mark.django_db(transaction=True)
+def test_wallet_check_made_before_peer_entries_arrive_starts_off_then_agrees(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from datetime import date
+
+    from apps.finance import checks
+    from apps.finance import services as finance
+    from apps.finance.checks import CheckState
+    from apps.finance.tests.factories import NOW as FINANCE_NOW
+    from apps.finance.tests.factories import book
+
+    machines, wallet, category = _two_finance_machines(keys, tmp_path, settings)
+    day = date(2026, 12, 10)
+
+    # Laptop enters an expense offline; desktop checks the real bank balance first.
+    machines.on("laptop")
+    book(wallet, category, "100000", occurred_on=day)
+    machines.on("desktop")
+    check = finance.create_wallet_check(
+        wallet.pk, mode=PrivacyMode.PUBLIC, now=FINANCE_NOW, balance="1400000", checked_on=day
+    )
+    before = checks.check_detail(check.pk, mode=PrivacyMode.PUBLIC)
+    assert (before.result.state, before.result.difference) == (CheckState.OFF, -100_000)
+
+    # Sync both ways: desktop receives laptop's entry, and the same check now agrees.
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    after_desktop = checks.check_detail(check.pk, mode=PrivacyMode.PUBLIC)
+    assert (after_desktop.result.state, after_desktop.result.difference) == (CheckState.MATCHED, 0)
+    machines.on("laptop")
+    after_laptop = checks.check_detail(check.pk, mode=PrivacyMode.PUBLIC)
+    assert (after_laptop.result.state, after_laptop.result.difference) == (CheckState.MATCHED, 0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_wallet_checks_on_both_machines_same_day_both_arrive_without_conflict(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from datetime import date
+
+    from apps.finance import checks
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import NOW as FINANCE_NOW
+
+    machines, wallet, _ = _two_finance_machines(keys, tmp_path, settings)
+    day = date(2026, 12, 10)
+
+    c_desktop = finance.create_wallet_check(
+        wallet.pk, mode=PrivacyMode.PUBLIC, now=FINANCE_NOW, balance="1500000", checked_on=day
+    )
+    machines.on("laptop")
+    c_laptop = finance.create_wallet_check(
+        wallet.pk, mode=PrivacyMode.PUBLIC, now=FINANCE_NOW, balance="1500000", checked_on=day
+    )
+
+    machines.sync_both()  # laptop -> desktop
+    machines.sync_both()  # desktop -> laptop (now on laptop)
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    laptop_ids = {r.check.pk for r in checks.wallet_checks(wallet.pk, mode=PrivacyMode.PUBLIC)}
+    laptop_snap = snapshot()
+
+    machines.on("desktop")
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    desktop_ids = {r.check.pk for r in checks.wallet_checks(wallet.pk, mode=PrivacyMode.PUBLIC)}
+    assert desktop_ids == laptop_ids == {c_desktop.pk, c_laptop.pk}
+    assert snapshot() == laptop_snap
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("same_day", [True, False])
+def test_missing_entry_added_on_both_machines_matches_same_day_check_and_flags_earlier_check(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, same_day: bool
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from django.utils import timezone
+
+    from apps.finance import checks, duplicates
+    from apps.finance import services as finance
+    from apps.finance.checks import CheckState
+    from apps.finance.models import LedgerFlow
+
+    machines, wallet, category = _two_finance_machines(keys, tmp_path, settings)
+    real_now = datetime.now(tz=UTC)
+    today = timezone.localdate(real_now)
+    day = today if same_day else today - timedelta(days=1)
+
+    # Desktop checks real balance (missing one 50k expense), then enters it.
+    check = finance.create_wallet_check(
+        wallet.pk, mode=PrivacyMode.PUBLIC, now=real_now, balance="1450000", checked_on=day
+    )
+    first = finance.create_ledger_entry(
+        mode=PrivacyMode.PUBLIC,
+        now=real_now,
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount="50000",
+        occurred_on=day,
+        note="Thiếu máy 1",
+    )
+    # Laptop also enters the missing 50k expense before syncing.
+    machines.on("laptop")
+    second = finance.create_ledger_entry(
+        mode=PrivacyMode.PUBLIC,
+        now=real_now,
+        flow=LedgerFlow.EXPENSE,
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount="50000",
+        occurred_on=day,
+        note="Thiếu máy 2",
+    )
+
+    machines.sync_both()  # laptop -> desktop
+    machines.sync_both()  # desktop -> laptop (now on laptop)
+
+    for machine in ("desktop", "laptop"):
+        machines.on(machine)
+        detail = checks.check_detail(check.pk, mode=PrivacyMode.PUBLIC)
+        if same_day:
+            assert detail.result.state is CheckState.MATCHED
+            assert [e.pk for e in detail.entries] == [second.pk]
+        else:
+            assert detail.result.state is CheckState.OFF
+            assert detail.result.difference == 50_000
+            assert {e.pk for e in detail.entries} == {first.pk, second.pk}
+
+        groups = duplicates.duplicate_groups(mode=PrivacyMode.PUBLIC).groups
+        assert any({e.pk for e in group} == {first.pk, second.pk} for group in groups)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("resolution", ["keep_wallet", "take_delete"])
+def test_wallet_without_entries_purged_there_while_check_added_here_resolves_equal(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, resolution: str
+) -> None:
+    from apps.finance import services as finance
+    from apps.finance.models import Wallet, WalletCheck
+    from apps.finance.tests.factories import NOW as FINANCE_NOW
+    from apps.sync.models import ConflictKind
+    from apps.sync.services.resolve import Seen, keep_here, take_there
+    from apps.vault import services as vault
+
+    machines, wallet, _ = _two_finance_machines(keys, tmp_path, settings)
+
+    # Laptop purges the empty wallet offline.
+    machines.on("laptop")
+    vault.trash_entry(wallet.pk, mode=PrivacyMode.PRIVATE, now=NOW)
+    vault.purge_entry(wallet.pk, mode=PrivacyMode.PRIVATE)
+    services.push(now=NOW)
+
+    # Desktop adds a wallet check offline and pushes it.
+    machines.on("desktop")
+    check = finance.create_wallet_check(
+        wallet.pk, mode=PrivacyMode.PUBLIC, now=FINANCE_NOW, balance="1500000"
+    )
+    services.push(now=NOW)
+
+    # Laptop pulls desktop's check -> MISSING_LINK conflict.
+    machines.on("laptop")
+    services.pull(now=NOW)
+    services.apply_received(now=NOW)
+    laptop_conflict = Conflict.objects.get(
+        entity="finance.walletcheck", entity_id=check.pk, closed_at__isnull=True
+    )
+    assert laptop_conflict.kind == ConflictKind.MISSING_LINK
+
+    # Desktop pulls laptop's purge -> DELETED_WITH_NEW conflict on the wallet.
+    machines.on("desktop")
+    services.pull(now=NOW)
+    services.apply_received(now=NOW)
+    desktop_conflict = Conflict.objects.get(
+        entity=ENTRY_ENTITY, entity_id=wallet.pk, closed_at__isnull=True
+    )
+    assert desktop_conflict.kind == ConflictKind.DELETED_WITH_NEW
+
+    detail = selectors.conflict_detail(desktop_conflict.pk, mode=PrivacyMode.PRIVATE)
+    assert detail is not None
+    seen = Seen(here=detail.here_rev, there=detail.there_rev, new_here=detail.new_here_digest)
+    if resolution == "keep_wallet":
+        keep_here(desktop_conflict.pk, mode=PrivacyMode.PRIVATE, seen=seen, now=NOW)
+    else:
+        take_there(desktop_conflict.pk, mode=PrivacyMode.PRIVATE, seen=seen, now=NOW)
+
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    desktop_snap = snapshot()
+    if resolution == "keep_wallet":
+        assert Wallet.objects.filter(pk=wallet.pk).exists()
+        assert WalletCheck.objects.filter(pk=check.pk).exists()
+    else:
+        assert not Wallet.objects.filter(pk=wallet.pk).exists()
+        assert not WalletCheck.objects.filter(pk=check.pk).exists()
+
+    machines.on("laptop")
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+    assert snapshot() == desktop_snap
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("change", ["edit", "delete"])
+def test_wallet_check_through_real_restore_keeps_both_machines_equal(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, change: str
+) -> None:
+    from datetime import date
+
+    from apps.finance import checks
+    from apps.finance import services as finance
+    from apps.finance.checks import CheckState
+    from apps.finance.models import LedgerEntry, WalletCheck
+    from apps.finance.tests.factories import NOW as FINANCE_NOW
+    from apps.finance.tests.factories import book
+
+    machines, wallet, category = _two_finance_machines(keys, tmp_path, settings)
+    day = date(2026, 12, 10)
+
+    # Desktop starts with an entry and a check that agrees, synced to laptop, then backed up.
+    entry = book(wallet, category, "100000", occurred_on=day)
+    check = finance.create_wallet_check(
+        wallet.pk, mode=PrivacyMode.PUBLIC, now=FINANCE_NOW, balance="1400000", checked_on=day
+    )
+    assert checks.wallet_checks(wallet.pk, mode=PrivacyMode.PUBLIC)[0].state is CheckState.MATCHED
+    machines.sync_both()  # desktop -> laptop
+    machines.on("desktop")
+    backup = services.backup_now(now=NOW)
+
+    # Entry the check depends on is edited or deleted and synced to laptop.
+    if change == "edit":
+        finance.update_ledger_entry(
+            entry.pk, mode=PrivacyMode.PUBLIC, now=FINANCE_NOW, changes={"amount": "150000"}
+        )
+        expected_result = (CheckState.OFF, 1_350_000, 50_000)
+    else:
+        finance.delete_ledger_entry(entry.pk, mode=PrivacyMode.PUBLIC)
+        expected_result = (CheckState.OFF, 1_500_000, -100_000)
+    machines.sync_both()  # desktop -> laptop
+    machines.on("desktop")
+
+    # Desktop restores from the backup and syncs again.
+    machines.restore_desktop(backup)
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+
+    desktop_snap = snapshot()
+    for machine in ("desktop", "laptop"):
+        machines.on(machine)
+        assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+        assert list(WalletCheck.objects.values_list("pk", flat=True)) == [check.pk]
+        if change == "edit":
+            assert list(LedgerEntry.objects.values_list("pk", "amount")) == [(entry.pk, 150_000)]
+        else:
+            assert not LedgerEntry.objects.exists()
+        [res] = checks.wallet_checks(wallet.pk, mode=PrivacyMode.PUBLIC)
+        assert (res.state, res.ledger_balance, res.difference) == expected_result
+        assert snapshot() == desktop_snap

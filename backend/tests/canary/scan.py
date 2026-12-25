@@ -233,9 +233,11 @@ def requests(
         work = str(public_work)  # `{public_work}`: one fixed PUBLIC story
         body = probe.body.replace(PUBLIC_WORK, work) if probe.body else None
         probe = replace(probe, path=probe.path.replace(PUBLIC_WORK, work), body=body)
-    if probe.body is not None and PUBLIC_WALLET in probe.body:
+    if PUBLIC_WALLET in f"{probe.path} {probe.body}":
         assert public_wallet is not None
-        probe = replace(probe, body=probe.body.replace(PUBLIC_WALLET, str(public_wallet)))
+        wallet = str(public_wallet)
+        body = probe.body.replace(PUBLIC_WALLET, wallet) if probe.body else None
+        probe = replace(probe, path=probe.path.replace(PUBLIC_WALLET, wallet), body=body)
     if PUBLIC_COLLECTION in probe.path:
         assert public_collection is not None
         probe = replace(probe, path=probe.path.replace(PUBLIC_COLLECTION, str(public_collection)))

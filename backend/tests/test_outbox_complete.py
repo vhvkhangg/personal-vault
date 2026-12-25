@@ -71,6 +71,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "vault.entry": ENTRY, "fiction.fiction": ENTRY, "film.film": ENTRY,
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
+    "finance.walletcheck": RECORD,
     "knowledge.note": ENTRY,
     "feed.source": ENTRY,
     "feed.article": ENTRY,
@@ -366,6 +367,10 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             [ctx['ledger'].pk], mode=PRIVATE)),
         ('delete_ledger_entry', lambda: finance.delete_ledger_entry(
             ctx['ledger'].pk, mode=PRIVATE)),
+        ('create_wallet_check', lambda: put('wallet_check', finance.create_wallet_check(
+            ctx['wallet'].pk, mode=PRIVATE, now=T0, balance='10'))),
+        ('delete_wallet_check', lambda: finance.delete_wallet_check(
+            ctx['wallet_check'].pk, mode=PRIVATE)),
         ('update_wallet', lambda: finance.update_wallet(
             ctx['wallet'].pk, mode=PRIVATE, now=T0, changes={'closed': True})),
         ('delete_category', lambda: finance.delete_category(ctx['category'].pk)),

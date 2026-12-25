@@ -121,6 +121,32 @@ def test_the_opening_balance_of_a_wallet_reads_as_money() -> None:
     assert rows["Số dư đầu"] == ("-12.30 USD", "1500.00 USD", True)
 
 
+@pytest.mark.parametrize(
+    ("code", "typed", "sent", "here", "there"),
+    [
+        ("USD", "-12.30", 150_050, "-12.30 USD", "1500.50 USD"),
+        ("VND", "1500000", 1_450_000, "1500000 VND", "1450000 VND"),
+    ],
+)
+def test_a_wallet_check_balance_reads_as_money_in_the_wallets_currency(
+    code: str, typed: str, sent: int, here: str, there: str
+) -> None:
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import NOW as FINANCE_NOW
+
+    wallet = make_wallet(currency_id=currency_id(code), opening_balance="0")
+    check = finance.create_wallet_check(wallet.pk, mode=PRIVATE, now=FINANCE_NOW, balance=typed)
+
+    def other_balance(record: dict[str, Any]) -> None:
+        record["row"]["balance"] = sent
+
+    assert _rows("finance.walletcheck", check.pk, other_balance)["Số dư thực tế"] == (
+        here,
+        there,
+        True,
+    )
+
+
 def test_an_amount_whose_currency_is_not_found_says_so() -> None:
     wallet = make_wallet()
     entry = book(wallet, make_category(), "45000", occurred_on=DAY)

@@ -28,7 +28,15 @@ from apps.fiction.services import create_fiction
 from apps.film.models import Episode, FilmFormat, FilmStyle
 from apps.film.services import add_episodes, create_film, update_episode, update_film
 from apps.finance import services as finance
-from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
+from apps.finance.models import (
+    Category,
+    CategoryFlow,
+    LedgerEntry,
+    LedgerFlow,
+    Wallet,
+    WalletCheck,
+    WalletType,
+)
 from apps.knowledge.services import create_note
 from apps.location.models import Province, Ward
 from apps.location.services import create_place
@@ -798,8 +806,11 @@ def _ledger(fixtures: Fixtures) -> None:
             ),
         ]
     )
+    # Cash visible balance is 73000 - 45000 - 45000 + 20000000 + 2540000 = 22523000;
+    # 22478000 is off by -45000 so bank's 45000 expense is returned as an `other_wallet` hint.
+    check = finance.create_wallet_check(cash.pk, mode=mode, now=now, balance="22478000")
     fixtures.public_wallet = cash.pk
-    fixtures.public_ids.extend(entry.pk for entry in rows)
+    fixtures.public_ids.extend([*(entry.pk for entry in rows), check.pk])
     finance.update_wallet(bank.pk, mode=mode, now=now, changes={"closed": True})
 
 
@@ -828,7 +839,8 @@ def _received_trashed_wallet_ledger(fixtures: Fixtures) -> None:
             note="Synthetic transfer to a trashed wallet",
         ),
     ]
-    fixtures.public_ids.extend(entry.pk for entry in rows)
+    trashed_check = WalletCheck.objects.create(wallet=trash, checked_on=today, balance=0)
+    fixtures.public_ids.extend([*(entry.pk for entry in rows), trashed_check.pk])
 
 
 def delete_private(fixtures: Fixtures) -> None:

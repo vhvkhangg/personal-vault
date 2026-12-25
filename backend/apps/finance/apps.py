@@ -60,5 +60,6 @@ class FinanceConfig(AppConfig):
                 ("finance.ledgerentry", "amount"): ("wallet", "currency"),
                 ("finance.ledgerentry", "to_amount"): ("to_wallet", "currency"),
                 ("finance.wallet", "opening_balance"): ("currency",),
+                ("finance.walletcheck", "balance"): ("wallet", "currency"),
             }
         )

@@ -507,6 +507,7 @@ def test_finance_report_uses_mode_aware_selectors() -> None:
     for name, allowed in (
         ("reports.py", {"parse_report_month", "share_text"}),
         ("duplicates.py", {"find_duplicate_groups"}),
+        ("checks.py", {"compare_wallet_checks"}),
     ):
         source = (APPS_DIR / "finance" / name).read_text(encoding="utf-8")
         assert orm_bypasses(source) == []
@@ -1067,6 +1068,7 @@ NO_EDIT_CHECK = {
     "feed.article": "its link and site are one choice",
     "fiction.fiction": "no rule over two fields",
     "film.film": "no rule over two fields; its episodes are one list",
+    "finance.walletcheck": "never edited; any version is one somebody typed",
     "knowledge.note": "no rule over two fields",
     "location.place": "its address is one choice, and so are its coordinates",
     "media.media": _BY_DATABASE,

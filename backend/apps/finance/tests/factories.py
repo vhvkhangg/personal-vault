@@ -13,6 +13,12 @@ NOW = datetime(2026, 12, 12, 18, tzinfo=UTC)  # already the 13th in Vietnam
 MARK = "mẫu"  # in every synthetic text; Finance is never hidden
 
 
+def uuid7_at(moment: datetime, seq: int = 1) -> UUID:
+    """Build a deterministic UUIDv7 whose embedded UTC timestamp is `moment`."""
+    ms = int(moment.timestamp() * 1000)
+    return UUID(int=(ms << 80) | (7 << 76) | (0b10 << 62) | seq)
+
+
 def currency_id(code: str) -> UUID:
     return Currency.objects.get(code=code).pk
 

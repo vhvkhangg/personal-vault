@@ -31,7 +31,8 @@ RECORD_LABELS = {
     "vault.country": "Quốc gia", "vault.language": "Ngôn ngữ", "vault.currency": "Tiền tệ",
     "people.platform": "Nền tảng", "people.relationship": "Mối quan hệ",
     "people.credit": "Người tham gia", "finance.category": "Danh mục",
-    "finance.ledgerentry": "Giao dịch", "collection.collectionitem": "Mục trong bộ sưu tập",
+    "finance.ledgerentry": "Giao dịch", "finance.walletcheck": "Lần đối chiếu",
+    "collection.collectionitem": "Mục trong bộ sưu tập",
     "media.media": "Ảnh",
 }  # fmt: skip
 
