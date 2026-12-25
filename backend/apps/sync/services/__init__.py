@@ -82,8 +82,8 @@ from apps.sync.services.secrets import (
     SyncError,
     SyncFolderFailed,
     load_keys,
-    machine_key_id,
     open_secret,
+    require_turned_on,
     seal_secret,
 )
 from apps.sync.services.setup import (
@@ -213,7 +213,6 @@ __all__ = [
     "list_backups",
     "load_keys",
     "look_at_database",
-    "machine_key_id",
     "needs_restore_page",
     "note_unexpected_failure",
     "open_backup",
@@ -222,6 +221,7 @@ __all__ = [
     "pull",
     "push",
     "rename_machine",
+    "require_turned_on",
     "restore_backup",
     "restore_backup_giving_up",
     "restore_notes",

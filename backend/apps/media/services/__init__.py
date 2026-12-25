@@ -1,4 +1,4 @@
-"""Image uploads, changes and reading, the copies kept here, and the keys that seal them.
+"""Image uploads, changes and reading, and the copies kept here.
 
 A package, split by topic; other code imports from here only (`from apps.media import
 services`), never from a submodule.
@@ -6,7 +6,6 @@ services`), never from a submodule.
 
 from apps.media.adapters import original_path, small_path
 from apps.media.services.copies import keep_pictures
-from apps.media.services.keys import keep_keys, keep_old_keys, key_path
 from apps.media.services.pictures import (
     MAX_FILE_SIZE,
     MAX_UPLOAD_FILES,
@@ -28,10 +27,7 @@ __all__ = [
     "add_media",
     "check_upload_size",
     "delete_media",
-    "keep_keys",
-    "keep_old_keys",
     "keep_pictures",
-    "key_path",
     "original_path",
     "picture_problem",
     "read_picture",

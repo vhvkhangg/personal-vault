@@ -21,7 +21,7 @@ from apps.film.services import update_film
 from apps.film.tests.factories import make_film
 from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.media import adapters as media_adapters
-from apps.media.models import Media, MediaKey
+from apps.media.models import Media
 from apps.media.services import add_media
 from apps.media.tests.factories import configure_drive, drop_copies, picture_bytes, upload
 from apps.people import services as people
@@ -125,7 +125,7 @@ def _nsfw_here_deleted_there() -> Conflict:
 
 def _picture_of_an_nsfw_entry() -> Conflict:
     picture = Media.objects.create(
-        entry=_hidden_story(), key=uuid4(), sha256="0" * 64, content_type="image/png", width=1,
+        entry=_hidden_story(), sha256="0" * 64, content_type="image/png", width=1,
         height=1, size=1, created_at=NOW,
     )  # fmt: skip
     return _hold("media.media", picture.pk, _record("media.media", picture.pk))
@@ -672,15 +672,9 @@ DISK_FULL = (
     "Ảnh: còn ảnh chưa có trên máy này. Ổ đĩa còn dưới 5 GB nên app tạm ngừng tải: dọn bớt "
     "ổ đĩa, app sẽ tự tải tiếp."
 )
-KEYS = (
-    "Chưa sao lưu được chìa khóa của một số ảnh: Google Drive đang tải hoặc thiếu chìa khóa "
-    "đồng bộ. App tự thử lại ở lần sao lưu tới."
-)
 
 
-def test_the_picture_and_key_lines_hold_no_number(
-    pictures: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_picture_line_holds_no_number(pictures: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def notes() -> list[str]:
         return selectors.machine_status(mode=PUBLIC).notes
 
@@ -689,10 +683,8 @@ def test_the_picture_and_key_lines_hold_no_number(
     assert notes() == [ALL_HERE]
     _add_picture(make_fiction("Truyện thường"), "blue")
     assert notes() == [ALL_HERE]
-    MediaKey.objects.all().delete()
-    assert notes() == [ALL_HERE, KEYS]
     drop_copies()
-    assert notes() == [SOME_MISSING, KEYS]
+    assert notes() == [SOME_MISSING]
     monkeypatch.setattr(media_adapters, "free_bytes", lambda path: 1)
-    assert notes() == [DISK_FULL, KEYS]
-    assert f"<p>{KEYS}</p>" in _body(make_owner_client())
+    assert notes() == [DISK_FULL]
+    assert f"<p>{DISK_FULL}</p>" in _body(make_owner_client())

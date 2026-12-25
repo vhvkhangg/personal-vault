@@ -8,13 +8,11 @@ from django.test import Client
 
 from apps.fiction.tests.factories import make_fiction
 from apps.media import errors, services
-from apps.media.models import MediaKey
 from apps.media.tests.factories import T0, drop_copies, picture_bytes, private_picture, upload
 from apps.sync import services as sync
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
 from shared.privacy import PrivacyMode
-from shared.sealing import new_identity
 from shared.sync_folder import write_sync_folder
 from tests.helpers import make_owner_client, unlock
 
@@ -115,63 +113,6 @@ def test_a_picture_of_a_hidden_entry_is_no_duplicate_elsewhere(drive: Path) -> N
         {"detail": errors.DuplicatePicture.public_message, "file": "retry.png"},
     )
     assert owner.get(URL, {"entry": str(entry.pk)}).json() == added.json()
-
-
-@pytest.mark.parametrize("with_pin", [False, True])
-@pytest.mark.parametrize("kept", [True, False])
-@pytest.mark.parametrize("reference", ["empty", "hidden", "visible", "visible-match"])
-def test_an_upload_without_the_key_file_works_the_same_with_and_without_the_pin(
-    drive: Path, reference: str, kept: bool, with_pin: bool
-) -> None:
-    """Without the file: the kept copy is put back; a key some picture names has to come
-    from Drive; else a new key is made."""
-    owner = make_owner_client()
-    if with_pin:
-        unlock(owner)
-    target = make_fiction("Synthetic upload target")
-    key_file = drive / services.key_path(sync.machine_key_id())
-    submitted = private_picture()
-    if reference != "empty":
-        same_entry = reference.endswith("-match")
-        other = (
-            target
-            if same_entry
-            else make_fiction(
-                "Synthetic CANARY-PRIVATE entry with a key reference", nsfw=reference == "hidden"
-            )
-        )
-        data = submitted if same_entry else private_picture(color="blue")
-        services.add_media(other.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=data)], now=T0)
-        key_file.unlink()  # Drive has the encrypted images, but the key file is absent.
-    MediaKey.objects.all().delete()
-    if kept:
-        identity = new_identity().encode("ascii")
-        MediaKey.objects.create(
-            key=sync.machine_key_id(), sealed=sync.seal_secret(identity), kept_at=T0
-        )
-    rows = list(MediaKey.objects.values())
-    before = {path: path.read_bytes() for path in drive.rglob("*.age")}
-    listing = owner.get(URL, {"entry": str(target.pk)}).json()
-
-    response = owner.post(URL, {"entry": target.pk, "files": upload(data=submitted)})
-
-    if reference != "visible-match" and (kept or reference == "empty"):
-        assert response.status_code == 201
-        [key] = MediaKey.objects.all()
-        assert key_file.read_bytes() == bytes(key.sealed)
-        assert not kept or list(MediaKey.objects.values()) == rows
-        [picture] = response.json()
-        assert owner.get(f"{URL}/{picture['id']}/file").content == submitted
-        return
-    assert (response.status_code, response.json()) == (
-        (400, {"detail": errors.DuplicatePicture.public_message, "file": "example.png"})
-        if reference == "visible-match"
-        else (404, {"detail": "Ảnh chưa tải về máy này. Hãy chờ Google Drive tải xong."})
-    )
-    assert not key_file.exists()
-    assert list(MediaKey.objects.values()) == rows
-    assert {path: path.read_bytes() for path in drive.rglob("*.age")} == before
-    assert owner.get(URL, {"entry": str(target.pk)}).json() == listing
 
 
 @pytest.mark.parametrize("url", [URL, SECTION_URL])

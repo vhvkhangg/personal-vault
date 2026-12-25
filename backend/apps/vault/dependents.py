@@ -26,7 +26,6 @@ NOT_SYNCED = frozenset(
         "feed.item",
         "location.province",
         "location.ward",
-        "media.mediakey",
         "reader.page",
         "reader.pageheading",
         "reader.pagelink",

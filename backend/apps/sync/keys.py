@@ -31,8 +31,7 @@ _KEY_FILE_HEADER = (
     "Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org). Chép "
     "phần bắt đầu bằng AGE-SECRET-KEY-1 ở dòng cuối vào một file riêng, rồi chạy: age -d -i "
     "<file đó> -o <file mới> <file .age>. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu "
-    "là SQLite. Ảnh trong PV-Media mở bằng khóa ảnh trong PV-Media/keys (cũng mở bằng chìa "
-    "khóa này).\n\n"
+    "là SQLite. Ảnh trong PV-Media không nén: mở khóa xong là xem được.\n\n"
 )
 
 

@@ -1,6 +1,6 @@
 import struct
 import tempfile
-from datetime import datetime, timedelta
+from datetime import datetime
 from importlib import import_module
 from io import BytesIO
 from pathlib import Path
@@ -9,12 +9,11 @@ from zlib import crc32
 
 import pytest
 from django.core.files.uploadhandler import TemporaryFileUploadHandler
+from django.views.debug import ExceptionReporter
 from PIL import Image
 
 from apps.fiction.tests.factories import make_fiction
 from apps.media import adapters, errors, services
-from apps.media.models import Media, MediaKey
-from apps.media.services import keys as image_keys
 from apps.media.tests.factories import (
     T0,
     TEST_KEY,
@@ -25,13 +24,12 @@ from apps.media.tests.factories import (
     upload,
 )
 from apps.sync import adapters as sync_adapters
+from apps.sync import keys as sync_keys
 from apps.sync import services as sync
 from apps.sync.models import Machine
-from apps.sync.tests.fakes import key_at
-from apps.users.tests.test_privacy_http import FakeClock
-from apps.vault import services as vault
+from apps.sync.tests.fakes import files_under, key_at
+from shared import sealing
 from shared.privacy import PrivacyMode
-from shared.sealing import new_identity
 
 PRIVATE = PrivacyMode.PRIVATE
 
@@ -125,62 +123,10 @@ def test_sealed_paths_and_picture_round_trip(drive: Path) -> None:
     assert small.read_bytes().startswith(b"age-encryption.org/v1")
     assert data not in original.read_bytes()
     assert b"CANARY-PRIVATE" not in original.read_bytes()
-    assert (drive / f"keys/{sync.machine_key_id()}.age").is_file()
     assert services.read_picture(row.pk, mode=PRIVATE, small=False).data == data
     thumb = services.read_picture(row.pk, mode=PRIVATE, small=True)
     assert thumb.content_type == "image/webp"
     assert thumb.data.startswith(b"RIFF")
-
-
-@pytest.mark.django_db
-def test_machine_key_is_reused_and_other_machine_can_read_its_images(drive: Path) -> None:
-    entry = make_fiction("Synthetic entry across machines")
-    [first] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
-    first_key = drive / services.key_path(first.key)
-    initial = first_key.read_bytes(), first_key.stat().st_mtime_ns
-    image_keys._identities.clear()
-    [second] = services.add_media(
-        entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0
-    )
-    assert first.key == second.key
-    assert (first_key.read_bytes(), first_key.stat().st_mtime_ns) == initial
-    assert len(list(first_key.parent.iterdir())) == 1
-    Machine.objects.all().delete()
-    sync.set_machine_name("desktop")
-    image_keys._identities.clear()
-    [other] = services.add_media(
-        entry.pk,
-        mode=PRIVATE,
-        files=[upload(data=picture_bytes(color="blue"))],
-        now=T0,
-    )
-    assert other.key != first.key
-    drop_copies()
-    assert services.read_picture(second.pk, mode=PRIVATE, small=False).data == private_picture()
-    assert len(list(first_key.parent.iterdir())) == 2
-
-
-@pytest.mark.django_db
-def test_missing_machine_key_is_not_recreated_when_the_trash_references_it(
-    drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    trashed = make_fiction("Synthetic CANARY-PRIVATE discarded picture", nsfw=True)
-    target = make_fiction("Synthetic entry waiting for its first picture")
-    [row] = services.add_media(
-        trashed.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0
-    )
-    vault.trash_entry(trashed.pk, mode=PRIVATE, now=T0)
-    key = drive / services.key_path(row.key)
-    key.unlink()
-    MediaKey.objects.all().delete()  # a backup made before this machine kept keys
-    monkeypatch.setattr(image_keys, "_identities", {})  # The app restarted after a restore.
-    existing_files = set(drive.rglob("*.age"))
-
-    with pytest.raises(errors.MediaFileMissing):
-        services.add_media(target.pk, mode=PRIVATE, files=[upload()], now=T0)
-
-    assert not key.exists()
-    assert set(drive.rglob("*.age")) == existing_files
 
 
 OTHER_KEY = key_at(5)
@@ -194,117 +140,96 @@ def _use_only_key(drive: Path, key: str) -> None:
 
 
 @pytest.mark.django_db
-def test_failed_key_open_is_retried_after_one_minute(
-    drive: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("is_kept", [True, False])
+def test_a_picture_with_a_wrong_key_opens_once_its_key_file_is_there(
+    drive: Path, is_kept: bool
 ) -> None:
-    opened: list[bytes] = []
-    real = sync.open_secret
-
-    def counting(data: bytes) -> bytes:
-        opened.append(data)
-        return real(data)
-
-    entry = make_fiction("Synthetic image with an unavailable key")
-    [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
-    drop_copies()
-    clock = FakeClock(T0)
-    monkeypatch.setattr(sync, "open_secret", counting)
-    monkeypatch.setattr(vault, "clock", clock)
-    monkeypatch.setattr(image_keys, "_identities", {})
-    _use_only_key(drive, OTHER_KEY)
-
-    assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
-    assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
-    assert len(opened) == 1
-    clock.current += timedelta(seconds=61)
-    _use_only_key(drive, TEST_KEY)
-    assert services.picture_problem(row) is None
-    assert len(opened) == 2
-
-
-def _replace_key_file(drive: Path, row: Media) -> None:
-    """Another key under the same id: the file and the kept copy are then two cache entries."""
-    path = drive / services.key_path(row.key)
-    path.write_bytes(sync_adapters.seal(new_identity().encode("ascii"), TEST_KEY))
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("copies", [1, 2])
-def test_private_key_open_failure_does_not_change_the_public_picture_answer(
-    drive: Path, monkeypatch: pytest.MonkeyPatch, copies: int
-) -> None:
-    entry = make_fiction("Synthetic picture sharing a key")
-    hidden = make_fiction("Synthetic CANARY-PRIVATE picture sharing a key", nsfw=True)
-    [public] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
-    [private] = services.add_media(
-        hidden.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0
-    )
-    drop_copies()
-    if copies == 2:
-        _replace_key_file(drive, public)
-    monkeypatch.setattr(image_keys, "_identities", {})
-    monkeypatch.setattr(image_keys, "_retry_key_after", {})
-    monkeypatch.setattr(vault, "clock", FakeClock(T0))
-    _use_only_key(drive, OTHER_KEY)
-
-    assert services.picture_problem(private) == errors.MediaCannotOpen.public_message
-    assert [mode for _, mode in image_keys._retry_key_after] == [PRIVATE] * copies
-    _use_only_key(drive, TEST_KEY)
-    assert (
-        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False).data
-        == picture_bytes()
-    )
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize("copies", [1, 2])
-def test_successful_private_read_does_not_clear_the_public_key_cooldown(
-    drive: Path, monkeypatch: pytest.MonkeyPatch, copies: int
-) -> None:
-    entry = make_fiction("Synthetic picture with its own key retry time")
-    hidden = make_fiction("Synthetic CANARY-PRIVATE picture beside it", nsfw=True)
-    [public] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
-    [private] = services.add_media(
-        hidden.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0
-    )
-    drop_copies()
-    if copies == 2:
-        _replace_key_file(drive, public)
-    clock = FakeClock(T0)
-    monkeypatch.setattr(vault, "clock", clock)
-    monkeypatch.setattr(image_keys, "_identities", {})
-    monkeypatch.setattr(image_keys, "_retry_key_after", {})
-    _use_only_key(drive, OTHER_KEY)
-
-    with pytest.raises(errors.MediaCannotOpen):
-        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
-    _use_only_key(drive, TEST_KEY)
-    assert services.read_picture(private.pk, mode=PRIVATE, small=False).data == private_picture()
-    assert len(image_keys._identities) == copies
-    with pytest.raises(errors.MediaCannotOpen):
-        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False)
-    clock.current += timedelta(seconds=61)
-    assert (
-        services.read_picture(public.pk, mode=PrivacyMode.PUBLIC, small=False).data
-        == picture_bytes()
-    )
-
-
-@pytest.mark.django_db
-def test_missing_and_wrong_key_have_fixed_messages(drive: Path) -> None:
     entry = make_fiction("Synthetic unavailable picture")
     [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
-    drop_copies()
+    if not is_kept:
+        drop_copies()
     _use_only_key(drive, OTHER_KEY)
-    image_keys._identities.clear()
     with pytest.raises(errors.MediaCannotOpen):
         services.read_picture(row.pk, mode=PRIVATE, small=False)
-    _use_only_key(drive, TEST_KEY)
-    (drive / services.key_path(row.key)).unlink()
-    MediaKey.objects.all().delete()
-    with pytest.raises(errors.MediaFileMissing):
-        services.read_picture(row.pk, mode=PRIVATE, small=False)
-    assert services.picture_problem(row) == errors.MediaFileMissing.public_message
+    assert services.picture_problem(row) == errors.MediaCannotOpen.public_message
+
+    sync_adapters.write_key_file(drive.parent, TEST_KEY)
+    assert services.read_picture(row.pk, mode=PRIVATE, small=False).data == picture_bytes()
+    assert services.picture_problem(row) is None
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("fails", ["ring", "key files"])
+def test_an_error_while_a_picture_is_opened_reports_no_key(
+    drive: Path, monkeypatch: pytest.MonkeyPatch, fails: str
+) -> None:
+    entry = make_fiction("Synthetic picture")
+    [row] = services.add_media(entry.pk, mode=PRIVATE, files=[upload()], now=T0)
+    (drive / services.small_path(row)).write_bytes(b"synthetic damaged picture")
+    drop_copies()
+
+    def fail(*args: object) -> None:
+        raise RuntimeError("synthetic failure")
+
+    if fails == "ring":
+        monkeypatch.setattr(sealing, "decrypt", fail)
+    else:
+        monkeypatch.setattr(sync_adapters, "read_key_files", fail)
+    with pytest.raises(RuntimeError, match="synthetic failure") as caught:
+        services.read_picture(row.pk, mode=PRIVATE, small=True)
+    report = ExceptionReporter(None, caught.type, caught.value, caught.tb)
+    page = report.get_traceback_html()
+    assert "open_secret" in page
+    assert sync_keys.identity_of(TEST_KEY) not in page
+
+
+@pytest.mark.django_db
+def test_an_error_while_a_picture_is_sealed_reports_no_key_and_no_picture(
+    drive: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*args: object) -> None:
+        raise RuntimeError("synthetic failure")
+
+    monkeypatch.setattr(sealing, "encrypt", fail)
+    entry = make_fiction("Synthetic picture")
+    with pytest.raises(RuntimeError, match="synthetic failure") as caught:
+        services.add_media(entry.pk, mode=PRIVATE, files=[upload(data=private_picture())], now=T0)
+    # Without this test's own frame, whose lines name the marker.
+    report = ExceptionReporter(None, caught.type, caught.value, caught.tb.tb_next)
+    page = report.get_traceback_html()
+    assert "seal_secret" in page
+    assert sync_keys.identity_of(TEST_KEY) not in page
+    assert "CANARY-PRIVATE" not in page
+    assert "RIFF" not in page  # the small picture
+
+
+@pytest.mark.django_db
+def test_an_upload_writes_two_files_sealed_with_the_sync_key_and_nothing_else(drive: Path) -> None:
+    [row] = services.add_media(
+        make_fiction("Synthetic entry").pk, mode=PRIVATE, files=[upload()], now=T0
+    )
+    key_file = sync_keys.key_file_name(TEST_KEY)
+    paths = [f"PV-Media/{services.original_path(row)}", f"PV-Media/{services.small_path(row)}"]
+    assert files_under(drive.parent) == sorted(str(Path(name)) for name in (key_file, *paths))
+    original, small = (sync.open_secret((drive.parent / path).read_bytes()) for path in paths)
+    assert original == picture_bytes()
+    assert small == adapters.small_picture(original)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("where", ["ring", "key file"])
+def test_a_picture_sealed_with_an_older_key_opens_after_a_newer_one(
+    drive: Path, where: str
+) -> None:
+    [row] = services.add_media(
+        make_fiction("Synthetic entry").pk, mode=PRIVATE, files=[upload()], now=T0
+    )
+    drop_copies()
+    if where == "ring":
+        _use_only_key(drive, sync_keys.ring_text([TEST_KEY, OTHER_KEY]))
+    else:
+        sync_adapters.keys.set(OTHER_KEY)
+    assert services.read_picture(row.pk, mode=PRIVATE, small=False).data == picture_bytes()
 
 
 @pytest.mark.django_db

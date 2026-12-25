@@ -6,7 +6,7 @@ from django.db.models import OuterRef, QuerySet, Subquery
 
 from apps.media import adapters
 from apps.media.errors import MediaNotFound
-from apps.media.models import Media, MediaKey
+from apps.media.models import Media
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
@@ -33,11 +33,6 @@ def get_media(media_id: UUID, *, mode: PrivacyMode) -> Media:
 
 def main_image(entry_id: UUID, *, mode: PrivacyMode) -> Media | None:
     return media_rows(mode=mode).filter(entry_id=entry_id, is_primary=True).first()
-
-
-def key_is_referenced(key_id: UUID, *, mode: PrivacyMode) -> bool:
-    """Internal storage check, including attachments of trashed entries."""
-    return mode is PrivacyMode.PRIVATE and Media.objects.filter(key=key_id).exists()
 
 
 def every_image(*, mode: PrivacyMode) -> QuerySet[Media]:
@@ -73,22 +68,8 @@ def picture_note(*, mode: PrivacyMode) -> str:
 
 
 def page_notes(*, mode: PrivacyMode) -> list[str]:
-    """The lines on the sync page: the pictures, then their keys."""
-    keys = key_note(mode=mode)
-    return [picture_note(mode=mode), *([] if keys is None else [keys])]
-
-
-def key_note(*, mode: PrivacyMode) -> str | None:
-    """The sync page's line on images whose key is not kept here yet, so no backup holds it,
-    those of NSFW and trashed entries too: without the PIN it has no number."""
-    count = Media.objects.exclude(key__in=MediaKey.objects.values("pk")).count()
-    if count == 0:
-        return None
-    shown = f"{count} ảnh" if mode is PrivacyMode.PRIVATE else "một số ảnh"
-    return (
-        f"Chưa sao lưu được chìa khóa của {shown}: Google Drive đang tải hoặc thiếu chìa "
-        "khóa đồng bộ. App tự thử lại ở lần sao lưu tới."
-    )
+    """The lines on the sync page."""
+    return [picture_note(mode=mode)]
 
 
 def has_picture(entry_id: UUID, digest: str, *, mode: PrivacyMode) -> bool:

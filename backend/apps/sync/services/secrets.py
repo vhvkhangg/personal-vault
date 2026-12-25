@@ -8,7 +8,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from uuid import UUID
 
 from django.views.decorators.debug import sensitive_variables
 
@@ -171,11 +170,9 @@ def require_keys() -> Keys:
     raise KeysNotFound if Machine.objects.exists() else NotSetUp
 
 
-def machine_key_id() -> UUID:
-    machine = Machine.objects.first()
-    if machine is None:
+def require_turned_on() -> None:
+    if not Machine.objects.exists():
         raise NotSetUp
-    return machine.machine_id
 
 
 @sensitive_variables()
@@ -210,8 +207,7 @@ def open_secret(data: bytes) -> bytes:
     """Open with this machine's own keys, and read the sync folder only when none of them does:
     a stalled Google Drive never holds up what this machine can open. It writes nothing; every
     sync and backup repairs the ring and the key files (`load_keys`)."""
-    if not Machine.objects.exists():
-        raise NotSetUp
+    require_turned_on()
     opened = _opened_with(data, adapters.keys.get() or "")
     if opened is not None:
         return opened

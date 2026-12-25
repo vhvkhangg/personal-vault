@@ -65,7 +65,7 @@ type Shown = dict[FieldKey, ShownValue]
 def comparison_columns(model: type[Model], *, owner: str | None) -> list[Field[Any, Any]]:
     """The columns the page shows; `owner`: a child row's link to its own entry. An entry's kind
     never changes and stands above the rows; any other `kind` is the owner's own choice."""
-    left_out = {"rev", "normalized", "sha256", "key"} | ({"kind"} if model is Entry else set())
+    left_out = {"rev", "normalized", "sha256"} | ({"kind"} if model is Entry else set())
     return [
         column
         for column in model._meta.local_concrete_fields

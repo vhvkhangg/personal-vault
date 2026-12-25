@@ -84,10 +84,9 @@ def test_duplicate_at_insert_uses_the_same_message_and_rolls_back_the_batch(
     drive: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     entry = make_fiction("Synthetic concurrent upload entry")
-    [seed] = add(make_fiction("Synthetic earlier picture added with the PIN"), upload())
     data = picture_bytes(color="blue")
     existing = Media(
-        entry=entry, key=seed.key, content_type=ContentType.PNG,
+        entry=entry, content_type=ContentType.PNG,
         size=len(data), width=24, height=18, sha256=sha256(data).hexdigest(), created_at=T0,
     )  # fmt: skip
 

@@ -124,7 +124,7 @@ with the UI (Phase 9).
 ## Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Media` (ảnh) | — (one end: an entry) | `entry` (FK `vault.Entry`, CASCADE, "mục"), `is_primary` ("ảnh chính"), `key` (UUID "khóa"), `content_type` ("định dạng", choices JPG `image/jpeg`, PNG `image/png`, WebP `image/webp`, GIF `image/gif`), `size` (bytes, "dung lượng"), `width` ("chiều rộng", px), `height` ("chiều cao", px), `sha256` (hex, 64), `created_at` ("ngày thêm"), `rev` | Unique (entry, sha256) "Ảnh này đã có trong mục."; one `is_primary` per entry (partial unique, "Mục này đã có ảnh chính."); ordered main first, then `created_at`, then id |
+| `Media` (ảnh) | — (one end: an entry) | `entry` (FK `vault.Entry`, CASCADE, "mục"), `is_primary` ("ảnh chính"), `content_type` ("định dạng", choices JPG `image/jpeg`, PNG `image/png`, WebP `image/webp`, GIF `image/gif`), `size` (bytes, "dung lượng"), `width` ("chiều rộng", px), `height` ("chiều cao", px), `sha256` (hex, 64), `created_at` ("ngày thêm"), `rev` | Unique (entry, sha256) "Ảnh này đã có trong mục."; one `is_primary` per entry (partial unique, "Mục này đã có ảnh chính."); ordered main first, then `created_at`, then id |
 
 - A record with its own `rev`; it leaves its entry unstamped; read through
   `vault.visible_links(ends=("entry",))`. Purging the entry
@@ -141,7 +141,7 @@ with the UI (Phase 9).
 - `delete_media(media_id, *, mode)`: removes the row (a tombstone for sync).
 - `read_picture(media_id, *, mode, small) -> Picture` (bytes and content type): through
   `get_media`; `MediaFileMissing` ("Ảnh chưa tải về máy này. Hãy chờ Google Drive tải
-  xong.") when the file or the key file is not on this machine yet; `MediaCannotOpen`
+  xong.") when the file is not on this machine yet; `MediaCannotOpen`
   ("Không mở được ảnh: tệp bị hỏng hoặc thiếu chìa khóa đã khóa ảnh. Google Drive đang
   tải thì đợi một lát; nếu vẫn vậy, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ.") for a missing key
   or a damaged file. The admin list shows these texts (or the not-set-up message) in
@@ -174,7 +174,8 @@ hidden); not set up → 400 with the sync message.
 ## Privacy notes
 - Images carry no names, captions or text: nothing for search, dedup, export or RAG; no
   image counts anywhere in this slice.
-- Every picture byte goes through `get_media`; never a static file or a file URL.
+- Every picture byte goes through `get_media`; never a static file or a file URL. It is asked again once the bytes were read, or failed
+  to be: an NSFW mark that a sync brings while Google Drive is slow gives the 404 of a hidden picture.
 - An uploaded file's name is never stored or logged; only a file error echoes it, to
   the same request.
 - Known limit (Claude, 2026-12-14): the original is checked against its `sha256` when
@@ -196,9 +197,8 @@ written when one file fails); main-image rules (first becomes main,
 one per entry, unticking, same value no write);
 visibility (entry hidden, trashed, restored, purged) with a test over every
 combination of NSFW × trashed × mode; storage (paths from id
-and month, sealed files differ from the original, open round trip, key file created once
-per machine and reused, a second machine's key opens its images, missing file and
-missing key file → `MediaFileMissing`, missing key → `MediaCannotOpen`); the small
+and month, two sealed files and nothing else, open round trip, an older key opens, missing file →
+`MediaFileMissing`, missing key → `MediaCannotOpen` until its key file comes); the small
 picture (size, upright, GIF first frame, WebP); no temporary upload file; admin
 walk-throughs 1–3 and 6–8 through the services; HTTP headers; canary; sync table, outbox
 and owner-text checks.

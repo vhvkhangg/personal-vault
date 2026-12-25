@@ -1,5 +1,6 @@
-"""The PIN ends while a picture opens, since Google Drive can be slow (docs/privacy.md):
-nothing of an NSFW picture, or of a page that names its entry, is sent then."""
+"""The PIN ends, or the entry gets the NSFW mark, while a picture opens, since Google Drive can be
+slow (docs/privacy.md): nothing of an NSFW picture, or of a page that names its entry, is sent
+then."""
 
 from __future__ import annotations
 
@@ -13,11 +14,11 @@ from django.test import Client
 from apps.fiction.tests.factories import make_fiction
 from apps.media import errors, services
 from apps.media.models import Media
-from apps.media.services import keys as image_keys
-from apps.media.tests.factories import T0, picture_bytes, private_picture, upload
+from apps.media.tests.factories import T0, drop_copies, picture_bytes, private_picture, upload
 from apps.sync import adapters as sync_adapters
 from apps.users import services as users
 from apps.users.tests.test_privacy_http import FakeClock
+from apps.vault import services as vault
 from shared.privacy import PrivacyMode
 from tests.helpers import assert_pin_page, lock_in_another_tab, make_owner_client, unlock
 
@@ -60,8 +61,6 @@ def slow(drive: Path, monkeypatch: pytest.MonkeyPatch) -> SlowOpening:
         return real(data, ring)
 
     monkeypatch.setattr(sync_adapters, "unseal", unseal)
-    monkeypatch.setattr(image_keys, "_identities", {})
-    monkeypatch.setattr(image_keys, "_retry_key_after", {})
     return opening
 
 
@@ -70,7 +69,6 @@ def _picture(data: bytes, *, nsfw: bool) -> Media:
     [row] = services.add_media(
         make_fiction(name, nsfw=nsfw).pk, mode=PRIVATE, files=[upload(data=data)], now=T0
     )
-    image_keys._identities.clear()  # the app started again: the key is opened anew
     return row
 
 
@@ -109,11 +107,11 @@ def test_an_nsfw_picture_that_does_not_open_says_nothing_once_the_pin_ended(
     owner: Client,
     clock: FakeClock,
     slow: SlowOpening,
-    monkeypatch: pytest.MonkeyPatch,
     end: Callable[[Client, FakeClock], None],
 ) -> None:
     """That there is such a picture is not told either."""
     row = _picture(private_picture(), nsfw=True)
+    drop_copies()  # what fails is then the file on Drive, whose answer is the owner's
 
     def ends_then_fails() -> None:
         end(owner, clock)
@@ -166,6 +164,27 @@ def test_an_ordinary_picture_is_sent_whatever_happens_to_the_pin(
     assert file == "small" or response.content == picture_bytes()
 
 
+@pytest.mark.parametrize("is_damaged", [False, True])
+@pytest.mark.parametrize("mode", list(PrivacyMode))
+def test_a_picture_marked_nsfw_while_it_is_read_is_hidden_without_the_pin(
+    slow: SlowOpening, mode: PrivacyMode, is_damaged: bool, drive: Path
+) -> None:
+    """A sync can bring the mark meanwhile."""
+    row = _picture(private_picture(), nsfw=False)
+    drop_copies()
+    if is_damaged:
+        (drive / services.original_path(row)).write_bytes(b"synthetic damage")
+    slow.meanwhile = lambda: vault.set_nsfw(row.entry_id, mode=PRIVATE, nsfw=True, now=T0)
+
+    if mode is PRIVATE and not is_damaged:
+        assert services.read_picture(row.pk, mode=mode, small=False).data == private_picture()
+    else:
+        error = errors.MediaCannotOpen if mode is PRIVATE else errors.MediaNotFound
+        with pytest.raises(error):
+            services.read_picture(row.pk, mode=mode, small=False)
+    assert slow.meanwhile is None
+
+
 @ENDS
 def test_the_list_of_pictures_is_not_sent_once_the_pin_ended(
     owner: Client,
@@ -175,7 +194,6 @@ def test_the_list_of_pictures_is_not_sent_once_the_pin_ended(
 ) -> None:
     _picture(private_picture(), nsfw=True)
     assert "CANARY-PRIVATE" in owner.get(LIST).content.decode()
-    image_keys._identities.clear()
     slow.meanwhile = lambda: end(owner, clock)
 
     response = owner.get(LIST)

@@ -92,7 +92,6 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     ),
     "collection.collection": ENTRY, "collection.collectionitem": RECORD,
     "media.media": RECORD,
-    "media.mediakey": (NOT_SYNCED, "each machine's own copy of the image keys"),
     "vault.taggroup": RECORD, "vault.tag": RECORD, "vault.country": RECORD,
     "vault.language": RECORD, "vault.currency": RECORD, "people.platform": RECORD,
     "people.relationship": RECORD, "people.credit": RECORD,
@@ -172,13 +171,11 @@ NOT_WRITES = {
     "change_folder": "local sync setup and key store", "rename_machine": "local setup",
     "accepted_folder": "a check", "folder_choices": "a read", "base_dir": "a read",
     "can_rename": "a check", "using_folder": "a lock",
-    "machine_key_id": "local setup lookup",
+    "require_turned_on": "a check",
     "seal_secret": "encryption", "open_secret": "decryption",
     "check_upload_size": "a check", "check_nsfw": "a check",
-    "original_path": "a path builder", "small_path": "a path builder", "key_path": "a path builder",
+    "original_path": "a path builder", "small_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
-    "keep_keys": "this machine's own copies of the key files",
-    "keep_old_keys": "this machine's own copies of the key files, at a restore",
     "keep_pictures": "this machine's own copies of the pictures",
 }  # fmt: skip
 # These operations apply peer revisions, replay backups, or issue sync resolutions.

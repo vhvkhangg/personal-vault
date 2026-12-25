@@ -1296,7 +1296,6 @@ def test_deleting_a_record_that_took_300_others_uses_bounded_queries(desktop: Pa
             Media(
                 entry_id=story.pk,
                 is_primary=False,
-                key=new_id(),
                 content_type=ContentType.PNG,
                 size=100,
                 width=24,

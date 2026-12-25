@@ -175,7 +175,6 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("collection.Collection", "bộ sưu tập"),
         ("collection.CollectionItem", "mục trong bộ sưu tập"),
         ("media.Media", "ảnh"),
-        ("media.MediaKey", "khóa ảnh"),
         ("assistant.Chunk", "đoạn"),
         ("vault.EntryName", "tên của mục"),
         ("vault.TagGroup", "nhóm tag"),

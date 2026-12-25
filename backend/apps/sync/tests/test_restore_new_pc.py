@@ -23,6 +23,8 @@ from django.core.management.base import CommandError
 from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
+from apps.media.services import add_media, read_picture
+from apps.media.tests.factories import private_picture, upload
 from apps.sync import adapters, bundle, services
 from apps.sync.models import Conflict, Machine, OutgoingBundle
 from apps.sync.services.lock import using_folder
@@ -38,6 +40,7 @@ from apps.sync.tests.damage import (
 from apps.sync.tests.fakes import FakeDriveFinder, FakeKeys, make_unreadable
 from apps.sync.tests.laptop import NOW, SECRET, TwoMachines
 from apps.vault.models import Entry
+from shared.privacy import PrivacyMode
 from shared.sync_folder import SYNC_FOLDER_FILENAME, read_sync_folder, write_sync_folder
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -202,6 +205,30 @@ def test_a_new_computer_becomes_the_old_machine_and_syncs_on(new_pc: Fleet) -> N
     after = _files(new_pc.google / "PV-Sync")
     assert after.items() >= bundles.items()
     assert len(after) > len(bundles)
+
+
+def test_a_restored_backup_opens_its_pictures_with_only_the_key_file(
+    keys: FakeKeys, google: Path, settings: Settings, tmp_path: Path
+) -> None:
+    google.mkdir()
+    write_sync_folder(Path(settings.DATA_DIR), google)
+    keys.set(SECRET)
+    services.set_machine_name("desktop")
+    story = make_fiction("Truyện CANARY-PRIVATE")
+    picture = upload(data=private_picture())
+    [row] = add_media(story.pk, mode=PrivacyMode.PRIVATE, files=[picture], now=NOW)
+    services.sync_now(now=NOW)
+    name = services.backup_now(now=NOW + timedelta(minutes=1))
+    settings.DATA_DIR = tmp_path / "new"
+    settings.DATA_DIR.mkdir()
+    keys.stored = None
+
+    assert services.restore_backup(name, now=LATER)
+
+    TwoMachines._load(settings.DATA_DIR / "vault.sqlite3")
+    assert read_picture(row.pk, mode=PrivacyMode.PRIVATE, small=True).data
+    original = read_picture(row.pk, mode=PrivacyMode.PRIVATE, small=False)
+    assert original.data == private_picture()
 
 
 def test_a_new_computer_lists_the_backups_of_every_machine_newest_first(new_pc: Fleet) -> None:

@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
-import logging
 import shutil
-import sqlite3
-import stat
 import time
 import warnings
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC
 from io import BytesIO
 from pathlib import Path
 from threading import Lock
-from uuid import UUID
 
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
@@ -24,8 +19,6 @@ from apps.media.errors import DamagedPicture, NotAPicture, TooManyPixels
 from apps.media.models import ContentType, Media
 from apps.sync.services import base_dir
 from shared.files import replace_file, write_new_file
-
-logger = logging.getLogger("media.adapters")
 
 OPEN_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 CONTENT_TYPES = {
@@ -44,21 +37,6 @@ class MediaFolder:
 
     def read(self, rel: str) -> bytes:
         return (self.path / rel).read_bytes()
-
-    def exists(self, rel: str) -> bool:
-        return (self.path / rel).is_file()
-
-    def names(self, rel: str) -> list[str]:
-        """Everything in the folder `rel`, by name; nothing when there is no such folder."""
-        try:
-            return sorted(entry.name for entry in (self.path / rel).iterdir())
-        except FileNotFoundError:
-            return []
-
-    def file_size(self, rel: str) -> int | None:
-        """In bytes; None when `rel` is not a file."""
-        info = (self.path / rel).stat()
-        return info.st_size if stat.S_ISREG(info.st_mode) else None
 
     def write_new(self, rel: str, data: bytes) -> None:
         base_dir()  # raises when the sync folder went meanwhile: it is never made again here
@@ -122,63 +100,6 @@ class LocalPictures:
 
 def local_pictures() -> LocalPictures:
     return LocalPictures(Path(settings.DATA_DIR) / "media")
-
-
-def old_keys(db: sqlite3.Connection) -> Iterator[tuple[UUID, bytes | None]]:
-    """The image keys kept in a database file that Django does not open, None for one that is
-    named there but cannot be read. A damaged index must not hide what the table has, nor the
-    other way round, so both are asked, the table first. The bytes may still be damaged."""
-    query = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'media_mediakey'"
-    try:
-        has_table = db.execute(query).fetchone() is not None
-    except sqlite3.DatabaseError as error:
-        # No database at all, which is often why the owner restores: the command says so itself.
-        logger.debug("no image keys in the old database (%s)", type(error).__name__)
-        return
-    if not has_table:
-        return  # older than the table
-    names = {
-        name
-        for (name,) in (
-            *_readable_rows(db, "SELECT key FROM media_mediakey ORDER BY key"),  # the index
-            *_readable_rows(db, "SELECT key FROM media_mediakey NOT INDEXED"),
-        )
-    }
-    for name in names:
-        try:
-            key_id = UUID(str(name))
-        except ValueError:
-            logger.warning("an old image key has a damaged id")
-            continue
-        rows = _readable_rows(
-            db, "SELECT key, sealed FROM media_mediakey NOT INDEXED WHERE key = ?", name
-        ) or _rows_by_index(db, name)
-        sealed = rows[0][1] if rows else None
-        yield key_id, sealed if isinstance(sealed, bytes) else None
-
-
-def _rows_by_index(db: sqlite3.Connection, name: object) -> list[tuple[object, ...]]:
-    """Past a damaged page, where a scan of the table ends. The id is read again from the row
-    itself: a damaged index can point at the row of another key."""
-    return [
-        row
-        for (rowid,) in _readable_rows(db, "SELECT rowid FROM media_mediakey WHERE key = ?", name)
-        for row in _readable_rows(
-            db, "SELECT key, sealed FROM media_mediakey NOT INDEXED WHERE rowid = ?", rowid
-        )
-        if row[0] == name
-    ]
-
-
-def _readable_rows(db: sqlite3.Connection, query: str, *values: object) -> list[tuple[object, ...]]:
-    """The rows up to the first page that cannot be read."""
-    rows: list[tuple[object, ...]] = []
-    try:
-        for row in db.execute(query, values):
-            rows.append(row)
-    except sqlite3.Error as error:
-        logger.warning("old image keys not all readable (%s)", type(error).__name__)
-    return rows
 
 
 @dataclass(frozen=True)

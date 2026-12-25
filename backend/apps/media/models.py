@@ -19,7 +19,6 @@ class Media(models.Model):
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="+", verbose_name="mục")
     is_primary = models.BooleanField("ảnh chính", default=False, help_text=PRIMARY_HELP)
-    key = models.UUIDField("khóa", editable=False)
     content_type = models.CharField("định dạng", max_length=10, choices=ContentType, editable=False)
     size = models.PositiveIntegerField("dung lượng", editable=False)
     width = models.PositiveIntegerField("chiều rộng", editable=False)
@@ -45,22 +44,6 @@ class Media(models.Model):
                 violation_error_message=ONE_PRIMARY_MESSAGE,
             ),
         ]
-
-    def __str__(self) -> str:
-        return str(self.pk)
-
-
-class MediaKey(models.Model):
-    """This machine's own copy of a key file, sealed as it is there, so each backup holds it.
-    Not synced: no `rev`, no outbox row."""
-
-    key = models.UUIDField("khóa", primary_key=True, editable=False)
-    sealed = models.BinaryField("nội dung đã khóa")
-    kept_at = models.DateTimeField("ngày giữ", editable=False)
-
-    class Meta:
-        verbose_name = "khóa ảnh"
-        verbose_name_plural = "khóa ảnh"
 
     def __str__(self) -> str:
         return str(self.pk)

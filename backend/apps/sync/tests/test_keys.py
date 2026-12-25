@@ -21,7 +21,6 @@ from pytest_django.fixtures import Settings
 from apps.fiction.tests.factories import make_fiction
 from apps.media.models import Media
 from apps.media.services import add_media, read_picture
-from apps.media.services import keys as image_keys
 from apps.media.tests.factories import drop_copies, picture_bytes, private_picture, upload
 from apps.sync import adapters, bundle, selectors, services
 from apps.sync import keys as sync_keys
@@ -80,8 +79,7 @@ def test_key_file_name_and_text_match_spec() -> None:
         "Không có app: mỗi file .age mở được bằng chương trình age (age-encryption.org). Chép phần "
         "bắt đầu bằng AGE-SECRET-KEY-1 ở dòng cuối vào một file riêng, rồi chạy: age -d -i <file "
         "đó> -o <file mới> <file .age>. Bên trong là gzip: gói đồng bộ là JSON, bản sao lưu là "
-        "SQLite. Ảnh trong PV-Media mở bằng khóa ảnh trong PV-Media/keys (cũng mở bằng chìa khóa "
-        "này).\n\n"
+        "SQLite. Ảnh trong PV-Media không nén: mở khóa xong là xem được.\n\n"
         f"Chìa khóa: {K1}\n"
     )
     assert sync_keys.keys_in_file(text) == [K1]
@@ -136,7 +134,7 @@ def test_no_file_and_no_log_gives_a_key_away(
     files = [path for path in drive.parent.rglob("*") if path.is_file()]
     sealed = [path.read_bytes() for path in files if path.suffix == ".age"]
     [key_file] = [path.read_bytes() for path in files if path.suffix != ".age"]
-    assert len(sealed) == 6  # identity, bundle, backup, image key, picture, small picture
+    assert len(sealed) == 5  # identity, bundle, backup, picture, small picture
     for data in (*sealed, key_file, caplog.text.encode()):
         assert not re.search(rb"age1[0-9a-z]{58}", data, re.IGNORECASE)
     for data in (*sealed, caplog.text.encode()):
@@ -194,7 +192,7 @@ def test_load_keys_reads_file_only_drive_clash_copy_and_unions_with_older_sealin
 
 
 @pytest.mark.django_db(transaction=True)
-def test_unwritable_key_file_refuses_push_backup_and_image_key_but_keeps_opening(
+def test_unwritable_key_file_refuses_push_backup_and_picture_but_keeps_opening(
     keys: FakeKeys,
     drive: Path,
     tmp_path: Path,
@@ -234,7 +232,7 @@ def test_unwritable_key_file_refuses_push_backup_and_image_key_but_keeps_opening
     assert backup_exc.value.problem == "folder"
     assert not backup_dir.exists() or not list(backup_dir.iterdir())
 
-    # Image key refused with SyncFolderFailed, nothing written.
+    # Picture refused with SyncFolderFailed, nothing written.
     media_dir = drive.parent / "PV-Media"
     with pytest.raises(services.SyncFolderFailed):
         add_media(
@@ -441,7 +439,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
 ) -> None:
     """Desktop turned on at T1 (older key K1) and laptop turned on at T2 (newer key K2)
     before Drive caught up. Once files merge, both rings hold [K1, K2], both seal with K1,
-    and each opens the other's bundles, backups and image keys."""
+    and each opens the other's bundles, backups and pictures."""
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
     base = drive.parent
@@ -450,13 +448,13 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     laptop_base = tmp_path / "laptop-drive"
     laptop_sync = laptop_base / adapters.FOLDER_NAME
     laptop_backup = laptop_base / adapters.BACKUP_FOLDER_NAME
-    laptop_media_keys = laptop_base / adapters.MEDIA_FOLDER_NAME / "keys"
+    laptop_media = laptop_base / adapters.MEDIA_FOLDER_NAME / "2026-12"
     laptop_key = sync_keys.make_key(T2)
     laptop_base.mkdir()
     adapters.write_key_file(laptop_base, laptop_key)
     laptop_sync.mkdir(parents=True)
     laptop_backup.mkdir(parents=True)
-    laptop_media_keys.mkdir(parents=True)
+    laptop_media.mkdir(parents=True)
     laptop_id = uuid4()
     (laptop_sync / "laptop.machine.age").write_bytes(
         bundle.make_machine_file(machine="laptop", machine_id=laptop_id, secret=laptop_key)
@@ -466,8 +464,8 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     )
     laptop_backup_bytes = adapters.seal(gzip.compress(b"laptop-backup-v1"), laptop_key)
     (laptop_backup / "laptop-20261222-153500.bak.age").write_bytes(laptop_backup_bytes)
-    laptop_img_key_bytes = adapters.seal(b"laptop-image-identity", laptop_key)
-    (laptop_media_keys / f"{laptop_id}.age").write_bytes(laptop_img_key_bytes)
+    laptop_picture_bytes = adapters.seal(b"laptop-picture", laptop_key)
+    (laptop_media / f"{uuid4()}.age").write_bytes(laptop_picture_bytes)
 
     # 2. Desktop turned on offline at T1 (older!), making K1, syncing, backing up, adding an image.
     desktop = services.turn_on(name="desktop", now=T1)
@@ -492,7 +490,7 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
             dst.write_bytes(src.read_bytes())
 
     # 4. Desktop syncs: ring gets [K1, K2], pulls laptop's bundle (sealed with K2),
-    # opens laptop's backup and image key, and seals new bundle/backup with K1 (the older).
+    # opens laptop's backup and picture, and seals new bundle/backup with K1 (the older).
     make_fiction("Truyện sau khi gộp")
     result = services.sync_now(now=T2)
     assert (result.sent, result.received, result.applied) == (2, 1, 1)
@@ -509,17 +507,15 @@ def test_two_machines_turned_on_before_drive_caught_up_share_keys_and_seal_with_
     backup_2 = services.backup_now(now=T2 + timedelta(seconds=5))
     backup_2_bytes = (base / "PV-Backup" / backup_2).read_bytes()
     assert gzip.decompress(adapters.unseal(backup_2_bytes, desktop_key))
-    # Desktop opens laptop's backup and image key (sealed with K2).
+    # Desktop opens laptop's backup and picture (sealed with K2).
     opened_laptop_backup = gzip.decompress(adapters.unseal(laptop_backup_bytes, expected_ring))
     assert opened_laptop_backup == b"laptop-backup-v1"
-    assert services.open_secret(laptop_img_key_bytes) == b"laptop-image-identity"
+    assert services.open_secret(laptop_picture_bytes) == b"laptop-picture"
 
     # 5. Simulate laptop syncing against the merged folder: laptop starts with ring=[K2].
     Machine.objects.all().delete()
     Machine.objects.create(name="laptop", machine_id=laptop_id, sequence=1)
     keys.set(laptop_key)
-    image_keys._identities.clear()
-    image_keys._retry_key_after.clear()
     drop_copies()
     loaded_laptop = services.load_keys()
     assert loaded_laptop == services.Keys(ring=expected_ring, sealing=desktop_key)

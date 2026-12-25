@@ -123,9 +123,8 @@ def test_a_picture_holds_the_folder_until_its_row_is_saved(
     real = media_adapters.MediaFolder.write_new
 
     def write_new(self: media_adapters.MediaFolder, rel: str, data: bytes) -> None:
-        if not rel.startswith("keys/"):
-            _changes_are_refused(on)
-            seen.append("file")
+        _changes_are_refused(on)
+        seen.append("file")
         real(self, rel, data)
 
     def row_saved(**kwargs: Any) -> None:

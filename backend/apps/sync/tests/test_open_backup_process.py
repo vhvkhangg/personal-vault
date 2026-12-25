@@ -19,6 +19,7 @@ from django.db import DEFAULT_DB_ALIAS, connections
 from django.db.backends.sqlite3.base import DatabaseWrapper
 from pytest_django.fixtures import Settings
 
+from apps.media.models import Media
 from apps.sync import adapters, records, services
 from apps.sync.services.open_backup import LastOpened
 from apps.sync.tests.damage import MACHINE_TABLE, execute, overwrite_pages
@@ -107,6 +108,7 @@ def test_a_record_that_a_migration_adds_was_not_in_the_backup(backup: Path) -> N
 
     def before_the_group(copy: Path) -> None:
         with adapters.restore_connection(copy):
+            Media.objects.all().delete()  # `media` 0004 cannot be undone while there are pictures
             call_command("migrate", "vault", "0018", verbosity=0)
             call_command("migrate", "finance", "zero", verbosity=0)
             assert not TagGroup.objects.filter(name="Chủ đề").exists()

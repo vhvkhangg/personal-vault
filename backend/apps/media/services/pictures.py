@@ -15,11 +15,10 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.media import adapters, errors, selectors
 from apps.media.models import ContentType, Media
-from apps.media.services import copies, keys
+from apps.media.services import copies
 from apps.sync import services as sync
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from shared import sealing
 from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("media.pictures")
@@ -76,22 +75,19 @@ def _prepare(
 
 
 @sensitive_variables()
-def _seal_pictures(
-    entry_id: UUID, prepared: Sequence[_Prepared], *, mode: PrivacyMode, now: datetime
-) -> list[Media]:
+def _seal_pictures(entry_id: UUID, prepared: Sequence[_Prepared], *, now: datetime) -> list[Media]:
     folder = adapters.media_folder()
     rows = []
     try:
-        key, identity = keys.own_key(folder=folder, mode=mode)
         for picture in prepared:
             row = Media(
-                entry_id=entry_id, key=key, sha256=picture.digest,
+                entry_id=entry_id, sha256=picture.digest,
                 content_type=picture.facts.content_type, size=picture.size,
                 width=picture.facts.width, height=picture.facts.height, created_at=now,
             )  # fmt: skip
             data = picture.file.read()
             for content, small in ((data, False), (picture.small, True)):
-                sealed = sealing.seal(content, identity=identity)
+                sealed = sync.seal_secret(content)
                 folder.write_new(copies.path_of(row, small=small), sealed)
                 copies.keep(row, sealed, small=small)
             rows.append(row)
@@ -100,6 +96,7 @@ def _seal_pictures(
     return rows
 
 
+@sensitive_variables()
 def add_media(
     entry_id: UUID,
     *,
@@ -118,7 +115,7 @@ def add_media(
     # From choosing the folder until the rows are committed: were the folder changed between, the
     # only copy of a picture would stay behind in the old one. Callers open no transaction.
     with sync.using_folder():
-        rows = _seal_pictures(entry_id, prepared, mode=mode, now=now or vault.clock.now())
+        rows = _seal_pictures(entry_id, prepared, now=now or vault.clock.now())
         with transaction.atomic():
             vault_reads.get_entry(entry_id, mode=mode)
             rows[0].is_primary = selectors.main_image(entry_id, mode=mode) is None
@@ -160,13 +157,13 @@ class Picture:
 
 
 @sensitive_variables()
-def _open_picture(row: Media, *, mode: PrivacyMode, small: bool) -> bytes:
+def _open_picture(row: Media, *, small: bool) -> bytes:
     """From the copy here, else from the sync folder, whose answer is then the owner's."""
     here = copies.read_here(row, small=small)
     if here is not None:
         try:
-            return copies.open_checked(row, here, small=small, folder=None, mode=mode)
-        except (errors.MediaFileMissing, errors.MediaCannotOpen, sync.SyncError) as error:
+            return copies.open_checked(row, here, small=small)
+        except (errors.MediaCannotOpen, sync.SyncError) as error:
             logger.info("copy of image %s did not open (%s)", row.pk, type(error).__name__)
     folder = adapters.media_folder()
     try:
@@ -175,16 +172,15 @@ def _open_picture(row: Media, *, mode: PrivacyMode, small: bool) -> bytes:
         raise errors.MediaFileMissing from None
     except OSError:
         raise errors.MediaCannotOpen from None
-    data = copies.open_checked(row, sealed, small=small, folder=folder, mode=mode)
-    if sealed != here:  # the same bytes: the copy is fine, only its key was not kept
-        copies.keep(row, sealed, small=small)
+    data = copies.open_checked(row, sealed, small=small)
+    copies.keep(row, sealed, small=small)
     return data
 
 
 @sensitive_variables()
-def _read_picture(row: Media, *, mode: PrivacyMode, small: bool) -> Picture:
-    sync.machine_key_id()  # `NotSetUp` first, also for a picture kept here
-    data = _open_picture(row, mode=mode, small=small)
+def _read_picture(row: Media, *, small: bool) -> Picture:
+    sync.require_turned_on()  # `NotSetUp` first, also for a picture kept here
+    data = _open_picture(row, small=small)
     try:
         content_type = ContentType.WEBP if small else ContentType(row.content_type)
     except ValueError:
@@ -193,12 +189,16 @@ def _read_picture(row: Media, *, mode: PrivacyMode, small: bool) -> Picture:
 
 
 def read_picture(media_id: UUID, *, mode: PrivacyMode, small: bool) -> Picture:
-    return _read_picture(selectors.get_media(media_id, mode=mode), mode=mode, small=small)
+    row = selectors.get_media(media_id, mode=mode)
+    try:
+        return _read_picture(row, small=small)
+    finally:  # reading may take long: a picture hidden meanwhile is not found, nor its error told
+        selectors.get_media(media_id, mode=mode)
 
 
 def picture_problem(media: Media) -> str | None:
     try:
-        _read_picture(media, mode=PrivacyMode.PRIVATE, small=True)
+        _read_picture(media, small=True)
     except (
         errors.MediaFileMissing,
         errors.MediaCannotOpen,

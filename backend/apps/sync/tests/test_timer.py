@@ -87,14 +87,15 @@ def order(keys: FakeKeys, drive: Path, monkeypatch: pytest.MonkeyPatch) -> list[
     keys.set(SECRET)
     services.set_machine_name("desktop")
     seen: list[str] = []
+    real = services.backup_if_due
+
+    def backup(*, now: datetime) -> str | None:
+        seen.append("backup")
+        return real(now=now)
+
+    monkeypatch.setattr(services, "backup_if_due", backup)
     monkeypatch.setattr(hooks, "_hooks", {})
-    hooks.register(
-        "synthetic",
-        before_backup=lambda *, now: seen.append("backup"),
-        before_install=lambda *, old, now: None,
-        after_sync=lambda: seen.append("after"),
-        notes=lambda *, mode: [],
-    )
+    hooks.register("synthetic", after_sync=lambda: seen.append("after"), notes=lambda *, mode: [])
     return seen
 
 
@@ -123,8 +124,7 @@ def test_a_module_acts_after_a_failed_backup(order: list[str], drive: Path) -> N
     (drive.parent / "PV-Backup").write_bytes(b"a file where the folder should be")
     SyncTimer(now=lambda: NOW, stop=_Stops(rounds=1)).loop()
     assert Machine.objects.get().backup_problem
-    assert order[-1] == "after"
-    assert order.count("after") == 1
+    assert order == ["backup", "after"]
 
 
 @pytest.mark.django_db
@@ -144,17 +144,11 @@ def test_a_module_that_fails_never_ends_the_timer_nor_stops_the_next(
         raise OSError(f"cannot read {drive}")
 
     fine = hooks._hooks.pop("synthetic")
-    hooks.register(
-        "broken",
-        before_backup=lambda *, now: None,
-        before_install=lambda *, old, now: None,
-        after_sync=broken,
-        notes=lambda *, mode: [],
-    )
+    hooks.register("broken", after_sync=broken, notes=lambda *, mode: [])
     hooks._hooks["synthetic"] = fine
     stops = _Stops(rounds=2)
     SyncTimer(now=lambda: NOW, stop=stops).loop()
-    assert [step for step in order if step != "backup"] == ["broken", "after"] * 2
+    assert order == ["backup", "broken", "after"] * 2
     assert "OSError" in caplog.text
     assert str(drive) not in caplog.text
 

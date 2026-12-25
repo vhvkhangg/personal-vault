@@ -31,7 +31,7 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
     assert "knowledge_note" not in tables
     assert "collection_collection" not in tables
     assert "collection_collectionitem" not in tables
-    assert {"media_media", "media_mediakey"}.isdisjoint(tables)
+    assert "media_media" not in tables
     assert "location_place" not in tables
     assert {"feed_source", "feed_article", "feed_item", "feed_fetchstate"}.isdisjoint(tables)
     assert {"reader_page", "reader_pageheading", "reader_pagelink"}.isdisjoint(tables)
@@ -50,7 +50,6 @@ def test_project_migrations_run_backward_to_zero_and_forward_again() -> None:
         "collection_collection",
         "collection_collectionitem",
         "media_media",
-        "media_mediakey",
         "location_place",
         "location_province",
         "location_ward",
@@ -618,14 +617,16 @@ def test_dropping_the_entry_level_keeps_rows_and_triggers_both_ways() -> None:
     assert _triggers("vault_entry") == triggers
 
 
+def _media_at(migration: str) -> Any:
+    """Migrate `media` there; its historical picture model."""
+    call_command("migrate", "media", migration, verbosity=0)
+    state = MigrationExecutor(connection).loader.project_state([("media", migration)])
+    return state.apps.get_model("media", "Media")
+
+
 @pytest.mark.django_db(transaction=True)
 def test_dropping_the_picture_mark_keeps_every_picture_both_ways() -> None:
-    from apps.media.models import Media
-
-    previous = ("media", "0002_mediakey")
-    call_command("migrate", *previous, verbosity=0)
-    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
-    old = old_apps.get_model("media", "Media")
+    old = _media_at("0002_mediakey")
     entry = make_entry()
     for number, (primary, private) in enumerate(((True, False), (False, True), (False, False))):
         old.objects.create(
@@ -633,20 +634,40 @@ def test_dropping_the_picture_mark_keeps_every_picture_both_ways() -> None:
             content_type="image/png", size=100, width=24, height=18, sha256=f"{number:064x}",
             created_at=datetime(2026, 12, 22, tzinfo=UTC),
         )  # fmt: skip
-    kept = [f.name for f in Media._meta.fields]
+    kept = [f.name for f in old._meta.fields if f.name != "is_private"]
     before = list(old.objects.order_by("pk").values(*kept))
     try:
-        call_command("migrate", "media", verbosity=0)
+        new = _media_at("0003_only_nsfw_hides")
         assert "is_private" not in _columns("media_media")
-        assert list(Media.objects.order_by("pk").values(*kept)) == before
+        assert list(new.objects.order_by("pk").values(*kept)) == before
 
-        call_command("migrate", *previous, verbosity=0)
+        _media_at("0002_mediakey")
         assert list(old.objects.order_by("pk").values(*kept)) == before
         assert not old.objects.filter(is_private=True).exists()
         with pytest.raises(IntegrityError):  # the constraint is back too
             old.objects.update(is_private=True)
     finally:
         call_command("migrate", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dropping_the_picture_key_keeps_every_picture() -> None:
+    from apps.media.models import Media
+
+    old = _media_at("0003_only_nsfw_hides")
+    entry = make_entry()
+    for number in range(2):
+        old.objects.create(
+            entry_id=entry.pk, is_primary=number == 0, key=new_id(),
+            content_type="image/png", size=100, width=24, height=18, sha256=f"{number:064x}",
+            created_at=datetime(2026, 12, 22, tzinfo=UTC),
+        )  # fmt: skip
+    kept = [f.name for f in old._meta.fields if f.name != "key"]
+    before = list(old.objects.order_by("pk").values(*kept))
+    call_command("migrate", verbosity=0)
+    assert {f.name for f in Media._meta.fields} == set(kept)
+    assert "key" not in _columns("media_media")
+    assert "media_mediakey" not in connection.introspection.table_names()
     assert list(Media.objects.order_by("pk").values(*kept)) == before
 
 

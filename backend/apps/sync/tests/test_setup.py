@@ -109,7 +109,7 @@ def test_turn_on_second_machine_takes_existing_key_file_and_makes_none(
     [
         "PV-Sync/laptop.machine.age",
         "PV-Backup/laptop-20261222-090000.bak.age",
-        "PV-Media/keys/01900000-0000-7000-8000-000000000001.age",
+        "PV-Media/2026-12/01900000-0000-7000-8000-000000000001.age",
     ],
 )
 def test_turn_on_refuses_when_data_exists_without_key_file(
@@ -461,8 +461,8 @@ def test_services_refuse_sealing_when_peer_identity_does_not_open_then_recover(
     assert not backup_dir.exists() or list(backup_dir.iterdir()) == []
     assert Machine.objects.get().backup_problem != ""
 
-    # First sealed image writes neither key nor image file.
-    with pytest.raises(services.SyncError):
+    # Adding a picture writes no file.
+    with pytest.raises(services.OtherMachinePassphrase):
         add_media(
             story.pk,
             mode=PrivacyMode.PRIVATE,
@@ -498,7 +498,7 @@ def test_services_refuse_sealing_when_peer_identity_does_not_open_then_recover(
 
 
 @pytest.mark.django_db
-def test_first_image_refuses_when_own_identity_file_does_not_open(
+def test_adding_a_picture_refuses_when_own_identity_file_does_not_open(
     keys: FakeKeys, drive: Path
 ) -> None:
     machine = services.set_machine_name("desktop")
@@ -507,7 +507,7 @@ def test_first_image_refuses_when_own_identity_file_does_not_open(
         bundle.make_machine_file(machine=machine.name, machine_id=machine.machine_id, secret=KEY_1)
     )
     keys.set(KEY_2)
-    story = make_fiction("Truyện thử ảnh đầu")
+    story = make_fiction("Truyện thử ảnh")
     media_dir = drive.parent / "PV-Media"
 
     with pytest.raises(services.PassphraseChanged):
