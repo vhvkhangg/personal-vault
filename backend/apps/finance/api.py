@@ -8,16 +8,18 @@ from django.utils import timezone
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.finance import reports, selectors, services
+from apps.finance import duplicates, reports, selectors, services
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
 from apps.finance.schemas import (
     CategoryIn,
     CategoryOut,
     CategoryPatch,
+    DuplicateGroupOut,
     LedgerFilters,
     LedgerIn,
     LedgerOut,
     LedgerPatch,
+    NotDuplicatesIn,
     ReportOut,
     WalletDetailOut,
     WalletIn,
@@ -145,6 +147,24 @@ def create_ledger_entry(request: HttpRequest, payload: LedgerIn) -> Status[Ledge
 def get_monthly_report(request: HttpRequest, month: str | None = None) -> ReportOut:
     selected = reports.parse_report_month(month, today=timezone.localdate(vault.clock.now()))
     return ReportOut.from_report(reports.monthly_report(mode=request_mode(request), month=selected))
+
+
+@ledger_router.get(
+    "/duplicates", response=list[DuplicateGroupOut], summary="Possible duplicate ledger entries"
+)
+def list_duplicate_ledger_entries(request: HttpRequest) -> list[dict[str, tuple[LedgerEntry, ...]]]:
+    found = duplicates.duplicate_groups(mode=request_mode(request))
+    return [{"entries": group} for group in found.groups]
+
+
+@ledger_router.post(
+    "/not-duplicates",
+    response={204: None, 404: ErrorOut},
+    summary="Mark ledger entries as not duplicates",
+)
+def mark_not_duplicates(request: HttpRequest, payload: NotDuplicatesIn) -> Status[None]:
+    services.mark_not_duplicates(payload.entries, mode=request_mode(request))
+    return Status(204, None)
 
 
 @ledger_router.get(

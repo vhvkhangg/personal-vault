@@ -159,6 +159,11 @@ class LedgerEntry(models.Model):
     to_amount = models.BigIntegerField("số tiền nhận", null=True, blank=True)
     occurred_on = models.DateField("ngày")
     note = models.CharField("ghi chú", max_length=NOTE_MAX_LENGTH, blank=True, default="")
+    not_duplicate = models.BooleanField(
+        "không trùng",
+        default=False,
+        help_text="Bỏ chọn để app hỏi lại giao dịch này có bị ghi hai lần không.",
+    )
     rev = models.UUIDField(default=new_id, editable=False)
 
     class Meta:

@@ -703,6 +703,23 @@ def test_a_flow_of_the_other_kind_comes_with_its_category(desktop: Path) -> None
     assert (entry.flow, entry.category_id, entry.note) == ("income", income.pk, FINANCE_NOTE)
 
 
+def test_picking_the_other_machines_amount_takes_its_not_duplicate_mark(desktop: Path) -> None:
+    wallet = make_wallet()
+    entry = book(wallet, make_category(), "45000", occurred_on=DAY)
+    record = record_of(LEDGER, entry.pk)
+    record["row"] |= {"amount": 46_000, "not_duplicate": True, "note": "Kia"}
+    settle(hold(LEDGER, entry.pk, record), f"{LEDGER}.flow")
+    entry.refresh_from_db()
+    assert (entry.amount, entry.not_duplicate, entry.note) == (46_000, True, FINANCE_NOTE)
+
+    # Choosing the other machine's amount also clears a local mark when the other has none.
+    cleared = record_of(LEDGER, entry.pk)
+    cleared["row"] |= {"amount": 47_000, "not_duplicate": False, "note": "Khác"}
+    settle(hold(LEDGER, entry.pk, cleared), f"{LEDGER}.flow")
+    entry.refresh_from_db()
+    assert (entry.amount, entry.not_duplicate, entry.note) == (47_000, False, FINANCE_NOTE)
+
+
 @pytest.mark.django_db(transaction=True)
 def test_two_machines_adding_runs_make_one_list_choice_with_formatted_dates(
     machines: TwoMachines,

@@ -525,6 +525,407 @@ def test_runs_arrive_as_they_are_and_removed_ones_go(
     assert not Conflict.objects.exists()
 
 
+@pytest.mark.django_db(transaction=True)
+def test_ledger_not_duplicate_mark_travels_to_the_other_machine(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import duplicates as finance_duplicates
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+    assert finance_duplicates.count_duplicate_groups(mode=PrivacyMode.PUBLIC) == 1
+
+    finance.mark_not_duplicates([first.pk, second.pk], mode=PrivacyMode.PUBLIC)
+    machines.sync_both()
+
+    assert not Conflict.objects.exists()
+    assert finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).not_duplicate
+    assert finance_selectors.get_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC).not_duplicate
+    assert finance_duplicates.count_duplicate_groups(mode=PrivacyMode.PUBLIC) == 0
+
+
+def _two_machine_pair(keys: FakeKeys, tmp_path: Path, settings: Settings) -> tuple[Any, Any, Any]:
+    machines, [first, second] = _two_machine_group(keys, tmp_path, settings, (10, 10))
+    return machines, first, second
+
+
+@pytest.mark.django_db(transaction=True)
+def test_marking_same_group_on_both_machines_syncs_without_conflict_or_bounce(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+    ids = [first.pk, second.pk]
+
+    # Laptop marks, then desktop marks the same two entries before any sync.
+    finance.mark_not_duplicates(ids, mode=PrivacyMode.PUBLIC)
+    machines.on("desktop")
+    finance.mark_not_duplicates(ids, mode=PrivacyMode.PUBLIC)
+
+    # Sync both ways; no conflicts, both marked, and nothing left unsent to bounce back.
+    machines.sync_both()
+    machines.sync_both()
+    assert not Conflict.objects.exists()
+    assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    assert all(
+        finance_selectors.get_ledger_entry(pk, mode=PrivacyMode.PUBLIC).not_duplicate for pk in ids
+    )
+    machines.on("laptop")
+    assert not Conflict.objects.exists()
+    assert not SyncChange.objects.filter(sent_at__isnull=True).exists()
+    assert all(
+        finance_selectors.get_ledger_entry(pk, mode=PrivacyMode.PUBLIC).not_duplicate for pk in ids
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_mark_untick_mark_again_produces_distinct_revs_and_syncs(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import NOW as FIN_NOW
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+    ids = [first.pk, second.pk]
+    revs: list[UUID] = [finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).rev]
+
+    finance.mark_not_duplicates(ids, mode=PrivacyMode.PUBLIC)
+    revs.append(finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).rev)
+    machines.sync_both()  # laptop -> desktop
+
+    machines.on("laptop")
+    finance.update_ledger_entry(
+        first.pk, mode=PrivacyMode.PUBLIC, now=FIN_NOW, changes={"not_duplicate": False}
+    )
+    revs.append(finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).rev)
+    finance.mark_not_duplicates([first.pk], mode=PrivacyMode.PUBLIC)
+    revs.append(finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).rev)
+
+    assert len(set(revs)) == 4
+    machines.sync_both()  # laptop -> desktop
+    assert not Conflict.objects.exists()
+    arrived = finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    assert (arrived.not_duplicate, arrived.rev) == (True, revs[-1])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_note_edit_then_mark_against_mark_only_raises_conflict(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import NOW as FIN_NOW
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+
+    # Laptop edits note then marks; desktop only marks.
+    finance.update_ledger_entry(
+        first.pk, mode=PrivacyMode.PUBLIC, now=FIN_NOW, changes={"note": "Ghi chú laptop"}
+    )
+    finance.mark_not_duplicates([first.pk, second.pk], mode=PrivacyMode.PUBLIC)
+    laptop_rev = finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).rev
+
+    machines.on("desktop")
+    finance.mark_not_duplicates([first.pk, second.pk], mode=PrivacyMode.PUBLIC)
+    desktop_rev = finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).rev
+    assert laptop_rev != desktop_rev
+
+    machines.sync_both()  # desktop -> laptop
+    assert Conflict.objects.filter(
+        entity="finance.ledgerentry", entity_id=first.pk, closed_at__isnull=True
+    ).exists()
+    assert not Conflict.objects.filter(
+        entity="finance.ledgerentry", entity_id=second.pk, closed_at__isnull=True
+    ).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("first_pusher", ["desktop", "laptop"])
+def test_mark_on_one_machine_and_mark_then_note_edit_on_other_applies_without_conflict(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, first_pusher: str
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.tests.factories import NOW as FIN_NOW
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+
+    # Laptop marks then edits note; desktop only marks.
+    finance.mark_not_duplicates([first.pk, second.pk], mode=PrivacyMode.PUBLIC)
+    finance.update_ledger_entry(
+        first.pk, mode=PrivacyMode.PUBLIC, now=FIN_NOW, changes={"note": "Ghi chú sau đánh dấu"}
+    )
+    machines.on("desktop")
+    finance.mark_not_duplicates([first.pk, second.pk], mode=PrivacyMode.PUBLIC)
+
+    machines.on(first_pusher)
+    machines.sync_both()
+    machines.sync_both()
+    assert not Conflict.objects.exists()
+    arrived = finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    assert (arrived.not_duplicate, arrived.note) == (True, "Ghi chú sau đánh dấu")
+    other = "laptop" if first_pusher == "desktop" else "desktop"
+    machines.on(other)
+    assert not Conflict.objects.exists()
+    on_other = finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    assert (on_other.not_duplicate, on_other.note) == (True, "Ghi chú sau đánh dấu")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_opposite_duplicate_deletes_meet_as_conflicts_and_can_be_restored(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry
+    from apps.sync.services.resolve import Seen, take_there
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+
+    # Laptop deletes second, desktop deletes first, before syncing.
+    finance.delete_duplicate_entry(second.pk, mode=PrivacyMode.PUBLIC)
+    machines.on("desktop")
+    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+
+    # Both conflicts are open on desktop: second stays here, first can be restored via take_there.
+    conflicts = {
+        c.entity_id: c
+        for c in Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True)
+    }
+    assert set(conflicts) == {first.pk, second.pk}
+    assert LedgerEntry.objects.filter(pk=second.pk).exists()
+    assert not LedgerEntry.objects.filter(pk=first.pk).exists()
+
+    first_conflict = conflicts[first.pk]
+    detail = selectors.conflict_detail(first_conflict.pk, mode=PrivacyMode.PRIVATE)
+    assert detail is not None
+    take_there(
+        first_conflict.pk,
+        mode=PrivacyMode.PRIVATE,
+        seen=Seen(
+            here=detail.here_rev,
+            there=detail.there_rev,
+            new_here=detail.new_here_digest,
+        ),
+        now=NOW,
+    )
+    assert finance_selectors.get_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC).pk == first.pk
+    assert finance_selectors.get_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC).pk == second.pk
+
+
+@pytest.mark.django_db(transaction=True)
+def test_same_duplicate_delete_on_both_machines_syncs_without_conflict(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+
+    # Both machines delete first before syncing.
+    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    machines.on("desktop")
+    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.sync_both()
+    machines.sync_both()
+    assert not Conflict.objects.exists()
+    assert not LedgerEntry.objects.filter(pk=first.pk).exists()
+    kept_desktop = finance_selectors.get_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.on("laptop")
+    assert not Conflict.objects.exists()
+    assert not LedgerEntry.objects.filter(pk=first.pk).exists()
+    kept_laptop = finance_selectors.get_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC)
+    assert kept_laptop.rev == kept_desktop.rev
+
+
+@pytest.mark.django_db(transaction=True)
+def test_single_machine_duplicate_delete_syncs_without_conflict(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import selectors as finance_selectors
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry
+
+    machines, first, second = _two_machine_pair(keys, tmp_path, settings)
+
+    # Only laptop deletes first; desktop does nothing.
+    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    machines.sync_both()  # laptop -> desktop
+
+    assert not Conflict.objects.exists()
+    assert not LedgerEntry.objects.filter(pk=first.pk).exists()
+    kept_desktop = finance_selectors.get_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.on("laptop")
+    assert not Conflict.objects.exists()
+    assert not LedgerEntry.objects.filter(pk=first.pk).exists()
+    assert finance_selectors.get_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC).rev == (
+        kept_desktop.rev
+    )
+
+
+def _two_machine_group(
+    keys: FakeKeys, tmp_path: Path, settings: Settings, days: tuple[int, ...]
+) -> tuple[Any, list[Any]]:
+    from datetime import date
+
+    from apps.finance.tests.factories import book, make_category, make_wallet
+    from apps.sync.tests.laptop import TwoMachines
+    from apps.vault.models import Currency
+
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir(exist_ok=True)
+    keys.set(SECRET)
+    Currency.objects.get_or_create(
+        code="VND",
+        defaults={
+            "name_vi": "Đồng Việt Nam",
+            "name_en": "Vietnamese dong",
+            "symbol": "₫",
+            "minor_units": 0,
+        },
+    )
+    machines = TwoMachines(settings.DATA_DIR)
+    wallet = make_wallet("Ví đồng bộ", opened_on=date(2026, 1, 1))
+    category = make_category("Cà phê đồng bộ")
+    rows = [book(wallet, category, "45000", occurred_on=date(2026, 12, day)) for day in days]
+    machines.sync_both()  # desktop -> laptop
+    return machines, rows
+
+
+@pytest.mark.django_db(transaction=True)
+def test_opposite_deletes_of_marked_rows_brought_back_by_new_entry_raise_conflicts(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry
+
+    machines, [a, b, c] = _two_machine_group(keys, tmp_path, settings, (1, 2, 3))
+    # Mark A and B, sync both ways so both machines start with A and B marked and C unmarked.
+    finance.mark_not_duplicates([a.pk, b.pk], mode=PrivacyMode.PUBLIC)
+    machines.sync_both()  # laptop -> desktop
+
+    # Before any sync: desktop deletes A, laptop deletes B.
+    finance.delete_duplicate_entry(a.pk, mode=PrivacyMode.PUBLIC)
+    machines.on("laptop")
+    finance.delete_duplicate_entry(b.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.sync_both()  # laptop -> desktop
+    machines.sync_both()  # desktop -> laptop (now on laptop)
+
+    laptop_conflicts = set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    )
+    laptop_live = set(LedgerEntry.objects.values_list("pk", flat=True))
+    machines.on("desktop")
+    desktop_conflicts = set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    )
+    desktop_live = set(LedgerEntry.objects.values_list("pk", flat=True))
+
+    assert {a.pk, b.pk} <= laptop_conflicts
+    assert {a.pk, b.pk} <= desktop_conflicts
+    assert a.pk in laptop_live
+    assert b.pk in desktop_live
+    assert c.pk in laptop_live & desktop_live
+    gone = {a.pk, b.pk, c.pk} - (laptop_live | desktop_live)
+    assert gone <= laptop_conflicts | desktop_conflicts
+
+
+@pytest.mark.django_db(transaction=True)
+def test_four_day_chain_opposite_deletes_preserve_middle_rows_with_conflicts(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry
+
+    machines, [d1, d3, d5, d7] = _two_machine_group(keys, tmp_path, settings, (1, 3, 5, 7))
+
+    # Laptop deletes 7 then 5; desktop deletes 1 then 3.
+    finance.delete_duplicate_entry(d7.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_duplicate_entry(d5.pk, mode=PrivacyMode.PUBLIC)
+    machines.on("desktop")
+    finance.delete_duplicate_entry(d1.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_duplicate_entry(d3.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+
+    desktop_conflicts = set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    )
+    desktop_live = set(LedgerEntry.objects.values_list("pk", flat=True))
+    machines.on("laptop")
+    laptop_conflicts = set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    )
+    laptop_live = set(LedgerEntry.objects.values_list("pk", flat=True))
+
+    # Neither side loses the group: d3 survives on laptop, d5 on desktop, both open conflicts.
+    assert {d3.pk, d5.pk} <= desktop_conflicts
+    assert {d3.pk, d5.pk} <= laptop_conflicts
+    assert d3.pk in laptop_live
+    assert d5.pk in desktop_live
+
+
+@pytest.mark.django_db(transaction=True)
+def test_three_equal_rows_one_deleted_against_two_raises_conflicts_for_all_three(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from apps.finance import services as finance
+    from apps.finance.models import LedgerEntry
+
+    machines, [e1, e2, e3] = _two_machine_group(keys, tmp_path, settings, (1, 1, 1))
+
+    # Laptop deletes e2 then e3; desktop deletes e1.
+    finance.delete_duplicate_entry(e2.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_duplicate_entry(e3.pk, mode=PrivacyMode.PUBLIC)
+    machines.on("desktop")
+    finance.delete_duplicate_entry(e1.pk, mode=PrivacyMode.PUBLIC)
+
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+
+    desktop_conflicts = set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    )
+    desktop_live = set(LedgerEntry.objects.values_list("pk", flat=True))
+    machines.on("laptop")
+    laptop_conflicts = set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    )
+    laptop_live = set(LedgerEntry.objects.values_list("pk", flat=True))
+
+    all_ids = {e1.pk, e2.pk, e3.pk}
+    assert all_ids == desktop_conflicts
+    assert all_ids == laptop_conflicts
+    assert e1.pk in laptop_live
+    assert {e2.pk, e3.pk} <= desktop_live
+    assert all_ids - (desktop_live | laptop_live) == set()
+
+
 @pytest.mark.django_db
 def test_a_bundle_with_non_stored_run_date_is_refused(keys: FakeKeys, drive: Path) -> None:
     from apps.fiction.tests.factories import make_fiction

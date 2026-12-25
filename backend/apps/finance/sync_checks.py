@@ -63,6 +63,7 @@ def check_edited_ledger_entry(edit: Edit[LedgerEntry]) -> None:
             "to_wallet": entry.to_wallet_id, "occurred_on": entry.occurred_on, "note": entry.note,
             "amount": _typed(edit, entry.amount, entry.wallet_id),
             "to_amount": _typed(edit, entry.to_amount, entry.to_wallet_id),
+            "not_duplicate": entry.not_duplicate,
         },
     )  # fmt: skip
 

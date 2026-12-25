@@ -155,7 +155,7 @@ TOGETHER = {
     ("finance.wallet.currency_id", "finance.wallet.opening_balance", "finance.wallet.opened_on"),
     ("finance.ledgerentry.flow", "finance.ledgerentry.wallet_id", "finance.ledgerentry.amount",
      "finance.ledgerentry.category_id", "finance.ledgerentry.to_wallet_id",
-     "finance.ledgerentry.to_amount"),
+     "finance.ledgerentry.to_amount", "finance.ledgerentry.not_duplicate"),
     ("people.credit.role", "people.credit.character"),
     ("feed.article.url", "feed.article.site"),
 }  # fmt: skip

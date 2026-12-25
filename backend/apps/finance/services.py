@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
 
-from apps.finance import selectors
+from apps.finance import duplicates, selectors
 from apps.finance.models import (
     AMOUNT_LIMIT_MESSAGE,
     CATEGORY_NAME_MAX_LENGTH,
@@ -34,6 +34,7 @@ from apps.finance.models import (
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.models import Currency
+from shared.ids import next_rev
 from shared.money import AmountOutOfRange, InvalidAmount, format_amount, parse_amount
 from shared.privacy import PrivacyMode
 
@@ -390,6 +391,7 @@ class _LedgerValues(TypedDict):
     to_amount: int | None
     occurred_on: date
     note: str
+    not_duplicate: bool
 
 
 def _ledger_id(value: object) -> UUID:
@@ -501,20 +503,34 @@ def _checked_entry(
     note = unicodedata.normalize("NFC", note).strip()
     if len(note) > NOTE_MAX_LENGTH:
         raise InvalidLedgerNote
+    not_duplicate = False if previous is None else values["not_duplicate"]
+    if not isinstance(not_duplicate, bool):
+        raise InvalidLedgerValue
+    if previous is not None and (
+        flow != previous.flow
+        or wallet.pk != previous.wallet_id
+        or amount != previous.amount
+        or (to_wallet.pk if to_wallet is not None else None) != previous.to_wallet_id
+        or to_amount != previous.to_amount
+        or occurred_on != previous.occurred_on
+    ):
+        not_duplicate = False
     return {
         "flow": flow, "wallet": wallet, "amount": amount, "category": category,
         "to_wallet": to_wallet, "to_amount": to_amount, "occurred_on": occurred_on, "note": note,
+        "not_duplicate": not_duplicate,
     }  # fmt: skip
 
 
 def _merged_entry(entry: LedgerEntry, changes: Mapping[str, object]) -> Mapping[str, object]:
-    if changes.keys() - set(LEDGER_FIELDS):
+    if changes.keys() - {*LEDGER_FIELDS, "not_duplicate"}:
         raise InvalidLedgerValue
     return {
         "flow": entry.flow, "wallet": entry.wallet_id, "amount": _UNCHANGED_AMOUNT,
         "category": entry.category_id, "to_wallet": entry.to_wallet_id,
         "to_amount": _UNCHANGED_AMOUNT if entry.to_amount is not None else None,
         "occurred_on": entry.occurred_on, "note": entry.note,
+        "not_duplicate": entry.not_duplicate,
         **changes,
     }  # fmt: skip
 
@@ -558,11 +574,28 @@ def update_ledger_entry(
     changed_fields = set(changes)
     if fields["to_amount"] != entry.to_amount:
         changed_fields.add("to_amount")
+    if fields["not_duplicate"] != entry.not_duplicate:
+        changed_fields.add("not_duplicate")
     for key, value in fields.items():
         if key in changed_fields:
             setattr(entry, key, value)
     vault.save_record(entry, fields=changed_fields)
     return entry
+
+
+@transaction.atomic
+def mark_not_duplicates(entry_ids: Sequence[UUID], *, mode: PrivacyMode) -> list[LedgerEntry]:
+    unique_ids = list(dict.fromkeys(entry_ids))
+    entries = [selectors.get_ledger_entry(entry_id, mode=mode) for entry_id in unique_ids]
+    for entry in entries:
+        if not entry.not_duplicate:
+            entry.not_duplicate = True
+            vault.save_record(
+                entry,
+                fields=("not_duplicate",),
+                rev=next_rev(entry.rev, "not_duplicate"),
+            )
+    return entries
 
 
 def check_ledger_delete(entry: LedgerEntry) -> None:
@@ -574,3 +607,17 @@ def delete_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
     entry = selectors.get_ledger_entry(entry_id, mode=mode)
     check_ledger_delete(entry)
     vault.delete_record(entry)
+
+
+@transaction.atomic
+def delete_duplicate_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
+    """Delete a duplicate entry and bump each matching row so different deletes clash on sync.
+
+    A conflict too many is accepted here; a lost transaction is not.
+    """
+    entry = selectors.get_ledger_entry(entry_id, mode=mode)
+    partners = duplicates.direct_duplicates(entry, mode=mode)
+    delete_ledger_entry(entry_id, mode=mode)
+    change = f"kept_duplicate:{entry_id}"
+    for row in partners:
+        vault.save_record(row, fields=(), rev=next_rev(row.rev, change))

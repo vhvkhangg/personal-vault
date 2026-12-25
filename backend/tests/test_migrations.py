@@ -800,6 +800,51 @@ def test_finance_seeds_are_fixed_and_idempotent() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
+def test_finance_not_duplicate_migrates_forward_and_backward() -> None:
+    from datetime import date
+
+    from apps.finance.models import Category, LedgerEntry, Wallet
+    from apps.vault.models import Currency
+
+    currency = Currency.objects.create(
+        code="TST", name_vi="Thử", name_en="Test", symbol="T", minor_units=0
+    )
+    wallet = Wallet.objects.create(
+        kind="finance.wallet",
+        wallet_type="cash",
+        currency=currency,
+        opening_balance=0,
+        opened_on=date(2026, 1, 1),
+    )
+    category = Category.objects.create(name="Thử", normalized="thử", flow="expense")
+    previous = ("finance", "0006_wallet_help_texts")
+    call_command("migrate", *previous, verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state([previous]).apps
+    old_ledger = old_apps.get_model("finance", "LedgerEntry")
+    entry_id = old_ledger.objects.create(
+        flow="expense",
+        wallet_id=wallet.pk,
+        category_id=category.pk,
+        amount=45_000,
+        occurred_on=date(2026, 12, 1),
+        note="Ghi chú thử",
+    ).pk
+    try:
+        call_command("migrate", "finance", verbosity=0)
+        migrated = LedgerEntry.objects.get(pk=entry_id)
+        assert (migrated.amount, migrated.note, migrated.not_duplicate) == (
+            45_000,
+            "Ghi chú thử",
+            False,
+        )
+        call_command("migrate", *previous, verbosity=0)
+        reverted = old_ledger.objects.get(pk=entry_id)
+        assert (reverted.amount, reverted.note) == (45_000, "Ghi chú thử")
+    finally:
+        call_command("migrate", "finance", verbosity=0)
+
+
+@pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize(
     ("app", "number"),
     [

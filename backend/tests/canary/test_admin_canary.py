@@ -289,6 +289,19 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
         ("/admin/finance/ledgerentry/report/", None),
         ("/admin/finance/ledgerentry/report/?month=2026-01", None),
     ],
+    "finance_ledger_duplicates": lambda f: [
+        ("/admin/finance/ledgerentry/duplicates/", None),
+        (
+            "/admin/finance/ledgerentry/duplicates/",
+            {"entries": str(f.private_ids[0]), "pv_state": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/duplicates/", None),
+        (
+            "/admin/finance/ledgerentry/duplicates/",
+            {"entries": str(f.missing_id), "pv_state": "wrong"},
+        ),
+        ("/admin/finance/ledgerentry/duplicates/", None),
+    ],
     "people_check": lambda _: [
         (CHECK, None),
         (CHECK, {"text": "https://www.tiktok.com/@synthetic_nobody", "platform": ""}),
@@ -750,3 +763,28 @@ def test_status_line_hides_nsfw_conflict_details_on_home_and_sync_page(
     assert "Có xung đột đang chờ bạn chọn." in block_pin
     assert "Xem xung đột" in block_pin
     assert HIDDEN_NOTICE not in block_pin
+
+
+@pytest.mark.django_db
+def test_ledger_duplicates_page_and_button_show_the_group(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    list_status, list_text = _send(owner, ("/admin/finance/ledgerentry/", None))
+    assert list_status == 200
+    assert "Có thể trùng (1)" in list_text
+
+    page_status, page_text = _send(owner, ("/admin/finance/ledgerentry/duplicates/", None))
+    assert page_status == 200
+    assert page_text.count("<section>") == 1
+    tbody = re.search(r"<tbody>(.*?)</tbody>", page_text, re.DOTALL)
+    assert tbody is not None
+    assert tbody.group(1).count("<tr>") == 2
+    assert "<td>Synthetic expense</td>" in page_text
+    assert "<td>Synthetic expense repeat</td>" in page_text
+    assert "Không có giao dịch nào có thể trùng." not in page_text
+
+    api_response = owner.get("/api/ledger/duplicates")
+    assert api_response.status_code == 200
+    groups = api_response.json()
+    assert len(groups) == 1
+    assert len(groups[0]["entries"]) == 2

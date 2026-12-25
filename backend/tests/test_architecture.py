@@ -57,6 +57,7 @@ ALLOWED_NAMES = {
         "EntryChoiceField",
         "EntryKindChoiceField",
         "NamedEntryForm",
+        "STALE_CHECK_FIELD",  # hidden stale-state field name on custom admin pages
         "StaleDeleteMixin",
         "StaleFormMixin",
         "TagFilter",
@@ -66,6 +67,7 @@ ALLOWED_NAMES = {
         "check_page_mode",  # a form of its own, outside admin's add and change forms
         "entry_tag_choices",
         "pin_page",  # where a page that needs the PIN leads without it
+        "record_token",  # stale-state token for a custom admin page
     },
     "apps.vault.admin_runs": {"RunFormMixin", "RunsAdminMixin"},
     "apps.vault.admin_filters": {
@@ -502,9 +504,13 @@ def test_reader_and_assistant_never_name_the_private_mode() -> None:
 
 
 def test_finance_report_uses_mode_aware_selectors() -> None:
-    source = (APPS_DIR / "finance" / "reports.py").read_text(encoding="utf-8")
-    assert orm_bypasses(source) == []
-    assert set(selector_functions_missing_mode(source)) <= {"parse_report_month", "share_text"}
+    for name, allowed in (
+        ("reports.py", {"parse_report_month", "share_text"}),
+        ("duplicates.py", {"find_duplicate_groups"}),
+    ):
+        source = (APPS_DIR / "finance" / name).read_text(encoding="utf-8")
+        assert orm_bypasses(source) == []
+        assert set(selector_functions_missing_mode(source)) <= allowed
 
 
 @pytest.mark.django_db

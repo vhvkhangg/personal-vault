@@ -1082,6 +1082,14 @@ PROBES = [
             "?month=2026-13",
         )
     ),
+    shown(endpoint=("GET", "/api/ledger/duplicates"), path="/api/ledger/duplicates"),
+    shown(
+        endpoint=("POST", "/api/ledger/not-duplicates"),
+        path="/api/ledger/not-duplicates",
+        body=json.dumps({"entries": [ID]}),
+        mutates=True,
+        targets=(LedgerEntry,),
+    ),
     *(
         shown(endpoint=("GET", "/api/ledger"), path=f"/api/ledger{query}", targets=targets)
         for query, targets in (

@@ -51,6 +51,7 @@ class FinanceConfig(AppConfig):
                 "finance.ledgerentry.category_id",
                 "finance.ledgerentry.to_wallet_id",
                 "finance.ledgerentry.to_amount",
+                "finance.ledgerentry.not_duplicate",
             ),
         )
         register_delete_guard(Wallet.entry_kind(), check_wallet_delete)

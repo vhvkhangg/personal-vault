@@ -72,6 +72,7 @@ def test_ledger_http_paging_write_statuses_and_wallet_balance_without_the_pin() 
         "to_amount": None,
         "to_currency": None,
         "occurred_on": timezone.localdate().isoformat(),
+        "not_duplicate": False,
         **values,
     }
     detail = f"{LEDGER}/{row['id']}"

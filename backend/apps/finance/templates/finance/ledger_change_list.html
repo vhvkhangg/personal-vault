@@ -1,5 +1,6 @@
 {% extends "admin/change_list.html" %}
 {% block object-tools-items %}
+  <li><a href="{% url 'admin:finance_ledger_duplicates' %}">Có thể trùng{% if duplicate_count %} ({{ duplicate_count }}){% endif %}</a></li>
   <li><a href="{% url 'admin:finance_ledger_report' %}">Báo cáo tháng</a></li>
   {{ block.super }}
 {% endblock %}

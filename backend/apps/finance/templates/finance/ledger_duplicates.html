@@ -1,0 +1,63 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block breadcrumbs %}
+  <ol class="breadcrumbs">
+    <li><a href="{% url 'admin:index' %}">{% translate 'Home' %}</a></li>
+    <li><a href="{% url 'admin:app_list' app_label='finance' %}">Tài chính</a></li>
+    <li><a href="{% url 'admin:finance_ledgerentry_changelist' %}">Giao dịch</a></li>
+    <li aria-current="page">Giao dịch có thể trùng</li>
+  </ol>
+{% endblock %}
+
+{% block content %}
+  <p>Các giao dịch cùng ví, cùng số tiền, cùng là tiền ra hoặc cùng là tiền vào, cách nhau không quá 3 ngày. App chỉ liệt kê, không tự xóa hay gộp. Ghi hai lần thì bấm “Xóa” ở dòng thừa. Đúng là hai lần khác nhau thì bấm “Không trùng”: nhóm đó không hiện lại nữa.</p>
+  {% if total > groups|length %}
+    <p>Đang hiện {{ groups|length }} nhóm mới nhất trong {{ total }} nhóm. Xử lý xong nhóm nào thì nhóm cũ hơn hiện ra.</p>
+  {% endif %}
+
+  {% for group in groups %}
+    <section>
+      <div class="results" style="overflow-x: auto;">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Ngày</th>
+              <th scope="col">Loại</th>
+              <th scope="col">Ví</th>
+              <th scope="col">Danh mục</th>
+              <th scope="col">Số tiền</th>
+              <th scope="col">Ghi chú</th>
+              <th scope="col">Nhập lúc</th>
+              <th scope="col">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in group.rows %}
+              <tr>
+                <td>{{ row.date_text }}</td>
+                <td>{{ row.flow_text }}</td>
+                <td>{{ row.wallet_text }}</td>
+                <td>{{ row.category_text }}</td>
+                <td>{{ row.amount_text }}</td>
+                <td>{{ row.note }}</td>
+                <td>{{ row.entered_at }}</td>
+                <td><a href="{{ row.change_url }}">Sửa</a> · <a href="{{ row.delete_url }}">Xóa</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if can_change %}
+        <form method="post" action="{% url 'admin:finance_ledger_duplicates' %}">
+          {% csrf_token %}
+          <input type="hidden" name="entries" value="{{ group.entry_ids }}">
+          <input type="hidden" name="pv_state" value="{{ group.token }}">
+          <button type="submit" class="button">Không trùng</button>
+        </form>
+      {% endif %}
+    </section>
+  {% empty %}
+    <p>Không có giao dịch nào có thể trùng.</p>
+  {% endfor %}
+{% endblock %}

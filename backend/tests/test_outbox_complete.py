@@ -357,6 +357,13 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
             category_id=ctx['category'].pk, amount='1', note='Chi CANARY-PRIVATE'))),
         ('update_ledger_entry', lambda: finance.update_ledger_entry(
             ctx['ledger'].pk, mode=PRIVATE, now=T0, changes={'amount': '2'})),
+        ('create_ledger_entry', lambda: put('ledger_dup', finance.create_ledger_entry(
+            mode=PRIVATE, now=T0, flow=LedgerFlow.EXPENSE, wallet_id=ctx['wallet'].pk,
+            category_id=ctx['category'].pk, amount='2', note='Chi trùng CANARY-PRIVATE'))),
+        ('delete_duplicate_entry', lambda: finance.delete_duplicate_entry(
+            ctx['ledger_dup'].pk, mode=PRIVATE)),
+        ('mark_not_duplicates', lambda: finance.mark_not_duplicates(
+            [ctx['ledger'].pk], mode=PRIVATE)),
         ('delete_ledger_entry', lambda: finance.delete_ledger_entry(
             ctx['ledger'].pk, mode=PRIVATE)),
         ('update_wallet', lambda: finance.update_wallet(

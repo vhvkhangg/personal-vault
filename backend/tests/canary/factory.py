@@ -771,6 +771,15 @@ def _ledger(fixtures: Fixtures) -> None:
             finance.create_ledger_entry(
                 mode=mode,
                 now=now,
+                flow=LedgerFlow.EXPENSE,
+                wallet_id=cash.pk,
+                category_id=expense.pk,
+                amount="45000",
+                note="Synthetic expense repeat",
+            ),
+            finance.create_ledger_entry(
+                mode=mode,
+                now=now,
                 flow=LedgerFlow.INCOME,
                 wallet_id=cash.pk,
                 category_id=income.pk,

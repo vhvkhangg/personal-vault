@@ -5,7 +5,7 @@ from typing import cast
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, StrictBool
 
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
 from apps.finance.reports import CategoryLine, CurrencyBlock, MonthlyReport, MonthTotals, WalletLine
@@ -218,6 +218,7 @@ class LedgerPatch(Schema):
     to_amount: str | None = None
     occurred_on: date | None = None
     note: str | None = None
+    not_duplicate: StrictBool | None = None
 
 
 class LedgerOut(Schema):
@@ -232,6 +233,7 @@ class LedgerOut(Schema):
     to_currency: str | None
     occurred_on: date
     note: str
+    not_duplicate: bool
 
     @staticmethod
     def resolve_wallet(entry: LedgerEntry) -> UUID:
@@ -262,3 +264,13 @@ class LedgerOut(Schema):
     @staticmethod
     def resolve_to_currency(entry: LedgerEntry) -> str | None:
         return entry.to_wallet.currency.code if entry.to_wallet is not None else None
+
+
+class DuplicateGroupOut(Schema):
+    entries: list[LedgerOut]
+
+
+class NotDuplicatesIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
+    entries: list[UUID] = Field(min_length=1, max_length=1000)
