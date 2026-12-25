@@ -51,7 +51,11 @@ def _source(cells: Mapping[str, Cell], errors: list[RowError], *, mode: PrivacyM
 
 def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContext) -> CheckedRow:
     common, errors = check_work_cells(
-        cells, mode=mode, status_labels=STATUS_LABELS, context=context
+        cells,
+        mode=mode,
+        status_labels=STATUS_LABELS,
+        runs_heading="Lần xem",
+        context=context,
     )
     format_value = read_label(cells, "Định dạng", dict(FilmFormat.choices), errors)
     style = read_label(cells, "Hình thức", dict(FilmStyle.choices), errors)
@@ -113,6 +117,13 @@ IMPORTER = Importer(
             ),
         ),
         status=Column("Trạng thái", False, False, ", ".join(STATUS_LABELS.values()), "Đã xem"),
+        runs=Column(
+            "Lần xem",
+            False,
+            True,
+            "Các lần đã xem, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
+            "2019; 03/2024 → 05/2024",
+        ),
         details=(
             Column("Đạo diễn", False, True, "Các tên cách nhau bằng dấu ;", "Trần Minh"),
             Column(

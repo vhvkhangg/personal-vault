@@ -119,9 +119,11 @@ DECISION_ACCOUNT_NAME = "pv_account_name"  # annotation read by the admin list
 
 
 def list_decision_rows(*, mode: PrivacyMode) -> QuerySet[FollowDecision]:
-    """Every visible decision with its account's primary name, in one query (admin)."""
+    """Every visible decision with its account and primary name, in one query (admin)."""
     account = vault.entry_rows(Account.objects.filter(pk=OuterRef("account")), mode=mode)
-    decisions = vault.visible_children(FollowDecision.objects.all(), mode=mode, owner="account")
+    decisions = vault.visible_children(
+        FollowDecision.objects.select_related("account"), mode=mode, owner="account"
+    )
     return decisions.annotate(
         **{DECISION_ACCOUNT_NAME: Subquery(account.values(vault.PRIMARY_NAME)[:1])}
     ).order_by(*NEWEST_FIRST)

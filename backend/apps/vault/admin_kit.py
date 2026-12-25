@@ -18,7 +18,7 @@ from uuid import UUID
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.exceptions import DisallowedModelAdminLookup
-from django.contrib.admin.utils import flatten_fieldsets
+from django.contrib.admin.utils import flatten_fieldsets, unquote
 from django.contrib.admin.views.main import ChangeList
 from django.db import transaction
 from django.db.models import Model, QuerySet
@@ -46,6 +46,10 @@ STALE_FORM_MESSAGE = (
     "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, "
     "nên chưa lưu gì. Mở lại mục này ở tab mới để xem bản mới nhất, chép phần vừa sửa "
     "sang đó rồi lưu."
+)
+STALE_DELETE_MESSAGE = (
+    "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang xóa mở ra, "
+    "nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi bấm Xóa lần nữa nếu vẫn muốn xóa."
 )
 PAGE_MODE_FIELD = "pv_mode"
 PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
@@ -326,6 +330,48 @@ class StaleFormMixin(_EntryAdminBase):
                 super()._post_clean()
 
         return StaleCheckedForm
+
+
+if TYPE_CHECKING:
+    _StaleDeleteBase = StaleFormMixin
+else:
+    _StaleDeleteBase = object
+
+
+class StaleDeleteMixin(_StaleDeleteBase):
+    """Put before `StaleFormMixin` on child-record admins (`WorkRunAdmin`,
+    `FollowDecisionAdmin`): carries `pv_state` on the delete confirmation page and
+    refuses to delete a record that changed meanwhile."""
+
+    delete_confirmation_template = "vault/delete_confirmation.html"
+
+    def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> Any:
+        obj = context["object"]
+        context[STALE_CHECK_FIELD] = record_token(self.stale_token_rows(request, obj))
+        return super().render_delete_form(request, context)
+
+    def delete_view(
+        self,
+        request: HttpRequest,
+        object_id: str,
+        extra_context: dict[str, Any] | None = None,
+    ) -> HttpResponse:
+        if request.method != "POST":
+            return super().delete_view(request, object_id, extra_context)
+        with transaction.atomic():
+            obj = self.get_object(request, unquote(object_id))
+            if obj is not None and self.has_delete_permission(request, obj):
+                expected = record_token(self.stale_token_rows(request, obj))
+                if request.POST.get(STALE_CHECK_FIELD) != expected:
+                    messages.warning(request, STALE_DELETE_MESSAGE)
+                    opts = self.opts
+                    return HttpResponseRedirect(
+                        reverse(
+                            f"admin:{opts.app_label}_{opts.model_name}_change",
+                            args=[obj.pk],
+                        )
+                    )
+            return super().delete_view(request, object_id, extra_context)
 
 
 class FormModeMixin(_EntryAdminBase):

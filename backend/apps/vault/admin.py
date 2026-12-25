@@ -20,7 +20,8 @@ from django.shortcuts import redirect
 from apps.vault import services
 from apps.vault.admin_filters import RecordTypeFilter
 from apps.vault.admin_kit import FormModeMixin, StaleFormMixin
-from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup
+from apps.vault.admin_runs import WorkRunAdmin
+from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup, WorkRun
 from apps.vault.selectors import (
     ReferenceList,
     group_rows,
@@ -314,3 +315,6 @@ class SyncChangeAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         return False
+
+
+admin.site.register(WorkRun, WorkRunAdmin)

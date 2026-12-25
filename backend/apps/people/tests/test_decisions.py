@@ -17,12 +17,13 @@ from apps.people.models import Account, FollowDecision, FollowStatus
 from apps.people.services import AccountIdentity, DecisionData, InvalidDecision
 from apps.people.tests.factories import PRIVATE, T0, make_account, tiktok
 from apps.vault import services as vault
-from apps.vault.models import Entry, NameLanguage
+from apps.vault.admin_kit import STALE_DELETE_MESSAGE
+from apps.vault.models import Entry, NameLanguage, SyncChange
 from apps.vault.selectors import EntryNotFound, NotFoundError, visible
 from apps.vault.services import NewName
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
-from tests.helpers import change_token, form_token, make_owner_client, unlock
+from tests.helpers import change_token, delete_token, form_token, make_owner_client, unlock
 
 PUBLIC = PrivacyMode.PUBLIC
 # 2026-06-01 20:00 UTC is already 2026-06-02 in Vietnam: "today" is the owner's day.
@@ -232,8 +233,98 @@ def test_admin_records_a_decision_from_the_account_page() -> None:
     assert saved.status_code == 302
     assert current(account) == (FollowStatus.FOLLOWED, timezone.localdate())  # Vietnam day
     decision = FollowDecision.objects.get(status=FollowStatus.FOLLOWED)
-    client.post(f"/admin/people/followdecision/{decision.pk}/delete/", {"post": "yes"})
+    delete_url = f"/admin/people/followdecision/{decision.pk}/delete/"
+    client.post(delete_url, {**delete_token(client, delete_url), "post": "yes"})
     assert current(account)[0] == FollowStatus.CONSIDERING  # removed through the service
+
+
+@pytest.mark.django_db
+def test_decision_delete_confirmation_shows_escaped_line_and_refuses_stale_or_missing_token() -> (
+    None
+):
+    client = make_owner_client()
+    unlock(client)
+    account = make_account("<b>Kênh A</b>", handle="kenh_stale")
+    decision = decide(
+        account,
+        FollowStatus.FOLLOWED,
+        decided_on=date(2026, 5, 1),
+        reason="<script>lý do</script>",
+        seen_at="TikTok",
+    )
+    bare = decide(account, FollowStatus.CONSIDERING, decided_on=date(2026, 5, 2))
+    delete_url = f"/admin/people/followdecision/{decision.pk}/delete/"
+    change_url = f"/admin/people/followdecision/{decision.pk}/change/"
+
+    page = client.get(delete_url)
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert "Xóa hẳn quyết định follow này? Mục này không vào Thùng rác." in html
+    assert "<b>Kênh A</b>" not in html
+    assert "<script>lý do</script>" not in html
+    assert (
+        "&lt;b&gt;Kênh A&lt;/b&gt; · Đã follow · 01/05/2026 · &lt;script&gt;lý do&lt;/script&gt; "
+        "· TikTok" in html
+    )
+    old_token = delete_token(client, delete_url)
+
+    # Empty optional fields are omitted from the confirmation line.
+    bare_html = client.get(f"/admin/people/followdecision/{bare.pk}/delete/").content.decode()
+    assert "&lt;b&gt;Kênh A&lt;/b&gt; · Đang cân nhắc · 02/05/2026</li>" in bare_html
+
+    # POST without token deletes nothing and redirects to the decision's change page.
+    before = SyncChange.objects.count()
+    missing_tok = client.post(delete_url, {"post": "yes"})
+    assert missing_tok.status_code == 302
+    assert missing_tok["Location"] == change_url
+    assert FollowDecision.objects.filter(pk=decision.pk).exists()
+    assert SyncChange.objects.count() == before
+    assert STALE_DELETE_MESSAGE in client.get(change_url).content.decode()
+
+    # Changed after delete page opened (as sync would) -> refused, newest version shown.
+    services.update_decision(
+        decision.pk, mode=PRIVATE, now=EVENING, changes={"reason": "Lý do mới từ đồng bộ"}
+    )
+    before_stale = SyncChange.objects.count()
+    stale = client.post(delete_url, {**old_token, "post": "yes"})
+    assert stale.status_code == 302
+    assert stale["Location"] == change_url
+    assert FollowDecision.objects.filter(pk=decision.pk).exists()
+    assert SyncChange.objects.count() == before_stale
+    reopened = client.get(change_url).content.decode()
+    assert STALE_DELETE_MESSAGE in reopened
+    assert "Lý do mới từ đồng bộ" in reopened
+
+    # Fresh confirmation page deletes through the service.
+    fresh = client.post(delete_url, {**delete_token(client, delete_url), "post": "yes"})
+    assert fresh.status_code == 302
+    assert not FollowDecision.objects.filter(pk=decision.pk).exists()
+
+
+@pytest.mark.django_db
+def test_list_decision_rows_loads_account_in_one_query(django_assert_num_queries: Any) -> None:
+    account = make_account("Kênh một truy vấn", handle="kenh_1q")
+    decide(account, FollowStatus.FOLLOWED, reason="Hay")
+    with django_assert_num_queries(1):
+        [row] = list(selectors.list_decision_rows(mode=PRIVATE))
+        assert row.account.pk == account.pk
+
+
+@pytest.mark.django_db
+def test_without_pin_posting_delete_for_nsfw_decision_answers_like_missing() -> None:
+    account = make_account("Kênh CANARY-PRIVATE", handle="kenh_private_del", nsfw=True)
+    decision = decide(account, FollowStatus.FOLLOWED, reason="Lý do CANARY-PRIVATE")
+    client = make_owner_client()  # without PIN
+    unknown = new_id()
+
+    expected = client.post(f"/admin/people/followdecision/{unknown}/delete/", {"post": "yes"})
+    client.get("/admin/")
+    actual = client.post(f"/admin/people/followdecision/{decision.pk}/delete/", {"post": "yes"})
+    client.get("/admin/")
+
+    assert actual.status_code == expected.status_code
+    assert actual.headers.get("Location") == expected.headers.get("Location")
+    assert FollowDecision.objects.filter(pk=decision.pk).exists()
 
 
 # --- property: a decision shows exactly when its account does ----------------------------

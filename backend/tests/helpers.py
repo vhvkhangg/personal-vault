@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any, ClassVar
 from urllib.parse import urlencode
 
@@ -97,3 +99,25 @@ def change_token(client: Client, url: str) -> dict[str, str]:
     response = client.get(url)
     assert response.status_code == 200
     return form_token(response)
+
+
+def delete_token(client: Client, url: str) -> dict[str, str]:
+    """Open an admin delete confirmation page and return its hidden stale-check token field."""
+    from apps.vault.admin_kit import STALE_CHECK_FIELD
+
+    response = client.get(url)
+    assert response.status_code == 200
+    match = re.search(
+        rf'<input type="hidden" name="{STALE_CHECK_FIELD}" value="([^"]+)">',
+        response.content.decode(),
+    )
+    assert match is not None
+    return {STALE_CHECK_FIELD: match.group(1)}
+
+
+class FakeClock:
+    def __init__(self, now: datetime) -> None:
+        self.current = now
+
+    def now(self) -> datetime:
+        return self.current

@@ -20,6 +20,7 @@ from apps.film.models import STATUS_LABELS, Film
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, EntryChoiceField, NamedEntryForm
+from apps.vault.admin_runs import RunFormMixin, RunsAdminMixin
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
@@ -88,7 +89,9 @@ class StatusFilter(admin.SimpleListFilter):
         return queryset.filter(status=value) if value else queryset
 
 
-class FilmForm(NamedEntryForm):
+class FilmForm(RunFormMixin, NamedEntryForm):
+    run_status_labels = STATUS_LABELS
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._set_name_example("Mùa hè năm ấy")
@@ -117,8 +120,11 @@ class FilmForm(NamedEntryForm):
 
 
 @admin.register(Film)
-class FilmAdmin(EntryAdminMixin, AdminBase):
+class FilmAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
     form = FilmForm
+    runs_label = "Các lần xem"
+    new_run_heading = "Thêm một lần xem"
+    run_status_labels = STATUS_LABELS
     list_display = ["primary_name", "format", "style", "status_label", "year"]
     list_filter = ["format", "style", StatusFilter, AdaptedFilter, SourceFilter]
     readonly_fields = ["episodes", "credits"]
@@ -134,7 +140,7 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
     def get_object(
         self, request: HttpRequest, object_id: str, from_field: str | None = None
     ) -> Film | None:
-        film = super().get_object(request, object_id, from_field)
+        film: Film | None = super().get_object(request, object_id, from_field)
         if film is not None:  # read here, where the request (and so the mode) is known
             seasons = selectors.episodes_by_season(film.pk, mode=request_mode(request))
             setattr(film, SEASONS_ATTR, seasons)
@@ -176,7 +182,9 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
         return super().formfield_for_foreignkey(db_field, request, **kwargs)  # type: ignore[return-value]
 
     def get_fields(self, request: HttpRequest, obj: Film | None = None) -> tuple[str, ...]:
-        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "episodes", "credits")
+        if obj is None:
+            return ("name", *FORM_FIELDS)
+        return (*FORM_FIELDS, "runs", "episodes", "credits")
 
     def save_model(self, request: HttpRequest, obj: Film, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -199,3 +207,4 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk
+        self.save_new_run(request, obj, form)

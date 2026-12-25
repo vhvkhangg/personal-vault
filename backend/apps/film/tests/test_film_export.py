@@ -1,5 +1,7 @@
 """A film's row in the markdown export (docs/modules/portability.md → Columns)."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from apps.fiction.tests.factories import make_fiction
@@ -10,8 +12,10 @@ from apps.film.tests.factories import T0, make_film
 from apps.people.models import CreditRole
 from apps.people.services import add_credit
 from apps.people.tests.factories import make_person
-from apps.vault.models import Country, ProgressStatus
-from apps.vault.services import WorkData
+from apps.portability.selectors import export_module
+from apps.vault import services as vault
+from apps.vault.models import Country, ProgressStatus, RunStatus
+from apps.vault.services import RunData, WorkData
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -76,3 +80,32 @@ def test_a_row_hides_the_name_of_an_nsfw_source() -> None:
     assert dict(zip(COLUMNS, private_row.cells, strict=True))["Chuyển thể từ"] == (
         "Truyện CANARY-PRIVATE"
     )
+
+
+@pytest.mark.django_db
+def test_film_export_formats_runs_after_progress_and_escapes_pipe_and_newline() -> None:
+    assert COLUMNS.index("Các lần xem") == COLUMNS.index("Tiến độ") + 1
+    make_film("A Chưa ghi")
+    watched = make_film("B Đã xem")
+    dec = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+    vault.add_run(
+        watched.pk,
+        mode=PRIVATE,
+        now=dec,
+        run=RunData(RunStatus.DONE, ended_on="20/12/2026", note="Rạp | ghế A\nhay"),
+    )
+    vault.add_run(
+        watched.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=RunData(RunStatus.DONE),
+    )
+    by_name = {
+        row.cells[0]: dict(zip(COLUMNS, row.cells, strict=True)) for row in film_rows(mode=PUBLIC)
+    }
+    assert by_name["A Chưa ghi"]["Các lần xem"] == ""
+    assert by_name["B Đã xem"]["Các lần xem"] == (
+        "Lần 1: không rõ ngày · Đã xem; Lần 2: 20/12/2026 · Đã xem · Rạp | ghế A\nhay"
+    )
+    rendered = export_module("film", mode=PUBLIC, now=T0, fetch_site=None).text
+    assert r"Lần 2: 20/12/2026 · Đã xem · Rạp \| ghế A hay" in rendered

@@ -57,6 +57,7 @@ ALLOWED_NAMES = {
         "EntryChoiceField",
         "EntryKindChoiceField",
         "NamedEntryForm",
+        "StaleDeleteMixin",
         "StaleFormMixin",
         "TagFilter",
         "TaggedEntryForm",
@@ -66,6 +67,7 @@ ALLOWED_NAMES = {
         "entry_tag_choices",
         "pin_page",  # where a page that needs the PIN leads without it
     },
+    "apps.vault.admin_runs": {"RunFormMixin", "RunsAdminMixin"},
     "apps.vault.admin_filters": {
         "RecordTypeFilter"
     },  # outbox and conflicts share this display filter
@@ -384,6 +386,8 @@ PURE_SELECTOR_HELPERS = {
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/works.py", "in_run_order"),
+    ("vault/selectors/works.py", "run_lines"),
+    ("vault/selectors/works.py", "run_text"),
     ("vault/selectors/works.py", "work_lines"),
 }
 # These selectors read the shipped administrative catalogue, which has no owner data.

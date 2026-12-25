@@ -17,6 +17,7 @@ from apps.fiction.models import STATUS_LABELS, Fiction
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_runs import RunFormMixin, RunsAdminMixin
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
@@ -46,7 +47,9 @@ class StatusFilter(admin.SimpleListFilter):
         return queryset.filter(status=value) if value else queryset
 
 
-class FictionForm(NamedEntryForm):
+class FictionForm(RunFormMixin, NamedEntryForm):
+    run_status_labels = STATUS_LABELS
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._set_name_example("Hành trình phương Bắc")
@@ -61,8 +64,11 @@ class FictionForm(NamedEntryForm):
 
 
 @admin.register(Fiction)
-class FictionAdmin(EntryAdminMixin, AdminBase):
+class FictionAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
     form = FictionForm
+    runs_label = "Các lần đọc"
+    new_run_heading = "Thêm một lần đọc"
+    run_status_labels = STATUS_LABELS
     list_display = ["primary_name", "format", "status_label", "year"]
     list_filter = ["format", StatusFilter]
     readonly_fields = ["credits", "adaptations"]
@@ -78,7 +84,7 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
     def get_object(
         self, request: HttpRequest, object_id: str, from_field: str | None = None
     ) -> Fiction | None:
-        story = super().get_object(request, object_id, from_field)
+        story: Fiction | None = super().get_object(request, object_id, from_field)
         if story is not None:  # read here, where the request (and so the mode) is known
             credits = selectors_people.list_credits(story.pk, mode=request_mode(request))
             setattr(story, CREDITS_ATTR, credits)
@@ -102,7 +108,9 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
         return format_html('<a href="{}">Các phim chuyển thể từ truyện này</a>', films)
 
     def get_fields(self, request: HttpRequest, obj: Fiction | None = None) -> tuple[str, ...]:
-        return ("name", *FORM_FIELDS) if obj is None else (*FORM_FIELDS, "credits", "adaptations")
+        if obj is None:
+            return ("name", *FORM_FIELDS)
+        return (*FORM_FIELDS, "runs", "credits", "adaptations")
 
     def save_model(self, request: HttpRequest, obj: Fiction, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -124,3 +132,4 @@ class FictionAdmin(EntryAdminMixin, AdminBase):
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk
+        self.save_new_run(request, obj, form)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from inspect import signature
 from typing import Any
 from uuid import UUID
@@ -39,8 +39,9 @@ from apps.portability.services import (
 )
 from apps.vault import selectors as reads
 from apps.vault import services as vault
-from apps.vault.models import Entry, EntryName, NameLanguage, SyncChange, Tag
+from apps.vault.models import Entry, EntryName, NameLanguage, RunStatus, SyncChange, Tag, WorkRun
 from shared.privacy import PrivacyMode
+from tests.helpers import FakeClock
 
 pytestmark = pytest.mark.django_db
 PUBLIC, PRIVATE = PrivacyMode.PUBLIC, PrivacyMode.PRIVATE
@@ -99,8 +100,8 @@ def test_unknown_heading_lists_the_template_columns() -> None:
         preview(json_file({"Tên": "Thử", "Tập": 3}), module="film")
     assert caught.value.message == (
         "Cột “Tập” không có trong mẫu Phim. Các cột: Tên, Tên khác, Định dạng, Hình thức, "
-        "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Đạo diễn, Diễn viên, "
-        "Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Nhận xét."
+        "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Lần xem, Đạo diễn, "
+        "Diễn viên, Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Nhận xét."
     )
 
 
@@ -880,3 +881,159 @@ def test_confirm_still_accepts_when_an_unrelated_story_or_person_changes() -> No
     film = Film.objects.get()
     assert film.adapted_from_id == source_story.pk
     assert Credit.objects.get(work=film).person_id == author.pk
+
+
+def test_import_parses_runs_across_formats_and_writes_done_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
+    monkeypatch.setattr(vault, "clock", FakeClock(now))
+
+    # CSV with ";", "→", "->" and one side empty.
+    csv_data = (
+        "Tên,Lần đọc\n"
+        "Truyện CSV,2019; 03/2024 → 05/2024; 06/2024 -> 07/2024; 08/2024 →; → 09/2024\n"
+    ).encode()
+    csv_upload = Upload(FileKind.CSV, (UploadFile("stories.csv", csv_data),))
+    csv_preview = preview_import("fiction", mode=PRIVATE, upload=csv_upload)
+    assert csv_preview.error_count == 0
+    # Unchanged preview produces the exact same fingerprint and confirms cleanly.
+    assert (
+        csv_preview.fingerprint
+        == preview_import("fiction", mode=PRIVATE, upload=csv_upload).fingerprint
+    )
+    run_import(
+        "fiction",
+        mode=PRIVATE,
+        now=now,
+        upload=csv_upload,
+        chosen={2},
+        fingerprint=csv_preview.fingerprint,
+    )
+    csv_story = Fiction.objects.get()
+    csv_runs = [
+        (r.status, r.started_on, r.ended_on, r.note)
+        for r in reads.list_runs(csv_story.pk, mode=PRIVATE)
+    ]
+    assert csv_runs == [
+        (RunStatus.DONE, "", "2019", ""),
+        (RunStatus.DONE, "2024-03", "2024-05", ""),
+        (RunStatus.DONE, "2024-06", "2024-07", ""),
+        (RunStatus.DONE, "2024-08", "", ""),
+        (RunStatus.DONE, "", "2024-09", ""),
+    ]
+
+    # JSON list on film ("Lần xem").
+    film_data = json_file(
+        {"Tên": "Phim JSON", "Lần xem": ["2019", "03/2024 → 05/2024", "-> 12/05/2025"]}
+    )
+    film_preview = preview(film_data, module="film")
+    assert film_preview.error_count == 0
+    assert film_preview.fingerprint == preview(film_data, module="film").fingerprint
+    write(film_data, chosen={1}, module="film", fingerprint=film_preview.fingerprint)
+    film = Film.objects.get()
+    assert [
+        (r.status, r.started_on, r.ended_on, r.note) for r in reads.list_runs(film.pk, mode=PRIVATE)
+    ] == [
+        (RunStatus.DONE, "", "2019", ""),
+        (RunStatus.DONE, "2024-03", "2024-05", ""),
+        (RunStatus.DONE, "", "2025-05-12", ""),
+    ]
+
+    # Markdown frontmatter scalar & YAML list.
+    md_scalar = "---\nLần đọc: 2019; 03/2024 → 05/2024\n---\n# Truyện MD chuỗi\n".encode()
+    md_list = "---\nLần đọc:\n  - 2020\n  - 01/2025 ->\n---\n# Truyện MD danh sách\n".encode()
+    md_upload = Upload(
+        FileKind.MARKDOWN, (UploadFile("a.md", md_scalar), UploadFile("b.md", md_list))
+    )
+    md_preview = preview_import("fiction", mode=PRIVATE, upload=md_upload)
+    assert md_preview.error_count == 0
+    run_import(
+        "fiction",
+        mode=PRIVATE,
+        now=now,
+        upload=md_upload,
+        chosen={1, 2},
+        fingerprint=md_preview.fingerprint,
+    )
+    md_stories = {
+        s.names.get(is_primary=True).text: [
+            (r.status, r.started_on, r.ended_on) for r in reads.list_runs(s.pk, mode=PRIVATE)
+        ]
+        for s in Fiction.objects.exclude(pk=csv_story.pk)
+    }
+    assert md_stories == {
+        "Truyện MD chuỗi": [(RunStatus.DONE, "", "2019"), (RunStatus.DONE, "2024-03", "2024-05")],
+        "Truyện MD danh sách": [(RunStatus.DONE, "", "2020"), (RunStatus.DONE, "2025-01", "")],
+    }
+
+
+@pytest.mark.parametrize(
+    ("module", "column", "value", "expected"),
+    [
+        (
+            "fiction",
+            "Lần đọc",
+            "không phải ngày",
+            "Lần đọc: không đọc được “không phải ngày”. "
+            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
+        ),
+        (
+            "fiction",
+            "Lần đọc",
+            "1899",
+            "Lần đọc: không đọc được “1899”. "
+            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
+        ),
+        (
+            "fiction",
+            "Lần đọc",
+            "07/2026",
+            "Lần đọc: không đọc được “07/2026”. "
+            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
+        ),
+        (
+            "fiction",
+            "Lần đọc",
+            "→",
+            "Lần đọc: không đọc được “→”. "
+            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
+        ),
+        (
+            "fiction",
+            "Lần đọc",
+            "2019 → 2020 → 2021",
+            "Lần đọc: không đọc được “2019 → 2020 → 2021”. "
+            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
+        ),
+        (
+            "fiction",
+            "Lần đọc",
+            "2021 → 2020",
+            "Lần đọc: “2021 → 2020” có ngày bắt đầu sau ngày kết thúc.",
+        ),
+        (
+            "film",
+            "Lần xem",
+            "06/2024 -> 05/2024",
+            "Lần xem: “06/2024 -> 05/2024” có ngày bắt đầu sau ngày kết thúc.",
+        ),
+        (
+            "film",
+            "Lần xem",
+            "31/02/2020",
+            "Lần xem: không đọc được “31/02/2020”. "
+            "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
+        ),
+    ],
+)
+def test_import_run_errors_use_exact_spec_messages(
+    monkeypatch: pytest.MonkeyPatch,
+    module: str,
+    column: str,
+    value: str,
+    expected: str,
+) -> None:
+    monkeypatch.setattr(vault, "clock", FakeClock(datetime(2026, 6, 1, 9, 0, tzinfo=UTC)))
+    assert messages(json_file({"Tên": "Thử", column: value}), module=module) == [expected]
+    assert not WorkRun.objects.exists()

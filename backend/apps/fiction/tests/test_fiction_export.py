@@ -11,9 +11,10 @@ from apps.fiction.tests.factories import T0, make_fiction
 from apps.people.models import CreditRole, PersonRole
 from apps.people.services import add_credit
 from apps.people.tests.factories import make_person
+from apps.portability.selectors import export_module
 from apps.vault import services as vault
-from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, Tag
-from apps.vault.services import WorkData
+from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, RunStatus, Tag
+from apps.vault.services import RunData, WorkData
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
@@ -54,6 +55,7 @@ def test_a_story_row_has_every_column() -> None:
         "Phát hành": "Hoàn thành",
         "Trạng thái": "Đang đọc",
         "Tiến độ": "Chương 9",
+        "Các lần đọc": "",
         "Số chương": "120",
         "Tác giả": "Tác giả A; Họa sĩ B (Họa sĩ)",
         "Tag": "HE",
@@ -75,7 +77,46 @@ def test_rows_follow_the_mode() -> None:
 def test_an_empty_story_has_empty_cells() -> None:
     make_fiction("Trống", at=datetime(2026, 1, 1, tzinfo=UTC))
     [row] = fiction_rows(mode=PUBLIC)
-    assert row.cells[1:] == ("", "Truyện chữ", *[""] * 12)
+    assert row.cells[1:] == ("", "Truyện chữ", *[""] * 13)
+
+
+@pytest.mark.django_db
+def test_story_export_formats_none_one_several_runs_and_escapes_pipe_and_newline() -> None:
+    assert COLUMNS.index("Các lần đọc") == COLUMNS.index("Tiến độ") + 1
+    make_fiction("A Không có")
+    one = make_fiction("B Một lần")
+    several = make_fiction("C Nhiều lần")
+    vault.add_run(
+        one.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=RunData(RunStatus.DONE, ended_on="2022", note="Bản | đầu\ndòng hai"),
+    )
+    long_note = "Ghi chú đầy đủ " + ("a" * 110)
+    dec = datetime(2026, 12, 25, 9, 0, tzinfo=UTC)
+    vault.add_run(
+        several.pk,
+        mode=PRIVATE,
+        now=dec,
+        run=RunData(RunStatus.IN_PROGRESS, started_on="12/12/2026"),
+    )
+    vault.add_run(
+        several.pk,
+        mode=PRIVATE,
+        now=T0,
+        run=RunData(RunStatus.DONE, started_on="2019", ended_on="05/2020", note=long_note),
+    )
+    by_name = {
+        row.cells[0]: dict(zip(COLUMNS, row.cells, strict=True))
+        for row in fiction_rows(mode=PUBLIC)
+    }
+    assert by_name["A Không có"]["Các lần đọc"] == ""
+    assert by_name["B Một lần"]["Các lần đọc"] == "Lần 1: 2022 · Đã đọc · Bản | đầu\ndòng hai"
+    assert by_name["C Nhiều lần"]["Các lần đọc"] == (
+        f"Lần 1: 2019 → 05/2020 · Đã đọc · {long_note}; Lần 2: từ 12/12/2026 · Đang đọc"
+    )
+    rendered = export_module("fiction", mode=PUBLIC, now=T0, fetch_site=None).text
+    assert r"Lần 1: 2022 · Đã đọc · Bản \| đầu dòng hai" in rendered
 
 
 @pytest.mark.django_db

@@ -1,6 +1,6 @@
 """Film admin writes through the services."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 from django.test import Client
@@ -9,11 +9,18 @@ from apps.film import services
 from apps.film.models import STATUS_LABELS, Film, FilmFormat, FilmStyle
 from apps.film.tests.factories import T0, make_film
 from apps.vault import services as vault
-from apps.vault.models import ProgressStatus
+from apps.vault.models import (
+    OPEN_RUN_HAS_END_MESSAGE,
+    RUN_DATE_HELP,
+    SECOND_OPEN_RUN_MESSAGE,
+    ProgressStatus,
+    RunStatus,
+    WorkRun,
+)
 from apps.vault.selectors import visible
-from apps.vault.services import WorkData
+from apps.vault.services import InvalidRun, InvalidRunDate, RunData, RunDatesReversed, WorkData
 from shared.privacy import PrivacyMode
-from tests.helpers import change_token, make_owner_client, unlock
+from tests.helpers import FakeClock, change_token, make_owner_client, unlock
 
 EMPTY_WORK = {"progress": "", "review": "", "release_status": "", "status": ""}
 
@@ -111,8 +118,8 @@ def test_admin_shows_undated_watched_episodes_count(admin_client: Client) -> Non
 def test_admin_reads_statuses_as_watching(admin_client: Client) -> None:
     make_film("Đang chạy", work=WorkData(status=ProgressStatus.IN_PROGRESS))
     page = admin_client.get("/admin/film/film/").content.decode()
-    assert "Đang xem" in page
-    assert "đọc" not in page
+    assert 'class="field-status_label">Đang xem</td>' in page
+    assert "đọc" not in page.split('id="changelist"', 1)[1]
     assert "Đang chạy" not in admin_client.get("/admin/film/film/?status=done").content.decode()
     shown = admin_client.get("/admin/film/film/?status=in_progress").content.decode()
     assert "Đang chạy" in shown
@@ -182,3 +189,204 @@ def test_admin_can_add_a_private_film(admin_client: Client) -> None:
     film = Film.objects.get()
     assert film.nsfw is True
     assert not visible(Film.objects.all(), mode=PrivacyMode.PUBLIC).exists()
+
+
+def _empty_film_post(**extra: object) -> dict[str, object]:
+    return {
+        "format": FilmFormat.MOVIE,
+        "style": FilmStyle.LIVE_ACTION,
+        **EMPTY_WORK,
+        "new_run_status": "",
+        "new_run_started": "",
+        "new_run_ended": "",
+        "new_run_note": "",
+        **extra,
+    }
+
+
+@pytest.mark.django_db
+def test_film_walkthrough_3_and_change_page_runs(
+    admin_client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(vault, "clock", FakeClock(datetime(2026, 12, 25, 9, 0, tzinfo=UTC)))
+    add_response = admin_client.get("/admin/film/film/add/")
+    add_page = add_response.content.decode()
+    assert "Thêm một lần xem" in add_page
+    assert RUN_DATE_HELP in add_page
+    for field in ("new_run_status", "new_run_started", "new_run_ended", "new_run_note"):
+        assert f'name="{field}"' in add_page
+        snippet = (
+            add_page.split(f'name="{field}"')[0].rsplit("<", 1)[1]
+            + add_page.split(f'name="{field}"')[1].split(">", 1)[0]
+        )
+        assert 'autocomplete="off"' in snippet, field
+    assert list(add_response.context["adminform"].form.fields["new_run_status"].choices) == [
+        ("", "---------"),
+        (RunStatus.IN_PROGRESS, "Đang xem"),
+        (RunStatus.DONE, "Đã xem"),
+        (RunStatus.DROPPED, "Bỏ dở"),
+    ]
+
+    # Walk-through 3: add film "Phim B" and its watch run in one save -> lands on film's page.
+    res = admin_client.post(
+        "/admin/film/film/add/",
+        _empty_film_post(
+            name="Phim B",
+            new_run_status=RunStatus.DONE,
+            new_run_ended="20/12/2026",
+        ),
+    )
+    assert res.status_code == 302
+    film = Film.objects.get()
+    url = f"/admin/film/film/{film.pk}/change/"
+    assert res["Location"] == url
+    run1 = WorkRun.objects.get(entry=film)
+    html = admin_client.get(url).content.decode()
+    assert "Các lần xem" in html
+    assert "Lần 1: 20/12/2026 · Đã xem" in html
+    assert f'href="/admin/vault/workrun/{run1.pk}/change/"' in html
+
+    # Nothing filled on change page -> no second run added, leads to list as before.
+    save_blank = admin_client.post(
+        url, {**change_token(admin_client, url), **_empty_film_post(progress="S1E1")}
+    )
+    assert save_blank.status_code == 302
+    assert save_blank["Location"] == "/admin/film/film/"
+    assert WorkRun.objects.filter(entry=film).count() == 1
+
+    # Add a second run on the change page -> returns to the film's own change page.
+    save_open = admin_client.post(
+        url,
+        {
+            **change_token(admin_client, url),
+            **_empty_film_post(
+                progress="S1E1",
+                new_run_status=RunStatus.IN_PROGRESS,
+                new_run_started="25/12/2026",
+            ),
+        },
+    )
+    assert save_open.status_code == 302
+    assert save_open["Location"] == url
+    assert "Lần 2: từ 25/12/2026 · Đang xem" in admin_client.get(url).content.decode()
+
+    # "Lưu và thêm mới" still opens a fresh add form even when a run was added.
+    save_another = admin_client.post(
+        "/admin/film/film/add/",
+        _empty_film_post(
+            name="Phim thêm mới",
+            new_run_status=RunStatus.DONE,
+            new_run_ended="20/12/2026",
+            _addanother="Lưu và thêm mới",
+        ),
+    )
+    assert save_another.status_code == 302
+    assert save_another["Location"] == "/admin/film/film/add/"
+
+    # Adding a film with nothing filled in new-run box leads to list as before.
+    add_blank = admin_client.post("/admin/film/film/add/", _empty_film_post(name="Phim không ghi"))
+    assert add_blank.status_code == 302
+    assert add_blank["Location"] == "/admin/film/film/"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("fields", "error_field", "expected_message"),
+    [
+        (
+            {"new_run_status": RunStatus.DONE, "new_run_started": "2021", "new_run_ended": "2020"},
+            "new_run_ended",
+            RunDatesReversed.public_message,
+        ),
+        (
+            {"new_run_status": RunStatus.DONE, "new_run_started": "1899"},
+            "new_run_started",
+            InvalidRunDate.public_message,
+        ),
+        (
+            {
+                "new_run_status": RunStatus.IN_PROGRESS,
+                "new_run_started": "2025",
+                "new_run_ended": "2026",
+            },
+            "new_run_ended",
+            OPEN_RUN_HAS_END_MESSAGE,
+        ),
+        (
+            {"new_run_status": "", "new_run_ended": "2024"},
+            "new_run_status",
+            InvalidRun.public_message,
+        ),
+    ],
+)
+def test_film_run_errors_keep_input_and_save_nothing(
+    admin_client: Client,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict[str, str],
+    error_field: str,
+    expected_message: str,
+) -> None:
+    monkeypatch.setattr(vault, "clock", FakeClock(datetime(2026, 12, 25, 9, 0, tzinfo=UTC)))
+    film = make_film("Phim B")
+    url = f"/admin/film/film/{film.pk}/change/"
+    response = admin_client.post(
+        url,
+        {
+            **change_token(admin_client, url),
+            **_empty_film_post(progress="Chưa lưu", **fields),
+        },
+    )
+    assert response.status_code == 200
+    form = response.context["adminform"].form
+    assert expected_message in form.errors[error_field]
+    for key, typed in fields.items():
+        assert form[key].value() == typed
+    assert form["progress"].value() == "Chưa lưu"
+    film.refresh_from_db()
+    assert film.progress == ""
+    assert not WorkRun.objects.exists()
+
+
+@pytest.mark.django_db
+def test_film_second_open_run_nsfw_fieldset_and_markup_escaping(
+    admin_client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(vault, "clock", FakeClock(datetime(2026, 12, 25, 9, 0, tzinfo=UTC)))
+    film = make_film("Phim CANARY-PRIVATE", nsfw=True)
+    vault.add_run(
+        film.pk,
+        mode=PrivacyMode.PRIVATE,
+        now=T0,
+        run=RunData(RunStatus.IN_PROGRESS, started_on="2026", note="<b>đậm</b>"),
+    )
+    url = f"/admin/film/film/{film.pk}/change/"
+    page = admin_client.get(url)
+    fieldsets = list(page.context["adminform"])
+    assert len(fieldsets) == 2
+    first_fields = [
+        field.field["name"] if isinstance(field.field, dict) else field.field.name
+        for line in fieldsets[0]
+        for field in line
+    ]
+    last_fields = [
+        field.field["name"] if isinstance(field.field, dict) else field.field.name
+        for line in fieldsets[-1]
+        for field in line
+    ]
+    assert "nsfw" in first_fields
+    assert "nsfw" not in last_fields
+    assert fieldsets[-1].name == "Thêm một lần xem"
+    html = page.content.decode()
+    assert "<b>đậm</b>" not in html
+    assert "&lt;b&gt;đậm&lt;/b&gt;" in html
+
+    refused = admin_client.post(
+        url,
+        {
+            **change_token(admin_client, url),
+            **_empty_film_post(new_run_status=RunStatus.IN_PROGRESS, new_run_started="2026"),
+        },
+    )
+    assert refused.status_code == 200
+    assert SECOND_OPEN_RUN_MESSAGE in refused.context["adminform"].form.errors["new_run_status"]
+    assert WorkRun.objects.filter(entry=film).count() == 1

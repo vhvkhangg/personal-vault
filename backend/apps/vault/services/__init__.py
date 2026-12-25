@@ -65,6 +65,7 @@ from apps.vault.services.reference import (
     set_reference_common,
 )
 from apps.vault.services.runs import (
+    RUN_FIELDS,
     InvalidRun,
     InvalidRunDate,
     NotAWork,
@@ -111,6 +112,7 @@ from apps.vault.services.works import (
 )
 
 __all__ = [
+    "RUN_FIELDS",
     "WORK_FIELDS",
     "DuplicateName",
     "DuplicateTagName",

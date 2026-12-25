@@ -86,10 +86,15 @@ from apps.vault.selectors.visibility import (
     visible_links,
 )
 from apps.vault.selectors.works import (
+    RUN_ENTRY_NAME,
     RunNotFound,
     get_run,
     in_run_order,
+    list_run_rows,
     list_runs,
+    run_lines,
+    run_text,
+    runs_by_entry,
     work_lines,
 )
 
@@ -103,6 +108,7 @@ __all__ = [
     "PRIMARY_NAME",
     "RECORD_LABELS",
     "REFERENCE_MODELS",
+    "RUN_ENTRY_NAME",
     "TAG_ENTITY",
     "TAG_GROUP_ENTITY",
     "Dependent",
@@ -148,6 +154,7 @@ __all__ = [
     "list_entry_tags",
     "list_names",
     "list_reference",
+    "list_run_rows",
     "list_runs",
     "list_tag_groups",
     "list_trash",
@@ -155,6 +162,9 @@ __all__ = [
     "picker_entries",
     "record_label",
     "records_apart_from_nsfw",
+    "run_lines",
+    "run_text",
+    "runs_by_entry",
     "search_global",
     "search_module",
     "tag_rows",

@@ -36,8 +36,10 @@ from apps.vault.models import (
     NameLanguage,
     ProgressStatus,
     ReleaseStatus,
+    RunStatus,
     Tag,
 )
+from apps.vault.services import RunData
 from shared.ids import new_id
 
 pytestmark = pytest.mark.django_db
@@ -309,3 +311,65 @@ def test_purge_removes_chunks_and_words(method: str) -> None:
         Entry.objects.filter(pk=row.pk).delete()
     assert not chunks(row.pk)
     assert not (numbers & word_rows())
+
+
+def test_work_chunks_include_runs_and_update_on_add_and_remove() -> None:
+    story = entry(STORY, "Kiếm Mây")
+    film = entry(FILM, "Phim Mây")
+    long_note = "Bản dịch cũ rất hay " + ("z" * 110)
+
+    run1 = services.add_run(
+        story.pk,
+        mode=PRIVATE,
+        now=NOW,
+        run=RunData(RunStatus.DONE, started_on="2019", ended_on="05/2020", note=long_note),
+    )
+    run2 = services.add_run(
+        story.pk,
+        mode=PRIVATE,
+        now=NOW,
+        run=RunData(RunStatus.IN_PROGRESS, started_on="2026"),
+    )
+    services.add_run(
+        film.pk,
+        mode=PRIVATE,
+        now=NOW,
+        run=RunData(RunStatus.DONE, ended_on="20/05/2026"),
+    )
+
+    assert chunks(story.pk)[0].body.splitlines() == [
+        "Loại mục: Truyện",
+        "Định dạng: Truyện chữ",
+        f"Lần đọc/xem 1: 2019 → 05/2020 · Đã đọc/xem · {long_note}",
+        "Lần đọc/xem 2: từ 2026 · Đang đọc/xem",
+    ]
+    assert chunks(film.pk)[0].body.splitlines() == [
+        "Loại mục: Phim",
+        "Định dạng: Phim lẻ",
+        "Hình thức: Hoạt hình",
+        "Lần đọc/xem 1: 20/05/2026 · Đã đọc/xem",
+    ]
+
+    services.remove_run(run1.pk, mode=PRIVATE, now=NOW)
+    assert chunks(story.pk)[0].body.splitlines() == [
+        "Loại mục: Truyện",
+        "Định dạng: Truyện chữ",
+        "Lần đọc/xem 1: từ 2026 · Đang đọc/xem",
+    ]
+    services.remove_run(run2.pk, mode=PRIVATE, now=NOW)
+    assert chunks(story.pk)[0].body.splitlines() == [
+        "Loại mục: Truyện",
+        "Định dạng: Truyện chữ",
+    ]
+
+
+def test_nsfw_story_with_runs_has_no_chunks() -> None:
+    hidden = entry(STORY, "CANARY-PRIVATE Story", nsfw=True)
+    services.add_run(
+        hidden.pk,
+        mode=PRIVATE,
+        now=NOW,
+        run=RunData(RunStatus.DONE, ended_on="2020", note="CANARY-PRIVATE run"),
+    )
+    assert not chunks(hidden.pk)
+    assert not word_rows()

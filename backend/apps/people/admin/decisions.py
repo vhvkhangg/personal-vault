@@ -13,7 +13,7 @@ from django.http import HttpRequest
 from apps.people import selectors, services
 from apps.people.models import DECISION_DATE_MESSAGE, FollowDecision
 from apps.vault import services as vault
-from apps.vault.admin_kit import StaleFormMixin
+from apps.vault.admin_kit import StaleDeleteMixin, StaleFormMixin
 from shared.privacy import request_mode
 
 if TYPE_CHECKING:
@@ -47,7 +47,7 @@ class FollowDecisionForm(DecisionFormBase):
 
 
 @admin.register(FollowDecision)
-class FollowDecisionAdmin(StaleFormMixin, DecisionAdminBase):
+class FollowDecisionAdmin(StaleDeleteMixin, StaleFormMixin, DecisionAdminBase):
     """Fix or remove a decision; new ones are added on the account page."""
 
     form = FollowDecisionForm
@@ -80,10 +80,20 @@ class FollowDecisionAdmin(StaleFormMixin, DecisionAdminBase):
             obj.pk, mode=request_mode(request), now=vault.clock.now(), changes=changes
         )
 
+    def _describe(self, decision: FollowDecision) -> str:
+        parts = (
+            self.account_name(decision),
+            decision.get_status_display(),
+            decision.decided_on.strftime("%d/%m/%Y") if decision.decided_on else "",
+            decision.reason,
+            decision.seen_at,
+        )
+        return " · ".join(part for part in parts if part)
+
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        return [str(obj) for obj in objs], {}, set(), []
+        return [self._describe(decision) for decision in objs], {}, set(), []
 
     def delete_model(self, request: HttpRequest, obj: FollowDecision) -> None:
         services.remove_decision(obj.pk, mode=request_mode(request), now=vault.clock.now())

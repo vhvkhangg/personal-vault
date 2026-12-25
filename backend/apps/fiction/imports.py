@@ -33,7 +33,11 @@ class FictionValues:
 
 def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContext) -> CheckedRow:
     common, errors = check_work_cells(
-        cells, mode=mode, status_labels=STATUS_LABELS, context=context
+        cells,
+        mode=mode,
+        status_labels=STATUS_LABELS,
+        runs_heading="Lần đọc",
+        context=context,
     )
     format_value = read_label(cells, "Định dạng", dict(FictionFormat.choices), errors)
     chapters = read_int(cells, "Số chương", errors, low=0)
@@ -93,6 +97,13 @@ IMPORTER = Importer(
             ),
         ),
         status=Column("Trạng thái", False, False, ", ".join(STATUS_LABELS.values()), "Đã đọc"),
+        runs=Column(
+            "Lần đọc",
+            False,
+            True,
+            "Các lần đã đọc, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
+            "2019; 03/2024 → 05/2024",
+        ),
         details=(
             Column("Số chương", False, False, "Số nguyên từ 0 trở lên", "1200"),
             Column(

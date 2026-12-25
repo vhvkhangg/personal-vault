@@ -558,3 +558,29 @@ def test_every_filename_and_file_content_is_bound_to_the_confirmed_preview(owner
             in result.content.decode()
         )
         assert not Fiction.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("url", "heading", "how"),
+    [
+        (
+            FICTION,
+            "Lần đọc",
+            "Các lần đã đọc, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
+        ),
+        (
+            FILM,
+            "Lần xem",
+            "Các lần đã xem, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
+        ),
+    ],
+)
+def test_import_page_and_template_include_runs_column_after_progress(
+    owner: Client, url: str, heading: str, how: str
+) -> None:
+    header = owner.get(url + "template.csv").content.decode("utf-8-sig").splitlines()[0].split(",")
+    assert header.index(heading) == header.index("Tiến độ") + 1
+    page = owner.get(url).content.decode()
+    assert f'<th scope="row">{heading}</th>' in page
+    assert how in page
+    assert "2019; 03/2024 → 05/2024" in page

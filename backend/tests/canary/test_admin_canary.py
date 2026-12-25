@@ -52,7 +52,7 @@ from apps.sync.models import Conflict, ConflictKind
 from apps.sync.services.open_backup import LastOpened
 from apps.sync.tests.conftest import SerializeCopy
 from apps.sync.tests.laptop import NOW, item, record_now, with_rev
-from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup
+from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup, WorkRun
 from apps.vault.selectors import NSFW_EXACT_MESSAGE
 from shared.clock import SystemClock
 from shared.ids import new_id
@@ -659,7 +659,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
     assert with_hidden >= {
         Fiction, Film, Person, Account, Relationship, Credit, FollowDecision, Media, Tag,
-        TagGroup, Conflict, Collection,
+        TagGroup, WorkRun, Conflict, Collection,
     }  # fmt: skip
     for model in with_hidden:
         _, text = _send(owner, (_list_url(model), None))
