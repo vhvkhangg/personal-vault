@@ -22,7 +22,13 @@ from apps.finance.tests.factories import (
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.ids import new_id
-from tests.helpers import change_token, make_owner_client, unlock
+from tests.helpers import (
+    bulk_delete_token,
+    change_token,
+    delete_token,
+    make_owner_client,
+    unlock,
+)
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
@@ -210,20 +216,27 @@ def test_admin_income_transfer_rate_and_service_deletes() -> None:
     change = f"{ADMIN}{entry.pk}/change/"
     assert "1 USD = 25 400 VND" in client.get(change).content.decode()
     assert "100.00 USD → 2 540 000 VND" in client.get(ADMIN).content.decode()
-    assert client.post(f"{ADMIN}{entry.pk}/delete/", {"post": "yes"}).status_code == 302
+    entry_delete = f"{ADMIN}{entry.pk}/delete/"
+    assert (
+        client.post(entry_delete, {**delete_token(client, entry_delete), "post": "yes"}).status_code
+        == 302
+    )
     assert SyncChange.objects.filter(entity_id=entry.pk, operation="tombstone").exists()
 
     remaining = list(LedgerEntry.objects.all())
-    services.update_wallet(bank.pk, mode=PRIVATE, now=NOW, changes={"closed": True})
     single = f"{ADMIN}{remaining[0].pk}/delete/"
-    assert "Ví đã đóng" in client.post(single, {"post": "yes"}).content.decode()
+    single_token = delete_token(client, single)
+    bulk_ids = [row.pk for row in remaining]
+    bulk_token = bulk_delete_token(client, ADMIN, bulk_ids)
+    services.update_wallet(bank.pk, mode=PRIVATE, now=NOW, changes={"closed": True})
+    assert "Ví đã đóng" in client.post(single, {**single_token, "post": "yes"}).content.decode()
     assert LedgerEntry.objects.count() == 2
     bulk = {
         "action": "delete_selected",
         "post": "yes",
-        ACTION_CHECKBOX_NAME: [row.pk for row in remaining],
+        ACTION_CHECKBOX_NAME: bulk_ids,
     }
-    assert "Ví đã đóng" in client.post(ADMIN, bulk, follow=True).content.decode()
+    assert "Ví đã đóng" in client.post(ADMIN, {**bulk, **bulk_token}, follow=True).content.decode()
     assert LedgerEntry.objects.count() == 2
     form = client.get(f"{ADMIN}{remaining[0].pk}/change/").context["adminform"].form
     assert str(bank.pk) in str(form["wallet"])
@@ -231,7 +244,10 @@ def test_admin_income_transfer_rate_and_service_deletes() -> None:
     closed = client.post(add, transfer)
     assert "Ví đã đóng" in closed.content.decode()
     services.update_wallet(bank.pk, mode=PRIVATE, now=NOW, changes={"closed": False})
-    assert client.post(ADMIN, bulk).status_code == 302
+    assert (
+        client.post(ADMIN, {**bulk, **bulk_delete_token(client, ADMIN, bulk_ids)}).status_code
+        == 302
+    )
     assert not LedgerEntry.objects.exists()
     assert (
         SyncChange.objects.filter(
@@ -348,6 +364,8 @@ def test_category_confirmation_links_to_ledger_without_entry_ids() -> None:
     root = make_category("Ăn uống thử")
     child = make_category("Cà phê thử", parent_id=root.pk)
     vault.trash_entry(wallet.pk, mode=PRIVATE, now=NOW)
+    page = f"/admin/finance/category/{child.pk}/delete/"
+    token = delete_token(client, page)
     entry = receive_ledger_entry(
         flow=LedgerFlow.EXPENSE,
         wallet=wallet,
@@ -355,8 +373,7 @@ def test_category_confirmation_links_to_ledger_without_entry_ids() -> None:
         category=child,
         occurred_on=START,
     )
-    page = f"/admin/finance/category/{child.pk}/delete/"
-    for response in (client.get(page), client.post(page, {"post": "yes"})):
+    for response in (client.get(page), client.post(page, {**token, "post": "yes"})):
         html = response.content.decode()
         assert (
             "Danh mục đang có giao dịch: chuyển các giao dịch đó sang danh mục khác trước. "

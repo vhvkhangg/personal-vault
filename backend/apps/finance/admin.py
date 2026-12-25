@@ -9,9 +9,7 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin
-from django.contrib.admin.actions import delete_selected
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
 from django.db.models import ForeignKey, Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseNotAllowed
 from django.template.response import TemplateResponse
@@ -24,7 +22,12 @@ from apps.finance.displays import category_path, ledger_rate
 from apps.finance.models import Category, LedgerEntry, LedgerFlow, Wallet
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm, StaleFormMixin
+from apps.vault.admin_kit import (
+    EntryAdminMixin,
+    NamedEntryForm,
+    StaleDeleteMixin,
+    StaleFormMixin,
+)
 from apps.vault.models import Currency, NameLanguage
 from shared.money import display_amount, format_amount
 from shared.privacy import PrivacyMode, request_mode
@@ -322,7 +325,7 @@ class CategoryForm(CategoryFormBase):
 
 
 @admin.register(Category)
-class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
+class CategoryAdmin(StaleDeleteMixin, StaleFormMixin, CategoryAdminBase):
     form = CategoryForm
     list_display = ["name", "flow", "parent_name", "seeded"]
     list_filter = ["flow"]
@@ -355,11 +358,14 @@ class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
             )
         obj.pk = saved.pk
 
+    def _describe(self, category: Category) -> str:
+        return f"{category.get_flow_display()} · {category_path(category)}"
+
     def get_deleted_objects(
         self, objs: Iterable[Category], request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
         objects = list(objs)
-        deleted, counts, permissions, protected = super().get_deleted_objects(objects, request)
+        _, counts, permissions, protected = super().get_deleted_objects(objects, request)
         if protected:
             ids = [obj.pk for obj in objects]
             children = selectors.ordered_category_rows().filter(parent_id__in=ids)
@@ -374,7 +380,7 @@ class CategoryAdmin(StaleFormMixin, CategoryAdminBase):
                 for pk in ids
                 if pk in blocked
             )
-        return deleted, counts, permissions, protected
+        return [self._describe(obj) for obj in objects], counts, permissions, protected
 
     def delete_model(self, request: HttpRequest, obj: Category) -> None:
         services.delete_category(obj.pk)
@@ -570,14 +576,13 @@ class LedgerCategoryFilter(admin.SimpleListFilter):
 
 
 @admin.register(LedgerEntry)
-class LedgerEntryAdmin(StaleFormMixin, LedgerAdminBase):
+class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
     change_list_template = "finance/ledger_change_list.html"
     form = LedgerForm
     list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]
     list_filter = ["flow", LedgerWalletFilter, LedgerCategoryFilter]
     date_hierarchy = "occurred_on"
     show_facets = admin.ShowFacets.NEVER
-    actions = ["delete_selected"]
 
     def get_urls(self) -> list[URLPattern]:
         report = path(
@@ -683,18 +688,29 @@ class LedgerEntryAdmin(StaleFormMixin, LedgerAdminBase):
             )  # fmt: skip
         obj.pk = saved.pk
 
+    def _describe(self, entry: LedgerEntry) -> str:
+        parts = (
+            entry.occurred_on.strftime("%d/%m/%Y"),
+            entry.get_flow_display(),
+            self.wallet_text(entry),
+            self.category_text(entry),
+            self.amount_text(entry),
+            entry.note,
+        )
+        return " · ".join(part for part in parts if part)
+
     def get_deleted_objects(
         self, objs: Iterable[LedgerEntry], request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
         entries = list(objs)
-        deleted, counts, permissions, protected = super().get_deleted_objects(entries, request)
+        protected: list[str] = []
         for entry in entries:
             try:
                 services.check_ledger_delete(entry)
             except services.WalletClosed as error:
                 protected.append(error.public_message)
                 break
-        return deleted, counts, permissions, protected
+        return [self._describe(entry) for entry in entries], {}, set(), protected
 
     def delete_model(self, request: HttpRequest, obj: LedgerEntry) -> None:
         services.delete_ledger_entry(obj.pk, mode=request_mode(request))
@@ -702,10 +718,3 @@ class LedgerEntryAdmin(StaleFormMixin, LedgerAdminBase):
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[LedgerEntry]) -> None:
         for entry in queryset:
             self.delete_model(request, entry)
-
-    @admin.action(permissions=["delete"], description="Xóa các giao dịch đã chọn")
-    @transaction.atomic
-    def delete_selected(
-        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
-    ) -> HttpResponse | None:
-        return delete_selected(self, request, queryset)

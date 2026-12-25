@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlencode
@@ -17,13 +17,17 @@ from uuid import UUID
 
 from django import forms
 from django.contrib import admin, messages
+from django.contrib.admin import helpers as admin_helpers
+from django.contrib.admin.actions import delete_selected as django_delete_selected
 from django.contrib.admin.exceptions import DisallowedModelAdminLookup
 from django.contrib.admin.utils import flatten_fieldsets, unquote
 from django.contrib.admin.views.main import ChangeList
 from django.db import transaction
 from django.db.models import Model, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.template.response import TemplateResponse
 from django.urls import reverse
+from django.utils.translation import gettext_lazy
 
 from apps.vault import delete_guards, selectors, services
 from apps.vault.kinds import can_be_nsfw
@@ -50,6 +54,15 @@ STALE_FORM_MESSAGE = (
 STALE_DELETE_MESSAGE = (
     "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang xóa mở ra, "
     "nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi bấm Xóa lần nữa nếu vẫn muốn xóa."
+)
+STALE_BULK_DELETE_MESSAGE = (
+    "Có mục đã chọn đã thay đổi hoặc không còn (đồng bộ hoặc tab khác) sau khi trang xóa mở ra, "
+    "nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi xác nhận lần nữa nếu vẫn muốn xóa."
+)
+BULK_GONE_MESSAGE = "Các mục đã chọn không còn nữa, nên không có gì để xóa."
+BULK_DELETE_MAX = 1000
+BULK_TOO_MANY_MESSAGE = (
+    "Mỗi lần xóa được tối đa 1.000 mục, nên chưa xóa gì. Chọn ít hơn rồi làm lại."
 )
 PAGE_MODE_FIELD = "pv_mode"
 PAGE_CLOSED_MESSAGE = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
@@ -339,15 +352,27 @@ else:
 
 
 class StaleDeleteMixin(_StaleDeleteBase):
-    """Put before `StaleFormMixin` on child-record admins (`WorkRunAdmin`,
-    `FollowDecisionAdmin`): carries `pv_state` on the delete confirmation page and
-    refuses to delete a record that changed meanwhile."""
+    """Put before `StaleFormMixin` on every admin of a record without a trash: carries
+    `pv_state` on single and bulk delete confirmation pages and refuses to delete when
+    any selected record changed or disappeared meanwhile."""
 
+    actions: Sequence[Any] | None = ("delete_selected",)
     delete_confirmation_template = "vault/delete_confirmation.html"
+    delete_selected_confirmation_template = "vault/delete_selected_confirmation.html"
+
+    def _delete_token(self, request: HttpRequest, rows: Iterable[Model]) -> str:
+        # Sort by pk so list order never changes the token; include each row itself beside
+        # `stale_token_rows` because a child without a rev (run, decision) is identified by pk.
+        token_rows = [
+            item
+            for row in sorted(rows, key=lambda row: str(row.pk))
+            for item in (row, *self.stale_token_rows(request, row))
+        ]
+        return record_token(token_rows)
 
     def render_delete_form(self, request: HttpRequest, context: dict[str, Any]) -> Any:
         obj = context["object"]
-        context[STALE_CHECK_FIELD] = record_token(self.stale_token_rows(request, obj))
+        context[STALE_CHECK_FIELD] = self._delete_token(request, (obj,))
         return super().render_delete_form(request, context)
 
     def delete_view(
@@ -361,7 +386,7 @@ class StaleDeleteMixin(_StaleDeleteBase):
         with transaction.atomic():
             obj = self.get_object(request, unquote(object_id))
             if obj is not None and self.has_delete_permission(request, obj):
-                expected = record_token(self.stale_token_rows(request, obj))
+                expected = self._delete_token(request, (obj,))
                 if request.POST.get(STALE_CHECK_FIELD) != expected:
                     messages.warning(request, STALE_DELETE_MESSAGE)
                     opts = self.opts
@@ -372,6 +397,46 @@ class StaleDeleteMixin(_StaleDeleteBase):
                         )
                     )
             return super().delete_view(request, object_id, extra_context)
+
+    @admin.action(
+        permissions=["delete"],
+        description=gettext_lazy("Delete selected %(verbose_name_plural)s"),
+    )
+    def delete_selected(self, request: HttpRequest, queryset: QuerySet[Any]) -> HttpResponse | None:
+        with transaction.atomic():
+            confirmed = bool(request.POST.get("post"))
+            if confirmed:
+                # Re-read from the unfiltered admin queryset by posted ids so a record that
+                # moved out of a list filter is still seen as changed rather than gone.
+                selected = request.POST.getlist(admin_helpers.ACTION_CHECKBOX_NAME)
+                target = self.get_queryset(request).filter(pk__in=selected)
+            else:
+                target = queryset
+            target = target[: BULK_DELETE_MAX + 1]
+            rows = list(target)
+            if not rows:
+                messages.warning(request, BULK_GONE_MESSAGE)
+                return None
+            if len(rows) > BULK_DELETE_MAX:
+                messages.warning(request, BULK_TOO_MANY_MESSAGE)
+                return None
+            expected = self._delete_token(request, rows)
+            stale = confirmed and request.POST.get(STALE_CHECK_FIELD) != expected
+            if stale:
+                unconfirmed = request.POST.copy()
+                unconfirmed.pop("post", None)
+                request.POST = cast("Any", unconfirmed)
+            response: HttpResponse | None = django_delete_selected(self, request, target)
+            if isinstance(response, TemplateResponse) and response.context_data is not None:
+                refused = bool(
+                    response.context_data.get("protected")
+                    or response.context_data.get("perms_lacking")
+                )
+                if stale and not refused:
+                    messages.warning(request, STALE_BULK_DELETE_MESSAGE)
+                if not refused:
+                    response.context_data[STALE_CHECK_FIELD] = expected
+            return response
 
 
 class FormModeMixin(_EntryAdminBase):

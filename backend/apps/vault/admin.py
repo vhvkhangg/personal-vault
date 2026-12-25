@@ -19,15 +19,25 @@ from django.shortcuts import redirect
 
 from apps.vault import services
 from apps.vault.admin_filters import RecordTypeFilter
-from apps.vault.admin_kit import FormModeMixin, StaleFormMixin
+from apps.vault.admin_kit import FormModeMixin, StaleDeleteMixin, StaleFormMixin
 from apps.vault.admin_runs import WorkRunAdmin
-from apps.vault.models import Country, Currency, Language, SyncChange, Tag, TagGroup, WorkRun
+from apps.vault.models import (
+    TAG_ENTITY,
+    Country,
+    Currency,
+    Language,
+    SyncChange,
+    Tag,
+    TagGroup,
+    WorkRun,
+)
 from apps.vault.selectors import (
     ReferenceList,
     group_rows,
     list_changes,
     record_label,
     tag_rows,
+    used_tags_or_groups,
 )
 from shared.privacy import PrivacyMode, request_mode
 
@@ -112,7 +122,7 @@ class TagForm(TagFormBase):
 
 
 @admin.register(TagGroup)
-class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
+class TagGroupAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, GroupAdminBase):
     form = TagGroupForm
 
     list_display = ["name", "single_choice", "position"]
@@ -155,7 +165,7 @@ class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
         groups = list(objs)
         in_use = any(group.tags.exists() for group in groups)
         protected = [services.GroupNotEmpty.public_message] if in_use else []
-        return [str(group) for group in groups], {}, set(), protected
+        return [group.name for group in groups], {}, set(), protected
 
     def delete_model(self, request: HttpRequest, obj: TagGroup) -> None:
         services.delete_group(obj.pk, mode=request_mode(request))
@@ -168,15 +178,14 @@ class TagGroupAdmin(StaleFormMixin, FormModeMixin, GroupAdminBase):
 
 
 @admin.register(Tag)
-class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
+class TagAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, TagAdminBase):
     form = TagForm
 
     list_display = ["name", "group_name"]
     list_filter = [("group", GroupFilter)]
-    list_select_related = ["group"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Tag]:
-        return tag_rows(mode=request_mode(request))
+        return tag_rows(mode=request_mode(request)).select_related("group")
 
     def formfield_for_foreignkey(
         self, db_field: ForeignKey[Any, Any], request: HttpRequest, **kwargs: Any
@@ -188,7 +197,7 @@ class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
         self, objs: Sequence[Tag] | QuerySet[Tag], request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
         # The tags alone: Django would list each link to an entry, NSFW ones too.
-        return [str(tag) for tag in objs], {}, set(), []
+        return [f"{tag.group.name}: {tag.name}" for tag in objs], {}, set(), []
 
     @admin.display(description="nhóm", ordering="group__position")
     def group_name(self, obj: Tag) -> str:
@@ -214,8 +223,13 @@ class TagAdmin(StaleFormMixin, FormModeMixin, TagAdminBase):
         services.delete_tag(obj.pk, mode=request_mode(request))
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[Tag]) -> None:
-        for tag in queryset:
-            services.delete_tag(tag.pk, mode=request_mode(request))
+        mode = request_mode(request)
+        tags = list(queryset)
+        used = used_tags_or_groups(TAG_ENTITY, [tag.pk for tag in tags], mode=mode)
+        # Delete tags no visible entry has first: a group renamed on the other machine shows in
+        # PUBLIC mode only through a used tag, so deleting the used one first would hide the rest.
+        for tag in sorted(tags, key=lambda tag: tag.pk in used):
+            services.delete_tag(tag.pk, mode=mode)
 
 
 # --- reference data (docs/modules/vault.md → Slice 8) ---------------------------------

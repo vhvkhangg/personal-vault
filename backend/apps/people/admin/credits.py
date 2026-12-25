@@ -13,7 +13,7 @@ from django.http import HttpRequest
 from apps.people import selectors, services
 from apps.people.models import Credit
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryChoiceField, StaleFormMixin
+from apps.vault.admin_kit import EntryChoiceField, StaleDeleteMixin, StaleFormMixin
 from apps.vault.models import NAME_MAX_LENGTH
 from shared.privacy import PrivacyMode, request_mode
 
@@ -90,7 +90,7 @@ class CreditForm(CreditFormBase):
 
 
 @admin.register(Credit)
-class CreditAdmin(StaleFormMixin, CreditAdminBase):
+class CreditAdmin(StaleDeleteMixin, StaleFormMixin, CreditAdminBase):
     form = CreditForm
     list_display = ["work_name", "person_name", "role", "character", "rank"]
     list_filter = ["role"]
@@ -170,10 +170,21 @@ class CreditAdmin(StaleFormMixin, CreditAdminBase):
             )
         obj.pk = saved.pk
 
+    def _describe(self, credit: Credit) -> str:
+        rank = self.rank(credit)
+        parts = (
+            self.work_name(credit),
+            self.person_name(credit),
+            credit.get_role_display(),
+            credit.character,
+            f"thứ tự {rank}" if rank is not None else "",
+        )
+        return " · ".join(part for part in parts if part)
+
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        return [str(obj) for obj in objs], {}, set(), []
+        return [self._describe(credit) for credit in objs], {}, set(), []
 
     def delete_model(self, request: HttpRequest, obj: Credit) -> None:
         services.remove_credit(obj.pk, mode=request_mode(request))

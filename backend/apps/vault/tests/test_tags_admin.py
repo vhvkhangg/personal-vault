@@ -10,7 +10,7 @@ from apps.vault import services
 from apps.vault.models import Tag, TagGroup
 from apps.vault.tests.factories import make_entry
 from shared.privacy import PrivacyMode
-from tests.helpers import change_token, make_owner_client, unlock
+from tests.helpers import bulk_delete_token, change_token, make_owner_client, unlock
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 
@@ -64,9 +64,10 @@ def test_bulk_delete_explains_why_a_group_with_tags_is_kept(admin_client: Client
 def test_admin_bulk_delete_of_tags_goes_through_the_service(admin_client: Client) -> None:
     group = TagGroup.objects.get(name="Cặp đôi")
     tags = list(Tag.objects.filter(group=group).values_list("pk", flat=True))
+    token = bulk_delete_token(admin_client, "/admin/vault/tag/", tags)
     admin_client.post(
         "/admin/vault/tag/",
-        {"action": "delete_selected", "_selected_action": tags, "post": "yes"},
+        {"action": "delete_selected", "_selected_action": tags, "post": "yes", **token},
     )
     assert not Tag.objects.filter(pk__in=tags).exists()
 

@@ -9,7 +9,7 @@ from apps.people.tests.factories import T0, link, make_person
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from shared.privacy import PrivacyMode
-from tests.helpers import change_token, make_owner_client, unlock
+from tests.helpers import change_token, delete_token, make_owner_client, unlock
 
 EMPTY = {"gender": "", "note": "", "country": "", "birth_year": "", "birth_month": "",
          "birth_day": "", "height_cm": "", "weight_kg": ""}  # fmt: skip
@@ -98,7 +98,8 @@ def test_admin_adds_a_relationship_by_name(admin_client: Client) -> None:
 def test_admin_removes_a_relationship_through_the_service(admin_client: Client) -> None:
     a, b = make_person("A"), make_person("B")
     relationship = link(a, b)
-    admin_client.post(f"/admin/people/relationship/{relationship.pk}/delete/", {"post": "yes"})
+    delete_url = f"/admin/people/relationship/{relationship.pk}/delete/"
+    admin_client.post(delete_url, {**delete_token(admin_client, delete_url), "post": "yes"})
     assert not Relationship.objects.exists()
     # Through the service: the relationship's own tombstone, the people unchanged.
     assert SyncChange.objects.filter(entity_id=relationship.pk, operation="tombstone").exists()

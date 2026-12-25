@@ -10,7 +10,7 @@ from apps.film.tests.factories import T0, make_film
 from apps.people import services
 from apps.people.models import Account, Credit, CreditRole, Person
 from apps.people.tests.factories import PRIVATE, make_account, make_person
-from tests.helpers import change_token, form_token, make_owner_client, unlock
+from tests.helpers import change_token, delete_token, form_token, make_owner_client, unlock
 
 FILM_FORM = {
     "format": "series", "style": "live_action", "country": "",
@@ -84,7 +84,8 @@ def test_admin_edits_and_removes_a_credit(admin_client: Client) -> None:
     assert edited.status_code == 302
     credit.refresh_from_db()
     assert (credit.character, credit.position) == ("Vai B", 1)
-    admin_client.post(f"/admin/people/credit/{credit.pk}/delete/", {"post": "yes"})
+    delete_url = f"/admin/people/credit/{credit.pk}/delete/"
+    admin_client.post(delete_url, {**delete_token(admin_client, delete_url), "post": "yes"})
     assert not Credit.objects.exists()
 
 

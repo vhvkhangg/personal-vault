@@ -19,8 +19,9 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 # before the upload handler can silently drop their files.
 FILE_UPLOAD_HANDLERS = ["django.core.files.uploadhandler.MemoryFileUploadHandler"]
 FILE_UPLOAD_MAX_MEMORY_SIZE = 200 * 1024 * 1024
-# A full import confirmation posts up to 1,000 checkboxes, CSRF, action and fingerprint.
-DATA_UPLOAD_MAX_NUMBER_FIELDS = 1003
+# A full confirmation posts up to 1,000 checkboxes, CSRF, action, confirmation and pv_state
+# (one field more than Django's for 1,000 rows).
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 1004
 DATA_UPLOAD_MAX_NUMBER_FILES = 1000
 
 INSTALLED_APPS = [

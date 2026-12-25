@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any, ClassVar
 from urllib.parse import urlencode
@@ -101,11 +101,9 @@ def change_token(client: Client, url: str) -> dict[str, str]:
     return form_token(response)
 
 
-def delete_token(client: Client, url: str) -> dict[str, str]:
-    """Open an admin delete confirmation page and return its hidden stale-check token field."""
+def _hidden_delete_token(response: Any) -> dict[str, str]:
     from apps.vault.admin_kit import STALE_CHECK_FIELD
 
-    response = client.get(url)
     assert response.status_code == 200
     match = re.search(
         rf'<input type="hidden" name="{STALE_CHECK_FIELD}" value="([^"]+)">',
@@ -113,6 +111,22 @@ def delete_token(client: Client, url: str) -> dict[str, str]:
     )
     assert match is not None
     return {STALE_CHECK_FIELD: match.group(1)}
+
+
+def delete_token(client: Client, url: str) -> dict[str, str]:
+    """Open an admin delete confirmation page and return its hidden stale-check token field."""
+    return _hidden_delete_token(client.get(url))
+
+
+def bulk_delete_token(client: Client, url: str, ids: Iterable[object]) -> dict[str, str]:
+    """Open an admin bulk-delete confirmation page and return its hidden stale-check token."""
+    from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+
+    response = client.post(
+        url,
+        {"action": "delete_selected", ACTION_CHECKBOX_NAME: [str(pk) for pk in ids]},
+    )
+    return _hidden_delete_token(response)
 
 
 class FakeClock:

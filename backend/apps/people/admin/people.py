@@ -23,6 +23,7 @@ from apps.vault.admin_kit import (
     EntryAdminMixin,
     EntryChoiceField,
     NamedEntryForm,
+    StaleDeleteMixin,
     StaleFormMixin,
 )
 from apps.vault.models import NameLanguage
@@ -177,7 +178,7 @@ class RelationshipForm(RelationshipFormBase):
 
 
 @admin.register(Relationship)
-class RelationshipAdmin(StaleFormMixin, RelationshipAdminBase):
+class RelationshipAdmin(StaleDeleteMixin, StaleFormMixin, RelationshipAdminBase):
     form = RelationshipForm
     list_display = ["people", "kind", "in_contact"]
     list_filter = ["kind", "in_contact"]
@@ -224,10 +225,19 @@ class RelationshipAdmin(StaleFormMixin, RelationshipAdminBase):
             )
         obj.pk = saved.pk
 
+    def _describe(self, relationship: Relationship) -> str:
+        parts = (
+            self.people(relationship),
+            relationship.get_kind_display(),
+            "" if relationship.in_contact else "không còn liên lạc",
+            relationship.description,
+        )
+        return " · ".join(part for part in parts if part)
+
     def get_deleted_objects(
         self, objs: Any, request: HttpRequest
     ) -> tuple[list[str], dict[str, int], set[str], list[str]]:
-        return [str(obj) for obj in objs], {}, set(), []
+        return [self._describe(relationship) for relationship in objs], {}, set(), []
 
     def delete_model(self, request: HttpRequest, obj: Relationship) -> None:
         services.remove_relationship(

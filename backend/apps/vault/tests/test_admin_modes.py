@@ -25,7 +25,7 @@ from apps.vault.models import Entry, EntryTag, Tag, TagGroup
 from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
 from shared.privacy import PrivacyMode
-from tests.helpers import change_token, make_owner_client, unlock
+from tests.helpers import change_token, delete_token, make_owner_client, unlock
 
 T0 = datetime(2026, 6, 1, 9, 0, tzinfo=UTC)
 NSFW_HIDDEN = "Tag CANARY-PRIVATE"
@@ -468,8 +468,13 @@ def test_tags_and_groups_are_managed_without_the_pin(client: Client) -> None:
     tag = Tag.objects.get(group=group)
     kept = client.post(f"/admin/vault/taggroup/{group.pk}/delete/", {"post": "yes"}, follow=True)
     assert services.GroupNotEmpty.public_message in kept.content.decode()
-    assert client.post(f"/admin/vault/tag/{tag.pk}/delete/", {"post": "yes"}).status_code == 302
-    client.post(f"/admin/vault/taggroup/{group.pk}/delete/", {"post": "yes"})
+    tag_delete = f"/admin/vault/tag/{tag.pk}/delete/"
+    assert (
+        client.post(tag_delete, {**delete_token(client, tag_delete), "post": "yes"}).status_code
+        == 302
+    )
+    group_delete = f"/admin/vault/taggroup/{group.pk}/delete/"
+    client.post(group_delete, {**delete_token(client, group_delete), "post": "yes"})
     assert not TagGroup.objects.filter(pk=group.pk).exists()
 
 

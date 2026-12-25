@@ -19,7 +19,7 @@ from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
-from tests.helpers import change_token, form_token, make_owner_client, unlock
+from tests.helpers import change_token, delete_token, form_token, make_owner_client, unlock
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
@@ -205,6 +205,8 @@ def test_category_admin_uses_services_for_tree_writes() -> None:
     top = make_category("Cha")
     income = make_category("Thu", flow=CategoryFlow.INCOME)
     url = "/admin/finance/category/"
+    delete_top = url + f"{top.pk}/delete/"
+    top_token = delete_token(client, delete_top)
     payload = {"name": f"Con admin {MARK}", "parent": top.pk, "flow": "expense"}
     invalid = client.post(url + "add/", {**payload, "parent": income.pk})
     assert invalid.status_code == 200
@@ -213,8 +215,7 @@ def test_category_admin_uses_services_for_tree_writes() -> None:
     child = Category.objects.get(name=payload["name"])
     assert child.parent_id == top.pk
     assert SyncChange.objects.filter(entity_id=child.pk).exists()
-    delete_top = url + f"{top.pk}/delete/"
-    assert client.post(delete_top, {"post": "yes"}).status_code == 200
+    assert client.post(delete_top, {**top_token, "post": "yes"}).status_code == 200
     change = url + f"{child.pk}/change/"
     response = client.get(change)
     assert str(income.pk).encode() not in response.content
@@ -227,7 +228,10 @@ def test_category_admin_uses_services_for_tree_writes() -> None:
     child.refresh_from_db()
     assert child.name == f"Đã đổi {MARK}"
     assert child.parent_id is None
-    assert client.post(delete_top, {"post": "yes"}).status_code == 302
+    assert (
+        client.post(delete_top, {**delete_token(client, delete_top), "post": "yes"}).status_code
+        == 302
+    )
     assert SyncChange.objects.filter(entity_id=top.pk, operation="tombstone").exists()
 
 
@@ -425,10 +429,11 @@ def test_category_admin_orders_tree_and_parent_choices_and_filters_flow() -> Non
 
 def test_category_admin_delete_confirmation_names_children() -> None:
     top = make_category("Cha")
-    child = make_category("Con <b>thử</b>", parent_id=top.pk)
     url = f"/admin/finance/category/{top.pk}/delete/"
     client = make_owner_client()
-    confirm = client.post(url, {"post": "yes"})
+    token = delete_token(client, url)
+    child = make_category("Con <b>thử</b>", parent_id=top.pk)
+    confirm = client.post(url, {**token, "post": "yes"})
     assert confirm.status_code == 200
     assert child.name in confirm.context["protected"]
     assert str(child.pk).encode() not in confirm.content
