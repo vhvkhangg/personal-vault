@@ -108,9 +108,9 @@ with the UI (Phase 9).
   hides its images at once with no file to move, and Explorer and Drive web never show
   a picture. Consequence: losing the sync key loses the images as well as the backups.
 - Both files are sealed with the sync key itself ([sync.md](sync.md) → The key (S5a)), as bundles and backups are, and open with any sync key this machine or the
-  folder has. No key of their own (owner, 2026-12-25; until then each machine had one, made when a sync key took about 2 s to open a file). So whatever
-  opens a backup opens its pictures too, and there is no second kind of key to keep, back up or lose. Adding a picture follows the same rule as sending a bundle: nothing is
-  sealed unless the keys here open every machine's identity file.
+  folder has. No key of their own (owner, 2026-12-25; until then each machine had one, made when a sync key took about 2 s to open a file). So there is
+  no second kind of key to keep, back up or lose. Adding a picture follows the same check of the keys as sending a bundle (sync.md → What a bundle holds).
+  With more than one key, a new machine opens a picture once the key file it was sealed with has come from Drive too; until then it answers "Không mở được ảnh…".
 - Files are written whole under a temporary name, then renamed (the sync folder rule).
   The app never rewrites or deletes a media file: deleting an image removes its row only.
   So a restored backup always finds its files, and an upload that fails after writing
