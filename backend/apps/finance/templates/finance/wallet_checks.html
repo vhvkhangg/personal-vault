@@ -54,14 +54,14 @@
       {% if detail.later_match_note %}<p>{{ detail.later_match_note }}</p>{% endif %}
       {% if detail.closed_note %}<p>{{ detail.closed_note }}</p>{% endif %}
 
-      <div style="margin: 0.75rem 0; display: flex; gap: 0.5rem; flex-wrap: wrap;">
+      <div style="margin: 0.75rem 0; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
         {% if detail.missing_entry_url %}
-          <a class="button" href="{{ detail.missing_entry_url }}">Ghi khoản còn thiếu</a>
+          <a class="button" href="{{ detail.missing_entry_url }}" style="display: inline-flex; align-items: center; box-sizing: border-box; margin: 0; padding: 0.5rem 0.75rem; font-family: inherit; font-size: 0.8125rem; font-weight: normal; line-height: 1.25rem; text-decoration: none; white-space: nowrap;">Ghi khoản còn thiếu</a>
         {% endif %}
         {% if can_change %}
-          <form method="post" action="{% url 'admin:finance_wallet_check' wallet.pk detail.check_id %}">
+          <form method="post" action="{% url 'admin:finance_wallet_check' wallet.pk detail.check_id %}" style="margin: 0; display: inline-flex;">
             {% csrf_token %}
-            <button type="submit" class="button">Xóa lần đối chiếu này</button>
+            <button type="submit" class="button" style="display: inline-flex; align-items: center; box-sizing: border-box; margin: 0; padding: 0.5rem 0.75rem; font-family: inherit; font-size: 0.8125rem; font-weight: normal; line-height: 1.25rem; white-space: nowrap;">Xóa lần đối chiếu này</button>
           </form>
         {% endif %}
       </div>

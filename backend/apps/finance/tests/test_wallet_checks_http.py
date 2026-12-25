@@ -153,6 +153,14 @@ def _hrefs(html: str) -> list[str]:
     return re.findall(r'href="([^"]+)"', html)
 
 
+def _theads(html: str) -> list[str]:
+    return re.findall(r"<thead>(.*?)</thead>", html, re.DOTALL)
+
+
+def _head_cells(thead: str) -> list[str]:
+    return re.findall(r"<th[^>]*>(.*?)</th>", thead, re.DOTALL)
+
+
 def _tbodies(html: str) -> list[str]:
     return re.findall(r"<tbody>(.*?)</tbody>", html, re.DOTALL)
 
@@ -160,6 +168,19 @@ def _tbodies(html: str) -> list[str]:
 def _row_cells(tbody: str) -> list[list[str]]:
     rows = re.findall(r"<tr>(.*?)</tr>", tbody, re.DOTALL)
     return [re.findall(r"<td[^>]*>(.*?)</td>", row, re.DOTALL) for row in rows]
+
+
+def _style_props(tag_html: str) -> dict[str, str]:
+    match = re.search(r'style="([^"]*)"', tag_html)
+    if match is None:
+        return {}
+    props: dict[str, str] = {}
+    for item in match.group(1).split(";"):
+        part = item.strip()
+        if ":" in part:
+            key, value = part.split(":", 1)
+            props[key.strip().lower()] = value.strip()
+    return props
 
 
 def _difference_field(html: str) -> dict[str, str]:
@@ -373,7 +394,11 @@ def test_walkthrough_3_missing_expense_prefilled_and_returns_to_matched_check(
     )
     assert NO_ENTRIES_TEXT in html
     missing_url = f"{ADMIN_LEDGER}add/?check={chk.pk}"
-    assert f'<a class="button" href="{missing_url}">Ghi khoản còn thiếu</a>' in html
+    assert re.search(
+        rf'<a\b[^>]*class="button"[^>]*href="{re.escape(missing_url)}"[^>]*>'
+        r"Ghi khoản còn thiếu</a>",
+        html,
+    )
     assert "37000" not in " ".join(_hrefs(html))
 
     # Open prefilled add form; nothing saved yet.
@@ -605,7 +630,8 @@ def test_201_entries_caps_table_at_200_newest_keeps_older_hint_and_escapes_html(
     hints_tbody, entries_tbody, history_tbody = _tbodies(html)
     hint_rows = _row_cells(hints_tbody)
     assert len(hint_rows) == 1
-    assert "999 999 VND" in hint_rows[0][4]
+    assert hint_rows[0][0] == HINT_EXTRA
+    assert "999 999 VND" in hint_rows[0][5]
     assert f"{ADMIN_LEDGER}{old_hint.pk}/change/?check={chk.pk}" in hint_rows[0][8]
 
     entry_rows = _row_cells(entries_tbody)
@@ -649,8 +675,100 @@ def test_21_hints_caps_table_at_20_newest_in_order(owner: Client, clock: FakeClo
     hints_tbody, entries_tbody, _ = _tbodies(html_hints)
     hint_rows = _row_cells(hints_tbody)
     assert len(hint_rows) == 20
-    assert [row[5] for row in hint_rows] == [f"Gợi ý {i}" for i in range(20, 0, -1)]
+    assert all(row[0] == HINT_EXTRA for row in hint_rows)
+    assert [row[6] for row in hint_rows] == [f"Gợi ý {i}" for i in range(20, 0, -1)]
     assert len(_row_cells(entries_tbody)) == 21
+
+
+def test_hints_table_puts_hint_first_entries_omits_it_and_result_buttons_match(
+    owner: Client, clock: FakeClock
+) -> None:
+    wallet = make_wallet("Ví kiểm tra bảng", opened_on=START, opening_balance="1000000")
+    cat = make_category("Chi thử bảng")
+    # 100 000 -> -2s = +200 000 (wrong way); 200 000 -> -s = +200 000 (extra).
+    book(wallet, cat, "100000", occurred_on=date(2026, 12, 10))
+    book(wallet, cat, "200000", occurred_on=date(2026, 12, 11))
+    # App balance = 700 000; real = 900 000 -> d = +200 000.
+    chk = services.create_wallet_check(
+        wallet.pk, mode=PRIVATE, now=DEC_25_NOON, balance="900000", checked_on=date(2026, 12, 25)
+    )
+    html = owner.get(_check_url(wallet.pk, chk.pk)).content.decode()
+
+    hints_thead, entries_thead, _ = _theads(html)
+    assert _head_cells(hints_thead) == [
+        "Gợi ý",
+        "Ngày",
+        "Loại",
+        "Ví",
+        "Danh mục",
+        "Số tiền",
+        "Ghi chú",
+        "Nhập lúc",
+        "Thao tác",
+    ]
+    assert _head_cells(entries_thead) == [
+        "Ngày",
+        "Loại",
+        "Ví",
+        "Danh mục",
+        "Số tiền",
+        "Ghi chú",
+        "Nhập lúc",
+        "Thao tác",
+    ]
+    assert "Gợi ý" not in _head_cells(entries_thead)
+
+    hints_tbody, entries_tbody, _ = _tbodies(html)
+    hint_rows = _row_cells(hints_tbody)
+    assert [row[0] for row in hint_rows] == [HINT_EXTRA, HINT_WRONG_WAY]
+    assert [row[1] for row in hint_rows] == ["11/12/2026", "10/12/2026"]
+    hint_first_tds = re.findall(r"<tr>\s*(<td[^>]*>)", hints_tbody)
+    assert len(hint_first_tds) == 2
+    assert all(_style_props(td).get("min-width") == "12rem" for td in hint_first_tds)
+
+    entry_rows = _row_cells(entries_tbody)
+    assert len(entry_rows) == 2
+    assert all(len(row) == 8 for row in entry_rows)
+    assert [row[0] for row in entry_rows] == ["11/12/2026", "10/12/2026"]
+    assert HINT_EXTRA not in entries_tbody
+    assert HINT_WRONG_WAY not in entries_tbody
+
+    # The two action buttons under the result share sizing/alignment styles and keep theme classes.
+    actions_match = re.search(
+        r"(<div\b[^>]*>)\s*(<a\b[^>]*>Ghi khoản còn thiếu</a>)\s*"
+        r"(<form\b[^>]*>.*?(<button\b[^>]*>Xóa lần đối chiếu này</button>).*?</form>)\s*</div>",
+        html,
+        re.DOTALL,
+    )
+    assert actions_match is not None
+    wrapper_tag, link_tag, form_html, button_tag = actions_match.groups()
+    wrapper_style = _style_props(wrapper_tag)
+    assert wrapper_style.get("display") == "flex"
+    assert wrapper_style.get("align-items") == "center"
+
+    assert 'class="button"' in link_tag
+    assert 'class="button"' in button_tag
+    link_style = _style_props(link_tag)
+    button_style = _style_props(button_tag)
+    for prop in (
+        "display",
+        "box-sizing",
+        "margin",
+        "padding",
+        "font-family",
+        "font-size",
+        "line-height",
+    ):
+        assert link_style.get(prop), f"missing {prop} on link"
+        assert link_style[prop] == button_style.get(prop), f"mismatch on {prop}"
+    assert link_style["margin"] == "0"
+    assert link_style.get("text-decoration") == "none"
+    assert "background" not in link_style
+    assert "color" not in link_style
+    assert "background" not in button_style
+    assert "color" not in button_style
+    form_tag = form_html.split(">", 1)[0] + ">"
+    assert _style_props(form_tag).get("margin") == "0"
 
 
 def test_closed_wallet_off_notice_and_no_missing_entry_button_or_prefill(

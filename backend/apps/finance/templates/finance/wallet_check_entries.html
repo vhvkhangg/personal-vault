@@ -2,6 +2,7 @@
   <table>
     <thead>
       <tr>
+        {% if show_hint %}<th scope="col">Gợi ý</th>{% endif %}
         <th scope="col">Ngày</th>
         <th scope="col">Loại</th>
         <th scope="col">Ví</th>
@@ -9,13 +10,13 @@
         <th scope="col">Số tiền</th>
         <th scope="col">Ghi chú</th>
         <th scope="col">Nhập lúc</th>
-        {% if show_hint %}<th scope="col">Gợi ý</th>{% endif %}
         <th scope="col">Thao tác</th>
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
         <tr>
+          {% if show_hint %}<td style="min-width: 12rem;">{{ row.hint_text }}</td>{% endif %}
           <td>{{ row.date_text }}</td>
           <td>{{ row.flow_text }}</td>
           <td>{{ row.wallet_text }}</td>
@@ -23,7 +24,6 @@
           <td style="white-space: nowrap;">{{ row.amount_text }}</td>
           <td>{{ row.note }}</td>
           <td>{{ row.entered_at }}</td>
-          {% if show_hint %}<td>{{ row.hint_text }}</td>{% endif %}
           <td>
             <a href="{{ row.change_url }}">Sửa</a> ·
             {% if row.duplicate_url %}
