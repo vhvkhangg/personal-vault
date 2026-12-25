@@ -20,9 +20,8 @@ the code does not review it.
   guard are for one agent, so those change first. Fix rounds keep the same conversation, which knows the code.
 - Sessions (owner, 2026-12-24): do not stay in one long session. Offer the owner a new one after each
   slice, and before a long wait when the context is large.
-- Who writes (owner, 2026-12-22): Claude Code (`--engine claude`) until 2027-01-03, while Anthropic
-  doubles its quota; do not wait for Antigravity or Codex. After that: Gemini, then Opus 5.5 inside
-  Antigravity (`agy usage` shows both), then Claude Code.
+- Who writes (owner, 2026-12-25): Antigravity first (`--engine antigravity`): Gemini, then Opus 5.5 inside
+  it (`agy usage` shows both), then Claude Code. A job already running stays with who started it.
 - A used-up quota (owner, 2026-12-21, 2026-12-22): go on with the next implementer without asking;
   when Codex's week runs out, stop before the next review that needs it and tell the owner, who switches it to
   another account (owner, 2026-12-23). When only a 5-hour quota stands in the
