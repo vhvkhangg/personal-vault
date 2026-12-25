@@ -4,7 +4,6 @@ every public function refuses any mode but PRIVATE before it looks at anything."
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -23,19 +22,22 @@ from django.views.decorators.debug import sensitive_variables
 from apps.sync import comparison, records, services
 from apps.sync.comparison import (
     EMPTY,
-    STORED_PLACES,
+    IN_TRASH_FIELD,
+    NOT_COUNTED,
     ComparisonRow,
     Record,
     comparison_columns,
     in_own_order,
+    in_trash,
     order_that_counts,
+    plain_record,
 )
-from apps.sync.models import Tombstone, took_map
+from apps.sync.comparison import WhyNot as WhyNot
+from apps.sync.models import Tombstone, is_nsfw_entry, took_map
 from apps.vault import selectors as vault
 from apps.vault.models import EntryName
 from apps.vault.selectors import ENTRY_ENTITY
 from apps.vault.services import SyncOperation
-from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name, vietnamese_sort_key
 
@@ -44,8 +46,6 @@ type Records = Mapping[Key, Record]
 
 _NAMES = EntryName._meta.label_lower
 _EN_DASH = " \u2013 "
-_IN_TRASH = f"{ENTRY_ENTITY}.deleted_at"  # when does not count, only whether
-_NOT_COUNTED = STORED_PLACES | {f"{ENTRY_ENTITY}.updated_at"}
 _EVERY_DELETE = Q()
 
 
@@ -90,6 +90,14 @@ class OldVersion:
     gone_beside: dict[str, int]  # what went with a gone record, by kind
     lost_nsfw_mark: bool  # it had the mark then, and has it no more (or is gone)
     is_open_here: bool  # here, and not in the trash
+    can_take_back: bool
+    why_not: WhyNot | None
+    conflict_id: UUID | None
+    has_lost_links: bool
+    lost_links: frozenset[UUID]
+    rev: UUID | None
+    is_nsfw: bool
+    is_in_trash: bool
 
 
 @sensitive_variables()
@@ -101,7 +109,7 @@ def differences(opened: services.OpenBackup, *, mode: PrivacyMode, search: str =
     with transaction.atomic():  # one state; the work on it comes after, for others wait to write
         rows = list(records.every_record())
         taken = _taken_along(mode)
-    now = {(entity, entity_id): _plain(record) for entity, entity_id, record in rows}
+    now = {(entity, entity_id): plain_record(record) for entity, entity_id, record in rows}
     gone = then.keys() - now.keys()
     # Counted on the page of what they went with, when the backup has that one too.
     beside = set[Key]().union(*(keys & gone for taker, keys in taken.items() if taker in gone))
@@ -134,22 +142,42 @@ def old_version(
     then = opened.records.get(key)
     with transaction.atomic():  # its links and deletes too: one gone in between would look lost
         current = records.current_record(entity, entity_id)
-        now = None if current is None else _plain(current)
+        now = None if current is None else plain_record(current)
         record = now if then is None else then
         if record is None:
             return None
         links = _LinksThenAndNow.of(then, now, opened.records, mode=mode)
         names = links.entry_name_here if then is None else _names_in(opened.records)
         state = _state(then, now)
+        now_shown = comparison.shown(now, links=links)
+        links.lost.clear()
+        then_shown = comparison.shown(then, links=links)
+        rows = comparison.backup_rows(now_shown, then_shown)
+        why_not, conflict_id = comparison.take_back_check(
+            entity,
+            entity_id,
+            then=then,
+            now=now,
+            then_records=opened.records,
+            choices=comparison.choices_of(rows),
+        )
         return OldVersion(
             state=state,
             model=record["entry"]["kind"] if "entry" in record else record["model"],
             kind=_kind(record),
             name=_name(record, names),
-            rows=_rows(comparison.shown(now, links=links), comparison.shown(then, links=links)),
+            rows=rows,
             gone_beside=_gone_beside(key, opened.records, mode) if state is State.GONE else {},
-            lost_nsfw_mark=_is_nsfw(then) and not _is_nsfw(now),
-            is_open_here=now is not None and not _in_trash(now),
+            lost_nsfw_mark=is_nsfw_entry(then) and not is_nsfw_entry(now),
+            is_open_here=now is not None and not in_trash(now),
+            can_take_back=then is not None and now is not None and why_not is None,
+            why_not=why_not,
+            conflict_id=conflict_id,
+            has_lost_links=bool(links.lost) and then is not None and now is not None,
+            lost_links=comparison.lost_links(then),
+            rev=records.record_rev(current),
+            is_nsfw=is_nsfw_entry(now),
+            is_in_trash=in_trash(now),
         )
 
 
@@ -167,13 +195,6 @@ def _require_pin(mode: PrivacyMode) -> None:
         raise services.NeedsPin
 
 
-@sensitive_variables()
-def _plain(record: Record) -> Record:
-    """A record of the database in the form a backup's records have."""
-    plain: Record = json.loads(json.dumps(record, default=encode))
-    return plain
-
-
 # --- what counts as different ------------------------------------------------------------------
 
 
@@ -183,19 +204,9 @@ def _state(then: Record | None, now: Record | None) -> State:
         return State.NEW
     if now is None:
         return State.GONE
-    if _in_trash(now) and not _in_trash(then):
+    if in_trash(now) and not in_trash(then):
         return State.TRASHED
     return State.EQUAL if then == now or _content(then) == _content(now) else State.CHANGED
-
-
-@sensitive_variables()
-def _in_trash(record: Record) -> bool:
-    return "entry" in record and record["entry"]["deleted_at"] is not None
-
-
-@sensitive_variables()
-def _is_nsfw(record: Record | None) -> bool:
-    return record is not None and "entry" in record and bool(record["entry"]["nsfw"])
 
 
 @cache
@@ -204,7 +215,7 @@ def _content_columns(label: str, *, child: bool) -> list[tuple[str, str]]:
     model = django_apps.get_model(label)
     columns = comparison_columns(model, owner=records.entry_link(model) if child else None)
     names = [(column.attname, f"{label}.{column.attname}") for column in columns]
-    return [(column, name) for column, name in names if name not in _NOT_COUNTED]
+    return [(column, name) for column, name in names if name not in NOT_COUNTED]
 
 
 @sensitive_variables()
@@ -217,7 +228,7 @@ def _content(record: Record) -> dict[str, list[tuple[object, ...]]]:
         columns = _content_columns(label, child=label in children)
         values = [
             tuple(
-                row[column] is not None if name == _IN_TRASH else row[column]
+                row[column] is not None if name == IN_TRASH_FIELD else row[column]
                 for column, name in columns
             )
             for row in in_own_order(label, rows)
@@ -344,6 +355,7 @@ class _LinksThenAndNow:
     mode: PrivacyMode
     names: dict[Key, str] = field(repr=False)  # of the linked records that are here
     then: Records = field(repr=False)
+    lost: set[Key] = field(default_factory=set, repr=False)
 
     @classmethod
     @sensitive_variables()
@@ -374,7 +386,10 @@ class _LinksThenAndNow:
         if name is not None:
             return name
         gone = self.then.get((kind, found))
-        return str(value) if gone is None else f"{_name(gone, _names_in(self.then))} (đã mất)"
+        if gone is None:
+            return str(value)
+        self.lost.add((kind, found))
+        return f"{_name(gone, _names_in(self.then))} (đã mất)"
 
     @sensitive_variables()
     def row_of(self, column: Field[Any, Any], value: object) -> Mapping[str, Any] | None:
@@ -387,21 +402,3 @@ class _LinksThenAndNow:
             return None
         rows = records.rows_of(self.then.get((kind, found))).get(target._meta.label_lower, [])
         return rows[0] if rows else None
-
-
-@sensitive_variables()
-def _rows(now: comparison.Shown, then: comparison.Shown) -> list[ComparisonRow]:
-    """One row per field, as on the conflict page. One that does not count as a change shows both
-    texts and is not marked: a record that is equal has no row that differs."""
-    absent = comparison.ShownValue(EMPTY, "")
-    rows = []
-    for key in sorted(now.keys() | then.keys()):
-        here, there = now.get(key, absent), then.get(key, absent)
-        differs = now.get(key) != then.get(key)
-        if key in now and key in then:  # of a record gone or new, every row differs
-            if key[1] in _NOT_COUNTED:
-                differs = False
-            elif key[1] == _IN_TRASH:
-                differs = (here.text == EMPTY) != (there.text == EMPTY)
-        rows.append(ComparisonRow(key[0], here.text, there.text, differs))
-    return rows

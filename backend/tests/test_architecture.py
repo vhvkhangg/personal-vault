@@ -556,7 +556,11 @@ def _mode_strings() -> set[str]:
         user_selectors.LAST_ACTION_KEY,
         user_selectors.PROCESS_KEY,
     }
-    attributes = {privacy.REQUEST_MODE_ATTR, privacy.NSFW_ONLY_ATTR}
+    attributes = {
+        privacy.REQUEST_MODE_ATTR,
+        privacy.NSFW_ONLY_ATTR,
+        privacy.STILL_PRIVATE_ATTR,
+    }
     return {*keys, *attributes, "privacy_mode", "session"}
 
 
@@ -602,8 +606,10 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
             "session",
             "privacy_mode",
             "privacy_nsfw_only",
+            "privacy_still_private",
             "REQUEST_MODE_ATTR",
             "NSFW_ONLY_ATTR",
+            "STILL_PRIVATE_ATTR",
         }:
             if node.attr != "session" or node not in allowed_sessions:
                 found.append(node.attr)
@@ -614,12 +620,14 @@ def mode_deciders(source: str, *, wait_file_session: bool = False) -> list[str]:
             "PROCESS_KEY",
             "REQUEST_MODE_ATTR",
             "NSFW_ONLY_ATTR",
+            "STILL_PRIVATE_ATTR",
         }:
             found.append(node.id)
         elif isinstance(node, ast.alias) and node.name in {
             "privacy_mode",
             "REQUEST_MODE_ATTR",
             "NSFW_ONLY_ATTR",
+            "STILL_PRIVATE_ATTR",
         }:
             found.append(node.name)
         elif isinstance(node, ast.Constant) and node.value in MODE_STRINGS:
@@ -636,7 +644,10 @@ def test_checker_finds_mode_deciders() -> None:
         "setattr(request, privacy.NSFW_ONLY_ATTR, True)\n"
         "request.privacy_nsfw_only = True\n"
         "setattr(request, 'privacy_nsfw_only', True)\n"
+        "setattr(request, privacy.STILL_PRIVATE_ATTR, check)\n"
+        "request.privacy_still_private = check\n"
         "nsfw_only(request)\n"  # reading the scope decides nothing
+        "still_private(request)\n"
     )
     assert set(mode_deciders(source)) == {
         "session",
@@ -646,6 +657,8 @@ def test_checker_finds_mode_deciders() -> None:
         "NSFW_ONLY_ATTR",
         "privacy_nsfw_only",
         "'privacy_nsfw_only'",
+        "STILL_PRIVATE_ATTR",
+        "privacy_still_private",
     }
 
 
@@ -696,7 +709,7 @@ def attribute_setters(source: str) -> list[str]:
         and isinstance(node.func, ast.Name)
         and node.func.id == "setattr"
         and isinstance(node.args[1], ast.Name)
-        and node.args[1].id in {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR"}
+        and node.args[1].id in {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR", "STILL_PRIVATE_ATTR"}
     ]
 
 
@@ -708,7 +721,7 @@ def test_only_the_middleware_opens_the_nsfw_section() -> None:
         if (found := set(attribute_setters(path.read_text(encoding="utf-8"))))
     }
     assert setters == {
-        "apps/users/middleware.py": {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR"},
+        "apps/users/middleware.py": {"REQUEST_MODE_ATTR", "NSFW_ONLY_ATTR", "STILL_PRIVATE_ATTR"},
         "shared/privacy.py": {"REQUEST_MODE_ATTR"},  # `handle_as_public` only hides
     }
 

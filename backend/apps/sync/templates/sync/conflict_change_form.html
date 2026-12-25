@@ -17,7 +17,7 @@
 {% endif %}
 {% endif %}
 {% with other="Máy "|add:conflict_detail.conflict.machine %}
-{% include "sync/_rows.html" with rows=conflict_detail.rows can_pick=conflict_detail.can_pick chosen_there=chosen_there here_title="Máy này" there_title=other only %}
+{% include "sync/_rows.html" with rows=conflict_detail.rows can_pick=conflict_detail.can_pick chosen_there=chosen_there here_title="Máy này" there_title=other marks_rows=True only %}
 {% endwith %}
 {% endblock %}
 {% block content %}{{ block.super }}

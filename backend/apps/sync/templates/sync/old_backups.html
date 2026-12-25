@@ -2,7 +2,7 @@
 {% block content %}
 {% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
 {% if backups %}
-<p>{% if entry_id %}Chọn một bản sao lưu để so “{{ name }}” khi đó với bây giờ.{% else %}Chọn một bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu.{% endif %} Trang này chỉ để xem, không thay đổi gì. Mở một bản sao lưu mất vài giây.</p>
+<p>{% if entry_id %}Chọn một bản sao lưu để so “{{ name }}” khi đó với bây giờ.{% else %}Chọn một bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu.{% endif %} Mở một bản sao lưu mất vài giây.</p>
 <ul>
 {% for backup in backups %}
 <li><a href="{% if entry_id %}{% url 'admin:sync_old_record' backup.stamp entity entry_id %}{% else %}{% url 'admin:sync_old_backup' backup.stamp %}{% endif %}">{{ backup.local_time|date:"d/m/Y H:i" }}</a></li>

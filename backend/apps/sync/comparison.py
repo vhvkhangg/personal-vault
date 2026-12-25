@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import json
 from collections.abc import Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from enum import StrEnum
 from functools import cache, partial
 from itertools import batched
 from typing import Any, Protocol
@@ -23,11 +25,13 @@ from django.utils.text import capfirst
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import hooks
+from apps.sync.models import Conflict, is_nsfw_entry
 from apps.sync.records import entry_link, rows_of
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.clock import local_text
 from shared.money import format_amount
+from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 
 EMPTY = "—"
@@ -59,6 +63,7 @@ class ComparisonRow:
     # "<model>.<column>", or a child group's model; "" for a row that is equal or never asked.
     choice: str = ""
     follows: str = ""  # the field of the row that has the buttons; "" for that row itself
+    note: str = ""  # e.g. "(giữ như bây giờ)" on the NSFW row of an old version
 
 
 @dataclass(frozen=True)
@@ -285,6 +290,225 @@ def shown(record: Record | None, *, links: LinkNames) -> Shown:
 # the ranks shown elsewhere it would tell that a hidden one stands before it.
 STORED_PLACES = frozenset({"people.credit.position", "collection.collectionitem.position"})
 _PLACE_DIFFERS = "(khác nhau)"
+
+# Backup comparison and taking an old version back (docs/modules/sync.md → S9a, S9b).
+IN_TRASH_FIELD = f"{vault.ENTRY_ENTITY}.deleted_at"
+NSFW_FIELD = f"{vault.ENTRY_ENTITY}.nsfw"
+NOT_COUNTED = STORED_PLACES | {f"{vault.ENTRY_ENTITY}.updated_at"}
+TAKE_BACK_NEVER_ASKED = frozenset(
+    {
+        NSFW_FIELD,
+        f"{vault.ENTRY_ENTITY}.created_at",
+        f"{vault.ENTRY_ENTITY}.updated_at",
+        IN_TRASH_FIELD,
+        *STORED_PLACES,
+        "vault.currency.code",
+        "vault.currency.minor_units",
+    }
+)
+KEPT_AS_NOW = "(giữ như bây giờ)"
+
+
+class WhyNot(StrEnum):
+    """Why a record present in both a backup and here now cannot be taken back."""
+
+    CONFLICT = "conflict"
+    NSFW_THEN = "nsfw_then"
+    NSFW_THEN_IN_TRASH = "nsfw_then_in_trash"
+    NSFW_LINK_THEN = "nsfw_link_then"
+    NSFW_TAG_THEN = "nsfw_tag_then"
+    NOTHING = "nothing"
+
+
+WHY_NOT_TEXTS: dict[WhyNot, str] = {
+    WhyNot.CONFLICT: (
+        "Mục này đang có xung đột chờ bạn chọn. Giải quyết xung đột đó trước rồi hãy lấy lại."
+    ),
+    WhyNot.NSFW_THEN: (
+        "Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước rồi hãy lấy lại."
+    ),
+    WhyNot.NSFW_THEN_IN_TRASH: (
+        "Khi đó mục này là NSFW, bây giờ thì không. "
+        "Lấy nó ra khỏi thùng rác và đánh dấu NSFW trước rồi hãy lấy lại."
+    ),
+    WhyNot.NSFW_LINK_THEN: (
+        "Khi đó nó thuộc về một mục NSFW, bây giờ thì không. "
+        "Đánh dấu NSFW cho mục đó trước rồi hãy lấy lại."
+    ),
+    WhyNot.NSFW_TAG_THEN: (
+        "Khi đó tên này chỉ dùng cho mục NSFW nên không lấy lại ở đây được. "
+        "Muốn dùng lại thì tự đổi tên."
+    ),
+    WhyNot.NOTHING: "Không có gì để lấy lại.",
+}
+
+
+@sensitive_variables()
+def plain_record(record: Record) -> Record:
+    """A record of the database in the form a backup's records have."""
+    plain: Record = json.loads(json.dumps(record, default=encode))
+    return plain
+
+
+@sensitive_variables()
+def in_trash(record: Record | None) -> bool:
+    return record is not None and "entry" in record and record["entry"]["deleted_at"] is not None
+
+
+class _IdsOnly:
+    """Minimal `LinkNames` for computing choices without loading display names."""
+
+    def name_of(self, column: Field[Any, Any], value: object) -> str:
+        return str(value)
+
+    def row_of(self, column: Field[Any, Any], value: object) -> Mapping[str, Any] | None:
+        return None
+
+
+_IDS_ONLY = _IdsOnly()
+
+
+@sensitive_variables()
+def backup_rows(now: Shown, then: Shown) -> list[ComparisonRow]:
+    """One row per field for a backup beside now. Columns that do not count as a change are not
+    marked; differing askable rows get their choice (grouped with fields that belong together);
+    a differing NSFW row says it stays as it is now."""
+    absent = ShownValue(EMPTY, "")
+    on_both = bool(now) and bool(then)
+    rows = []
+    for key in sorted(now.keys() | then.keys()):
+        here, there = now.get(key, absent), then.get(key, absent)
+        differs = now.get(key) != then.get(key)
+        if key in now and key in then:  # of a record gone or new, every row differs
+            if key[1] in NOT_COUNTED:
+                differs = False
+            elif key[1] == IN_TRASH_FIELD:
+                differs = (here.text == EMPTY) != (there.text == EMPTY)
+        choice = (
+            _together(key[1])[0]
+            if on_both and differs and key[1] not in TAKE_BACK_NEVER_ASKED
+            else ""
+        )
+        note = KEPT_AS_NOW if on_both and differs and key[1] == NSFW_FIELD else ""
+        rows.append(ComparisonRow(key[0], here.text, there.text, differs, choice, note=note))
+    return _under_the_first(rows)
+
+
+@sensitive_variables()
+def backup_choices(now: Record, then: Record) -> frozenset[str]:
+    """The choices the backup record's page offers for `now` beside `then`."""
+    return choices_of(backup_rows(shown(now, links=_IDS_ONLY), shown(then, links=_IDS_ONLY)))
+
+
+@sensitive_variables()
+def lost_links(then: Record | None) -> frozenset[UUID]:
+    """The ids in `links_of(then)` that are not here now (an entry in the trash counts as here).
+    Only for callers that already asked for PRIVATE."""
+    if then is None:
+        return frozenset()
+    missing: set[UUID] = set()
+    for kind, ids in links_of(then).items():
+        if not ids:
+            continue
+        present: set[UUID] = set()
+        rows = vault.records_apart_from_nsfw(kind, mode=PrivacyMode.PRIVATE)
+        for chunk in batched(ids, 500, strict=False):
+            present.update(rows.filter(pk__in=chunk).order_by().values_list("pk", flat=True))
+        for pk in ids:
+            if pk not in present:
+                missing.add(pk)
+    return frozenset(missing)
+
+
+@sensitive_variables()
+def linked_entry_hidden_then(
+    then: Record, now: Record, then_records: Mapping[tuple[str, UUID], Record]
+) -> bool:
+    """Whether a non-entry record linked an NSFW entry in the backup and links none here now.
+    Only for callers that already asked for PRIVATE."""
+    then_entries = links_of(then).get(vault.ENTRY_ENTITY, set())
+    had_nsfw_then = False
+    for pk in then_entries:
+        if is_nsfw_entry(then_records.get((vault.ENTRY_ENTITY, pk))):
+            had_nsfw_then = True
+            break
+    if not had_nsfw_then:
+        return False
+    now_entries = links_of(now).get(vault.ENTRY_ENTITY, set())
+    if not now_entries:
+        return True
+    return not Entry._base_manager.filter(pk__in=now_entries, nsfw=True).exists()
+
+
+@sensitive_variables()
+def _tag_or_group_hidden_then(
+    entity: str, entity_id: UUID, then_records: Mapping[tuple[str, UUID], Record]
+) -> bool:
+    """Whether a tag (or a group: any of its tags) sat in the backup on an NSFW entry and on no
+    normal entry outside the trash: taking it back gives it a new rev here, which would count as a
+    name given here and show it in PUBLIC."""
+    tag_ids: set[UUID] = set()
+    if entity == vault.TAG_ENTITY:
+        tag_ids.add(entity_id)
+    else:
+        for (kind, pk), rec in then_records.items():
+            if kind == vault.TAG_ENTITY and record_id(rec["row"].get("group_id")) == entity_id:
+                tag_ids.add(pk)
+    if not tag_ids:
+        return False
+    on_nsfw = False
+    for (kind, _), rec in then_records.items():
+        if kind != vault.ENTRY_ENTITY:
+            continue
+        entry_tags = rec.get("children", {}).get("vault.entrytag", ())
+        has_tag = False
+        for row in entry_tags:
+            if record_id(row.get("tag_id")) in tag_ids:
+                has_tag = True
+                break
+        if not has_tag:
+            continue
+        if is_nsfw_entry(rec):
+            on_nsfw = True
+        elif not in_trash(rec):
+            return False
+    return on_nsfw
+
+
+@sensitive_variables()
+def take_back_check(
+    entity: str,
+    entity_id: UUID,
+    *,
+    then: Record | None,
+    now: Record | None,
+    then_records: Mapping[tuple[str, UUID], Record],
+    choices: Collection[str],
+) -> tuple[WhyNot | None, UUID | None]:
+    """The one decision on whether a record present in both a backup and here now can be taken
+    back, used by the page and again inside the write transaction. Returns `(why_not, conflict_id)`
+    (`(None, None)` when it can be taken back or when absent on either side). Only for callers
+    that already asked for PRIVATE."""
+    if then is None or now is None:
+        return None, None
+    conflict_id = (
+        Conflict.objects.filter(entity=entity, entity_id=entity_id, closed_at__isnull=True)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if conflict_id is not None:
+        return WhyNot.CONFLICT, conflict_id
+    if entity == vault.ENTRY_ENTITY:
+        if is_nsfw_entry(then) and not is_nsfw_entry(now):
+            return (WhyNot.NSFW_THEN_IN_TRASH if in_trash(now) else WhyNot.NSFW_THEN), None
+    elif entity in (vault.TAG_ENTITY, vault.TAG_GROUP_ENTITY):
+        if _tag_or_group_hidden_then(entity, entity_id, then_records):
+            return WhyNot.NSFW_TAG_THEN, None
+    elif linked_entry_hidden_then(then, now, then_records):
+        return WhyNot.NSFW_LINK_THEN, None
+    if not choices and not in_trash(now):
+        return WhyNot.NOTHING, None
+    return None, None
 
 
 @sensitive_variables()

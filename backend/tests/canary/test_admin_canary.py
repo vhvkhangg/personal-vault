@@ -31,6 +31,7 @@ from django.urls import URLPattern, URLResolver
 from apps.assistant.models import Chunk
 from apps.collection.models import Collection, CollectionItem
 from apps.fiction.models import Fiction
+from apps.fiction.services import update_fiction
 from apps.film.models import Film
 from apps.media.models import Media
 from apps.people.models import (
@@ -55,6 +56,7 @@ from apps.vault.models import ENTRY_ENTITY, Entry, SyncChange, Tag, TagGroup
 from apps.vault.selectors import NSFW_EXACT_MESSAGE
 from shared.clock import SystemClock
 from shared.ids import new_id
+from shared.privacy import PrivacyMode
 from tests.canary.factory import (
     CANARY,
     PRIVATE_EXTERNAL_ID,
@@ -262,10 +264,12 @@ def _old_records(fixtures: Fixtures) -> list[Ask]:
     hidden = Credit.objects.filter(pk__in=fixtures.private_ids).values_list("pk", flat=True)
     assert hidden
     credits = [f"people.credit/{pk}/" for pk in (*hidden, fixtures.missing_id)]
+    post = {"here_rev": str(fixtures.missing_id), "pick-fiction.fiction.review": "there"}
     return [
-        (f"{OLD}{stamp}/{record}", None)
+        (f"{OLD}{stamp}/{record}", form)
         for stamp in (BACKUP, NO_BACKUP)
         for record in (*entries, *credits)
+        for form in (None, post)
     ]
 
 
@@ -682,7 +686,23 @@ def test_with_the_pin_the_pages_of_a_backup_show_the_canary(
     unlock(owner)
     assert f"{OLD}{BACKUP}/" in _send(owner, (OLD, None))[1]
     assert CANARY in _send(owner, (f"{OLD}entry/{story.pk}/", None))[1]
-    assert CANARY in _send(owner, (f"{OLD}{BACKUP}/{ENTRY_ENTITY}/{story.pk}/", None))[1]
+    record_url = f"{OLD}{BACKUP}/{ENTRY_ENTITY}/{story.pk}/"
+    assert CANARY in _send(owner, (record_url, None))[1]
+    # Positive control of POST on sync_old_record with the PIN (refused on conflict, then taken).
+    assert CANARY in _send(owner, (record_url, {"here_rev": str(story.rev)}))[1]
+    Conflict.objects.filter(entity_id=story.pk).delete()
+    old_review = story.review
+    update_fiction(story.pk, mode=PrivacyMode.PRIVATE, now=NOW, changes={"review": "Mới"})
+    story.refresh_from_db()
+    take_form = {
+        "here_rev": str(story.rev),
+        "here_nsfw": "1",
+        "pick-fiction.fiction.review": "there",
+    }
+    status, _ = _send(owner, (record_url, take_form))
+    assert status == 302
+    story.refresh_from_db()
+    assert story.review == old_review
     _delete_private(fixtures)
     status, text = _send(owner, (f"{OLD}{BACKUP}/", {"q": CANARY}))
     assert status == 200

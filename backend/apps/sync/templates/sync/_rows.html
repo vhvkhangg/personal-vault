@@ -1,15 +1,10 @@
-{# Two versions side by side. With `can_pick` each choice has two round buttons of the form `pick-fields`, which stands elsewhere: this table is inside admin's own form. #}
-<table>
-  <thead><tr><th>Trường</th><th>{{ here_title }}</th><th>{{ there_title }}</th></tr></thead>
+{# Two versions side by side. With `can_pick` each choice has two round buttons of the form `pick-fields`, which stands elsewhere: the conflict table is inside admin's own form. #}
+<table{% if table_id %} id="{{ table_id }}"{% endif %}>
+  <thead><tr><th>Trường</th>{% if there_first %}<th>{{ there_title }}</th><th>{{ here_title }}</th>{% else %}<th>{{ here_title }}</th><th>{{ there_title }}</th>{% endif %}</tr></thead>
   <tbody>
   {% for row in rows %}
-    <tr{% if row.differs %} style="background: var(--message-warning-bg, #ffc)"{% endif %}>
-      {% if can_pick and row.choice and not row.follows %}
-      <td>{{ row.field }}</td><td><label><input type="radio" name="pick-{{ row.choice }}" value="here" form="pick-fields"{% if row.choice not in chosen_there %} checked{% endif %}> {{ row.here }}</label></td><td><label><input type="radio" name="pick-{{ row.choice }}" value="there" form="pick-fields"{% if row.choice in chosen_there %} checked{% endif %}> {{ row.there }}</label></td>
-      {% else %}
-      <td>{{ row.field }}{% if can_pick and row.follows %} (chọn cùng “{{ row.follows }}”){% endif %}</td><td>{{ row.here }}</td><td>{{ row.there }}</td>
-      {% endif %}
-    </tr>
+    {# No spaces between cells or inside them: the old-record table keeps line breaks. #}
+    <tr{% if marks_rows and row.differs %} class="differs" style="background: var(--message-warning-bg, #ffc)"{% endif %}><td>{{ row.field }}{% if label_differs and marks_rows and row.differs %} (khác){% endif %}{% if can_pick and row.follows %} (chọn cùng “{{ row.follows }}”){% endif %}{% if row.note %} {{ row.note }}{% endif %}</td>{% if can_pick and row.choice and not row.follows %}{% if there_first %}<td><label><input type="radio" name="pick-{{ row.choice }}" value="there" form="pick-fields"{% if row.choice in chosen_there %} checked{% endif %}> {{ row.there }}</label></td><td><label><input type="radio" name="pick-{{ row.choice }}" value="here" form="pick-fields"{% if row.choice not in chosen_there %} checked{% endif %}> {{ row.here }}</label></td>{% else %}<td><label><input type="radio" name="pick-{{ row.choice }}" value="here" form="pick-fields"{% if row.choice not in chosen_there %} checked{% endif %}> {{ row.here }}</label></td><td><label><input type="radio" name="pick-{{ row.choice }}" value="there" form="pick-fields"{% if row.choice in chosen_there %} checked{% endif %}> {{ row.there }}</label></td>{% endif %}{% else %}{% if there_first %}<td>{{ row.there }}</td><td>{{ row.here }}</td>{% else %}<td>{{ row.here }}</td><td>{{ row.there }}</td>{% endif %}{% endif %}</tr>
   {% endfor %}
   </tbody>
 </table>

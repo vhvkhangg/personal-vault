@@ -188,6 +188,7 @@ SYNC_TESTED_ELSEWHERE = {
     "keep_here": "test_resolve checks the outgoing resolution",
     "take_there": "test_resolve checks the outgoing resolution",
     "resolve_by_field": "test_pick_fields checks the outgoing resolution",
+    "take_back": "test_take_back checks the outgoing change",
     "restore_backup": "test_restore checks replay and the outbox",
     "restore_backup_giving_up": "test_restore checks recovery and the outbox",
     "sync_now": "test_sync_now and test_restore cover the combined flow",

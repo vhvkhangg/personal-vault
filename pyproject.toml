@@ -188,6 +188,8 @@ ignore_imports = [
     "apps.sync.comparison -> apps.sync.records",
     # An opened backup beside this machine now (PRIVATE only, refused before any read).
     "apps.sync.old_versions -> apps.sync.records",
+    # Taking an old version back reads the record here now inside its write transaction (PRIVATE only).
+    "apps.sync.services.take_back -> apps.sync.records",
     # The child process that reads a backup gives every record of it (opened in PRIVATE only).
     "apps.sync.backup_copy -> apps.sync.records",
     "apps.sync.tests.** -> apps.sync.records",

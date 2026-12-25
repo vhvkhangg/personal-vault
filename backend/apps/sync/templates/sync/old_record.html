@@ -2,25 +2,37 @@
 {% block extrastyle %}{{ block.super }}
 <style>
 #old-record td { white-space: pre-wrap; }
-#old-record .differs { background: var(--message-warning-bg, #ffc); }
 </style>
 {% endblock %}
 {% block content %}
+{% if error %}<p class="errornote" role="alert">{{ error }}</p>{% endif %}
 <h2>{{ version.kind }}: {{ version.name }}</h2>
 <p>{{ sentence }}{% if version.gone_beside %} Đi cùng nó và cũng không còn: {% for kind, count in version.gone_beside.items %}{{ kind }}: {{ count }}{% if not forloop.last %} · {% endif %}{% endfor %}.{% endif %}</p>
-<table id="old-record">
-  <thead><tr><th>Trường</th><th>Lúc {{ local_time|date:"d/m/Y H:i" }}</th><th>Bây giờ</th></tr></thead>
-  <tbody>
-  {% for row in version.rows %}
-    {# No spaces inside a cell: they would show. #}
-    <tr{% if marks_rows and row.differs %} class="differs"{% endif %}><td>{{ row.field }}{% if marks_rows and row.differs %} (khác){% endif %}</td><td>{{ row.there }}</td><td>{{ row.here }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
+{% include "sync/_rows.html" with rows=version.rows can_pick=version.can_take_back chosen_there=chosen_there here_title="Bây giờ" there_title=then_title there_first=True marks_rows=marks_rows label_differs=True table_id="old-record" only %}
+{% if is_gone %}
 {% if version.lost_nsfw_mark %}
-<p>{% if is_gone %}Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới.{% else %}Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước khi chép nội dung cũ vào.{% endif %}</p>
+<p>Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới.</p>
 {% endif %}
-<p>Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào {% if is_gone %}một mục mới{% else %}mục đang có{% endif %}.</p>
+<p>Mục đã mất thì chỉ xem được. Muốn dùng lại nội dung cũ, hãy chép nó vào một mục mới.</p>
+{% elif version.can_take_back %}
+{% if version.is_in_trash %}
+<p>Lấy lại thì mục này ra khỏi thùng rác.</p>
+{% endif %}
+{% if version.has_lost_links %}
+<p>Những gì ghi “(đã mất)” không lấy lại được: chỗ đó sẽ để trống.</p>
+{% endif %}
+{% if has_choices %}
+<p>Dòng nào chọn “Bây giờ” thì giữ như đang có.</p>
+{% endif %}
+<form method="post" id="pick-fields" action="{{ request.path }}">{% csrf_token %}
+<input type="hidden" name="here_rev" value="{{ version.rev }}">
+<input type="hidden" name="here_nsfw" value="{{ version.is_nsfw|yesno:'1,' }}">
+<input type="hidden" name="here_lost" value="{{ here_lost }}">
+<div class="submit-row"><input type="submit" value="Lấy lại"></div>
+</form>
+{% elif why_not_text %}
+<p>{{ why_not_text }}{% if version.conflict_id %} <a href="{% url 'admin:sync_conflict_change' version.conflict_id %}">Mở xung đột</a>{% endif %}</p>
+{% endif %}
 <ul>
 {% if own_page %}<li><a href="{{ own_page }}">Mở mục này</a></li>{% endif %}
 <li><a href="{% if entry_id %}{% url 'admin:sync_old_entry' entry_id %}{% else %}{% url 'admin:sync_old' %}{% endif %}">Chọn bản sao lưu khác</a></li>

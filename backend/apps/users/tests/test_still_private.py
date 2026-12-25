@@ -28,7 +28,7 @@ from django.http import (
 )
 from django.template import engines
 from django.template.response import TemplateResponse
-from django.test import Client
+from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
 from django.urls import include, path
 from pytest_django.fixtures import Settings
@@ -37,7 +37,7 @@ from apps.collection.tests.factories import make_collection
 from apps.fiction.models import Fiction, FictionFormat
 from apps.users import selectors, services
 from apps.users.middleware import PASSIVE_HEADER
-from shared.privacy import PrivacyMode, handle_as_public, request_mode
+from shared.privacy import PrivacyMode, handle_as_public, request_mode, still_private
 from tests.helpers import (
     OWNER_PASSWORD,
     OWNER_USERNAME,
@@ -658,3 +658,22 @@ def test_after_a_new_password_the_owner_is_still_logged_in(
 def test_the_address_of_the_pin_page() -> None:
     assert services.pin_page_address() == PIN_PAGE
     assert services.pin_page_address(X) == f"{PIN_PAGE}?{urlencode({'next': X})}"
+
+
+def test_still_private_helper_is_false_without_the_middleware(
+    owner: Client, clock: FakeClock
+) -> None:
+    assert still_private(RequestFactory().get("/")) is False
+    assert still_private(object()) is False
+
+    seen: list[bool] = []
+
+    def check(request: HttpRequest) -> HttpResponse:
+        seen.append(still_private(request))
+        lock_in_another_tab(owner)
+        seen.append(still_private(request))
+        return HttpResponse("ok")
+
+    _StandIn.view = check
+    assert owner.get(X).status_code == 302
+    assert seen == [True, False]

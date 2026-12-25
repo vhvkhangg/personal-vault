@@ -22,7 +22,14 @@ from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import patch_cache_control
 
 from apps.users import selectors, services
-from shared.privacy import NSFW_ONLY_ATTR, REQUEST_MODE_ATTR, PrivacyMode, request_mode
+from shared.privacy import (
+    NSFW_ONLY_ATTR,
+    REQUEST_MODE_ATTR,
+    STILL_PRIVATE_ATTR,
+    PrivacyMode,
+    request_mode,
+    still_private,
+)
 
 PASSIVE_HEADER = "X-PV-Passive"
 API_PATH = "/api/"
@@ -115,6 +122,14 @@ class PrivacyModeMiddleware:
         mode = PrivacyMode.PUBLIC if normal_api else session_mode
         setattr(request, REQUEST_MODE_ATTR, mode)
         setattr(request, NSFW_ONLY_ATTR, in_section)
+        setattr(
+            request,
+            STILL_PRIVATE_ATTR,
+            lambda: (
+                request_mode(request) is PrivacyMode.PRIVATE
+                and services.is_still_private(request.session, now=services.clock.now())
+            ),
+        )
 
         own_key = request.session.session_key
         response = self.get_response(request)
@@ -127,7 +142,7 @@ class PrivacyModeMiddleware:
             return response
         if response.streaming:
             raise TypeError("a streaming answer is made after the PIN was asked about")
-        if services.is_still_private(request.session, now=services.clock.now()):
+        if still_private(request):
             return response
         # The renewed CSRF cookie would tell that the dropped page had a form.
         request.META.pop("CSRF_COOKIE_NEEDS_UPDATE", None)

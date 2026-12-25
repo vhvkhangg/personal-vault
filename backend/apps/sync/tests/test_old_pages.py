@@ -72,22 +72,19 @@ LIST = f"{OLD}{STAMP}/"
 PIN_PAGE = "/privacy/unlock/"
 
 INTRO = (
-    "Chọn một bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu. Trang này chỉ để xem, không "
-    "thay đổi gì. Mở một bản sao lưu mất vài giây."
+    "Chọn một bản sao lưu để xem dữ liệu khi đó khác bây giờ ở đâu. "
+    "Mở một bản sao lưu mất vài giây."
 )
 INTRO_OF_MEO = (
-    "Chọn một bản sao lưu để so “Mèo” khi đó với bây giờ. Trang này chỉ để xem, không thay đổi gì. "
-    "Mở một bản sao lưu mất vài giây."
+    "Chọn một bản sao lưu để so “Mèo” khi đó với bây giờ. Mở một bản sao lưu mất vài giây."
 )
 NO_BACKUP = "Máy này chưa có bản sao lưu nào. Bấm “Sao lưu ngay” ở trang Đồng bộ."
 NOTHING_DIFFERS = "Không có gì khác: mọi thứ khi đó vẫn còn nguyên."
 NOTHING_FOUND = "Không có mục nào tên như vậy trong các mục đã mất hoặc đã đổi."
-ONLY_TO_LOOK = "Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào mục đang có."
-ONLY_TO_LOOK_GONE = "Trang này chỉ để xem. Muốn dùng lại nội dung cũ, hãy chép nó vào một mục mới."
-WAS_NSFW = (
-    "Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước khi chép nội dung cũ "
-    "vào."
+ONLY_TO_LOOK_GONE = (
+    "Mục đã mất thì chỉ xem được. Muốn dùng lại nội dung cũ, hãy chép nó vào một mục mới."
 )
+WAS_NSFW = "Khi đó mục này là NSFW, bây giờ thì không. Đánh dấu NSFW cho nó trước rồi hãy lấy lại."
 WAS_NSFW_GONE = "Khi đó mục này là NSFW: nhớ đánh dấu NSFW cho mục mới."
 
 
@@ -407,11 +404,12 @@ def test_a_changed_record_side_by_side(desktop: Desktop, owner: Client) -> None:
     assert "Truyện: Mèo" in words
     assert "Các dòng tô màu là chỗ khác nhau." in words
     assert "Trường Lúc 20/12/2026 08:15 Bây giờ" in words
-    assert ONLY_TO_LOOK in words
+    assert "chỉ để xem" not in words
     # Line breaks as they are, in a cell that keeps them; the older one stands first.
-    assert "<td>Dòng một\n  Dòng &lt;b&gt;hai&lt;/b&gt;</td><td>Mới</td>" in body
+    assert "Dòng một\n  Dòng &lt;b&gt;hai&lt;/b&gt;</label></td><td><label>" in body
+    assert "> Mới</label></td>" in body
     assert re.search(r"white-space:\s*pre-wrap", body)
-    [marked] = re.findall(r'<tr class="differs">(.*?)</tr>', body, re.DOTALL)
+    [marked] = re.findall(r'<tr class="differs"[^>]*>(.*?)</tr>', body, re.DOTALL)
     assert _plain(marked).startswith("Nhận xét (khác) Dòng một")  # not by colour alone
     assert body.count("(khác)") == 1
     links = _links(body)
@@ -440,7 +438,6 @@ def test_a_gone_record_with_others_beside_it(desktop: Desktop, owner: Client) ->
         "Người tham gia: 2."
     ) in words
     assert ONLY_TO_LOOK_GONE in words
-    assert ONLY_TO_LOOK not in words
     assert WAS_NSFW_GONE not in words
     links = _links(body)
     assert "Mở mục này" not in links
@@ -463,7 +460,8 @@ def test_a_record_in_the_trash_now(desktop: Desktop, owner: Client) -> None:
     vault.trash_entry(story.pk, mode=PRIVATE, now=LATER)
     body = _body(owner, _record(story.pk))
     assert "Mục này đang ở trong thùng rác." in _words(body)
-    assert ONLY_TO_LOOK in _words(body)
+    assert "Lấy lại thì mục này ra khỏi thùng rác." in _words(body)
+    assert "chỉ để xem" not in _words(body)
     assert "Mở mục này" not in _links(body)
     assert _links(body)["Chọn bản sao lưu khác"] == f"{OLD}entry/{story.pk}/"
 
@@ -527,7 +525,9 @@ def test_it_had_the_nsfw_mark_then(desktop: Desktop, owner: Client, gone: bool) 
         vault.set_nsfw(story.pk, mode=PRIVATE, nsfw=False, now=LATER)
     words = _words(_body(owner, _record(story.pk)))
     text, other = (WAS_NSFW_GONE, WAS_NSFW) if gone else (WAS_NSFW, WAS_NSFW_GONE)
-    assert words.index(text) < words.index("Trang này chỉ để xem.")
+    assert text in words
+    if gone:
+        assert words.index(text) < words.index(ONLY_TO_LOOK_GONE)
     assert other not in words
 
 
@@ -671,7 +671,8 @@ def test_a_search_that_fails_says_so_there_too(desktop: Desktop, owner: Client) 
 
 
 def _asks(story: UUID) -> list[tuple[str, dict[str, str] | None]]:
-    """Every page and the search; each also with an entry, a record and a backup nobody has."""
+    """Every page, the search and a record POST; each also with an entry, a record and a backup
+    nobody has."""
     return [
         (OLD, None),
         (f"{OLD}entry/{story}/", None),
@@ -681,6 +682,7 @@ def _asks(story: UUID) -> list[tuple[str, dict[str, str] | None]]:
         (f"{OLD}20200101-000000/", None),
         (f"{OLD}nothing/", {"q": CANARY}),
         (_record(story), None),
+        (_record(story), {"here_rev": str(uuid4()), "pick-fiction.fiction.review": "there"}),
         (_record(uuid4()), None),
         (_record(uuid4(), "users.user"), None),
         (f"{OLD}20200101-000000/{ENTRY_ENTITY}/{story}/", None),
@@ -955,7 +957,7 @@ def test_the_report_of_a_template_that_fails_hides_the_values(
 def test_a_page_is_not_changed_by_being_looked_at(desktop: Desktop, owner: Client) -> None:
     story = make_fiction("Mèo")
     desktop.back_up()
-    for url in (OLD, f"{OLD}entry/{story.pk}/", _record(story.pk)):
+    for url in (OLD, f"{OLD}entry/{story.pk}/"):
         assert owner.post(url).status_code == 405
 
 

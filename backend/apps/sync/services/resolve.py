@@ -14,7 +14,7 @@ their locals from Django's error reports. Logs and errors carry ids and fixed te
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -137,6 +137,26 @@ class Side(StrEnum):
 
 
 @dataclass(frozen=True)
+class WriteErrors:
+    """Domain errors a record write maps replica and database refusals to."""
+
+    refused: type[Exception]
+    missing_link: type[Exception]
+    deleted_link: type[Exception]
+    clash: type[Exception]
+    rule: Callable[[vault_selectors.VaultError], Exception]
+
+
+_RESOLVE_ERRORS = WriteErrors(
+    refused=IncomingRefused,
+    missing_link=TakeMissingLink,
+    deleted_link=TakeLinkDeleted,
+    clash=TakeClash,
+    rule=FieldsRefused,
+)
+
+
+@dataclass(frozen=True)
 class Seen:
     """What the conflict page showed: this machine's rev (None: absent), the incoming one, the
     digest of new-here records a delete would remove, and whether this machine's version had
@@ -207,18 +227,6 @@ def _absent_took(entity: str, entity_id: UUID) -> list[dict[str, str]]:
             applied.took if applied is not None else None,
         )
     )
-
-
-@sensitive_variables()
-def _prepared(found: _Open, record: dict[str, Any]) -> Prepared:
-    """The other machine's version, or one mixed on it, as rows (it was checked on arrival;
-    only a later app change can refuse it now)."""
-    conflict = found.conflict
-    try:
-        return prepare_received(conflict.entity, conflict.entity_id, found.incoming_rev,
-                                record, current_shapes())  # fmt: skip
-    except RefusedRecord:
-        raise IncomingRefused from None
 
 
 @sensitive_variables()
@@ -349,16 +357,21 @@ def _write_mixed(
 ) -> list[str]:
     if "entry" in record:
         record["entry"]["updated_at"] = now
-    prepared = _with_links_here(_prepared(found, record))
-    entry, notes = prepared.rows[0], list[str]()
-    try:
-        check_edited(prepared, mode=mode, now=now)
+    conflict = found.conflict
+    prepared = prepare_with_links(
+        conflict.entity, conflict.entity_id, found.incoming_rev, record, errors=_RESOLVE_ERRORS
+    )
+
+    def _follow_mark(ready: Prepared) -> list[str]:
+        entry = ready.rows[0]
         if isinstance(entry, Entry):
-            notes = vault.follow_new_mark(entry.pk, mode=mode, nsfw=entry.nsfw)
-    except vault_selectors.VaultError as refused:
-        raise FieldsRefused(refused) from None
+            return vault.follow_new_mark(entry.pk, mode=mode, nsfw=entry.nsfw)
+        return []
+
     rev = new_id()
-    _write(prepared, rev=rev)
+    notes = write_with_checks(
+        prepared, rev=rev, mode=mode, now=now, errors=_RESOLVE_ERRORS, after_check=_follow_mark
+    )
     _finish(found, rev=rev, operation=SyncOperation.UPSERT, how=ConflictClosed.CHOSEN_BY_FIELD,
             now=now)  # fmt: skip
     _remember_applied(found)
@@ -408,12 +421,31 @@ def _write_there(found: _Open, *, rev: UUID) -> None:
         # own: once the delete has reached the other machine, bringing it back there
         # sends those links again (apply → resend_dependents).
         raise TakeDeleteNotSent
-    _write(_with_links_here(_prepared(found, found.incoming["record"])), rev=rev)
+    prepared = prepare_with_links(
+        conflict.entity,
+        conflict.entity_id,
+        found.incoming_rev,
+        found.incoming["record"],
+        errors=_RESOLVE_ERRORS,
+    )
+    save_chosen(prepared, rev=rev, clash=TakeClash)
 
 
 @sensitive_variables()
-def _with_links_here(prepared: Prepared) -> Prepared:
-    """The version without its links to what was deleted here; refused while one is not here."""
+def prepare_with_links(
+    entity: str,
+    entity_id: UUID,
+    rev: UUID,
+    record: dict[str, Any],
+    *,
+    errors: WriteErrors,
+) -> Prepared:
+    """Turn `record` into unsaved rows, cutting links known as deleted here and refusing
+    missing or required-deleted links with `errors`."""
+    try:
+        prepared = prepare_received(entity, entity_id, rev, record, current_shapes())
+    except RefusedRecord:
+        raise errors.refused from None
     missing = frozenset(link for link in prepared.links if not link_exists(link))
     if not missing:
         return prepared
@@ -424,19 +456,41 @@ def _with_links_here(prepared: Prepared) -> Prepared:
         if (link.entity, link.pk) not in waiting and deleted_here(link.entity, link.pk)
     )
     if missing - deleted:
-        raise TakeMissingLink
+        raise errors.missing_link
     # Deleted here: that delete reaches the other machine and cascades there, so the
     # version taken is the one that will remain.
     cut = without_links(prepared, deleted)
     if cut is None:
-        raise TakeLinkDeleted
+        raise errors.deleted_link
     return cut
 
 
 @sensitive_variables()
-def _write(prepared: Prepared, *, rev: UUID) -> None:
+def save_chosen(prepared: Prepared, *, rev: UUID, clash: type[Exception]) -> None:
     try:
         with transaction.atomic():
             write_chosen(prepared, rev=rev)
     except IntegrityError, ProtectedError, RestrictedError:
-        raise TakeClash from None
+        raise clash from None
+
+
+@sensitive_variables()
+def write_with_checks(
+    prepared: Prepared,
+    *,
+    rev: UUID,
+    mode: PrivacyMode,
+    now: datetime,
+    errors: WriteErrors,
+    after_check: Callable[[Prepared], list[str]] | None = None,
+) -> list[str]:
+    """Run the modules' own edit checks (and optional hook) before writing `prepared` with `rev`."""
+    notes: list[str] = []
+    try:
+        check_edited(prepared, mode=mode, now=now)
+        if after_check is not None:
+            notes = after_check(prepared)
+    except vault_selectors.VaultError as refused:
+        raise errors.rule(refused) from None
+    save_chosen(prepared, rev=rev, clash=errors.clash)
+    return notes
