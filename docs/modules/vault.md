@@ -839,12 +839,13 @@ time): the page asks "Xóa hẳn các mục này? Chúng không vào Thùng rác
 none is deleted; the same page comes back with the newest version of those still there and a new token, and says
 "Có mục đã chọn đã thay đổi hoặc không còn (đồng bộ hoặc tab khác) sau khi trang xóa mở ra, nên chưa xóa gì. Đây
 là bản mới nhất: xem lại, rồi xác nhận lần nữa nếu vẫn muốn xóa." When none is left, the list opens and says
-"Các mục đã chọn không còn nữa, nên không có gì để xóa." One token, all or nothing, was chosen over a token per
+"Các mục đã chọn không còn nữa, nên không có gì để xóa." More than 1,000 at once: "Mỗi lần xóa được tối đa 1.000
+mục, nên chưa xóa gì. Chọn ít hơn rồi làm lại." (the form would pass the limit of fields in one request). One token, all or nothing, was chosen over a token per
 row (which would delete some and leave the owner to find out which) and over deleting one at a time (tedious for
 wrong ledger entries).
 
 - What cannot be deleted (a tag group with tags, a category in use, an entry of a closed wallet) is refused with
-  its own reason, as before.
+  its own reason, as before. An entry that was also changed meanwhile, deleted alone, opens first; pressing Xóa again gives the reason.
 - PUBLIC mode: a hidden record answers like a missing one, alone and among several; the texts are fixed, with no
   name and no count of what is not shown.
 - Pictures have no such check: a picture never changes once added, so the one the owner saw is the one deleted;
