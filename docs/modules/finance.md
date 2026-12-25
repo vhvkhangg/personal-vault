@@ -982,13 +982,14 @@ deletes another half before they synced. Any other entry has "Xóa", the usual d
 - **Wallet list**: a column "Đối chiếu" after "Số dư": "Khớp đến 25/12/2026", "Lệch 50 000 VND (25/12/2026)" (the amount without a sign), or "Đối chiếu" when there is none; always the link to the page.
   It shows the newest check that can be compared. The wallet's change page has the same link.
 - **Page** `wallet/<id>/checks/`, title "Đối chiếu ví": the wallet's name and today's balance in the app, the form, the result of the newest check, then "Các lần đối chiếu" (Ngày · Số dư thực tế · Kết quả;
-  each opens `wallet/<id>/checks/<check_id>/`, the same page with that check's result). Saving leads to the new check's page.
+  each opens `wallet/<id>/checks/<check_id>/`, the same page with that check's result). Saving leads to the new check's page; a refused form shows no result, so its delete button never stands beside another check than the one that was open.
 - **Form**: Ngày (today) · Số dư thực tế · "Đối chiếu". Help texts: "Ngày bạn xem số dư. Không sau hôm nay."; "Số ngân hàng đang hiện, hoặc tiền mặt đếm được, ví dụ 1500000 (VND), 12.34
   (USD). Thẻ tín dụng hay khoản nợ: số âm, ví dụ -2000000 khi còn nợ 2 triệu. Không dùng dấu ngăn hàng nghìn."
 - **Result**: the date, both figures (one when they agree) and the text of the table below; when off, the hints, then the transactions, newest first (Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · Thao tác), at most 200 with
   a link to the wallet's ledger for the rest (hints look at all). The hints are the same table with the column "Gợi ý". "Sửa", "Xóa" and "Ghi khoản còn thiếu" come back to this check once saved or deleted.
 - **"Ghi khoản còn thiếu"** opens the usual add form: this wallet, Thu when *d* > 0, Chi when *d* < 0, the amount, the check's date. The address carries the check's id, never the amount. Nothing is saved until the owner saves. Not shown for a closed wallet, nor when an entry of the check's own day was entered after it (below).
-  Saving that form when the check agrees meanwhile (a second press, or a sync that brought the missing entry) is refused.
+  Saving that form when the difference is no longer the one it was opened with (a second press, or a sync that brought the missing entry) is refused.
+  "Lưu và thêm mới" leads to the form with what is still missing, or to an empty one when the check agrees.
 - **"Xóa lần đối chiếu này"**: a button on the result, at once (two numbers, quick to type again).
 
 | Case | Text |
@@ -996,6 +997,7 @@ deletes another half before they synced. Any other entry has "Xóa", the usual d
 | Agrees | Khớp. |
 | Agrees, with later entries of that day | Giao dịch cùng ngày ghi sau lúc khớp (then the list) |
 | The add form, the check agrees meanwhile | Lần đối chiếu này đã khớp nên chưa ghi gì: có thể khoản này vừa được ghi hoặc đồng bộ về. Vẫn muốn ghi thì vào Giao dịch → Thêm. |
+| The add form, still off but by another amount | Số lệch đã thay đổi sau khi trang này mở ra nên chưa ghi gì: có thể khoản này vừa được ghi hoặc đồng bộ về. Mở lại lần đối chiếu để xem số lệch mới. |
 | *d* > 0 | Thực tế nhiều hơn app 250 000 VND: có thể thiếu một khoản thu, hoặc một khoản chi bị ghi thừa. |
 | *d* < 0 | Thực tế ít hơn app 37 000 VND: có thể thiếu một khoản chi, hoặc một khoản thu bị ghi thừa. |
 | Under both | Dùng hai máy thì đồng bộ cả hai trước: máy kia có thể còn giao dịch chưa gửi. |
@@ -1012,7 +1014,7 @@ deletes another half before they synced. Any other entry has "Xóa", the usual d
 | No check yet | Chưa đối chiếu lần nào. |
 | Deleted | Đã xóa lần đối chiếu. |
 | Balance missing or badly typed (`InvalidWalletAmount`), too large (`FinanceAmountOutOfRange`) | the texts of Slice 1 |
-| `InvalidCheckDate` (after today, or not a date) | Ngày đối chiếu không được sau hôm nay. |
+| `InvalidCheckDate` (after today) | Ngày đối chiếu không được sau hôm nay. A date the form cannot read keeps Django's "Nhập một ngày hợp lệ." |
 | `CheckBeforeWalletStart` | Ngày đối chiếu không được trước ngày bắt đầu của ví. Chọn ngày sau, hoặc sửa ngày bắt đầu của ví. |
 | `WalletCheckNotFound` | Không tìm thấy. |
 
