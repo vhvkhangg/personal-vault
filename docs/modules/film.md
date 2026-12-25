@@ -40,10 +40,9 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
     `first..last` of that season that are missing (at most 500 at once); a running
     series gets more later.
   - `update_episode(episode_id, *, mode, now, changes)`: `title`, `watched`,
-    `watched_on`. Marking watched sets `watched_on` to today (Vietnam time) unless one
-    is given; unmarking clears it.
-  - `mark_watched_up_to(film_id, *, mode, now, season, number)`: every episode before it
-    (earlier seasons, and this season up to `number`) becomes watched, today if unset.
+    `watched_on`. The dates: Unknown watch date, below.
+  - `mark_watched_up_to(film_id, *, mode, now, season, number, watched_on=None)`: every
+    episode before it (earlier seasons, and this season up to `number`) becomes watched.
   - `remove_episode(episode_id, *, mode, now)`.
 - `progress` stays the owner's own text; it is never overwritten from the episodes.
 - Names, tags, rating, favourite, the NSFW mark and the trash: the vault endpoints
@@ -61,9 +60,45 @@ only and shows the episodes read-only (episodes and watched per season).
 |:---|:---|:---|
 | GET | `/api/film/{id}/episodes` | The film's episodes in order |
 | POST | `/api/film/{id}/episodes` | Add episodes `{season, first, last}` |
-| POST | `/api/film/{id}/episodes/watched-up-to` | `{season, number}` |
+| POST | `/api/film/{id}/episodes/watched-up-to` | `{season, number, watched_on}`; no date = unknown |
 | PATCH | `/api/episodes/{episode_id}` | `title`, `watched`, `watched_on` |
 | DELETE | `/api/episodes/{episode_id}` | Remove one |
+
+## Unknown watch date
+An episode can be watched with no date: `watched` true and `watched_on` empty means the owner
+watched it and does not know when. The app never makes a date up.
+
+**How the owner uses it**
+1. *Just watched one.* Ticks "Tập 5" on 25/12/2026: the date is 25/12/2026, nothing to type.
+2. *Watched it long ago.* Ticks "Tập 5" and chooses "Không rõ ngày": watched, no date.
+3. *Catching up.* "Đã xem tới tập 12" of season 2: season 1 and the first 12 episodes become
+   watched with no date. Episodes watched before keep what they had, a date or none.
+4. *Twelve in one day.* The same with the date 20/12/2026: every episode it newly marks gets it.
+5. *A wrong date.* Empties the date of a watched episode: it stays watched, with no date.
+
+**Rules**
+- `update_episode`: an episode that goes from unwatched to watched with no `watched_on` key gets
+  today (Vietnam time); `watched_on: null` keeps it empty. On an episode already watched,
+  `null` empties the date and a missing key leaves it alone: a new title, or `watched: true`
+  sent again, never dates it. Unmarking clears the date; a date on an unwatched episode is
+  refused as before.
+- `mark_watched_up_to`: the newly marked episodes get `watched_on`, empty when it is not given;
+  those already watched are not touched, one without a date included.
+- One tick means "just now", many at once usually mean "some time before now": hence the two
+  defaults.
+- The film's admin page says how many have no date: "Mùa 1: 12 tập, đã xem 10 (4 tập không rõ
+  ngày)"; without any, as before: "Mùa 1: 12 tập, đã xem 10". Counted by the same selector, so
+  a hidden film shows nothing in PUBLIC mode.
+- Nothing else reads the date: the export and the counts use the mark only, an import has no
+  episodes, the assistant does not read them. The column was empty-able from the start, so
+  there is no migration and the sync format stays; the pages that compare versions show an
+  empty date as "—".
+
+**Not included**: ticking episodes in the admin (they wait for the UI, as before), a date known
+only to the month or year, watch dates of a film without episodes (reading and watching runs).
+
+**Tests**: each rule above, in the service and once through the API; the admin line with and
+without unknown dates; an undated watched episode reaches the other machine as it is.
 
 ## Privacy notes
 The same as fiction: every read through `entry_rows` / `get_entry`. Episodes are child
@@ -75,7 +110,7 @@ progress, a trashed one) with the canary in names, review and episode titles; pr
 ## Tests (written first)
 Create and update (formats, styles); the shared Work rules still hold for films
 (a film cannot drop one); episodes (add a range, skip existing, the 500 cap, mark and
-unmark with today's date, watched up to across seasons, remove, counts); filters and
+unmark, watched up to across seasons, remove, counts); filters and
 tags; hidden and trashed → 404 on every
 endpoint; search by review; admin through services and trash on
 delete; canary over every endpoint; hypothesis property for the list filters.
@@ -87,5 +122,9 @@ delete; canary over every endpoint; hypothesis property for the list filters.
 Decisions (owner, 2026-11-26): formats Phim lẻ, Phim bộ, Khác; style (Hình thức)
 Người đóng / Hoạt hình / Khác instead of an "animated" box; an episode list with watched
 marks in this slice (counts come from it); `progress` never overwritten; episode titles
-not searched; marking watched sets today's date, editable; cast as free text until
+not searched; marking one watched sets today's date, editable; cast as free text until
 Phase 4; the "adapted from" link with Phase 4.
+
+Decisions (owner, 2026-12-25): "đã xem tới tập N" with no date means no known date; one tick still
+means today; ticking episodes in the admin waits for the UI; a date known only to the year is
+asked again with the reading and watching runs.
