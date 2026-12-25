@@ -16,4 +16,4 @@ All tables, including child and reference tables, use
 ## Consequences
 - Records keep their id across machines; sync needs no id mapping.
 - Ids encode creation time (millisecond precision); acceptable for a single-user app.
-- Sync revisions (`rev`) use the same generator.
+- Sync revisions (`rev`) use the same generator, but for one computed from the rev before it (`shared.ids.next_rev`, [sync.md](../modules/sync.md) → Slice 1).

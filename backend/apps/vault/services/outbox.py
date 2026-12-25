@@ -142,10 +142,14 @@ def insert_record(row: SyncedRow) -> None:
 
 
 @transaction.atomic
-def save_record(row: SyncedRow, *, fields: Iterable[str]) -> None:
-    """Save changed `fields` of a synced row (not an entry) with a new rev, and record it."""
+def save_record(row: SyncedRow, *, fields: Iterable[str], rev: UUID | None = None) -> None:
+    """Save changed `fields` of a synced row (not an entry) with a new rev, and record it.
+
+    `rev` is only for a deterministic rev from `shared.ids.next_rev`, never for an ordinary
+    edit: sync treats two records with the same rev as equal.
+    """
     base = row.rev
-    row.rev = new_id()
+    row.rev = new_id() if rev is None else rev
     row.save(update_fields=[*fields, "rev"])
     record_change(entity_of(row), row.pk, base_rev=base, rev=row.rev)
 

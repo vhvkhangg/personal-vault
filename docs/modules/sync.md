@@ -62,6 +62,9 @@ One recorder in `vault.services` (Pattern: Unit of Work, inside the caller's tra
   `delete_record(row)` give the row a new rev (or a tombstone), save or delete it and
   record the change; the tag, platform, relationship, credit and reference services call
   them instead of `save()` and `delete()`. A save that changes nothing records nothing.
+- A change whose result depends on nothing but the version before it (the mark "không trùng" of a ledger entry; the row kept when its duplicate is deleted) computes its rev from that version's rev
+  (`shared.ids.next_rev`): done on both machines before they synced, it is one version, not a conflict between equal rows. The name given to
+  it says everything else the change depends on, such as the id of the deleted row; without that, two different changes would pass for one. Every other write takes a new id.
 - Deletes: `record_tombstone(entity, id, base_rev)` before the row goes:
   `purge_entry`, `empty_trash` (one tombstone per entry: it collects the ids first),
   `delete_tag`, `delete_group`, `remove_relationship`, `remove_credit`. Rows that go with
