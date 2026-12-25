@@ -76,6 +76,18 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   rồi thêm lại.
 - Xóa một giao dịch là xóa hẳn, không vào thùng rác.
 
+### Giao dịch có thể bị ghi hai lần
+
+- Ở **Tài chính → Giao dịch**, nút **Có thể trùng (3)** cho biết có mấy nhóm cần xem. Mỗi nhóm là các giao dịch cùng ví, cùng
+  số tiền, cùng là tiền ra hoặc cùng là tiền vào, cách nhau không quá 3 ngày. Cột **Nhập lúc** cho biết từng dòng được ghi khi nào.
+- Ghi hai lần thật: bấm **Xóa** ở dòng thừa. Xóa xong app quay lại danh sách này.
+- Đúng là hai lần khác nhau (cà phê mỗi sáng): bấm **Không trùng**, nhóm đó không hiện lại nữa. Bấm nhầm thì mở một giao
+  dịch trong nhóm, bỏ chọn **Không trùng** rồi lưu.
+- Chuyển tiền cũng được so: rút 2 triệu ghi một lần là Chuyển tiền, một lần là Chi từ cùng ví thì hiện thành một nhóm.
+- Sửa loại, ví, số tiền hay ngày của một giao dịch thì dấu **Không trùng** của nó mất, app xem lại từ đầu.
+- App chỉ liệt kê, không tự xóa hay gộp. Hai máy chưa đồng bộ mà mỗi máy xóa một dòng khác nhau của
+  cùng một nhóm thì sau khi đồng bộ app báo xung đột để anh chọn, không mất dòng nào.
+
 ### Báo cáo tháng
 
 - Vào **Tài chính → Giao dịch → Báo cáo tháng** (có cả nút ở danh sách Ví). Chọn

@@ -842,7 +842,8 @@ group again. The app never deletes or merges by itself.
   kind of record; the sync format stays (a machine with an older app asks to be updated first, as after any migration).
 - It answers for the transaction as it was: when its type, a wallet, an amount or the date changes to another value, the mark goes, even if
   the same save sends it. A new note or category keeps it.
-- Known limit: two pairs marked separately on two machines before they synced stay hidden, although the four now lie near each other.
+- The same mark given on both machines before they synced is one version, not a conflict: its new rev is computed from the rev before it ([sync.md](sync.md) → Slice 1).
+- Known limits: after restoring an old backup, an entry marked on both machines and then edited on one can show as a conflict although nothing is missing. Two pairs marked separately on two machines before they synced stay hidden, although the four now lie near each other.
   Choosing per field in a conflict takes the mark together with type, wallet and amounts, not with the date.
 
 ### Reads and writes
@@ -856,17 +857,23 @@ group again. The app never deletes or merges by itself.
 | GET | `/api/ledger/duplicates` | `[{entries: […]}]`, each entry as in `/api/ledger` |
 | POST | `/api/ledger/not-duplicates` | `{entries: [ids]}` → 204; 404 when one is missing |
 
-An entry in the API gains `not_duplicate`; PATCH takes it.
+An entry in the API gains `not_duplicate`. A client marks with the POST above (it is what makes the same mark on two machines one version) and unticks with PATCH.
 
 ### Admin
 - **Button** on the ledger list, left of "Báo cáo tháng": "Có thể trùng (3)", the number of groups; "Có thể trùng" when there is none.
 - **Page** `ledgerentry/duplicates/`, title "Giao dịch có thể trùng". On top: "Các giao dịch cùng ví, cùng số tiền, cùng là tiền ra
   hoặc cùng là tiền vào, cách nhau không quá 3 ngày. App chỉ liệt kê, không tự xóa hay gộp. Ghi hai lần thì bấm “Xóa” ở dòng thừa. Đúng là
   hai lần khác nhau thì bấm “Không trùng”: nhóm đó không hiện lại nữa."
-- **Each group** is a table: Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · "Sửa", "Xóa"; under it the button "Không trùng". "Nhập
+- **Each group** is a table: Ngày · Loại · Ví · Danh mục · Số tiền · Ghi chú · Nhập lúc · Thao tác ("Sửa", "Xóa"); under it the button "Không trùng". "Nhập
   lúc" ("25/12/2026 19:40", Vietnam time) comes from the id, which holds the moment it was made. A date that another row
   of the group has too reads "25/12/2026 (cùng ngày)".
-- "Xóa" is the existing delete page with its check for a newer version; after deleting, this list opens again, not the ledger.
+- "Xóa" is the existing delete page with its check for a newer version; after deleting, this list opens again, not the ledger. When the group
+  is no longer the one the list showed (the other row was deleted or changed meanwhile), nothing is deleted and the list opens with the newest version.
+- A delete from this page also gives the rows that pair with the deleted one a new version (`services.delete_duplicate_entry`): when the desktop deletes one half of a pair and the
+  laptop the other before they synced, the sync shows conflicts instead of losing both. The API's DELETE is the ordinary one until the UI needs this.
+  Two different deletes in one group can also make a conflict on a row they both kept: one click too many is accepted.
+  Known limit: in a chain (the same amount on days 1, 3, 5 and 7) gone through from opposite ends on two machines before a sync, the rows in the middle show as conflicts, but a row
+  more than 3 days from everything the other machine deleted goes as that delete says, without a conflict of its own.
 - "Không trùng" carries a token of the rows shown. When one of them changed or is gone, nothing is marked and the list opens with the newest version.
 - At most 50 groups at a time, the newest.
 - The change form shows the tick box "Không trùng" only when the mark is set; the add form never.
@@ -875,6 +882,7 @@ An entry in the API gains `not_duplicate`; PATCH takes it.
 |:-|:-|
 | Nothing to show | Không có giao dịch nào có thể trùng. |
 | More than 50 groups | Đang hiện 50 nhóm mới nhất trong 63 nhóm. Xử lý xong nhóm nào thì nhóm cũ hơn hiện ra. |
+| "Xóa", the group changed | Nhóm này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, nên chưa xóa gì. Đây là bản mới nhất: xem lại, rồi bấm “Xóa” lần nữa nếu vẫn cần. |
 | Marked | Đã ghi là không trùng. Muốn app hỏi lại thì mở một giao dịch trong nhóm và bỏ chọn “Không trùng”. |
 | Changed meanwhile | Nhóm này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi trang này mở ra, nên chưa ghi gì. Đây là bản mới nhất: xem lại, rồi bấm “Không trùng” lần nữa nếu đúng. |
 
