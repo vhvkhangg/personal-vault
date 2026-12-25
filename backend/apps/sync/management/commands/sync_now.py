@@ -1,4 +1,5 @@
-"""`manage.py sync_now`: what the admin button does (docs/modules/sync.md → Slice 3).
+"""`manage.py sync_now`: runs the sync only, not the daily backup (unlike the admin button;
+docs/modules/sync.md → Slice 3, One status line (S10)).
 Prints numbers, machine names and fixed messages only, never a record value."""
 
 from __future__ import annotations

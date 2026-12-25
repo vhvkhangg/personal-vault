@@ -81,6 +81,13 @@ def test_status_shows_the_pending_ask_declaration_and_given_up_count(
     ReceivedBundle.objects.create(machine="laptop", sequence=1, received_at=NOW, applied_at=NOW)
     page = client.get(PAGE).content.decode()
     assert "Gói 6 đã mất hẳn: nhờ máy kia gửi lại" in page
-    assert "đã nhờ laptop gửi lại từ gói 3; chờ laptop đồng bộ" in page
+    assert "sẽ nhờ laptop gửi lại từ gói 3 ở lần đồng bộ tới" in page
+    assert "đã nhờ laptop gửi lại từ gói 3" not in page
     assert "Máy kia nhờ gửi lại từ gói 2" in page
     assert "đã nhận 1 gói, 0 gói chờ áp dụng, 1 gói đã bỏ qua" in page
+
+    # Once the request has left in a bundle, the line switches to "đã nhờ ...".
+    GiveUp.objects.filter(machine="laptop", before_sequence__isnull=True).update(asked_in=1)
+    sent_page = client.get(PAGE).content.decode()
+    assert "đã nhờ laptop gửi lại từ gói 3; chờ laptop đồng bộ" in sent_page
+    assert "sẽ nhờ laptop gửi lại" not in sent_page

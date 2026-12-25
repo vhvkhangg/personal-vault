@@ -13,7 +13,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync import keys as sync_keys
-from apps.sync.models import Machine
+from apps.sync.models import KEYS_NOT_FOUND_MESSAGE, Machine
 from shared.sealing import CannotOpen
 
 logger = logging.getLogger("sync.secrets")
@@ -31,10 +31,7 @@ class KeysNotFound(NotSetUp):
     """A machine that is set up and finds no key anywhere: its page has no button to turn sync
     on."""
 
-    public_message = (
-        "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; "
-        "nếu vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
-    )
+    public_message = KEYS_NOT_FOUND_MESSAGE
 
 
 class SyncFolderFailed(SyncError):

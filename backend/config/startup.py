@@ -35,6 +35,9 @@ def migrate_data() -> None:
     except Exception as error:  # damage shows as many kinds of error: the database says which
         connection.close()
         if services.look_at_database() is not services.LiveDatabase.DAMAGED:
+            if services.is_disk_nearly_full():
+                logger.error("cannot migrate on a nearly full disk (%s)", type(error).__name__)
+                sys.exit(services.DISK_FULL_MESSAGE)
             raise
         # The type only: the message of the error may quote what the database holds.
         logger.error("a damaged database cannot be migrated (%s)", type(error).__name__)

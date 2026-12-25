@@ -91,9 +91,16 @@ def is_nsfw_entry(record: dict[str, Any] | None) -> bool:
     return record is not None and "entry" in record and record["entry"].get("nsfw") is not False
 
 
+KEYS_NOT_FOUND_MESSAGE = (
+    "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; "
+    "nếu vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
+)
+
+
 class BackupProblem(models.TextChoices):
     NOT_SET_UP = "not_set_up", "Máy này chưa bật đồng bộ: bấm “Bật đồng bộ” ở trang Đồng bộ."
-    FOLDER = "folder", "Không đọc, ghi hoặc dọn được thư mục sao lưu trong thư mục đồng bộ."
+    KEYS = "keys", KEYS_NOT_FOUND_MESSAGE
+    FOLDER = "folder", "Không đọc hoặc ghi được thư mục sao lưu trong thư mục đồng bộ."
     DAMAGED_COPY = "damaged_copy", "Bản sao cơ sở dữ liệu không toàn vẹn."
     CHECK_FAILED = "check_failed", "Không xác minh được bản sao lưu vừa ghi."
     UNEXPECTED = "unexpected", "Lần sao lưu gặp lỗi không lường trước; thử lại bằng nút."

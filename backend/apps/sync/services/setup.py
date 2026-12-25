@@ -15,7 +15,13 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync import keys as sync_keys
-from apps.sync.models import MACHINE_NAME_PATTERN, Machine
+from apps.sync.models import (
+    MACHINE_NAME_PATTERN,
+    BackupProblem,
+    Machine,
+    ProblemKind,
+    SyncProblem,
+)
 from apps.sync.services.folder import (
     SetupError,
     check_folder,
@@ -164,6 +170,12 @@ def _claimed_in_use() -> set[str]:
         return claimed_machine_names(folder)
 
 
+def _clear_backup_problems(machine: Machine, *problems: BackupProblem) -> None:
+    Machine.objects.filter(pk=machine.pk, backup_problem__in=problems).update(
+        backup_problem="", backup_problem_at=None
+    )
+
+
 def set_machine_name(name: str) -> Machine:
     """One row, and no transaction: the checks read Drive and open a sealed file, seconds in
     which nothing else could write. The page calls it under the change lock."""
@@ -175,8 +187,15 @@ def set_machine_name(name: str) -> Machine:
         raise NameTaken(name)
     if machine is None:
         return Machine.objects.create(name=name)
-    machine.name = name
-    machine.save(update_fields=["name"])
+    old_name = machine.name
+    with transaction.atomic():
+        machine.name = name
+        machine.save(update_fields=["name"])
+        deleted, _ = SyncProblem.objects.filter(
+            machine=old_name, kind=ProblemKind.SAME_NAME
+        ).delete()
+        if deleted:
+            _clear_backup_problems(machine, BackupProblem.FOLDER)
     return machine
 
 
@@ -272,7 +291,8 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
     file_key_set = set(sources.file_keys)
     keys = sources.to_keys()
     ring = "" if keys is None else keys.ring
-    if existing is not None and not _is_in_use(base):
+    is_changing_folder = existing is not None and not _is_in_use(base)
+    if existing is not None and is_changing_folder:
         _check_move(existing, folder, secret=ring)
 
     new_key: str | None = None
@@ -310,6 +330,9 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
             machine_id = uuid.uuid4()
             chosen = name if name is not None else propose_name(machine_id, claimed=claimed)
             machine = Machine.objects.create(name=chosen, machine_id=machine_id)
+        if is_changing_folder:
+            SyncProblem.objects.all().delete()
+            _clear_backup_problems(machine, BackupProblem.FOLDER, BackupProblem.KEYS)
 
     store_ring(sources, file_key_set)
     return machine

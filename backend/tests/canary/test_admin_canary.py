@@ -710,3 +710,43 @@ def test_with_the_pin_the_pages_of_a_backup_show_the_canary(
     rows = re.findall(r"<tr>.*?</tr>", text, re.DOTALL)
     [row] = [row for row in rows if f"/{ENTRY_ENTITY}/{story.pk}/" in row]
     assert CANARY in row
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/admin/", "/admin/sync/machine/"])
+def test_status_line_hides_nsfw_conflict_details_on_home_and_sync_page(
+    url: str, fixtures: Fixtures, owner: Client
+) -> None:
+    def status_block(page: str) -> str:
+        match = re.search(r'<ul class="messagelist" role="status">.*?</ul>', page, re.DOTALL)
+        assert match is not None, page
+        return match.group(0)
+
+    # Remove normal conflicts so only the NSFW conflicts remain open (row 11 without the PIN).
+    Conflict.objects.filter(pk__in=fixtures.public_ids).delete()
+    secrets = _secrets(fixtures)
+
+    status, text = _send(owner, (url, None))
+    assert status == 200
+    assert _leaks(text, (url, None), secrets) == []
+    block = status_block(text)
+    assert HIDDEN_NOTICE in block
+    assert "Mở NSFW" in block
+    assert "Có xung đột đang chờ bạn chọn." not in block
+
+    # Deleting one of the two hidden conflicts leaves the public answer identical (no count leak).
+    hidden_conflicts = list(Conflict.objects.filter(closed_at__isnull=True).order_by("pk"))
+    assert len(hidden_conflicts) >= 2
+    hidden_conflicts[0].delete()
+    status_one, text_one = _send(owner, (url, None))
+    assert status_one == 200
+    assert _comparable(text_one) == _comparable(text)
+
+    # Positive control with the PIN: row 10 shows instead of row 11 inside the status block.
+    unlock(owner)
+    status_pin, text_pin = _send(owner, (url, None))
+    assert status_pin == 200
+    block_pin = status_block(text_pin)
+    assert "Có xung đột đang chờ bạn chọn." in block_pin
+    assert "Xem xung đột" in block_pin
+    assert HIDDEN_NOTICE not in block_pin

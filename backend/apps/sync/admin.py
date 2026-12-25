@@ -16,6 +16,7 @@ are fixed texts, never a record value, and an address names fields only."""
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -66,7 +67,9 @@ def _turn_on_context(
     }
 
 
-def _sync_answer(result: services.SyncResult, status: selectors.MachineStatus) -> tuple[int, str]:
+def _sync_answer(
+    result: services.SyncResult, status: selectors.MachineStatus, *, has_to_send: bool
+) -> tuple[int, str]:
     """The level and text of what "Đồng bộ ngay" answers after a sync: fixed sentences that
     count no record, so the same with and without the PIN."""
     is_sent = result.sent is not None
@@ -81,12 +84,12 @@ def _sync_answer(result: services.SyncResult, status: selectors.MachineStatus) -
             texts = ["Đồng bộ xong: không có gì mới."]
     if is_sent:
         texts.append("Đợi Google Drive tải lên xong rồi hãy tắt máy.")
-    if status.has_unsent:
+    if has_to_send:
         texts.append("Vẫn còn thay đổi chưa gửi.")
     has_problem = bool(status.problems or status.backup_problem)
     if has_problem:
         texts.append("Còn việc cần xem, ghi ở bên dưới.")
-    level = messages.WARNING if status.has_unsent or has_problem else messages.SUCCESS
+    level = messages.WARNING if has_to_send or has_problem else messages.SUCCESS
     return level, " ".join(texts)
 
 
@@ -99,7 +102,11 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         self, request: HttpRequest, extra_context: dict[str, Any] | None = None
     ) -> HttpResponse:
         status = selectors.machine_status(mode=request_mode(request))
-        context: dict[str, Any] = {"sync_status": status, **(extra_context or {})}
+        context: dict[str, Any] = {
+            "sync_status": status,
+            "has_to_send": services.has_to_send(),
+            **(extra_context or {}),
+        }
         if status.name is None and "turn_on_form" not in context:
             context |= _turn_on_context(status)
         if services.can_rename():
@@ -277,9 +284,12 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
         return TemplateResponse(request, "sync/restore_confirm.html", context)
 
     def sync_now_view(self, request: HttpRequest) -> HttpResponse:
-        result, failure = None, ""
+        now = vault.clock.now()
+        result, failure, try_backup = None, "", True
         try:
-            result = services.sync_now(now=vault.clock.now())
+            result = services.sync_now(now=now)
+        except services.SyncBusy as error:
+            failure, try_backup = error.public_message, False
         except services.SyncError as error:
             failure = error.public_message
         except DatabaseError:
@@ -288,9 +298,14 @@ class MachineAdmin(admin.ModelAdmin):  # type: ignore[type-arg]
                 status=503,
                 content_type="text/plain; charset=utf-8",
             )
+        if try_backup:
+            with suppress(services.BackupError, DatabaseError):
+                services.backup_if_due(now=now)
         status = selectors.machine_status(mode=request_mode(request))
         if result is not None:
-            messages.add_message(request, *_sync_answer(result, status))
+            messages.add_message(
+                request, *_sync_answer(result, status, has_to_send=services.has_to_send())
+            )
         elif status.name is not None:  # before set-up the page itself says all
             messages.error(request, failure)
         return HttpResponseRedirect(reverse("admin:sync_machine_changelist"))

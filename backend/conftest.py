@@ -28,6 +28,14 @@ def _never_look_for_a_real_drive(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _disk_has_room(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test gets a disk with room, whatever the computer has."""
+    monkeypatch.setattr(
+        sync_adapters, "free_disk_bytes", lambda _path: 10 * sync_adapters.MIN_FREE_DISK
+    )
+
+
+@pytest.fixture(autouse=True)
 def process_end(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeProcessEnd]:
     """No test may end the process that runs it."""
     fake = FakeProcessEnd()

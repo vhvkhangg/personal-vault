@@ -525,7 +525,8 @@ def test_a_message_made_with_the_pin_does_not_show_without_it(
         page = owner.get(url)
         assert page.status_code == 200
         assert CANARY not in page.content.decode()
-        assert "messagelist" not in page.content.decode()
+        assert list(page.context["messages"]) == []
+        assert '<ul class="messagelist">' not in page.content.decode()
 
 
 @pytest.mark.usefixtures("storage")

@@ -628,7 +628,7 @@ def test_the_page_says_only_whether_changes_wait() -> None:
     SyncChange.objects.all().delete()
     assert "Đã gửi hết." in _body(client)
     status = selectors.machine_status(mode=PUBLIC)
-    assert (status.has_unsent, status.waiting) == (False, None)
+    assert (services.has_to_send(), status.waiting) == (False, None)
     one = make_fiction("Truyện thường")
     with_one = _body(client)
     assert "Có thay đổi chưa gửi." in with_one
@@ -637,7 +637,7 @@ def test_the_page_says_only_whether_changes_wait() -> None:
     assert _body(client) == with_one
     SyncChange.objects.filter(entity_id=one.pk).delete()  # only NSFW changes wait
     status = selectors.machine_status(mode=PUBLIC)
-    assert (status.has_unsent, status.waiting) == (True, None)
+    assert (services.has_to_send(), status.waiting) == (True, None)
     waiting = SyncChange.objects.count()
     assert selectors.machine_status(mode=PRIVATE).waiting == waiting
     unlock(client)

@@ -1,12 +1,14 @@
 {% extends "admin/index.html" %}
 {% comment %}
-Django's admin home page plus the "Xuất / nhập dữ liệu" box (docs/modules/portability.md).
+Django's admin home page plus the sync/backup status line (docs/modules/sync.md → S10)
+and the "Xuất / nhập dữ liệu" box (docs/modules/portability.md).
 apps.portability is listed before django.contrib.admin, so this template is found first
 and extends the original.
 {% endcomment %}
-{% load portability %}
+{% load portability sync_line %}
 
 {% block content %}
+{% sync_line %}
 {{ block.super }}
 {% export_box %}
 {% endblock %}

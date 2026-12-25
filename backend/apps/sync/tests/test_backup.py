@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import gzip
+import logging
 import os
 import sqlite3
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
@@ -17,7 +18,8 @@ from pytest_django.fixtures import Settings
 
 from apps.fiction.tests.factories import make_fiction
 from apps.sync import adapters, bundle, selectors, services
-from apps.sync.models import Machine
+from apps.sync.models import BackupProblem, Machine
+from apps.sync.tests.damage import held_without_sharing
 from apps.sync.tests.fakes import FakeKeys
 from apps.sync.tests.laptop import SECRET
 from apps.sync.timer import SyncTimer
@@ -175,9 +177,9 @@ def test_no_machine_key_or_folder_has_a_fixed_error(
     with pytest.raises(CommandError, match="Bật đồng bộ"):
         call_command("backup_now")
     services.set_machine_name("desktop")
-    with pytest.raises(CommandError, match="Bật đồng bộ"):
+    with pytest.raises(CommandError, match="Chưa thấy chìa khóa đồng bộ"):
         call_command("backup_now")
-    assert Machine.objects.get().backup_problem == "not_set_up"
+    assert Machine.objects.get().backup_problem == BackupProblem.KEYS
     keys.set(SECRET)
     settings.SYNC_DIR = None
     with pytest.raises(CommandError, match="thư mục sao lưu trong thư mục đồng bộ"):
@@ -371,7 +373,7 @@ def test_the_backup_button_says_no_success_when_it_fails(target: Path, settings:
     settings.SYNC_DIR = None
     response = make_owner_client().post(BUTTON, follow=True)
     assert list(response.context["messages"]) == []
-    assert "Không đọc, ghi hoặc dọn được thư mục sao lưu" in response.content.decode()
+    assert "Không đọc hoặc ghi được thư mục sao lưu" in response.content.decode()
 
 
 def test_backup_error_does_not_follow_the_owner_to_the_public_pin_page(
@@ -384,6 +386,111 @@ def test_backup_error_does_not_follow_the_owner_to_the_public_pin_page(
     failed = client.post(BUTTON)
     client.post("/privacy/lock/")
     pin_page = client.get("/privacy/unlock/?next=/admin/sync/machine/")
-    message = "Không đọc, ghi hoặc dọn được thư mục sao lưu"
+    message = "Không đọc hoặc ghi được thư mục sao lưu"
     assert message not in pin_page.content.decode()
     assert message in failed.content.decode()
+
+
+def test_backup_if_due_retries_today_when_a_problem_is_kept(target: Path) -> None:
+    assert services.backup_if_due(now=NOW) == NAME
+    assert services.backup_if_due(now=NOW + timedelta(seconds=1)) is None
+
+    Machine.objects.update(backup_problem=BackupProblem.FOLDER, backup_problem_at=NOW)
+    retried = services.backup_if_due(now=NOW + timedelta(seconds=1))
+    assert retried == "desktop-20261208-235959.bak.age"
+    assert Machine.objects.get().backup_problem == ""
+    assert services.backup_if_due(now=NOW + timedelta(seconds=1)) is None
+
+
+@pytest.mark.parametrize("fail_on", ["delete", "list"])
+def test_pruning_failure_after_good_backup_logs_warning_and_leaves_no_problem(
+    fail_on: str,
+    target: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    target.mkdir(parents=True)
+    # Four backups on the same day trigger pruning of the earliest one.
+    for second in ("000000", "000001", "000002"):
+        (target / f"desktop-20261208-{second}.bak.age").write_bytes(b"old")
+
+    class FailingPruneFolder(adapters.BackupFolder):
+        def __init__(self, path: Path, *, machine: str) -> None:
+            super().__init__(path, machine=machine)
+            self._list_calls = 0
+
+        def names(self) -> list[str]:
+            self._list_calls += 1
+            if fail_on == "list" and self._list_calls >= 2:
+                raise PermissionError("drive temporarily unreadable")
+            return super().names()
+
+        def delete(self, name: str) -> None:
+            if fail_on == "delete":
+                raise PermissionError("antivirus holding old backup")
+            super().delete(name)
+
+    monkeypatch.setattr(
+        adapters, "backup_folder", lambda machine: FailingPruneFolder(target, machine=machine)
+    )
+    with caplog.at_level(logging.WARNING, logger="sync.backup"):
+        assert services.backup_if_due(now=NOW) == NAME
+    assert Machine.objects.get().backup_problem == ""
+    assert any("PermissionError" in rec.message for rec in caplog.records)
+    # The backup succeeded today without a problem, so backup_if_due is no longer due.
+    assert services.backup_if_due(now=NOW + timedelta(seconds=1)) is None
+
+
+def test_held_temporary_copy_never_fails_backup_or_restore_and_is_swept_later(
+    target: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = Path(settings.DATA_DIR)
+    scanned = ExitStack()
+    real_copy = adapters.database_copy
+
+    class ScannedCopy:
+        def copy_to(self, path: Path) -> None:
+            real_copy.copy_to(path)
+            scanned.enter_context(path.open("rb"))
+
+        def is_intact(self, path: Path) -> bool:
+            return real_copy.is_intact(path)
+
+    monkeypatch.setattr(adapters, "database_copy", ScannedCopy())
+    with scanned:
+        name = services.backup_now(now=NOW)
+        [left_backup] = list(data_dir.glob("pv-backup-*"))
+    assert Machine.objects.get().backup_problem == ""
+    assert (target / name).exists()
+
+    # An old staging directory held open (sorted first): backup and restore still go on,
+    # another stale directory after it is swept immediately, and a later backup sweeps the held one.
+    monkeypatch.setattr(adapters, "database_copy", real_copy)
+    os.utime(left_backup, (0, 0))
+    old = data_dir / "pv-backup-0-held"
+    old.mkdir()
+    held_file = old / "copy.sqlite3"
+    held_file.write_bytes(b"plain copy")
+    os.utime(old, (0, 0))
+    other_old = data_dir / "pv-restore-z-free"
+    other_old.mkdir()
+    (other_old / "copy.sqlite3").write_bytes(b"plain copy")
+    os.utime(other_old, (0, 0))
+
+    with held_without_sharing(held_file):
+        services.backup_now(now=NOW + timedelta(seconds=2))
+        assert Machine.objects.get().backup_problem == ""
+        # One held folder never stops sweeping other stale staging folders.
+        assert not left_backup.exists()
+        assert not other_old.exists()
+        assert old.exists()
+        # Restore also goes past the held old directory without failing in clear_backup_staging.
+        monkeypatch.setattr(adapters, "offline_machine", lambda: adapters.NoMachine.NONE)
+        assert (
+            services.restore_backup(name, now=NOW + timedelta(seconds=3), confirm=lambda _: False)
+            is False
+        )
+        assert old.exists()
+
+    services.backup_now(now=NOW + timedelta(seconds=4))
+    assert not old.exists()

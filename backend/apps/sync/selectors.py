@@ -29,6 +29,7 @@ from apps.sync.models import (
     ConflictKind,
     GiveUp,
     Machine,
+    OutgoingBundle,
     ProblemKind,
     ReceivedBundle,
     SyncProblem,
@@ -68,7 +69,6 @@ class FolderState(StrEnum):
 @dataclass(frozen=True)
 class MachineStatus:
     name: str | None
-    has_unsent: bool
     waiting: int | None  # changes not sent yet; None without the PIN
     folder: str = ""  # its path; empty when none was chosen or it is not known
     folder_state: FolderState = FolderState.NONE
@@ -169,23 +169,40 @@ def _others(own: str) -> list[OtherMachine]:
     return [OtherMachine(r["machine"], r["received"], r["waiting"], r["given_up"]) for r in rows]
 
 
-def _problems(own: str) -> list[Problem]:
-    open_requests = {
+def open_requests(*, mode: PrivacyMode) -> dict[str, GiveUp]:
+    """Pending resend requests and own declarations, by machine name."""
+    return {
         row.machine: row
         for row in GiveUp.objects.filter(before_sequence__isnull=True, asked_at__isnull=False)
     }
+
+
+def _has_request_left(request: GiveUp) -> bool:
+    return (
+        request.asked_in is not None
+        and not OutgoingBundle.objects.filter(pk=request.asked_in).exists()
+    )
+
+
+def _problems(own: str, *, mode: PrivacyMode) -> list[Problem]:
+    requests = open_requests(mode=mode)
     problems = []
     for row in SyncProblem.objects.order_by("machine"):
         ask_sequence = row.sequence if row.machine != own and row.kind in ASKABLE else None
         message = _message(row)
-        request = open_requests.get(row.machine)
+        request = requests.get(row.machine)
         if ask_sequence is not None and request is not None:
-            message = (
-                f"đã nhờ {row.machine} gửi lại từ gói {request.from_sequence}; "
-                f"chờ {row.machine} đồng bộ"
-            )
+            if _has_request_left(request):
+                message = (
+                    f"đã nhờ {row.machine} gửi lại từ gói {request.from_sequence}; "
+                    f"chờ {row.machine} đồng bộ"
+                )
+            else:
+                message = (
+                    f"sẽ nhờ {row.machine} gửi lại từ gói {request.from_sequence} ở lần đồng bộ tới"
+                )
         problems.append(Problem(row.machine, message, row.seen_at, ask_sequence))
-    declaration = open_requests.get(own)
+    declaration = requests.get(own)
     if declaration is not None and declaration.asked_at is not None:
         problems.append(
             Problem(
@@ -199,15 +216,18 @@ def _problems(own: str) -> list[Problem]:
 
 def machine_status(*, mode: PrivacyMode) -> MachineStatus:
     """What sync has done, and where. Without the PIN nothing in it counts records, for such
-    a number would count NSFW ones: whether changes wait is a bare yes or no over all of
-    them, and the conflicts are those the mode may see."""
+    a number would count NSFW ones: `waiting` is None, and the conflicts are those the mode may
+    see."""
     machine = Machine.objects.first()
-    unsent = vault.list_changes(mode=PrivacyMode.PRIVATE).filter(sent_at__isnull=True)
+    waiting = (
+        vault.list_changes(mode=PrivacyMode.PRIVATE).filter(sent_at__isnull=True).count()
+        if mode is PrivacyMode.PRIVATE
+        else None
+    )
     folder, folder_state, key_text = _folder_status()
     status = MachineStatus(
         name=None if machine is None else machine.name,
-        has_unsent=unsent.exists(),
-        waiting=unsent.count() if mode is PrivacyMode.PRIVATE else None,
+        waiting=waiting,
         folder=folder,
         folder_state=folder_state,
         folder_fixed=settings.SYNC_DIR is not None,
@@ -215,13 +235,13 @@ def machine_status(*, mode: PrivacyMode) -> MachineStatus:
     )
     if machine is None:
         return status
-    open_conflicts, hidden_conflict = _open_conflicts_seen(mode=mode)
+    open_conflicts, hidden_conflict = open_conflicts_seen(mode=mode)
     return replace(
         status,
         sequence=machine.sequence,
         last_push_at=machine.last_push_at,
         others=_others(machine.name),
-        problems=_problems(machine.name),
+        problems=_problems(machine.name, mode=mode),
         open_conflicts=open_conflicts,
         hidden_conflict=hidden_conflict,
         last_backup_at=machine.last_backup_at,
@@ -452,7 +472,7 @@ def _open_conflicts() -> QuerySet[Conflict]:
     return Conflict.objects.filter(closed_at__isnull=True)
 
 
-def _open_conflicts_seen(*, mode: PrivacyMode) -> tuple[int, bool]:
+def open_conflicts_seen(*, mode: PrivacyMode) -> tuple[int, bool]:
     """How many open conflicts the mode may see, and whether another one is open."""
     conflicts = list(_open_conflicts())
     if mode is PrivacyMode.PRIVATE:
@@ -463,7 +483,7 @@ def _open_conflicts_seen(*, mode: PrivacyMode) -> tuple[int, bool]:
 
 def has_hidden_conflict(*, mode: PrivacyMode) -> bool:
     """Whether an open conflict waits that only the PIN shows: a bare yes or no."""
-    return _open_conflicts_seen(mode=mode)[1]
+    return open_conflicts_seen(mode=mode)[1]
 
 
 @dataclass(frozen=True)

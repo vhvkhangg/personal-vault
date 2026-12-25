@@ -29,7 +29,10 @@ from apps.sync.services.lost import (
     mark_pushed,
     recovery_push,
 )
+from apps.sync.services.secrets import KeysNotFound
+from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
+from shared.privacy import PrivacyMode
 
 
 @dataclass(frozen=True)
@@ -49,8 +52,37 @@ class _Delivery(StrEnum):
 _OWN_PROBLEMS = {
     transfer.SameMachineName: ProblemKind.SAME_NAME,
     transfer.PassphraseChanged: ProblemKind.OWN_PASSPHRASE,
+    KeysNotFound: ProblemKind.OWN_PASSPHRASE,
     transfer.SyncFolderFailed: ProblemKind.FOLDER,
 }
+
+
+def _fresh_state(
+    *, sequence: int, fresh_from: int, last_received: int, highest_in_folder: int = 0
+) -> tuple[int, bool]:
+    known = max(sequence, highest_in_folder, last_received)
+    return known, fresh_from > known
+
+
+def has_to_send() -> bool:
+    """Whether the next sync has something to push, reading the database only."""
+    machine = Machine.objects.first()
+    if machine is None:
+        return False
+    if vault_selectors.list_changes(mode=PrivacyMode.PRIVATE).filter(sent_at__isnull=True).exists():
+        return True
+    _, fresh = _fresh_state(
+        sequence=machine.sequence,
+        fresh_from=machine.fresh_from,
+        last_received=last_received_sequence(machine.name),
+    )
+    if fresh:
+        return True
+    recovery = recovery_push(machine.name)
+    if recovery.asks or recovery.gives_up is not None or recovery.send_backs:
+        return True
+    # Checked last: a push that commits meanwhile moves work from changes/recovery here.
+    return OutgoingBundle.objects.exists()
 
 
 def _heal_damaged_outgoing(sequence: int) -> None:
@@ -138,8 +170,12 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
             pk=machine.pk
         )
         last_received = last_received_sequence(machine.name)
-        known = max(expected_sequence, transfer.highest_own(session), last_received)
-        fresh = fresh_from > known
+        known, fresh = _fresh_state(
+            sequence=expected_sequence,
+            fresh_from=fresh_from,
+            last_received=last_received,
+            highest_in_folder=transfer.highest_own(session),
+        )
         recovery = recovery_push(machine.name, declare_from=known + 1 if fresh else None)
         change_ids, items = records.unsent_items(resend=recovery.resend)
     if not items and not recovery.asks and recovery.gives_up is None and not recovery.send_backs:

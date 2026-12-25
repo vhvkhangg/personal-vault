@@ -469,9 +469,10 @@ def test_layer_files_finds_module_and_package_spellings_outside_tests(tmp_path: 
 def test_selectors_take_the_privacy_mode() -> None:
     files = layer_files("selectors")
     assert any(path.parent.name == "selectors" for path in files), "the vault package is found"
-    old_versions = layer_files("old_versions")  # reads of `sync` beside its selectors
-    assert len(old_versions) == 1
-    files += old_versions
+    for extra in ("old_versions", "status_line"):  # reads of `sync` beside its selectors
+        found = layer_files(extra)
+        assert len(found) == 1
+        files += found
     problems = [
         f"{path.relative_to(APPS_DIR).as_posix()}: {name}"
         for path in files

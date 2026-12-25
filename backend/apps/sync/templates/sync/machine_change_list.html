@@ -1,5 +1,8 @@
 {% extends "admin/change_list.html" %}
+{% load sync_line %}
 {% block content_title %}{{ block.super }}
+{% sync_line folder_state=sync_status.folder_state on_sync_page=True %}
+{% if sync_status.name %}<p>App không biết Google Drive đã tải lên xong chưa: xem biểu tượng Google Drive trước khi tắt máy.</p>{% endif %}
 {% if setup_error %}<p class="errornote" role="alert">{{ setup_error }}</p>{% endif %}
 {% if turn_on_form %}
 <h2>Bật đồng bộ</h2>
@@ -7,9 +10,10 @@
 {% url 'admin:sync_machine_changelist' as here %}
 {% include "sync/_folder_choice.html" with form=turn_on_form action=turn_on_url button="Bật đồng bộ" again=here %}
 {% else %}
+<h2>Chi tiết</h2>
 <p>Máy này: {{ sync_status.name }}
  · Chìa khóa: {{ sync_status.key_text }}
- · {% if sync_status.waiting is not None %}thay đổi chờ gửi: {{ sync_status.waiting }}{% elif sync_status.has_unsent %}Có thay đổi chưa gửi.{% else %}Đã gửi hết.{% endif %}</p>
+ · {% if sync_status.waiting is not None %}thay đổi chờ gửi: {{ sync_status.waiting }}{% elif has_to_send %}Có thay đổi chưa gửi.{% else %}Đã gửi hết.{% endif %}</p>
 {% if sync_status.folder_state == "gone" %}
 {% if sync_status.folder %}
 <p class="errornote">Không thấy thư mục đồng bộ “{{ sync_status.folder }}”. Mở Google Drive rồi tải lại trang; nếu thư mục đã chuyển chỗ, bấm “Đổi thư mục”; nếu lỡ xóa, lấy lại từ thùng rác của Google Drive.</p>

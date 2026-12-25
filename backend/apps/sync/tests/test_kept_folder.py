@@ -33,7 +33,7 @@ NOW = datetime(2026, 12, 22, 8, 30, tzinfo=UTC)
 PRIVATE = PrivacyMode.PRIVATE
 PAGE = "/admin/sync/machine/"
 FOLDER_ERROR = "Không đọc hoặc ghi được thư mục đồng bộ."
-BACKUP_FOLDER_ERROR = "Không đọc, ghi hoặc dọn được thư mục sao lưu trong thư mục đồng bộ."
+BACKUP_FOLDER_ERROR = "Không đọc hoặc ghi được thư mục sao lưu trong thư mục đồng bộ."
 RESTORE_FOLDER_ERROR = (
     "Không đọc được thư mục đồng bộ. Mở Google Drive, đợi nó tải xong rồi thử lại."
 )

@@ -31,7 +31,13 @@ from apps.sync.models import BackupProblem, Machine, ReceivedBundle
 from apps.sync.services import transfer
 from apps.sync.services.folder import SetupError, accepted_folder, check_folder
 from apps.sync.services.lock import changing_folder, using_folder
-from apps.sync.services.secrets import Keys, NotSetUp, read_key_sources, require_keys
+from apps.sync.services.secrets import (
+    Keys,
+    KeysNotFound,
+    NotSetUp,
+    read_key_sources,
+    require_keys,
+)
 from apps.sync.services.setup import NotThisMachineFolder
 from apps.sync.services.transfer import (
     NoIdentityFile,
@@ -57,6 +63,7 @@ LOCKED_MESSAGE = (
 _NOT_REPLACED_MESSAGE = (
     "Không thay được cơ sở dữ liệu; kiểm tra file đang mở và các file before-restore."
 )
+DISK_FULL_MESSAGE = "Ổ đĩa của máy này gần đầy (còn dưới 1 GB). Dọn bớt ổ đĩa rồi thử lại."
 _HAS_FOLDER_MESSAGE = "Máy này đã có thư mục đồng bộ. Đổi nó ở trang Đồng bộ."
 _FOLDER_NOT_KEPT_MESSAGE = (
     "Không lưu được thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi thử lại."
@@ -240,6 +247,10 @@ def _problem(kind: BackupProblem) -> BackupError:
     return BackupError(kind.label, problem=kind)
 
 
+def error_or_disk_full(message: str) -> BackupError:
+    return BackupError(DISK_FULL_MESSAGE if adapters.is_disk_nearly_full() else message)
+
+
 @contextmanager
 def _one_backup_operation() -> Iterator[None]:
     with using_folder():  # first, as in a sync that makes a backup (lock.py: the order)
@@ -256,7 +267,7 @@ def hold_data() -> None:
     try:
         is_taken = adapters.app_lock.take()
     except OSError:
-        raise BackupError(LOCKED_MESSAGE) from None
+        raise error_or_disk_full(LOCKED_MESSAGE) from None
     if not is_taken:
         raise AppRunning
 
@@ -281,16 +292,7 @@ def finish_cut_off_restore() -> bool:
         with only_program(), _one_backup_operation():
             return adapters.finish_cut_off_restore()
     except OSError:
-        raise BackupError(LOCKED_MESSAGE) from None
-
-
-def _clear_staging(*, now: datetime) -> None:
-    try:
-        adapters.clear_backup_staging(now=now)
-    except OSError:
-        raise BackupError(
-            "Không dọn được thư mục tạm của bản sao lưu.", problem=BackupProblem.UNEXPECTED
-        ) from None
+        raise error_or_disk_full(LOCKED_MESSAGE) from None
 
 
 def _local(now: datetime) -> datetime:
@@ -347,7 +349,7 @@ def _known_machine() -> adapters.OfflineMachine | None:
     damaged file). One that another program holds stops everything."""
     live = adapters.offline_machine()
     if live is adapters.NoMachine.LOCKED:
-        raise BackupError(LOCKED_MESSAGE)
+        raise error_or_disk_full(LOCKED_MESSAGE)
     return live if isinstance(live, adapters.OfflineMachine) else None
 
 
@@ -453,6 +455,8 @@ def _keep_folder_of(name: str, *, live: adapters.OfflineMachine | None, named: s
 def _backup_keys() -> Keys:
     try:
         return require_keys()
+    except KeysNotFound:
+        raise _problem(BackupProblem.KEYS) from None
     except NotSetUp:
         raise _problem(BackupProblem.NOT_SET_UP) from None
     except SyncFolderFailed:
@@ -498,7 +502,12 @@ def _seal_copy(
     sealing = keys.sealing
     if sealing is None:
         raise _problem(BackupProblem.FOLDER)
-    with TemporaryDirectory(prefix=adapters.BACKUP_TEMP_PREFIX, dir=settings.DATA_DIR) as directory:
+    with TemporaryDirectory(
+        prefix=adapters.BACKUP_TEMP_PREFIX,
+        dir=settings.DATA_DIR,
+        # An antivirus may hold the copy after it was sealed; a later sweep removes it.
+        ignore_cleanup_errors=True,
+    ) as directory:
         path = Path(directory) / "copy.sqlite3"
         adapters.database_copy.copy_to(path)
         if not adapters.database_copy.is_intact(path):
@@ -546,7 +555,7 @@ def _keep_problem(machine: Machine, problem: BackupProblem, *, now: datetime) ->
 @sensitive_variables()
 def _backup(machine: Machine, *, now: datetime) -> str:
     try:
-        _clear_staging(now=now)
+        adapters.clear_backup_staging(now=now)
         folder = _folder(machine.name)  # first: a gone folder also hides the key files
         loaded = _backup_keys()
         if loaded.sealing is None:
@@ -560,11 +569,18 @@ def _backup(machine: Machine, *, now: datetime) -> str:
             backup_problem_at=None,
         )
         try:
-            for old in backups.to_delete(folder.names(), machine=machine.name):
+            existing = folder.names()
+        except OSError as error:
+            logger.warning("old backups could not be listed (%s)", type(error).__name__)
+        else:
+            for old in backups.to_delete(existing, machine=machine.name):
                 if old != name:  # the clock may have moved back before this backup
-                    folder.delete(old)
-        except OSError:
-            raise _problem(BackupProblem.FOLDER) from None
+                    try:
+                        folder.delete(old)
+                    except OSError as error:
+                        logger.warning(
+                            "an old backup could not be removed (%s)", type(error).__name__
+                        )
     except BackupError as error:
         if error.problem is not None:
             _keep_problem(machine, error.problem, now=now)
@@ -599,7 +615,11 @@ def backup_if_due(*, now: datetime) -> str | None:
         if machine is None:
             return None
         last = machine.last_backup_at
-        if last is not None and _local(last).date() == _local(now).date():
+        if (
+            last is not None
+            and _local(last).date() == _local(now).date()
+            and not machine.backup_problem
+        ):
             return None
         return _backup(machine, now=now)
 
@@ -774,7 +794,7 @@ def _restore(
 ) -> bool:
     # Pattern: Strategy — choose how the offline copy handles a lost own bundle.
     # Before anything can refuse: what a crash left is a plain copy, and may fill the disk.
-    _clear_staging(now=now)
+    adapters.clear_backup_staging(now=now)
     finish_cut_off_restore()
     live = _known_machine()
     if live is not None and _uses_kept_folder(folder):
@@ -823,5 +843,5 @@ def _restore(
                     return False
                 adapters.install_restore(candidate, stamp=_local(now).strftime("%Y%m%d-%H%M%S"))
         except OSError, DatabaseError:
-            raise BackupError(_NOT_REPLACED_MESSAGE) from None
+            raise error_or_disk_full(_NOT_REPLACED_MESSAGE) from None
     return True

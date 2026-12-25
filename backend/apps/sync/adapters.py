@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from shutil import copyfile, rmtree
+from shutil import copyfile, disk_usage, rmtree
 from tempfile import TemporaryDirectory
 from typing import Protocol, TypeGuard
 
@@ -429,13 +429,34 @@ _IDENTITY_TEMP_PREFIX = "pv-identity-"
 _STAGING_PREFIXES = (BACKUP_TEMP_PREFIX, RESTORE_TEMP_PREFIX, _IDENTITY_TEMP_PREFIX)
 
 
+MIN_FREE_DISK = 1024**3  # 1 GiB
+
+
+def free_disk_bytes(path: Path) -> int:
+    return disk_usage(path).free
+
+
+def is_disk_nearly_full() -> bool:
+    """Whether the disk holding `DATA_DIR` has less than 1 GiB free; an `OSError` means no."""
+    try:
+        return free_disk_bytes(Path(settings.DATA_DIR)) < MIN_FREE_DISK
+    except OSError:
+        return False
+
+
 def clear_backup_staging(*, now: datetime) -> None:
-    """Remove stale staging directories, leaving recent copies for active operations."""
+    """Remove stale staging directories, leaving recent copies for active operations.
+    An antivirus holding one folder logs a warning and never stops sweeping the rest."""
     data_dir = Path(settings.DATA_DIR)
-    if not data_dir.is_dir():
+    try:
+        entries = list(data_dir.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        logger.warning("stale temporary copies could not be listed (%s)", type(error).__name__)
         return
     cutoff = (now - timedelta(hours=1)).timestamp()
-    for path in data_dir.iterdir():
+    for path in entries:
         if not path.name.startswith(_STAGING_PREFIXES):
             continue
         try:
@@ -444,6 +465,8 @@ def clear_backup_staging(*, now: datetime) -> None:
                 rmtree(path)
         except FileNotFoundError:
             continue  # another process can finish or sweep the same directory
+        except OSError as error:
+            logger.warning("an old temporary copy could not be removed (%s)", type(error).__name__)
 
 
 class DatabaseCopy(Protocol):
