@@ -22,10 +22,6 @@ An item leaves this file when it gets a spec, and the file goes when it is empty
 ## Small, any time
 - **Only canon** for a question (`assistant`, M; Khoj), before ranking and for facts too.
 - **Words a source must or must not have** (`assistant`, S; Khoj).
-- **Corrected headlines** (`feed`, S; Miniflux): an unsaved article follows its source; a
-  saved one does not change.
-- **Tracking parts of links** (`feed`, S; Miniflux): ignore `utm_…` when looking for an article
-  already saved, and open the clean link.
 
 ## With the UI (Phase 9)
 - Collections that fill themselves from saved filters (M; Karakeep); notes with no tag and no

@@ -29,14 +29,19 @@ Sites below are examples; tests use made-up feeds served by a fake fetcher.
 3. **Lấy bài mới.** Bài mới → the button "Lấy bài mới từ mọi nguồn" (or, on Nguồn tin,
    tick some sources and run the action "Lấy bài mới"). After a few seconds:
    "Đã lấy 8 nguồn: 17 bài mới." An article already in the list is not added twice; a
-   site with nothing new adds nothing.
+   site with nothing new adds nothing. A headline the site corrected since, "Bão số 9 đổ bộ
+   Huế" → "Bão số 9 đổ bộ Đà Nẵng", now reads as on the site, in the same place of the
+   list, and is not counted as new; an article with ✓ keeps the headline it was saved with.
 4. **Lưu bài.** On Bài mới, tick two articles and run "Lưu bài" → "Đã lưu 2 bài." They
    get ✓ and appear in Bài đã lưu with Tiêu đề, Trang `vnexpress.net`, Link, Tóm tắt and
    Ngày đăng copied. Saving one of them again → "Chưa lưu bài nào. 1 bài đã lưu từ
    trước, bỏ qua." The owner opens a saved article to add tags, ★ or fix the title.
+   Another source brings the same article as `…/bao-so-9.html?utm_source=rss`: it has ✓ too.
 5. **Lưu bài từ nơi khác.** Bài đã lưu → Thêm: Tiêu đề `Cách SQLite lưu dữ liệu`, Link
    `https://example.com/sqlite`, Tóm tắt empty; Lưu. A link not starting with http:// or
-   https:// → the Link message in Rules; nothing is saved.
+   https:// → the Link message in Rules; nothing is saved. A link copied from the front page of
+   VnExpress, `https://vnexpress.net/bao-so-9-1234567.html#vn_source=Home&vn_medium=Item-1`, is
+   saved as `https://vnexpress.net/bao-so-9-1234567.html`, and the same article in Bài mới gets ✓.
 6. **Nguồn lỗi.** A site that refuses the app → the result line names it:
    "Đã lấy 8 nguồn: 12 bài mới. 1 nguồn lỗi — Blog X: Trang từ chối cho app đọc RSS
    (lỗi 403). Hãy tìm địa chỉ RSS khác của trang." Kết quả on Nguồn tin shows the same
@@ -73,7 +78,8 @@ Vietnamese, one message per rule, the same text in the API.
   article without a date counts from when the app first saw it). 100 per page. Empty:
   "0 bài mới. Thêm nguồn tin rồi bấm Lấy bài mới từ mọi nguồn."
 - **Bài đã lưu** form: **Tiêu đề** (kit title; help "Ví dụ: Cách SQLite lưu dữ
-  liệu."), **Link** (help "Ví dụ: https://example.com/bai-viet."), **Tóm tắt** (text box,
+  liệu."), **Link** (help "Ví dụ: https://example.com/bai-viet. App tự bỏ đuôi theo dõi như
+  ?utm_source=…"), **Tóm tắt** (text box,
   5 lines; help "Để trống được."), **Ngày đăng** (optional date and time), **Tag**,
   **Yêu thích**. List: Tiêu đề · Trang · Mở (link "Mở bài",
   new tab) · Ngày đăng · Tag · ★ · Lưu lúc. Filters: tag, yêu thích. Order: newest
@@ -85,6 +91,15 @@ Vietnamese, one message per rule, the same text in the API.
   bằng http:// hoặc https://, ví dụ: https://vnexpress.net/rss/tin-moi-nhat.rss." (for a
   source) / "Link phải bắt đầu bằng http:// hoặc https://, ví dụ:
   https://example.com/bai-viet." (for an article). An article link is required.
+- **Tracking parts** (`strip_tracking`): a new article's link and a saved article's link (by
+  hand, by the API, by "Lưu bài") lose the parts that only tell the site where the reader came from; the
+  address of a source stays as typed. Taken out of the query and of the part after `#`, each split on
+  `&`, by the name before `=` (percent-decoded, upper and lower case alike): names starting with `utm_`,
+  `mtm_`, `itm_`; `vn_source`, `vn_medium`, `vn_campaign`, `vn_campain`, `vn_term`, `vn_thumb`, `vn_aid`
+  (VnExpress); `zarsrc`, `gidzl` (Zalo); `fbclid`, `gclid`, `gclsrc`, `dclid`, `gbraid`, `wbraid`, `_gl`,
+  `srsltid`, `msclkid`, `twclid`, `yclid`, `ysclid`, `mc_cid`, `mc_eid`, `_hsenc`, `_hsmi`, `mkt_tok`. The rest keeps its
+  order and spelling; an emptied query or `#` part goes with its `?` or `#`; a link with none of them does
+  not change by a letter (`?id=5`, `#phan-2`, `?ref=home` stay: some sites need them to find the page).
 - **One source per address**: a live source with the same address (exact, after
   trimming) → "Đã có nguồn tin với địa chỉ này." Two machines may still add the
   same address before syncing; the owner deletes one.
@@ -108,14 +123,19 @@ Vietnamese, one message per rule, the same text in the API.
   " {m} nguồn lỗi — {name}: {message}; …". No visible live source → "Chưa có nguồn
   tin nào. Hãy thêm ở Nguồn tin."
 - **New articles** (parsing with feedparser; its HTML sanitising stays on): each feed
-  entry becomes an `Item` keyed by its id (`entry.id`, else its link, else a SHA-256 of
-  title and summary); an existing key only updates `last_seen_at`. Title: tags
+  entry becomes an `Item` keyed by its id (`entry.id`, else its link without tracking parts, else a SHA-256 of
+  title and summary); an existing key follows its source (next rule). Title: tags
   stripped, entities decoded, blank runs collapsed, NFC, ≤ 300 characters ("…" when
   cut); empty → the first 80 characters of the summary, else "(Không có tiêu đề)".
   Summary: `summary`, else the first `content` value, as plain text the same way, ≤ 600
   characters. Link: `entry.link` when it passes the link rule, else empty. Ngày đăng:
   `published_parsed`, else `updated_parsed`, as UTC, else none; `sort_at` = Ngày đăng
   or `first_seen_at`. Plain text means the admin and API never carry the site's HTML.
+- **A corrected article**: an existing item in the feed takes the title, summary and link the feed now
+  gives, and `last_seen_at`. Three things never happen: "(Không có tiêu đề)" or an empty summary or link
+  does not replace an old value; Ngày đăng and `sort_at` do not move (a small fix would bring an old article back on
+  top); it does not count as new. An item that is **Đã lưu** at that moment keeps all three, so its ✓ stays when the
+  site also changes the link; `Article` itself is never written by a fetch. A 304 answer or a failed fetch changes no text.
 - **Keeping**: a fetch keeps only the newest 500 entries of the feed (by `sort_at`,
   feed order on ties) before comparing, so a long feed's tail never comes back as new.
   After each fetch of a source, its articles not in its latest feed and not seen for 30
@@ -134,7 +154,7 @@ Vietnamese, one message per rule, the same text in the API.
   the same link (exact) → skipped and counted. The message: "Đã lưu {s} bài." (s = 0 → "Chưa lưu
   bài nào."), then " {a} bài đã lưu từ trước, bỏ qua." and " {n} bài không có link nên
   không lưu được." when a or n > 0.
-- **Đã lưu** on an item: a live article has its link.
+- **Đã lưu** on an item: a live article has its link (exact; both were stored without tracking parts).
 
 ## Models
 | Model | Inherits | Fields | Notes |
@@ -211,6 +231,9 @@ Fetching on a timer or when the app opens, read/unread marks, showing the full a
 inside the app, OPML import of a source list, favicons and pictures from feeds (UI,
 Phase 9, when the owner asks); articles as a RAG source (Phase 8).
 
+Known limits (Claude, 2026-12-26): one article under two real addresses (`http` and `https`, the phone's
+page `m.…`) still counts as two; a tracking name not on the list stays in the link.
+
 Known limits (Claude, 2026-12-15, review nits): an address whose host has Vietnamese
 letters (`https://tênmiền.vn/rss`) fails as "Không kết nối được…" (the path and query
 are encoded, the host is not converted to punycode); in a feed of more than 500
@@ -226,6 +249,11 @@ the owner adds; fetching by button only; no read/unread mark yet; unsaved articl
 30 days after they leave the site's feed. Claude (2026-12-15): new articles stay local
 to each machine and only saved copies sync; stored as plain text, so no HTML reaches
 the admin or the API; fetching with the standard library (no HTTP dependency).
+Links and corrected headlines (owner, 2026-12-26: a pasted link is cleaned too; an article with ✓ keeps its
+headline in both lists; a corrected one keeps its place and is not new), after Miniflux: it too removes known names from links
+and lets an entry follow its feed without moving its date. Different here: names Vietnamese sites use and the part
+after `#` (Miniflux reads only the query), a saved article stays as saved, and `ref` stays in the link. Rejected: comparing
+clean links but storing the long ones (two forms of one link everywhere), a longer list from ad blockers (names that some sites need).
 Settled in the build: `FetchState.fetched_url` and `Item.in_latest_feed` (Models), the
 POST search kept in the cache (admin texts), and the address sent through
 `iri_to_uri`.

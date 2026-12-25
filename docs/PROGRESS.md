@@ -42,7 +42,8 @@ session-start hook prints it every time.
   typed twice, its twin deleted or changed in another tab, a daily coffee and a new one, a withdrawal entered in two ways, a monthly fee, taking the mark back, an empty ledger, a phone's width.
 - **Comparing a wallet with its real balance, done** (2026-12-26, `finance.md` → Wallet checks), the last of the ideas to have before real data: "Đối chiếu" on every wallet. Tried in a real browser: every walk-through of the spec,
   one form saved twice, a check deleted while its form was open, a card typed without the minus, USD, a closed wallet, 206 entries, the export, a phone's width.
-- **Now**: nothing is open. Next, when the owner says so: the small ideas (`docs/plans/ideas.md` → Small, any time), the two of `feed` first. The full export and the image check come later (`simplify.md`, item 7).
+- **Now**: links without tracking parts and corrected headlines (`feed.md` → Rules), spec approved 2026-12-26; step: implementing (`docs/plans/feed-links.md`).
+  Then the other small ideas (`docs/plans/ideas.md` → Small, any time). The full export and the image check come later (`simplify.md`, item 7).
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.
