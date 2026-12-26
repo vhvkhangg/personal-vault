@@ -17,7 +17,8 @@ machines hold everything.
 - What belongs to an entry (names, pictures, episodes, decisions, history) is hidden with it. A row that
   links two entries (a relationship, a credit, a collection item, a source story) shows only if both ends do.
 - **The AI reads no NSFW entry**: it has no chunk, and marking one drops its chunks and hides kept answers that cite it.
-  Known limit: a question is what the owner typed, so one that names such an entry stays in "Câu hỏi gần đây" until the app closes.
+  Known limit: a question and the words of its limits ("Phải có từ", "Không được có từ") are what the owner typed, so a question
+  that names such an entry stays in "Câu hỏi gần đây", and such words stay on its answer, until the app closes (owner, 2026-12-26).
 - Reader pages, tags' groups, reference lists, platforms, finance, notes, places, sources
   and articles are never NSFW themselves.
 - A **tag** that sits only on NSFW entries is left out of normal pages, with its count; a tag used nowhere
