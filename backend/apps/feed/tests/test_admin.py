@@ -314,3 +314,41 @@ def test_admin_lists_hide_items_of_a_moved_source_until_address_is_put_back(owne
     services.update_source(feed.pk, mode=PRIVATE, now=T0, changes={"url": old_url})
     assert "Bài trang cũ" in owner.get(ITEMS).content.decode()
     assert [row.item_count for row in owner.get(SOURCES).context["cl"].result_list] == [1]
+
+
+def test_article_add_form_strips_vnexpress_link_shows_new_help_and_item_opens_short_link(
+    owner: Client,
+) -> None:
+    short_url = "https://vnexpress.net/bao-so-9-1234567.html"
+    add = f"{ARTICLES}add/"
+    add_page = owner.get(add)
+    expected_help = "Ví dụ: https://example.com/bai-viet. App tự bỏ đuôi theo dõi như ?utm_source=…"
+    assert add_page.context["adminform"].form.fields["url"].help_text == expected_help
+    assert expected_help in add_page.content.decode()
+
+    response = owner.post(
+        add,
+        {"name": "Bão số 9", "url": f"{short_url}#vn_source=Home&vn_medium=Item-1"},
+    )
+    assert response.status_code == 302
+    saved = Article.objects.get()
+    assert saved.url == short_url
+    assert saved.site == "vnexpress.net"
+
+    feed = source()
+    fake = FakeFetcher(
+        {
+            feed.url: FetchAnswer(
+                200,
+                rss(rss_item("bao", title="Bão số 9", url=f"{short_url}?utm_source=rss")),
+            )
+        }
+    )
+    services.fetch_sources([feed.pk], mode=PRIVATE, now=T0, fetcher=fake)
+    items_html = owner.get(ITEMS).content.decode()
+    assert (
+        f'<a href="{short_url}" target="_blank" rel="noopener noreferrer">Bão số 9</a>'
+        in items_html
+    )
+    assert "utm_source" not in items_html
+    assert "✓" in items_html

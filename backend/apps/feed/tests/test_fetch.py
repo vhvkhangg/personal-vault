@@ -1,10 +1,11 @@
 import logging
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from threading import get_ident
 from uuid import uuid4
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
 
 from apps.feed import selectors, services
 from apps.feed.adapters import FetchAnswer, FetchFailed
@@ -50,21 +51,67 @@ def test_first_fetch_adds_articles_and_uses_worker_only_for_network() -> None:
     assert str(FetchState.objects.get(pk=feed.pk)) == str(feed.pk)
 
 
-def test_second_fetch_keeps_old_fields_updates_seen_time_and_adds_only_new_keys() -> None:
+def test_second_fetch_updates_corrected_fields_without_counting_as_new() -> None:
+    feed = source()
+    published = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
+    first_item = rss_item(
+        "one", title="Bão số 9 đổ bộ Huế", summary="Tóm tắt cũ", url="https://example.test/old"
+    ).replace("</item>", "<pubDate>Tue, 15 Dec 2026 08:00:00 GMT</pubDate></item>")
+    responses = FakeFetcher({feed.url: FetchAnswer(200, rss(first_item))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=responses)
+    old = Item.objects.get(source=feed, key="one")
+    outbox_before = SyncChange.objects.count()
+    later = T0 + timedelta(days=1)
+    corrected = rss_item(
+        "one",
+        title="Bão số 9 đổ bộ Đà Nẵng",
+        summary="Tóm tắt mới",
+        url="https://example.test/new?utm_source=rss",
+    ).replace("</item>", "<pubDate>Tue, 15 Dec 2026 08:00:00 GMT</pubDate></item>")
+    responses.answers[feed.url] = FetchAnswer(200, rss(corrected))
+
+    run = services.fetch_sources([feed.pk], mode=PUBLIC, now=later, fetcher=responses)
+
+    (result,) = run.results
+    assert (result.outcome, result.new_count, result.message()) == (
+        FetchOutcome.NOTHING_NEW,
+        0,
+        "Không có bài mới",
+    )
+    assert SyncChange.objects.count() == outbox_before
+    old.refresh_from_db()
+    assert (
+        old.title,
+        old.summary,
+        old.url,
+        old.published_at,
+        old.sort_at,
+        old.first_seen_at,
+        old.last_seen_at,
+    ) == (
+        "Bão số 9 đổ bộ Đà Nẵng",
+        "Tóm tắt mới",
+        "https://example.test/new",
+        published,
+        published,
+        T0,
+        later,
+    )
+
+
+def test_second_fetch_updates_seen_time_and_adds_only_new_keys() -> None:
     feed = source()
     responses = FakeFetcher({feed.url: FetchAnswer(200, rss(rss_item("one"), rss_item("two")))})
     services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=responses)
     old = Item.objects.get(source=feed, key="one")
     later = T0 + timedelta(days=1)
     responses.answers[feed.url] = FetchAnswer(
-        200, rss(rss_item("one", title="Bản sửa"), rss_item("three"), rss_item("three"))
+        200, rss(rss_item("one"), rss_item("three"), rss_item("three"))
     )
     run = services.fetch_sources([feed.pk], mode=PUBLIC, now=later, fetcher=responses)
     assert run.summary_text() == "Đã lấy 1 nguồn: 1 bài mới."
     old.refresh_from_db()
-    assert (old.title, old.first_seen_at, old.sort_at, old.last_seen_at) == (
-        "Bài thử", T0, T0, later,
-    )  # fmt: skip
+    assert (old.first_seen_at, old.sort_at, old.last_seen_at) == (T0, T0, later)
     assert Item.objects.get(source=feed, key="two").last_seen_at == T0
     assert Item.objects.filter(source=feed).count() == 3
 
@@ -396,3 +443,268 @@ def test_failed_fetch_of_unchanged_address_keeps_items_visible() -> None:
     services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(hours=1), fetcher=fetcher)
     assert list(selectors.list_items(mode=PUBLIC).values_list("key", flat=True)) == ["keep"]
     assert selectors.get_source(feed.pk, mode=PUBLIC).item_count == 1
+
+
+def test_corrected_item_with_newer_date_keeps_date_and_order_in_list_items() -> None:
+    feed = source()
+    older_date = datetime(2026, 12, 15, 8, 0, tzinfo=UTC)
+    older = rss_item("older", title="Bài cũ").replace(
+        "</item>", "<pubDate>Tue, 15 Dec 2026 08:00:00 GMT</pubDate></item>"
+    )
+    newer = rss_item("newer", title="Bài mới").replace(
+        "</item>", "<pubDate>Tue, 15 Dec 2026 10:00:00 GMT</pubDate></item>"
+    )
+    fetcher = FakeFetcher({feed.url: FetchAnswer(200, rss(older, newer))})
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    assert list(selectors.list_items(mode=PUBLIC).values_list("key", flat=True)) == [
+        "newer",
+        "older",
+    ]
+
+    updated_older = rss_item("older", title="Bài cũ đã sửa").replace(
+        "</item>", "<pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate></item>"
+    )
+    fetcher.answers[feed.url] = FetchAnswer(200, rss(updated_older, newer))
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(hours=5), fetcher=fetcher)
+
+    item = Item.objects.get(source=feed, key="older")
+    assert (item.title, item.published_at, item.sort_at) == (
+        "Bài cũ đã sửa",
+        older_date,
+        older_date,
+    )
+    assert list(selectors.list_items(mode=PUBLIC).values_list("key", flat=True)) == [
+        "newer",
+        "older",
+    ]
+
+
+def test_empty_or_refused_fields_keep_old_values_each_on_its_own() -> None:
+    feed = source()
+    fetcher = FakeFetcher(
+        {
+            feed.url: FetchAnswer(
+                200,
+                rss(
+                    rss_item(
+                        "one",
+                        title="Tiêu đề gốc",
+                        summary="Tóm tắt gốc",
+                        url="https://example.test/goc",
+                    )
+                ),
+            )
+        }
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    item = Item.objects.get(source=feed, key="one")
+
+    # Empty title and summary keep both old values.
+    fetcher.answers[feed.url] = FetchAnswer(
+        200, rss(rss_item("one", title="", summary="", url="https://example.test/goc"))
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(minutes=1), fetcher=fetcher)
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        "Tiêu đề gốc",
+        "Tóm tắt gốc",
+        "https://example.test/goc",
+    )
+
+    # Empty summary alone keeps old summary while taking the new title.
+    fetcher.answers[feed.url] = FetchAnswer(
+        200, rss(rss_item("one", title="Tiêu đề mới", summary="", url="https://example.test/goc"))
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(minutes=2), fetcher=fetcher)
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        "Tiêu đề mới",
+        "Tóm tắt gốc",
+        "https://example.test/goc",
+    )
+
+    # Empty link keeps old link.
+    fetcher.answers[feed.url] = FetchAnswer(
+        200, rss(rss_item("one", title="Tiêu đề 2", summary="Tóm tắt 2", url=""))
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(minutes=3), fetcher=fetcher)
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        "Tiêu đề 2",
+        "Tóm tắt 2",
+        "https://example.test/goc",
+    )
+
+    # Refused link keeps old link.
+    fetcher.answers[feed.url] = FetchAnswer(
+        200,
+        rss(rss_item("one", title="Tiêu đề 3", summary="Tóm tắt 3", url="ftp://example.test/bad")),
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(minutes=4), fetcher=fetcher)
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        "Tiêu đề 3",
+        "Tóm tắt 3",
+        "https://example.test/goc",
+    )
+
+    # Empty title with a summary takes the first 80 characters of the summary as title.
+    long_summary = "Tóm tắt dài " + "a" * 80
+    fetcher.answers[feed.url] = FetchAnswer(
+        200, rss(rss_item("one", title="", summary=long_summary, url="https://example.test/goc"))
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(minutes=5), fetcher=fetcher)
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        long_summary[:80],
+        long_summary,
+        "https://example.test/goc",
+    )
+
+
+def test_saved_item_keeps_fields_until_saved_article_goes_to_trash() -> None:
+    feed = source()
+    fetcher = FakeFetcher(
+        {
+            feed.url: FetchAnswer(
+                200,
+                rss(
+                    rss_item(
+                        "one",
+                        title="Tiêu đề đã lưu",
+                        summary="Tóm tắt đã lưu",
+                        url="https://example.test/saved",
+                    ),
+                    rss_item(
+                        "two",
+                        title="Tiêu đề chưa lưu",
+                        summary="Tóm tắt chưa lưu",
+                        url="https://example.test/unsaved",
+                    ),
+                ),
+            )
+        }
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    item = Item.objects.get(source=feed, key="one")
+    unsaved = Item.objects.get(source=feed, key="two")
+    (article_id,) = services.save_items([item.pk], mode=PUBLIC, now=T0).saved
+    saved_article = selectors.get_article(article_id, mode=PUBLIC)
+    original_rev = saved_article.rev
+    outbox_before = SyncChange.objects.count()
+
+    changed = rss(
+        rss_item(
+            "one",
+            title="Tiêu đề sửa trên trang",
+            summary="Tóm tắt sửa trên trang",
+            url="https://example.test/changed",
+        ),
+        rss_item(
+            "two",
+            title="Tiêu đề chưa lưu đã sửa",
+            summary="Tóm tắt chưa lưu đã sửa",
+            url="https://example.test/unsaved-changed",
+        ),
+    )
+    fetcher.answers[feed.url] = FetchAnswer(200, changed)
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(hours=1), fetcher=fetcher)
+
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        "Tiêu đề đã lưu",
+        "Tóm tắt đã lưu",
+        "https://example.test/saved",
+    )
+    unsaved.refresh_from_db()
+    assert (unsaved.title, unsaved.summary, unsaved.url) == (
+        "Tiêu đề chưa lưu đã sửa",
+        "Tóm tắt chưa lưu đã sửa",
+        "https://example.test/unsaved-changed",
+    )
+    assert selectors.list_items(mode=PUBLIC).get(pk=item.pk).saved is True
+    saved_article.refresh_from_db()
+    assert saved_article.rev == original_rev
+    assert (saved_article.url, saved_article.summary) == (
+        "https://example.test/saved",
+        "Tóm tắt đã lưu",
+    )
+    assert SyncChange.objects.count() == outbox_before
+
+    vault.trash_entry(article_id, mode=PUBLIC, now=T0 + timedelta(hours=2))
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0 + timedelta(hours=3), fetcher=fetcher)
+
+    item.refresh_from_db()
+    assert (item.title, item.summary, item.url) == (
+        "Tiêu đề sửa trên trang",
+        "Tóm tắt sửa trên trang",
+        "https://example.test/changed",
+    )
+
+
+def test_304_and_failed_fetch_change_no_item_text() -> None:
+    feed = source()
+    fetcher = FakeFetcher(
+        {
+            feed.url: FetchAnswer(
+                200,
+                rss(
+                    rss_item(
+                        "one", title="Gốc", summary="Tóm tắt gốc", url="https://example.test/a"
+                    )
+                ),
+                '"v1"',
+            )
+        }
+    )
+    services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    item = Item.objects.get(source=feed, key="one")
+
+    replies: tuple[FetchAnswer | FetchFailed, ...] = (
+        FetchAnswer(
+            304,
+            rss(rss_item("one", title="Đổi 304", summary="Đổi", url="https://example.test/b")),
+        ),
+        FetchAnswer(500),
+        FetchFailed(FetchOutcome.NETWORK),
+    )
+    for step, reply in enumerate(replies, start=1):
+        fetcher.answers[feed.url] = reply
+        services.fetch_sources(
+            [feed.pk], mode=PUBLIC, now=T0 + timedelta(hours=step), fetcher=fetcher
+        )
+        item.refresh_from_db()
+        assert (item.title, item.summary, item.url) == (
+            "Gốc",
+            "Tóm tắt gốc",
+            "https://example.test/a",
+        )
+
+
+def test_unchanged_feed_writes_no_item_text_and_query_count_stays_constant() -> None:
+    counts: list[int] = []
+    for size in (3, 30):
+        feed = source(url=f"{FEED_URL}/{size}", name=f"Nguồn {size}")
+        body = rss(
+            *(
+                rss_item(f"item-{i}", title=f"Bài {i}", url=f"https://example.test/{size}/{i}")
+                for i in range(size)
+            )
+        )
+        fetcher = FakeFetcher({feed.url: FetchAnswer(200, body)})
+        services.fetch_sources([feed.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+
+        with CaptureQueriesContext(connection) as queries:
+            services.fetch_sources(
+                [feed.pk], mode=PUBLIC, now=T0 + timedelta(minutes=5), fetcher=fetcher
+            )
+        text_updates = [
+            entry["sql"]
+            for entry in queries
+            if entry["sql"].startswith('UPDATE "feed_item"')
+            and any(col in entry["sql"] for col in ('"title"', '"summary"', '"url"'))
+        ]
+        assert text_updates == []
+        counts.append(len(queries))
+
+    assert counts[0] == counts[1]

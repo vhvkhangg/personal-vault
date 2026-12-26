@@ -216,7 +216,7 @@ def test_model_labels_match_the_spec(model: str, label: str) -> None:
 
 FIELD_TEXT = """\
 finance.Category|name|tên|Ví dụ: Cà phê. Tối đa 50 ký tự, không trùng tên với danh mục cùng cấp.
-feed.Article|url|link|Ví dụ: https://example.com/bai-viet.
+feed.Article|url|link|Ví dụ: https://example.com/bai-viet. App tự bỏ đuôi theo dõi như ?utm_source=…
 feed.Article|summary|tóm tắt|
 feed.Article|published_at|ngày đăng|
 vault.Entry|nsfw|NSFW|Bật: mục này bị ẩn, chỉ thấy sau khi nhập PIN.

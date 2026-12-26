@@ -27,7 +27,7 @@ from apps.feed.models import (
     Item,
     Source,
 )
-from apps.feed.parsing import UNTITLED, ParsedFeed, ParsedItem, parse_feed
+from apps.feed.parsing import UNTITLED, ParsedFeed, ParsedItem, parse_feed, strip_tracking
 from apps.feed.parsing import clean_url as clean_url
 from apps.feed.selectors import ItemNotFound as ItemNotFound
 from apps.vault import services as vault
@@ -79,7 +79,7 @@ def check_article_url(text: object) -> str:
     url = clean_url(text)
     if not url:
         raise InvalidArticleUrl
-    return url
+    return strip_tracking(url)
 
 
 def clean_summary(text: str) -> str:
@@ -217,21 +217,49 @@ class FetchRun:
         return text
 
 
+def _update_corrected_items(
+    stored: Mapping[str, Item], newest: Sequence[ParsedItem], *, mode: PrivacyMode
+) -> None:
+    pending: list[tuple[Item, str, str, str]] = []
+    for item in newest:
+        row = stored.get(item.key)
+        if row is None:
+            continue
+        title = item.title if item.title != UNTITLED else row.title
+        summary = item.summary or row.summary
+        url = item.url or row.url
+        if (title, summary, url) != (row.title, row.summary, row.url):
+            pending.append((row, title, summary, url))
+    if not pending:
+        return
+    saved = selectors.saved_item_ids([row.pk for row, *_ in pending], mode=mode)
+    to_update: list[Item] = []
+    for row, title, summary, url in pending:
+        if row.pk not in saved:
+            row.title, row.summary, row.url = title, summary, url
+            to_update.append(row)
+    if to_update:
+        Item.objects.bulk_update(to_update, ["title", "summary", "url"], batch_size=200)
+
+
 def _upsert_items(
-    items: QuerySet[Item], source: Source, parsed: ParsedFeed, *, now: datetime
-) -> list[UUID]:
+    items: QuerySet[Item], source: Source, parsed: ParsedFeed,
+    *, mode: PrivacyMode, now: datetime,
+) -> list[UUID]:  # fmt: skip
     incoming: dict[str, ParsedItem] = {}
     for item in parsed.items:
         incoming.setdefault(item.key, item)
     # Rank the feed before diffing so its discarded tail cannot return as new on retries.
     newest = sorted(incoming.values(), key=lambda item: item.sort_at, reverse=True)[:_ITEM_LIMIT]
     retained_keys = {item.key for item in newest}
-    existing = set(items.values_list("key", flat=True))
+    stored = {row.key: row for row in items.only("pk", "key", "title", "summary", "url")}
+    existing = set(stored)
     # Older app versions or a changed feed order can leave the discarded tail in the cache.
     items.filter(key__in=existing.intersection(incoming) - retained_keys).delete()
     seen_keys = existing.intersection(retained_keys)
     items.filter(in_latest_feed=True).exclude(key__in=seen_keys).update(in_latest_feed=False)
     items.filter(key__in=seen_keys).update(last_seen_at=now, in_latest_feed=True)
+    _update_corrected_items(stored, newest, mode=mode)
     added = Item.objects.bulk_create([
         Item(
             source=source, key=item.key, url=item.url, title=item.title, summary=item.summary,
@@ -289,7 +317,7 @@ def _record_fetch(
     added: list[UUID] = []
     if parsed is not None or code == 304:
         if parsed is not None:
-            added = _upsert_items(items, current, parsed, now=now)
+            added = _upsert_items(items, current, parsed, mode=mode, now=now)
         else:
             items.filter(in_latest_feed=True).update(last_seen_at=now)
         _prune_items(items, now=now)

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html import unescape
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import feedparser  # type: ignore[import-untyped]
 
@@ -50,6 +50,70 @@ def clean_url(text: object) -> str:
     return url
 
 
+TRACKING_PREFIXES: tuple[str, ...] = ("utm_", "mtm_", "itm_")
+TRACKING_NAMES: frozenset[str] = frozenset(
+    {
+        "vn_source",
+        "vn_medium",
+        "vn_campaign",
+        "vn_campain",
+        "vn_term",
+        "vn_thumb",
+        "vn_aid",
+        "zarsrc",
+        "gidzl",
+        "fbclid",
+        "gclid",
+        "gclsrc",
+        "dclid",
+        "gbraid",
+        "wbraid",
+        "_gl",
+        "srsltid",
+        "msclkid",
+        "twclid",
+        "yclid",
+        "ysclid",
+        "mc_cid",
+        "mc_eid",
+        "_hsenc",
+        "_hsmi",
+        "mkt_tok",
+    }
+)
+
+
+def _is_tracking(part: str) -> bool:
+    name = unquote(part.partition("=")[0]).lower()
+    return name in TRACKING_NAMES or name.startswith(TRACKING_PREFIXES)
+
+
+def _strip_section(section: str) -> tuple[str, bool]:
+    if not section:
+        return section, False
+    parts = section.split("&")
+    kept = [part for part in parts if not _is_tracking(part)]
+    if len(kept) == len(parts):
+        return section, False
+    return "&".join(kept), True
+
+
+def strip_tracking(url: str) -> str:
+    """Drop known tracking parameters from a URL's query and fragment."""
+    base, has_fragment, fragment = url.partition("#")
+    head, has_query, query = base.partition("?")
+    new_query, query_changed = _strip_section(query)
+    new_fragment, fragment_changed = _strip_section(fragment)
+    if not query_changed and not fragment_changed:
+        return url
+    result = head
+    if has_query and (new_query or not query_changed):
+        result += "?" + new_query
+    if has_fragment and (new_fragment or not fragment_changed):
+        result += "#" + new_fragment
+    return result
+
+
 def cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
@@ -82,9 +146,10 @@ def _item_date(entry: Mapping[str, Any]) -> datetime | None:
 
 def _item(entry: Mapping[str, Any], *, now: datetime) -> ParsedItem:
     link = (entry.get("link") or "").strip()
+    url = strip_tracking(clean_url(link))
     title = _plain(entry.get("title") or "", entry.get("title_detail") or {})
     summary = _summary(entry)
-    key = (entry.get("id") or "").strip() or link
+    key = (entry.get("id") or "").strip() or url or link
     if not key:
         key = sha256(f"{title}\0{summary}".encode()).hexdigest()
     elif len(key) > KEY_MAX:
@@ -92,7 +157,7 @@ def _item(entry: Mapping[str, Any], *, now: datetime) -> ParsedItem:
     published = _item_date(entry)
     return ParsedItem(
         key=key,
-        url=clean_url(link),
+        url=url,
         title=cut(title, TITLE_MAX) or summary[:80] or UNTITLED,
         summary=cut(summary, SUMMARY_MAX),
         published_at=published,

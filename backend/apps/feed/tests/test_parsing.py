@@ -4,12 +4,44 @@ from typing import Any
 from unicodedata import normalize
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-from apps.feed.parsing import parse_feed
+from apps.feed.parsing import parse_feed, strip_tracking
 from apps.feed.tests.factories import rss, rss_item
 from shared.text import html_to_text
 
 NOW = datetime(2026, 12, 15, tzinfo=UTC)
+BASE_URL = "https://example.test/bai-viet"
+SPEC_TRACKING_PREFIXES = ("utm_", "mtm_", "itm_")
+SPEC_TRACKING_NAMES = (
+    "vn_source",
+    "vn_medium",
+    "vn_campaign",
+    "vn_campain",
+    "vn_term",
+    "vn_thumb",
+    "vn_aid",
+    "zarsrc",
+    "gidzl",
+    "fbclid",
+    "gclid",
+    "gclsrc",
+    "dclid",
+    "gbraid",
+    "wbraid",
+    "_gl",
+    "srsltid",
+    "msclkid",
+    "twclid",
+    "yclid",
+    "ysclid",
+    "mc_cid",
+    "mc_eid",
+    "_hsenc",
+    "_hsmi",
+    "mkt_tok",
+)
 
 
 def test_html_to_text_decodes_entities_and_keeps_word_boundaries() -> None:
@@ -152,3 +184,143 @@ def test_parser_does_not_resolve_external_xml_references(monkeypatch: pytest.Mon
     (item,) = parsed.items
     assert item.title == "Ordinary article"
     assert item.summary in {"", "&fixture;", "&fixture"}
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (f"{BASE_URL}?utm_source=rss", BASE_URL),
+        (f"{BASE_URL}?UTM_Source=x", BASE_URL),
+        (f"{BASE_URL}?id=5&utm_medium=a&page=2", f"{BASE_URL}?id=5&page=2"),
+        (f"{BASE_URL}#vn_source=Home&vn_medium=Item-1", BASE_URL),
+        (f"{BASE_URL}?utm_source=rss#vn_source=Home&vn_medium=Item-1", BASE_URL),
+        (f"{BASE_URL}?id=5&utm_source=rss#phan-2&vn_source=Home", f"{BASE_URL}?id=5#phan-2"),
+        (f"{BASE_URL}?zarsrc=30&utm_source=zalo&gidzl=x", BASE_URL),
+        (f"{BASE_URL}?fbclid=x#phan-2", f"{BASE_URL}#phan-2"),
+        (f"{BASE_URL}?utm%5Fsource=x", BASE_URL),
+        (f"{BASE_URL}#vn%5Fsource=Home", BASE_URL),
+        (f"{BASE_URL}?fbclid", BASE_URL),
+        (f"{BASE_URL}?id=5&utm_source", f"{BASE_URL}?id=5"),
+        (f"{BASE_URL}#vn_aid", BASE_URL),
+        *[(f"{BASE_URL}?{name}=1", BASE_URL) for name in SPEC_TRACKING_NAMES],
+        *[(f"{BASE_URL}#{name}=1", BASE_URL) for name in SPEC_TRACKING_NAMES],
+        *[(f"{BASE_URL}?{prefix}x=1", BASE_URL) for prefix in SPEC_TRACKING_PREFIXES],
+        *[(f"{BASE_URL}#{prefix}x=1", BASE_URL) for prefix in SPEC_TRACKING_PREFIXES],
+    ],
+)
+def test_strip_tracking_removes_known_tracking_parts(raw: str, expected: str) -> None:
+    assert strip_tracking(raw) == expected
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{BASE_URL}?id=5",
+        f"{BASE_URL}?ref=home",
+        f"{BASE_URL}#phan-2",
+        f"{BASE_URL}?q=utm_source",
+        f"{BASE_URL}?a=1&&b=%C4%91",
+        f"{BASE_URL}?",
+        "https://example.test/utm_source=1/bai-viet",
+        f"{BASE_URL}?myutm_source=1",
+    ],
+)
+def test_strip_tracking_leaves_other_links_unchanged_to_the_letter(url: str) -> None:
+    assert strip_tracking(url) == url
+
+
+_URL_PART_NAMES = st.sampled_from(
+    [
+        "id",
+        "page",
+        "ref",
+        "q",
+        "utm_source",
+        "UTM%5FMedium",
+        "vn_source",
+        "fbclid",
+        "zarsrc",
+        "myutm_source",
+        "",
+    ]
+)
+_URL_VALUES = st.sampled_from(["1", "rss", "%C4%91", "utm_source", "", None])
+_SECTION = st.lists(
+    st.builds(
+        lambda name, value: name if value is None else f"{name}={value}",
+        _URL_PART_NAMES,
+        _URL_VALUES,
+    ),
+    max_size=5,
+).map("&".join)
+_STRUCTURED_URLS = st.builds(
+    lambda query, fragment: (
+        BASE_URL
+        + ("" if query is None else f"?{query}")
+        + ("" if fragment is None else f"#{fragment}")
+    ),
+    st.one_of(st.none(), _SECTION),
+    st.one_of(st.none(), _SECTION),
+)
+
+
+@settings(max_examples=100, deadline=None)
+@given(url=st.one_of(_STRUCTURED_URLS, st.text(max_size=60)))
+def test_strip_tracking_is_idempotent(url: str) -> None:
+    once = strip_tracking(url)
+    assert strip_tracking(once) == once
+
+
+_SAFE_TOKEN = st.text(
+    alphabet="abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.",
+    min_size=1,
+    max_size=12,
+)
+_NON_TRACKING_NAME = _SAFE_TOKEN.filter(
+    lambda name: (
+        name.lower() not in SPEC_TRACKING_NAMES
+        and not name.lower().startswith(SPEC_TRACKING_PREFIXES)
+    )
+)
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    pairs=st.lists(st.tuples(_NON_TRACKING_NAME, _SAFE_TOKEN), min_size=1, max_size=5),
+)
+def test_strip_tracking_preserves_query_of_non_tracking_names(
+    pairs: list[tuple[str, str]],
+) -> None:
+    url = BASE_URL + "?" + "&".join(f"{name}={value}" for name, value in pairs)
+    assert strip_tracking(url) == url
+
+
+def test_parsed_feed_strips_link_normalizes_fallback_key_and_keeps_entry_id() -> None:
+    body = rss(
+        """<item>
+            <guid isPermaLink="false">https://example.test/id?utm_source=keep</guid>
+            <title>Có id</title>
+            <link>https://example.test/post?id=5&amp;utm_source=rss#vn_source=Home</link>
+        </item>""",
+        """<item>
+            <title>Không có id 1</title>
+            <link>https://example.test/post?utm_campaign=a</link>
+        </item>""",
+        """<item>
+            <title>Không có id 2</title>
+            <link>https://example.test/post?utm_campaign=b</link>
+        </item>""",
+        """<item>
+            <title>Link bị từ chối</title>
+            <link>ftp://example.test/post?utm_source=rss</link>
+        </item>""",
+    )
+    parsed = parse_feed(body, now=NOW)
+    assert parsed is not None
+    with_id, no_id_a, no_id_b, refused = parsed.items
+    assert with_id.url == "https://example.test/post?id=5"
+    assert with_id.key == "https://example.test/id?utm_source=keep"
+    assert no_id_a.url == no_id_b.url == "https://example.test/post"
+    assert no_id_a.key == no_id_b.key == "https://example.test/post"
+    assert refused.url == ""
+    assert refused.key == "ftp://example.test/post?utm_source=rss"

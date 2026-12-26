@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, datetime, time
 from typing import Literal
 from uuid import UUID
@@ -117,9 +117,13 @@ def items_for_fetch(source_id: UUID, *, mode: PrivacyMode) -> QuerySet[Item]:
     )
 
 
+def _linked_articles(*, mode: PrivacyMode) -> QuerySet[Article]:
+    return vault.visible(Article.objects.exclude(url=""), mode=mode)
+
+
 def _with_item_fields(items: QuerySet[Item], *, mode: PrivacyMode) -> QuerySet[Item]:
     source = vault.entry_rows(Source.objects.filter(pk=OuterRef("source_id")), mode=mode)
-    articles = vault.visible(Article.objects.filter(url=OuterRef("url")).exclude(url=""), mode=mode)
+    articles = _linked_articles(mode=mode).filter(url=OuterRef("url"))
     return items.annotate(
         **{
             SAVED: Exists(articles),
@@ -151,6 +155,15 @@ def search_items(queryset: QuerySet[Item], text: str, *, mode: PrivacyMode) -> Q
         if term in normalize_name(f"{title} {summary}")
     ]
     return items.filter(pk__in=ids)
+
+
+def saved_item_ids(item_ids: Collection[UUID], *, mode: PrivacyMode) -> set[UUID]:
+    linked_urls = _linked_articles(mode=mode).values("url")
+    return set(
+        _visible_items(Item.objects.filter(pk__in=item_ids), mode=mode)
+        .filter(url__in=linked_urls)
+        .values_list("pk", flat=True)
+    )
 
 
 def items_to_save(item_ids: Sequence[UUID], *, mode: PrivacyMode) -> list[Item]:

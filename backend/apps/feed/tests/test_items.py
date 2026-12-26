@@ -237,3 +237,79 @@ def test_changing_address_hides_old_items_until_restored_and_keeps_other_sources
     ) == ["old"]
     assert selectors.get_source(moved.pk, mode=PUBLIC).item_count == 1
     assert services.save_items([old_item.pk], mode=PUBLIC, now=T0).already_saved == 1
+
+
+def test_item_with_tracking_tail_is_recognized_as_saved_across_sources_and_manual_entry() -> None:
+    first_source = source(url=f"{FEED_URL}/one", name="Nguồn một")
+    second_source = source(url=f"{FEED_URL}/two", name="Nguồn hai")
+    short_url = "https://example.test/bao-so-9.html"
+    manual_url = "https://vnexpress.net/bao-so-9-1234567.html"
+    fetcher = FakeFetcher(
+        {
+            first_source.url: FetchAnswer(
+                200, rss(rss_item("a", url=f"{short_url}?utm_source=zalo"))
+            ),
+            second_source.url: FetchAnswer(
+                200,
+                rss(
+                    rss_item("b", url=f"{short_url}?utm_source=rss"),
+                    rss_item("c", url=f"{manual_url}?utm_source=rss"),
+                ),
+            ),
+        }
+    )
+    services.fetch_sources([first_source.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    first_item = Item.objects.get(source=first_source, key="a")
+    assert len(services.save_items([first_item.pk], mode=PUBLIC, now=T0).saved) == 1
+    article(url=f"{manual_url}#vn_source=Home&vn_medium=Item-1")
+
+    services.fetch_sources([second_source.pk], mode=PUBLIC, now=T0, fetcher=fetcher)
+    items = {
+        item.key: item for item in selectors.list_items(mode=PUBLIC, source_id=second_source.pk)
+    }
+    assert items["b"].saved is True
+    assert items["c"].saved is True
+    for key in ("b", "c"):
+        result = services.save_items([items[key].pk], mode=PUBLIC, now=T0)
+        assert result.message() == "Chưa lưu bài nào. 1 bài đã lưu từ trước, bỏ qua."
+
+
+def test_batch_items_differing_only_in_tracking_tail_are_saved_once() -> None:
+    feed = source()
+    body = rss(
+        rss_item("one", url=f"{ARTICLE_URL}?utm_source=rss"),
+        rss_item("two", url=f"{ARTICLE_URL}#vn_source=Home&vn_medium=Item-1"),
+    )
+    services.fetch_sources(
+        [feed.pk], mode=PUBLIC, now=T0, fetcher=FakeFetcher({feed.url: FetchAnswer(200, body)})
+    )
+    result = services.save_items(
+        list(Item.objects.filter(source=feed).values_list("pk", flat=True)),
+        mode=PUBLIC,
+        now=T0,
+    )
+    assert len(result.saved) == result.already_saved == 1
+    assert result.message() == "Đã lưu 1 bài. 1 bài đã lưu từ trước, bỏ qua."
+    assert selectors.get_article(result.saved[0], mode=PUBLIC).url == ARTICLE_URL
+
+
+def test_saved_item_ids_agrees_with_list_items_saved_mark() -> None:
+    feed = source()
+    body = rss(
+        rss_item("saved", url="https://example.test/saved"),
+        rss_item("unsaved", url="https://example.test/unsaved"),
+        rss_item("no-link", url=""),
+        rss_item("trashed", url="https://example.test/trashed"),
+    )
+    services.fetch_sources(
+        [feed.pk], mode=PUBLIC, now=T0, fetcher=FakeFetcher({feed.url: FetchAnswer(200, body)})
+    )
+    by_key = {item.key: item for item in Item.objects.filter(source=feed)}
+    services.save_items([by_key["saved"].pk, by_key["trashed"].pk], mode=PUBLIC, now=T0)
+    trashed_article = selectors.list_articles(mode=PUBLIC).get(url="https://example.test/trashed")
+    vault.trash_entry(trashed_article.pk, mode=PUBLIC, now=T0)
+
+    listed = list(selectors.list_items(mode=PUBLIC, source_id=feed.pk))
+    expected = {item.pk for item in listed if item.saved}
+    assert expected == {by_key["saved"].pk}
+    assert selectors.saved_item_ids([item.pk for item in listed], mode=PUBLIC) == expected

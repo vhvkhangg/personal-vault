@@ -280,3 +280,41 @@ def test_http_hides_old_items_after_address_change_until_restored(
     assert restored.status_code == 200
     assert restored.json()["item_count"] == 1
     assert [row["id"] for row in owner.get(ITEMS).json()["items"]] == [old_item_id]
+
+
+def test_api_articles_and_items_return_stripped_links(
+    owner: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    short_url = "https://vnexpress.net/bao-so-9-1234567.html"
+    created = owner.post(
+        ARTICLES,
+        {"names": NAMES, "url": f"{short_url}#vn_source=Home&vn_medium=Item-1"},
+        content_type=JSON,
+    )
+    assert created.status_code == 201
+    assert created.json()["url"] == short_url
+    assert created.json()["site"] == "vnexpress.net"
+
+    article_id = created.json()["id"]
+    patched = owner.patch(
+        f"{ARTICLES}/{article_id}",
+        {"url": "https://example.test/bai?id=5&zarsrc=30&utm_source=zalo"},
+        content_type=JSON,
+    )
+    assert patched.status_code == 200
+    assert patched.json()["url"] == "https://example.test/bai?id=5"
+
+    feed = source()
+    fake = FakeFetcher(
+        {
+            feed.url: FetchAnswer(
+                200,
+                rss(rss_item("one", url="https://example.test/bai?id=5&utm_source=rss")),
+            )
+        }
+    )
+    monkeypatch.setattr(adapters, "feed_fetcher", lambda: fake)
+    assert owner.post(FETCH, {"source_ids": [str(feed.pk)]}, content_type=JSON).status_code == 200
+    (item,) = owner.get(ITEMS).json()["items"]
+    assert item["url"] == "https://example.test/bai?id=5"
+    assert item["saved"] is True

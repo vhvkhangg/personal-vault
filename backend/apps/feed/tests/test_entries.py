@@ -173,3 +173,41 @@ def test_article_summary_limit_has_one_message_and_leaves_old_values() -> None:
     assert selectors.get_article(saved.pk, mode=PUBLIC).url == saved.url
     with pytest.raises(services.SummaryTooLong):
         article(summary="a" * 601)
+
+
+@pytest.mark.django_db
+def test_article_links_are_stripped_while_source_urls_stay_as_typed() -> None:
+    saved = article(
+        url="https://vnexpress.net/bao-so-9-1234567.html#vn_source=Home&vn_medium=Item-1"
+    )
+    assert saved.url == "https://vnexpress.net/bao-so-9-1234567.html"
+    assert saved.site == "vnexpress.net"
+
+    updated = services.update_article(
+        saved.pk,
+        mode=PUBLIC,
+        now=T0 + timedelta(minutes=1),
+        changes={"url": "https://example.test/moi?id=5&utm_source=rss"},
+    )
+    assert updated.url == "https://example.test/moi?id=5"
+    assert updated.site == "example.test"
+
+    outbox_before = SyncChange.objects.count()
+    same = services.update_article(
+        saved.pk,
+        mode=PUBLIC,
+        now=T0 + timedelta(minutes=2),
+        changes={"url": "https://example.test/moi?id=5&utm_campaign=other#vn_source=Home"},
+    )
+    assert same.rev == updated.rev
+    assert SyncChange.objects.count() == outbox_before
+
+    feed = source(url=f"{FEED_URL}?utm_source=keep")
+    assert feed.url == f"{FEED_URL}?utm_source=keep"
+    moved = services.update_source(
+        feed.pk,
+        mode=PUBLIC,
+        now=T0 + timedelta(minutes=3),
+        changes={"url": f"{FEED_URL}?utm_medium=keep"},
+    )
+    assert moved.url == f"{FEED_URL}?utm_medium=keep"

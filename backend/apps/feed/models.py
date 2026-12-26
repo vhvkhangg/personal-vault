@@ -17,7 +17,7 @@ FEED_URL_HELP = (
     "hoặc link có chữ rss, feed, atom."
 )
 ARTICLE_URL_EXAMPLE = "https://example.com/bai-viet."
-ARTICLE_URL_HELP = f"Ví dụ: {ARTICLE_URL_EXAMPLE}"
+ARTICLE_URL_HELP = f"Ví dụ: {ARTICLE_URL_EXAMPLE} App tự bỏ đuôi theo dõi như ?utm_source=…"
 NEVER_FETCHED = "Chưa lấy"
 ITEM_COUNT = "item_count"
 SAVED = "saved"
