@@ -355,6 +355,14 @@ App đọc thư mục Ideaverse trên máy này và không bao giờ ghi vào đ
   truyện, phim, địa điểm). Danh sách **Nguồn** bên dưới là mọi đoạn trợ lý đã đọc, đoạn
   không được trích ghi "(không trích)". Trợ lý chỉ trả lời từ nguồn; không có thì nó viết
   "Không tìm thấy trong nguồn."
+- **Giới hạn nguồn** (không bắt buộc), nằm dưới ô câu hỏi:
+  - **Chỉ canon**: bỏ qua trang trong `IDEAS/` và `SANDBOX/`; truyện, phim, địa điểm vẫn được đọc.
+  - **Phải có từ**, ví dụ `linh văn, Bạch Lão`: chỉ đọc trang, truyện, phim, địa điểm có đủ các từ đó.
+  - **Không được có từ**, ví dụ `ngược`: bỏ qua cả trang hoặc cả truyện có một trong các từ đó, kể cả khi từ chỉ
+    nằm trong tag.
+  - Các từ ngăn cách bằng dấu phẩy và phải gõ đúng dấu (`linh van` không khớp `linh văn`). Khi hỏi về một trang thì chỉ
+    có **Chỉ canon**.
+- Bấm **Sửa câu hỏi này** dưới câu trả lời để mở lại câu hỏi cùng các giới hạn, sửa một chỗ rồi hỏi lại.
 - Trợ lý đọc trang trong `CORE/`; trang trong `IDEAS/` và `SANDBOX/` cũng đọc nhưng gắn
   "chưa canon". Không đọc `REFERENCE/`, `DOCS/`, `TEMPLATES/` và trang ở gốc vault.
 - Hỏi về một trang: mở trang (ví dụ một nhân vật) → **Hỏi về trang này**, rồi hỏi "Cho

@@ -44,7 +44,9 @@ session-start hook prints it every time.
   one form saved twice, a check deleted while its form was open, a card typed without the minus, USD, a closed wallet, 206 entries, the export, a phone's width.
 - **Links without tracking parts and corrected headlines, done** (2026-12-26, `feed.md` → Rules), the first two of the small ideas. Tried in a real browser with made-up feeds: one article from two
   sources, a link pasted with VnExpress's tail, a site that corrects a headline, a link and a date, a saved article, an emptied one, the export.
-- **Now**: the last two small ideas, limits of a question (`assistant.md` → Limits of a question): spec approved 2026-12-26, implementing `docs/plans/ask-limits.md`. The full export and the image check come later (`simplify.md`, item 7).
+- **Limits of a question to the assistant, done** (2026-12-26, `assistant.md` → Limits of a question), the last two of the small ideas: "Chỉ canon", "Phải có từ", "Không được có từ", "Sửa câu hỏi này". Tried in a real
+  browser with a made-up vault and the real Ollama: every walk-through of the spec, a typo with and without vectors, a page that is not canon, a story marked NSFW after the answer, a phone's width.
+- **Now**: nothing is open. What is left before Phase 9 waits for the owner's word (`docs/plans/ideas.md`): the update check, then the full export and the image check (`simplify.md`, item 7).
 - **Left as they are** (owner, 2026-12-25): the known limits in `sync.md` → An NSFW mark does not wait, one of which can show an entry for a while after a restore. The notice for a hidden conflict is now "Có xung đột cần PIN để xem."
 - The desktop is the main development machine (owner, 2026-12-21). Phase 5 slice 10 (real run) waits for the owner actions below.
 - Gate: 8–12 min on the desktop (6 cores, 2026-12-24). `--fast` leaves the canary scan out.

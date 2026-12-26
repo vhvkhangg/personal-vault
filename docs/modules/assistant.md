@@ -1340,7 +1340,10 @@ and judging each section alone (rule 3).
    shown. Of the pages one link away only canon ones are read or named. A page that is itself not canon is refused with a
    text that says what to do; nothing is asked. If the page stops being canon between the question and the search, the job ends `no_sources`.
 6. **Nothing left** → `no_sources`, Ollama is not called; the text says that limits were set and how to change them.
-   The same text whether nothing passed the limits or nothing that passed fits the question. A word that only an NSFW
+   The same text whether nothing passed the limits or nothing that passed fits the question. Nothing left to read → `words_only`
+   is null and no note shows: "chưa có vector" would name the wrong cause. Something left but nothing found → the note stays (Ollama may be
+   off), and the job keeps one of the pieces left as its evidence: once that one is hidden or changed, the answer is gone like any other,
+   so the note never says that a now hidden entry had the word. A word that only an NSFW
    entry has answers exactly like a word nobody has.
 7. **Checks**: empty parts between commas are ignored, the same word twice counts once; a part without a letter or digit
    and a line over 200 characters are refused, with everything typed kept.
@@ -1350,7 +1353,7 @@ and judging each section alone (rule 3).
 
 ### API
 `AnswerAskIn` gets `only_canon: bool = false`, `must_have: [str] = []`, `must_not_have: [str] = []` (one item, one word or
-phrase; the 200 characters count the items joined by commas). `AnswerOut` gets the same three, as typed. 422 `{detail}` for the
+phrase; a comma inside an item separates words, as on the form; the 200 characters count the cleaned words joined by `,`). `AnswerOut` gets the same three, as typed. 422 `{detail}` for the
 checks of rule 7, for a page that is not canon with `only_canon`, and for words together with `page_id` (never ignored silently).
 
 ### How the owner uses it
