@@ -1,18 +1,23 @@
 from pathlib import Path
+from unicodedata import normalize
 
 import pytest
+from django.conf import settings
 from django.db import connection
+from django.db.models import Max
 
 from apps.assistant.adapters import UnconfiguredEmbedder, pack
 from apps.assistant.indexing import index_source
 from apps.assistant.models import Chunk
 from apps.assistant.selectors import SearchScope, WordsOnly
 from apps.assistant.tests.entries import FILM, NOW, PRIVATE, STORY, entry, leftover_chunk
+from apps.film.models import FilmFormat, FilmStyle
+from apps.film.services import create_film
 from apps.reader.models import Page
 from apps.reader.services import scan_source
 from apps.reader.sources import Source as ReaderSource
 from apps.vault import services
-from apps.vault.models import Tag
+from apps.vault.models import NameLanguage, Tag
 from shared.ids import new_id
 
 pytestmark = pytest.mark.django_db
@@ -416,3 +421,492 @@ def test_gather_sources_for_page_counts_page_title_and_facts_when_fitting(tmp_pa
         )
         <= MAX_PROMPT_WEIGHT
     )
+
+
+def test_source_limits_text_lists_only_the_active_parts() -> None:
+    from apps.assistant.retrieval import NO_LIMITS, SourceLimits
+
+    assert NO_LIMITS.text == ""
+    assert SourceLimits(only_canon=True).text == "Giới hạn: chỉ canon."
+    assert (
+        SourceLimits(must_have=("linh văn", "Bạch Lão")).text
+        == "Giới hạn: phải có “linh văn”, “Bạch Lão”."
+    )
+    assert SourceLimits(must_not_have=("ngược",)).text == "Giới hạn: không có “ngược”."
+    assert (
+        SourceLimits(
+            only_canon=True,
+            must_have=("linh văn", "Bạch Lão"),
+            must_not_have=("ngược",),
+        ).text
+        == "Giới hạn: chỉ canon; phải có “linh văn”, “Bạch Lão”; không có “ngược”."
+    )
+
+
+def test_only_canon_filters_ideas_and_sandbox_before_ranking(tmp_path: Path) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    files = {
+        "CORE/Canon Note.md": "Một ghi chú ngắn về Jade.",
+        "IDEAS/Idea Note.md": "Jade idea",
+        "SANDBOX/Sketch Note.md": "Jade sketch",
+        **{f"IDEAS/Jade {n}.md": f"Jade Jade Jade {n}" for n in range(8)},
+    }
+    pages = scan(tmp_path, files)
+    story = entry(STORY, "Truyện có Jade", review="Jade story")
+    embedder = UnconfiguredEmbedder()
+
+    unlimited = gather_sources("Jade", scope=SearchScope.ALL, page_id=None, embedder=embedder)
+    assert any(source.canon == "not_canon" for source in unlimited.sources)
+
+    canon_only = gather_sources(
+        "Jade",
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(only_canon=True),
+    )
+    assert {source.id for source in canon_only.sources} == {pages["Canon Note"].pk, story.pk}
+    assert all(source.canon == "canon" for source in canon_only.sources)
+
+
+def test_only_canon_about_a_page_drops_non_canon_related_and_non_canon_page(
+    tmp_path: Path,
+) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/Jade.md": "[[Canon Friend]] [[Draft Friend]]\nJade bio.",
+            "CORE/Canon Friend.md": "Jade canon companion.",
+            "IDEAS/Draft Friend.md": "Jade draft companion.",
+            "DOCS/Guide.md": "Jade guide.",
+            "CORE/Cốt Truyện/Two.md": chapter(2, "# Gặp gỡ\n[[Jade]] appears."),
+        },
+    )
+    embedder = UnconfiguredEmbedder()
+    canon_limit = SourceLimits(only_canon=True)
+
+    result = gather_sources(
+        "Jade",
+        scope=SearchScope.ALL,
+        page_id=pages["Jade"].pk,
+        embedder=embedder,
+        limits=canon_limit,
+    )
+    assert pages["Draft Friend"].pk not in {source.id for source in result.sources}
+    assert pages["Draft Friend"].pk not in result.fact_pages
+    assert pages["Canon Friend"].pk in {source.id for source in result.sources}
+    assert result.sources[0].id == pages["Two"].pk
+    assert result.facts == (
+        "Jade xuất hiện lần đầu trong Cốt Truyện ở Chương 2, mục “Gặp gỡ” [1].",
+        "Có trong 1 chương: Chương 2.",
+        "Trang liên quan một bước: Canon Friend, Two.",
+    )
+
+    for excluded in ("Draft Friend", "Guide"):
+        empty = gather_sources(
+            "Jade",
+            scope=SearchScope.ALL,
+            page_id=pages[excluded].pk,
+            embedder=embedder,
+            limits=canon_limit,
+        )
+        assert not empty.sources
+        assert not empty.facts
+        assert not empty.fact_pages
+
+
+@pytest.mark.parametrize(
+    ("phrase", "title", "body", "found"),
+    [
+        ("linh văn", "Note", "Quartz Linh văn cổ", True),
+        ("linh văn", "Note", "Quartz LINH-VĂN", True),
+        ("linh văn", "Note", "Quartz linh\nvăn", True),
+        ("linh văn", "Note", normalize("NFD", "Quartz linh văn cổ"), True),
+        ("linh văn", "Note", "Quartz linh hồn", False),
+        ("linh văn", "Note", "Quartz văn linh", False),
+        ("linh văn", "Note", "Quartz linh vănn", False),
+        ("linh van", "Note", "Quartz linh văn", False),
+        ("HE", "Note", "Quartz she", False),
+        ("灵文", "Note", "Quartz 这是灵文古书", True),
+        ("linh văn", "Quartz Linh", "văn cổ", False),
+    ],
+)
+def test_word_matching_table(
+    tmp_path: Path, phrase: str, title: str, body: str, found: bool
+) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    pages = scan(tmp_path, {f"CORE/{title}.md": body})
+    # Write the raw text directly on the chunk so decomposed (NFD) input stays NFD in SQLite.
+    Chunk.objects.filter(page_id=pages[title].pk).update(body=body)
+    result = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+        limits=SourceLimits(must_have=(phrase,)),
+    )
+    assert ([source.id for source in result.sources] == [pages[title].pk]) is found
+
+
+def test_word_limits_judge_pages_and_entries_as_a_whole(tmp_path: Path) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    # Long section whose split cuts right between "linh" and "văn" across two chunks,
+    # and a CJK section over 1,500 chars with no spaces whose hard cut splits "灵文".
+    filler = ("x " * 744).strip()
+    split_body = f"Quartz {filler} linh văn tail"
+    cjk_body = "甲" * 1499 + "灵文"
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/Whole.md": "# Mot\nalpha\n# Hai\nbeta\n# Ba\nQuartz target",
+            "CORE/Partial.md": "# Mot\nalpha\n# Hai\nQuartz target",
+            "CORE/Bí Mật.md": "Quartz in title-banned page",
+            "CORE/HeadingBanned.md": "# Bí Mật\nQuartz in heading-banned page",
+            "CORE/EmptyChunkBanned.md": "Quartz in empty-chunk-banned page",
+            "CORE/LongSplit.md": split_body,
+            "CORE/Quartz CJK.md": cjk_body,
+            "CORE/Quartz TwoSections.md": "# A\n这是心灵\n# B\n文字说明",
+        },
+    )
+    # Plant a chunk with an empty body whose path carries the must-not word.
+    empty_page = pages["EmptyChunkBanned"]
+    last = Chunk.objects.aggregate(number=Max("number"), order=Max("order"))
+    Chunk.objects.create(
+        source="ideaverse",
+        page_id=empty_page.pk,
+        number=(last["number"] or 0) + 1,
+        order=(last["order"] or 0) + 1,
+        title=empty_page.title,
+        path="Bí Mật",
+        body="",
+        sha256="0" * 64,
+    )
+    split_chunks = list(Chunk.objects.filter(page_id=pages["LongSplit"].pk).order_by("order"))
+    assert len(split_chunks) == 2
+    assert split_chunks[0].body.endswith("linh")
+    assert split_chunks[1].body.startswith("văn")
+    cjk_chunks = list(Chunk.objects.filter(page_id=pages["Quartz CJK"].pk).order_by("order"))
+    assert len(cjk_chunks) == 2
+    assert cjk_chunks[0].body.endswith("灵")
+    assert cjk_chunks[1].body == "文"
+
+    story = entry(STORY, "Truyện thử", review="Quartz review without tag word")
+    group = services.create_group(mode=PRIVATE, name="Synthetic limits")
+    nguoc = services.create_tag(group.pk, mode=PRIVATE, name="Ngược")
+    services.tag_entry(story.pk, nguoc.pk, mode=PRIVATE, now=NOW)
+    clean_story = entry(STORY, "Truyện vui", review="Quartz happy review")
+    film = create_film(
+        mode=PRIVATE,
+        now=NOW,
+        names=[services.NewName("Mùa Thu", NameLanguage.VI)],
+        format=FilmFormat.OTHER,
+        style=FilmStyle.ANIMATION,
+        work=services.WorkData(review="Quartz neutral review"),
+    )
+    embedder = UnconfiguredEmbedder()
+
+    # Both must-have words in different sections keep the page and let its other chunk rank.
+    both = gather_sources(
+        "Quartz target",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_have=("alpha", "beta")),
+    )
+    assert [source.id for source in both.sources] == [pages["Whole"].pk]
+    assert both.sources[0].path == "Ba"
+
+    # Must-not in one section drops every chunk of that page.
+    no_beta = gather_sources(
+        "Quartz target",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_have=("alpha",), must_not_have=("beta",)),
+    )
+    assert [source.id for source in no_beta.sources] == [pages["Partial"].pk]
+
+    # Story tagged Ngược is excluded whole even though its Nhận xét lacks the word.
+    no_nguoc = gather_sources(
+        "Quartz",
+        scope=SearchScope.FICTION,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_not_have=("ngược",)),
+    )
+    assert {source.id for source in no_nguoc.sources} == {clean_story.pk}
+
+    # Entry label "Phim" leaves out every film (name, format and review do not contain it).
+    with_film = gather_sources(
+        "Quartz neutral",
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=embedder,
+    )
+    assert film.pk in {source.id for source in with_film.sources}
+    no_film = gather_sources(
+        "Quartz neutral",
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_not_have=("Phim",)),
+    )
+    assert film.pk not in {source.id for source in no_film.sources}
+
+    # Must-not only in title, only in heading, or only in an empty-body chunk leaves the page out.
+    no_secret = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_not_have=("bí mật",)),
+    )
+    found_ids = {source.id for source in no_secret.sources}
+    for banned in ("Bí Mật", "HeadingBanned", "EmptyChunkBanned"):
+        assert pages[banned].pk not in found_ids
+
+    # A phrase cut between two chunks of a long section is found for both kinds of limit.
+    kept_split = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_have=("linh văn",)),
+    )
+    assert {source.id for source in kept_split.sources} == {pages["LongSplit"].pk}
+    dropped_split = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_not_have=("linh văn",)),
+    )
+    assert pages["LongSplit"].pk not in {source.id for source in dropped_split.sources}
+
+    # A CJK phrase cut hard across two 1,500-character chunks is found for both kinds of limit.
+    kept_cjk = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_have=("灵文",)),
+    )
+    assert {source.id for source in kept_cjk.sources} == {pages["Quartz CJK"].pk}
+    dropped_cjk = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=embedder,
+        limits=SourceLimits(must_not_have=("灵文",)),
+    )
+    assert pages["Quartz CJK"].pk not in {source.id for source in dropped_cjk.sources}
+
+    # Two separate CJK sections must not glue across the section break.
+    assert pages["Quartz TwoSections"].pk not in {source.id for source in kept_cjk.sources}
+    assert pages["Quartz TwoSections"].pk in {source.id for source in dropped_cjk.sources}
+
+
+def test_limits_combine_with_scope_and_tags(tmp_path: Path) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/Canon.md": "Quartz Cổ Trang keep",
+            "IDEAS/Draft.md": "Quartz Cổ Trang keep",
+        },
+    )
+    good_story = entry(STORY, "Quartz Story", review="keep")
+    other_story = entry(STORY, "Quartz Story Two", review="drop")
+    entry(STORY, "Quartz Story Three", review="keep")
+    period = Tag.objects.get(name="Cổ Trang")
+    for row in (good_story, other_story):
+        services.tag_entry(row.pk, period.pk, mode=PRIVATE, now=NOW)
+
+    all_scope = gather_sources(
+        "Quartz Cổ Trang",
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+        limits=SourceLimits(only_canon=True, must_have=("keep",)),
+    )
+    assert all_scope.tags == ("Cổ Trang",)
+    assert {source.id for source in all_scope.sources} == {pages["Canon"].pk, good_story.pk}
+
+    stories_only = gather_sources(
+        "Quartz Cổ Trang",
+        scope=SearchScope.FICTION,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+        limits=SourceLimits(only_canon=True, must_have=("keep",)),
+    )
+    assert stories_only.tags == ("Cổ Trang",)
+    assert {source.id for source in stories_only.sources} == {good_story.pk}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_limits_embed_once_outside_transaction_and_recheck_must_not(tmp_path: Path) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    try:
+        pages = scan(
+            tmp_path,
+            {
+                "CORE/Changes.md": "Quartz keep",
+                "CORE/Stays.md": "Quartz keep",
+            },
+        )
+        Chunk.objects.filter(page_id__in=[page.pk for page in pages.values()]).update(
+            vector=pack([1.0, 0.0]), vector_model="bge-m3"
+        )
+
+        class Embedder:
+            calls = 0
+
+            def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+                self.calls += 1
+                assert not connection.in_atomic_block
+                # While Ollama embeds the question, Changes gains the must-not word.
+                scan(tmp_path, {"CORE/Changes.md": "Quartz keep forbidden"})
+                Chunk.objects.filter(page_id=pages["Changes"].pk).update(
+                    vector=pack([1.0, 0.0]), vector_model="bge-m3"
+                )
+                return [[1.0, 0.0]]
+
+        embedder = Embedder()
+        result = gather_sources(
+            "Quartz",
+            scope=SearchScope.PAGES,
+            page_id=None,
+            embedder=embedder,
+            limits=SourceLimits(only_canon=True, must_have=("keep",), must_not_have=("forbidden",)),
+        )
+        assert embedder.calls == 1
+        assert {source.id for source in result.sources} == {pages["Stays"].pk}
+        assert result.words_only is None
+    finally:
+        index_source("ideaverse", [])
+
+
+def test_must_have_word_only_on_nsfw_entry_matches_unknown_word() -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    entry(STORY, "Quartz shown", review="Plain text")
+    hidden = entry(STORY, "Quartz CANARY-PRIVATE", review="secretword", nsfw=True)
+    leftover_chunk(hidden, "Quartz secretword CANARY-PRIVATE", vector=[1.0, 0.0])
+
+    class FailingEmbedder:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            pytest.fail("Hidden vectors must not trigger embedding")
+
+    from_nsfw = gather_sources(
+        "Quartz",
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=FailingEmbedder(),
+        limits=SourceLimits(must_have=("secretword",)),
+    )
+    from_nobody = gather_sources(
+        "Quartz",
+        scope=SearchScope.ALL,
+        page_id=None,
+        embedder=FailingEmbedder(),
+        limits=SourceLimits(must_have=("nobodyhasthis",)),
+    )
+    assert from_nsfw == from_nobody
+    assert not from_nsfw.sources
+
+
+def test_empty_candidates_after_limits_clear_words_only_and_skip_embedding(
+    tmp_path: Path,
+) -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    pages = scan(
+        tmp_path / "mixed",
+        {
+            "CORE/WithVector.md": "Quartz canon text.",
+            "CORE/NoVector.md": "Quartz unembedded text.",
+            "IDEAS/IdeaWithVector.md": "Quartz idea text.",
+        },
+    )
+    Chunk.objects.filter(page_id__in=[pages["WithVector"].pk, pages["IdeaWithVector"].pk]).update(
+        vector=pack([1.0, 0.0]), vector_model=settings.EMBED_MODEL
+    )
+
+    class FailingEmbedder:
+        def embed(self, texts: list[str], *, timeout: float) -> list[list[float]]:
+            pytest.fail("Embedder must not be called when limits leave no candidates")
+
+    # Word limit leaves no candidate: embedder is not called and words_only is None.
+    no_match = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=FailingEmbedder(),
+        limits=SourceLimits(must_have=("nobodyhasthis",)),
+    )
+    assert not no_match.sources
+    assert no_match.words_only is None
+
+    # A page without a vector that passes the limits still reports NO_VECTORS.
+    without_vector = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=FailingEmbedder(),
+        limits=SourceLimits(must_have=("unembedded",)),
+    )
+    assert [source.id for source in without_vector.sources] == [pages["NoVector"].pk]
+    assert without_vector.words_only is WordsOnly.NO_VECTORS
+
+    # With only an IDEAS/ page that has a vector, only_canon skips embedding and clears words_only.
+    ideas_only = scan(tmp_path / "ideas_only", {"IDEAS/IdeaWithVector.md": "Quartz idea text."})
+    Chunk.objects.filter(page_id=ideas_only["IdeaWithVector"].pk).update(
+        vector=pack([1.0, 0.0]), vector_model=settings.EMBED_MODEL
+    )
+    canon_empty = gather_sources(
+        "Quartz",
+        scope=SearchScope.PAGES,
+        page_id=None,
+        embedder=FailingEmbedder(),
+        limits=SourceLimits(only_canon=True),
+    )
+    assert not canon_empty.sources
+    assert canon_empty.words_only is None
+    assert canon_empty.revisions == frozenset()
+
+
+def test_no_hits_with_remaining_candidate_keeps_one_evidence_revision() -> None:
+    from apps.assistant.retrieval import SourceLimits, gather_sources
+
+    story = entry(STORY, "Mùa Đông", review="Nội dung chứa từđặcbiệt.")
+    first_chunk = Chunk.objects.filter(page_id=story.pk).order_by("number").first()
+    assert first_chunk is not None
+
+    with_evidence = gather_sources(
+        "KhôngKhớpCâuHỏi",
+        scope=SearchScope.FICTION,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+        limits=SourceLimits(must_have=("từđặcbiệt",)),
+    )
+    assert with_evidence.sources == ()
+    assert with_evidence.words_only is WordsOnly.NOT_CONFIGURED
+    assert with_evidence.revisions == frozenset({(first_chunk.pk, first_chunk.sha256)})
+
+    nothing_left = gather_sources(
+        "KhôngKhớpCâuHỏi",
+        scope=SearchScope.FICTION,
+        page_id=None,
+        embedder=UnconfiguredEmbedder(),
+        limits=SourceLimits(must_have=("khôngcóởđâu",)),
+    )
+    assert nothing_left.sources == ()
+    assert nothing_left.words_only is None
+    assert nothing_left.revisions == frozenset()

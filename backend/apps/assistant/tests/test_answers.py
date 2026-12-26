@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import timedelta
@@ -14,7 +15,7 @@ from django.test import Client, override_settings
 from pytest_django.fixtures import Settings
 
 from apps.assistant import adapters
-from apps.assistant.retrieval import Gathered, gather_sources
+from apps.assistant.retrieval import NO_LIMITS, Gathered, SourceLimits, gather_sources
 from apps.assistant.selectors import SearchScope
 from apps.assistant.tests.entries import (
     KINDS,
@@ -454,9 +455,16 @@ def test_a_source_hidden_after_the_gathering_is_not_sent_to_the_writer(
     calls: list[object] = []
 
     def gather_then_hide(
-        question: str, *, scope: SearchScope, page_id: UUID | None, embedder: adapters.Embedder
+        question: str,
+        *,
+        scope: SearchScope,
+        page_id: UUID | None,
+        embedder: adapters.Embedder,
+        limits: SourceLimits = NO_LIMITS,
     ) -> Gathered:
-        gathered = gather_sources(question, scope=scope, page_id=page_id, embedder=embedder)
+        gathered = gather_sources(
+            question, scope=scope, page_id=page_id, embedder=embedder, limits=limits
+        )
         assert gathered.sources
         _hide(story, change)
         return gathered
@@ -561,3 +569,313 @@ def test_answer_embeds_question_on_cpu(
     [embed_body] = [body for path, body in requests if path == "/api/embed"]
     assert isinstance(embed_body, dict)
     assert embed_body["options"] == {"num_gpu": 0}
+
+
+def test_api_limits_defaults_cleaning_and_not_sent_to_model(
+    inline_answers: None, settings: Settings, tmp_path: Path
+) -> None:
+    scan(
+        tmp_path,
+        {
+            "CORE/Canon.md": "Quartz linh văn của Bạch Lão.",
+            "IDEAS/Draft.md": "Quartz linh văn của Bạch Lão.",
+        },
+    )
+    owner = make_owner_client()
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "echo"
+        plain = ask(owner, "Quartz").json()
+        assert plain["only_canon"] is False
+        assert plain["must_have"] == []
+        assert plain["must_not_have"] == []
+
+        limited = ask(
+            owner,
+            "Quartz",
+            only_canon=True,
+            must_have=["", "   ", " linh  văn ", "LINH-VĂN", "Ba\u0323ch   La\u0303o"],
+            must_not_have=[" ngược ", "NGƯỢC", ""],
+        )
+        split_commas = ask(
+            owner,
+            "Quartz",
+            must_have=["linh,văn", "Bạch Lão"],
+        )
+    assert limited.status_code == 202
+    data = limited.json()
+    assert data["only_canon"] is True
+    assert data["must_have"] == ["linh văn", "Bạch Lão"]
+    assert data["must_not_have"] == ["ngược"]
+    assert data["state"] == "done"
+    assert [citation["title"] for citation in data["citations"]] == ["Canon"]
+    # The model is never told of the limits.
+    assert "ngược" not in data["text"]
+    assert "Giới hạn" not in data["text"]
+    assert split_commas.status_code == 202
+    assert split_commas.json()["must_have"] == ["linh", "văn", "Bạch Lão"]
+
+
+def test_api_limits_validation_errors_precedence_and_before_busy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/Canon.md": "Canon text.",
+            "IDEAS/Draft.md": "Draft text.",
+            "DOCS/Guide.md": "Guide text.",
+        },
+    )
+    owner = make_owner_client()
+
+    # Exact 200 characters passes (single word and multiple joined by ",").
+    exact_single = ask(owner, "Quartz", must_have=["a" * 200])
+    assert exact_single.status_code == 202
+    answers._jobs.clear()
+    exact_joined = ask(owner, "Quartz", must_not_have=["a" * 100, "b" * 99])
+    assert exact_joined.status_code == 202
+    answers._jobs.clear()
+    canon_page = ask(owner, "Quartz", page_id=str(pages["Canon"].pk), only_canon=True)
+    assert canon_page.status_code == 202
+
+    # Leave the canon_page job running so every validation check also proves it runs before busy.
+    cases: list[tuple[dict[str, object], int, str | None]] = [
+        (
+            {"must_have": ["!!"]},
+            422,
+            "Phải có từ: gõ từ có chữ hoặc số, ngăn cách bằng dấu phẩy.",
+        ),
+        (
+            {"must_not_have": ["!!"]},
+            422,
+            "Không được có từ: gõ từ có chữ hoặc số, ngăn cách bằng dấu phẩy.",
+        ),
+        (
+            {"must_have": ["a" * 201]},
+            422,
+            "Phải có từ: gõ ngắn hơn (tối đa 200 ký tự).",
+        ),
+        (
+            {"must_have": ["a" * 100, "b" * 100]},
+            422,
+            "Phải có từ: gõ ngắn hơn (tối đa 200 ký tự).",
+        ),
+        (
+            {"must_not_have": ["a" * 201]},
+            422,
+            "Không được có từ: gõ ngắn hơn (tối đa 200 ký tự).",
+        ),
+        (
+            {"page_id": str(pages["Canon"].pk), "must_have": ["linh"]},
+            422,
+            "Khi hỏi về một trang thì không dùng được “Phải có từ” và “Không được có từ”. "
+            "Bỏ các từ đó hoặc hỏi chung.",
+        ),
+        (
+            {"page_id": str(pages["Canon"].pk), "must_not_have": ["ngược"]},
+            422,
+            "Khi hỏi về một trang thì không dùng được “Phải có từ” và “Không được có từ”. "
+            "Bỏ các từ đó hoặc hỏi chung.",
+        ),
+        (
+            {"page_id": str(pages["Draft"].pk), "only_canon": True},
+            422,
+            "Trang này chưa canon. Bỏ chọn “Chỉ canon” rồi hỏi lại.",
+        ),
+        (
+            {"page_id": str(pages["Guide"].pk), "only_canon": True},
+            422,
+            "Trang này chưa canon. Bỏ chọn “Chỉ canon” rồi hỏi lại.",
+        ),
+        # 404 for an unknown page comes before words-with-page and non-canon checks.
+        (
+            {"page_id": "00000000-0000-0000-0000-000000000000", "must_have": ["linh"]},
+            404,
+            None,
+        ),
+        (
+            {"page_id": "00000000-0000-0000-0000-000000000000", "only_canon": True},
+            404,
+            None,
+        ),
+    ]
+    for extra, status, detail in cases:
+        response = ask(owner, "Quartz", **extra)
+        assert response.status_code == status, extra
+        if detail is not None:
+            assert response.json() == {"detail": detail}, extra
+
+
+@pytest.mark.parametrize(
+    ("scope", "only_canon", "must_have", "must_not_have", "expected"),
+    [
+        (
+            SearchScope.ALL,
+            True,
+            (),
+            (),
+            "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. "
+            "Bấm “Sửa câu hỏi này” để bớt giới hạn.",
+        ),
+        (
+            SearchScope.ALL,
+            False,
+            ("khôngcó",),
+            (),
+            "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. "
+            "Xem lại chính tả và dấu của các từ, hoặc bấm “Sửa câu hỏi này” để bớt giới hạn.",
+        ),
+        (
+            SearchScope.ALL,
+            False,
+            (),
+            ("quartz",),
+            "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. "
+            "Xem lại chính tả và dấu của các từ, hoặc bấm “Sửa câu hỏi này” để bớt giới hạn.",
+        ),
+        (
+            SearchScope.FICTION,
+            True,
+            ("khôngcó",),
+            (),
+            "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. "
+            "Xem lại chính tả và dấu của các từ, hoặc bấm “Sửa câu hỏi này” để bớt giới hạn.",
+        ),
+        (
+            SearchScope.ALL,
+            False,
+            (),
+            (),
+            "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác.",
+        ),
+        (
+            SearchScope.FICTION,
+            False,
+            (),
+            (),
+            "Không tìm thấy nguồn nào cho câu hỏi này. Thử hỏi cách khác hoặc chọn “Tất cả”.",
+        ),
+    ],
+)
+def test_no_sources_texts_with_and_without_limits_never_call_writer(
+    scope: SearchScope,
+    only_canon: bool,
+    must_have: tuple[str, ...],
+    must_not_have: tuple[str, ...],
+    expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from apps.assistant import answers
+
+    scan(tmp_path, {"IDEAS/Quartz.md": "Quartz draft only."})
+    monkeypatch.setattr(answers, "_jobs", {})
+
+    class Writer:
+        def write(
+            self,
+            messages: list[adapters.ChatMessage],
+            *,
+            on_text: Callable[[str], None],
+            cancel: adapters.Cancel,
+        ) -> adapters.WriteStats:
+            pytest.fail("No source should call the writer")
+
+    monkeypatch.setattr(
+        answers,
+        "_spawn",
+        lambda job: answers.run_answer(
+            job, embedder=adapters.UnconfiguredEmbedder(), writer=Writer()
+        ),
+    )
+    question = "Quartz" if (only_canon or must_have or must_not_have) else "NothingMatches"
+    job = answers.start_answer(
+        question,
+        scope=scope,
+        page_id=None,
+        limits=SourceLimits(
+            only_canon=only_canon, must_have=must_have, must_not_have=must_not_have
+        ),
+    )
+    assert job.state is answers.AnswerState.NO_SOURCES
+    assert job.state_text == expected
+
+
+def test_limit_words_are_never_logged(
+    inline_answers: None,
+    settings: Settings,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    entry(STORY, "Quartz", review="Quartz CANARY-PRIVATE kept")
+    owner = make_owner_client()
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
+        done = ask(
+            owner,
+            "Quartz",
+            must_have=["CANARY-PRIVATE"],
+            must_not_have=["SECRET-EXCLUDED-WORD"],
+        )
+        assert done.status_code == 202
+        empty = ask(owner, "Quartz", must_have=["SECRET-MISSING-WORD"])
+        assert empty.status_code == 202
+        bad = ask(owner, "Quartz", must_have=["SECRET-LONG-" + "x" * 200])
+        assert bad.status_code == 422
+
+    for secret in ("CANARY-PRIVATE", "SECRET-EXCLUDED-WORD", "SECRET-MISSING-WORD", "SECRET-LONG"):
+        assert secret not in caplog.text
+        assert secret.lower() not in caplog.text
+
+
+def test_no_sources_with_note_hides_when_its_evidence_becomes_nsfw(
+    inline_answers: None,
+    settings: Settings,
+) -> None:
+    settings.OLLAMA_URL = None
+    story = entry(STORY, "Mùa Đông", review="Có từđặcbiệt và CANARY-PRIVATE ở đây.")
+    owner = make_owner_client()
+
+    with_note = ask(owner, "KhôngKhớpCâuHỏi", scope=STORY, must_have=["từđặcbiệt"])
+    assert with_note.status_code == 202
+    with_note_data = with_note.json()
+    assert with_note_data["state"] == "no_sources"
+    assert with_note_data["citations"] == []
+    assert with_note_data["note"] == "Chỉ tìm theo từ: chưa đặt Ollama cho app này."
+    route = f"{API}/{with_note_data['id']}"
+    assert owner.get(route).status_code == 200
+    assert owner.get(route).json()["note"] == with_note_data["note"]
+
+    services.set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW + timedelta(seconds=1))
+    for private in (False, True):
+        if private:
+            unlock(owner)
+        detail = owner.get(route)
+        recent = owner.get(API)
+        assert detail.status_code == 404
+        assert recent.json() == []
+        assert "CANARY-PRIVATE" not in detail.content.decode()
+        assert "CANARY-PRIVATE" not in recent.content.decode()
+    empty_form = owner.get(
+        f"/admin/assistant/chunk/ask/?from={with_note_data['id']}"
+    ).content.decode()
+    assert "KhôngKhớpCâuHỏi" not in empty_form
+    assert "từđặcbiệt" not in empty_form
+    assert "CANARY-PRIVATE" not in empty_form
+
+    # Nothing passed the limits: no evidence revision is kept and the job stays readable.
+    other = entry(STORY, "Mùa Xuân", review="Văn bản khác CANARY-PRIVATE.")
+    nothing_left = ask(owner, "KhôngKhớpCâuHỏi", scope=STORY, must_have=["khôngcóởđâu"])
+    assert nothing_left.status_code == 202
+    nothing_left_data = nothing_left.json()
+    assert nothing_left_data["note"] is None
+    services.set_nsfw(other.pk, mode=PRIVATE, nsfw=True, now=NOW + timedelta(seconds=2))
+    kept_detail = owner.get(f"{API}/{nothing_left_data['id']}")
+    kept_recent = owner.get(API)
+    assert kept_detail.status_code == 200
+    assert "CANARY-PRIVATE" not in kept_detail.content.decode()
+    assert "CANARY-PRIVATE" not in kept_recent.content.decode()

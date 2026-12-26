@@ -71,6 +71,9 @@ class AnswerAskIn(Schema):
     question: str
     scope: SearchScope = SearchScope.ALL
     page_id: UUID | None = None
+    only_canon: bool = False
+    must_have: list[str] = Field(default_factory=list)
+    must_not_have: list[str] = Field(default_factory=list)
 
 
 class AnswerSourceOut(Schema):
@@ -91,6 +94,9 @@ class AnswerOut(Schema):
     question: str
     scope: SearchScope
     page_id: UUID | None
+    only_canon: bool
+    must_have: tuple[str, ...]
+    must_not_have: tuple[str, ...]
     state: AnswerState
     state_text: str
     elapsed_seconds: int

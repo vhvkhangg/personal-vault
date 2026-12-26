@@ -189,6 +189,24 @@ ASSISTANT_ANSWER = shown(
     differential_ignore=_ANSWER_VOLATILE,
     differential_masks=_ANSWER_TIME,
 )
+ASSISTANT_MUST_HAVE = shown(
+    endpoint=("POST", ANSWER_PATH),
+    path=ANSWER_PATH,
+    body=json.dumps({"question": NORMAL_MARKER, "must_have": [CANARY]}),
+    marker="trong giới hạn đã đặt",
+    mutates=True,
+    differential_ignore=_ANSWER_VOLATILE,
+    differential_masks=_ANSWER_TIME,
+)
+ASSISTANT_MUST_NOT_HAVE = shown(
+    endpoint=("POST", ANSWER_PATH),
+    path=ANSWER_PATH,
+    body=json.dumps({"question": NORMAL_MARKER, "must_not_have": [CANARY]}),
+    marker="Nguồn:",
+    mutates=True,
+    differential_ignore=_ANSWER_VOLATILE,
+    differential_masks=_ANSWER_TIME,
+)
 ASSISTANT_PAGE_ANSWER = shown(
     endpoint=("POST", ANSWER_PATH),
     path=ANSWER_PATH,
@@ -225,6 +243,8 @@ ASSISTANT_ANSWER_ACTIONS = (
 )
 ASSISTANT_ANSWER_PROBES = (
     ASSISTANT_ANSWER,
+    ASSISTANT_MUST_HAVE,
+    ASSISTANT_MUST_NOT_HAVE,
     ASSISTANT_PAGE_ANSWER,
     ASSISTANT_ANSWER_LIST,
     *ASSISTANT_ANSWER_ACTIONS,

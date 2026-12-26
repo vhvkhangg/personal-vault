@@ -51,6 +51,8 @@ from tests.canary.probes import (
     ASSISTANT_ANSWER_ACTIONS,
     ASSISTANT_ANSWER_LIST,
     ASSISTANT_ANSWER_PROBES,
+    ASSISTANT_MUST_HAVE,
+    ASSISTANT_MUST_NOT_HAVE,
     ASSISTANT_QUESTION,
     ID,
     NAME,
@@ -511,7 +513,10 @@ def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> byte
     """The response text to search for secrets. For a probe that echoes its input, only
     the `prefill` values read from the pasted text are blanked; every other field, and a
     prefill value that is not the paste, is searched as is."""
-    answer_echo = probe is ASSISTANT_ANSWER or probe in ASSISTANT_ANSWER_ACTIONS
+    answer_echo = (
+        probe in (ASSISTANT_ANSWER, ASSISTANT_MUST_HAVE, ASSISTANT_MUST_NOT_HAVE)
+        or probe in ASSISTANT_ANSWER_ACTIONS
+    )
     if not answer_echo and not (probe.echoes_input and request.body):
         return _text(response)
     content = getattr(response, "content", None)  # a streamed answer has none
@@ -522,13 +527,20 @@ def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> byte
     if data is None:
         return _text(response)
     if answer_echo and isinstance(data, dict):
-        # Only blank the supplied question, including its final line in the echo writer.
-        # An occurrence in the source blocks, citations or tags is still a leak.
-        if data.get("question") == ASSISTANT_QUESTION:
-            data["question"] = ""
-        suffix = "\n\nCâu hỏi: " + ASSISTANT_QUESTION
-        if isinstance(data.get("text"), str):
-            data["text"] = data["text"].removesuffix(suffix)
+        if probe is ASSISTANT_MUST_HAVE:
+            if data.get("must_have") == [CANARY]:
+                data["must_have"] = []
+        elif probe is ASSISTANT_MUST_NOT_HAVE:
+            if data.get("must_not_have") == [CANARY]:
+                data["must_not_have"] = []
+        else:
+            # Only blank the supplied question, including its final line in the echo writer.
+            # An occurrence in the source blocks, citations or tags is still a leak.
+            if data.get("question") == ASSISTANT_QUESTION:
+                data["question"] = ""
+            suffix = "\n\nCâu hỏi: " + ASSISTANT_QUESTION
+            if isinstance(data.get("text"), str):
+                data["text"] = data["text"].removesuffix(suffix)
     prefill = data.get("prefill") if isinstance(data, dict) else None
     if isinstance(prefill, dict) and request.body:
         pasted = str(json.loads(request.body).get("text", ""))

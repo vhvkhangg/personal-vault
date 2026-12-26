@@ -3,6 +3,7 @@
   <p><a href="{% url 'admin:assistant_chunk_ask' %}">Hỏi trợ lý</a></p>
 {% else %}
   <div data-answer-part="{% url 'admin:assistant_chunk_answer_part' job.id %}" data-running="{{ job.state.running|yesno:'true,false' }}">
+    {% if job.limits.text %}<p>{{ job.limits.text }}</p>{% endif %}
     {% if job.tags %}<p>Chỉ dùng truyện, phim, địa điểm có đủ tag: {{ job.tags|join:", " }}.</p>{% endif %}
     {% if note %}<p class="reader-note">{{ note }}</p>{% endif %}
     <p>{{ job.state_text }}</p>
@@ -24,7 +25,7 @@
       </form>
       <noscript><p>Tải lại trang để xem tiến độ.</p></noscript>
     {% else %}
-      <p><a href="{% url 'admin:assistant_chunk_ask' %}{% if job.page_id %}?page={{ job.page_id }}{% endif %}" data-next-question>Hỏi câu khác</a></p>
+      <p><a href="{% url 'admin:assistant_chunk_ask' %}?from={{ job.id }}">Sửa câu hỏi này</a> · <a href="{% url 'admin:assistant_chunk_ask' %}{% if job.page_id %}?page={{ job.page_id }}{% endif %}" data-next-question>Hỏi câu khác</a></p>
     {% endif %}
   </div>
 {% endif %}

@@ -208,3 +208,347 @@ def test_admin_running_part_passive_stop_busy_gone_and_without_the_pin(
         assert Client().get(page).headers["Location"].startswith("/admin/login/")
     assert owner.post(f"{url}stop/").headers["Location"] == url
     assert Client().post(f"{url}stop/").headers["Location"].startswith("/admin/login/")
+
+
+def test_admin_form_limits_labels_help_and_answer_sentence(
+    owner: Client,
+    tmp_path: Path,
+    inline_answers: None,
+    settings: Settings,
+) -> None:
+    pages = scan(
+        tmp_path,
+        {
+            "CORE/Jade.md": "Jade linh văn Bạch Lão.",
+            "IDEAS/Draft.md": "Jade draft.",
+        },
+    )
+    from apps.assistant.adapters import pack
+    from apps.assistant.models import Chunk
+
+    Chunk.objects.filter(page_id=pages["Jade"].pk).update(
+        vector=pack([1.0, 0.0]), vector_model=settings.EMBED_MODEL
+    )
+    general = owner.get(ASK).content.decode()
+    assert 'for="answer-only-canon">Chỉ canon</label>' in general
+    assert 'aria-describedby="answer-only-canon-help"' in general
+    assert (
+        'id="answer-only-canon-help">Bỏ qua trang trong IDEAS và SANDBOX. '
+        "Truyện, phim, địa điểm vẫn được đọc.<" in general
+    )
+    assert 'for="answer-must-have">Phải có từ</label>' in general
+    assert 'name="must_have"' in general
+    assert 'placeholder="Ví dụ: linh văn, Bạch Lão"' in general
+    assert 'aria-describedby="answer-must-have-help"' in general
+    assert (
+        'id="answer-must-have-help">Chỉ đọc trang, truyện, phim, địa điểm có đủ các từ này. '
+        "Ngăn cách bằng dấu phẩy, gõ đúng dấu.<" in general
+    )
+    assert 'for="answer-must-not-have">Không được có từ</label>' in general
+    assert 'name="must_not_have"' in general
+    assert 'placeholder="Ví dụ: ngược"' in general
+    assert 'aria-describedby="answer-must-not-have-help"' in general
+    assert (
+        'id="answer-must-not-have-help">Bỏ qua cả trang, truyện, phim, địa điểm '
+        "có một trong các từ này.<" in general
+    )
+    assert re.search(r'<input[^>]+id="answer-must-have"[^>]+maxlength="200"', general)
+    assert re.search(r'<input[^>]+id="answer-must-have"[^>]+autocomplete="off"', general)
+    assert re.search(r'<input[^>]+id="answer-must-not-have"[^>]+maxlength="200"', general)
+    assert re.search(r'<input[^>]+id="answer-must-not-have"[^>]+autocomplete="off"', general)
+
+    page_form = owner.get(f"{ASK}?page={pages['Jade'].pk}").content.decode()
+    assert 'for="answer-only-canon">Chỉ canon</label>' in page_form
+    assert (
+        'id="answer-only-canon-help">Bỏ qua trang liên quan nằm trong IDEAS và SANDBOX.<'
+        in page_form
+    )
+    assert 'name="must_have"' not in page_form
+    assert 'name="must_not_have"' not in page_form
+    assert 'id="answer-scope"' not in page_form
+
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
+        with_limits = owner.post(
+            ASK,
+            {
+                "question": "Jade",
+                "scope": "all",
+                "only_canon": "1",
+                "must_have": "linh văn, Bạch Lão",
+                "must_not_have": "ngược",
+            },
+            follow=True,
+        ).content.decode()
+        without_limits = owner.post(ASK, {"question": "Jade"}, follow=True).content.decode()
+        empty_from_limits = owner.post(
+            ASK, {"question": "Jade", "must_have": "chữkhôngtồntại"}, follow=True
+        ).content.decode()
+
+    assert (
+        "<p>Giới hạn: chỉ canon; phải có “linh văn”, “Bạch Lão”; không có “ngược”.</p>"
+        in with_limits
+    )
+    assert with_limits.index("Giới hạn:") < with_limits.index("Xong sau")
+    assert "Giới hạn:" not in without_limits
+    assert "chưa có vector" not in empty_from_limits
+    assert "Chỉ tìm theo từ" not in empty_from_limits
+
+
+def test_admin_refusals_keep_question_scope_and_limits_as_typed(
+    owner: Client,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    pages = scan(tmp_path, {"IDEAS/Draft.md": "Draft text."})
+
+    # Invalid question, bad must_have, >200 must_not_have, missing page, busy.
+    cases: list[tuple[str, dict[str, str], str]] = [
+        (
+            ASK,
+            {
+                "question": "???",
+                "scope": STORY,
+                "only_canon": "1",
+                "must_have": "linh văn",
+                "must_not_have": "ngược",
+            },
+            "Gõ câu hỏi.",
+        ),
+        (
+            ASK,
+            {
+                "question": "Giữ câu hỏi",
+                "scope": STORY,
+                "only_canon": "1",
+                "must_have": "linh văn, !!",
+                "must_not_have": "ngược",
+            },
+            "Phải có từ: gõ từ có chữ hoặc số, ngăn cách bằng dấu phẩy.",
+        ),
+        (
+            ASK,
+            {
+                "question": "Giữ câu hỏi",
+                "scope": STORY,
+                "only_canon": "1",
+                "must_have": "linh văn",
+                "must_not_have": "x" * 201,
+            },
+            "Không được có từ: gõ ngắn hơn (tối đa 200 ký tự).",
+        ),
+        (
+            f"{ASK}?page={new_id()}",
+            {
+                "question": "Giữ câu hỏi",
+                "scope": STORY,
+                "only_canon": "1",
+                "must_have": "linh văn",
+                "must_not_have": "ngược",
+            },
+            "Không có trang này nữa. Hỏi chung hoặc chọn trang khác.",
+        ),
+    ]
+    for url, data, error in cases:
+        html = owner.post(url, data).content.decode()
+        assert error in html
+        assert data["question"] in html
+        assert f'value="{STORY}" selected' in html
+        assert re.search(r'id="answer-only-canon"[^>]*checked', html)
+        assert f'value="{data["must_have"]}"' in html
+        assert f'value="{data["must_not_have"]}"' in html
+
+    # Non-canon page with only_canon keeps question and checkbox on the page form.
+    non_canon_html = owner.post(
+        f"{ASK}?page={pages['Draft'].pk}",
+        {"question": "Về trang draft", "only_canon": "1"},
+    ).content.decode()
+    assert "Trang này chưa canon. Bỏ chọn “Chỉ canon” rồi hỏi lại." in non_canon_html
+    assert "Về trang draft" in non_canon_html
+    assert re.search(r'id="answer-only-canon"[^>]*checked', non_canon_html)
+    assert _form_action(non_canon_html) == f"{ASK}?page={pages['Draft'].pk}"
+
+    # Busy refusal keeps everything as typed.
+    assert owner.post(ASK, {"question": "Đang chạy"}).status_code == 302
+    busy_html = owner.post(
+        ASK,
+        {
+            "question": "Câu hỏi chờ",
+            "scope": STORY,
+            "only_canon": "1",
+            "must_have": "linh văn",
+            "must_not_have": "ngược",
+        },
+    ).content.decode()
+    assert answers.BUSY in busy_html
+    assert "Câu hỏi chờ" in busy_html
+    assert f'value="{STORY}" selected' in busy_html
+    assert re.search(r'id="answer-only-canon"[^>]*checked', busy_html)
+    assert 'value="linh văn"' in busy_html
+    assert 'value="ngược"' in busy_html
+
+
+def test_admin_edit_question_link_states_prefill_escaping_and_hidden_fallback(
+    owner: Client,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: Settings,
+) -> None:
+    from apps.assistant import adapters, answers
+    from apps.assistant.tests.entries import NOW, PRIVATE
+    from apps.vault.services import set_nsfw
+
+    pages = scan(tmp_path, {"CORE/Jade.md": "Jade canon page."})
+    story = entry(
+        STORY,
+        'Quartz "quoted" <tag>',
+        review='Quartz "quoted" <tag> ẩn phải có CANARY-PRIVATE review',
+    )
+
+    # While running: "Sửa câu hỏi này" is absent; after stop: present.
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    started = owner.post(
+        ASK,
+        {
+            "question": 'Ai nói "a" & <b?>',
+            "scope": STORY,
+            "only_canon": "1",
+            "must_have": 'Quartz, "quoted", <tag>',
+            "must_not_have": "x & y",
+        },
+    )
+    assert started.status_code == 302
+    answer_url = started.headers["Location"]
+    job_id = answer_url.rstrip("/").rsplit("/", 1)[1]
+    assert "quoted" not in answer_url
+    running_html = owner.get(answer_url).content.decode()
+    assert "Sửa câu hỏi này" not in running_html
+
+    stopped_html = owner.post(f"{answer_url}stop/", follow=True).content.decode()
+    edit_url = f"{ASK}?from={job_id}"
+    assert f'href="{edit_url}">Sửa câu hỏi này</a>' in stopped_html
+    assert f'href="{ASK}" data-next-question>Hỏi câu khác</a>' in stopped_html
+
+    # Prefilled form has everything HTML-escaped, posts to ask/ (never ?from=), no word in URLs.
+    prefilled = owner.get(edit_url).content.decode()
+    assert "Ai nói &quot;a&quot; &amp; &lt;b?&gt;" in prefilled
+    assert f'value="{STORY}" selected' in prefilled
+    assert re.search(r'id="answer-only-canon"[^>]*checked', prefilled)
+    assert 'value="Quartz, &quot;quoted&quot;, &lt;tag&gt;"' in prefilled
+    assert 'value="x &amp; y"' in prefilled
+    assert _form_action(prefilled) == ASK
+    assert "from=" not in _form_action(prefilled)
+    for url in re.findall(r'(?:href|action)="([^"]+)"', prefilled):
+        assert "quoted" not in url
+        assert "Quartz" not in url
+
+    # Also verify done, no_sources, failed, and page-scoped edit prefill.
+    monkeypatch.setattr(
+        answers,
+        "_spawn",
+        lambda job: answers.run_answer(
+            job, embedder=adapters.query_embedder(), writer=adapters.default_writer()
+        ),
+    )
+    # no_sources
+    no_src_resp = owner.post(ASK, {"question": "Quartz", "must_have": "khôngtồntại"}, follow=True)
+    no_src_id = no_src_resp.redirect_chain[-1][0].rstrip("/").rsplit("/", 1)[1]
+    assert f'href="{ASK}?from={no_src_id}">Sửa câu hỏi này</a>' in no_src_resp.content.decode()
+
+    # failed (Ollama not configured)
+    settings.OLLAMA_URL = None
+    failed_resp = owner.post(ASK, {"question": "Quartz"}, follow=True)
+    failed_id = failed_resp.redirect_chain[-1][0].rstrip("/").rsplit("/", 1)[1]
+    assert f'href="{ASK}?from={failed_id}">Sửa câu hỏi này</a>' in failed_resp.content.decode()
+
+    # done (general with limits + page-scoped)
+    with ollama_stub() as (url, _):
+        settings.OLLAMA_URL, settings.ANSWER_MODEL = url, "cite"
+        done_resp = owner.post(
+            ASK,
+            {
+                "question": "Câu hỏi riêng Quartz sắp ẩn?",
+                "scope": STORY,
+                "only_canon": "1",
+                "must_have": "ẩn phải có",
+                "must_not_have": "ẩn không có",
+            },
+            follow=True,
+        )
+        done_id = done_resp.redirect_chain[-1][0].rstrip("/").rsplit("/", 1)[1]
+        done_html = done_resp.content.decode()
+        assert "Xong sau" in done_html
+        assert f'href="{ASK}?from={done_id}">Sửa câu hỏi này</a>' in done_html
+
+        page_resp = owner.post(
+            f"{ASK}?page={pages['Jade'].pk}",
+            {"question": "Về Jade?", "only_canon": "1"},
+            follow=True,
+        )
+        page_job_id = page_resp.redirect_chain[-1][0].rstrip("/").rsplit("/", 1)[1]
+        page_answer_html = page_resp.content.decode()
+        assert f'href="{ASK}?from={page_job_id}">Sửa câu hỏi này</a>' in page_answer_html
+        assert (
+            f'href="{ASK}?page={pages["Jade"].pk}" data-next-question>Hỏi câu khác</a>'
+            in page_answer_html
+        )
+
+    page_prefilled = owner.get(f"{ASK}?from={page_job_id}").content.decode()
+    assert "Về Jade?" in page_prefilled
+    assert f'href="{READ}{pages["Jade"].pk}">Jade</a>' in page_prefilled
+    assert re.search(r'id="answer-only-canon"[^>]*checked', page_prefilled)
+    assert _form_action(page_prefilled) == f"{ASK}?page={pages['Jade'].pk}"
+    assert "from=" not in _form_action(page_prefilled)
+
+    # Unknown id, non-UUID, and an answer hidden since all show the empty form.
+    set_nsfw(story.pk, mode=PRIVATE, nsfw=True, now=NOW + timedelta(seconds=1))
+    hidden_detail = owner.get(f"/api/assistant/answers/{done_id}")
+    recent_list = owner.get("/api/assistant/answers")
+    assert hidden_detail.status_code == 404
+    assert "CANARY-PRIVATE" not in hidden_detail.content.decode()
+    assert "CANARY-PRIVATE" not in recent_list.content.decode()
+    for bad_from in (str(new_id()), "not-a-uuid", done_id):
+        empty = owner.get(f"{ASK}?from={bad_from}").content.decode()
+        assert re.search(r'<textarea[^>]+id="answer-question"[^>]*></textarea>', empty)
+        assert re.search(r'<input[^>]+id="answer-must-have"[^>]+value=""', empty)
+        assert re.search(r'<input[^>]+id="answer-must-not-have"[^>]+value=""', empty)
+        assert not re.search(r'id="answer-only-canon"[^>]*checked', empty)
+        assert _form_action(empty) == ASK
+        for hidden_text in (
+            "Câu hỏi riêng Quartz sắp ẩn?",
+            "ẩn phải có",
+            "ẩn không có",
+            "CANARY-PRIVATE",
+        ):
+            assert hidden_text not in empty
+
+
+def test_admin_edit_prefill_stays_within_200_chars_for_long_word_lists(
+    owner: Client,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.assistant import answers
+
+    monkeypatch.setattr(answers, "_jobs", {})
+    monkeypatch.setattr(answers, "_spawn", lambda job: None)
+    long_a, long_b = "a" * 100, "b" * 99
+    created = owner.post(
+        "/api/assistant/answers",
+        {
+            "question": "Kiểm tra độ dài",
+            "must_have": [long_a, long_b],
+            "must_not_have": ["linh văn", "Bạch Lão"],
+        },
+        content_type="application/json",
+    )
+    assert created.status_code == 202
+    job_id = created.json()["id"]
+
+    prefilled = owner.get(f"{ASK}?from={job_id}").content.decode()
+    assert f'value="{long_a},{long_b}"' in prefilled
+    assert 'value="linh văn, Bạch Lão"' in prefilled

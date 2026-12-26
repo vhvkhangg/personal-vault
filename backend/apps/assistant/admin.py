@@ -20,7 +20,7 @@ from apps.assistant.lookups import (
     lookup_page,
 )
 from apps.assistant.models import Chunk
-from apps.assistant.retrieval import Source
+from apps.assistant.retrieval import Source, SourceLimits
 from apps.assistant.vectors import NOT_CONFIGURED, start_vectors, vector_status
 from apps.reader.selectors import PageNotFound, get_page, page_tree
 from apps.vault.services import rebuild_search_index
@@ -152,18 +152,43 @@ class ChunkAdmin(ChunkAdminBase):
             scope = selectors.SearchScope(request.POST.get("scope", selectors.SearchScope.ALL))
         except ValueError:
             scope = selectors.SearchScope.ALL
+        only_canon = bool(request.POST.get("only_canon"))
+        must_have = request.POST.get("must_have", "")
+        must_not_have = request.POST.get("must_not_have", "")
         page = None
-        page_key = request.GET.get("page")
         problem = None
-        if page_key is not None:
+        if request.method == "GET" and (from_key := request.GET.get("from")) is not None:
+            try:
+                source_job = answers.get_answer(UUID(from_key))
+                if source_job.page_id is not None:
+                    page, _ = get_page(source_job.page_id)
+            except answers.AnswerNotFound, PageNotFound, ValueError:
+                page = None
+            else:
+                question = source_job.question
+                scope = source_job.scope
+                only_canon = source_job.limits.only_canon
+                must_have = _join_words(source_job.limits.must_have)
+                must_not_have = _join_words(source_job.limits.must_not_have)
+        elif (page_key := request.GET.get("page")) is not None:
             try:
                 page, _ = get_page(UUID(page_key))
             except PageNotFound, ValueError:
                 if request.method == "POST":
                     problem = _PAGE_GONE
         if request.method == "POST" and problem is None:
+            limits = SourceLimits(
+                only_canon=only_canon,
+                must_have=(must_have,),
+                must_not_have=(must_not_have,),
+            )
             try:
-                job = answers.start_answer(question, scope=scope, page_id=page.pk if page else None)
+                job = answers.start_answer(
+                    question,
+                    scope=scope,
+                    page_id=page.pk if page else None,
+                    limits=limits,
+                )
             except answers.InvalidQuestion as error:
                 problem = str(error)
             except answers.AnswerBusy:
@@ -178,6 +203,9 @@ class ChunkAdmin(ChunkAdminBase):
             question=question,
             problem=problem,
             scope=scope,
+            only_canon=only_canon,
+            must_have=must_have,
+            must_not_have=must_not_have,
             page=page,
             folders=page.folder.split("/") if page and page.folder else [],
             recent=answers.recent_answers(),
@@ -220,6 +248,11 @@ class ChunkAdmin(ChunkAdminBase):
 
 
 _PAGE_GONE = "Không có trang này nữa. Hỏi chung hoặc chọn trang khác."
+
+
+def _join_words(words: tuple[str, ...]) -> str:
+    spaced = ", ".join(words)
+    return spaced if len(spaced) <= answers.WORDS_MAX_LENGTH else ",".join(words)
 
 
 def _answer_context(job: answers.AnswerJob) -> dict[str, object]:

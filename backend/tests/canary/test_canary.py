@@ -62,6 +62,8 @@ from tests.canary.probes import (
     ASSISTANT_ANSWER_PROBES,
     ASSISTANT_ENTRY_WORDS,
     ASSISTANT_MEANING,
+    ASSISTANT_MUST_HAVE,
+    ASSISTANT_MUST_NOT_HAVE,
     ASSISTANT_PAGE_ANSWER,
     CHECK_BY_DESIGN,
     ID,
@@ -117,6 +119,10 @@ def probe_name(probe: Probe) -> str:
     if probe in ASSISTANT_ENTRY_WORDS and probe.body:
         body = json.loads(probe.body)
         return f"{probe.endpoint[0]} {probe.path} {body['scope']} {body['text']}"
+    if probe is ASSISTANT_MUST_HAVE:
+        return f"{probe.endpoint[0]} {probe.path} must_have"
+    if probe is ASSISTANT_MUST_NOT_HAVE:
+        return f"{probe.endpoint[0]} {probe.path} must_not_have"
     return f"{probe.endpoint[0]} {probe.path}"
 
 

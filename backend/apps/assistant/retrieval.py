@@ -1,14 +1,16 @@
 """Select the visible context and the lookup facts for one answer. Entries and tags are
 read as PUBLIC, whatever the mode of the request: the AI reads no NSFW entry."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from itertools import groupby
 from uuid import UUID
 
 from django.db import transaction
 from django.db.models import Q, QuerySet
 
 from apps.assistant.adapters import Embedder
+from apps.assistant.chunking import MAX_CHUNK
 from apps.assistant.entry_sources import indexed_kinds
 from apps.assistant.lookups import PageLookup, lookup_page
 from apps.assistant.models import Chunk
@@ -31,9 +33,32 @@ from apps.vault.selectors import (
     visible_entry_ids,
 )
 from shared.privacy import PrivacyMode
-from shared.text import normalize_name
+from shared.text import has_cjk, normalize_name
 
 _LIMIT = 8
+
+
+@dataclass(frozen=True)
+class SourceLimits:
+    only_canon: bool = False
+    must_have: tuple[str, ...] = ()
+    must_not_have: tuple[str, ...] = ()
+
+    @property
+    def text(self) -> str:
+        parts: list[str] = []
+        if self.only_canon:
+            parts.append("chỉ canon")
+        if self.must_have:
+            words = ", ".join(f"“{word}”" for word in self.must_have)
+            parts.append(f"phải có {words}")
+        if self.must_not_have:
+            words = ", ".join(f"“{word}”" for word in self.must_not_have)
+            parts.append(f"không có {words}")
+        return f"Giới hạn: {'; '.join(parts)}." if parts else ""
+
+
+NO_LIMITS = SourceLimits()
 
 
 @dataclass(frozen=True)
@@ -95,14 +120,16 @@ def _matching_tags(query: str) -> tuple[tuple[TagView, ...], ...]:
     return tuple(tuple(tags) for tags in by_name.values())
 
 
-def _pages(*, include: frozenset[UUID] | None = None) -> dict[UUID, _PageSource]:
+def _pages(
+    *, include: frozenset[UUID] | None = None, only_canon: bool = False
+) -> dict[UUID, _PageSource]:
     pages = all_pages()
     if include is not None:
         pages = pages.filter(pk__in=include)
     result = {}
     for page_id, title, source, folder in pages.values_list("pk", "title", "source", "folder"):
         canon = canon_of(source, folder)
-        if canon is not None:
+        if canon is not None and (not only_canon or canon is Canon.CANON):
             result[page_id] = _PageSource(title, location_of(source, folder), canon)
     return result
 
@@ -112,22 +139,80 @@ def _section(lookup: PageLookup) -> Q:
     return Q(page_id=first.page_id, heading=first.heading) if first else Q(pk__in=())
 
 
-def _selection(query: str, *, scope: SearchScope, page_id: UUID | None) -> _Selection:
+def _has_phrase(phrase: str, texts: Sequence[str]) -> bool:
+    if has_cjk(phrase):
+        return any(phrase in text for text in texts)
+    needle = f" {phrase} "
+    return any(needle in f" {text} " for text in texts)
+
+
+def _join_bodies(bodies: Sequence[str]) -> str:
+    parts: list[str] = []
+    for index, body in enumerate(bodies):
+        if index:
+            previous = bodies[index - 1]
+            if not (len(previous) == MAX_CHUNK and " " not in previous and "\n" not in previous):
+                parts.append(" ")
+        parts.append(body)
+    return "".join(parts)
+
+
+def _matching_pages(candidates: QuerySet[Chunk], limits: SourceLimits) -> set[UUID]:
+    must_have = tuple(normalize_name(word) for word in limits.must_have)
+    must_not_have = tuple(normalize_name(word) for word in limits.must_not_have)
+    rows = candidates.order_by("page_id", "order").values_list("page_id", "title", "path", "body")
+    matched: set[UUID] = set()
+    for page_id, group in groupby(rows, key=lambda row: row[0]):
+        titles: dict[str, None] = {}
+        paths: dict[str, None] = {}
+        bodies: list[str] = []
+        for _, title, path, body in group:
+            if title:
+                titles[title] = None
+            if path:
+                paths[path] = None
+            if body:
+                bodies.append(body)
+        texts = tuple(
+            text for raw in (*titles, *paths, _join_bodies(bodies)) if (text := normalize_name(raw))
+        )
+        if all(_has_phrase(phrase, texts) for phrase in must_have) and not any(
+            _has_phrase(phrase, texts) for phrase in must_not_have
+        ):
+            matched.add(page_id)
+    return matched
+
+
+def _selection(
+    query: str,
+    *,
+    scope: SearchScope,
+    page_id: UUID | None,
+    limits: SourceLimits,
+) -> _Selection:
     if page_id is not None:
         lookup = lookup_page(page_id)
-        pages = _pages(include=frozenset(row.page_id for row in lookup.related))
+        page = lookup.page
+        page_canon = canon_of(page.source, page.folder)
+        if limits.only_canon and page_canon is not Canon.CANON:
+            raise PageNotFound
+        pages = _pages(
+            include=frozenset(row.page_id for row in lookup.related),
+            only_canon=limits.only_canon,
+        )
         candidates = scoped_chunks(scope=SearchScope.PAGES).exclude(body="")
         chunks = candidates.filter(Q(page_id=page_id) | Q(page_id__in=pages) | _section(lookup))
         if lookup.first and lookup.first.page_id not in pages:
             pages.update(_pages(include=frozenset({lookup.first.page_id})))
-        page = lookup.page
-        pages[page_id] = _PageSource(
-            page.title, lookup.location, canon_of(page.source, page.folder) or Canon.NOT_CANON
-        )
+        pages[page_id] = _PageSource(page.title, lookup.location, page_canon or Canon.NOT_CANON)
         return _Selection(chunks, pages, lookup=lookup)
 
     tag_groups = _matching_tags(query)
-    pages = _pages() if scope in (SearchScope.ALL, SearchScope.PAGES) else {}
+    pages = (
+        _pages(only_canon=limits.only_canon)
+        if scope in (SearchScope.ALL, SearchScope.PAGES)
+        else {}
+    )
     entries = Q(source__in=indexed_kinds())
     for tags in tag_groups:
         # Either tag with this name qualifies; every distinct name must match.
@@ -136,7 +221,10 @@ def _selection(query: str, *, scope: SearchScope, page_id: UUID | None) -> _Sele
             tagged = list_entries(mode=PrivacyMode.PUBLIC, tag_ids=[tag.id]).values("pk")
             matching_entries |= Q(page_id__in=tagged)
         entries &= matching_entries
-    chunks = scoped_chunks(scope=scope).exclude(body="").filter(entries | Q(page_id__in=pages))
+    candidates = scoped_chunks(scope=scope).filter(entries | Q(page_id__in=pages))
+    if limits.must_have or limits.must_not_have:
+        candidates = candidates.filter(page_id__in=_matching_pages(candidates, limits))
+    chunks = candidates.exclude(body="")
     return _Selection(chunks, pages, tag_groups)
 
 
@@ -228,14 +316,15 @@ def gather_sources(
     scope: SearchScope,
     page_id: UUID | None,
     embedder: Embedder,
+    limits: SourceLimits = NO_LIMITS,
 ) -> Gathered:
     query = normalize_name(question)
     try:
         with transaction.atomic():
-            eligible = _selection(query, scope=scope, page_id=page_id)
+            eligible = _selection(query, scope=scope, page_id=page_id, limits=limits)
         vector = query_vector(query, embedder=embedder, candidates=eligible.chunks, timeout=120)
         with transaction.atomic():
-            selected = _selection(query, scope=scope, page_id=page_id)
+            selected = _selection(query, scope=scope, page_id=page_id, limits=limits)
             ranked = rank_chunks(query, candidates=selected.chunks, vector=vector)
             lookup = selected.lookup
             chunks = _page_chunks(selected, ranked.hits, lookup) if lookup else ranked.hits[:_LIMIT]
@@ -243,19 +332,29 @@ def gather_sources(
             facts, fact_pages = (
                 _facts(lookup, sources, selected.pages) if lookup else ((), frozenset())
             )
+            words_only = ranked.words_only
+            evidence: tuple[UUID, str] | None = None
+            if not chunks:
+                evidence = selected.chunks.order_by("number").values_list("pk", "sha256").first()
+                if evidence is None:
+                    words_only = None
     except PageNotFound:
         return Gathered()
     page_title = lookup.page.title if lookup else None
     sources, facts = fit_prompt(question, sources, facts, page_title=page_title)
     chunks = chunks[: len(sources)]
+    revisions = frozenset((chunk.pk, chunk.sha256) for chunk in chunks)
+    if evidence is not None and words_only is not None:
+        # The words-only note implies something passed; hide the job if that piece changes.
+        revisions = frozenset({evidence})
     return Gathered(
         sources,
         facts,
         tuple(tags[0].name for tags in selected.tag_groups),
-        ranked.words_only,
+        words_only,
         fact_pages,
         frozenset(tag.id for tags in selected.tag_groups for tag in tags),
-        frozenset((chunk.pk, chunk.sha256) for chunk in chunks),
+        revisions,
         vector.failure_status,
     )
 

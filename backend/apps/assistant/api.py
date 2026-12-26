@@ -8,6 +8,7 @@ from ninja import Router, Status
 from apps.assistant import answers
 from apps.assistant.adapters import query_embedder
 from apps.assistant.lookups import lookup_page
+from apps.assistant.retrieval import SourceLimits
 from apps.assistant.schemas import (
     AnswerAskIn,
     AnswerListOut,
@@ -48,6 +49,9 @@ def _answer_out(job: answers.AnswerJob) -> AnswerOut:
         question=job.question,
         scope=job.scope,
         page_id=job.page_id,
+        only_canon=job.limits.only_canon,
+        must_have=job.limits.must_have,
+        must_not_have=job.limits.must_not_have,
         state=job.state,
         state_text=job.state_text,
         elapsed_seconds=job.elapsed_seconds,
@@ -78,7 +82,16 @@ def _answer_out(job: answers.AnswerJob) -> AnswerOut:
     "/answers", response={202: AnswerOut, 404: ErrorOut, 409: ErrorOut, 422: ErrorOut}
 )
 def assistant_ask(request: HttpRequest, payload: AnswerAskIn) -> Status[AnswerOut]:
-    job = answers.start_answer(payload.question, scope=payload.scope, page_id=payload.page_id)
+    job = answers.start_answer(
+        payload.question,
+        scope=payload.scope,
+        page_id=payload.page_id,
+        limits=SourceLimits(
+            only_canon=payload.only_canon,
+            must_have=tuple(payload.must_have),
+            must_not_have=tuple(payload.must_not_have),
+        ),
+    )
     return Status(202, _answer_out(answers.get_answer(job.id)))
 
 

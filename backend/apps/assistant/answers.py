@@ -1,6 +1,7 @@
 """Run one local answer at a time and keep the recent jobs in process memory."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
@@ -27,8 +28,15 @@ from apps.assistant.adapters import (
     default_writer,
     query_embedder,
 )
-from apps.assistant.prompts import AnswerText, build_messages, parse_answer
-from apps.assistant.retrieval import Gathered, Source, context_visible, gather_sources
+from apps.assistant.prompts import AnswerText, Canon, build_messages, canon_of, parse_answer
+from apps.assistant.retrieval import (
+    NO_LIMITS,
+    Gathered,
+    Source,
+    SourceLimits,
+    context_visible,
+    gather_sources,
+)
 from apps.assistant.selectors import SearchScope, WordsOnly
 from apps.reader.selectors import get_page
 from shared.clock import SystemClock
@@ -39,6 +47,7 @@ _LOG = logging.getLogger(__name__)
 _LOCK = Lock()
 _ANSWER_LIMIT = 15 * 60
 _KEEP = 20
+WORDS_MAX_LENGTH = 200
 _clock = SystemClock()
 BUSY = "Trợ lý đang trả lời một câu hỏi khác. Chờ xong hoặc bấm “Dừng” ở câu đó rồi hỏi lại."
 GONE = (
@@ -104,6 +113,7 @@ class AnswerJob:
     page_title: str | None
     created: datetime
     cancel: Cancel = field(repr=False, compare=False)
+    limits: SourceLimits = NO_LIMITS
     state: AnswerState = AnswerState.SEARCHING
     context: Gathered = field(default_factory=Gathered)
     text: str = ""
@@ -157,6 +167,17 @@ class AnswerJob:
             case AnswerState.DONE:
                 return f"Xong sau {elapsed}."
             case AnswerState.NO_SOURCES:
+                if self.limits.must_have or self.limits.must_not_have:
+                    return (
+                        "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. "
+                        "Xem lại chính tả và dấu của các từ, hoặc bấm “Sửa câu hỏi này” "
+                        "để bớt giới hạn."
+                    )
+                if self.limits.only_canon:
+                    return (
+                        "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. "
+                        "Bấm “Sửa câu hỏi này” để bớt giới hạn."
+                    )
                 retry = "Thử hỏi cách khác"
                 if self.page_id is None and self.scope is not SearchScope.ALL:
                     retry += " hoặc chọn “Tất cả”"
@@ -180,11 +201,47 @@ def question_message(question: str) -> str | None:
     return None
 
 
-def start_answer(question: str, *, scope: SearchScope, page_id: UUID | None) -> AnswerJob:
+def _clean_words(words: Sequence[str], *, label: str) -> tuple[str, ...]:
+    cleaned: dict[str, str] = {}
+    for item in words:
+        for raw in item.split(","):
+            word = " ".join(normalize("NFC", raw).split())
+            if not word:
+                continue
+            key = normalize_name(word)
+            if not has_letter_or_digit(key):
+                raise InvalidQuestion(f"{label}: gõ từ có chữ hoặc số, ngăn cách bằng dấu phẩy.")
+            cleaned.setdefault(key, word)
+    result = tuple(cleaned.values())
+    if len(",".join(result)) > WORDS_MAX_LENGTH:
+        raise InvalidQuestion(f"{label}: gõ ngắn hơn (tối đa {WORDS_MAX_LENGTH} ký tự).")
+    return result
+
+
+def start_answer(
+    question: str,
+    *,
+    scope: SearchScope,
+    page_id: UUID | None,
+    limits: SourceLimits = NO_LIMITS,
+) -> AnswerJob:
     question = normalize("NFC", question)
     if problem := question_message(question):
         raise InvalidQuestion(problem)
-    page_title = get_page(page_id)[0].title if page_id is not None else None
+    limits = SourceLimits(
+        only_canon=limits.only_canon,
+        must_have=_clean_words(limits.must_have, label="Phải có từ"),
+        must_not_have=_clean_words(limits.must_not_have, label="Không được có từ"),
+    )
+    page = get_page(page_id)[0] if page_id is not None else None
+    if page is not None:
+        if limits.must_have or limits.must_not_have:
+            raise InvalidQuestion(
+                "Khi hỏi về một trang thì không dùng được “Phải có từ” và “Không được có từ”. "
+                "Bỏ các từ đó hoặc hỏi chung."
+            )
+        if limits.only_canon and canon_of(page.source, page.folder) is not Canon.CANON:
+            raise InvalidQuestion("Trang này chưa canon. Bỏ chọn “Chỉ canon” rồi hỏi lại.")
     with _LOCK:
         running = next((job for job in _jobs.values() if job.state.running), None)
     if running is not None:
@@ -193,7 +250,14 @@ def start_answer(question: str, *, scope: SearchScope, page_id: UUID | None) -> 
         if any(job.state.running for job in _jobs.values()):
             raise AnswerBusy
         job = AnswerJob(
-            new_id(), question, scope, page_id, page_title, _clock.now(), Cancel(_ANSWER_LIMIT)
+            new_id(),
+            question,
+            scope,
+            page_id,
+            page.title if page is not None else None,
+            _clock.now(),
+            Cancel(_ANSWER_LIMIT),
+            limits=limits,
         )
         _jobs[job.id] = job
         if len(_jobs) > _KEEP:
@@ -281,7 +345,11 @@ def run_answer(job: AnswerJob, *, embedder: Embedder, writer: AnswerWriter) -> N
     try:
         job.cancel.check()
         gathered = gather_sources(
-            job.question, scope=job.scope, page_id=job.page_id, embedder=embedder
+            job.question,
+            scope=job.scope,
+            page_id=job.page_id,
+            embedder=embedder,
+            limits=job.limits,
         )
         with _LOCK:
             current = _jobs.get(job.id)
