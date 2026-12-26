@@ -827,7 +827,7 @@ Everything is read in one transaction (as search), so chunks, pages and lookup a
   changed since (another `sha256`): the text may quote what is hidden or gone now. Otherwise the job is "not found"
   (404), like an unknown id, with the PIN too. "Câu hỏi gần đây" lists only readable jobs.
 - The question goes in a POST body only; URLs carry the job id (and `?page=<uuid>`
-  on the ask page); `<title>` is "Đọc vault". Question, answer and titles are never
+  or `?from=<job uuid>` on the ask page); `<title>` is "Đọc vault". Question, answer and titles are never
   logged. Responses are `no-store` (middleware).
 - Polling (the answer part, the API GET) sends `X-PV-Passive: 1`, so a running answer
   never keeps PRIVATE mode open.
@@ -1305,3 +1305,79 @@ Truyện has no chapter: the 4B model prefers the refusal. A prompt line saying 
 are certain and may answer on their own passed 0 of 6 (p04 lost) → not adopted. Known
 limit: first-appearance questions belong to "Tra cứu trang này" (slice 5, exact); the
 owner guide says so.
+
+## Limits of a question — only canon, words a source must or must not have
+
+### What the owner gets
+On **Hỏi trợ lý**, under the question, three limits, all empty at first: a box **Chỉ canon**, a line
+**Phải có từ** and a line **Không được có từ**. What a limit leaves out never reaches the model, and the answer
+page says which limits were used. After an answer, **Sửa câu hỏi này** opens the form with that question and its
+limits filled in, so changing one of them needs no typing again.
+
+### Approach
+Khoj (AGPL, looked at 2026-12-26, no code taken) writes the limits inside the question (`+"word"`, `-"word"`), wants
+every `+` word and no `-` word, and narrows the notes before it ranks them by meaning. Taken over: that logic, and
+the order (limit first, rank after). Not taken over: the signs inside the question (one more thing to remember),
+matching inside a word (`linh` would hit `flinh`), one word at a time (Vietnamese words are mostly two syllables),
+and judging each section alone (rule 3).
+
+### Rules
+1. **Only canon**: only sources whose `canon_of` is `canon`, applied to the candidates before ranking and to the
+   pages a fact names. Stories, films and places are canon, so they stay. The chapters of the lookup lie in `CORE/`.
+   What the lookup finds does not change ("Tra cứu trang này" says the same); only its related pages are narrowed.
+2. **Words**: typed with commas between them; what stands between two commas is one word or phrase, compared as
+   whole words in that order (`linh văn` is found in "Linh văn cổ" and "linh-văn", not in "linh hồn" or "văn linh").
+   Upper case and punctuation do not matter. **Accents do** (`linh van` does not find `linh văn`), as everywhere in the app
+   (brief §8: search without accents is not needed). A phrase with Chinese, Japanese or Korean characters is found
+   anywhere in the text, as in vault search (`has_cjk`). Known limit: `hoà` and `hòa` are two spellings, as in search.
+3. **Judged as a whole**: a page, story, film or place is kept or left out as one thing, by all the text the assistant
+   can read of it: title, headings and text (for an entry also its labels, tags and Nhận xét, so `Phim` leaves out every film). A phrase cut in two between two chunks still counts.
+   It must have **every** word of "Phải có từ" and **none** of "Không được có từ".
+   Judged by section, a story with the tag Ngược would come back through its Nhận xét, which does not repeat the tag.
+4. The limits come on top of "Hỏi về" and of the tags in the question. They are applied to the candidates before and
+   again after the question is embedded, with everything else.
+5. **"Hỏi về trang này"** offers only "Chỉ canon": the page is already chosen, so "Hỏi về" and the word lines are not
+   shown. Of the pages one link away only canon ones are read or named. A page that is itself not canon is refused with a
+   text that says what to do; nothing is asked. If the page stops being canon between the question and the search, the job ends `no_sources`.
+6. **Nothing left** → `no_sources`, Ollama is not called; the text says that limits were set and how to change them.
+   The same text whether nothing passed the limits or nothing that passed fits the question. A word that only an NSFW
+   entry has answers exactly like a word nobody has.
+7. **Checks**: empty parts between commas are ignored, the same word twice counts once; a part without a letter or digit
+   and a line over 200 characters are refused, with everything typed kept.
+8. **Sửa câu hỏi này** opens `ask/?from=<job id>` with the question, "Hỏi về", the page and the limits of that job; an answer
+   that can no longer be shown → the empty form. "Hỏi câu khác" stays as it is: an empty form.
+9. The limits live with the job in memory like the question, are never logged, and travel in a POST body only. The model is not told of them.
+
+### API
+`AnswerAskIn` gets `only_canon: bool = false`, `must_have: [str] = []`, `must_not_have: [str] = []` (one item, one word or
+phrase; the 200 characters count the items joined by commas). `AnswerOut` gets the same three, as typed. 422 `{detail}` for the
+checks of rule 7, for a page that is not canon with `only_canon`, and for words together with `page_id` (never ignored silently).
+
+### How the owner uses it
+1. **Only canon.** `Hắc Long là con của ai?`, Chỉ canon → `IDEAS/Hắc Long` is not read; the answer comes from `CORE/`, and
+   the page says "Giới hạn: chỉ canon."
+2. **Must have.** Hỏi về: Truyện, `Truyện nào có nữ chính mạnh?`, Phải có từ `trọng sinh, HE` → only stories with both.
+3. **Must not have.** `Tìm một bộ truyện để đọc cuối tuần`, Không được có từ `ngược` → a story with the tag Ngược is
+   left out whole, though its Nhận xét does not say so.
+4. **A typo.** Phải có từ `linh vawn` → the nothing-left text. Sửa câu hỏi này → everything is still there; `linh văn` → an answer.
+5. **About a page.** `Lam Phong` → Hỏi về trang này, Chỉ canon → a linked page in `IDEAS/` is neither read nor named.
+   The same on `IDEAS/Hắc Long` → "Trang này chưa canon. …"; without the box it is asked as before.
+
+### Texts
+| Where | Text |
+|:-|:-|
+| Box | "Chỉ canon"; help "Bỏ qua trang trong IDEAS và SANDBOX. Truyện, phim, địa điểm vẫn được đọc." (on a page: "Bỏ qua trang liên quan nằm trong IDEAS và SANDBOX.") |
+| Lines | "Phải có từ", placeholder "Ví dụ: linh văn, Bạch Lão", help "Chỉ đọc trang, truyện, phim, địa điểm có đủ các từ này. Ngăn cách bằng dấu phẩy, gõ đúng dấu."; "Không được có từ", placeholder "Ví dụ: ngược", help "Bỏ qua cả trang, truyện, phim, địa điểm có một trong các từ này." |
+| On the answer | "Giới hạn: chỉ canon; phải có “linh văn”, “Bạch Lão”; không có “ngược”." (only the parts that were set) |
+| Nothing left | "Không tìm thấy nguồn nào cho câu hỏi này trong giới hạn đã đặt. Xem lại chính tả và dấu của các từ, hoặc bấm “Sửa câu hỏi này” để bớt giới hạn." (the middle part only with words: "… đã đặt. Bấm “Sửa câu hỏi này” để bớt giới hạn.") |
+| Refused | "{label}: gõ từ có chữ hoặc số, ngăn cách bằng dấu phẩy."; "{label}: gõ ngắn hơn (tối đa 200 ký tự)."; "Trang này chưa canon. Bỏ chọn “Chỉ canon” rồi hỏi lại."; API only: "Khi hỏi về một trang thì không dùng được “Phải có từ” và “Không được có từ”. Bỏ các từ đó hoặc hỏi chung." |
+| Link | "Sửa câu hỏi này" |
+
+### Design
+- `retrieval.py`: `SourceLimits(only_canon, must_have, must_not_have)` (frozen; its `text` is the "Giới hạn" line, empty without
+  limits), `NO_LIMITS`, and `gather_sources(…, limits=NO_LIMITS)`. The evaluation passes none.
+- `answers.py`: `start_answer(…, limits=NO_LIMITS)` checks and cleans them; `AnswerJob.limits`.
+- `admin.py`, `ask.html`, `answer.html`, `answer_part.html`, `api.py`, `schemas.py`. No new module, model or dependency.
+
+Decisions (owner, 2026-12-26): a page or entry is judged as a whole; every "phải có" word, no "không được có" word; about a page
+only "Chỉ canon", refused on a page that is not canon; "Sửa câu hỏi này".

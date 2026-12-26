@@ -19,10 +19,6 @@ An item leaves this file when it gets a spec, and the file goes when it is empty
   the newest one and whether it is worth taking. It only looks, it never updates. It sends public
   package names to the official sources, nothing else. Needs its own spec.
 
-## Small, any time
-- **Only canon** for a question (`assistant`, M; Khoj), before ranking and for facts too.
-- **Words a source must or must not have** (`assistant`, S; Khoj).
-
 ## With the UI (Phase 9)
 - Collections that fill themselves from saved filters (M; Karakeep); notes with no tag and no
   collection (S; Karakeep); next episode, with a warning about a gap (S; Yamtrack, Ryot);
