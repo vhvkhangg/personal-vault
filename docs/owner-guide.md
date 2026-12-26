@@ -213,6 +213,10 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Muốn giữ bài: tick bài rồi chọn **Lưu bài**. Bài sang **Bài đã lưu**: gắn tag, Yêu
   thích, tìm kiếm và export được, đồng bộ sang máy kia. Bài đọc ở nơi khác cũng thêm tay
   được ở Bài đã lưu → Thêm.
+- App tự bỏ **đuôi theo dõi** của link (như `?utm_source=…` hay `#vn_source=…` của VnExpress), nên
+  cùng một bài lấy từ hai nguồn hoặc bạn dán tay vẫn được nhận ra và có dấu ✓.
+- Báo sửa tiêu đề thì bài chưa lưu đổi theo ở lần lấy sau, vẫn đứng chỗ cũ và không tính là bài
+  mới. Bài đã có ✓ giữ nguyên như lúc bạn lưu.
 - Bài chưa lưu tự biến mất khoảng 30 ngày sau khi trang bỏ nó khỏi RSS. Bài đã lưu thì
   giữ mãi.
 - Đổi địa chỉ RSS của một nguồn thì bài chưa lưu của địa chỉ cũ ẩn ngay và mất ở lần lấy

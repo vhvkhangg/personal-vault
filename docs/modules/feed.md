@@ -132,7 +132,7 @@ Vietnamese, one message per rule, the same text in the API.
   `published_parsed`, else `updated_parsed`, as UTC, else none; `sort_at` = Ngày đăng
   or `first_seen_at`. Plain text means the admin and API never carry the site's HTML.
 - **A corrected article**: an existing item in the feed takes the title, summary and link the feed now
-  gives, and `last_seen_at`. Three things never happen: "(Không có tiêu đề)" or an empty summary or link
+  gives (an entry whose title is empty now is titled by its summary, as a new one), and `last_seen_at`. Three things never happen: "(Không có tiêu đề)" or an empty summary or link
   does not replace an old value; Ngày đăng and `sort_at` do not move (a small fix would bring an old article back on
   top); it does not count as new. An item that is **Đã lưu** at that moment keeps all three, so its ✓ stays when the
   site also changes the link; `Article` itself is never written by a fetch. A 304 answer or a failed fetch changes no text.
@@ -232,7 +232,8 @@ inside the app, OPML import of a source list, favicons and pictures from feeds (
 Phase 9, when the owner asks); articles as a RAG source (Phase 8).
 
 Known limits (Claude, 2026-12-26): one article under two real addresses (`http` and `https`, the phone's
-page `m.…`) still counts as two; a tracking name not on the list stays in the link.
+page `m.…`) still counts as two; a tracking name not on the list stays in the link. Links stored before 2026-12-26 keep their tail until the article is
+saved again: nothing was converted, as there is no real data yet (`PROJECT-BRIEF.md` §11).
 
 Known limits (Claude, 2026-12-15, review nits): an address whose host has Vietnamese
 letters (`https://tênmiền.vn/rss`) fails as "Không kết nối được…" (the path and query
