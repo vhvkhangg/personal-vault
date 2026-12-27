@@ -174,6 +174,7 @@ hidden); not set up → 400 with the sync message.
 ## Privacy notes
 - Images carry no names, captions or text: nothing for search, dedup, export or RAG; no
   image counts anywhere in this slice.
+- The box "Mục" of the add page says "NSFW" at such an entry, as every box that offers entries does with the PIN: two entries can have the same name and kind.
 - Every picture byte goes through `get_media`; never a static file or a file URL. It is asked again once the bytes were read, or failed
   to be: an NSFW mark that a sync brings while Google Drive is slow gives the 404 of a hidden picture.
 - An uploaded file's name is never stored or logged; only a file error echoes it, to

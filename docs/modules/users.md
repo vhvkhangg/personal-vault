@@ -142,8 +142,8 @@ A middleware (`PrivacyModeMiddleware`) runs it once per request and:
   `X-PV-Passive: 1` (polling such as sync status or job progress), the status API, or
   a GET of the PIN page (where idle tabs go, so they cannot keep each other alive), or
   a path that matches no page (the browser's own `/favicon.ico` request).
-  Typing in an admin form pings the server at most once a minute, so the server's
-  timer follows real keypresses;
+  Typing in an admin form pings the server at most once a minute, with the seconds since the last keypress in `X-PV-Idle`, so the server's
+  timer counts from the keypress and never from a late ping (a missing or odd value counts as 0; the timer never moves back);
 - asks again when an answer made in PRIVATE mode is ready ([privacy.md](../privacy.md) → Mode of a request, "Asked again"); not for a request that gave its own session
   a new key (lock, a new password or PIN), which only leads on to a fixed page. The page after a logout is made without the PIN;
 - adds `Cache-Control: no-store` to every response for a logged-in user.

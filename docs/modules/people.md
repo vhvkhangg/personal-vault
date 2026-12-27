@@ -322,14 +322,15 @@ order, every reading that fits:
 - **Link** (starts with `http://` or `https://`): the stored links compared after
   cleaning (lower-case host without `www.` or `m.`, no query, fragment or trailing
   slash, except a query key that names the account: `id` of Facebook's `profile.php` and
-  of Pixiv's `member.php` stays, 2026-12-21); and a handle candidate from the path: the part that starts with "@", else the
+  of Pixiv's `member.php` stays, 2026-12-21; and a link whose first path part is a path word, such as `youtube.com/watch?v=…`, keeps its whole query: it names a video, not an
+  account); and a handle candidate from the path: the part that starts with "@", else the
   first part (`tiktok.com/@kenh_thu/video/1` → `kenh_thu`, `x.com/kenh/status/1` →
   `kenh`). The platform is guessed from the host for the seeded ones (open
   question 3) when none is chosen.
 - **Id from a link** (only when the link's platform is known): that `id`, or an account
   part of digits only (`weibo.com/1234567890`). It is looked up as an id, and a digits
   part as a handle too, since the owner may have typed it there; it fills the id field.
-- **Handle and id**: exact, case-insensitive, a leading "@" ignored; limited to the
+- **Handle and id**: exact, case-insensitive (Vietnamese letters too), a leading "@" ignored; limited to the
   platform when one is chosen or guessed.
 - **Name**: the shared dedup (`vault.find_duplicates`, kind `people.account`): exact and
   similar names.

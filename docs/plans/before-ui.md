@@ -75,6 +75,8 @@ Left for Phase 9 because they are screens: cover cards, drag and drop, charts, t
   The app says so in plain words. The key is typed by the owner and kept in Windows Credential Manager.
 - **A conversation must not bring back what was hidden since** (Codex, 2026-12-27): a turn that used an entry now marked NSFW is not sent again. A test catches every outgoing
   request with a fake Gemini and looks for NSFW text in it.
+- **The last look comes right before sending** (Codex, 2026-12-27): once the connection stands, the app asks again whether every source may still be read, then sends; the same for the texts whose vectors are
+  computed. The local model needed no such care: nothing left the machine.
 - To change with it: `privacy.md`, `tech-stack.md`. Marking an entry NSFW cannot call back what was already sent.
 
 ## Looked at and not taken

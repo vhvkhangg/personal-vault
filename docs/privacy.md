@@ -56,7 +56,7 @@ what a request may show then depends on its path (`PrivacyModeMiddleware`, N3c, 
   once per start, stored at unlock), so reopening the app always starts in PUBLIC even with
   an old session cookie or a clock that was moved back (2026-12-21).
 - Only user-initiated requests refresh the 10-minute timer. Polling endpoints (sync
-  status, job progress) are marked passive and never refresh it.
+  status, job progress) are marked passive and never refresh it. A page that reports typing says how long ago it was, and the timer counts from then.
 - Missing, malformed or expired values give PUBLIC.
 - **Asked again**: the mode is decided when a request starts, so for a request in PRIVATE mode the middleware asks the stored session once more when the answer
   is ready. If the PIN ended meanwhile (the lock or a logout in another tab, the 10 minutes), nothing of that answer is sent, not even an error: the section gives its 403, any
@@ -88,7 +88,7 @@ Special cases:
 - **Import** works without the PIN; a row that says NSFW is then an error without its name (`modules/portability.md` → Privacy notes (import)).
 - **Tags are shared** by normal and NSFW entries: renaming or deleting a visible tag without the PIN also changes it on
   NSFW entries, and turning on "Chỉ chọn một" does not look at them. Neither says that a hidden entry uses the tag; such an
-  entry with two tags of the group keeps both until its tags are next saved.
+  entry with two tags of the group keeps both until its tags are next saved. The same for a second tag that the other machine added before it knew of "Chỉ chọn một".
   Known limit: a used tag that vanishes when its last normal entry drops it must be on an NSFW one.
 - **Export**: the normal file reads as PUBLIC, whatever the mode, and never holds an NSFW entry. The NSFW section has its own files,
   only with the PIN and only with NSFW entries (`fiction-nsfw.md`).
@@ -100,11 +100,14 @@ Special cases:
   closed: `modules/sync.md` → Pages without the PIN); a hidden conflict is told by a yes or no, never a number. A mark made on the other machine
   works here from the sync that brings it, even when the rest of that version waits as a conflict (owner, 2026-12-24).
 - **Media and thumbnails** are served only by a mode-aware view, never by whitenoise or
-  a guessable static path, and never written to disk unsealed.
+  a guessable static path, and never written to disk unsealed. With the PIN, a picture opened in a tab of its own leads to its admin page: a bare picture could not hide itself when the PIN ends.
 - **Caches** are keyed by mode.
 - **Model `__str__`** returns the id only, for every Entry and child model and for tags
   and tag groups (test-enforced); display names come from selectors. The reference lists show their name.
 - **Logs** carry IDs only; `django.db.backends` stays at WARNING so SQL parameters are never printed.
+
+Known limit, for the UI to close (Phase 9): a page already on the screen without the PIN stays as it is when a mark from the other machine arrives; its next request answers 404. The UI asks again when its
+window gets the focus back.
 
 ## Django admin
 

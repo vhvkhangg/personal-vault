@@ -787,7 +787,8 @@ and Codex never run it (the guard hook refuses it).
 - `restore_backup <file name>`: refuses while the app or another restore runs,
   when this machine's later bundles are missing or unreadable (see below), when the
   file is another machine's, when it does not open with this machine's keys, fails the
-  integrity check, or has migrations this app does not know, of any app (a newer app; whoever
+  integrity check, when a later bundle of this machine was made by a newer app (it is readable after an update, so it is never offered as lost: "Có gói đồng bộ do phiên bản app
+  mới hơn tạo; hãy cập nhật app trước."), or has migrations this app does not know, of any app (a newer app; whoever
   removes an app or a migration one day must keep its name known here, or older backups no longer open); each with a
   fixed message and nothing changed. Otherwise it unseals the backup into a temporary
   folder and catches up there from this machine's later bundles (below), then shows the
@@ -1246,6 +1247,11 @@ machines would differ in silence until someone edits that record again. Only W c
 repair it, so W sends again. Asking is safe even if the bundle was only slow: W's resend
 holds everything the skipped numbers held (estimate: it only costs a larger bundle).
 
+### The newest bundle gone from the folder
+A gap shows only once a later file exists. When the file of W's newest bundle disappears before R received it (someone tidied the folder), R sees nothing missing.
+So at each sync, after a waiting bundle was delivered and its own newer bundles were received, W looks for its own newest number in the folder it just listed. No own file at that number or
+above: W declares that number given up, as if R had asked (Lost on the way, step 4), and the same sync sends it again. If Drive was only slow, one bundle is sent twice, which harms nothing.
+
 ### Each record's history (format version 2)
 - Every item gets `earlier_revs`: revs its record passed through on the sender before
   `rev`, other than `base_rev`. A normal push puts the revs inside the chain it
@@ -1489,6 +1495,8 @@ page** (S5b).
 - Privacy: the key is never logged, shown on a page or put in the database or a URL; it lives in
   Credential Manager and the key files only (owner, 2026-12-21: a leak is the lesser harm than a lost key).
   `sensitive_variables` covers it as it covered the passphrase.
+- **Credential Manager cannot be read** (Windows answers with an error, not "no entry"): the keys in the files are used for everything, and Credential Manager is not written, since what it holds is
+  not known. No key in the files either: "Windows chưa cho đọc chìa khóa đã lưu trên máy này. Khởi động lại máy rồi thử lại." and no new key is made.
 - Known limits: a key is lost only when its file and every machine holding it are lost. Credential
   Manager holds 13 keys; more are read from the files each time. Restoring onto a new machine from
   the page is S8 (C9); the command does it without turning sync on first.
@@ -1574,9 +1582,9 @@ A pasted path is trimmed and loses the quotes around it. Refused, with nothing w
   cannot be written: "Không lưu được thư mục đã chọn trên máy này. Kiểm tra ổ đĩa còn chỗ trống rồi bấm lại."
 - **The name**: proposed as in S5a: `laptop` when Windows reports a system battery, else `desktop`, then `-` and 6
   random hex characters (the first of the machine id when the app names the machine itself), so two machines
-  never propose the same name even before Drive caught up (C2); a name already claimed in the folder takes 8, then 10
-  characters. The owner may type another (trimmed, made lower case; empty → the proposed one). A name whose identity
-  file another machine has in the folder: "Tên “desktop” đã có trong thư mục đồng bộ. Đặt tên khác, ví dụ
+  never propose the same name even before Drive caught up (C2); a name already used in the folder takes 8, then 10
+  characters. The owner may type another (trimmed, made lower case; empty → the proposed one). A name is used when the folder holds an identity
+  file, a bundle or a backup under it: Drive may bring the identity file last, and two machines of one name would delete each other's backups. A used name: "Tên “desktop” đã có trong thư mục đồng bộ. Đặt tên khác, ví dụ
   laptop-7f3a9c."
 - A machine is **settled** once it sent a bundle, received one of its own back, or left its identity file in the
   folder (the first sync or backup). Until then the page has "Tên máy này" with "Đổi tên" ("Đã đổi tên máy thành
@@ -1595,9 +1603,11 @@ A pasted path is trimmed and loses the quotes around it. Refused, with nothing w
   else "Thư mục này không có dữ liệu đồng bộ của máy này. Chọn đúng thư mục Google Drive đang dùng; muốn chuyển
   chỗ thì chép cả thư mục đang dùng sang đó rồi chọn lại." One that no key opens: the S5a text.
 - **Before that**, or when the folder in use is gone and nothing else says so: any accepted folder.
-- **Before the first bundle**, settled or not: never while a picture added here is not in a bundle and the folder
-  in use can still be read, since its only copy is there: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm
-  “Đồng bộ ngay” trước, rồi chép cả thư mục sang chỗ mới và chọn lại."
+- **At any time**, settled or not, while the folder in use can still be read:
+  - never while a picture added here is not in a bundle, since the copy may be older than the picture: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm
+    “Đồng bộ ngay” trước, rồi chép cả thư mục sang chỗ mới và chọn lại."
+  - never to a copy without this machine's newest bundle, when the folder in use has it: "Bản chép này cũ hơn thư mục đang dùng: thiếu lần đồng bộ mới nhất của máy
+    này. Chép lại cả thư mục sang chỗ mới rồi chọn lại."
 
 #### The page once sync is on
 Name, folder path, "Đổi thư mục" (not in development), the lines it has today, and "Chìa khóa: " with one of:

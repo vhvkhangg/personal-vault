@@ -301,7 +301,7 @@ Phim rows.
 - `parse.py` (pure): bytes → headings and rows (CSV/JSON rules), yes/no, whole numbers,
   labels, several-values split, "Tên (vai X)" / "Tên (Role)" split.
 - `selectors.preview_import(module, *, mode, file_kind, data) -> Preview` (rows with
-  status, matches, errors; a fingerprint of all of them); `services.run_import(module,
+  status, matches, errors; a fingerprint of all of them and of the tags found; a match marked NSFW meanwhile is left out); `services.run_import(module,
   *, mode, now, file_kind, data, chosen, fingerprint) -> ImportResult`.
 - Admin pages, no API in this slice: `/admin/import/<module>/` (upload, preview, write,
   cancel) and `/admin/import/<module>/template.csv`. The file waits in the server-side

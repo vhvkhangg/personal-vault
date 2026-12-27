@@ -38,7 +38,7 @@ to markdown. Ledger entries and balances that move come in slice 2.
   4217 ([vault.md](vault.md) → Slice 8).
 - The **opening balance** (Số dư đầu) is what the wallet held on `opened_on` (Ngày bắt
   đầu, default when a wallet is added: today in Asia/Ho_Chi_Minh). Changing it later
-  needs a date: an empty or null date on a change is refused ("Ngày bắt đầu phải từ
+  needs a date, not after today ("Ngày bắt đầu không được sau hôm nay.": the balance would already count money of a later day). An empty or null date on a change is refused ("Ngày bắt đầu phải từ
   01/01/1900 đến 31/12/2100."), never turned into today, because slice 2 computes
   balances from it. Negative balances are allowed (a credit card or a loan owes money).
 - **Currency** is fixed from creation, entries or not (owner, 2026-12-21; the other machine
@@ -472,7 +472,7 @@ machines adding entries never conflict.
   tiền nhận) is in its currency. Same currency: `to_amount` equals `amount` (left empty,
   it takes `amount`; a different value is refused: a fee is its own Chi entry).
   Different currencies: `to_amount` is required: the owner types both amounts, as the
-  bank shows them, and the app shows the rate. Thu and Chi have neither field.
+  bank shows them, and the app shows the rate; also when an edit turns a transfer between two wallets of one currency into one across currencies (`TransferAmountNeeded`, never the old amount). Thu and Chi have neither field.
 - **Exchange rate** (Tỷ giá): derived, never stored (one fact, one place):
   `shared.money.display_rate` shows "1 USD = 25 400 VND", the currency worth more per
   unit on the left (so the number is ≥ 1), up to 4 decimals with trailing zeros dropped,
@@ -752,7 +752,7 @@ shown ("33%", "< 1%"), wallet and category ids with their names. The month goes 
   ledger list ("Báo cáo tháng", top right) and from the wallet list. A month field
   ("Tháng", the browser's month picker, `max` this month, default this month) and "Xem";
   the title "Báo cáo tháng 12/2026". Each currency block as above, in tables; each
-  category line links to the ledger filtered on that category and month ("Chung" stays
+  category line links to the ledger filtered on that category, month and the block's currency (filter "Tiền tệ" of the ledger, by the currency of "Ví") ("Chung" stays
   text: the filter of a top category includes its children), each wallet line to the
   ledger filtered on that wallet and month, each month of the 12-month table to that
   month's report (a month before 01/1900 stays text).
@@ -869,8 +869,8 @@ An entry in the API gains `not_duplicate`. A client marks with the POST above (i
   of the group has too reads "25/12/2026 (cùng ngày)".
 - "Xóa" is the existing delete page with its check for a newer version; after deleting, this list opens again, not the ledger. When the group
   is no longer the one the list showed (the other row was deleted or changed meanwhile), nothing is deleted and the list opens with the newest version.
-- A delete from this page also gives the rows that pair with the deleted one a new version (`services.delete_duplicate_entry`): when the desktop deletes one half of a pair and the
-  laptop the other before they synced, the sync shows conflicts instead of losing both. The API's DELETE is the ordinary one until the UI needs this.
+- Every delete of a transaction (this page, its own page, several at once, the API) also gives the rows that pair with the deleted one a new version (`services.delete_ledger_entry`): when the desktop deletes one half
+  of a pair and the laptop the other before they synced, the sync shows conflicts instead of losing both.
   Two different deletes in one group can also make a conflict on a row they both kept: one click too many is accepted.
   Known limit: in a chain (the same amount on days 1, 3, 5 and 7) gone through from opposite ends on two machines before a sync, the rows in the middle show as conflicts, but a row
   more than 3 days from everything the other machine deleted goes as that delete says, without a conflict of its own.

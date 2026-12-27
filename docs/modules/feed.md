@@ -101,8 +101,9 @@ Vietnamese, one message per rule, the same text in the API.
   order and spelling; an emptied query or `#` part goes with its `?` or `#`; a link with none of them does
   not change by a letter (`?id=5`, `#phan-2`, `?ref=home` stay: some sites need them to find the page).
 - **One source per address**: a live source with the same address (exact, after
-  trimming) → "Đã có nguồn tin với địa chỉ này." Two machines may still add the
-  same address before syncing; the owner deletes one.
+  trimming) → "Đã có nguồn tin với địa chỉ này."; also when a source is taken back from the trash. Two machines may still add the
+  same address, or save the same article, before syncing; the owner deletes one.
+- **A changed address** counts as never fetched ("Lấy lần cuối", "Kết quả", the API) until this machine has fetched it: what is stored belongs to the old one.
 - **Fetching** (`adapters.UrlFeedFetcher`, stdlib `urllib`): GET with User-Agent
   `Mozilla/5.0 (compatible; PersonalVault feed reader)`, `If-None-Match` /
   `If-Modified-Since` from the last answer, 20 s timeout, body ≤ 5 MB, urllib's
@@ -231,6 +232,7 @@ Fetching on a timer or when the app opens, read/unread marks, showing the full a
 inside the app, OPML import of a source list, favicons and pictures from feeds (UI,
 Phase 9, when the owner asks); articles as a RAG source (Phase 8).
 
+Known limit: two fetches of one source at the same moment; the slower, older answer wins until the next fetch.
 Known limits (Claude, 2026-12-26): one article under two real addresses (`http` and `https`, the phone's
 page `m.…`) still counts as two; a tracking name not on the list stays in the link. Links stored before 2026-12-26 keep their tail until the article is
 saved again: nothing was converted, as there is no real data yet (`PROJECT-BRIEF.md` §11).
