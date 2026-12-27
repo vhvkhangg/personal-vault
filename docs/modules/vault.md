@@ -77,7 +77,7 @@ entry" below.
 - **Self-test**: deliberately leaky endpoints, mounted only in test settings, must be
   caught: a detail without the filter (canary and hidden-vs-unknown checks) and a count
   of all rows (differential check).
-- **Links between entries** (credits, relationships, an account's person, a film's
+- **Links between entries** (credits, an account's person, a film's
   source) are covered by the `people` fixtures: a link row shows only when both ends
   are visible (`visible_links`).
 
@@ -651,7 +651,6 @@ other apps may import exactly `apps.vault.models.Work` (and its enums), as they 
 | `year` | small int, null, 1000–2100 | First release |
 | `release_status` | `ReleaseStatus`, "" = not set | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn |
 | `status` | `ProgressStatus`, "" = not set | The owner's own: Muốn đọc/xem, Đang đọc/xem, Đã đọc/xem, Tạm dừng, Bỏ dở |
-| `progress` | text ≤ 50 | Free text where the owner is: "15.5", "Extra 2", "S2E4" |
 | `review` | text | The owner's review (plain text; markdown rendering with the UI) |
 
 Names, tags, rating, favourite, NSFW and the trash come from `Entry` and
@@ -664,22 +663,22 @@ rules every work keeps:
 - at least one name, the first is primary (vault names, slice 4);
 - `country` and `original_language` resolve through `selectors.get_reference(mode=…)`
   (an unknown id is "not found");
-- `year` in range; `progress` and `review` trimmed, NFC;
+- `year` in range; `review` trimmed, NFC; else "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; trạng thái phải có trong danh sách.";
 - every write through `create_entry` / `save_with_stamp` (sync, search index);
 - `nsfw=True` needs the PIN (`NsfwNeedsPin`);
 - an update takes only the work's and the module's own fields; the mark has its own service (`set_nsfw`).
 
 A module's own service first checks its own fields, then calls these with them,
 so `Fiction` and `Film` can add rules but never drop one (Liskov, coding-principles).
+`progress` is a story's own field ([fiction.md](fiction.md)).
 Its selectors use `selectors.entry_rows`; its search source adds `review` to the
 search document. Authors, directors and cast are credits ([people.md](people.md) → Slice 5).
 
-## Reading and watching runs
+## Reading runs
 
 ### What it is
-Each time the owner reads a story or watches a film is one **run** ("lần đọc", "lần xem") with its own
-dates, result and note, so a reread never overwrites the first time. A film without episodes has no
-other place for its watch date: the run is it, and its end alone is enough.
+Each time the owner reads a story is one **run** ("lần đọc") with its own
+dates, result and note, so a reread never overwrites the first time. Films have none (owner, 2026-12-27).
 
 ### How the owner uses it
 1. *Read long ago.* Opens the story "Truyện A", box "Thêm một lần đọc": Kết quả "Đã đọc", Bắt đầu `2019`,
@@ -688,23 +687,21 @@ other place for its watch date: the run is it, and its end alone is enough.
 2. *Reading it again.* The same box on 12/12/2026: Kết quả "Đang đọc", Bắt đầu `12/12/2026`. The page adds
    "Lần 2: từ 12/12/2026 · Đang đọc". Done in January: clicks "Lần 2", Kết quả "Đã đọc", Kết thúc
    `03/01/2027`, Lưu → back on the story: "Lần 2: 12/12/2026 → 03/01/2027 · Đã đọc".
-3. *A film seen in one evening.* Adds the film "Phim B" and in the same form Kết quả "Đã xem", Kết thúc
-   `20/12/2026`: one Lưu makes both; the page says "Lần 1: 20/12/2026 · Đã xem".
-4. *No idea when.* Kết quả "Đã đọc", both dates empty: "Lần 1: không rõ ngày · Đã đọc".
-5. *A slip.* Bắt đầu `2021`, Kết thúc `2020`: "Ngày bắt đầu không được sau ngày kết thúc.", what was typed stays.
+3. *No idea when.* Kết quả "Đã đọc", both dates empty: "Lần 1: không rõ ngày · Đã đọc".
+4. *A slip.* Bắt đầu `2021`, Kết thúc `2020`: "Ngày bắt đầu không được sau ngày kết thúc.", what was typed stays.
 
 ### Data — `WorkRun` (child record of `Entry`, in `vault`)
 | Field | Type | Notes |
 |:---|:---|:---|
-| `entry` | FK `Entry`, CASCADE | A story or a film (its model is a `Work`) |
-| `status` | `RunStatus`: `in_progress`, `done`, `dropped` | The values and labels of `ProgressStatus`: Đang đọc / Đã đọc / Bỏ dở, "xem" for a film. Label "kết quả" |
+| `entry` | FK `Entry`, CASCADE | A story: a `Work` whose model says `keeps_runs` (true for `Fiction` only) |
+| `status` | `RunStatus`: `in_progress`, `done`, `dropped` | Đang đọc / Đã đọc / Bỏ dở. Label "kết quả" |
 | `started_on`, `ended_on` | partial date, "" = not known | Labels "bắt đầu", "kết thúc" |
 | `note` | text, "" | Label "ghi chú"; plain text, no limit, like the review |
 
-One table in `vault`, not one per module: the rules are the same for both, as names and tags are.
+The table stays in `vault` with only stories using it: moving it would change its address, its table and its tests, and the owner would see no difference.
 At most one run of an entry is `in_progress` (database constraint), and such a run has no end (check constraint).
 
-**A partial date** is as exact as the owner remembers: a day, a month or a year; an episode keeps a full date or none.
+**A partial date** is as exact as the owner remembers: a day, a month or a year.
 Stored as ISO text cut short (`2019`, `2019-05`, `2019-05-12`), one column: a full date with an
 "only the year is right" flag beside it would hold a made-up day. The owner types `12/05/2019`, `05/2019`
 or `2019` (day first; ISO is accepted too) and always reads it back in that form.
@@ -712,13 +709,12 @@ AniList's dates may miss their month or day too, and Goodreads asks only for the
 per repeat is how Yamtrack does it (assumption, not checked in its code).
 
 ### Rules
-- The app never makes a date up, as for episodes ([film.md](film.md) → Unknown watch date): an empty date
-  is "not known", never today.
+- The app never makes a date up: an empty date is "not known", never today.
 - A date is a real one from 1900 to today (Vietnam time); a year or month counts when it has begun, so `2026` is fine in 2026.
 - The start may not be after the end where that is certain: `05/2019` → `2019` is fine, `2021` → `2020` is not.
 - `in_progress` has no end: a change to it without an `ended_on` key empties the end; one with an end is refused.
 - A second run `in_progress` on the same entry is refused.
-- A run never changes the work's own `status`, `progress`, rating or episode marks, nor they a run (adding an old run while rereading would change the status wrongly).
+- A run never changes the work's own `status`, `progress` or rating, nor they a run (adding an old run while rereading would change the status wrongly).
 - No rating per run; the note can say it.
 - **Order**: the run in progress last, the others by start (by end when there is no start), then by end, those without
   any date first (an unknown date is usually an old one), then in the order they were added. "Lần 1, 2…" is the place in this order, never stored.
@@ -739,10 +735,10 @@ per repeat is how Yamtrack does it (assumption, not checked in its code).
 The dates come out as stored (`2019-05`).
 
 ### Admin
-- The story and film pages: "Các lần đọc" / "Các lần xem", one line per run linking to its page, "—" when none; and the box
-  "Thêm một lần đọc" / "Thêm một lần xem" (Kết quả, Bắt đầu, Kết thúc, Ghi chú), on the add page too. Nothing filled = no run.
+- The story page: "Các lần đọc", one line per run linking to its page, "—" when none; and the box
+  "Thêm một lần đọc" (Kết quả, Bắt đầu, Kết thúc, Ghi chú), on the add page too. Nothing filled = no run.
   "Lưu" with a new run stays on the page, which shows its line.
-- A run's own page names its story or film, fixes or deletes the run, then goes back there. New ones are added only on the work's page.
+- A run's own page names its story, fixes or deletes the run, then goes back there. New ones are added only on the story's page.
 - A line reads "Lần {n}: {dates} · {result} · {note}". Dates: both "2019 → 05/2020"; the same twice "2019"; only the end "05/2020";
   only the start "2019 → không rõ", in progress "từ 2019"; none "không rõ ngày". The note is cut at 100 characters here only.
 - Help under both dates: "Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ."
@@ -751,15 +747,15 @@ The dates come out as stored (`2019-05`).
 |:---|:---|
 | A date it cannot read, before 1900 or after today | Ngày ghi như 12/05/2019, 05/2019 hoặc 2019, từ năm 1900 đến hôm nay; để trống nếu không nhớ. |
 | Start after end | Ngày bắt đầu không được sau ngày kết thúc. |
-| In progress with an end | Lần đang đọc/xem thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả thành đã xong hay bỏ dở. |
-| A second one in progress | Mục này đang có một lần đọc/xem chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới. |
-| Something typed, no result chosen | Chọn kết quả cho lần đọc/xem này. |
-| Not a story or film | Chỉ truyện và phim ghi được lần đọc, lần xem. |
+| In progress with an end | Lần đang đọc thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả thành đã đọc hay bỏ dở. |
+| A second one in progress | Truyện này đang có một lần đọc chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới. |
+| Something typed, no result chosen | Chọn kết quả cho lần đọc này. |
+| Not a story | Chỉ truyện ghi được lần đọc. |
 
 ### Where runs go
-- **Search**: the notes join the entry's search document. **Assistant**: the runs join the entry's text ("Lần đọc/xem 1: …", whole note).
-- **Export**: a column "Các lần đọc" / "Các lần xem" after "Tiến độ": every run as its line on the page, whole notes, separated by "; "; empty when none.
-- **Import**: a column "Lần đọc" / "Lần xem" for finished runs, without notes, separated by `;`: each its end, or "bắt đầu → kết thúc"
+- **Search**: the notes join the entry's search document. **Assistant**: the runs join the entry's text ("Lần đọc 1: …", whole note).
+- **Export**: a column "Các lần đọc" after "Tiến độ" (Truyện): every run as its line on the page, whole notes, separated by "; "; empty when none.
+- **Import**: a column "Lần đọc" (Truyện) for finished runs, without notes, separated by `;`: each its end, or "bắt đầu → kết thúc"
   (`->` too) with one side empty when not known: `2019; 03/2024 → 05/2024`. Texts: [portability.md](portability.md) → Columns.
 - **Sync**: rows of the entry's record, like episodes: one list, one choice in a conflict; "Bản cũ" shows and takes them back with no code of their own. The format version stays; the other machine updates the app first (the existing check and message).
   Dates read there as on the page (`05/2019`).
@@ -768,11 +764,11 @@ The dates come out as stored (`2019-05`).
 A run is hidden with its entry (`visible_children`), in every read and write, the search, the export and the assistant's index. No new rule.
 
 ### Not included
-A rewatch that ticks the episodes again; buttons such as "Đọc lại" that fill today's date and the status in one press (with the UI, Phase 9); filters and statistics by year.
+Buttons such as "Đọc lại" that fill today's date and the status in one press (with the UI, Phase 9); filters and statistics by year.
 
-Decisions (owner, 2026-12-25): a date may be only a month or a year, for runs, not for episodes; a run is the watch date of a film without
-episodes; a run changes nothing else of the work, and one button for both waits for the UI; one rating per work, none per run; old dates
-come in through the import; a new table and its rows in the sync bundles.
+Decisions (owner, 2026-12-25): a date may be only a month or a year; a run changes nothing else of the work, and one button for
+both waits for the UI; one rating per work, none per run; old dates come in through the import; a new table and its rows in the
+sync bundles. (Owner, 2026-12-27): only stories have runs.
 
 ## Phase 7 — renaming and tagging an entry from admin
 
@@ -816,7 +812,7 @@ The API gets the same rule with its first real client (Phase 9): an edit
 sends the `rev` it saw.
 
 **Deleting a record that has no trash** works the same way (owner, 2026-12-25): runs, follow decisions,
-ledger entries, categories, credits, relationships, tags and tag groups. The confirmation page says "Xóa hẳn
+ledger entries, categories, credits, tags and tag groups. The confirmation page says "Xóa hẳn
 <loại> này? Mục này không vào Thùng rác.", shows what would go, and carries the token of that record. When
 the record changed after that page was made, or the token is missing, nothing is deleted; the record's own page
 opens with the newest version and says "Mục này đã thay đổi ở nơi khác (đồng bộ hoặc tab khác) sau khi
@@ -831,7 +827,6 @@ What would go is one line, its empty parts left out:
 | ledger entry | "25/12/2026 · Chi · Tiền mặt · Ăn uống › Cà phê · 45 000 VND · cà phê sáng" |
 | category | "Chi · Ăn uống › Cà phê" |
 | credit | "Phim A · Nguyễn Văn A · Diễn viên · Nhân vật chính · thứ tự 1" |
-| relationship | "Nguyễn Văn A — Trần Thị B · <kiểu> · không còn liên lạc · bạn đại học" (contact only when it ended) |
 | tag, tag group | "Kết thúc: HE", "Kết thúc" |
 
 **Several at once** ("Xóa các … đã chọn", every kind above but runs and categories, which are deleted one at a

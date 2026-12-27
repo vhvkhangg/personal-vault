@@ -2,29 +2,38 @@
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 4 builds this module in
 slices ([roadmap.md](../roadmap.md) → Phase 4), one section each: people and
-relationships (1), accounts and platforms (2), the follow log (3), the quick check (4),
+their relationship with the owner (1), accounts and platforms (2), the follow log (3), the quick check (4),
 credits of works and "Chuyển thể từ" (5).
 
 ## Purpose
 The people in the owner's life and media: the creators of stories and films, public
 figures (KOL, idols), real-life acquaintances, and the owner ("Chính tôi"). Each person
-has names, a few facts and links to other people.
+has names, a few facts and, when there is one, their relationship with the owner. How two other people
+are related is not kept (owner, 2026-12-27).
 
 ## NSFW
 People (every role) and accounts can be marked NSFW; nothing else hides them. Rules: [privacy.md](../privacy.md).
 
-## Slice 1 — Person and Relationship
+## Slice 1 — Person
 
 ### What the owner gets
 Add and edit people in admin (and the API) with their names in several languages, a
-role, country, gender, birthday, height, weight and a note; link two people ("Gia đình: mẹ của…"); find them
+role, their relationship with the owner, country, gender, birthday, height, weight and a note; find them
 in search and dedup; export them to markdown.
+
+### How the owner uses it
+1. *A cousin.* Adds "Nguyễn Văn A": Loại người "Người quen", Quan hệ với tôi "Gia đình", Mô tả quan hệ "anh họ". Lưu.
+2. *An old friend, out of touch.* Opens "Trần Thị B", Quan hệ với tôi "Bạn bè", Mô tả quan hệ "bạn đại học", ticks "Không còn liên lạc".
+   The list, filtered by "Bạn bè" and "Không còn liên lạc: Có", shows B.
+3. *An idol.* Leaves the three empty, as they are at first.
+4. *Friend and colleague.* Picks the one that matters more, "Bạn bè", and writes "cũng là đồng nghiệp cũ" in Mô tả quan hệ.
+5. *A is B's mother.* The app has no field for it; whoever wants to remember writes it in Ghi chú.
+6. *A slip.* Types a Mô tả quan hệ with no Quan hệ với tôi: nothing is saved, what was typed stays, and the page says what to fill in (Relationship with the owner, below).
 
 ### Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Person` | `Entry` | `role` (`PersonRole`), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
-| `Relationship` | — (links two persons) | `person_a`, `person_b` (FK `Person`, CASCADE), `kind` (`RelationshipKind`), `in_contact` (bool, default true), `description` (text ≤ 200) | `person_a` ≠ `person_b`; stored with the smaller id first, unique (a, b, kind) |
+| `Person` | `Entry` | `role` (`PersonRole`), `relationship` (`RelationshipKind`, "" = none), `relationship_note` (text ≤ 200), `lost_contact` (bool, default false), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
 
 - `PersonRole` (Loại): Người sáng tác (creator: author, director, actor), Người của công
   chúng (public figure: KOL, idol, streamer), Người quen (acquaintance, real life),
@@ -34,78 +43,65 @@ in search and dedup; export them to markdown.
   without the year (fans often know an idol's birthday but not the year). Gender,
   birthday, height and weight are mainly for public figures, but every role may have
   them: no rule depends on the role.
-- `RelationshipKind`: Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Khác. A
-  relationship links any two people of any role (a public figure and a creator, a
-  creator and "Chính tôi"…). It has no direction; the description says it in words ("Lan
-  là mẹ của tôi"). `in_contact` (Còn liên lạc) says whether the two still keep in touch
-  (an old friend the owner lost touch with: no); the person's relationships can be
-  filtered by it.
+- **Relationship with the owner**: `relationship` "quan hệ với tôi": Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Khác, or
+  empty; `relationship_note` "mô tả quan hệ" ("Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự."); `lost_contact` "không còn liên
+  lạc" ("Tick nếu hai người không còn liên lạc."). Fields of the person, not a table: with the owner always at one end, a
+  link row says nothing more. One per person. Any role may have it but "Chính tôi".
+  - The note and the tick need a relationship, and "Chính tôi" has none of the three (service, form and one database
+    constraint); this text also answers an unknown kind and a note over 200 characters: "Chọn “Quan hệ với tôi” trong danh sách trước khi ghi
+    mô tả (tối đa 200 ký tự) hay tick “Không còn liên lạc”; người là “Chính tôi” thì để trống cả ba."
+  - On the conflict page and in "Bản cũ" the role and these three are one choice ([sync.md](sync.md) → Choosing per field), so that no mixed version breaks the rule.
+  - The tick says the unusual thing, so that a person with no relationship (an idol) never reads "còn liên lạc".
 
 ### Use cases (services)
 - `create_person(*, mode, now, names, role, details, nsfw)`
-  (`details`: country, gender, birthday, height, weight, note): at least one name, the
+  (`details`: relationship, relationship_note, lost_contact, country, gender, birthday, height, weight, note): at least one name, the
   first primary; country by mode; every number in its range; a birthday needs both month
-  and day and must exist (31/4 is refused); note NFC and trimmed. An NSFW person needs the PIN.
+  and day and must exist (31/4 is refused); both notes NFC and trimmed. An NSFW person needs the PIN.
 - `update_person(entry_id, *, mode, now, changes)`: only the keys given; an empty change
   writes nothing.
-- `add_relationship(person_id, *, mode, now, other_id, kind, in_contact, description)`,
-  `update_relationship(relationship_id, …)`, `remove_relationship(relationship_id, …)`:
-  both persons resolve by mode (a hidden one is "not found"); a relationship is a
-  synced record with its own `rev`, and a write leaves both persons' rev and
-  `updated_at` alone (since Phase 5, [sync.md](sync.md) → Slice 1).
 - Rules a person shares with works are reused, not copied: names through
   `vault.add_name`, the country through `get_reference` by mode, writes through
   `create_entry` / `save_with_stamp`.
 
 ### Reads (selectors)
-- `list_people(*, mode, role, country_id, tag_ids)`: newest first, through
+- `list_people(*, mode, role, relationship, lost_contact, country_id, tag_ids)`: newest first, through
   `entry_rows`; the API pages it.
 - `get_person(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
-- `list_relationships(person_id, *, mode, in_contact)`: the person's links whose **both**
-  ends are visible and live, each with both people's ids, primary names and roles,
-  sorted by kind and then by the other person's name;
-  `in_contact` (optional) narrows them.
 - One shared rule in `vault.selectors`: `visible_links(queryset, *, mode, ends)` keeps a
-  row only when every end is visible and live (privacy.md → Derived data); relationships
-  use it now, account and credit links later.
-- Search: module search `module="people"`; the search source adds the note. Dedup kind
+  row only when every end is visible and live (privacy.md → Derived data); credits use it.
+- Search: module search `module="people"`; the search source adds the note and the
+  relationship note. Dedup kind
   `people.person` (two people may share a name: dedup warns, never blocks).
 
 ### API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/people` | List (query `role`, `country`, `tags`) |
+| GET | `/api/people` | List (query `role`, `relationship`, `lost_contact`, `country`, `tags`) |
 | POST | `/api/people` | Create |
 | GET | `/api/people/{id}` | Detail |
 | PATCH | `/api/people/{id}` | Change |
-| GET | `/api/people/{id}/relationships` | The person's visible relationships (query `in_contact`) |
-| POST | `/api/people/{id}/relationships` | Add `{other, kind, in_contact, description}` |
-| PATCH | `/api/relationships/{id}` | Change `kind`, `in_contact`, `description` |
-| DELETE | `/api/relationships/{id}` | Remove |
 
 Admin: list, add, edit and delete-to-trash people through the services;
-the person page shows the relationships; relationships are added and edited in their own
-admin page through the services. The admin code that fiction and film share (trash on
+the three relationship fields stand right after "Loại người" on the person's page; the list shows "Quan hệ với tôi" and filters by
+it and by "Không còn liên lạc". The admin code that fiction and film share (trash on
 delete, the primary-name field, live rows only) moves into one vault helper now that
 people make the third copy (coding-principles → DRY).
 
 ### Export
-`people.md`: Tên · Tên khác · Loại · Giới tính · Sinh nhật ("14/2" or "14/2/1995") ·
-Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu thích · Ghi chú. Relationships are not exported in this slice.
+`people.md`: Tên · Tên khác · Loại · Quan hệ với tôi ("Bạn bè · bạn đại học · không còn liên lạc", its empty parts left out) · Giới tính · Sinh nhật ("14/2" or "14/2/1995") ·
+Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu thích · Ghi chú.
 
 ### Privacy notes
-- Every read through `entry_rows` / `get_entry`; relationships through `visible_links`,
-  so a link to a hidden person vanishes with no name, count or placeholder (brief §4.2.5).
-- `note` and relationship descriptions follow their records; the search document holds
-  only the person's own text, never a linked person's name.
-- Canary: normal people of every role; NSFW ones, one trashed; relationships normal–normal,
-  normal–NSFW and NSFW–NSFW, with the canary in names, notes and descriptions;
+- Every read through `entry_rows` / `get_entry`. The relationship is the person's own data and is hidden with them.
+- The search document holds only the person's own text, never a linked person's name.
+- Canary: normal people of every role; NSFW ones, one trashed, with the canary in names, notes and relationship notes;
   probes for every endpoint and filter, writes included.
 
 ### Tests (written first)
 One
-"Chính tôi"; create and update rules (ranges, birthdays that exist); NSFW only with the PIN; relationships (no self link,
-one order, duplicates refused, both ends by mode, its own rev); `visible_links`
+"Chính tôi"; create and update rules (ranges, birthdays that exist); NSFW only with the PIN; the relationship (each kind; note or
+tick without one refused; "Chính tôi" with one refused, also when only the role changes; cleared together; filters); `visible_links`
 (property test: a link shows exactly when both ends do); hidden and trashed → 404 on
 every endpoint; search and dedup; export; admin through services; canary.
 
@@ -117,9 +113,9 @@ every endpoint; search and dedup; export; admin through services; canary.
   birthday and reminders (not planned yet).
 
 Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / Người của công
-chúng / Người quen / Chính tôi (they hide nothing since 2026-12-22); gender, birthday, height and weight added; relationships between any
-two people, with a "Còn liên lạc" mark; no direction or mark of their own;
-shared admin code extracted in this slice; "Chuyển thể từ" in slice 5.
+chúng / Người quen / Chính tôi (they hide nothing since 2026-12-22); gender, birthday, height and weight added;
+shared admin code extracted in this slice; "Chuyển thể từ" in slice 5. (Owner, 2026-12-27): only the
+relationship between a person and the owner, none between two other people.
 
 ## Slice 2 — Accounts and platforms
 
@@ -428,7 +424,7 @@ truyện". The authors and cast typed so far become people in one step.
 - `add_credit(work_id, *, mode, now, person_id, role, character, position=None)`,
   `update_credit(credit_id, …)` (role, character, position), `remove_credit(credit_id,
   …)`: work and person resolve by mode (a hidden one is "not found"); a credit has its
-  own `rev` and leaves both ends alone, as relationships do ([sync.md](sync.md) → Slice 1). Allowed in PUBLIC mode:
+  own `rev` and leaves both ends alone ([sync.md](sync.md) → Slice 1). Allowed in PUBLIC mode:
   both ends are visible there, so the credit is too; so is the order (Privacy notes).
 - `credit_new_person(work_id, *, mode, now, name, role, character)`: the admin's "type a
   new name" path: a new Người sáng tác, then the credit, in one transaction. The new
@@ -494,7 +490,7 @@ of that exact name or a new Người sáng tác, and the two columns dropped.
   had; hidden ones keep theirs (owner, 2026-12-23). With the PIN it numbers all of them again.
   Resending the rank shown writes nothing.
 - Purging a work or a person removes its credits; purging a story clears its films'
-  source (as for relationships and account persons, owner 2026-11-27).
+  source (as for account persons, owner 2026-11-27).
 - Canary: credits normal–normal, normal work–NSFW person, NSFW work–normal person,
   one with a trashed end; a normal film adapted from an NSFW story and one from a
   trashed story; probes for every endpoint, the `person` and `adapted` filters and the
