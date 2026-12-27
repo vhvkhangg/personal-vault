@@ -108,4 +108,5 @@ writes adds the stale check to the API: an edit sends the `rev` it saw
 ([vault.md](modules/vault.md) → A form opened before a change).
 
 ## Phase 10 — extensions
+Built before Phase 9 (owner, 2026-12-27; [before-ui.md](plans/before-ui.md)).
 `journal`, `music`, `shopping`, `software`, `vocabulary`.

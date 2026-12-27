@@ -6,7 +6,8 @@ session-start hook prints it every time.
 
 ## Now
 - **The owner's list of 2026-12-27** (`docs/plans/before-ui.md`): everything not tied to the UI, Phase 10's modules included, before
-  Phase 9. Step: questions and advice sent; **no code until the owner has answered them all**. Then a spec for its first step, in a new top-level session.
+  Phase 9. Step: nearly all answered; **no code until its last section is answered too**. Then a spec for its first step, in a new top-level session.
+- **Codex reads the whole code** (sync, privacy, money, harness) before its account ends on 2026-12-29; its findings are checked, then fixed before that first step.
 - **Backup, sync and restore** (S1–S10) and the ideas to have before real data are done (2026-12-26; specs in `docs/modules/`). Left: sample files (A9) just before real use.
 - **No real use and no data before the whole project is done**, backend to frontend (owner, 2026-12-24; `PROJECT-BRIEF.md` §11). Rare bugs: `workflow.md` → Review protocol.
 - **Phase 9 (UI) waits until the owner says so**; there is no hurry. Phase 5 slice 10 (real run) waits for the owner actions below.

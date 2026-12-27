@@ -218,6 +218,8 @@ Mọi thứ hiện bình thường, kể cả tài chính, người quen, thông
 
 ## 8. Tìm kiếm và RAG
 
+**Đổi ngày 2026-12-27** (chi tiết: [before-ui.md](plans/before-ui.md); bảng dưới mô tả bản đang chạy cho tới khi bản mới xong): Trợ lý dùng Gemini API bản trả tiền, được gửi dữ liệu ra ngoài trừ mục NSFW; đọc mọi phần của app; không cần trả lời khi mất mạng; có lịch sử hội thoại; trả lời trong 10 phút. Tìm không dấu: có (gõ "ngot" ra "ngọt"). Tìm toàn app không gồm Obsidian; Obsidian có ô tìm riêng.
+
 | Mục | Nội dung |
 |:---|:---|
 | Mục tiêu | Gợi ý truyện, phim, địa điểm giống với yêu cầu; trả lời câu hỏi về Ideaverse; có trích dẫn nguồn |
