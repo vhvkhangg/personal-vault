@@ -322,8 +322,8 @@ order, every reading that fits:
 - **Link** (starts with `http://` or `https://`): the stored links compared after
   cleaning (lower-case host without `www.` or `m.`, no query, fragment or trailing
   slash, except a query key that names the account: `id` of Facebook's `profile.php` and
-  of Pixiv's `member.php` stays, 2026-12-21; and a link whose first path part is a path word, such as `youtube.com/watch?v=…`, keeps its whole query: it names a video, not an
-  account); and a handle candidate from the path: the part that starts with "@", else the
+  of Pixiv's `member.php` stays, 2026-12-21; so does `v` of a video page, `youtube.com/watch?v=…` and `facebook.com/watch?v=…`, with its capitals, or two videos
+  would count as one account); and a handle candidate from the path: the part that starts with "@", else the
   first part (`tiktok.com/@kenh_thu/video/1` → `kenh_thu`, `x.com/kenh/status/1` →
   `kenh`). The platform is guessed from the host for the seeded ones (open
   question 3) when none is chosen.

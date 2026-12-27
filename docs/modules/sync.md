@@ -1249,8 +1249,9 @@ holds everything the skipped numbers held (estimate: it only costs a larger bund
 
 ### The newest bundle gone from the folder
 A gap shows only once a later file exists. When the file of W's newest bundle disappears before R received it (someone tidied the folder), R sees nothing missing.
-So at each sync, after a waiting bundle was delivered and its own newer bundles were received, W looks for its own newest number in the folder it just listed. No own file at that number or
-above: W declares that number given up, as if R had asked (Lost on the way, step 4), and the same sync sends it again. If Drive was only slow, one bundle is sent twice, which harms nothing.
+So at each push W compares its own newest number N with the highest own file H in the folder. H below N: W declares everything from H + 1 given up, as if R had asked (Lost on the way, step 4), and the same push sends it again:
+from H + 1 and not only N, since two machines that each lost more than one would otherwise wait for each other for ever. If Drive was only slow, something is sent twice, which harms nothing. Not when W's identity file is missing too: Drive has not filled the
+folder yet, and the next sync looks again. After a restore the same number goes into the declaration that restore owes (Slice 9).
 
 ### Each record's history (format version 2)
 - Every item gets `earlier_revs`: revs its record passed through on the sender before
@@ -1584,7 +1585,7 @@ A pasted path is trimmed and loses the quotes around it. Refused, with nothing w
   random hex characters (the first of the machine id when the app names the machine itself), so two machines
   never propose the same name even before Drive caught up (C2); a name already used in the folder takes 8, then 10
   characters. The owner may type another (trimmed, made lower case; empty → the proposed one). A name is used when the folder holds an identity
-  file, a bundle or a backup under it: Drive may bring the identity file last, and two machines of one name would delete each other's backups. A used name: "Tên “desktop” đã có trong thư mục đồng bộ. Đặt tên khác, ví dụ
+  file, a bundle or a backup under it: Drive may bring the identity file last, and two machines of one name would delete each other's backups. Asked again when the machine first uses the folder ("trùng tên máy", and "Đổi tên" is the way out). A used name: "Tên “desktop” đã có trong thư mục đồng bộ. Đặt tên khác, ví dụ
   laptop-7f3a9c."
 - A machine is **settled** once it sent a bundle, received one of its own back, or left its identity file in the
   folder (the first sync or backup). Until then the page has "Tên máy này" with "Đổi tên" ("Đã đổi tên máy thành
@@ -1604,7 +1605,7 @@ A pasted path is trimmed and loses the quotes around it. Refused, with nothing w
   chỗ thì chép cả thư mục đang dùng sang đó rồi chọn lại." One that no key opens: the S5a text.
 - **Before that**, or when the folder in use is gone and nothing else says so: any accepted folder.
 - **At any time**, settled or not, while the folder in use can still be read:
-  - never while a picture added here is not in a bundle, since the copy may be older than the picture: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm
+  - never while a picture added here is not in a bundle, or in one that still waits to be written, since the copy may be older than the picture: "Ảnh của máy này đang nằm trong thư mục hiện tại. Bấm
     “Đồng bộ ngay” trước, rồi chép cả thư mục sang chỗ mới và chọn lại."
   - never to a copy without this machine's newest bundle, when the folder in use has it: "Bản chép này cũ hơn thư mục đang dùng: thiếu lần đồng bộ mới nhất của máy
     này. Chép lại cả thư mục sang chỗ mới rồi chọn lại."

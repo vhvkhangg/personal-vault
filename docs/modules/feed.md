@@ -101,7 +101,7 @@ Vietnamese, one message per rule, the same text in the API.
   order and spelling; an emptied query or `#` part goes with its `?` or `#`; a link with none of them does
   not change by a letter (`?id=5`, `#phan-2`, `?ref=home` stay: some sites need them to find the page).
 - **One source per address**: a live source with the same address (exact, after
-  trimming) → "Đã có nguồn tin với địa chỉ này."; also when a source is taken back from the trash. Two machines may still add the
+  trimming) → "Đã có nguồn tin với địa chỉ này."; also when a source is taken back from the trash or from a backup ("Bản cũ"). Two machines may still add the
   same address, or save the same article, before syncing; the owner deletes one.
 - **A changed address** counts as never fetched ("Lấy lần cuối", "Kết quả", the API) until this machine has fetched it: what is stored belongs to the old one.
 - **Fetching** (`adapters.UrlFeedFetcher`, stdlib `urllib`): GET with User-Agent
