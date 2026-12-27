@@ -3,7 +3,7 @@
 **Goal**: a film keeps its status, rating, review and episode list; watched marks and dates, "Tiến độ" and "Các lần xem" are gone everywhere. Stories look and work exactly as before.
 Spec, read first: `docs/modules/film.md` (Models, Use cases, Reads, How the owner uses it), `docs/modules/vault.md` → Phase 3 — `Work`, Reading runs, `docs/modules/fiction.md` → Models, Use cases. Every text word for word from there.
 Approved by the owner (2026-12-27): the spec; deleting the columns (destructive migration); the content of the sync bundles that follows. No real data exists and no database has ever synced: no conversion of old files, bundles or backups; a bundle or conflict made before this change is not read. No new dependency.
-Starts after `fix-2-money-privacy.md` is on `main`: what it changed in the importers (tag ids in `CheckedRow.references`, beside the film's source), in `preview_import` and in the "(NSFW)" labels stays, with its tests.
+What commit 39020db changed stays, with its tests: tag ids in `CheckedRow.references` (beside the film's source), `preview_import`, the "(NSFW)" labels of the choice boxes.
 
 ## Code
 **vault**
