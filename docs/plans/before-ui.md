@@ -20,7 +20,7 @@ This is a work list, not a plan for the implementer: each step below gets its ow
 - **Transactions come from bank e-mails, not statements.** MBBank is the main account; MoMo only pays Google AI Pro monthly and mails only payments to outside.
 - Proposed: Gmail API, read-only, through an OAuth client in Google's "Personal mode" (only its creator, no verification; Google's pages, read 2026-12-27; check the 7-day limit of "Testing"
   does not apply to it). Not an app password: it opens the whole account and Google advises against it. The app asks Gmail only for the two senders, reads the text with fixed rules, never an
-  AI, and keeps the message id so that two machines never add one twice. A mail it cannot read is shown, never guessed. A top-up of MoMo from MB is a transfer, not an expense.
+  AI. Two machines that read one mail before Drive catches up must end with one transaction (a test with two machines; keeping the message id on each is not enough: Codex, 2026-12-27). A mail it cannot read is shown, never guessed. A top-up of MoMo from MB is a transfer, not an expense.
 
 **New modules**
 - Journal: date, content, mood, pictures; people and places optional.
@@ -65,6 +65,8 @@ Left for Phase 9 because they are screens: cover cards, drag and drop, charts, t
 - **Embeddings**: `gemini-embedding-2` against `bge-m3`. Prices, tiers and model ids: check again in the spec.
 - **Money** (Google's pages, 2026-12-27): the monthly credit must be claimed once; with a prepaid balance of 0 every call stops (HTTP 402), credit or not; a top-up ends after 12 months.
   The app says so in plain words. The key is typed by the owner and kept in Windows Credential Manager.
+- **A conversation must not bring back what was hidden since** (Codex, 2026-12-27): a turn that used an entry now marked NSFW is not sent again. A test catches every outgoing
+  request with a fake Gemini and looks for NSFW text in it.
 - To change with it: `privacy.md`, `tech-stack.md`. Marking an entry NSFW cannot call back what was already sent.
 
 ## Looked at and not taken
@@ -73,6 +75,11 @@ Left for Phase 9 because they are screens: cover cards, drag and drop, charts, t
   building, a spec, tests first, another model reviews, rules as checks). Taken: a mistake made twice becomes a check before it becomes prose. For Phase 9: a map of the screens and
   Playwright flows, so that an agent proves the app works as a user sees it.
 - Python stays: the app's code loads in 2.3 s and takes 102 MB (desktop, test settings, 2026-12-27); vector search takes 57 ms. The WebView is measured in Phase 9.
+
+## Harness, before the first slice (Codex's review of 2026-12-27, checked against the code; waits for the owner's yes)
+- `implement.py`: refuse a patch that touches `scripts/check.py`, `scripts/implement.py` or a migration that already exists, before the gate runs (today they are only marked
+  `LOOK` for Claude's read); forget an earlier green when the gate runs again; keep the old job's patch safe when a new job fails to start.
+- After `apply`, Claude tries what changed in the running app (`scripts\try.cmd`) and says what was seen; `/privacy-audit` only outside `/review`.
 
 ## Waiting for the owner
 - What MBBank mails about: money out, money in, card or QR payments, fees; one sample of each kind with name, account and amounts changed.
