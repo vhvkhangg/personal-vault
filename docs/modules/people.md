@@ -45,7 +45,8 @@ in search and dedup; export them to markdown.
   birthday, height and weight are mainly for public figures, but every role may have
   them: no rule depends on the role.
 - **Relationships with the owner** ("quan hệ với tôi"), one or several of `RelationshipKind`: Người lạ, Gia đình, Người yêu / vợ chồng,
-  Bạn bè, Đồng nghiệp, Khác; always shown in this order, joined by ", ". Child rows of the person, as an account's follow decisions.
+  Bạn bè, Đồng nghiệp, Khác; shown in this order, joined by ", ", on the person's page, in the list and in the export; the sync pages show them
+  as every list there ([sync.md](sync.md)). Child rows of the person, as an account's follow decisions.
   - **"Người lạ" is the default and means none of the others**: it is never stored (database constraint), so it cannot be wrong. Chosen
     with another, it goes; nothing chosen is "Người lạ".
   - `relationship_note` "mô tả quan hệ" ("Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.") and `lost_contact` "không còn liên lạc" ("Tick nếu hai
