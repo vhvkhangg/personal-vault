@@ -2,24 +2,32 @@
 
 Everything not tied to the UI is finished before Phase 9, Phase 10's modules included (owner, 2026-12-27).
 This is a work list, not a plan for the implementer: each step below gets its own spec to approve, then a plan.
-**No code before the owner has answered every open question** (last section). An item leaves this file when its spec holds it; the file goes when it is empty.
+Every question is answered (2026-12-27), so work may start. An item leaves this file when its spec holds it; the file goes when it is empty.
 
 ## Decided by the owner (2026-12-27; "ok" to a proposal counts)
 **Stories and films**
-- Story progress is chosen: "Chương" or "Ngoại truyện", then a number from the story's chapter count (typed when the count is unknown; 15.5 allowed), and a button for the next one.
+- A story has a list of its chapters, as a film has its episodes: number, name, mark, note, summary. **Never the text of a chapter or an episode itself.** Today only the number of chapters is kept.
+- Story progress is chosen from that list ("Chương" or "Ngoại truyện"; 15.5 allowed), typed only when the list is empty, and a button moves to the next one.
 - Films: watched marks and dates of episodes, progress and "Các lần xem" go. The episode list, status and rating stay. Stories keep "Các lần đọc".
 - A marked chapter or episode means "something good happens here" and has its own note. "Nhận xét" is the general note; the notes of the marked ones show right below it.
 - Three kinds of summary: the whole work; an arc (a named event or stage, from–to chapters or episodes); one chapter or episode. An AI outside the app writes them into a
   template the app gives, filled in with the name; import shows a preview before it overwrites; export too.
-- Proposed: the template also asks for "Ý tưởng để học" (world, characters, conflict, twist), kept on the story. The app never writes to Ideaverse.
+- The template also asks for "Ý tưởng để học" (world, characters, conflict, twist), kept on the story. The app never writes to Ideaverse.
 
 **People**: only the relationship between a person and the owner.
 
 **Finance**
 - Reports for a week, several months and a year too. A budget per category per month. Repeats remind, the owner confirms. Gold and crypto: left out for now.
-- **Transactions come from bank e-mails, not statements.** MBBank is the main account; MoMo only pays Google AI Pro monthly and mails only payments to outside.
-- Proposed: Gmail API, read-only, through an OAuth client in Google's "Personal mode" (only its creator, no verification; Google's pages, read 2026-12-27; check the 7-day limit of "Testing"
-  does not apply to it). Not an app password: it opens the whole account and Google advises against it. The app asks Gmail only for the two senders, reads the text with fixed rules, never an
+- **Transactions come from bank e-mails, not statements.** MBBank first; MoMo is used little and mails only payments to outside.
+- A transaction from an e-mail is entered at once; one without a category waits in "Cần xem lại". The e-mails arrive at the owner's Gmail, the same account as Google AI Pro.
+- **What the e-mails hold** (looked at in the owner's Gmail with their leave, 2026-12-27; labels only, values masked):
+  - `mbebanking@mbbank.com.vn`, "Thong bao giao dich thanh cong": Ngày, giờ giao dịch · Loại giao dịch · Số tham chiếu · Tài khoản trích nợ · Người thụ hưởng · Số tiền giao dịch
+    (`(VND) 1,234,567.00`) · Nội dung chuyển tiền · Tình trạng. Every transaction mail of this sender names an account that was debited: **money out only**.
+  - `mbcard@mbbank.com.vn`, "Thông báo thông tin giao dịch thẻ": Thông tin thẻ (masked) · Giao dịch gần nhất (`-123,456 VND`) · Ngày, giờ giao dịch (`YYYY-MM-DD`) · Nội dung (the shop).
+  - `no-reply@momo.vn`, "Giao dịch thành công": service, time, transaction code, amount, fee, discounts, total.
+  - **No mail about money coming in was found.** It is typed by hand; comparing a wallet with its real balance (`finance.md`) shows what is missing. Not known: whether QR payments and bank fees send a mail.
+- Gmail API, read-only, through an OAuth client in Google's "Personal mode" (only its creator, no verification; Google's pages, read 2026-12-27; check the 7-day limit of "Testing"
+  does not apply to it). Not an app password: it opens the whole account and Google advises against it. The app asks Gmail only for these three senders, reads the text with fixed rules, never an
   AI. Two machines that read one mail before Drive catches up must end with one transaction (a test with two machines; keeping the message id on each is not enough: Codex, 2026-12-27). A mail it cannot read is shown, never guessed. A top-up of MoMo from MB is a transfer, not an expense.
 
 **New modules**
@@ -28,7 +36,7 @@ This is a work list, not a plan for the implementer: each step below gets its ow
 - Shopping: item, price, link, priority. Buying creates **no** expense (e-mail does).
 - Software: name, link, price, in use or not, alternatives.
 - Vocabulary: English to learn; Chinese, Korean, Japanese and Hán Việt mainly to read stories and watch films. Word, language, meaning, pronunciation, example, and the story or film it
-  came from (proposed); characters carry their Hán Việt reading. No spaced review yet.
+  came from; characters carry their Hán Việt reading. No spaced review yet.
 
 **Assistant**
 - Reads everything except NSFW (hidden because it is 18+, not for secrecy), finance, journal and people included. "Nothing leaves the machine" ends for the assistant. Qwen goes; so does the tag filter read out of a question.
@@ -75,13 +83,3 @@ Left for Phase 9 because they are screens: cover cards, drag and drop, charts, t
   building, a spec, tests first, another model reviews, rules as checks). Taken: a mistake made twice becomes a check before it becomes prose. For Phase 9: a map of the screens and
   Playwright flows, so that an agent proves the app works as a user sees it.
 - Python stays: the app's code loads in 2.3 s and takes 102 MB (desktop, test settings, 2026-12-27); vector search takes 57 ms. The WebView is measured in Phase 9.
-
-## Harness, before the first slice (Codex's review of 2026-12-27, checked against the code; waits for the owner's yes)
-- `implement.py`: refuse a patch that touches `scripts/check.py`, `scripts/implement.py` or a migration that already exists, before the gate runs (today they are only marked
-  `LOOK` for Claude's read); forget an earlier green when the gate runs again; keep the old job's patch safe when a new job fails to start.
-- After `apply`, Claude tries what changed in the running app (`scripts\try.cmd`) and says what was seen; `/privacy-audit` only outside `/review`.
-
-## Waiting for the owner
-- What MBBank mails about: money out, money in, card or QR payments, fees; one sample of each kind with name, account and amounts changed.
-- Whether a transaction read from an e-mail is entered at once (proposed, with a list "Cần xem lại" for those without a category) or waits for a yes.
-- "Ý tưởng để học" in the template; the Gmail address the banks write to is the one used for Google AI Pro or another.

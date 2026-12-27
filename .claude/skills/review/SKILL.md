@@ -20,7 +20,7 @@ Follow `docs/workflow.md` → Review protocol.
    changes only tests needs no reviewer, only your own read and the gate (owner, 2026-12-24).
    Run `/migration-review` yourself if migrations changed. Check the tests cover every
    rule the plan lists.
-   Also ask Codex, for every slice (owner, 2026-12-23; `xhigh` for sync, restore, privacy or money):
+   Until 2026-12-29 also ask Codex, for every slice (owner, 2026-12-23; `xhigh` for sync, restore, privacy or money):
    `codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort=high -o <file> -`
    in the folder, prompt on stdin; too slow while the rest waits: `-c service_tier=fast` (1.5x speed, uses
    more quota; owner, 2026-12-23). A used-up quota: `CLAUDE.md` → The loop.
@@ -30,6 +30,7 @@ Follow `docs/workflow.md` → Review protocol.
 5. **None left and the gate is green**: close the slice. Update the spec (the owner's
    decisions and anything the build settled), the affected docs and diagrams, delete the
    plan (git keeps it), mark the slice done in `docs/PROGRESS.md`, commit and push.
-   If the same mistake or owner correction has now come up twice, propose one short rule
-   or skill change that prevents it (owner approves; prefer replacing a rule to adding).
+   If the same mistake or owner correction has now come up twice, make it a lint
+   rule or a test that says how to fix it; only when a check cannot see it, propose one short rule or
+   skill change (owner approves; prefer replacing a rule to adding).
    Report in ≤ 10 lines (Vietnamese) with the next step.

@@ -9,7 +9,7 @@ live in `docs/plans/` and `docs/modules/`.
 | # | Step | Who | How |
 |:-|:-|:-|:-|
 | 1 | **Spec** in `docs/modules/<module>.md` → owner approves | Claude | `/slice <module> <slice>` |
-| 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; Codex checks it against the code when it touches sync, restore, privacy or money; local commit | Claude | (same run) |
+| 2 | **Plan** in `docs/plans/<phase>-<slice>.md`; Codex (after 2026-12-29 a fresh `code-reviewer`) checks it against the code when it touches sync, restore, privacy or money; local commit | Claude | (same run) |
 | 3 | **Tests first** for business and privacy rules, then the code, with focused checks | Implementer | `/implement` → `implement.py start` |
 | 4 | **Review** the diff: `code-reviewer`, `privacy-reviewer` when owner data is involved, Codex | Claude | `/review` |
 | 5 | **Fix** the findings, same conversation; back to 4. As many rounds as it takes | Implementer | `implement.py continue` |
