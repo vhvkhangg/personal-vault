@@ -8,13 +8,10 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 **Stories and films**
 - A story has a list of its chapters, as a film has its episodes: number, name, mark, note, summary. **Never the text of a chapter or an episode itself.** Today only the number of chapters is kept.
 - Story progress is chosen from that list ("Chương" or "Ngoại truyện"; 15.5 allowed), typed only when the list is empty, and a button moves to the next one.
-- Films: watched marks and dates of episodes, progress and "Các lần xem" go. The episode list, status and rating stay. Stories keep "Các lần đọc".
 - A marked chapter or episode means "something good happens here" and has its own note. "Nhận xét" is the general note; the notes of the marked ones show right below it.
 - Three kinds of summary: the whole work; an arc (a named event or stage, from–to chapters or episodes); one chapter or episode. An AI outside the app writes them into a
   template the app gives, filled in with the name; import shows a preview before it overwrites; export too.
 - The template also asks for "Ý tưởng để học" (world, characters, conflict, twist), kept on the story. The app never writes to Ideaverse.
-
-**People**: only the relationship between a person and the owner.
 
 **Finance**
 - Reports for a week, several months and a year too. A budget per category per month. Repeats remind, the owner confirms. Gold and crypto: left out for now.
@@ -52,7 +49,7 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 **Also**: the "Chưa có" lists of stories, places, notes, collections, pictures, feeds, import and export in `docs/tong-quan.html`; a folder tree for the vault in the UI (the admin has one).
 
 ## Order (accepted)
-1. **Remove first**: what goes from films; relationships between two people.
+1. **Remove first**: what goes from films, relationships between two people (`film.md`, `vault.md` → Reading runs, `people.md` → Slice 1; plans `remove-1-films.md`, then `remove-2-people.md`).
 2. **Stories and films**: chosen progress, marked chapters and episodes with notes, summaries, the template, an import that changes an entry that exists.
 3. **Finance**: report periods, budgets, repeats; then bank e-mails.
 4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an

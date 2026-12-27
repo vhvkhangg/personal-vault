@@ -6,7 +6,7 @@ session-start hook prints it every time.
 
 ## Now
 - **The owner's list of 2026-12-27** (`docs/plans/before-ui.md`): everything not tied to the UI, Phase 10's modules included, before
-  Phase 9. Every question is answered. Step: the spec of its first step (`film.md`, `vault.md` → Reading runs, `people.md`) is written and waits for the owner's approval.
+  Phase 9. Every question is answered. Step 1 (`remove-1-films.md`, `remove-2-people.md`): approved (2026-12-27), planned; its `/implement` waits for the next line.
 - **Codex reads the whole code** (sync, privacy, money, harness) before its account ends on 2026-12-29; cut off by its quota, it goes on after 23:41
   on 2026-12-27; its findings are checked, then fixed **before** that first step's `/implement` (one implementer job at a time).
 - **Backup, sync and restore** (S1–S10) and the ideas to have before real data are done (2026-12-26; specs in `docs/modules/`). Left: sample files (A9) just before real use.

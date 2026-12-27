@@ -2,13 +2,13 @@
 
 Status of each slice: [PROGRESS.md](../PROGRESS.md). Phase 4 builds this module in
 slices ([roadmap.md](../roadmap.md) → Phase 4), one section each: people and
-their relationship with the owner (1), accounts and platforms (2), the follow log (3), the quick check (4),
+their relationships with the owner (1), accounts and platforms (2), the follow log (3), the quick check (4),
 credits of works and "Chuyển thể từ" (5).
 
 ## Purpose
 The people in the owner's life and media: the creators of stories and films, public
 figures (KOL, idols), real-life acquaintances, and the owner ("Chính tôi"). Each person
-has names, a few facts and, when there is one, their relationship with the owner. How two other people
+has names, a few facts and their relationships with the owner. How two other people
 are related is not kept (owner, 2026-12-27).
 
 ## NSFW
@@ -18,22 +18,23 @@ People (every role) and accounts can be marked NSFW; nothing else hides them. Ru
 
 ### What the owner gets
 Add and edit people in admin (and the API) with their names in several languages, a
-role, their relationship with the owner, country, gender, birthday, height, weight and a note; find them
+role, their relationships with the owner, country, gender, birthday, height, weight and a note; find them
 in search and dedup; export them to markdown.
 
 ### How the owner uses it
-1. *A cousin.* Adds "Nguyễn Văn A": Loại người "Người quen", Quan hệ với tôi "Gia đình", Mô tả quan hệ "anh họ". Lưu.
-2. *An old friend, out of touch.* Opens "Trần Thị B", Quan hệ với tôi "Bạn bè", Mô tả quan hệ "bạn đại học", ticks "Không còn liên lạc".
-   The list, filtered by "Bạn bè" and "Không còn liên lạc: Có", shows B.
-3. *An idol.* Leaves the three empty, as they are at first.
-4. *Friend and colleague.* Picks the one that matters more, "Bạn bè", and writes "cũng là đồng nghiệp cũ" in Mô tả quan hệ.
-5. *A is B's mother.* The app has no field for it; whoever wants to remember writes it in Ghi chú.
-6. *A slip.* Types a Mô tả quan hệ with no Quan hệ với tôi: nothing is saved, what was typed stays, and the page says what to fill in (Relationship with the owner, below).
+1. *A cousin.* Adds "Nguyễn Văn A": Loại người "Người quen", Quan hệ với tôi: ticks "Gia đình", Mô tả quan hệ "anh họ". Lưu.
+   "Người lạ", ticked at first, goes by itself: the page and the list say "Gia đình".
+2. *Friend and colleague.* "Trần Thị B": ticks "Bạn bè" and "Đồng nghiệp". The list says "Bạn bè, Đồng nghiệp", and B is found under either filter.
+3. *Out of touch.* On B's page ticks "Không còn liên lạc". The list, filtered by "Bạn bè" and "Không còn liên lạc: Có", shows B.
+4. *An idol or an author.* Changes nothing: "Người lạ".
+5. *No longer a colleague.* Unticks "Đồng nghiệp": "Bạn bè" stays. Unticks everything: "Người lạ" again.
+6. *A is B's mother.* The app has no field for it; whoever wants to remember writes it in Ghi chú.
 
 ### Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Person` | `Entry` | `role` (`PersonRole`), `relationship` (`RelationshipKind`, "" = none), `relationship_note` (text ≤ 200), `lost_contact` (bool, default false), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
+| `Person` | `Entry` | `role` (`PersonRole`), `relationship_note` (text ≤ 200), `lost_contact` (bool, default false), `country` (FK `vault.Country`, PROTECT, null), `gender` (`Gender`, "" = unset), `birth_year` (small int, null, 1000–2100), `birth_month` + `birth_day` (small int, null; a real day of that month, 29/2 allowed), `height_cm` (small int, null, 50–250), `weight_kg` (small int, null, 20–300), `note` (text) | Names, tags, rating, favourite, trash from the vault |
+| `PersonRelationship` | — (child of `Person`) | `person` FK CASCADE, `kind` (`RelationshipKind`) | One relationship with the owner; unique (person, kind) |
 
 - `PersonRole` (Loại): Người sáng tác (creator: author, director, actor), Người của công
   chúng (public figure: KOL, idol, streamer), Người quen (acquaintance, real life),
@@ -43,30 +44,32 @@ in search and dedup; export them to markdown.
   without the year (fans often know an idol's birthday but not the year). Gender,
   birthday, height and weight are mainly for public figures, but every role may have
   them: no rule depends on the role.
-- **Relationship with the owner**: `relationship` "quan hệ với tôi": Gia đình, Người yêu / vợ chồng, Bạn bè, Đồng nghiệp, Khác, or
-  empty; `relationship_note` "mô tả quan hệ" ("Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự."); `lost_contact` "không còn liên
-  lạc" ("Tick nếu hai người không còn liên lạc."). Fields of the person, not a table: with the owner always at one end, a
-  link row says nothing more. One per person. Any role may have it but "Chính tôi".
-  - The note and the tick need a relationship, and "Chính tôi" has none of the three (service, form and one database
-    constraint); this text also answers an unknown kind and a note over 200 characters: "Chọn “Quan hệ với tôi” trong danh sách trước khi ghi
-    mô tả (tối đa 200 ký tự) hay tick “Không còn liên lạc”; người là “Chính tôi” thì để trống cả ba."
-  - On the conflict page and in "Bản cũ" the role and these three are one choice ([sync.md](sync.md) → Choosing per field), so that no mixed version breaks the rule.
-  - The tick says the unusual thing, so that a person with no relationship (an idol) never reads "còn liên lạc".
+- **Relationships with the owner** ("quan hệ với tôi"), one or several of `RelationshipKind`: Người lạ, Gia đình, Người yêu / vợ chồng,
+  Bạn bè, Đồng nghiệp, Khác; always shown in this order, joined by ", ". Child rows of the person, as an account's follow decisions.
+  - **"Người lạ" is the default and means none of the others**: it is never stored (database constraint), so it cannot be wrong. Chosen
+    with another, it goes; nothing chosen is "Người lạ".
+  - `relationship_note` "mô tả quan hệ" ("Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.") and `lost_contact` "không còn liên lạc" ("Tick nếu hai
+    người không còn liên lạc.") are one per person and need no relationship. The tick says the unusual thing, so an idol never reads "còn liên lạc".
+  - "Chính tôi" has none of the three: "“Chính tôi” không có quan hệ với chính mình: bỏ chọn các quan hệ, xóa mô tả và bỏ tick “Không còn
+    liên lạc”." (service, form, and a version mixed in a conflict or from "Bản cũ"; "Người lạ" counts as nothing chosen). The page, the list, the API and the export show nothing for "Chính tôi", not "Người lạ".
+  - In a conflict and in "Bản cũ" the relationships are one list, one choice ([sync.md](sync.md) → Choosing per field).
 
 ### Use cases (services)
 - `create_person(*, mode, now, names, role, details, nsfw)`
-  (`details`: relationship, relationship_note, lost_contact, country, gender, birthday, height, weight, note): at least one name, the
+  (`details`: relationships, relationship_note, lost_contact, country, gender, birthday, height, weight, note): at least one name, the
   first primary; country by mode; every number in its range; a birthday needs both month
   and day and must exist (31/4 is refused); both notes NFC and trimmed. An NSFW person needs the PIN.
-- `update_person(entry_id, *, mode, now, changes)`: only the keys given; an empty change
-  writes nothing.
+  A refusal: "Người cần có tên và loại người; năm sinh từ 1000 đến 2100, chiều cao từ 50 đến 250 cm, cân nặng từ 20 đến 300 kg; sinh nhật
+  cần ngày và tháng có thật; quan hệ phải có trong danh sách và mô tả quan hệ tối đa 200 ký tự."
+- `update_person(entry_id, *, mode, now, changes)`: only the keys given; `relationships` replaces the whole list, and the person is
+  stamped once; a change that changes nothing writes nothing.
 - Rules a person shares with works are reused, not copied: names through
   `vault.add_name`, the country through `get_reference` by mode, writes through
   `create_entry` / `save_with_stamp`.
 
 ### Reads (selectors)
 - `list_people(*, mode, role, relationship, lost_contact, country_id, tag_ids)`: newest first, through
-  `entry_rows`; the API pages it.
+  `entry_rows`; the API pages it. `relationship` is one kind: people who have it among theirs; "Người lạ" gives those with none, never "Chính tôi".
 - `get_person(entry_id, *, mode)`: hidden, trashed and missing look alike (404).
 - One shared rule in `vault.selectors`: `visible_links(queryset, *, mode, ends)` keeps a
   row only when every end is visible and live (privacy.md → Derived data); credits use it.
@@ -77,31 +80,31 @@ in search and dedup; export them to markdown.
 ### API
 | Method | Path | Purpose |
 |:---|:---|:---|
-| GET | `/api/people` | List (query `role`, `relationship`, `lost_contact`, `country`, `tags`) |
+| GET | `/api/people` | List (query `role`, `relationship`, `lost_contact`, `country`, `tags`); a person answers `relationships`: `["friend", "colleague"]`, `["stranger"]` for none, `[]` for "Chính tôi" |
 | POST | `/api/people` | Create |
 | GET | `/api/people/{id}` | Detail |
 | PATCH | `/api/people/{id}` | Change |
 
 Admin: list, add, edit and delete-to-trash people through the services;
-the three relationship fields stand right after "Loại người" on the person's page; the list shows "Quan hệ với tôi" and filters by
-it and by "Không còn liên lạc". The admin code that fiction and film share (trash on
+the three relationship fields stand right after "Loại người" on the person's page, "Quan hệ với tôi" as tick boxes ("Chọn một hoặc nhiều. Chọn quan hệ
+khác thì “Người lạ” tự bỏ."); the list shows "Quan hệ với tôi" and filters by it and by "Không còn liên lạc". The admin code that fiction and film share (trash on
 delete, the primary-name field, live rows only) moves into one vault helper now that
 people make the third copy (coding-principles → DRY).
 
 ### Export
-`people.md`: Tên · Tên khác · Loại · Quan hệ với tôi ("Bạn bè · bạn đại học · không còn liên lạc", its empty parts left out) · Giới tính · Sinh nhật ("14/2" or "14/2/1995") ·
+`people.md`: Tên · Tên khác · Loại · Quan hệ với tôi ("Bạn bè, Đồng nghiệp · bạn đại học · không còn liên lạc"; no note, no tick: those parts left out) · Giới tính · Sinh nhật ("14/2" or "14/2/1995") ·
 Quốc gia · Chiều cao (cm) · Cân nặng (kg) · Tag · Điểm · Yêu thích · Ghi chú.
 
 ### Privacy notes
-- Every read through `entry_rows` / `get_entry`. The relationship is the person's own data and is hidden with them.
+- Every read through `entry_rows` / `get_entry`. The relationships are the person's own rows and hidden with them (`visible_children`), in the filter too.
 - The search document holds only the person's own text, never a linked person's name.
 - Canary: normal people of every role; NSFW ones, one trashed, with the canary in names, notes and relationship notes;
   probes for every endpoint and filter, writes included.
 
 ### Tests (written first)
 One
-"Chính tôi"; create and update rules (ranges, birthdays that exist); NSFW only with the PIN; the relationship (each kind; note or
-tick without one refused; "Chính tôi" with one refused, also when only the role changes; cleared together; filters); `visible_links`
+"Chính tôi"; create and update rules (ranges, birthdays that exist); NSFW only with the PIN; the relationships (none = "Người lạ"; several;
+"Người lạ" with another goes; a list replaced; one stamp; "Chính tôi" with one refused, also when only the role changes; both filters); `visible_links`
 (property test: a link shows exactly when both ends do); hidden and trashed → 404 on
 every endpoint; search and dedup; export; admin through services; canary.
 
@@ -115,7 +118,7 @@ every endpoint; search and dedup; export; admin through services; canary.
 Decisions (owner, 2026-11-27): app label `people`; roles Người sáng tác / Người của công
 chúng / Người quen / Chính tôi (they hide nothing since 2026-12-22); gender, birthday, height and weight added;
 shared admin code extracted in this slice; "Chuyển thể từ" in slice 5. (Owner, 2026-12-27): only the
-relationship between a person and the owner, none between two other people.
+relationships of a person with the owner, one or several, "Người lạ" by default; none between two other people.
 
 ## Slice 2 — Accounts and platforms
 
