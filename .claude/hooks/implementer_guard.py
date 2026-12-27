@@ -29,6 +29,7 @@ HARMLESS_TOOLS = {"update_steps", "manage_task", "finish"}
 CLAUDE_OWNED = (
     ".claude/", ".agents/", ".codex/", ".github/", ".git/", "docs/",
     ".mcp.json", ".gitignore", ".gitattributes", "agents.md", "claude.md",
+    "scripts/check.py", "scripts/implement.py",
 )  # fmt: skip
 STOP = "Do not work around this; if the task needs it, stop and report it as blocked."
 

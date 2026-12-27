@@ -156,6 +156,8 @@ def fresh_clone() -> None:
     if CLONE.exists():
         if not MARKER.is_file() or CLONE.is_symlink() or CLONE.is_junction():
             raise JobError(f"{CLONE} was not made by this script; look at it first")
+        # The open job is about this copy: without it, `diff` would empty the kept patch.
+        STATE.unlink(missing_ok=True)
         shutil.rmtree(CLONE, onexc=_force_remove)
     HOME.mkdir(exist_ok=True)
     MARKER.write_text("Throwaway copies for scripts/implement.py; safe to delete.\n")
@@ -512,17 +514,36 @@ def write_patch(state: dict[str, Any]) -> list[str]:
         skipped = [f":(exclude){name}" for name in JOB_FILES]
         run("git", "read-tree", base, cwd=CLONE, env=env)
         run("git", "add", "--all", "--", ".", *skipped, cwd=CLONE, env=env)
-        names = run("git", "diff", "--cached", "--name-only", "-z", base, cwd=CLONE, env=env)
+        # `--no-renames`: a moved file counts as deleted under its old name too.
+        listed = ("git", "diff", "--cached", "--name-only", "--no-renames", "-z", base)
+        names = run(*listed, cwd=CLONE, env=env)
         patch = f"--output={job_dir(state) / 'work.patch'}"
         run("git", "diff", "--cached", "--binary", patch, base, cwd=CLONE, env=env)
     return [name for name in names.split("\0") if name]
 
 
-def show_diff(state: dict[str, Any]) -> None:
+def refused_files(state: dict[str, Any]) -> list[str]:
+    """What the implementer may never change: Claude's files, and a migration that exists
+    already (the other machine has run it and would never run the new version)."""
+    in_base = run("git", "ls-tree", "-r", "--name-only", "-z", str(state["base"])).split("\0")
+    old_migrations = {name for name in in_base if "/migrations/" in name}
     names = write_patch(state)
+    return [name for name in names if is_claude_owned(name) or name in old_migrations]
+
+
+def stop_on_refused_files(state: dict[str, Any]) -> None:
+    if refused := refused_files(state):
+        raise JobError(
+            f"the patch changes Claude's files or an existing migration: {', '.join(refused)}; "
+            "the agent must undo that"
+        )
+
+
+def show_diff(state: dict[str, Any]) -> None:
+    names, refused = write_patch(state), refused_files(state)
     print(f"patch: {job_dir(state) / 'work.patch'}\nbase: {state['base'][:9]}, {len(names)} files")
     for name in names:
-        mark = "REFUSED " if is_claude_owned(name) else "LOOK " if SENSITIVE.search(name) else ""
+        mark = "REFUSED " if name in refused else "LOOK " if SENSITIVE.search(name) else ""
         print(f"  {mark}{name}")
     for line in silenced_checks(job_dir(state) / "work.patch"):
         print(f"  CHECK SILENCED? {line}")
@@ -543,17 +564,24 @@ def patch_digest(state: dict[str, Any]) -> str:
     return hashlib.sha256((job_dir(state) / "work.patch").read_bytes()).hexdigest()
 
 
-def check() -> int:
+def run_gate() -> int:
     """The full gate outside the sandbox: it needs PyPI and local sockets."""
-    state = load_state()
-    write_patch(state)
-    digest = patch_digest(state)
     env = {k: v for k, v in clean_environment().items() if k != "VIRTUAL_ENV"}
     python = CLONE / ".venv" / "Scripts" / "python.exe"
-    code = subprocess.run([str(python), "scripts/check.py"], cwd=CLONE, env=env, check=False)
-    if code.returncode == 0:
+    command = [str(python), "scripts/check.py"]
+    return subprocess.run(command, cwd=CLONE, env=env, check=False).returncode
+
+
+def check() -> int:
+    state = load_state()
+    state.pop("green", None)  # only the newest run counts
+    save_state(state)
+    stop_on_refused_files(state)
+    digest = patch_digest(state)
+    code = run_gate()
+    if code == 0:
         save_state({**load_state(), "green": digest})
-    return code.returncode
+    return code
 
 
 def apply() -> int:
@@ -566,8 +594,7 @@ def apply() -> int:
     moved = run("git", "diff", "--name-only", str(state["base"]), "HEAD").splitlines()
     if code := [name for name in moved if not is_claude_owned(name)]:
         raise JobError(f"code changed here since the gate's base: {', '.join(code[:5])}")
-    if owned := [name for name in names if is_claude_owned(name)]:
-        raise JobError(f"the patch changes Claude's files: {', '.join(owned)}")
+    stop_on_refused_files(state)
     if run("git", "status", "--porcelain", "--", *names).strip():
         raise JobError("this checkout has its own changes in the same files")
     patch = job_dir(state) / "work.patch"

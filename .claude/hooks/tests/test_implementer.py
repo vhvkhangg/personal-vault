@@ -165,6 +165,72 @@ def test_a_patch_that_touches_the_harness_is_not_applied(job: Job) -> None:
     assert (script.REPO / "code.py").read_text() == "a = 1\n"
 
 
+@pytest.mark.parametrize("name", ["scripts/check.py", "app/migrations/0001_initial.py"])
+@pytest.mark.parametrize("deleted", [False, True])
+def test_the_gate_never_runs_on_a_patch_that_changes_the_gate_or_an_old_migration(
+    job: Job, monkeypatch: pytest.MonkeyPatch, name: str, deleted: bool
+) -> None:
+    script, state = job
+    for folder in (script.REPO, script.CLONE):
+        (folder / name).parent.mkdir(parents=True)
+        (folder / name).write_text("old = 1\n", newline="\n")
+    git(script.REPO, "add", ".")
+    git(script.REPO, "commit", "--quiet", "-m", "more")
+    script.save_state({**state, "base": git(script.REPO, "rev-parse", "HEAD").strip()})
+    (script.CLONE / "app/migrations").mkdir(parents=True, exist_ok=True)
+    (script.CLONE / "app/migrations/0002_new.py").write_text("new = 1\n", newline="\n")
+    assert script.refused_files(script.load_state()) == []  # a new migration is ordinary work
+    if deleted:
+        (script.CLONE / name).unlink()
+    else:
+        (script.CLONE / name).write_text("old = 2\n", newline="\n")
+    monkeypatch.setattr(script, "run_gate", lambda: pytest.fail("the gate ran"))
+    with pytest.raises(script.JobError, match=name):
+        script.check()
+    mark_green(script)
+    with pytest.raises(script.JobError, match=name):
+        script.apply()
+
+
+def test_a_gate_that_fails_later_takes_the_earlier_green_away(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, _ = job
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    for code in (0, 1):
+        monkeypatch.setattr(script, "run_gate", lambda code=code: code)
+        assert script.check() == code
+    with pytest.raises(script.JobError, match="gate has not passed"):
+        script.apply()
+
+
+def test_a_new_job_that_cannot_start_leaves_the_old_patch_whole(
+    job: Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script, state = job
+    plan = script.REPO / "docs/plans/next.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("plan\n", newline="\n")
+    git(script.REPO, "add", ".")
+    git(script.REPO, "commit", "--quiet", "-m", "plan")
+    script.MARKER.write_text("")
+    (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
+    real_run = script.run
+
+    def broken_uv(*args: Any, **options: Any) -> str:
+        if args[0] == "uv":
+            raise script.JobError("no network")
+        output: str = real_run(*args, **options)
+        return output
+
+    monkeypatch.setattr(script, "run", broken_uv)
+    with pytest.raises(script.JobError, match="no network"):
+        script.start("docs/plans/next.md", engine="antigravity", model=None, minutes=1)
+    with pytest.raises(script.JobError, match="there is no job"):
+        script.show_diff(script.load_state())
+    assert "+a = 2" in (script.job_dir(state) / "work.patch").read_text(encoding="utf-8")
+
+
 def test_work_in_the_checkout_is_never_overwritten(job: Job) -> None:
     script, _ = job
     (script.CLONE / "code.py").write_text("a = 2\n", newline="\n")
