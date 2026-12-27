@@ -7,17 +7,7 @@ here against the specs. Ideas only, no code (several are GPL or AGPL). Approved 
 needs its own spec to approve, when its heading says.
 An item leaves this file when it gets a spec, and the file goes when it is empty.
 
-## Later (owner, 2026-12-24: `simplify.md`, item 7)
-- **Full export that can be read back** (`portability`, L; Ryot): a versioned JSON of
-  everything, tested by rebuilding an empty vault. Was deferred; PRIVATE mode only.
-- **Image check** (`media`, M; Immich): which images are missing, damaged or not downloaded
-  yet on this machine; read-only.
-
-## Asked by the owner (2026-12-21)
-- **Update check**: every technology of the project (Python packages, Python, uv, Git, Ollama and
-  its models, CI actions, agent tools; the UI's packages and font later) with the version in use,
-  the newest one and whether it is worth taking. It only looks, it never updates. It sends public
-  package names to the official sources, nothing else. Needs its own spec.
+The update check, the full export and the image check moved to `before-ui.md` (2026-12-27).
 
 ## With the UI (Phase 9)
 - Collections that fill themselves from saved filters (M; Karakeep); notes with no tag and no
