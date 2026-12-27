@@ -1,7 +1,7 @@
-"""The episode list: add, mark watched, up to, remove, counts (docs/modules/film.md)."""
+"""The episode list: add, rename, remove, counts (docs/modules/film.md)."""
 
 import unicodedata
-from datetime import UTC, date, datetime
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
@@ -12,8 +12,6 @@ from apps.film.tests.factories import T0, make_film
 from shared.privacy import PrivacyMode
 
 PRIVATE = PrivacyMode.PRIVATE
-# 2026-06-01 20:00 UTC is already 2026-06-02 in Vietnam: "today" is the owner's day.
-EVENING = datetime(2026, 6, 1, 20, 0, tzinfo=UTC)
 
 
 def numbers(film_id: UUID) -> list[tuple[int, int]]:
@@ -44,134 +42,50 @@ def test_bad_ranges_are_refused(season: int, first: int, last: int) -> None:
 
 
 @pytest.mark.django_db
-def test_marking_watched_sets_today_in_vietnam_and_unmarking_clears_it() -> None:
+def test_renaming_an_episode_normalises_checks_length_and_refuses_unknown_keys() -> None:
     film = make_film()
-    services.add_episodes(film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)
-    first, second = selectors.list_episodes(film.pk, mode=PRIVATE)
-    marked = services.update_episode(first.pk, mode=PRIVATE, now=EVENING, changes={"watched": True})
-    assert (marked.watched, marked.watched_on) == (True, date(2026, 6, 2))
-    dated = services.update_episode(
-        second.pk,
-        mode=PRIVATE,
-        now=EVENING,
-        changes={"watched": True, "watched_on": date(2026, 5, 1), "title": " Mở đầu "},
+    [first, second] = services.add_episodes(
+        film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2
     )
-    assert (dated.watched_on, dated.title) == (date(2026, 5, 1), "Mở đầu")
-    nfd_title = {"title": unicodedata.normalize("NFD", "Kết")}
-    renamed = services.update_episode(second.pk, mode=PRIVATE, now=EVENING, changes=nfd_title)
-    assert renamed.title == unicodedata.normalize("NFC", "Kết")
-    cleared = services.update_episode(
-        first.pk, mode=PRIVATE, now=EVENING, changes={"watched": False}
-    )
-    assert (cleared.watched, cleared.watched_on) == (False, None)
-    with pytest.raises(services.InvalidEpisodeValue):
-        services.update_episode(first.pk, mode=PRIVATE, now=EVENING, changes={"number": 9})
-
-
-@pytest.mark.django_db
-def test_watched_up_to_covers_earlier_seasons_and_keeps_dates() -> None:
-    film = make_film()
-    for season in (1, 2):
-        services.add_episodes(film.pk, mode=PRIVATE, now=T0, season=season, first=1, last=3)
-    early = selectors.list_episodes(film.pk, mode=PRIVATE).first()
-    assert early is not None
-    services.update_episode(
-        early.pk, mode=PRIVATE, now=T0, changes={"watched": True, "watched_on": date(2026, 1, 1)}
-    )
-    services.mark_watched_up_to(film.pk, mode=PRIVATE, now=EVENING, season=2, number=2)
-    watched = [
-        (e.season, e.number, e.watched, e.watched_on)
-        for e in selectors.list_episodes(film.pk, mode=PRIVATE)
-    ]
-    assert watched == [
-        (1, 1, True, date(2026, 1, 1)),
-        (1, 2, True, None),
-        (1, 3, True, None),
-        (2, 1, True, None),
-        (2, 2, True, None),
-        (2, 3, False, None),
-    ]
-
-
-@pytest.mark.django_db
-def test_watched_up_to_with_a_date_dates_newly_marked_and_keeps_undated() -> None:
-    film = make_film()
-    services.add_episodes(film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=4)
-    first = selectors.list_episodes(film.pk, mode=PRIVATE).first()
-    assert first is not None
-    services.update_episode(
-        first.pk, mode=PRIVATE, now=T0, changes={"watched": True, "watched_on": None}
-    )
-    day = date(2026, 12, 20)
-    services.mark_watched_up_to(
-        film.pk, mode=PRIVATE, now=EVENING, season=1, number=3, watched_on=day
-    )
-    watched = [
-        (e.number, e.watched, e.watched_on) for e in selectors.list_episodes(film.pk, mode=PRIVATE)
-    ]
-    assert watched == [
-        (1, True, None),
-        (2, True, day),
-        (3, True, day),
-        (4, False, None),
-    ]
-
-
-@pytest.mark.django_db
-def test_unknown_watch_date_rules_on_single_episode() -> None:
-    film = make_film()
-    [ep1, ep2, ep3] = services.add_episodes(
-        film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=3
-    )
-
-    # Mark unwatched episode watched with explicit None: watched, no date.
-    undated = services.update_episode(
-        ep1.pk, mode=PRIVATE, now=EVENING, changes={"watched": True, "watched_on": None}
-    )
-    assert (undated.watched, undated.watched_on) == (True, None)
-
-    # Renaming or resending watched=True on an undated watched episode keeps no date.
     renamed = services.update_episode(
-        ep1.pk, mode=PRIVATE, now=EVENING, changes={"title": "Không rõ ngày"}
+        first.pk, mode=PRIVATE, now=T0 + timedelta(hours=1), changes={"title": " Mở đầu "}
     )
-    assert (renamed.watched, renamed.watched_on, renamed.title) == (True, None, "Không rõ ngày")
-    reticked = services.update_episode(ep1.pk, mode=PRIVATE, now=EVENING, changes={"watched": True})
-    assert (reticked.watched, reticked.watched_on) == (True, None)
+    assert renamed.title == "Mở đầu"
+    nfd_title = {"title": unicodedata.normalize("NFD", "Kết")}
+    nfc = services.update_episode(
+        second.pk, mode=PRIVATE, now=T0 + timedelta(hours=1), changes=nfd_title
+    )
+    assert nfc.title == unicodedata.normalize("NFC", "Kết")
 
-    # Unmarking an undated episode, then ticking it with no date key sets today.
-    unmarked = services.update_episode(
-        ep1.pk, mode=PRIVATE, now=EVENING, changes={"watched": False}
+    # 200 characters pass; resending the same title writes nothing.
+    exact_200 = "a" * 200
+    long_ok = services.update_episode(
+        first.pk, mode=PRIVATE, now=T0 + timedelta(hours=2), changes={"title": f" {exact_200} "}
     )
-    assert (unmarked.watched, unmarked.watched_on) == (False, None)
-    ticked_again = services.update_episode(
-        ep1.pk, mode=PRIVATE, now=EVENING, changes={"watched": True}
-    )
-    assert (ticked_again.watched, ticked_again.watched_on) == (True, date(2026, 6, 2))
-
-    # Clearing watched_on on a dated episode leaves it watched with no date; resending
-    # watched=True on a dated episode keeps its date.
-    day = date(2026, 5, 1)
+    assert long_ok.title == exact_200
+    film.refresh_from_db()
+    rev = film.rev
     services.update_episode(
-        ep2.pk, mode=PRIVATE, now=T0, changes={"watched": True, "watched_on": day}
+        first.pk, mode=PRIVATE, now=T0 + timedelta(hours=3), changes={"title": exact_200}
     )
-    kept = services.update_episode(ep2.pk, mode=PRIVATE, now=EVENING, changes={"watched": True})
-    assert (kept.watched, kept.watched_on) == (True, day)
-    emptied = services.update_episode(
-        ep2.pk, mode=PRIVATE, now=EVENING, changes={"watched_on": None}
-    )
-    assert (emptied.watched, emptied.watched_on) == (True, None)
+    film.refresh_from_db()
+    assert film.rev == rev
 
-    # Setting a date on an unwatched episode is refused and writes nothing.
-    rev_before = selectors.get_film(film.pk, mode=PRIVATE).rev
-    with pytest.raises(services.InvalidEpisodeValue):
-        services.update_episode(ep3.pk, mode=PRIVATE, now=EVENING, changes={"watched_on": day})
-    with pytest.raises(services.InvalidEpisodeValue):
-        services.update_episode(
-            ep3.pk, mode=PRIVATE, now=EVENING, changes={"watched": False, "watched_on": day}
-        )
-    ep3.refresh_from_db()
-    assert (ep3.watched, ep3.watched_on) == (False, None)
-    assert selectors.get_film(film.pk, mode=PRIVATE).rev == rev_before
+    # 201 characters, non-string, and unknown keys (watched, watched_on, number) are refused.
+    for bad in (
+        {"title": "a" * 201},
+        {"title": None},
+        {"watched": True},
+        {"watched_on": None},
+        {"title": "Hợp lệ", "watched": True},
+        {"number": 9},
+    ):
+        with pytest.raises(services.InvalidEpisodeValue) as raised:
+            services.update_episode(first.pk, mode=PRIVATE, now=T0, changes=bad)
+        assert raised.value.public_message == "Tên tập tối đa 200 ký tự."
+    first.refresh_from_db()
+    film.refresh_from_db()
+    assert (first.title, film.rev) == (exact_200, rev)
 
 
 @pytest.mark.django_db
@@ -179,11 +93,22 @@ def test_counts_come_from_the_list() -> None:
     film = make_film()
     services.add_episodes(film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=4)
     services.add_episodes(film.pk, mode=PRIVATE, now=T0, season=2, first=1, last=2)
-    services.mark_watched_up_to(film.pk, mode=PRIVATE, now=T0, season=1, number=3)
     last = selectors.list_episodes(film.pk, mode=PRIVATE).last()
     assert last is not None
     services.remove_episode(last.pk, mode=PRIVATE, now=T0)
     counted = selectors.get_film(film.pk, mode=PRIVATE)
-    assert (counted.episode_count, counted.season_count, counted.watched_count) == (5, 2, 3)  # type: ignore[attr-defined]
+    assert (
+        counted.episode_count,  # type: ignore[attr-defined]  # selector annotation
+        counted.season_count,  # type: ignore[attr-defined]  # selector annotation
+    ) == (5, 2)
+    assert not hasattr(counted, "watched_count")
+    assert selectors.episodes_by_season(film.pk, mode=PRIVATE) == [
+        selectors.SeasonSummary(season=1, episodes=4),
+        selectors.SeasonSummary(season=2, episodes=1),
+    ]
     movie = selectors.get_film(make_film("Phim lẻ").pk, mode=PRIVATE)
-    assert (movie.episode_count, movie.season_count, movie.watched_count) == (0, 0, 0)  # type: ignore[attr-defined]
+    assert (
+        movie.episode_count,  # type: ignore[attr-defined]  # selector annotation
+        movie.season_count,  # type: ignore[attr-defined]  # selector annotation
+    ) == (0, 0)
+    assert selectors.episodes_by_season(movie.pk, mode=PRIVATE) == []

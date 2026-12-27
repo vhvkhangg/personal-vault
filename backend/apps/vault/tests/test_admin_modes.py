@@ -149,10 +149,13 @@ def test_a_forged_nsfw_changes_nothing_without_the_pin(client: Client) -> None:
 
 MODE_INPUT = re.compile(r'<input type="hidden" name="pv_mode" value="(\w*)">')
 CLOSED = "Phần NSFW đã đóng trước khi lưu, nên chưa lưu gì. Nhập PIN rồi làm lại."
-WORK_FORM = {"progress": "", "review": "", "release_status": "", "status": ""}
+WORK_FORM = {"review": "", "release_status": "", "status": ""}
 # What each page of `page` sends besides the name, and a text field that is on every form.
 FORMS: dict[str, tuple[dict[str, Any], str]] = {
-    "/admin/fiction/fiction/": ({"format": FictionFormat.TEXT, **WORK_FORM}, "review"),
+    "/admin/fiction/fiction/": (
+        {"format": FictionFormat.TEXT, "progress": "", **WORK_FORM},
+        "review",
+    ),
     "/admin/film/film/": (
         {"format": FilmFormat.MOVIE, "style": FilmStyle.LIVE_ACTION, **WORK_FORM},
         "review",

@@ -1,5 +1,5 @@
-"""Shared admin mixins for reading/watching runs and `WorkRunAdmin`
-(docs/modules/vault.md → Reading and watching runs).
+"""Shared admin mixins for reading runs and `WorkRunAdmin`
+(docs/modules/vault.md → Reading runs).
 
 Every read uses `request_mode(request)` through `vault.selectors`; every write goes
 through `vault.services` (AGENTS.md hard rule 4).
@@ -7,12 +7,11 @@ through `vault.services` (AGENTS.md hard rule 4).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID
 
 from django import forms
-from django.apps import apps as django_apps
 from django.contrib import admin
 from django.contrib.admin.options import ActionLocation
 from django.db.models import Model, QuerySet
@@ -102,9 +101,7 @@ def _clean_run_fields(
 
 
 class RunFormMixin(forms.Form):
-    """Fields for adding one run on a work form; the module supplies `run_status_labels`."""
-
-    run_status_labels: ClassVar[Mapping[str, str]] = dict(RunStatus.choices)
+    """Fields for adding one reading run on a story form."""
 
     new_run_status = forms.ChoiceField(
         label="Kết quả",
@@ -129,15 +126,6 @@ class RunFormMixin(forms.Form):
         required=False,
         widget=forms.Textarea(attrs={"rows": 3, **_NO_AUTOFILL}),
     )
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        field = self.fields.get("new_run_status")
-        if isinstance(field, forms.ChoiceField):
-            field.choices = [
-                ("", "---------"),
-                *((value, self.run_status_labels[value]) for value in RunStatus.values),
-            ]
 
     def new_run(self) -> services.RunData | None:
         data = self.cleaned_data
@@ -171,30 +159,15 @@ class RunFormMixin(forms.Form):
 class RunsAdminMixin(_RunsAdminBase):
     """Mixed before `EntryAdminMixin`: read-only run list and a last fieldset to add one."""
 
-    runs_label: ClassVar[str] = "Các lần đọc/xem"
-    new_run_heading: ClassVar[str] = "Thêm một lần đọc/xem"
-    run_status_labels: ClassVar[Mapping[str, str]] = dict(RunStatus.choices)
-    runs: ClassVar[Any]
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-
-        @admin.display(description=cls.runs_label)
-        def runs(self: RunsAdminMixin, obj: Entry) -> SafeString | str:
-            return self._render_runs(obj)
-
-        cls.runs = runs
-
-    def _render_runs(self, obj: Entry) -> SafeString | str:
+    @admin.display(description="Các lần đọc")
+    def runs(self, obj: Entry) -> SafeString | str:
         items = getattr(obj, RUNS_ATTR, ())
         if not items:
             return "—"
         lines = (
             (
                 reverse("admin:vault_workrun_change", args=[run.pk]),
-                selectors.run_text(
-                    number, run, labels=self.run_status_labels, note_max=RUN_NOTE_MAX
-                ),
+                selectors.run_text(number, run, note_max=RUN_NOTE_MAX),
             )
             for number, run in enumerate(items, start=1)
         )
@@ -218,7 +191,7 @@ class RunsAdminMixin(_RunsAdminBase):
         # `EntryAdminMixin` appends the NSFW box to the last fieldset of `super()`; placing the
         # new-run fieldset after it keeps the NSFW box in the work's own first fieldset.
         fieldsets = list(super().get_fieldsets(request, obj))
-        fieldsets.append((self.new_run_heading, {"fields": NEW_RUN_FIELDS}))
+        fieldsets.append(("Thêm một lần đọc", {"fields": NEW_RUN_FIELDS}))
         return fieldsets
 
     def save_new_run(self, request: HttpRequest, obj: Entry, form: Any) -> None:
@@ -254,7 +227,6 @@ class WorkRunForm(_WorkRunFormBase):
     """Edit one run with owner-formatted dates; validates all four fields together."""
 
     mode = PrivacyMode.PUBLIC  # set per request by `FormModeMixin.get_form` (fail-closed)
-    status_labels: ClassVar[Mapping[str, str]] = dict(RunStatus.choices)
 
     started_on = forms.CharField(
         label="Bắt đầu",
@@ -282,12 +254,6 @@ class WorkRunForm(_WorkRunFormBase):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        status_field = self.fields.get("status")
-        if isinstance(status_field, forms.ChoiceField):
-            status_field.choices = [
-                ("", "---------"),
-                *((value, self.status_labels[value]) for value in RunStatus.values),
-            ]
         if self.instance.pk:
             self.initial["started_on"] = partial_date.show(self.instance.started_on)
             self.initial["ended_on"] = partial_date.show(self.instance.ended_on)
@@ -319,7 +285,7 @@ class WorkRunForm(_WorkRunFormBase):
 
 
 class WorkRunAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, _WorkRunAdminBase):
-    """Fix or remove a run; new ones are added on the story or film page."""
+    """Fix or remove a run; new ones are added on the story page."""
 
     form = WorkRunForm
     list_display = ("entry_name", "status", "started_display", "ended_display")
@@ -339,21 +305,6 @@ class WorkRunAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, _WorkRunAdmi
         actions = super().get_actions(request, action_location)
         actions.pop("delete_selected", None)
         return actions
-
-    def _labels_for(self, entry: Entry) -> Mapping[str, str]:
-        model = django_apps.get_model(entry.kind)
-        work_admin = self.admin_site.get_model_admin(model)
-        if isinstance(work_admin, RunsAdminMixin):
-            return work_admin.run_status_labels
-        return dict(RunStatus.choices)
-
-    def get_form(
-        self, request: HttpRequest, obj: WorkRun | None = None, change: bool = False, **kwargs: Any
-    ) -> Any:
-        form: Any = super().get_form(request, obj, change=change, **kwargs)
-        if obj is not None:
-            form.status_labels = self._labels_for(obj.entry)
-        return form
 
     @admin.display(description="mục")
     def entry_name(self, obj: WorkRun) -> str:
@@ -394,7 +345,7 @@ class WorkRunAdmin(StaleDeleteMixin, StaleFormMixin, FormModeMixin, _WorkRunAdmi
         return HttpResponseRedirect(self._work_change_url(obj.entry))
 
     def _describe_run(self, run: WorkRun) -> str:
-        text = selectors.run_text(1, run, labels=self._labels_for(run.entry))
+        text = selectors.run_text(1, run)
         return f"{self.entry_name(run)} · {text.removeprefix('Lần 1: ')}"
 
     def get_deleted_objects(

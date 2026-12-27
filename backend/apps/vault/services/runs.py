@@ -1,5 +1,4 @@
-"""Reading and watching runs for stories and films
-(docs/modules/vault.md → Reading and watching runs).
+"""Reading runs for stories (docs/modules/vault.md → Reading runs).
 
 A run is a child record of its entry: writes resolve the entry or run through the
 mode-aware selectors and stamp the entry through `save_with_stamp`.
@@ -36,7 +35,7 @@ RUN_FIELDS = frozenset({"status", "started_on", "ended_on", "note"})
 class InvalidRun(VaultError, ValueError):
     """Base error for an invalid run: missing/unknown status, wrong type or unknown key."""
 
-    public_message = "Chọn kết quả cho lần đọc/xem này."
+    public_message = "Chọn kết quả cho lần đọc này."
 
 
 class InvalidRunDate(InvalidRun):
@@ -63,15 +62,15 @@ class SecondOpenRun(InvalidRun):
     public_message = SECOND_OPEN_RUN_MESSAGE
 
 
-class NotAWork(VaultError):
-    """Only stories and films (subclasses of `Work`) can keep reading/watching runs."""
+class NotAStory(VaultError):
+    """Only stories (subclasses of `Work` with `keeps_runs`) can keep reading runs."""
 
-    public_message = "Chỉ truyện và phim ghi được lần đọc, lần xem."
+    public_message = "Chỉ truyện ghi được lần đọc."
 
 
 @dataclass(frozen=True)
 class RunData:
-    """One reading or watching run; dates as typed (`None` = "")."""
+    """One reading run; dates as typed (`None` = "")."""
 
     status: str
     started_on: str | None = ""
@@ -79,18 +78,18 @@ class RunData:
     note: str | None = ""
 
 
-def _is_work(kind: str) -> bool:
+def _keeps_runs(kind: str) -> bool:
     try:
         model = django_apps.get_model(kind)
     except LookupError, ValueError:
         return False
-    return issubclass(model, Work)
+    return issubclass(model, Work) and model.keeps_runs
 
 
-def _work_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
+def _story_entry(entry_id: UUID, *, mode: PrivacyMode) -> Entry:
     entry = get_entry(entry_id, mode=mode)
-    if not _is_work(entry.kind):
-        raise NotAWork
+    if not _keeps_runs(entry.kind):
+        raise NotAStory
     return entry
 
 
@@ -166,7 +165,7 @@ def check_open_run(entry_id: UUID, *, mode: PrivacyMode, exclude: UUID | None = 
 
 @transaction.atomic
 def add_run(entry_id: UUID, *, mode: PrivacyMode, now: datetime, run: RunData) -> WorkRun:
-    entry = _work_entry(entry_id, mode=mode)
+    entry = _story_entry(entry_id, mode=mode)
     checked = check_run(run, now=now)
     if checked.status == RunStatus.IN_PROGRESS:
         check_open_run(entry.pk, mode=mode)

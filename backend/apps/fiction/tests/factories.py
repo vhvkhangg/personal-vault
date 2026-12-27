@@ -17,6 +17,7 @@ def make_fiction(
     name: str = "Truyện thử",
     *,
     format: FictionFormat = FictionFormat.TEXT,
+    progress: str = "",
     work: WorkData | None = None,
     nsfw: bool = False,
     at: datetime = T0,
@@ -27,6 +28,7 @@ def make_fiction(
         now=at,
         names=[NewName(name, NameLanguage.VI)],
         format=format,
+        progress=progress,
         work=work or WorkData(),
         nsfw=nsfw,
     )

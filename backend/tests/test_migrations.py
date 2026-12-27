@@ -993,3 +993,108 @@ def test_dropping_the_chunk_level_drops_nsfw_chunks_and_keeps_the_rest_both_ways
     assert list(Chunk.objects.values_list("number", flat=True)) == [5]
     Chunk.objects.all().delete()  # the new trigger
     assert not _word_rows("all")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> None:
+    from datetime import date
+
+    from apps.fiction.models import Fiction
+    from apps.film.models import Episode, Film
+    from apps.vault.models import WorkRun
+
+    previous = [
+        ("vault", "0023_work_runs"),
+        ("film", "0004_vietnamese"),
+        ("fiction", "0003_vietnamese"),
+    ]
+    call_command("migrate", "film", "0004_vietnamese", verbosity=0)
+    call_command("migrate", "vault", "0023_work_runs", verbosity=0)
+    old_apps = MigrationExecutor(connection).loader.project_state(previous).apps
+    old_film = old_apps.get_model("film", "Film")
+    old_episode = old_apps.get_model("film", "Episode")
+    old_fiction = old_apps.get_model("fiction", "Fiction")
+    old_run = old_apps.get_model("vault", "WorkRun")
+
+    movie = old_film.objects.create(
+        kind="film.film",
+        format="series",
+        style="animation",
+        status="in_progress",
+        progress="S1E2",
+        review="Nhận xét phim",
+    )
+    ep = old_episode.objects.create(
+        film_id=movie.pk,
+        season=1,
+        number=1,
+        title="Tập mở đầu",
+        watched=True,
+        watched_on=date(2026, 5, 1),
+    )
+    film_run = old_run.objects.create(
+        entry_id=movie.pk, status="done", started_on="2025", ended_on="2026-05-01", note="Lần xem"
+    )
+    story = old_fiction.objects.create(
+        kind="fiction.fiction",
+        format="text",
+        status="in_progress",
+        progress="Chương 15.5",
+        review="Nhận xét truyện",
+    )
+    story_run = old_run.objects.create(
+        entry_id=story.pk, status="done", started_on="2019", ended_on="2020-05", note="Lần đọc"
+    )
+
+    try:
+        call_command("migrate", verbosity=0)
+        assert "progress" not in _columns("film_film")
+        assert {"watched", "watched_on"}.isdisjoint(_columns("film_episode"))
+        assert "progress" in _columns("fiction_fiction")
+
+        migrated_film = Film.objects.get(pk=movie.pk)
+        assert (migrated_film.format, migrated_film.style, migrated_film.review) == (
+            "series",
+            "animation",
+            "Nhận xét phim",
+        )
+        migrated_ep = Episode.objects.get(pk=ep.pk)
+        assert (migrated_ep.film_id, migrated_ep.season, migrated_ep.number, migrated_ep.title) == (
+            movie.pk,
+            1,
+            1,
+            "Tập mở đầu",
+        )
+        assert not WorkRun.objects.filter(pk=film_run.pk).exists()
+
+        migrated_story = Fiction.objects.get(pk=story.pk)
+        assert (migrated_story.progress, migrated_story.review) == (
+            "Chương 15.5",
+            "Nhận xét truyện",
+        )
+        migrated_run = WorkRun.objects.get(pk=story_run.pk)
+        assert (
+            migrated_run.entry_id,
+            migrated_run.status,
+            migrated_run.started_on,
+            migrated_run.ended_on,
+            migrated_run.note,
+        ) == (story.pk, "done", "2019", "2020-05", "Lần đọc")
+
+        # Reversing both migrations restores the old columns while keeping the story and episode;
+        # deleted film runs do not come back (RunPython.noop).
+        call_command("migrate", "film", "0004_vietnamese", verbosity=0)
+        call_command("migrate", "vault", "0023_work_runs", verbosity=0)
+        assert "progress" in _columns("film_film")
+        assert {"watched", "watched_on"} <= _columns("film_episode")
+        assert old_film.objects.filter(pk=movie.pk).exists()
+        assert old_episode.objects.filter(pk=ep.pk, title="Tập mở đầu").exists()
+        assert not old_run.objects.filter(pk=film_run.pk).exists()
+        assert old_fiction.objects.get(pk=story.pk).progress == "Chương 15.5"
+        assert old_run.objects.filter(pk=story_run.pk).exists()
+    finally:
+        call_command("migrate", verbosity=0)
+    assert Film.objects.filter(pk=movie.pk).exists()
+    assert Episode.objects.filter(pk=ep.pk).exists()
+    assert Fiction.objects.get(pk=story.pk).progress == "Chương 15.5"
+    assert WorkRun.objects.filter(pk=story_run.pk).exists()

@@ -20,7 +20,6 @@ from apps.film.models import STATUS_LABELS, Film
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, EntryChoiceField, NamedEntryForm
-from apps.vault.admin_runs import RunFormMixin, RunsAdminMixin
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
 
@@ -89,9 +88,7 @@ class StatusFilter(admin.SimpleListFilter):
         return queryset.filter(status=value) if value else queryset
 
 
-class FilmForm(RunFormMixin, NamedEntryForm):
-    run_status_labels = STATUS_LABELS
-
+class FilmForm(NamedEntryForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._set_name_example("Mùa hè năm ấy")
@@ -120,11 +117,8 @@ class FilmForm(RunFormMixin, NamedEntryForm):
 
 
 @admin.register(Film)
-class FilmAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
+class FilmAdmin(EntryAdminMixin, AdminBase):
     form = FilmForm
-    runs_label = "Các lần xem"
-    new_run_heading = "Thêm một lần xem"
-    run_status_labels = STATUS_LABELS
     list_display = ["primary_name", "format", "style", "status_label", "year"]
     list_filter = ["format", "style", StatusFilter, AdaptedFilter, SourceFilter]
     readonly_fields = ["episodes", "credits"]
@@ -151,16 +145,8 @@ class FilmAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
     @admin.display(description="tập")
     def episodes(self, obj: Film) -> SafeString | str:
         seasons = getattr(obj, SEASONS_ATTR, ())
-        lines = (
-            (
-                s.season,
-                s.episodes,
-                s.watched,
-                f" ({s.undated} tập không rõ ngày)" if s.undated else "",
-            )
-            for s in seasons
-        )
-        return format_html_join("", "<p>Mùa {}: {} tập, đã xem {}{}</p>", lines) or "—"
+        lines = ((s.season, s.episodes) for s in seasons)
+        return format_html_join("", "<p>Mùa {}: {} tập</p>", lines) or "—"
 
     @admin.display(description="người tham gia")
     def credits(self, obj: Film) -> SafeString:
@@ -184,7 +170,7 @@ class FilmAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
     def get_fields(self, request: HttpRequest, obj: Film | None = None) -> tuple[str, ...]:
         if obj is None:
             return ("name", *FORM_FIELDS)
-        return (*FORM_FIELDS, "runs", "episodes", "credits")
+        return (*FORM_FIELDS, "episodes", "credits")
 
     def save_model(self, request: HttpRequest, obj: Film, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()
@@ -207,4 +193,3 @@ class FilmAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
                 work=vault.work_data(values),
             )
         obj.pk = saved.pk
-        self.save_new_run(request, obj, form)

@@ -562,30 +562,66 @@ def test_every_filename_and_file_content_is_bound_to_the_confirmed_preview(owner
         assert not Fiction.objects.exists()
 
 
-@pytest.mark.parametrize(
-    ("url", "heading", "how"),
-    [
-        (
-            FICTION,
-            "Lần đọc",
-            "Các lần đã đọc, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
-        ),
-        (
-            FILM,
-            "Lần xem",
-            "Các lần đã xem, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
-        ),
-    ],
-)
-def test_import_page_and_template_include_runs_column_after_progress(
-    owner: Client, url: str, heading: str, how: str
+def test_import_page_and_template_include_progress_and_runs_for_stories_only(
+    owner: Client,
 ) -> None:
-    header = owner.get(url + "template.csv").content.decode("utf-8-sig").splitlines()[0].split(",")
-    assert header.index(heading) == header.index("Tiến độ") + 1
-    page = owner.get(url).content.decode()
-    assert f'<th scope="row">{heading}</th>' in page
-    assert how in page
-    assert "2019; 03/2024 → 05/2024" in page
+    story_header = (
+        owner.get(FICTION + "template.csv").content.decode("utf-8-sig").splitlines()[0].split(",")
+    )
+    assert story_header == [
+        "Tên",
+        "Tên khác",
+        "Định dạng",
+        "Quốc gia",
+        "Ngôn ngữ gốc",
+        "Năm",
+        "Phát hành",
+        "Trạng thái",
+        "Tiến độ",
+        "Lần đọc",
+        "Số chương",
+        "Tác giả",
+        "Tag",
+        "Điểm",
+        "Yêu thích",
+        "NSFW",
+        "Nhận xét",
+    ]
+    story_page = owner.get(FICTION).content.decode()
+    assert '<th scope="row">Tiến độ</th>' in story_page
+    assert '<th scope="row">Lần đọc</th>' in story_page
+    assert (
+        "Các lần đã đọc, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc"
+        in story_page
+    )
+    assert "2019; 03/2024 → 05/2024" in story_page
+
+    film_header = (
+        owner.get(FILM + "template.csv").content.decode("utf-8-sig").splitlines()[0].split(",")
+    )
+    assert film_header == [
+        "Tên",
+        "Tên khác",
+        "Định dạng",
+        "Hình thức",
+        "Quốc gia",
+        "Ngôn ngữ gốc",
+        "Năm",
+        "Phát hành",
+        "Trạng thái",
+        "Đạo diễn",
+        "Diễn viên",
+        "Người tham gia khác",
+        "Chuyển thể từ",
+        "Tag",
+        "Điểm",
+        "Yêu thích",
+        "NSFW",
+        "Nhận xét",
+    ]
+    film_page = owner.get(FILM).content.decode()
+    assert "Tiến độ" not in film_page
+    assert "Lần xem" not in film_page
 
 
 def test_entry_marked_nsfw_mid_preview_is_omitted_and_confirm_shows_new_preview(

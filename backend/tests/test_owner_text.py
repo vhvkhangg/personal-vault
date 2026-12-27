@@ -180,7 +180,7 @@ def test_app_label_matches_the_spec(app: str, label: str) -> None:
         ("vault.TagGroup", "nhóm tag"),
         ("vault.Tag", "tag"),
         ("vault.EntryTag", "tag của mục"),
-        ("vault.WorkRun", "lần đọc/xem"),
+        ("vault.WorkRun", "lần đọc"),
         ("vault.Country", "quốc gia"),
         ("vault.Language", "ngôn ngữ"),
         ("vault.Currency", "tiền tệ"),
@@ -257,6 +257,7 @@ vault.SyncChange|bundle|gói số
 vault.SyncChange|took|thứ bị xóa theo
 fiction.Fiction|format|định dạng
 fiction.Fiction|chapter_count|số chương|Ví dụ: 120. Để trống nếu chưa biết.
+fiction.Fiction|progress|tiến độ|Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.
 film.Film|format|định dạng
 film.Film|style|hình thức
 film.Film|adapted_from|chuyển thể từ
@@ -264,8 +265,6 @@ film.Episode|film|phim
 film.Episode|season|mùa
 film.Episode|number|số tập
 film.Episode|title|tên tập|Ví dụ: Tập đặc biệt; tối đa 200 ký tự.
-film.Episode|watched|đã xem
-film.Episode|watched_on|ngày xem
 people.Person|role|loại người
 people.Person|country|quốc gia
 people.Person|gender|giới tính
@@ -341,7 +340,6 @@ fiction.Fiction film.Film|original_language|ngôn ngữ gốc
 fiction.Fiction film.Film|year|năm|Năm ra mắt, ví dụ: 2019.
 fiction.Fiction film.Film|release_status|trạng thái phát hành
 fiction.Fiction film.Film|status|trạng thái
-fiction.Fiction film.Film|progress|tiến độ|Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.
 fiction.Fiction film.Film|review|nhận xét
 vault.Country|name_vi|tên tiếng Việt|Ví dụ: Việt Nam.
 vault.Country|name_en|tên tiếng Anh|Ví dụ: Vietnam.
@@ -374,7 +372,7 @@ def test_model_field_text_matches_the_spec(
         (
             "vault.WorkRun",
             "status",
-            [("in_progress", "Đang đọc/xem"), ("done", "Đã đọc/xem"), ("dropped", "Bỏ dở")],
+            [("in_progress", "Đang đọc"), ("done", "Đã đọc"), ("dropped", "Bỏ dở")],
         ),
     ],
 )

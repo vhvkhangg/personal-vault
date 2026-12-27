@@ -1,5 +1,5 @@
 """Admin pages for `WorkRun`: edit, delete, redirect, stale token, privacy
-(docs/modules/vault.md → Reading and watching runs)."""
+(docs/modules/vault.md → Reading runs)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import pytest
 from django.test import Client
 
 from apps.fiction.tests.factories import T0, make_fiction
-from apps.film.tests.factories import make_film
 from apps.vault import services
 from apps.vault.admin_kit import STALE_DELETE_MESSAGE, STALE_FORM_MESSAGE
 from apps.vault.models import (
@@ -76,9 +75,9 @@ def test_save_and_continue_stays_on_run_page(
     admin_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(services, "clock", FakeClock(datetime(2026, 12, 20, 9, 0, tzinfo=UTC)))
-    film = make_film("Phim B")
+    story = make_fiction("Truyện B")
     run = services.add_run(
-        film.pk,
+        story.pk,
         mode=PRIVATE,
         now=T0,
         run=RunData(RunStatus.DONE, ended_on="2024"),
@@ -91,24 +90,24 @@ def test_save_and_continue_stays_on_run_page(
             "status": RunStatus.DONE,
             "started_on": "",
             "ended_on": "2024",
-            "note": "Xem cùng bạn",
+            "note": "Đọc cùng bạn",
             "_continue": "Lưu và tiếp tục sửa",
         },
     )
     assert response.status_code == 302
     assert response["Location"] == url
     run.refresh_from_db()
-    assert run.note == "Xem cùng bạn"
+    assert run.note == "Đọc cùng bạn"
 
 
-def test_fix_and_delete_redirect_back_to_work_change_page(
+def test_fix_and_delete_redirect_back_to_story_change_page(
     admin_client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dec = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
     monkeypatch.setattr(services, "clock", FakeClock(dec))
-    film = make_film("Phim B")
+    story = make_fiction("Truyện B")
     run = services.add_run(
-        film.pk,
+        story.pk,
         mode=PRIVATE,
         now=dec,
         run=RunData(RunStatus.IN_PROGRESS, started_on="12/12/2026"),
@@ -125,14 +124,14 @@ def test_fix_and_delete_redirect_back_to_work_change_page(
         },
     )
     assert saved.status_code == 302
-    assert saved["Location"] == f"/admin/film/film/{film.pk}/change/"
+    assert saved["Location"] == f"/admin/fiction/fiction/{story.pk}/change/"
 
     deleted = admin_client.post(
         f"/admin/vault/workrun/{run.pk}/delete/",
         {**delete_token(admin_client, f"/admin/vault/workrun/{run.pk}/delete/"), "post": "yes"},
     )
     assert deleted.status_code == 302
-    assert deleted["Location"] == f"/admin/film/film/{film.pk}/change/"
+    assert deleted["Location"] == f"/admin/fiction/fiction/{story.pk}/change/"
     assert not WorkRun.objects.filter(pk=run.pk).exists()
 
 
@@ -194,14 +193,10 @@ def test_empty_status_on_run_page_uses_spec_message(
     assert run.status == RunStatus.DONE
 
 
-def test_run_page_shows_escaped_work_link_and_module_status_labels(admin_client: Client) -> None:
+def test_run_page_shows_escaped_story_link_and_reading_status_labels(admin_client: Client) -> None:
     story = make_fiction("<b>Truyện</b> & A")
-    film = make_film("Phim B")
     story_run = services.add_run(
         story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2024")
-    )
-    film_run = services.add_run(
-        film.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2024")
     )
 
     story_page = admin_client.get(_run_change_url(story_run))
@@ -214,27 +209,15 @@ def test_run_page_shows_escaped_work_link_and_module_status_labels(admin_client:
     )
     story_choices = list(story_page.context["adminform"].form.fields["status"].choices)
     assert story_choices == [
-        ("", "---------"),
+        ("", "- Chọn một mục -"),
         (RunStatus.IN_PROGRESS, "Đang đọc"),
         (RunStatus.DONE, "Đã đọc"),
         (RunStatus.DROPPED, "Bỏ dở"),
     ]
 
-    film_page = admin_client.get(_run_change_url(film_run))
-    film_html = film_page.content.decode()
-    assert "<title>Personal Vault</title>" in film_html
-    assert f'<a href="/admin/film/film/{film.pk}/change/">Phim B</a>' in film_html
-    film_choices = list(film_page.context["adminform"].form.fields["status"].choices)
-    assert film_choices == [
-        ("", "---------"),
-        (RunStatus.IN_PROGRESS, "Đang xem"),
-        (RunStatus.DONE, "Đã xem"),
-        (RunStatus.DROPPED, "Bỏ dở"),
-    ]
-
-    # The list of all runs keeps the generic labels.
     listing = admin_client.get("/admin/vault/workrun/").content.decode()
-    assert "Đã đọc/xem" in listing
+    assert "Đã đọc" in listing
+    assert "đọc/xem" not in listing
 
 
 def test_open_run_with_end_still_filled_is_refused_never_emptied(
@@ -403,7 +386,7 @@ def test_run_delete_confirmation_shows_escaped_line_and_refuses_stale_or_missing
     confirm_page = admin_client.get(delete_url)
     assert confirm_page.status_code == 200
     html = confirm_page.content.decode()
-    assert "Xóa hẳn lần đọc/xem này? Mục này không vào Thùng rác." in html
+    assert "Xóa hẳn lần đọc này? Mục này không vào Thùng rác." in html
     assert "<b>Truyện A</b>" not in html
     assert "<script>x</script>" not in html
     assert "&lt;b&gt;Truyện A&lt;/b&gt;" in html

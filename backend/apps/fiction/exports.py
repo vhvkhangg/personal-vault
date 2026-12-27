@@ -43,7 +43,7 @@ def fiction_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[Expo
     for story in stories:
         named = credits.get(story.pk, [])
         story_runs = "; ".join(
-            vault.run_text(number, run, labels=STATUS_LABELS)
+            vault.run_text(number, run)
             for number, run in enumerate(runs.get(story.pk, ()), start=1)
         )
         yield ExportRow(

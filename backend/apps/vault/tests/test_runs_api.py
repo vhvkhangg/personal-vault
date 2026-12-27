@@ -1,4 +1,4 @@
-"""Reading and watching runs over HTTP (docs/modules/vault.md → Reading and watching runs)."""
+"""Reading runs over HTTP (docs/modules/vault.md → Reading runs)."""
 
 from __future__ import annotations
 
@@ -12,12 +12,12 @@ from apps.fiction.tests.factories import T0, make_fiction
 from apps.film.tests.factories import make_film
 from apps.knowledge.tests.factories import make_note
 from apps.vault import services
-from apps.vault.models import RunStatus, WorkRun
+from apps.vault.models import RunStatus, SyncChange, WorkRun
 from apps.vault.selectors import NotFoundError
 from apps.vault.services import (
     InvalidRun,
     InvalidRunDate,
-    NotAWork,
+    NotAStory,
     OpenRunHasEnd,
     RunData,
     RunDatesReversed,
@@ -89,16 +89,28 @@ def test_runs_crud_list_order_and_patch_semantics(client_public: Client) -> None
 
 
 def test_runs_api_refuses_business_errors_with_400(client_public: Client) -> None:
+    story = make_fiction("Truyện API lỗi")
     film = make_film("Phim API")
     note = make_note("Ghi chú API")
 
-    not_work = send(client_public, "post", f"/api/entries/{note.pk}/runs", {"status": "done"})
-    assert (not_work.status_code, not_work.json()) == (400, {"detail": NotAWork.public_message})
+    outbox_before = SyncChange.objects.count()
+    film_rev = film.rev
+    for target in (film, note):
+        not_story = send(
+            client_public, "post", f"/api/entries/{target.pk}/runs", {"status": "done"}
+        )
+        assert (not_story.status_code, not_story.json()) == (
+            400,
+            {"detail": NotAStory.public_message},
+        )
+    film.refresh_from_db()
+    assert not WorkRun.objects.exists()
+    assert (film.rev, SyncChange.objects.count()) == (film_rev, outbox_before)
 
     bad_date = send(
         client_public,
         "post",
-        f"/api/entries/{film.pk}/runs",
+        f"/api/entries/{story.pk}/runs",
         {"status": "done", "started_on": "31/02/2019"},
     )
     assert (bad_date.status_code, bad_date.json()) == (
@@ -109,7 +121,7 @@ def test_runs_api_refuses_business_errors_with_400(client_public: Client) -> Non
     reversed_dates = send(
         client_public,
         "post",
-        f"/api/entries/{film.pk}/runs",
+        f"/api/entries/{story.pk}/runs",
         {"status": "done", "started_on": "2021", "ended_on": "2020"},
     )
     assert (reversed_dates.status_code, reversed_dates.json()) == (
@@ -120,7 +132,7 @@ def test_runs_api_refuses_business_errors_with_400(client_public: Client) -> Non
     open_with_end = send(
         client_public,
         "post",
-        f"/api/entries/{film.pk}/runs",
+        f"/api/entries/{story.pk}/runs",
         {"status": "in_progress", "ended_on": "2024"},
     )
     assert (open_with_end.status_code, open_with_end.json()) == (
@@ -129,11 +141,11 @@ def test_runs_api_refuses_business_errors_with_400(client_public: Client) -> Non
     )
 
     first_open = send(
-        client_public, "post", f"/api/entries/{film.pk}/runs", {"status": "in_progress"}
+        client_public, "post", f"/api/entries/{story.pk}/runs", {"status": "in_progress"}
     )
     assert first_open.status_code == 201
     second_open = send(
-        client_public, "post", f"/api/entries/{film.pk}/runs", {"status": "in_progress"}
+        client_public, "post", f"/api/entries/{story.pk}/runs", {"status": "in_progress"}
     )
     assert (second_open.status_code, second_open.json()) == (
         400,
@@ -186,7 +198,7 @@ def test_runs_api_returns_404_for_hidden_trashed_and_missing(client_public: Clie
         now=T0,
         run=RunData(RunStatus.DONE, note="CANARY-PRIVATE"),
     )
-    trashed = make_film("Phim thùng rác")
+    trashed = make_fiction("Truyện thùng rác")
     trashed_run = services.add_run(
         trashed.pk, mode=PrivacyMode.PRIVATE, now=T0, run=RunData(RunStatus.DONE)
     )

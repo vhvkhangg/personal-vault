@@ -96,13 +96,33 @@ def test_bad_headings_refuse_the_file(data: str, file_kind: FileKind, expected: 
 
 
 def test_unknown_heading_lists_the_template_columns() -> None:
-    with pytest.raises(FileError) as caught:
-        preview(json_file({"Tên": "Thử", "Tập": 3}), module="film")
-    assert caught.value.message == (
-        "Cột “Tập” không có trong mẫu Phim. Các cột: Tên, Tên khác, Định dạng, Hình thức, "
-        "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Tiến độ, Lần xem, Đạo diễn, "
+    expected_tail = (
+        "không có trong mẫu Phim. Các cột: Tên, Tên khác, Định dạng, Hình thức, "
+        "Quốc gia, Ngôn ngữ gốc, Năm, Phát hành, Trạng thái, Đạo diễn, "
         "Diễn viên, Người tham gia khác, Chuyển thể từ, Tag, Điểm, Yêu thích, NSFW, Nhận xét."
     )
+    for heading in ("Tập", "Tiến độ", "Lần xem"):
+        for data, file_kind in (
+            (json_file({"Tên": "Thử", heading: "x"}), FileKind.JSON),
+            (f"Tên,{heading}\nThử,x".encode(), FileKind.CSV),
+        ):
+            with pytest.raises(FileError) as caught:
+                preview(data, module="film", file_kind=file_kind)
+            assert caught.value.message == f"Cột “{heading}” {expected_tail}"
+
+
+def test_film_markdown_keeps_removed_progress_and_runs_as_unknown_keys() -> None:
+    md = ("---\nTiến độ: S1E3\nLần xem: 2024\n---\n# Phim MD\n\nNhận xét gốc.\n").encode()
+    upload = Upload(FileKind.MARKDOWN, (UploadFile("phim.md", md),))
+    seen = preview_import("film", mode=PRIVATE, upload=upload)
+    assert seen.error_count == 0
+    result = run_import(
+        "film", mode=PRIVATE, now=T0, upload=upload, chosen={1}, fingerprint=seen.fingerprint
+    )
+    assert result.written == 1
+    film = Film.objects.get()
+    assert film.review == "Nhận xét gốc.\n\nThông tin khác từ file:\nTiến độ: S1E3\nLần xem: 2024"
+    assert not WorkRun.objects.exists()
 
 
 @pytest.mark.parametrize("module", [importer.module for importer in IMPORTERS.all()])
@@ -923,17 +943,18 @@ def test_import_parses_runs_across_formats_and_writes_done_runs(
         (RunStatus.DONE, "", "2024-09", ""),
     ]
 
-    # JSON list on film ("Lần xem").
-    film_data = json_file(
-        {"Tên": "Phim JSON", "Lần xem": ["2019", "03/2024 → 05/2024", "-> 12/05/2025"]}
+    # JSON list on story ("Lần đọc").
+    json_data = json_file(
+        {"Tên": "Truyện JSON", "Lần đọc": ["2019", "03/2024 → 05/2024", "-> 12/05/2025"]}
     )
-    film_preview = preview(film_data, module="film")
-    assert film_preview.error_count == 0
-    assert film_preview.fingerprint == preview(film_data, module="film").fingerprint
-    write(film_data, chosen={1}, module="film", fingerprint=film_preview.fingerprint)
-    film = Film.objects.get()
+    json_preview = preview(json_data, module="fiction")
+    assert json_preview.error_count == 0
+    assert json_preview.fingerprint == preview(json_data, module="fiction").fingerprint
+    write(json_data, chosen={1}, module="fiction", fingerprint=json_preview.fingerprint)
+    json_story = Fiction.objects.exclude(pk=csv_story.pk).get()
     assert [
-        (r.status, r.started_on, r.ended_on, r.note) for r in reads.list_runs(film.pk, mode=PRIVATE)
+        (r.status, r.started_on, r.ended_on, r.note)
+        for r in reads.list_runs(json_story.pk, mode=PRIVATE)
     ] == [
         (RunStatus.DONE, "", "2019", ""),
         (RunStatus.DONE, "2024-03", "2024-05", ""),
@@ -960,7 +981,7 @@ def test_import_parses_runs_across_formats_and_writes_done_runs(
         s.names.get(is_primary=True).text: [
             (r.status, r.started_on, r.ended_on) for r in reads.list_runs(s.pk, mode=PRIVATE)
         ]
-        for s in Fiction.objects.exclude(pk=csv_story.pk)
+        for s in Fiction.objects.exclude(pk__in=(csv_story.pk, json_story.pk))
     }
     assert md_stories == {
         "Truyện MD chuỗi": [(RunStatus.DONE, "", "2019"), (RunStatus.DONE, "2024-03", "2024-05")],
@@ -1013,16 +1034,16 @@ def test_import_parses_runs_across_formats_and_writes_done_runs(
             "Lần đọc: “2021 → 2020” có ngày bắt đầu sau ngày kết thúc.",
         ),
         (
-            "film",
-            "Lần xem",
+            "fiction",
+            "Lần đọc",
             "06/2024 -> 05/2024",
-            "Lần xem: “06/2024 -> 05/2024” có ngày bắt đầu sau ngày kết thúc.",
+            "Lần đọc: “06/2024 -> 05/2024” có ngày bắt đầu sau ngày kết thúc.",
         ),
         (
-            "film",
-            "Lần xem",
+            "fiction",
+            "Lần đọc",
             "31/02/2020",
-            "Lần xem: không đọc được “31/02/2020”. "
+            "Lần đọc: không đọc được “31/02/2020”. "
             "Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay.",
         ),
     ],

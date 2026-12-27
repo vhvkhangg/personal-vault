@@ -33,12 +33,19 @@ def test_create_read_list_and_change(client_public: Client) -> None:
         "chapter_count": 120,
         "country": str(korea.pk),
         "status": "in_progress",
+        "progress": "Chương 1",
     })  # fmt: skip
     assert created.status_code == 201
     body = created.json()
-    assert (body["name"], body["format"], body["chapter_count"]) == ("Truyện thử", "comic", 120)
+    assert (body["name"], body["format"], body["chapter_count"], body["progress"]) == (
+        "Truyện thử",
+        "comic",
+        120,
+        "Chương 1",
+    )
     assert body["country"] == str(korea.pk)
     story_id = body["id"]
+    assert client_public.get(f"/api/fiction/{story_id}").json()["progress"] == "Chương 1"
     assert client_public.get(f"/api/fiction/{story_id}").json()["status"] == "in_progress"
     assert [
         item["id"] for item in client_public.get("/api/fiction?format=comic").json()["items"]

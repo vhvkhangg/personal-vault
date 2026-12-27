@@ -28,8 +28,16 @@ if TYPE_CHECKING:
 else:
     AdminBase = admin.ModelAdmin
 
-STORY_FIELDS = ("format", "chapter_count")
-FORM_FIELDS = [*STORY_FIELDS, *WORK_FIELD_ORDER]
+STORY_FIELDS = ("format", "chapter_count", "progress")
+_AFTER_STATUS = WORK_FIELD_ORDER.index("status") + 1
+# Keep "Tiến độ" right after "Trạng thái" (docs/modules/fiction.md → Models).
+FORM_FIELDS = [
+    "format",
+    "chapter_count",
+    *WORK_FIELD_ORDER[:_AFTER_STATUS],
+    "progress",
+    *WORK_FIELD_ORDER[_AFTER_STATUS:],
+]
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 
 
@@ -48,8 +56,6 @@ class StatusFilter(admin.SimpleListFilter):
 
 
 class FictionForm(RunFormMixin, NamedEntryForm):
-    run_status_labels = STATUS_LABELS
-
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._set_name_example("Hành trình phương Bắc")
@@ -66,9 +72,6 @@ class FictionForm(RunFormMixin, NamedEntryForm):
 @admin.register(Fiction)
 class FictionAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
     form = FictionForm
-    runs_label = "Các lần đọc"
-    new_run_heading = "Thêm một lần đọc"
-    run_status_labels = STATUS_LABELS
     list_display = ["primary_name", "format", "status_label", "year"]
     list_filter = ["format", StatusFilter]
     readonly_fields = ["credits", "adaptations"]
@@ -128,6 +131,7 @@ class FictionAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
                 names=[vault.NewName(data["name"], NameLanguage.VI)],
                 format=values["format"],
                 chapter_count=values["chapter_count"],
+                progress=values["progress"] or "",
                 nsfw=data.get("nsfw", False),
                 work=vault.work_data(values),
             )

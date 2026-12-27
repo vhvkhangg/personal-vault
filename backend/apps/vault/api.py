@@ -293,7 +293,7 @@ def set_nsfw(request: HttpRequest, entry_id: UUID, payload: NsfwIn) -> Status[No
     return Status(204, None)
 
 
-# --- reading and watching runs (docs/modules/vault.md → Reading and watching runs) -----
+# --- reading runs (docs/modules/vault.md → Reading runs) -------------------------------
 
 
 @router.get("/{entry_id}/runs", response={200: list[RunOut], 404: ErrorOut}, summary="Runs")

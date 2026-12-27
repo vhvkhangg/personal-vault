@@ -57,18 +57,25 @@ def test_the_work_rules_still_hold_for_films() -> None:
 
 
 @pytest.mark.django_db
-def test_update_changes_fields() -> None:
+def test_update_changes_fields_and_refuses_progress() -> None:
     film = make_film()
     updated = services.update_film(
         film.pk,
         mode=PRIVATE,
         now=T0 + timedelta(days=1),
-        changes={"style": FilmStyle.OTHER, "progress": "S2E4"},
+        changes={"style": FilmStyle.OTHER, "review": "Kết hơi vội"},
     )
-    assert (updated.style, updated.progress) == (
-        FilmStyle.OTHER,
-        "S2E4",
-    )
+    assert (updated.style, updated.review) == (FilmStyle.OTHER, "Kết hơi vội")
+
+    rev = updated.rev
+    with pytest.raises(InvalidWorkValue):
+        services.update_film(film.pk, mode=PRIVATE, now=T0, changes={"progress": "S2E4"})
+    with pytest.raises(InvalidWorkValue):
+        services.update_film(
+            film.pk, mode=PRIVATE, now=T0, changes={"review": "Đổi", "progress": "S2E4"}
+        )
+    film.refresh_from_db()
+    assert (film.review, film.rev) == ("Kết hơi vội", rev)
 
 
 @pytest.mark.django_db
@@ -105,7 +112,8 @@ def test_a_trashed_film_cannot_be_read_or_changed() -> None:
     with pytest.raises(EntryNotFound):
         selectors.get_film(film.pk, mode=PRIVATE)
     with pytest.raises(EntryNotFound):
-        services.update_film(film.pk, mode=PRIVATE, now=T0, changes={"progress": "1"})
+        services.update_film(film.pk, mode=PRIVATE, now=T0, changes={"review": "Đổi"})
+    assert Film.objects.get(pk=film.pk).review == ""
 
 
 @pytest.mark.django_db

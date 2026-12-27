@@ -28,9 +28,10 @@ def test_a_story_row_has_every_column() -> None:
     story = make_fiction(
         "Truyện đầy đủ",
         format=FictionFormat.COMIC,
+        progress="Chương 9",
         work=WorkData(
             country_id=korea.pk, original_language_id=korean.pk, year=2020,
-            release_status="completed", status=ProgressStatus.IN_PROGRESS, progress="Chương 9",
+            release_status="completed", status=ProgressStatus.IN_PROGRESS,
             review="Hay\nlắm",
         ),
     )  # fmt: skip

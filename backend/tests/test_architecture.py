@@ -39,7 +39,6 @@ ALLOWED_NAMES = {
         "RATING_MAX",
         "RATING_MESSAGE",
         "WORK_FIELD_ORDER",
-        "WORK_PROGRESS_MAX_LENGTH",
     },
     # Its responses extend the shared entry shape and error body.
     "apps.vault.schemas": {

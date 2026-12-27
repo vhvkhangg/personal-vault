@@ -166,8 +166,8 @@ def _assert_pin_page(response: HttpResponseBase, back_to: str) -> None:
 def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review overwritten, then 20 episodes ticked: keep "Tập" on Bây giờ, take back review,
-    and the laptop applies it without a conflict."""
+    """Review overwritten, then episodes renamed and added: keep "Tập" on Bây giờ, take back
+    review, and the laptop applies it without a conflict."""
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
     keys.set(SECRET)
@@ -176,7 +176,7 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
     machines = TwoMachines(settings.DATA_DIR)
 
     movie = make_film("Phim bộ")
-    film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=20)
+    [ep1, *_] = film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=20)
     film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"review": "Cảm nhận cũ"})
     machines.sync_both()  # laptop has it too
     machines.on("desktop")
@@ -189,9 +189,10 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
         {"machine": [machine.name, str(machine.machine_id)], "records": snap}, default=encode
     ).encode()
 
-    # Overwrite review and tick 20 episodes, and sync to laptop.
+    # Overwrite review, rename an episode and add 2 more, and sync to laptop.
     film.update_film(movie.pk, mode=PRIVATE, now=LATER, changes={"review": "Ghi đè nhầm"})
-    film.mark_watched_up_to(movie.pk, mode=PRIVATE, now=LATER, season=1, number=20)
+    film.update_episode(ep1.pk, mode=PRIVATE, now=LATER, changes={"title": "Mở đầu"})
+    film.add_episodes(movie.pk, mode=PRIVATE, now=LATER, season=1, first=21, last=22)
     machines.sync_both()
     machines.on("desktop")
     rev_here = Entry.objects.get(pk=movie.pk).rev
@@ -219,7 +220,9 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
         SyncOperation.UPSERT,
     )
     assert record_of(ENTRY_ENTITY, movie.pk)["module"]["row"]["review"] == "Cảm nhận cũ"
-    assert all(ep.watched for ep in film_reads.list_episodes(movie.pk, mode=PRIVATE))
+    episodes = list(film_reads.list_episodes(movie.pk, mode=PRIVATE))
+    assert len(episodes) == 22
+    assert episodes[0].title == "Mở đầu"
 
     result = record_now(ENTRY_ENTITY, movie.pk)
     machines.sync_both()

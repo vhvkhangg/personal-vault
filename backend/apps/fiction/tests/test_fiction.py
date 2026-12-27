@@ -1,6 +1,7 @@
 """Stories and the Work rules they share with films (docs/modules/fiction.md, vault.md →
 Phase 3)."""
 
+import unicodedata
 from datetime import timedelta
 
 import pytest
@@ -12,7 +13,15 @@ from apps.people.models import CreditRole
 from apps.people.services import add_credit
 from apps.people.tests.factories import make_person
 from apps.vault import services as vault_services
-from apps.vault.models import Country, Language, NameLanguage, ProgressStatus, ReleaseStatus, Tag
+from apps.vault.models import (
+    Country,
+    Language,
+    NameLanguage,
+    ProgressStatus,
+    ReleaseStatus,
+    SyncChange,
+    Tag,
+)
 from apps.vault.selectors import EntryNotFound, ReferenceNotFound, search_module
 from apps.vault.services import InvalidWorkValue, NewName, NsfwNeedsPin, WorkData
 from shared.ids import new_id
@@ -35,13 +44,13 @@ def test_create_keeps_every_field_and_the_names() -> None:
         ],
         format=FictionFormat.TEXT,
         chapter_count=1648,
+        progress="  Chương 15.5 ",
         work=WorkData(
             country_id=china.pk,
             original_language_id=chinese.pk,
             year=2009,
             release_status=ReleaseStatus.COMPLETED,
             status=ProgressStatus.IN_PROGRESS,
-            progress="  Chương 15.5 ",
             review="Hay ở đoạn đầu.",
         ),
     )
@@ -75,14 +84,59 @@ def test_a_story_needs_a_name() -> None:
     [
         WorkData(year=999),
         WorkData(year=2101),
-        WorkData(progress="x" * 51),
     ],
 )
 @pytest.mark.django_db
 def test_work_values_are_checked(work: WorkData) -> None:
-    with pytest.raises(InvalidWorkValue):
+    with pytest.raises(InvalidWorkValue) as raised:
         make_fiction(work=work)
+    assert raised.value.public_message == (
+        "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; trạng thái phải có trong danh sách."
+    )
     assert not Fiction.objects.exists()
+
+
+@pytest.mark.django_db
+def test_progress_is_nfc_trimmed_length_checked_and_stamps_only_when_changed() -> None:
+    expected_message = (
+        "Định dạng truyện không có trong danh sách, số chương nhỏ hơn 0, "
+        "hoặc tiến độ dài quá 50 ký tự."
+    )
+    decomposed = unicodedata.normalize("NFD", "  Chương đầu  ")
+    story = make_fiction(progress=decomposed)
+    story.refresh_from_db()
+    assert story.progress == unicodedata.normalize("NFC", "Chương đầu")
+
+    exact_50 = "x" * 50
+    outbox = SyncChange.objects.filter(entity_id=story.pk)
+    count_before, rev_before = outbox.count(), story.rev
+    updated = services.update_fiction(
+        story.pk, mode=PRIVATE, now=T0 + timedelta(hours=1), changes={"progress": f" {exact_50} "}
+    )
+    assert updated.progress == exact_50
+    assert updated.rev != rev_before
+    assert outbox.count() == count_before + 1
+
+    # Resending the same value (even padded) writes nothing.
+    rev_after, count_after = updated.rev, outbox.count()
+    same = services.update_fiction(
+        story.pk, mode=PRIVATE, now=T0 + timedelta(hours=2), changes={"progress": f"  {exact_50}\t"}
+    )
+    assert (same.rev, outbox.count()) == (rev_after, count_after)
+
+    # 51 characters or non-string refused on create and update with the exact message.
+    with pytest.raises(services.InvalidFictionValue) as create_err:
+        make_fiction(progress="x" * 51)
+    assert create_err.value.public_message == expected_message
+    assert Fiction.objects.count() == 1
+
+    with pytest.raises(services.InvalidFictionValue) as update_err:
+        services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": "x" * 51})
+    assert update_err.value.public_message == expected_message
+    with pytest.raises(services.InvalidFictionValue):
+        services.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"progress": None})
+    story.refresh_from_db()
+    assert (story.progress, story.rev, outbox.count()) == (exact_50, rev_after, count_after)
 
 
 @pytest.mark.django_db

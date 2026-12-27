@@ -315,7 +315,7 @@ searched, an exact title first.
      module's lines:
      - story: `Định dạng`, then the Work lines;
      - film: `Định dạng`, `Hình thức`, then the Work lines;
-     - Work lines (`vault.selectors.work_lines(work)`, shared by both): `Quốc gia`
+     - Work lines (`vault.selectors.work_lines(work)`, shared by both; a story's reading runs follow, "Lần đọc 1: …"): `Quốc gia`
        (name_vi), `Ngôn ngữ gốc` (name_vi), `Năm`, `Trạng thái phát hành`, `Trạng thái`
        (choice labels as stored, e.g. "Đang đọc/xem");
      - place: `Loại` (place type label), `Trạng thái`, `Địa chỉ`

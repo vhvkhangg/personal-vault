@@ -313,7 +313,7 @@ def test_purge_removes_chunks_and_words(method: str) -> None:
     assert not (numbers & word_rows())
 
 
-def test_work_chunks_include_runs_and_update_on_add_and_remove() -> None:
+def test_story_chunks_include_runs_and_update_on_add_and_remove_while_film_has_none() -> None:
     story = entry(STORY, "Kiếm Mây")
     film = entry(FILM, "Phim Mây")
     long_note = "Bản dịch cũ rất hay " + ("z" * 110)
@@ -330,31 +330,24 @@ def test_work_chunks_include_runs_and_update_on_add_and_remove() -> None:
         now=NOW,
         run=RunData(RunStatus.IN_PROGRESS, started_on="2026"),
     )
-    services.add_run(
-        film.pk,
-        mode=PRIVATE,
-        now=NOW,
-        run=RunData(RunStatus.DONE, ended_on="20/05/2026"),
-    )
 
     assert chunks(story.pk)[0].body.splitlines() == [
         "Loại mục: Truyện",
         "Định dạng: Truyện chữ",
-        f"Lần đọc/xem 1: 2019 → 05/2020 · Đã đọc/xem · {long_note}",
-        "Lần đọc/xem 2: từ 2026 · Đang đọc/xem",
+        f"Lần đọc 1: 2019 → 05/2020 · Đã đọc · {long_note}",
+        "Lần đọc 2: từ 2026 · Đang đọc",
     ]
     assert chunks(film.pk)[0].body.splitlines() == [
         "Loại mục: Phim",
         "Định dạng: Phim lẻ",
         "Hình thức: Hoạt hình",
-        "Lần đọc/xem 1: 20/05/2026 · Đã đọc/xem",
     ]
 
     services.remove_run(run1.pk, mode=PRIVATE, now=NOW)
     assert chunks(story.pk)[0].body.splitlines() == [
         "Loại mục: Truyện",
         "Định dạng: Truyện chữ",
-        "Lần đọc/xem 1: từ 2026 · Đang đọc/xem",
+        "Lần đọc 1: từ 2026 · Đang đọc",
     ]
     services.remove_run(run2.pk, mode=PRIVATE, now=NOW)
     assert chunks(story.pk)[0].body.splitlines() == [

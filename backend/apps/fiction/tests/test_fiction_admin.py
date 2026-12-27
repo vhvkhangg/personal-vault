@@ -30,16 +30,63 @@ def admin_client() -> Client:
 
 
 @pytest.mark.django_db
-def test_admin_adds_a_story_with_its_name(admin_client: Client) -> None:
+def test_admin_adds_a_story_with_its_name_and_progress(admin_client: Client) -> None:
     response = admin_client.post(
         "/admin/fiction/fiction/add/",
-        {"name": "Truyện từ admin", "format": FictionFormat.TEXT, "progress": "", "review": "",
-         "release_status": "", "status": ""},
+        {"name": "Truyện từ admin", "format": FictionFormat.TEXT, "progress": "  Chương 12 ",
+         "review": "", "release_status": "", "status": ""},
     )  # fmt: skip
     assert response.status_code == 302
     story = Fiction.objects.get()
     assert story.kind == Fiction.entry_kind()
     assert story.names.get().text == "Truyện từ admin"
+    assert story.progress == "Chương 12"
+
+
+@pytest.mark.django_db
+def test_admin_form_keeps_story_fields_and_progress_after_status(admin_client: Client) -> None:
+    add_page = admin_client.get("/admin/fiction/fiction/add/")
+    add_fields = [
+        field.field["name"] if isinstance(field.field, dict) else field.field.name
+        for line in next(iter(add_page.context["adminform"]))
+        for field in line
+    ]
+    assert add_fields == [
+        "name",
+        "format",
+        "chapter_count",
+        "status",
+        "progress",
+        "release_status",
+        "year",
+        "country",
+        "original_language",
+        "review",
+        "nsfw",
+    ]
+    story = make_fiction("Truyện thứ tự")
+    change_page = admin_client.get(f"/admin/fiction/fiction/{story.pk}/change/")
+    change_fields = [
+        field.field["name"] if isinstance(field.field, dict) else field.field.name
+        for line in next(iter(change_page.context["adminform"]))
+        for field in line
+    ]
+    assert change_fields == [
+        "format",
+        "chapter_count",
+        "status",
+        "progress",
+        "release_status",
+        "year",
+        "country",
+        "original_language",
+        "review",
+        "runs",
+        "credits",
+        "adaptations",
+        "pv_state",
+        "nsfw",
+    ]
 
 
 @pytest.mark.django_db
@@ -337,6 +384,11 @@ def test_story_add_creates_story_and_run_in_one_save_or_none_when_blank(
         ),
         (
             {"new_run_status": RunStatus.DONE, "new_run_started": "abc"},
+            "new_run_started",
+            InvalidRunDate.public_message,
+        ),
+        (
+            {"new_run_status": RunStatus.DONE, "new_run_started": "1899"},
             "new_run_started",
             InvalidRunDate.public_message,
         ),

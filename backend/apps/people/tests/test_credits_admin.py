@@ -14,7 +14,7 @@ from tests.helpers import change_token, delete_token, form_token, make_owner_cli
 
 FILM_FORM = {
     "format": "series", "style": "live_action", "country": "",
-    "original_language": "", "year": "", "release_status": "", "status": "", "progress": "",
+    "original_language": "", "year": "", "release_status": "", "status": "",
     "review": "",
 }  # fmt: skip
 

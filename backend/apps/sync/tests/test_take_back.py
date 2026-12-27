@@ -196,12 +196,13 @@ def _every_kind_examples(
 
     def _film() -> tuple[str, UUID, Callable[[], None]]:
         movie = make_film("Phim cũ")
-        film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=3)
+        [ep1, *_] = film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=3)
         film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"review": "Hay"})
 
         def mutate() -> None:
             film.update_film(movie.pk, mode=PRIVATE, now=LATER, changes={"review": "Đổi"})
-            film.mark_watched_up_to(movie.pk, mode=PRIVATE, now=LATER, season=1, number=2)
+            film.update_episode(ep1.pk, mode=PRIVATE, now=LATER, changes={"title": "Tập mở đầu"})
+            film.add_episodes(movie.pk, mode=PRIVATE, now=LATER, season=1, first=4, last=4)
 
         return ENTRY_ENTITY, movie.pk, mutate
 

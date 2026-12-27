@@ -1,6 +1,6 @@
 # Plan: a person's relationships with the owner only
 
-**Goal**: "Quan hệ với tôi" is chosen on the person's own page, one or several, "Người lạ" by default. The table, pages and addresses that link two people are gone. Starts after `remove-1-films.md` is on `main`; what commit 39020db changed in `people` and in the choice boxes ("(NSFW)") stays: only the cases about the two boxes of a relationship go from its tests.
+**Goal**: "Quan hệ với tôi" is chosen on the person's own page, one or several, "Người lạ" by default. The table, pages and addresses that link two people are gone. What commit 39020db changed in `people` and in the choice boxes ("(NSFW)") stays: only the cases about the two boxes of a relationship go from its tests.
 Spec, read first: `docs/modules/people.md` → Slice 1 (all of it; every text word for word). Read also `FollowDecision` with its service and selectors (the pattern of a child row), `TaggedEntryForm` and `TagFilter` in `vault/admin_kit.py` (tick boxes and a filter over child rows).
 Approved by the owner (2026-12-27): the spec; deleting the table (destructive migration); the content of the sync bundles that follows. No real data exists, no database holds a relationship and none has ever synced (checked 2026-12-28): nothing is converted or cleaned up, neither in the outbox nor in conflicts or delete lists; a bundle made before this change is not read. No new dependency.
 

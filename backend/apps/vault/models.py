@@ -4,6 +4,8 @@ Child models inherit `Entry` (multi-table inheritance) and their create service 
 `kind`. `deleted_at` marks an entry in the trash (slice 6).
 """
 
+from typing import ClassVar
+
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
@@ -19,11 +21,11 @@ DUPLICATE_NAME_MESSAGE = "Mục này đã có tên đó (không phân biệt ch�
 WORK_YEAR_MESSAGE = "Năm phải từ 1000 đến 2100, hoặc để trống."
 RUN_DATE_HELP = "Ví dụ: 12/05/2019, 05/2019 hoặc 2019. Để trống nếu không nhớ."
 SECOND_OPEN_RUN_MESSAGE = (
-    "Mục này đang có một lần đọc/xem chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
+    "Truyện này đang có một lần đọc chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
 )
 OPEN_RUN_HAS_END_MESSAGE = (
-    "Lần đang đọc/xem thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả thành đã "
-    "xong hay bỏ dở."
+    "Lần đang đọc thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả thành đã "
+    "đọc hay bỏ dở."
 )
 
 
@@ -310,7 +312,6 @@ class Currency(ReferenceItem):
 # --- the base of fiction and film (docs/modules/vault.md → Phase 3 — Work) ------------
 
 WORK_YEAR_MIN, WORK_YEAR_MAX = 1000, 2100
-WORK_PROGRESS_MAX_LENGTH = 50
 
 
 class ReleaseStatus(models.TextChoices):
@@ -334,7 +335,7 @@ class ProgressStatus(models.TextChoices):
 # The shared fields of a work, in the order forms show them; also the keys a
 # change may use (`services.works.WORK_FIELDS`). Reference fields take ids.
 WORK_FIELD_ORDER = (
-    "status", "progress", "release_status", "year", "country", "original_language",
+    "status", "release_status", "year", "country", "original_language",
     "review",
 )  # fmt: skip
 
@@ -343,6 +344,8 @@ class Work(models.Model):
     """What a story and a film share. Abstract: `Fiction(Entry, Work)`, `Film(Entry, Work)`
     each keep it in their own table. Rules live in `vault.services.works` (Template
     Method): a subclass may add rules, never drop one (coding-principles → Liskov)."""
+
+    keeps_runs: ClassVar[bool] = False
 
     # "+": no reverse relation from a country to every work; lists come from selectors.
     country = models.ForeignKey(
@@ -386,13 +389,6 @@ class Work(models.Model):
         blank=True,
         default="",
     )
-    progress = models.CharField(
-        verbose_name="tiến độ",
-        help_text="Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự.",
-        max_length=WORK_PROGRESS_MAX_LENGTH,
-        blank=True,
-        default="",
-    )
     review = models.TextField(
         verbose_name="nhận xét",
         help_text="Ví dụ: Cốt truyện chậm nhưng nhân vật thú vị.",
@@ -413,16 +409,16 @@ class Work(models.Model):
 
 
 class RunStatus(models.TextChoices):
-    """The result of one reading or watching run (same values as `ProgressStatus`)."""
+    """The result of one reading run (same values as `ProgressStatus`)."""
 
-    IN_PROGRESS = "in_progress", "Đang đọc/xem"
-    DONE = "done", "Đã đọc/xem"
+    IN_PROGRESS = "in_progress", "Đang đọc"
+    DONE = "done", "Đã đọc"
     DROPPED = "dropped", "Bỏ dở"
 
 
 class WorkRun(models.Model):
-    """One reading of a story or watching of a film (docs/modules/vault.md → Reading and
-    watching runs). A child record of its entry, hidden with it."""
+    """One reading of a story (docs/modules/vault.md → Reading runs). A child record of its
+    entry, hidden with it."""
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     entry = models.ForeignKey(
@@ -439,8 +435,8 @@ class WorkRun(models.Model):
     )
 
     class Meta:
-        verbose_name = "lần đọc/xem"
-        verbose_name_plural = "lần đọc/xem"
+        verbose_name = "lần đọc"
+        verbose_name_plural = "lần đọc"
         # Only for the conflict and old version pages (`sync.comparison.in_own_order`), so runs
         # sort by date there instead of by rendered text; readers use `in_run_order`.
         ordering = ["started_on", "ended_on", "id"]

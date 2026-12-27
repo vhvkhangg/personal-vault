@@ -16,7 +16,7 @@ from shared.privacy import PrivacyMode
 
 COLUMNS = (
     "Tên", "Tên khác", "Định dạng", "Hình thức", "Quốc gia", "Ngôn ngữ gốc", "Năm",
-    "Phát hành", "Trạng thái", "Tiến độ", "Các lần xem", "Tập", "Đạo diễn", "Diễn viên",
+    "Phát hành", "Trạng thái", "Số tập", "Đạo diễn", "Diễn viên",
     "Người tham gia khác", "Chuyển thể từ", "Tag", "Điểm", "Yêu thích", "Nhận xét",
 )  # fmt: skip
 
@@ -46,17 +46,11 @@ def film_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[ExportR
     films = listed.select_related("country", "original_language")
     other_names = vault.other_names_by_entry(films, mode=mode)
     tags = vault.tags_by_entry(films, mode=mode)
-    runs = vault.runs_by_entry(films, mode=mode)
     credits = people.credits_by_work(films, mode=mode)
     for film in films:
         named = credits.get(film.pk, [])
-        film_runs = "; ".join(
-            vault.run_text(number, run, labels=STATUS_LABELS)
-            for number, run in enumerate(runs.get(film.pk, ()), start=1)
-        )
         source = getattr(film, selectors.SOURCE, None)
         episodes = film.episode_count  # type: ignore[attr-defined]  # annotated by the selector
-        watched = film.watched_count  # type: ignore[attr-defined]
         yield ExportRow(
             cells=(
                 getattr(film, vault.PRIMARY_NAME, None) or "",
@@ -68,9 +62,7 @@ def film_rows(*, mode: PrivacyMode, only_nsfw: bool = False) -> Iterator[ExportR
                 _number(film.year),
                 dict(ReleaseStatus.choices).get(film.release_status, film.release_status),
                 STATUS_LABELS.get(film.status, film.status),
-                film.progress,
-                film_runs,
-                f"đã xem {watched}/{episodes}" if episodes else "",
+                str(episodes) if episodes else "",
                 _names(named, "director"),
                 _names(named, "actor"),
                 _others(named),

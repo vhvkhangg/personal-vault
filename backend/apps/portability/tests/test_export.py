@@ -93,13 +93,7 @@ def test_no_export_with_the_pin_names_or_links_an_nsfw_entry() -> None:
         run=RunData(RunStatus.DONE, ended_on="2020", note="Lần đọc CANARY-PRIVATE"),
     )
     movie = make_film("Phim thường")
-    hidden_film = make_film("Phim CANARY-PRIVATE", nsfw=True)
-    vault.add_run(
-        hidden_film.pk,
-        mode=PRIVATE,
-        now=NOW,
-        run=RunData(RunStatus.DONE, ended_on="2021", note="Lần xem CANARY-PRIVATE"),
-    )
+    make_film("Phim CANARY-PRIVATE", nsfw=True)
     writer = make_person("Bạn cũ", role=PersonRole.ACQUAINTANCE)
     hidden_person = make_person("Người CANARY-PRIVATE", nsfw=True)
     for person in (writer, hidden_person):

@@ -1,5 +1,5 @@
-"""Reading and watching runs: services, selectors, search and constraints
-(docs/modules/vault.md → Reading and watching runs)."""
+"""Reading runs: services, selectors, search and constraints
+(docs/modules/vault.md → Reading runs)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,6 @@ from django.db import IntegrityError, transaction
 
 from apps.fiction.services import update_fiction
 from apps.fiction.tests.factories import T0, make_fiction
-from apps.film import selectors as film_selectors
-from apps.film import services as film_services
 from apps.film.tests.factories import make_film
 from apps.finance.tests.factories import make_wallet
 from apps.knowledge.tests.factories import make_note
@@ -23,7 +21,7 @@ from apps.vault.selectors import EntryNotFound, RunNotFound, in_run_order, searc
 from apps.vault.services import (
     InvalidRun,
     InvalidRunDate,
-    NotAWork,
+    NotAStory,
     OpenRunHasEnd,
     RunData,
     RunDatesReversed,
@@ -40,16 +38,9 @@ PUBLIC = PrivacyMode.PUBLIC
 pytestmark = pytest.mark.django_db
 
 
-def _make_work(kind: str, name: str = "Tác phẩm thử", *, nsfw: bool = False) -> Entry:
-    if kind == "story":
-        return make_fiction(name, nsfw=nsfw)
-    return make_film(name, nsfw=nsfw)
-
-
-@pytest.mark.parametrize("kind", ["story", "film"])
-def test_add_run_with_status_only_and_partial_dates(kind: str) -> None:
-    work = _make_work(kind)
-    bare = services.add_run(work.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE))
+def test_add_run_with_status_only_and_partial_dates() -> None:
+    story = make_fiction("Truyện thử")
+    bare = services.add_run(story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE))
     assert (bare.status, bare.started_on, bare.ended_on, bare.note) == (
         RunStatus.DONE,
         "",
@@ -57,7 +48,7 @@ def test_add_run_with_status_only_and_partial_dates(kind: str) -> None:
         "",
     )
     dated = services.add_run(
-        work.pk,
+        story.pk,
         mode=PRIVATE,
         now=T0,
         run=RunData(
@@ -68,7 +59,7 @@ def test_add_run_with_status_only_and_partial_dates(kind: str) -> None:
         ),
     )
     year_only = services.add_run(
-        work.pk,
+        story.pk,
         mode=PRIVATE,
         now=T0,
         run=RunData(status=RunStatus.DONE, started_on=None, ended_on="2018"),
@@ -140,21 +131,21 @@ def test_date_order_allows_overlapping_precision_and_refuses_reversed() -> None:
 
 
 def test_open_run_rules_for_end_date_and_uniqueness() -> None:
-    film = make_film("Phim đang xem")
+    story = make_fiction("Truyện đang đọc")
     with pytest.raises(OpenRunHasEnd) as raised:
         services.add_run(
-            film.pk,
+            story.pk,
             mode=PRIVATE,
             now=T0,
             run=RunData(RunStatus.IN_PROGRESS, started_on="2024", ended_on="2025"),
         )
     assert raised.value.public_message == (
-        "Lần đang đọc/xem thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả "
-        "thành đã xong hay bỏ dở."
+        "Lần đang đọc thì chưa có ngày kết thúc. Xóa ngày kết thúc, hoặc đổi kết quả "
+        "thành đã đọc hay bỏ dở."
     )
 
     finished = services.add_run(
-        film.pk,
+        story.pk,
         mode=PRIVATE,
         now=T0,
         run=RunData(RunStatus.DONE, started_on="2024", ended_on="05/2025"),
@@ -178,21 +169,21 @@ def test_open_run_rules_for_end_date_and_uniqueness() -> None:
 
     # Editing the open run itself is fine.
     edited = services.update_run(
-        reopened.pk, mode=PRIVATE, now=T0, changes={"note": "Đang xem lại"}
+        reopened.pk, mode=PRIVATE, now=T0, changes={"note": "Đang đọc lại"}
     )
-    assert edited.note == "Đang xem lại"
+    assert edited.note == "Đang đọc lại"
 
     # A second open run is refused on add, on update, and by check_open_run.
-    services.check_open_run(film.pk, mode=PRIVATE, exclude=reopened.pk)
+    services.check_open_run(story.pk, mode=PRIVATE, exclude=reopened.pk)
     with pytest.raises(SecondOpenRun):
-        services.check_open_run(film.pk, mode=PRIVATE)
+        services.check_open_run(story.pk, mode=PRIVATE)
     with pytest.raises(SecondOpenRun) as second:
-        services.add_run(film.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.IN_PROGRESS))
+        services.add_run(story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.IN_PROGRESS))
     assert second.value.public_message == (
-        "Mục này đang có một lần đọc/xem chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
+        "Truyện này đang có một lần đọc chưa xong. Ghi kết quả cho lần đó trước rồi thêm lần mới."
     )
     closed = services.add_run(
-        film.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2020")
+        story.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2020")
     )
     with pytest.raises(SecondOpenRun):
         services.update_run(
@@ -216,7 +207,7 @@ def test_invalid_status_type_and_unknown_key_raise_invalid_run() -> None:
     for bad in bad_statuses:
         with pytest.raises(InvalidRun) as raised:
             services.check_run(RunData(bad), now=T0)
-        assert raised.value.public_message == "Chọn kết quả cho lần đọc/xem này."
+        assert raised.value.public_message == "Chọn kết quả cho lần đọc này."
     wrong: Any = 2020
     bad_runs = (
         RunData(RunStatus.DONE, started_on=wrong),
@@ -292,10 +283,11 @@ def test_note_is_stored_nfc_and_trimmed() -> None:
     assert run.note == unicodedata.normalize("NFC", "Đọc bản dịch cũ")
 
 
-def test_runs_and_work_fields_never_change_each_other() -> None:
+def test_runs_and_story_fields_never_change_each_other() -> None:
     story = make_fiction(
         "Truyện giữ nguyên",
-        work=WorkData(status=ProgressStatus.PLANNED, progress="Chương 5"),
+        progress="Chương 5",
+        work=WorkData(status=ProgressStatus.PLANNED),
     )
     services.set_rating(story.pk, mode=PRIVATE, rating=9, now=T0)
     story_run = services.add_run(
@@ -325,31 +317,6 @@ def test_runs_and_work_fields_never_change_each_other() -> None:
         "",
         "Lần đọc đầu",
     )
-
-    film = make_film(
-        "Phim giữ nguyên", work=WorkData(status=ProgressStatus.PLANNED, progress="0/2")
-    )
-    [ep1, ep2] = film_services.add_episodes(
-        film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2
-    )
-    film_run = services.add_run(
-        film.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2025")
-    )
-    film.refresh_from_db()
-    assert (film.status, film.progress) == (ProgressStatus.PLANNED, "0/2")
-    assert [ep.watched for ep in film_selectors.list_episodes(film.pk, mode=PRIVATE)] == [
-        False,
-        False,
-    ]
-
-    film_services.mark_watched_up_to(film.pk, mode=PRIVATE, now=T0, season=1, number=2)
-    film_run.refresh_from_db()
-    assert (film_run.status, film_run.ended_on) == (RunStatus.DONE, "2025")
-    services.remove_run(film_run.pk, mode=PRIVATE, now=T0)
-    assert [(ep.pk, ep.watched) for ep in film_selectors.list_episodes(film.pk, mode=PRIVATE)] == [
-        (ep1.pk, True),
-        (ep2.pk, True),
-    ]
 
 
 def test_every_real_write_stamps_once_and_no_op_writes_nothing() -> None:
@@ -391,14 +358,20 @@ def test_every_real_write_stamps_once_and_no_op_writes_nothing() -> None:
     assert outbox.count() == base_count + 3
 
 
-def test_non_work_entries_and_unknown_kinds_raise_not_a_work() -> None:
+def test_films_non_work_entries_and_unknown_kinds_raise_not_a_story() -> None:
+    film = make_film("Phim")
     note = make_note("Ghi chú")
     wallet = make_wallet("Ví")
     unknown = make_entry(kind=UNKNOWN_KIND)
-    for entry in (note, wallet, unknown):
-        with pytest.raises(NotAWork) as raised:
+    outbox_before = SyncChange.objects.count()
+    film_rev = film.rev
+    for entry in (film, note, wallet, unknown):
+        with pytest.raises(NotAStory) as raised:
             services.add_run(entry.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE))
-        assert raised.value.public_message == "Chỉ truyện và phim ghi được lần đọc, lần xem."
+        assert raised.value.public_message == "Chỉ truyện ghi được lần đọc."
+    assert not WorkRun.objects.exists()
+    film.refresh_from_db()
+    assert (film.rev, SyncChange.objects.count()) == (film_rev, outbox_before)
 
 
 def test_hidden_trashed_and_missing_are_not_found_everywhere() -> None:
@@ -406,7 +379,7 @@ def test_hidden_trashed_and_missing_are_not_found_everywhere() -> None:
     hidden_run = services.add_run(
         hidden.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, note="CANARY-PRIVATE")
     )
-    trashed = make_film("Phim thùng rác")
+    trashed = make_fiction("Truyện thùng rác")
     trashed_run = services.add_run(
         trashed.pk, mode=PRIVATE, now=T0, run=RunData(RunStatus.DONE, ended_on="2020")
     )
@@ -439,19 +412,18 @@ def test_database_constraints_refuse_second_open_run_and_open_with_end() -> None
     with pytest.raises(IntegrityError), transaction.atomic():
         WorkRun.objects.create(entry=story, status=RunStatus.IN_PROGRESS)
 
-    film = make_film("Phim ràng buộc")
+    other = make_fiction("Truyện ràng buộc 2")
     with pytest.raises(IntegrityError), transaction.atomic():
-        WorkRun.objects.create(entry=film, status=RunStatus.IN_PROGRESS, ended_on="2024")
+        WorkRun.objects.create(entry=other, status=RunStatus.IN_PROGRESS, ended_on="2024")
 
 
 # --- search ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("kind", ["story", "film"])
-def test_search_finds_work_by_run_note_and_drops_it_when_removed(kind: str) -> None:
-    work = _make_work(kind, "Tác phẩm tìm kiếm")
+def test_search_finds_story_by_run_note_and_drops_it_when_removed() -> None:
+    story = make_fiction("Truyện tìm kiếm")
     run = services.add_run(
-        work.pk,
+        story.pk,
         mode=PRIVATE,
         now=T0,
         run=RunData(RunStatus.DONE, note="Bản dịch hiếm độc đáo"),
@@ -460,20 +432,19 @@ def test_search_finds_work_by_run_note_and_drops_it_when_removed(kind: str) -> N
     def hits(query: str, *, mode: PrivacyMode = PUBLIC) -> list[object]:
         return [e.pk for g in search_global(query, mode=mode, tag_ids=()).groups for e in g.items]
 
-    assert hits("bản dịch hiếm") == [work.pk]
+    assert hits("bản dịch hiếm") == [story.pk]
     services.remove_run(run.pk, mode=PRIVATE, now=T0)
     assert hits("bản dịch hiếm") == []
 
 
-@pytest.mark.parametrize("kind", ["story", "film"])
-def test_public_search_hides_nsfw_work_matched_by_run_note(kind: str) -> None:
-    work = _make_work(kind, "Tác phẩm riêng CANARY-PRIVATE", nsfw=True)
+def test_public_search_hides_nsfw_story_matched_by_run_note() -> None:
+    story = make_fiction("Truyện riêng CANARY-PRIVATE", nsfw=True)
     services.add_run(
-        work.pk,
+        story.pk,
         mode=PRIVATE,
         now=T0,
         run=RunData(RunStatus.DONE, note="Ghi chú mật biệt CANARY-PRIVATE"),
     )
     assert search_global("mật biệt", mode=PUBLIC, tag_ids=()).groups == []
     found = search_global("mật biệt", mode=PRIVATE, tag_ids=())
-    assert [e.pk for g in found.groups for e in g.items] == [work.pk]
+    assert [e.pk for g in found.groups for e in g.items] == [story.pk]

@@ -430,6 +430,7 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
             now=now,
             names=[NewName(title, NameLanguage.VI)],
             format=FictionFormat.COMIC if comic else FictionFormat.TEXT,
+            progress=f"synthetic progress{marker}",
             work=WorkData(
                 review=f"synthetic review{marker} "
                 + ("reticentreview" if private else NORMAL_MARKER),
@@ -468,8 +469,7 @@ def _stories(fixtures: Fixtures) -> list[UUID]:
 def _films(fixtures: Fixtures) -> list[UUID]:
     """Films: one PUBLIC, and PRIVATE ones with the canary in every text field (names,
     review, episode titles). One PRIVATE film is an animated series from Japan in progress
-    (the filters), one goes to the trash. Each has two episodes, one watched. Returns the
-    ids to trash."""
+    (the filters), one goes to the trash. Each has two episodes. Returns the ids to trash."""
     now = SystemClock().now()
     japan = Country.objects.get(code="JP")
     private_mode = PrivacyMode.PRIVATE
@@ -504,23 +504,19 @@ def _films(fixtures: Fixtures) -> list[UUID]:
                 now=now,
             )  # fmt: skip
         episodes = add_episodes(film.pk, mode=private_mode, now=now, season=1, first=1, last=2)
-        for episode, watched in zip(episodes, (True, False), strict=True):
-            changes = {"title": f"synthetic episode{marker}", "watched": watched}
-            update_episode(episode.pk, mode=private_mode, now=now, changes=changes)
-        run = add_run(
-            film.pk,
-            mode=private_mode,
-            now=now,
-            run=RunData(
-                RunStatus.DONE, started_on="2020", ended_on="2021", note=f"synthetic run{marker}"
-            ),
-        )
+        for episode in episodes:
+            update_episode(
+                episode.pk,
+                mode=private_mode,
+                now=now,
+                changes={"title": f"synthetic episode{marker}"},
+            )
         if trashed:
             to_trash.append(film.pk)
         names = Entry.objects.get(pk=film.pk).names.values_list("pk", flat=True)
         episode_ids = Episode.objects.filter(film=film).values_list("pk", flat=True)
         (fixtures.private_ids if private else fixtures.public_ids).extend(
-            [film.pk, *names, *episode_ids, run.pk]
+            [film.pk, *names, *episode_ids]
         )
         if private:
             fixtures.private_names.append(title)

@@ -380,7 +380,7 @@ def test_partial_date_columns_format_stored_dates_and_keep_unreadable_text() -> 
         record["children"]["vault.workrun"][0]["started_on"] = "not-a-date"
 
     rows = _rows(ENTRY_ENTITY, story.pk, spoil_date)
-    here, there, differs = rows["Lần đọc/xem"]
+    here, there, differs = rows["Lần đọc"]
     assert differs is True
     assert "05/2019" in here
     assert "12/06/2020" in here

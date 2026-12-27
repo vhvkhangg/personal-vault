@@ -115,22 +115,21 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
   để xem các giao dịch đó trong tháng; bấm một tháng trong bảng 12 tháng để mở báo cáo
   tháng đó.
 
-### Phim: số tập đã xem
+### Phim: danh sách tập
 
-- Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập và đã xem bao nhiêu, ví dụ "Mùa 1: 12 tập, đã
-  xem 10 (4 tập không rõ ngày)". "Không rõ ngày" là tập đã xem mà không nhớ xem hôm nào; app không tự điền ngày thay anh.
-- Thêm tập và đánh dấu đã xem phải chờ giao diện mới.
+- Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập, ví dụ "Mùa 1: 12 tập".
+- Đã xem hay chưa thì ghi ở **Trạng thái** của cả phim. Muốn nhớ ngày xem thì ghi vào **Nhận xét**.
+- Thêm tập phải chờ giao diện mới.
 
-### Từng lần đọc, lần xem
+### Truyện: từng lần đọc
 
-- Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang (phim là **Thêm một lần xem**). Chọn **Kết quả**, điền
+- Mở một truyện, xuống ô **Thêm một lần đọc** ở cuối trang. Chọn **Kết quả**, điền
   **Bắt đầu**, **Kết thúc**, **Ghi chú** nếu nhớ, rồi bấm **Lưu lại**. Trang hiện ngay dòng mới, ví dụ
-  "Lần 1: 2019 → 05/2020 · Đã đọc · Đọc bản dịch cũ". Thêm truyện hay phim mới cũng có sẵn ô này.
+  "Lần 1: 2019 → 05/2020 · Đã đọc · Đọc bản dịch cũ". Thêm truyện mới cũng có sẵn ô này.
 - Nhớ tới đâu ghi tới đó: `12/05/2019`, `05/2019` hoặc `2019`. Không nhớ thì để trống, app không tự điền ngày thay anh.
 - Đang đọc lại thì chọn **Đang đọc** và để trống Kết thúc. Đọc xong, bấm vào dòng đó, đổi thành **Đã đọc** và
-  điền Kết thúc. Mỗi truyện, phim chỉ có một lần đang đọc, đang xem.
+  điền Kết thúc. Mỗi truyện chỉ có một lần đang đọc.
 - Sửa hay xóa một lần: bấm vào dòng của nó. Xóa là mất hẳn, không vào Thùng rác.
-- Phim lẻ: ngày xem ghi ở đây, chỉ cần Kết thúc là đủ.
 - Thêm một lần đọc không đổi Trạng thái, Tiến độ hay điểm; anh tự đổi nếu muốn.
 
 ### Ghi chú
@@ -249,7 +248,7 @@ Dùng khi có cả danh sách cần thêm một lần, thay vì gõ từng mục
   sẵn (tạo ở **Dữ liệu chung → Tag**). Tác giả, đạo diễn hay diễn viên chưa có thì app
   tự tạo **Người sáng tác** mới. Ghi vai trò trong ngoặc, ví dụ "Mộc Lan (Họa sĩ)" hoặc
   "Lê Hà (vai Tiểu Vân)".
-- Cột **Lần đọc** (phim là **Lần xem**) nhận những lần đã xong, cách nhau bằng `;`, ví dụ `2019; 03/2024 → 05/2024`:
+- Truyện: cột **Lần đọc** nhận những lần đã xong, cách nhau bằng `;`, ví dụ `2019; 03/2024 → 05/2024`:
   một ngày đứng riêng là ngày kết thúc. Gõ `->` thay cho mũi tên cũng được.
 - Sau khi bấm Xem trước, file chờ 30 phút. Nhập chỉ thêm mục mới, không bao giờ sửa mục
   đang có. Mỗi file tối đa 2 MB và 1.000 dòng.
@@ -438,7 +437,7 @@ có). Mở app lại.
 
 Lỡ sửa hay xóa nhầm một mục thì không cần khôi phục cả app. Cần PIN:
 - **Lỡ sửa**: mở mục đó, bấm **Bản cũ**, chọn một ngày. Trang đặt nội dung ngày đó cạnh nội dung bây giờ, chỗ khác nhau được tô màu và chọn sẵn bản cũ.
-  Chỗ nào muốn giữ như đang có thì chọn **Bây giờ**, rồi bấm **Lấy lại**. Ví dụ: lấy lại nhận xét cũ mà vẫn giữ các tập đã đánh dấu xem.
+  Chỗ nào muốn giữ như đang có thì chọn **Bây giờ**, rồi bấm **Lấy lại**. Ví dụ: lấy lại nhận xét cũ mà vẫn giữ các tập vừa thêm.
 - **Lỡ bỏ vào thùng rác**: làm y như vậy, **Lấy lại** đưa mục đó ra khỏi thùng rác. Mục đã xóa hẳn thì chỉ xem được, muốn dùng lại thì chép sang một mục mới.
 - Dấu NSFW luôn giữ như bây giờ. Mục khi đó là NSFW mà bây giờ không thì trang nhắc đánh dấu NSFW trước.
 - **Không thấy một mục đâu**: **Máy này → Xem bản cũ**, chọn một ngày. Danh sách cho biết mục nào đã mất, đang ở thùng rác hay đã đổi

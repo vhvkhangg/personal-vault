@@ -639,7 +639,7 @@ PROBES = [
     Probe(
         endpoint=("PATCH", "/api/film/{entry_id}"),
         path=f"/api/film/{ID}",
-        body='{"progress": "synthetic"}',
+        body='{"review": "synthetic"}',
         returns_data=True,
         mutates=True,
     ),
@@ -666,17 +666,17 @@ PROBES = [
         mutates=True,
     ),
     Probe(
-        endpoint=("POST", "/api/film/{entry_id}/episodes/watched-up-to"),
-        path=f"/api/film/{ID}/episodes/watched-up-to",
-        body='{"season": 1, "number": 2}',
-        returns_data=True,
+        endpoint=("PATCH", "/api/episodes/{episode_id}"),
+        path=f"/api/episodes/{ID}",
+        body='{"title": "synthetic"}',
+        returns_data=True,  # the episode, with its id
         mutates=True,
     ),
     Probe(
         endpoint=("PATCH", "/api/episodes/{episode_id}"),
         path=f"/api/episodes/{ID}",
-        body='{"watched": true}',
-        returns_data=True,  # the episode, with its title
+        body="{}",
+        returns_data=True,  # changes nothing and answers the episode with its stored title
         mutates=True,
     ),
     Probe(
@@ -1596,12 +1596,11 @@ ROUTE_TARGETS: dict[str, tuple[type[Model], ...]] = {
     **dict.fromkeys(ENTRY_ROUTES, (Entry,)),
     "/api/names/{name_id}": (EntryName,),
     "/api/names/{name_id}/primary": (EntryName,),
-    "/api/entries/{entry_id}/runs": (Fiction, Film),
+    "/api/entries/{entry_id}/runs": (Fiction,),
     "/api/runs/{run_id}": (WorkRun,),
     "/api/fiction/{entry_id}": (Fiction,),
     "/api/film/{entry_id}": (Film,),
     "/api/film/{entry_id}/episodes": (Film,),
-    "/api/film/{entry_id}/episodes/watched-up-to": (Film,),
     "/api/episodes/{episode_id}": (Episode,),
     "/api/people/{entry_id}": (Person,),
     "/api/people/{entry_id}/relationships": (Person,),  # the other end in the body too

@@ -1,9 +1,9 @@
-"""Shared reads for stories and films: text lines and reading/watching runs
-(docs/modules/vault.md → Reading and watching runs)."""
+"""Shared reads for stories and films: text lines and reading runs
+(docs/modules/vault.md → Reading runs)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from uuid import UUID
 
 from django.db.models import OuterRef, QuerySet, Subquery
@@ -23,7 +23,7 @@ RUN_ENTRY_NAME = "pv_entry_name"  # annotation read by the admin list
 
 
 class RunNotFound(NotFoundError):
-    """No reading or watching run with this id is visible in this mode."""
+    """No reading run with this id is visible in this mode."""
 
 
 def work_lines(work: Work) -> list[tuple[str, str]]:
@@ -62,7 +62,8 @@ def _run_dates(run: WorkRun) -> str:
     return "không rõ ngày"
 
 
-def _run_body(run: WorkRun, *, labels: Mapping[str, str], note_max: int | None = None) -> str:
+def _run_body(run: WorkRun, *, note_max: int | None = None) -> str:
+    labels = dict(RunStatus.choices)
     parts = [_run_dates(run), labels.get(run.status, run.status)]
     note = run.note
     if note:
@@ -72,24 +73,14 @@ def _run_body(run: WorkRun, *, labels: Mapping[str, str], note_max: int | None =
     return " · ".join(parts)
 
 
-def run_text(
-    number: int,
-    run: WorkRun,
-    *,
-    labels: Mapping[str, str],
-    note_max: int | None = None,
-) -> str:
+def run_text(number: int, run: WorkRun, *, note_max: int | None = None) -> str:
     """Format one run as the owner reads it: 'Lần 1: 2019 → 05/2020 · Đã đọc · …'."""
-    return f"Lần {number}: {_run_body(run, labels=labels, note_max=note_max)}"
+    return f"Lần {number}: {_run_body(run, note_max=note_max)}"
 
 
 def run_lines(runs: Iterable[WorkRun]) -> list[tuple[str, str]]:
-    """Run lines for the assistant's entry text, with generic labels and whole notes."""
-    labels = dict(RunStatus.choices)
-    return [
-        (f"Lần đọc/xem {number}", _run_body(run, labels=labels))
-        for number, run in enumerate(runs, start=1)
-    ]
+    """Run lines for the assistant's entry text, with whole notes."""
+    return [(f"Lần đọc {number}", _run_body(run)) for number, run in enumerate(runs, start=1)]
 
 
 def runs_by_entry(entries: QuerySet[Entry], *, mode: PrivacyMode) -> dict[UUID, list[WorkRun]]:

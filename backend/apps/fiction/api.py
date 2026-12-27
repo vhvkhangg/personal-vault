@@ -50,6 +50,7 @@ def create_fiction(request: HttpRequest, payload: FictionIn) -> Status[Fiction]:
         names=[vault.NewName(name.text, name.language) for name in payload.names],
         format=payload.format,
         chapter_count=payload.chapter_count,
+        progress=payload.progress,
         nsfw=nsfw_only(request),
         work=vault.work_data(payload.dict()),
     )

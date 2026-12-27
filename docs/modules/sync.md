@@ -25,7 +25,7 @@ ids only.
 A change names one **record**; slice 3 sends the record's full state after the change.
 | Record (entity) | What it includes | Its `rev` |
 |:---|:---|:---|
-| An entry (`vault.entry`, any kind) | The entry, its module row (story, film, person, account…), names, tag links, episodes, reading and watching runs, follow decisions, and the links it holds in a column (`Account.holder`, `Film.adapted_from`) | `Entry.rev` (exists) |
+| An entry (`vault.entry`, any kind) | The entry, its module row (story, film, person, account…), names, tag links, episodes, reading runs, follow decisions, and the links it holds in a column (`Account.holder`, `Film.adapted_from`) | `Entry.rev` (exists) |
 | A relationship (`people.relationship`) | The link row | new `rev` |
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
@@ -1004,8 +1004,8 @@ a change; "Bản cũ" shows on every entry's page, with and without the PIN; a d
 Only a record **still here**, in the trash too. One purged, or deleted without a trash, is only shown: copied by hand.
 
 **How the owner uses it**
-1. *A review overwritten, then twenty episodes ticked.* On the film's page: "Bản cũ", "20/12/2026 08:15". Every row that differs has the old side chosen already. The owner picks "Bây giờ" for "Tập", then "Lấy lại":
-   the old review is back and the episodes stay ticked.
+1. *A review overwritten, then two episodes added and one renamed.* On the film's page: "Bản cũ", "20/12/2026 08:15". Every row that differs has the old side chosen already. The owner picks "Bây giờ" for "Tập", then "Lấy lại":
+   the old review is back and the episodes stay as they are now.
 2. *Thrown away by mistake and changed before that.* The story is in the trash: "Lấy lại" takes it out, with the old content.
 
 **The page** is the record's page of S9a, for a record that is changed or in the trash:

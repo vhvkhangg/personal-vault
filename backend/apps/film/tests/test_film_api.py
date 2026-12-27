@@ -28,6 +28,28 @@ def send(client: Client, method: str, path: str, body: dict[str, Any]) -> Any:
     return getattr(client, method)(path, data=json.dumps(body), content_type="application/json")
 
 
+FILM_FIELDS = {
+    "id",
+    "kind",
+    "name",
+    "rating",
+    "favorite",
+    "nsfw",
+    "format",
+    "style",
+    "adapted_from",
+    "episode_count",
+    "season_count",
+    "country",
+    "original_language",
+    "year",
+    "release_status",
+    "status",
+    "review",
+}
+EPISODE_FIELDS = {"id", "season", "number", "title"}
+
+
 @pytest.mark.django_db
 def test_create_read_list_and_change(client_public: Client) -> None:
     japan = Country.objects.get(code="JP")
@@ -40,28 +62,46 @@ def test_create_read_list_and_change(client_public: Client) -> None:
     })  # fmt: skip
     assert created.status_code == 201
     body = created.json()
+    assert set(body) == FILM_FIELDS
     assert (body["name"], body["format"], body["style"]) == ("Phim thử", "series", "animation")
-    assert (body["episode_count"], body["season_count"], body["watched_count"]) == (0, 0, 0)
+    assert (body["episode_count"], body["season_count"]) == (0, 0)
     assert (body["country"], body["adapted_from"]) == (str(japan.pk), None)
     film_id = body["id"]
-    assert client_public.get(f"/api/film/{film_id}").json()["status"] == "in_progress"
+    detail = client_public.get(f"/api/film/{film_id}").json()
+    assert set(detail) == FILM_FIELDS
+    assert detail["status"] == "in_progress"
     listed = client_public.get("/api/film?style=animation&format=series").json()["items"]
     assert [item["id"] for item in listed] == [film_id]
+    assert set(listed[0]) == FILM_FIELDS
     assert client_public.get("/api/film?style=live_action").json()["count"] == 0
-    changed = send(client_public, "patch", f"/api/film/{film_id}", {"progress": "S1E3"})
+    changed = send(client_public, "patch", f"/api/film/{film_id}", {"review": "Kết hơi vội"})
     assert changed.status_code == 200
-    assert changed.json()["progress"] == "S1E3"
+    assert set(changed.json()) == FILM_FIELDS
+    assert changed.json()["review"] == "Kết hơi vội"
 
 
 @pytest.mark.django_db
-def test_bad_input_is_refused(client_public: Client) -> None:
+def test_bad_input_and_removed_progress_are_refused(client_public: Client) -> None:
     base = {"names": [{"text": "Phim", "language": "vi"}], "format": "movie"}
     assert send(client_public, "post", "/api/film", {**base, "style": "puppet"}).status_code == 422
-    too_long = {**base, "style": "other", "progress": "x" * 51}
-    assert send(client_public, "post", "/api/film", too_long).status_code == 400
+    for body in (
+        {**base, "style": "other", "progress": "S1E1"},
+        {**base, "style": "other", "review": "Hay", "progress": "S1E1"},
+    ):
+        assert send(client_public, "post", "/api/film", body).status_code == 422
     no_name = {**base, "names": [], "style": "other"}
     assert send(client_public, "post", "/api/film", no_name).status_code == 400
     assert not Film.objects.exists()
+
+    film = make_film("Phim giữ nguyên")
+    rev = film.rev
+    for patch_body in (
+        {"progress": "S1E1"},
+        {"review": "Không được ghi", "progress": "S1E1"},
+    ):
+        assert send(client_public, "patch", f"/api/film/{film.pk}", patch_body).status_code == 422
+    film.refresh_from_db()
+    assert (film.review, film.rev) == ("", rev)
 
 
 @pytest.mark.django_db
@@ -84,76 +124,52 @@ def test_the_episode_list_over_http(client_public: Client) -> None:
     added = send(client_public, "post", base, {"season": 1, "first": 1, "last": 3})
     assert added.status_code == 201
     assert [(e["season"], e["number"]) for e in added.json()] == [(1, 1), (1, 2), (1, 3)]
+    assert all(set(e) == EPISODE_FIELDS for e in added.json())
     assert send(client_public, "post", base, {"season": 1, "first": 4, "last": 2}).status_code == (
         400
     )
+
+    # Removed endpoint and removed watched keys on add and patch.
     up_to = send(client_public, "post", f"{base}/watched-up-to", {"season": 1, "number": 2})
-    assert up_to.status_code == 200
-    assert (up_to.json()["episode_count"], up_to.json()["watched_count"]) == (3, 2)
+    assert up_to.status_code in (404, 405)
+    for bad_add in (
+        {"watched": True},
+        {"season": 1, "first": 4, "last": 5, "watched": True},
+    ):
+        assert send(client_public, "post", base, bad_add).status_code == 422
+    assert Episode.objects.filter(film=film).count() == 3
+
     listed = client_public.get(base).json()
     assert listed["count"] == 3
     last = listed["items"][-1]
-    assert last["watched"] is False
-    patched = send(
-        client_public,
-        "patch",
-        f"/api/episodes/{last['id']}",
-        {"title": "Kết", "watched": True, "watched_on": "2026-05-01"},
+    assert set(last) == EPISODE_FIELDS
+
+    rev_before = Film.objects.get(pk=film.pk).rev
+    for bad_patch in (
+        {"watched": True},
+        {"title": "Không được ghi", "watched": True},
+        {"watched_on": "2026-05-01"},
+    ):
+        assert send(
+            client_public, "patch", f"/api/episodes/{last['id']}", bad_patch
+        ).status_code == (422)
+    assert (Episode.objects.get(pk=last["id"]).title, Film.objects.get(pk=film.pk).rev) == (
+        "",
+        rev_before,
     )
+
+    too_long = send(client_public, "patch", f"/api/episodes/{last['id']}", {"title": "a" * 201})
+    assert (too_long.status_code, too_long.json()) == (
+        400,
+        {"detail": services.InvalidEpisodeValue.public_message},
+    )
+
+    patched = send(client_public, "patch", f"/api/episodes/{last['id']}", {"title": "Kết"})
     assert patched.status_code == 200
-    assert (patched.json()["title"], patched.json()["watched_on"]) == ("Kết", "2026-05-01")
+    assert set(patched.json()) == EPISODE_FIELDS
+    assert patched.json()["title"] == "Kết"
     assert client_public.delete(f"/api/episodes/{last['id']}").status_code == 204
     assert client_public.get(f"/api/film/{film.pk}").json()["episode_count"] == 2
-
-
-@pytest.mark.django_db
-def test_unknown_watch_date_over_http(client_public: Client) -> None:
-    film = make_film()
-    base = f"/api/film/{film.pk}/episodes"
-    added = send(client_public, "post", base, {"season": 1, "first": 1, "last": 5}).json()
-
-    undated = send(
-        client_public,
-        "patch",
-        f"/api/episodes/{added[0]['id']}",
-        {"watched": True, "watched_on": None},
-    )
-    assert undated.status_code == 200
-    assert (undated.json()["watched"], undated.json()["watched_on"]) == (True, None)
-
-    ticked = send(client_public, "patch", f"/api/episodes/{added[1]['id']}", {"watched": True})
-    assert ticked.status_code == 200
-    assert ticked.json()["watched"] is True
-    assert ticked.json()["watched_on"] is not None
-
-    # Watched-up-to without a date leaves newly marked episode 3 undated; then with a date
-    # marks episode 4 with that date while keeping earlier episodes as they were.
-    up_to_undated = send(client_public, "post", f"{base}/watched-up-to", {"season": 1, "number": 3})
-    assert up_to_undated.status_code == 200
-    up_to_dated = send(
-        client_public,
-        "post",
-        f"{base}/watched-up-to",
-        {"season": 1, "number": 4, "watched_on": "2026-12-20"},
-    )
-    assert up_to_dated.status_code == 200
-
-    items = client_public.get(base).json()["items"]
-    assert [(e["number"], e["watched"], e["watched_on"]) for e in items] == [
-        (1, True, None),
-        (2, True, ticked.json()["watched_on"]),
-        (3, True, None),
-        (4, True, "2026-12-20"),
-        (5, False, None),
-    ]
-
-    bad_date = send(
-        client_public,
-        "post",
-        f"{base}/watched-up-to",
-        {"season": 1, "number": 5, "watched_on": "khong-phai-ngay"},
-    )
-    assert bad_date.status_code == 422
 
 
 @pytest.mark.django_db
@@ -164,27 +180,52 @@ def test_hidden_films_and_their_episodes_answer_like_missing_ones(client_public:
     for path_id in (hidden.pk, new_id()):
         base = f"/api/film/{path_id}"
         assert client_public.get(base).status_code == 404
-        assert send(client_public, "patch", base, {"progress": "1"}).json() == NOT_FOUND
+        patched = send(client_public, "patch", base, {"review": "Lộ"})
+        assert (patched.status_code, patched.json()) == (404, NOT_FOUND)
         assert client_public.get(f"{base}/episodes").status_code == 404
         response = send(client_public, "post", f"{base}/episodes", {"first": 2, "last": 3})
-        assert response.json() == NOT_FOUND
-        up_to = send(client_public, "post", f"{base}/episodes/watched-up-to", {"number": 1})
-        assert up_to.status_code == 404
+        assert (response.status_code, response.json()) == (404, NOT_FOUND)
     for episode_id in (episode.pk, new_id()):
         path = f"/api/episodes/{episode_id}"
-        assert send(client_public, "patch", path, {"watched": True}).json() == NOT_FOUND
+        ep_patch = send(client_public, "patch", path, {"title": "Lộ"})
+        assert (ep_patch.status_code, ep_patch.json()) == (404, NOT_FOUND)
         assert client_public.delete(path).status_code == 404
+    hidden.refresh_from_db()
     episode.refresh_from_db()
-    assert episode.watched is False
+    assert (hidden.review, episode.title, Episode.objects.filter(film=hidden).count()) == (
+        "",
+        "",
+        1,
+    )
 
 
 @pytest.mark.django_db
 def test_a_trashed_film_answers_like_a_missing_one(client_public: Client) -> None:
     film = make_film()
+    [episode] = services.add_episodes(
+        film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=1
+    )
     assert client_public.post(f"/api/entries/{film.pk}/trash").status_code == 200
     assert client_public.get(f"/api/film/{film.pk}").status_code == 404
+    assert send(client_public, "patch", f"/api/film/{film.pk}", {"review": "Đổi"}).status_code == (
+        404
+    )
     assert client_public.get(f"/api/film/{film.pk}/episodes").status_code == 404
+    assert (
+        send(
+            client_public, "post", f"/api/film/{film.pk}/episodes", {"first": 2, "last": 3}
+        ).status_code
+        == 404
+    )
+    assert (
+        send(client_public, "patch", f"/api/episodes/{episode.pk}", {"title": "Đổi"}).status_code
+        == 404
+    )
+    assert client_public.delete(f"/api/episodes/{episode.pk}").status_code == 404
     assert client_public.get("/api/film").json()["count"] == 0
+    film.refresh_from_db()
+    episode.refresh_from_db()
+    assert (film.review, episode.title, Episode.objects.filter(film=film).count()) == ("", "", 1)
 
 
 @pytest.mark.django_db

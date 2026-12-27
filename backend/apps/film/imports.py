@@ -54,7 +54,6 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
         cells,
         mode=mode,
         status_labels=STATUS_LABELS,
-        runs_heading="Lần xem",
         context=context,
     )
     format_value = read_label(cells, "Định dạng", dict(FilmFormat.choices), errors)
@@ -117,13 +116,6 @@ IMPORTER = Importer(
             ),
         ),
         status=Column("Trạng thái", False, False, ", ".join(STATUS_LABELS.values()), "Đã xem"),
-        runs=Column(
-            "Lần xem",
-            False,
-            True,
-            "Các lần đã xem, cách nhau bằng ;, mỗi lần ghi ngày kết thúc hoặc bắt đầu → kết thúc",
-            "2019; 03/2024 → 05/2024",
-        ),
         details=(
             Column("Đạo diễn", False, True, "Các tên cách nhau bằng dấu ;", "Trần Minh"),
             Column(

@@ -18,7 +18,6 @@ from django.db import transaction
 
 from apps.vault.models import (
     WORK_FIELD_ORDER,
-    WORK_PROGRESS_MAX_LENGTH,
     WORK_YEAR_MAX,
     WORK_YEAR_MIN,
     Entry,
@@ -32,11 +31,10 @@ from shared.privacy import PrivacyMode
 
 
 class InvalidWorkValue(VaultError, ValueError):
-    """A work needs a name, a valid year and progress, and known statuses and fields."""
+    """A work needs a name, a valid year, and known statuses and fields."""
 
     public_message = (
-        "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; tiến độ tối đa 50 ký tự; trạng "
-        "thái phải có trong danh sách."
+        "Tác phẩm cần có tên; năm (nếu có) từ 1000 đến 2100; trạng thái phải có trong danh sách."
     )
 
 
@@ -49,7 +47,6 @@ class WorkData:
     year: int | None = None
     release_status: str | None = None
     status: str | None = None
-    progress: str = ""
     review: str = ""
 
     def as_changes(self) -> dict[str, object]:
@@ -72,7 +69,6 @@ def work_data(values: Mapping[str, Any]) -> WorkData:
         year=values.get("year"),
         release_status=values.get("release_status") or None,
         status=values.get("status") or None,
-        progress=values.get("progress") or "",
         review=values.get("review") or "",
     )
 
@@ -87,13 +83,10 @@ def _refuse_reserved(keys: Collection[str]) -> None:
         raise TypeError(f"module fields may not reuse shared fields: {sorted(taken)}")
 
 
-def _text(value: object, *, max_length: int | None) -> str:
+def _text(value: object) -> str:
     if not isinstance(value, str):
         raise InvalidWorkValue
-    cleaned = unicodedata.normalize("NFC", value).strip()
-    if max_length is not None and len(cleaned) > max_length:
-        raise InvalidWorkValue
-    return cleaned
+    return unicodedata.normalize("NFC", value).strip()
 
 
 def _choice(value: object, choices: type[ReleaseStatus] | type[ProgressStatus]) -> str:
@@ -121,10 +114,8 @@ def _work_values(changes: Mapping[str, object], *, mode: PrivacyMode) -> dict[st
             values[key] = _choice(value, ReleaseStatus)
         elif key == "status":
             values[key] = _choice(value, ProgressStatus)
-        elif key == "progress":
-            values[key] = _text(value, max_length=WORK_PROGRESS_MAX_LENGTH)
         elif key == "review":
-            values[key] = _text(value, max_length=None)
+            values[key] = _text(value)
         else:
             raise InvalidWorkValue
     return values

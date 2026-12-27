@@ -9,13 +9,11 @@ from __future__ import annotations
 
 import unicodedata
 from collections.abc import Mapping, Sequence
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Q
-from django.utils import timezone
 
 from apps.fiction import selectors as fiction
 from apps.film import selectors
@@ -33,7 +31,7 @@ from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
 
 FILM_FIELDS = frozenset({"format", "style", "adapted_from"})
-EPISODE_FIELDS = frozenset({"title", "watched", "watched_on"})
+EPISODE_FIELDS = frozenset({"title"})
 EPISODES_PER_ADD = 500
 
 
@@ -54,10 +52,9 @@ class InvalidEpisodeRange(VaultError, ValueError):
 
 
 class InvalidEpisodeValue(VaultError, ValueError):
-    """An episode change: a title up to 200 characters, a watched mark, a date only when
-    watched."""
+    """An episode change: a title up to 200 characters."""
 
-    public_message = "Tên tập tối đa 200 ký tự; ngày xem chỉ có khi tập đã xem."
+    public_message = "Tên tập tối đa 200 ký tự."
 
 
 def _cleaned_own(values: Mapping[str, object], *, mode: PrivacyMode) -> dict[str, object]:
@@ -169,12 +166,8 @@ def add_episodes(
     return added
 
 
-def _episode_values(
-    episode: Episode, changes: Mapping[str, object], *, now: datetime
-) -> dict[str, Any]:
-    """The checked new values of an episode; going from unwatched to watched with no
-    `watched_on` key dates it today (Vietnam time), any other watched change keeps the
-    given or existing date (None included), and unmarking clears the date."""
+def _episode_values(changes: Mapping[str, object]) -> dict[str, Any]:
+    """The checked new values of an episode (title only)."""
     if set(changes) - EPISODE_FIELDS:
         raise InvalidEpisodeValue
     values: dict[str, Any] = {}
@@ -185,20 +178,6 @@ def _episode_values(
         values["title"] = unicodedata.normalize("NFC", title).strip()
         if len(values["title"]) > EPISODE_TITLE_MAX_LENGTH:
             raise InvalidEpisodeValue
-    watched = changes.get("watched", episode.watched)
-    watched_on = changes.get("watched_on", episode.watched_on)
-    if type(watched) is not bool:
-        raise InvalidEpisodeValue
-    # A datetime is a date too; only a plain date is a day.
-    if watched_on is not None and type(watched_on) is not date:
-        raise InvalidEpisodeValue
-    if not watched:
-        if changes.get("watched_on") is not None:
-            raise InvalidEpisodeValue
-        watched_on = None
-    elif not episode.watched and "watched_on" not in changes:
-        watched_on = timezone.localdate(now)
-    values["watched"], values["watched_on"] = watched, watched_on
     return values
 
 
@@ -207,7 +186,7 @@ def update_episode(
     episode_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
 ) -> Episode:
     episode = selectors.get_episode(episode_id, mode=mode)
-    values = _episode_values(episode, changes, now=now)
+    values = _episode_values(changes)
     changed = [key for key, value in values.items() if getattr(episode, key) != value]
     if not changed:  # nothing to change: no write, no sync churn
         return episode
@@ -216,32 +195,6 @@ def update_episode(
     episode.save(update_fields=changed)
     vault.save_with_stamp(episode.film, now=now, fields=[])
     return episode
-
-
-@transaction.atomic
-def mark_watched_up_to(
-    film_id: UUID,
-    *,
-    mode: PrivacyMode,
-    now: datetime,
-    season: int,
-    number: int,
-    watched_on: date | None = None,
-) -> Film:
-    """Every episode up to `season`/`number` (earlier seasons included) becomes watched,
-    with `watched_on` (None when unknown); episodes already watched are not touched."""
-    film = selectors.get_film(film_id, mode=mode)
-    if not (_is_number(season) and _is_number(number)):
-        raise InvalidEpisodeRange
-    if watched_on is not None and type(watched_on) is not date:
-        raise InvalidEpisodeValue
-    before = Q(season__lt=season) | Q(season=season, number__lte=number)
-    marked = Episode.objects.filter(before, film=film, watched=False).update(
-        watched=True, watched_on=watched_on
-    )
-    if marked:
-        vault.save_with_stamp(film, now=now, fields=[])
-    return selectors.get_film(film.pk, mode=mode)
 
 
 @transaction.atomic

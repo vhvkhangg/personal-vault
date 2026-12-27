@@ -1,4 +1,3 @@
-from datetime import date
 from uuid import UUID
 
 from ninja import Schema
@@ -24,12 +23,13 @@ class FilmIn(Schema):
     year: int | None = None
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
-    progress: str = ""
     review: str = ""
 
 
 class FilmPatch(Schema):
     """Only the keys sent are changed; the NSFW mark has its own vault service."""
+
+    model_config = ConfigDict(extra="forbid")
 
     format: FilmFormat | None = None
     style: FilmStyle | None = None
@@ -39,7 +39,6 @@ class FilmPatch(Schema):
     year: int | None = None
     release_status: ReleaseStatus | None = None
     status: ProgressStatus | None = None
-    progress: str | None = None
     review: str | None = None
 
 
@@ -55,13 +54,11 @@ class FilmOut(EntryOut):
     # Computed from the episode list by the selectors (docs/modules/film.md → Models).
     episode_count: int
     season_count: int
-    watched_count: int
     country: UUID | None
     original_language: UUID | None
     year: int | None
     release_status: str
     status: str
-    progress: str
     review: str
 
     @staticmethod
@@ -82,23 +79,19 @@ class FilmOut(EntryOut):
 
 
 class EpisodeRangeIn(Schema):
+    model_config = ConfigDict(extra="forbid")
+
     season: int = Field(1, ge=1, le=EPISODE_NUMBER_MAX)
     first: int = Field(ge=1, le=EPISODE_NUMBER_MAX)
     last: int = Field(ge=1, le=EPISODE_NUMBER_MAX)
 
 
-class WatchedUpToIn(Schema):
-    season: int = Field(1, ge=1, le=EPISODE_NUMBER_MAX)
-    number: int = Field(ge=1, le=EPISODE_NUMBER_MAX)
-    watched_on: date | None = None
-
-
 class EpisodePatch(Schema):
     """Only the keys sent are changed."""
 
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = None
-    watched: bool | None = None
-    watched_on: date | None = None
 
 
 class EpisodeOut(Schema):
@@ -106,5 +99,3 @@ class EpisodeOut(Schema):
     season: int
     number: int
     title: str
-    watched: bool
-    watched_on: date | None

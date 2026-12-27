@@ -15,8 +15,8 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Phim | Film (`film.Film`) | Movie, series, anime… |
 | Tác phẩm | Work | Shared base contract of Fiction and Film |
 | Xuất dữ liệu | Export (`portability`) | A markdown file per module, for an AI chat or a readable copy |
-| Tiến độ | Progress | Free-text reading/watching progress ("15.5", "Extra 2") |
-| Lần đọc, lần xem | Run (`vault.WorkRun`) | One reading of a story or watching of a film, with its own dates, result and note |
+| Tiến độ | Progress | Free-text reading progress of a story ("15.5", "Extra 2") |
+| Lần đọc | Run (`vault.WorkRun`) | One reading of a story, with its own dates, result and note |
 | Trạng thái phát hành | Release status | Ongoing, completed… |
 | Người | Person | A real person, creator or the owner ("me") |
 | Tài khoản | Account | A social-media account on a platform |

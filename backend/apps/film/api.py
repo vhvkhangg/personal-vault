@@ -19,7 +19,6 @@ from apps.film.schemas import (
     FilmIn,
     FilmOut,
     FilmPatch,
-    WatchedUpToIn,
 )
 from apps.vault import services as vault
 from apps.vault.models import ProgressStatus
@@ -116,22 +115,6 @@ def add_episodes(
         last=payload.last,
     )
     return Status(201, added)
-
-
-@router.post(
-    "/{entry_id}/episodes/watched-up-to",
-    response={200: FilmOut, 400: ErrorOut, 404: ErrorOut},
-    summary="Mark every episode up to this one watched",
-)
-def mark_watched_up_to(request: HttpRequest, entry_id: UUID, payload: WatchedUpToIn) -> Film:
-    return services.mark_watched_up_to(
-        entry_id,
-        mode=request_mode(request),
-        now=vault.clock.now(),
-        season=payload.season,
-        number=payload.number,
-        watched_on=payload.watched_on,
-    )
 
 
 @episodes_router.patch(

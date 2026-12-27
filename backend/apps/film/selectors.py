@@ -12,7 +12,6 @@ from django.db.models import (
     Count,
     IntegerField,
     OuterRef,
-    Q,
     QuerySet,
     Subquery,
     UUIDField,
@@ -31,9 +30,9 @@ class EpisodeNotFound(vault.NotFoundError):
     """No episode with this id whose film is visible and live in this mode."""
 
 
-def _count(expression: Count, **filters: object) -> Coalesce:
+def _count(expression: Count) -> Coalesce:
     # A subquery per count: a join would multiply rows with any other join on the film.
-    per_film = Episode.objects.filter(film=OuterRef("pk"), **filters).order_by().values("film")
+    per_film = Episode.objects.filter(film=OuterRef("pk")).order_by().values("film")
     rows = per_film.annotate(n=expression).values("n")
     return Coalesce(Subquery(rows, output_field=IntegerField()), 0)
 
@@ -42,7 +41,6 @@ def _with_counts(films: QuerySet[Film]) -> QuerySet[Film]:
     return films.annotate(
         episode_count=_count(Count("pk")),
         season_count=_count(Count("season", distinct=True)),
-        watched_count=_count(Count("pk"), watched=True),
     )
 
 
@@ -125,30 +123,14 @@ def get_episode(episode_id: UUID, *, mode: PrivacyMode) -> Episode:
 class SeasonSummary:
     season: int
     episodes: int
-    watched: int
-    undated: int
 
 
 def episodes_by_season(film_id: UUID, *, mode: PrivacyMode) -> list[SeasonSummary]:
-    """How many episodes each season of a visible film has, how many are watched, and how
-    many of those have no watch date."""
+    """How many episodes each season of a visible film has."""
     rows = (
         list_episodes(film_id, mode=mode)
         .order_by("season")
         .values("season")
-        .annotate(
-            episodes=Count("pk"),
-            # Distinct alias from the `watched` column so `Q(watched=True)` below reads the field.
-            watched_count=Count("pk", filter=Q(watched=True)),
-            undated=Count("pk", filter=Q(watched=True, watched_on__isnull=True)),
-        )
+        .annotate(episodes=Count("pk"))
     )
-    return [
-        SeasonSummary(
-            season=row["season"],
-            episodes=row["episodes"],
-            watched=row["watched_count"],
-            undated=row["undated"],
-        )
-        for row in rows
-    ]
+    return [SeasonSummary(season=row["season"], episodes=row["episodes"]) for row in rows]

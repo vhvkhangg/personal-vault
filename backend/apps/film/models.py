@@ -59,7 +59,7 @@ class Film(Entry, Work):
 class Episode(models.Model):
     """One episode of a film: a child record, hidden when its film is.
 
-    Episode, season and watched counts are computed from these rows, never typed.
+    Episode and season counts are computed from these rows, never typed.
     """
 
     id = models.UUIDField(primary_key=True, default=new_id, editable=False)
@@ -74,10 +74,6 @@ class Episode(models.Model):
         max_length=EPISODE_TITLE_MAX_LENGTH,
         blank=True,
         default="",
-    )
-    watched = models.BooleanField(verbose_name="đã xem", default=False)
-    watched_on = models.DateField(
-        verbose_name="ngày xem", help_text="Để trống nếu chưa ghi ngày xem.", null=True, blank=True
     )
 
     class Meta:
@@ -94,11 +90,6 @@ class Episode(models.Model):
                 condition=models.Q(season__gte=1, number__gte=1),
                 name="film_episode_numbers_from_one",
                 violation_error_message="Mùa và số tập bắt đầu từ 1.",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(watched=True) | models.Q(watched_on__isnull=True),
-                name="film_episode_date_only_if_watched",
-                violation_error_message="Chỉ ghi ngày xem khi tập đã xem.",
             ),
         ]
 

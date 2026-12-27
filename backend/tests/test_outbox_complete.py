@@ -427,8 +427,6 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("update_episode", lambda: film.update_episode(
             Episode.objects.filter(film_id=ctx["film"].pk).first().pk,  # type: ignore[union-attr]
             mode=PRIVATE, now=T0, changes={"title": "Tập một"})),
-        ("mark_watched_up_to", lambda: film.mark_watched_up_to(
-            ctx["film"].pk, mode=PRIVATE, now=T0, season=1, number=2)),
         ("remove_episode", lambda: film.remove_episode(
             Episode.objects.filter(film_id=ctx["film"].pk).last().pk,  # type: ignore[union-attr]
             mode=PRIVATE, now=T0)),

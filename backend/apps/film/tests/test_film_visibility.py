@@ -42,12 +42,12 @@ def test_hidden_films_look_missing_everywhere() -> None:
         with pytest.raises(EntryNotFound):
             selectors.list_episodes(film_id, mode=PUBLIC)
         with pytest.raises(EntryNotFound):
-            services.update_film(film_id, mode=PUBLIC, now=T0, changes={"progress": "1"})
+            services.update_film(film_id, mode=PUBLIC, now=T0, changes={"review": "Lộ"})
         with pytest.raises(EntryNotFound):
             services.add_episodes(film_id, mode=PUBLIC, now=T0, season=1, first=3, last=4)
-        with pytest.raises(EntryNotFound):
-            services.mark_watched_up_to(film_id, mode=PUBLIC, now=T0, season=1, number=2)
-    assert Episode.objects.filter(film=hidden, watched=False).count() == 2
+    hidden.refresh_from_db()
+    assert hidden.review == ""
+    assert Episode.objects.filter(film=hidden).count() == 2
 
 
 @pytest.mark.django_db
@@ -75,25 +75,31 @@ def test_episodes_of_a_trashed_film_look_missing_in_both_modes() -> None:
         with pytest.raises(NotFoundError):
             selectors.get_episode(episode.pk, mode=mode)
         with pytest.raises(NotFoundError):
-            services.update_episode(episode.pk, mode=mode, now=T0, changes={"watched": True})
+            services.update_episode(episode.pk, mode=mode, now=T0, changes={"title": "Đổi"})
         with pytest.raises(NotFoundError):
             services.remove_episode(episode.pk, mode=mode, now=T0)
         with pytest.raises(EntryNotFound):
             selectors.list_episodes(film.pk, mode=mode)
         with pytest.raises(EntryNotFound):
-            services.add_episodes(film.pk, mode=mode, now=T0, season=1, first=2, last=2)
+            services.update_film(film.pk, mode=mode, now=T0, changes={"review": "Đổi"})
         with pytest.raises(EntryNotFound):
-            services.mark_watched_up_to(film.pk, mode=mode, now=T0, season=1, number=1)
-    assert Episode.objects.filter(film=film).count() == 1
+            services.add_episodes(film.pk, mode=mode, now=T0, season=1, first=2, last=2)
+    film.refresh_from_db()
+    episode.refresh_from_db()
+    assert (film.review, episode.title, Episode.objects.filter(film=film).count()) == ("", "", 1)
 
 
 @pytest.mark.django_db
-def test_public_mode_can_tick_episodes_of_a_public_film() -> None:
+def test_public_mode_can_edit_episodes_of_a_public_film() -> None:
     film = make_film()
-    services.add_episodes(film.pk, mode=PUBLIC, now=T0, season=1, first=1, last=2)
-    services.mark_watched_up_to(film.pk, mode=PUBLIC, now=T0, season=1, number=1)
+    [ep1, _] = services.add_episodes(film.pk, mode=PUBLIC, now=T0, season=1, first=1, last=2)
+    renamed = services.update_episode(ep1.pk, mode=PUBLIC, now=T0, changes={"title": "Mở đầu"})
     counted = selectors.get_film(film.pk, mode=PUBLIC)
-    assert (counted.episode_count, counted.watched_count) == (2, 1)  # type: ignore[attr-defined]
+    assert (
+        renamed.title,
+        counted.episode_count,  # type: ignore[attr-defined]  # selector annotation
+        counted.season_count,  # type: ignore[attr-defined]  # selector annotation
+    ) == ("Mở đầu", 2, 1)
 
 
 # --- property: the PUBLIC list is the list without hidden entries -------------------

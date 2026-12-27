@@ -6,6 +6,7 @@ tests guard both (Template Method: a module adds rules, never drops one).
 
 import unicodedata
 from collections.abc import Callable
+from dataclasses import fields
 from datetime import timedelta
 
 import pytest
@@ -18,6 +19,7 @@ from apps.film.tests.factories import make_film
 from apps.vault.models import Country, Entry, Language, NameLanguage, SyncChange
 from apps.vault.selectors import ReferenceNotFound, search_global
 from apps.vault.services import (
+    WORK_FIELDS,
     InvalidWorkValue,
     NewName,
     NsfwNeedsPin,
@@ -36,15 +38,19 @@ def update(story: Fiction, **changes: object) -> Fiction:
     return update_work(Fiction, story.pk, mode=PRIVATE, now=T0, changes=changes, own_fields=())
 
 
+def test_work_data_has_no_progress() -> None:
+    assert "progress" not in {f.name for f in fields(WorkData)}
+    assert "progress" not in WORK_FIELDS
+    with pytest.raises(TypeError):
+        WorkData(progress="Chương 1")  # type: ignore[call-arg]  # deliberate unknown kwarg
+
+
 @pytest.mark.django_db
 def test_texts_are_stored_nfc_and_trimmed() -> None:
-    decomposed = unicodedata.normalize("NFD", "  Chương đầu  ")
-    story = make_fiction(
-        work=WorkData(progress=decomposed, review=unicodedata.normalize("NFD", "Hay"))
-    )
+    decomposed = unicodedata.normalize("NFD", "  Hay lắm  ")
+    story = make_fiction(work=WorkData(review=decomposed))
     story.refresh_from_db()
-    assert story.progress == unicodedata.normalize("NFC", "Chương đầu")
-    assert story.review == unicodedata.normalize("NFC", "Hay")
+    assert story.review == unicodedata.normalize("NFC", "Hay lắm")
 
 
 @pytest.mark.parametrize("key", ["status", "release_status"])
@@ -93,15 +99,16 @@ def test_resending_every_work_value_writes_nothing(kind: str) -> None:
         country_id=Country.objects.get(code="JP").pk,
         original_language_id=Language.objects.get(code="ja").pk,
         year=2024,
-        progress="Chapter one",
         review="CANARY-PRIVATE example review",
     )
     changes = work.as_changes()
     entry: Entry
     update_entry: Callable[..., Entry]
     if kind == "story":
-        story = entry = make_fiction(work=work)
-        changes.update(format=story.format, chapter_count=story.chapter_count)
+        story = entry = make_fiction(work=work, progress="Chapter one")
+        changes.update(
+            format=story.format, chapter_count=story.chapter_count, progress=story.progress
+        )
         update_entry = update_fiction
     else:
         film = entry = make_film(work=work)
