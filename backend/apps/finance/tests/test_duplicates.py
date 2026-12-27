@@ -540,7 +540,7 @@ def test_trashed_wallet_entries_are_excluded_from_duplicates_and_return_not_foun
             services.mark_not_duplicates([hidden_id], mode=PUBLIC)
 
 
-def test_delete_duplicate_entry_bumps_only_direct_partners_within_three_days() -> None:
+def test_delete_ledger_entry_bumps_only_direct_partners_within_three_days() -> None:
     cash = make_wallet("Tiền mặt", opened_on=START)
     coffee = make_category("Cà phê")
     days = {
@@ -559,7 +559,7 @@ def test_delete_duplicate_entry_bumps_only_direct_partners_within_three_days() -
     before_revs = {day: entry.rev for day, entry in days.items()}
     changes_before = SyncChange.objects.count()
 
-    services.delete_duplicate_entry(days[21].pk, mode=PUBLIC)
+    services.delete_ledger_entry(days[21].pk, mode=PUBLIC)
 
     assert not LedgerEntry.objects.filter(pk=days[21].pk).exists()
     # Days 22, 23, 24 are <= 3 days from day 21 -> each gets next_rev(rev, kept_duplicate:<id>).
@@ -570,6 +570,24 @@ def test_delete_duplicate_entry_bumps_only_direct_partners_within_three_days() -
     assert LedgerEntry.objects.get(pk=days[25].pk).rev == before_revs[25]
     # 1 tombstone for day 21 + 3 upserts for days 22, 23, 24.
     assert SyncChange.objects.count() == changes_before + 4
+
+
+def test_delete_ledger_entry_without_partner_bumps_nothing_else() -> None:
+    cash = make_wallet("Tiền mặt", opened_on=START)
+    cat = make_category("Cà phê")
+    target = book(cash, cat, "45000", occurred_on=date(2026, 12, 1))
+    different_amount = book(cash, cat, "50000", occurred_on=date(2026, 12, 1))
+    far_away = book(cash, cat, "45000", occurred_on=date(2026, 12, 5))
+    before = SyncChange.objects.count()
+    revs = (different_amount.rev, far_away.rev)
+
+    services.delete_ledger_entry(target.pk, mode=PUBLIC)
+
+    assert not LedgerEntry.objects.filter(pk=target.pk).exists()
+    different_amount.refresh_from_db()
+    far_away.refresh_from_db()
+    assert (different_amount.rev, far_away.rev) == revs
+    assert SyncChange.objects.count() == before + 1
 
 
 def test_direct_duplicates_includes_marked_matching_rows_in_one_query() -> None:
@@ -590,7 +608,7 @@ def test_direct_duplicates_includes_marked_matching_rows_in_one_query() -> None:
     assert len(queries) == 1
 
 
-def test_delete_duplicate_entry_allowed_when_kept_partners_other_wallet_is_closed() -> None:
+def test_delete_ledger_entry_allowed_when_kept_partners_other_wallet_is_closed() -> None:
     open_wallet = make_wallet("Ngân hàng", opened_on=START)
     closed_wallet = make_wallet("Tiết kiệm", opened_on=START)
     cat = make_category("Chi thử")
@@ -603,12 +621,58 @@ def test_delete_duplicate_entry_allowed_when_kept_partners_other_wallet_is_close
     # Deleting the transfer itself is refused (its destination wallet is closed); chi untouched.
     chi_rev = chi.rev
     with pytest.raises(services.WalletClosed):
-        services.delete_duplicate_entry(moved.pk, mode=PUBLIC)
+        services.delete_ledger_entry(moved.pk, mode=PUBLIC)
     assert LedgerEntry.objects.get(pk=chi.pk).rev == chi_rev
 
     # Deleting chi (open wallet) succeeds and bumps the kept transfer despite its closed wallet.
-    services.delete_duplicate_entry(chi.pk, mode=PUBLIC)
+    services.delete_ledger_entry(chi.pk, mode=PUBLIC)
     assert not LedgerEntry.objects.filter(pk=chi.pk).exists()
     assert LedgerEntry.objects.get(pk=moved.pk).rev == next_rev(
         moved_rev, f"kept_duplicate:{chi.pk}"
     )
+
+
+def test_direct_duplicates_narrows_by_amount_in_sql_and_matches_transfer_receiving_side() -> None:
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    usd = make_wallet("Ví USD", currency_id=currency_id("USD"), opened_on=START)
+    vnd = make_wallet("Ví VND", opened_on=START)
+    income_cat = make_category("Thu thử", flow=CategoryFlow.INCOME)
+    expense_cat = make_category("Chi thử")
+
+    moved = transfer(usd, vnd, "100.00", to_amount="2540000", occurred_on=date(2026, 12, 5))
+    income = book(vnd, income_cat, "2540000", occurred_on=date(2026, 12, 6))
+    # Another row in the same 7-day window with a different amount must not be loaded by SQL.
+    unrelated = book(vnd, expense_cat, "999000", occurred_on=date(2026, 12, 5))
+
+    def rows_loaded(sql: str) -> int:
+        with connection.cursor() as cursor:
+            cursor.execute(sql)
+            return len(cursor.fetchall())
+
+    with CaptureQueriesContext(connection) as q_income:
+        assert duplicates.direct_duplicates(income, mode=PUBLIC) == [moved]
+    assert len(q_income) == 1
+    assert rows_loaded(q_income[0]["sql"]) == 1
+
+    with CaptureQueriesContext(connection) as q_transfer:
+        assert duplicates.direct_duplicates(moved, mode=PUBLIC) == [income]
+    assert len(q_transfer) == 1
+    assert rows_loaded(q_transfer[0]["sql"]) == 1
+
+    # Both delete directions bump the surviving partner; the unrelated row is untouched.
+    moved_rev, unrelated_rev = moved.rev, unrelated.rev
+    services.delete_ledger_entry(income.pk, mode=PUBLIC)
+    moved.refresh_from_db()
+    unrelated.refresh_from_db()
+    assert moved.rev == next_rev(moved_rev, f"kept_duplicate:{income.pk}")
+    assert unrelated.rev == unrelated_rev
+
+    income_again = book(vnd, income_cat, "2540000", occurred_on=date(2026, 12, 6))
+    income_again_rev = income_again.rev
+    services.delete_ledger_entry(moved.pk, mode=PUBLIC)
+    income_again.refresh_from_db()
+    unrelated.refresh_from_db()
+    assert income_again.rev == next_rev(income_again_rev, f"kept_duplicate:{moved.pk}")
+    assert unrelated.rev == unrelated_rev

@@ -1015,11 +1015,12 @@ def test_bulk_delete_1001_refused_and_1000_confirmed_with_csrf() -> None:
                 flow=LedgerFlow.EXPENSE,
                 wallet=wallet,
                 category=cat,
-                amount=1000,
+                # Distinct amounts so 1,000 rows are not one 1,000-way duplicate group.
+                amount=1000 + index,
                 occurred_on=date(2026, 12, 1),
                 note="",
             )
-            for _ in range(1001)
+            for index in range(1001)
         ]
     )
     list_url = "/admin/finance/ledgerentry/"

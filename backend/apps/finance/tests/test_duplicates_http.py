@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 import pytest
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.test import Client
@@ -28,8 +29,15 @@ from apps.finance.tests.factories import (
 )
 from apps.vault import services as vault
 from apps.vault.models import SyncChange
-from shared.ids import new_id
-from tests.helpers import FakeClock, change_token, delete_token, make_owner_client, unlock
+from shared.ids import new_id, next_rev
+from tests.helpers import (
+    FakeClock,
+    bulk_delete_token,
+    change_token,
+    delete_token,
+    make_owner_client,
+    unlock,
+)
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
@@ -714,3 +722,49 @@ def test_query_count_is_constant_between_five_and_fifty_groups(owner: Client) ->
 
     assert len(dup_50) == len(dup_5)
     assert len(list_50) == len(list_5)
+
+
+def test_ordinary_admin_api_and_bulk_deletes_bump_partners(owner: Client) -> None:
+    cash = make_wallet("Tiền mặt", opened_on=START)
+    cat = make_category("Cà phê")
+
+    # Ordinary admin delete page (no ?from=duplicates) bumps its partner.
+    a1 = book(cash, cat, "45000", occurred_on=date(2026, 12, 1))
+    a2 = book(cash, cat, "45000", occurred_on=date(2026, 12, 1))
+    a2_rev = a2.rev
+    delete_url = f"{ADMIN_LEDGER}{a1.pk}/delete/"
+    assert (
+        owner.post(delete_url, {"post": "yes", **delete_token(owner, delete_url)}).status_code
+        == 302
+    )
+    a2.refresh_from_db()
+    assert a2.rev == next_rev(a2_rev, f"kept_duplicate:{a1.pk}")
+
+    # API delete bumps its partner too.
+    b1 = book(cash, cat, "55000", occurred_on=date(2026, 12, 2))
+    b2 = book(cash, cat, "55000", occurred_on=date(2026, 12, 2))
+    b2_rev = b2.rev
+    assert owner.delete(f"{API_LEDGER}/{b1.pk}").status_code == 204
+    b2.refresh_from_db()
+    assert b2.rev == next_rev(b2_rev, f"kept_duplicate:{b1.pk}")
+
+    # Bulk delete in admin works row by row: kept partner bumped, pair deleted together both gone.
+    c1 = book(cash, cat, "65000", occurred_on=date(2026, 12, 3))
+    c2 = book(cash, cat, "65000", occurred_on=date(2026, 12, 3))
+    d1 = book(cash, cat, "75000", occurred_on=date(2026, 12, 4))
+    d2 = book(cash, cat, "75000", occurred_on=date(2026, 12, 4))
+    c2_rev = c2.rev
+    selected = [c1.pk, d1.pk, d2.pk]
+    resp = owner.post(
+        ADMIN_LEDGER,
+        {
+            "action": "delete_selected",
+            "post": "yes",
+            ACTION_CHECKBOX_NAME: selected,
+            **bulk_delete_token(owner, ADMIN_LEDGER, selected),
+        },
+    )
+    assert resp.status_code == 302
+    assert not LedgerEntry.objects.filter(pk__in=selected).exists()
+    c2.refresh_from_db()
+    assert c2.rev == next_rev(c2_rev, f"kept_duplicate:{c1.pk}")

@@ -480,3 +480,42 @@ def test_database_rejects_transfer_to_itself(expense: dict[str, Any]) -> None:
         transaction.atomic(),
     ):
         LedgerEntry.objects.filter(pk=transfer.pk).update(to_wallet=transfer.wallet_id)
+
+
+def test_patch_same_currency_transfer_to_cross_currency_requires_to_amount(
+    expense: dict[str, Any],
+) -> None:
+    vnd_target = make_wallet("Ví VND nhận")
+    usd_one = make_wallet("Ví USD 1", currency_id=currency_id("USD"))
+    usd_two = make_wallet("Ví USD 2", currency_id=currency_id("USD"))
+    eur = make_wallet("Ví EUR", currency_id=currency_id("EUR"))
+    entry = _transfer(expense, to_wallet_id=vnd_target.pk, amount="1000000")
+    before = SyncChange.objects.count()
+
+    # Changing source OR destination from one currency to two requires TransferAmountNeeded.
+    with pytest.raises(services.TransferAmountNeeded):
+        _edit(entry, wallet=usd_one.pk, amount="100.00")
+    with pytest.raises(services.TransferAmountNeeded):
+        _edit(entry, to_wallet=usd_one.pk)
+    entry.refresh_from_db()
+    assert (entry.wallet_id, entry.to_wallet_id, entry.amount, entry.to_amount) == (
+        expense["wallet_id"],
+        vnd_target.pk,
+        1000000,
+        1000000,
+    )
+    assert SyncChange.objects.count() == before
+
+    # Changing destination of an already cross-currency transfer keeps LedgerAmountNeeded.
+    to_usd = _edit(entry, to_wallet=usd_one.pk, to_amount="40.00")
+    assert (to_usd.to_wallet_id, to_usd.amount, to_usd.to_amount) == (usd_one.pk, 1000000, 4000)
+    with pytest.raises(services.LedgerAmountNeeded):
+        _edit(to_usd, to_wallet=eur.pk)
+
+    same_again = _edit(to_usd, to_wallet=vnd_target.pk)
+    cross = _edit(same_again, wallet=usd_one.pk, amount="100.00", to_amount="2540000")
+    assert (cross.wallet_id, cross.amount, cross.to_amount) == (usd_one.pk, 10000, 2540000)
+
+    # Switching source to another USD wallet keeps the owner's VND destination amount.
+    switched = _edit(cross, wallet=usd_two.pk)
+    assert (switched.wallet_id, switched.amount, switched.to_amount) == (usd_two.pk, 10000, 2540000)

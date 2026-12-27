@@ -8,6 +8,7 @@ pasted text is a link, an @handle, a bare token (a handle or a platform id) or a
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from urllib.parse import SplitResult, parse_qsl, unquote, urlsplit
 from uuid import UUID
@@ -49,6 +50,12 @@ ACCOUNT_QUERY_KEYS: dict[tuple[str, str], str] = {
     ("fb.com", "/profile.php"): "id",
     ("pixiv.net", "/member.php"): "id",
 }
+# (platform domain, normalised path) -> the query key that names one video/post, kept with its
+# case so two videos on `/watch` never match as one account; fills neither handle nor id.
+CONTENT_QUERY_KEYS: dict[tuple[str, str], str] = {
+    ("youtube.com", "/watch"): "v",
+    ("facebook.com", "/watch"): "v",
+}
 
 
 @dataclass(frozen=True)
@@ -84,13 +91,13 @@ def _host_matches(host: str, domain: str) -> bool:
     return host == domain or host.endswith(f".{domain}")
 
 
-def _account_query(parts: SplitResult) -> tuple[str, str] | None:
+def _query_value(parts: SplitResult, keys: Mapping[tuple[str, str], str]) -> tuple[str, str] | None:
     host = _host(parts)
     path = unquote(parts.path).rstrip("/").lower()
     key = next(
         (
             query_key
-            for (domain, expected_path), query_key in ACCOUNT_QUERY_KEYS.items()
+            for (domain, expected_path), query_key in keys.items()
             if path == expected_path and _host_matches(host, domain)
         ),
         None,
@@ -104,19 +111,27 @@ def _account_query(parts: SplitResult) -> tuple[str, str] | None:
     return None
 
 
+def _account_query(parts: SplitResult) -> tuple[str, str] | None:
+    return _query_value(parts, ACCOUNT_QUERY_KEYS)
+
+
 def clean_link(url: str) -> str:
     """A link without scheme, `www.`/`m.`, fragment or trailing slash, decoded and lower
-    case, keeping only the account-naming query key where a platform uses one. "" when
-    the link cannot be read (it then matches nothing)."""
+    case, keeping only the account-naming query key (lower case) or the content key (case as
+    pasted) where a platform uses one. "" when the link cannot be read (it then matches nothing)."""
     parts = _split(url)
     if parts is None or not _host(parts):
         return ""
-    base = f"{_host(parts)}{unquote(parts.path).rstrip('/')}"
+    base = f"{_host(parts)}{unquote(parts.path).rstrip('/')}".lower()
     account_query = _account_query(parts)
     if account_query is not None:
         key, value = account_query
-        return f"{base}?{key}={value}".lower()
-    return base.lower()
+        return f"{base}?{key}={value.lower()}"
+    content_query = _query_value(parts, CONTENT_QUERY_KEYS)
+    if content_query is not None:
+        key, value = content_query
+        return f"{base}?{key}={value}"
+    return base
 
 
 def is_readable_link(url: str) -> bool:

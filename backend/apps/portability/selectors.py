@@ -374,7 +374,9 @@ def preview_import(module: str, *, mode: PrivacyMode, upload: Upload) -> Preview
         replace(
             row,
             matches=[
-                replace(match, name=names.get(match.entry_id, match.name)) for match in row.matches
+                replace(match, name=names[match.entry_id])
+                for match in row.matches
+                if match.entry_id in names
             ],
         )
         for row in rows

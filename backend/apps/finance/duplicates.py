@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Q
 
 from apps.finance import selectors
 from apps.finance.models import LedgerEntry, LedgerFlow
@@ -188,9 +189,13 @@ def direct_duplicates(entry: LedgerEntry, *, mode: PrivacyMode) -> list[LedgerEn
         entry.occurred_on - timedelta(days=NEAR_DAYS),
         entry.occurred_on + timedelta(days=NEAR_DAYS),
     )
+    amounts = [entry.amount]
+    if entry.to_amount is not None and entry.to_amount != entry.amount:
+        amounts.append(entry.to_amount)
     rows = (
         selectors.ledger_rows(mode=mode)
         .filter(occurred_on__range=window)
+        .filter(Q(amount__in=amounts) | Q(to_amount__in=amounts))
         .exclude(pk=entry.pk)
         .order_by("pk")
     )

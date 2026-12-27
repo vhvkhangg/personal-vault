@@ -1067,7 +1067,7 @@ def test_module_rules_refuse_with_their_own_text() -> None:
     wallet = make_wallet("Ví quy tắc", opened_on=date(2026, 12, 10))
     then_wallet = _backup()
     finance.update_wallet(
-        wallet.pk, mode=PRIVATE, now=LATER, changes={"opened_on": date(2026, 12, 1)}
+        wallet.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"opened_on": date(2026, 12, 1)}
     )
     book(wallet, make_category("Ăn"), "10000", occurred_on=date(2026, 12, 5))
     before = snapshot(), SyncChange.objects.count()
@@ -1076,6 +1076,23 @@ def test_module_rules_refuse_with_their_own_text() -> None:
     assert (
         wallet_err.value.public_message
         == f"Chưa lấy lại được: {finance.WalletStartAfterEntries.public_message}"
+    )
+    assert (snapshot(), SyncChange.objects.count()) == before
+
+    # Wallet's first day in the backup is after today.
+    future_wallet = make_wallet(
+        "Ví tương lai", now=datetime(2026, 12, 30, 10, 0, tzinfo=UTC), opened_on=date(2026, 12, 30)
+    )
+    then_future_wallet = _backup()
+    finance.update_wallet(
+        future_wallet.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"opened_on": date(2026, 12, 1)}
+    )
+    before = snapshot(), SyncChange.objects.count()
+    with pytest.raises(services.TakeBackRuleRefused) as future_wallet_err:
+        _take(then_future_wallet, ENTRY_ENTITY, future_wallet.pk)
+    assert (
+        future_wallet_err.value.public_message
+        == f"Chưa lấy lại được: {finance.WalletDateAfterToday.public_message}"
     )
     assert (snapshot(), SyncChange.objects.count()) == before
 
@@ -1110,6 +1127,25 @@ def test_module_rules_refuse_with_their_own_text() -> None:
     assert (
         tag_err.value.public_message == f"Chưa lấy lại được: {vault.OneTagPerGroup.public_message}"
     )
+    assert (snapshot(), SyncChange.objects.count()) == before
+
+    # Trashed feed source taken back from backup: allowed when address is free, refused when used.
+    rss_url = "https://example.test/take-back.rss"
+    feed_source = make_source(url=rss_url, name="Nguồn bản cũ")
+    then_source = _backup()
+    vault.trash_entry(feed_source.pk, mode=PRIVATE, now=LATER)
+    _take(then_source, ENTRY_ENTITY, feed_source.pk)
+    assert Entry.objects.get(pk=feed_source.pk).deleted_at is None
+
+    vault.trash_entry(feed_source.pk, mode=PRIVATE, now=LATER + timedelta(seconds=1))
+    make_source(url=rss_url, name="Nguồn mới trùng địa chỉ")
+    before = snapshot(), SyncChange.objects.count()
+    with pytest.raises(services.TakeBackRuleRefused) as source_err:
+        _take(then_source, ENTRY_ENTITY, feed_source.pk)
+    assert (
+        source_err.value.public_message == f"Chưa lấy lại được: {feed.SourceExists.public_message}"
+    )
+    assert Entry.objects.get(pk=feed_source.pk).deleted_at is not None
     assert (snapshot(), SyncChange.objects.count()) == before
 
 

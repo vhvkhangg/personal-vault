@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from hypothesis import given
 from hypothesis import strategies as st
 
-from apps.users import selectors
+from apps.users import selectors, services
 from shared.privacy import PrivacyMode
 
 NOW = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
@@ -128,3 +128,11 @@ def test_private_only_when_every_condition_holds(
         last_action = datetime.fromisoformat(last)
         assert unlocked_at <= last_action <= now
         assert now - last_action < selectors.IDLE_TIMEOUT
+
+
+def test_touch_never_moves_last_action_back() -> None:
+    data = session(NOW, NOW + timedelta(minutes=2))
+    services.touch(data, now=NOW + timedelta(minutes=1))
+    assert data[selectors.LAST_ACTION_KEY] == (NOW + timedelta(minutes=2)).isoformat()
+    services.touch(data, now=NOW + timedelta(minutes=3))
+    assert data[selectors.LAST_ACTION_KEY] == (NOW + timedelta(minutes=3)).isoformat()

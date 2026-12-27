@@ -5,6 +5,7 @@ from ninja import Schema
 from pydantic import ConfigDict, Field
 
 from apps.feed.models import NEVER_FETCHED, FetchOutcome, Source
+from apps.feed.selectors import current_fetch_state
 from apps.feed.services import fetch_message
 from apps.vault.schemas import MAX_TAG_FILTER, EntryOut, NameIn
 
@@ -40,17 +41,17 @@ class SourceOut(EntryOut):
 
     @staticmethod
     def resolve_checked_at(source: Source) -> datetime | None:
-        state = getattr(source, "fetchstate", None)
+        state = current_fetch_state(source)
         return None if state is None else state.checked_at
 
     @staticmethod
     def resolve_outcome(source: Source) -> str | None:
-        state = getattr(source, "fetchstate", None)
+        state = current_fetch_state(source)
         return None if state is None else state.outcome
 
     @staticmethod
     def resolve_message(source: Source) -> str:
-        state = getattr(source, "fetchstate", None)
+        state = current_fetch_state(source)
         if state is None:
             return NEVER_FETCHED
         return fetch_message(

@@ -490,3 +490,129 @@ def test_refusing_a_bulk_delete_of_a_group_names_no_hidden_tag(
     html = response.content.decode()
     assert services.GroupNotEmpty.public_message in html
     assert str(tags.in_shown_group.pk) not in html
+
+
+@pytest.mark.django_db
+def test_every_entry_box_labels_nsfw_with_pin_and_hides_it_without_pin(client: Client) -> None:
+    story = make_fiction("Trùng tên")
+    story_nsfw = make_fiction("Trùng tên CANARY-PRIVATE", nsfw=True)
+    film = make_film("Phim trùng tên")
+    film_nsfw = make_film("Phim trùng tên CANARY-PRIVATE", nsfw=True)
+    person = make_person("Người trùng tên")
+    person_nsfw = make_person("Người trùng tên CANARY-PRIVATE", nsfw=True)
+    shelf_nsfw = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
+
+    def field_choices(url: str, field_name: str, *, formset: bool = False) -> dict[str, str]:
+        resp = client.get(url)
+        assert resp.status_code == 200
+        if formset:
+            field = resp.context["inline_admin_formsets"][0].formset.forms[-1].fields[field_name]
+        elif "adminform" in resp.context:
+            field = resp.context["adminform"].form.fields[field_name]
+        else:
+            field = resp.context["form"].fields[field_name]
+        return {str(key): str(label) for key, label in field.choices if key}
+
+    boxes = [
+        # (url, field_name, formset, normal_id, normal_label, nsfw_id, nsfw_label)
+        (
+            "/admin/film/film/add/",
+            "adapted_from",
+            False,
+            story.pk,
+            "Trùng tên",
+            story_nsfw.pk,
+            "Trùng tên CANARY-PRIVATE (NSFW)",
+        ),
+        (
+            "/admin/people/account/add/",
+            "holder",
+            False,
+            person.pk,
+            "Người trùng tên",
+            person_nsfw.pk,
+            "Người trùng tên CANARY-PRIVATE (NSFW)",
+        ),
+        (
+            "/admin/people/relationship/add/",
+            "person_a",
+            False,
+            person.pk,
+            "Người trùng tên",
+            person_nsfw.pk,
+            "Người trùng tên CANARY-PRIVATE (NSFW)",
+        ),
+        (
+            "/admin/people/relationship/add/",
+            "person_b",
+            False,
+            person.pk,
+            "Người trùng tên",
+            person_nsfw.pk,
+            "Người trùng tên CANARY-PRIVATE (NSFW)",
+        ),
+        (
+            "/admin/people/credit/add/",
+            "person",
+            False,
+            person.pk,
+            "Người trùng tên",
+            person_nsfw.pk,
+            "Người trùng tên CANARY-PRIVATE (NSFW)",
+        ),
+        (
+            "/admin/people/credit/add/",
+            "work",
+            False,
+            story.pk,
+            "Trùng tên (Truyện)",
+            story_nsfw.pk,
+            "Trùng tên CANARY-PRIVATE (Truyện, NSFW)",
+        ),
+        (
+            "/admin/people/credit/add/",
+            "work",
+            False,
+            film.pk,
+            "Phim trùng tên (Phim)",
+            film_nsfw.pk,
+            "Phim trùng tên CANARY-PRIVATE (Phim, NSFW)",
+        ),
+        (
+            "/admin/media/media/add/",
+            "entry",
+            False,
+            story.pk,
+            "Trùng tên (Truyện)",
+            story_nsfw.pk,
+            "Trùng tên CANARY-PRIVATE (Truyện, NSFW)",
+        ),
+        (
+            "/admin/collection/collection/add/",
+            "entry",
+            True,
+            story.pk,
+            "Trùng tên (Truyện)",
+            story_nsfw.pk,
+            "Trùng tên CANARY-PRIVATE (Truyện, NSFW)",
+        ),
+    ]
+
+    # Without the PIN: no NSFW entry appears in any box.
+    for url, field_name, formset, normal_id, normal_label, nsfw_id, _ in boxes:
+        offered = field_choices(url, field_name, formset=formset)
+        assert offered.get(str(normal_id)) == normal_label, (url, field_name)
+        assert str(nsfw_id) not in offered, (url, field_name)
+        assert all("CANARY-PRIVATE" not in label for label in offered.values()), (url, field_name)
+
+    # With the PIN: every box shows the NSFW label; normal entries stay plain.
+    unlock(client)
+    for url, field_name, formset, normal_id, normal_label, nsfw_id, nsfw_label in boxes:
+        offered = field_choices(url, field_name, formset=formset)
+        assert offered.get(str(normal_id)) == normal_label, (url, field_name)
+        assert offered.get(str(nsfw_id)) == nsfw_label, (url, field_name)
+    # Existing NSFW collection change page also keeps the NSFW label from EntryKindChoiceField.
+    shelf_choices = field_choices(
+        f"/admin/collection/collection/{shelf_nsfw.pk}/change/", "entry", formset=True
+    )
+    assert shelf_choices.get(str(story_nsfw.pk)) == "Trùng tên CANARY-PRIVATE (Truyện, NSFW)"

@@ -60,7 +60,7 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
     values = FictionValues(
         common, FictionFormat(format_value or FictionFormat.OTHER), chapters, credits
     )
-    return CheckedRow(values, errors, common.entry.names)
+    return CheckedRow(values, errors, common.entry.names, tuple(common.entry.tags))
 
 
 def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportContext) -> UUID:

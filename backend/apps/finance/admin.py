@@ -125,9 +125,11 @@ class WalletForm(NamedEntryForm):
         opened_on: date | None = self.cleaned_data["opened_on"]
         if opened_on is None:
             return None
+        if not self.instance._state.adding and opened_on == self.instance.opened_on:
+            return opened_on
         try:
-            return services.check_opened_on(opened_on)
-        except services.InvalidWalletDate as error:
+            return services.check_opened_on(opened_on, now=vault.clock.now())
+        except (services.InvalidWalletDate, services.WalletDateAfterToday) as error:
             raise forms.ValidationError(error.public_message) from None
 
     def clean(self) -> dict[str, Any]:
@@ -592,6 +594,27 @@ class LedgerWalletFilter(admin.SimpleListFilter):
             return queryset.none()
 
 
+class LedgerCurrencyFilter(admin.SimpleListFilter):
+    title = "tiền tệ"
+    parameter_name = "currency"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin[Any]
+    ) -> list[tuple[str, str]]:
+        return [
+            (currency.code, _currency_label(currency))
+            for currency in selectors.wallet_currencies(mode=request_mode(request))
+        ]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
+    ) -> QuerySet[LedgerEntry]:
+        selected = self.value()
+        if selected is None:
+            return queryset
+        return selectors.filter_ledger_currency(queryset, selected)
+
+
 class LedgerCategoryFilter(admin.SimpleListFilter):
     title = "danh mục"
     parameter_name = "category"
@@ -671,7 +694,7 @@ class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
     change_list_template = "finance/ledger_change_list.html"
     form = LedgerForm
     list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]
-    list_filter = ["flow", LedgerWalletFilter, LedgerCategoryFilter]
+    list_filter = ["flow", LedgerWalletFilter, LedgerCurrencyFilter, LedgerCategoryFilter]
     date_hierarchy = "occurred_on"
     show_facets = admin.ShowFacets.NEVER
 
@@ -1088,10 +1111,7 @@ class LedgerEntryAdmin(StaleDeleteMixin, StaleFormMixin, LedgerAdminBase):
         return response
 
     def delete_model(self, request: HttpRequest, obj: LedgerEntry) -> None:
-        if request.GET.get("from") == "duplicates":
-            services.delete_duplicate_entry(obj.pk, mode=request_mode(request))
-        else:
-            services.delete_ledger_entry(obj.pk, mode=request_mode(request))
+        services.delete_ledger_entry(obj.pk, mode=request_mode(request))
 
     def delete_queryset(self, request: HttpRequest, queryset: QuerySet[LedgerEntry]) -> None:
         for entry in queryset:

@@ -269,7 +269,22 @@ def test_http_hides_old_items_after_address_change_until_restored(
     patched = owner.patch(f"{SOURCES}/{feed.pk}", {"url": new_url}, content_type=JSON)
     assert patched.status_code == 200
     assert patched.json()["item_count"] == 0
-    assert owner.get(f"{SOURCES}/{feed.pk}").json()["item_count"] == 0
+    assert patched.json()["checked_at"] is None
+    assert patched.json()["outcome"] is None
+    assert patched.json()["message"] == "Chưa lấy"
+    detail = owner.get(f"{SOURCES}/{feed.pk}").json()
+    assert (detail["item_count"], detail["checked_at"], detail["outcome"], detail["message"]) == (
+        0,
+        None,
+        None,
+        "Chưa lấy",
+    )
+    listed = owner.get(SOURCES).json()["items"][0]
+    assert (listed["checked_at"], listed["outcome"], listed["message"]) == (
+        None,
+        None,
+        "Chưa lấy",
+    )
     assert owner.get(ITEMS).json() == {"items": [], "count": 0}
     assert (
         owner.post(f"{ITEMS}/save", {"item_ids": [old_item_id]}, content_type=JSON).status_code
@@ -279,7 +294,25 @@ def test_http_hides_old_items_after_address_change_until_restored(
     restored = owner.patch(f"{SOURCES}/{feed.pk}", {"url": old_url}, content_type=JSON)
     assert restored.status_code == 200
     assert restored.json()["item_count"] == 1
+    assert restored.json()["checked_at"] is not None
+    assert restored.json()["outcome"] == "new"
+    assert restored.json()["message"] == "1 bài mới"
     assert [row["id"] for row in owner.get(ITEMS).json()["items"]] == [old_item_id]
+
+
+def test_trash_restore_api_refuses_duplicate_source_address_with_400(owner: Client) -> None:
+    from apps.vault.models import SyncChange
+
+    first = source(url=FEED_URL)
+    vault.trash_entry(first.pk, mode=PrivacyMode.PRIVATE, now=T0)
+    source(url=FEED_URL, name="Nguồn khác")
+    before = SyncChange.objects.count()
+    refused = owner.post(f"/api/trash/{first.pk}/restore")
+    assert refused.status_code == 400
+    assert refused.json() == {"detail": "Đã có nguồn tin với địa chỉ này."}
+    first.refresh_from_db()
+    assert first.deleted_at is not None
+    assert SyncChange.objects.count() == before
 
 
 def test_api_articles_and_items_return_stripped_links(

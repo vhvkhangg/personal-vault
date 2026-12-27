@@ -75,6 +75,12 @@ def check_source_url(text: object, *, mode: PrivacyMode, excluding: UUID | None 
     return url
 
 
+def check_source_restore(source_id: UUID, mode: PrivacyMode) -> None:
+    url = selectors.stored_address(source_id, mode=mode)
+    if url is not None:
+        check_source_url(url, mode=mode, excluding=source_id)
+
+
 def check_article_url(text: object) -> str:
     url = clean_url(text)
     if not url:
@@ -342,8 +348,8 @@ def _record_fetch(
 
 
 def _validators(source: Source) -> dict[str, str]:
-    state = getattr(source, "fetchstate", None)
-    if state is None or state.fetched_url != source.url:
+    state = selectors.current_fetch_state(source)
+    if state is None:
         return {"etag": "", "last_modified": ""}
     return {"etag": state.etag, "last_modified": state.last_modified}
 

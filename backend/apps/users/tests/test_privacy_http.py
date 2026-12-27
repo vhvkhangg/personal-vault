@@ -501,3 +501,90 @@ def test_the_history_page_tells_what_changed_only_with_the_pin(owner_client: Cli
     assert "Thêm" in table  # when, by whom and the kind of action always show
     assert "Thay đổi" in table
     assert table.count(OWNER_USERNAME) == 2
+
+
+# --- X-PV-Idle header ------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_idle_header_counts_from_last_key_never_moves_back_and_click_counts_as_now(
+    owner_client: Client, clock: FakeClock
+) -> None:
+    unlock(owner_client)
+    # The idle guard script sends X-PV-Idle capped at the server's idle limit (no duplicate 600).
+    from apps.users import middleware
+
+    assert int(selectors.IDLE_TIMEOUT.total_seconds()) == middleware.MAX_IDLE_SECONDS
+    admin_html = owner_client.get("/admin/").content.decode()
+    assert "X-PV-Idle" in admin_html
+    assert "Math.min(idleLimitSec" in admin_html
+
+    # Last key was 50 s before the ping -> PRIVATE ends 10 minutes after the key.
+    clock.current += timedelta(minutes=2)
+    assert owner_client.get("/api/auth/me", HTTP_X_PV_IDLE="50").status_code == 200
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(seconds=51)
+    assert status(owner_client) == "PRIVATE"
+    clock.current += timedelta(seconds=1)
+    assert status(owner_client) == "PUBLIC"
+
+    # A late ping with an older last key never moves the timer back.
+    unlock(owner_client)
+    clock.current += timedelta(minutes=2)
+    assert owner_client.get("/admin/").status_code == 200  # click counts as now
+    clock.current += timedelta(seconds=10)
+    assert owner_client.get("/api/auth/me", HTTP_X_PV_IDLE="50").status_code == 200
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(seconds=11)
+    assert status(owner_client) == "PRIVATE"
+    clock.current += timedelta(seconds=1)
+    assert status(owner_client) == "PUBLIC"
+
+    # An idle header older than unlock time also never moves last_action back (or forward).
+    unlock(owner_client)
+    clock.current += timedelta(seconds=10)
+    assert owner_client.get("/api/auth/me", HTTP_X_PV_IDLE="600").status_code == 200
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(seconds=11)
+    assert status(owner_client) == "PRIVATE"
+    clock.current += timedelta(seconds=1)
+    assert status(owner_client) == "PUBLIC"
+
+    # A click after a lagged ping counts as now (full 10 minutes from the click).
+    unlock(owner_client)
+    clock.current += timedelta(minutes=2)
+    assert owner_client.get("/api/auth/me", HTTP_X_PV_IDLE="50").status_code == 200
+    clock.current += timedelta(seconds=5)
+    assert owner_client.get("/admin/").status_code == 200
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(seconds=1)
+    assert status(owner_client) == "PRIVATE"
+    clock.current += timedelta(seconds=1)
+    assert status(owner_client) == "PUBLIC"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "abc",
+        "-1",
+        "-50",
+        "+50",
+        "50.5",
+        " 50",
+        "50 ",
+        "601",
+        "999999",
+        "9" * 5000,
+        "\u0665\u0660",  # Arabic-Indic digits
+        "\u00b2",  # superscript 2
+    ],
+)
+def test_bad_negative_and_huge_idle_headers_count_as_zero(
+    owner_client: Client, clock: FakeClock, raw: str
+) -> None:
+    unlock(owner_client)
+    clock.current += timedelta(minutes=2)
+    assert owner_client.get("/api/auth/me", HTTP_X_PV_IDLE=raw).status_code == 200
+    clock.current += selectors.IDLE_TIMEOUT - timedelta(seconds=1)
+    assert status(owner_client) == "PRIVATE"
+    clock.current += timedelta(seconds=1)
+    assert status(owner_client) == "PUBLIC"

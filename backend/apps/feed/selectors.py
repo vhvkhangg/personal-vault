@@ -9,7 +9,7 @@ from django.db.models import Count, Exists, F, IntegerField, OuterRef, QuerySet,
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from apps.feed.models import ITEM_COUNT, SAVED, SOURCE_NAME, Article, Item, Source
+from apps.feed.models import ITEM_COUNT, SAVED, SOURCE_NAME, Article, FetchState, Item, Source
 from apps.vault import selectors as vault
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name
@@ -60,6 +60,23 @@ def sources_to_fetch(source_ids: Sequence[UUID], *, mode: PrivacyMode) -> list[S
 def visible_source_ids(source_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[UUID]:
     sources = vault.visible(Source.objects.filter(pk__in=source_ids), mode=mode)
     return set(sources.values_list("pk", flat=True))
+
+
+def current_fetch_state(source: Source) -> FetchState | None:
+    """The stored fetch state only if it belongs to the source's current address."""
+    state: FetchState | None = getattr(source, "fetchstate", None)
+    if state is None or state.fetched_url != source.url:
+        return None
+    return state
+
+
+def live_address(source_id: UUID, *, mode: PrivacyMode) -> str | None:
+    """The address of a live source, or None when it is missing or in the trash."""
+    return (
+        vault.visible(Source.objects.filter(pk=source_id), mode=mode)
+        .values_list("url", flat=True)
+        .first()
+    )
 
 
 def stored_address(source_id: UUID, *, mode: PrivacyMode) -> str | None:

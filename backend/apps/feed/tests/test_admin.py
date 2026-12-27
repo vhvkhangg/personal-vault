@@ -308,12 +308,22 @@ def test_admin_lists_hide_items_of_a_moved_source_until_address_is_put_back(owne
     items_html = owner.get(ITEMS).content.decode()
     assert "Bài trang cũ" not in items_html
     assert "0 bài mới." in items_html
-    source_list = owner.get(SOURCES).context["cl"].result_list
+    source_page = owner.get(SOURCES)
+    source_list = source_page.context["cl"].result_list
     assert [row.item_count for row in source_list] == [0]
+    source_html = source_page.content.decode()
+    assert "1 bài mới" not in source_html
+    assert "15/12/2026" not in source_html
+    assert source_html.count("Chưa lấy") >= 2
+    change_html = owner.get(f"{SOURCES}{feed.pk}/change/").content.decode()
+    assert "1 bài mới" not in change_html
+    assert change_html.count("Chưa lấy") >= 2
 
     services.update_source(feed.pk, mode=PRIVATE, now=T0, changes={"url": old_url})
     assert "Bài trang cũ" in owner.get(ITEMS).content.decode()
-    assert [row.item_count for row in owner.get(SOURCES).context["cl"].result_list] == [1]
+    restored_page = owner.get(SOURCES)
+    assert [row.item_count for row in restored_page.context["cl"].result_list] == [1]
+    assert "1 bài mới" in restored_page.content.decode()
 
 
 def test_article_add_form_strips_vnexpress_link_shows_new_help_and_item_opens_short_link(

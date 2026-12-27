@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from datetime import timedelta
 from urllib.parse import urljoin, urlsplit
 
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
@@ -32,6 +33,9 @@ from shared.privacy import (
 )
 
 PASSIVE_HEADER = "X-PV-Passive"
+IDLE_HEADER = "X-PV-Idle"
+MAX_IDLE_SECONDS = int(selectors.IDLE_TIMEOUT.total_seconds())
+_MAX_IDLE_DIGITS = len(str(MAX_IDLE_SECONDS))
 API_PATH = "/api/"
 NSFW_PATH = "/api/nsfw/"
 # The one answer (403) of the NSFW section without the PIN, whatever was asked.
@@ -43,6 +47,17 @@ PASSIVE_VIEWS = frozenset(
     for name in ("privacy_status", "media_small")
 )
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)  # a UUID
+
+
+def _idle_seconds(request: HttpRequest) -> int:
+    raw = request.headers.get(IDLE_HEADER)
+    if not raw or not (raw.isascii() and raw.isdigit()):
+        return 0
+    stripped = raw.lstrip("0") or "0"
+    if len(stripped) > _MAX_IDLE_DIGITS:
+        return 0
+    seconds = int(stripped)
+    return seconds if seconds <= MAX_IDLE_SECONDS else 0
 
 
 def _is_passive(request: HttpRequest) -> bool:
@@ -102,7 +117,7 @@ class PrivacyModeMiddleware:
             session_mode = selectors.privacy_mode(request.session, now=now)
         if session_mode is PrivacyMode.PRIVATE:
             if not _is_passive(request):
-                services.touch(request.session, now=now)
+                services.touch(request.session, now=now - timedelta(seconds=_idle_seconds(request)))
         else:
             services.lock(request.session)  # drop expired or stale keys
 

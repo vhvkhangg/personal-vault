@@ -289,18 +289,17 @@ def test_the_page_offers_only_entries_with_the_mark_of_the_collection() -> None:
     assert _offered(client, f"{LIST}add/") == {normal.pk, hidden.pk}  # the box is not set yet
 
 
-def test_only_the_page_of_a_new_collection_tells_the_marks_apart() -> None:
+def test_every_collection_page_marks_nsfw_entries_in_the_box() -> None:
     normal = make_fiction("Truyện D CANARY-PRIVATE")
     hidden = make_fiction("Truyện D CANARY-PRIVATE", nsfw=True)
     shelf = make_collection("Bộ CANARY-PRIVATE", nsfw=True)
     plain = "Truyện D CANARY-PRIVATE (Truyện)"
+    marked = "Truyện D CANARY-PRIVATE (Truyện, NSFW)"
     client = make_owner_client()
     assert _labels(client, f"{LIST}add/") == {normal.pk: plain}
     unlock(client)
-    assert _labels(client, f"{LIST}add/") == {
-        normal.pk: plain, hidden.pk: "Truyện D CANARY-PRIVATE (Truyện, NSFW)",
-    }  # fmt: skip
-    assert _labels(client, f"{LIST}{shelf.pk}/change/") == {hidden.pk: plain}
+    assert _labels(client, f"{LIST}add/") == {normal.pk: plain, hidden.pk: marked}
+    assert _labels(client, f"{LIST}{shelf.pk}/change/") == {hidden.pk: marked}
 
 
 @pytest.mark.parametrize("nsfw", MARKS)

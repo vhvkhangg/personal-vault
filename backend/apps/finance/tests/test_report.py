@@ -98,6 +98,7 @@ def test_share_is_rounded_half_up(part: int, whole: int, expected: str) -> None:
 @pytest.mark.django_db
 def test_wallets_use_opening_dates_month_boundaries_list_order_and_column_sums() -> None:
     jan = date(2027, 1, 1)
+    jan_clock = datetime(2027, 1, 2, tzinfo=UTC)
     cash = make_wallet("C tiền mặt", opened_on=NOV, opening_balance="1500")
     bank = make_wallet(
         "B ngân hàng", opened_on=TODAY, opening_balance="5000",
@@ -107,8 +108,10 @@ def test_wallets_use_opening_dates_month_boundaries_list_order_and_column_sums()
     settled = make_wallet("Đã dùng", opened_on=NOV, opening_balance="50")
     reserve = make_wallet("Còn dư", opened_on=NOV, opening_balance="100")
     earlier = make_wallet("A tiền mặt", opened_on=DEC, opening_balance="0")
-    end_of_month = make_wallet("Z cuối tháng", opened_on=date(2026, 12, 31), opening_balance="0")
-    make_wallet("Mở sau", opened_on=jan, opening_balance="1234")
+    end_of_month = make_wallet(
+        "Z cuối tháng", now=jan_clock, opened_on=date(2026, 12, 31), opening_balance="0"
+    )
+    make_wallet("Mở sau", now=jan_clock, opened_on=jan, opening_balance="1234")
     income = make_category("Thu", flow=CategoryFlow.INCOME)
     expense = make_category("Chi")
     book(cash, income, "300", occurred_on=date(2026, 11, 30))

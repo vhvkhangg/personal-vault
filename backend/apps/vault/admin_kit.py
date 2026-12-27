@@ -235,16 +235,23 @@ class EntryChoiceField(forms.ModelChoiceField):  # type: ignore[type-arg]
     """Pick an entry by its primary name (`__str__` is the id only). The caller passes a
     queryset from its selectors, so only entries this mode sees are offered."""
 
-    def label_from_instance(self, obj: Any) -> str:
+    def _entry_name(self, obj: Any) -> str:
         return getattr(obj, PRIMARY_NAME, None) or "—"
+
+    def label_from_instance(self, obj: Any) -> str:
+        name = self._entry_name(obj)
+        return f"{name} (NSFW)" if getattr(obj, "nsfw", False) else name
 
 
 class EntryKindChoiceField(EntryChoiceField):
     """Show an entry's primary name and kind in pickers shared across modules."""
 
     def label_from_instance(self, obj: Entry) -> str:
-        name = super().label_from_instance(obj)
-        return f"{name} ({selectors.kind_label(obj.kind)})"
+        name = self._entry_name(obj)
+        parts = [selectors.kind_label(obj.kind)]
+        if obj.nsfw:
+            parts.append("NSFW")
+        return f"{name} ({', '.join(parts)})"
 
 
 class StaleFormMixin(_EntryAdminBase):

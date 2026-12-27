@@ -84,12 +84,12 @@ class SourceAdmin(EntryAdminMixin, SourceAdminBase):
 
     @admin.display(description="Lấy lần cuối")
     def checked(self, obj: Source) -> str:
-        state = getattr(obj, "fetchstate", None)
+        state = selectors.current_fetch_state(obj)
         return NEVER_FETCHED if state is None else _local_datetime(state.checked_at)
 
     @admin.display(description="Kết quả")
     def result(self, obj: Source) -> str:
-        state = getattr(obj, "fetchstate", None)
+        state = selectors.current_fetch_state(obj)
         if state is None:
             return NEVER_FETCHED
         return services.fetch_message(

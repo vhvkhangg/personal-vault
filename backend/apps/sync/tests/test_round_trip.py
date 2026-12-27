@@ -687,9 +687,9 @@ def test_opposite_duplicate_deletes_meet_as_conflicts_and_can_be_restored(
     machines, first, second = _two_machine_pair(keys, tmp_path, settings)
 
     # Laptop deletes second, desktop deletes first, before syncing.
-    finance.delete_duplicate_entry(second.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(second.pk, mode=PrivacyMode.PUBLIC)
     machines.on("desktop")
-    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
 
     machines.sync_both()  # desktop -> laptop
     machines.sync_both()  # laptop -> desktop (now on desktop)
@@ -731,9 +731,9 @@ def test_same_duplicate_delete_on_both_machines_syncs_without_conflict(
     machines, first, second = _two_machine_pair(keys, tmp_path, settings)
 
     # Both machines delete first before syncing.
-    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
     machines.on("desktop")
-    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
 
     machines.sync_both()
     machines.sync_both()
@@ -759,7 +759,7 @@ def test_single_machine_duplicate_delete_syncs_without_conflict(
     machines, first, second = _two_machine_pair(keys, tmp_path, settings)
 
     # Only laptop deletes first; desktop does nothing.
-    finance.delete_duplicate_entry(first.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(first.pk, mode=PrivacyMode.PUBLIC)
     machines.sync_both()  # laptop -> desktop
 
     assert not Conflict.objects.exists()
@@ -820,13 +820,13 @@ def test_opposite_deletes_of_marked_rows_brought_back_by_new_entry_raise_conflic
         a.pk,
         b.pk,
     }
-    finance.delete_duplicate_entry(a.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(a.pk, mode=PrivacyMode.PUBLIC)
     machines.on("laptop")
     assert set(LedgerEntry.objects.filter(not_duplicate=True).values_list("pk", flat=True)) == {
         a.pk,
         b.pk,
     }
-    finance.delete_duplicate_entry(b.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(b.pk, mode=PrivacyMode.PUBLIC)
 
     machines.sync_both()  # laptop -> desktop
     machines.sync_both()  # desktop -> laptop (now on laptop)
@@ -862,11 +862,11 @@ def test_four_day_chain_opposite_deletes_preserve_middle_rows_with_conflicts(
     machines, [d1, d3, d5, d7] = _two_machine_group(keys, tmp_path, settings, (1, 3, 5, 7))
 
     # Laptop deletes 7 then 5; desktop deletes 1 then 3.
-    finance.delete_duplicate_entry(d7.pk, mode=PrivacyMode.PUBLIC)
-    finance.delete_duplicate_entry(d5.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(d7.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(d5.pk, mode=PrivacyMode.PUBLIC)
     machines.on("desktop")
-    finance.delete_duplicate_entry(d1.pk, mode=PrivacyMode.PUBLIC)
-    finance.delete_duplicate_entry(d3.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(d1.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(d3.pk, mode=PrivacyMode.PUBLIC)
 
     machines.sync_both()  # desktop -> laptop
     machines.sync_both()  # laptop -> desktop (now on desktop)
@@ -902,10 +902,10 @@ def test_three_equal_rows_one_deleted_against_two_raises_conflicts_for_all_three
     machines, [e1, e2, e3] = _two_machine_group(keys, tmp_path, settings, (1, 1, 1))
 
     # Laptop deletes e2 then e3; desktop deletes e1.
-    finance.delete_duplicate_entry(e2.pk, mode=PrivacyMode.PUBLIC)
-    finance.delete_duplicate_entry(e3.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(e2.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(e3.pk, mode=PrivacyMode.PUBLIC)
     machines.on("desktop")
-    finance.delete_duplicate_entry(e1.pk, mode=PrivacyMode.PUBLIC)
+    finance.delete_ledger_entry(e1.pk, mode=PrivacyMode.PUBLIC)
 
     machines.sync_both()  # desktop -> laptop
     machines.sync_both()  # laptop -> desktop (now on desktop)
@@ -930,6 +930,82 @@ def test_three_equal_rows_one_deleted_against_two_raises_conflicts_for_all_three
     assert e1.pk in laptop_live
     assert {e2.pk, e3.pk} <= desktop_live
     assert all_ids - (desktop_live | laptop_live) == set()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_opposite_ordinary_admin_deletes_meet_as_conflicts_and_bulk_pair_delete_syncs_cleanly(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings
+) -> None:
+    from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+
+    from apps.finance.models import LedgerEntry
+    from tests.helpers import bulk_delete_token, delete_token, make_owner_client
+
+    machines, [a1, a2] = _two_machine_group(keys, tmp_path, settings, (1, 1))
+    # Laptop deletes a2 from the ordinary admin page; desktop deletes a1 from the ordinary page.
+    laptop_client = make_owner_client()
+    url_a2 = f"/admin/finance/ledgerentry/{a2.pk}/delete/"
+    assert (
+        laptop_client.post(
+            url_a2, {"post": "yes", **delete_token(laptop_client, url_a2)}
+        ).status_code
+        == 302
+    )
+    machines.on("desktop")
+    desktop_client = make_owner_client()
+    url_a1 = f"/admin/finance/ledgerentry/{a1.pk}/delete/"
+    assert (
+        desktop_client.post(
+            url_a1, {"post": "yes", **delete_token(desktop_client, url_a1)}
+        ).status_code
+        == 302
+    )
+
+    machines.sync_both()  # desktop -> laptop
+    machines.sync_both()  # laptop -> desktop (now on desktop)
+    assert set(
+        Conflict.objects.filter(entity="finance.ledgerentry", closed_at__isnull=True).values_list(
+            "entity_id", flat=True
+        )
+    ) == {a1.pk, a2.pk}
+    assert LedgerEntry.objects.filter(pk=a2.pk).exists()
+    machines.on("laptop")
+    assert LedgerEntry.objects.filter(pk=a1.pk).exists()
+
+    # Delete a fresh pair together in one admin bulk action on desktop -> both gone on laptop.
+    machines.on("desktop")
+    from datetime import date
+
+    from apps.finance.models import Category, Wallet
+    from apps.finance.tests.factories import book
+
+    wallet = Wallet.objects.get()
+    category = Category.objects.get(name__startswith="Cà phê đồng bộ")
+    b1 = book(wallet, category, "99000", occurred_on=date(2026, 12, 2))
+    b2 = book(wallet, category, "99000", occurred_on=date(2026, 12, 2))
+    selected = [b1.pk, b2.pk]
+    machines.sync_both()  # desktop -> laptop (now on laptop)
+    assert set(LedgerEntry.objects.filter(pk__in=selected).values_list("pk", flat=True)) == set(
+        selected
+    )
+    machines.on("desktop")
+    admin_list = "/admin/finance/ledgerentry/"
+    assert (
+        desktop_client.post(
+            admin_list,
+            {
+                "action": "delete_selected",
+                "post": "yes",
+                ACTION_CHECKBOX_NAME: selected,
+                **bulk_delete_token(desktop_client, admin_list, selected),
+            },
+        ).status_code
+        == 302
+    )
+    assert not LedgerEntry.objects.filter(pk__in=selected).exists()
+    machines.sync_both()  # desktop -> laptop (now on laptop)
+    assert not LedgerEntry.objects.filter(pk__in=selected).exists()
+    assert not Conflict.objects.filter(entity_id__in=selected, closed_at__isnull=True).exists()
 
 
 @pytest.mark.django_db

@@ -1,9 +1,9 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 
-from apps.finance import selectors, services
+from apps.finance import selectors, services, sync_checks
 from apps.finance.models import LedgerFlow, Wallet, WalletType
 from apps.finance.tests.factories import (
     MARK,
@@ -173,3 +173,61 @@ def test_writes_to_a_trashed_or_unknown_wallet_change_nothing() -> None:
         with pytest.raises(vault_selectors.EntryNotFound):
             services.update_wallet(identifier, mode=PUBLIC, now=NOW, changes={"closed": True})
     assert SyncChange.objects.count() == changes
+
+
+@pytest.mark.parametrize(
+    ("clock_utc", "today", "tomorrow"),
+    [
+        # 23:30 Vietnam time (16:30 UTC) on 2026-12-13
+        (datetime(2026, 12, 13, 16, 30, tzinfo=UTC), date(2026, 12, 13), date(2026, 12, 14)),
+        # 00:30 Vietnam time (17:30 UTC on Dec 13) -> already 2026-12-14 in Vietnam
+        (datetime(2026, 12, 13, 17, 30, tzinfo=UTC), date(2026, 12, 14), date(2026, 12, 15)),
+    ],
+)
+def test_wallet_opened_on_refuses_days_after_today_in_vietnam_time(
+    clock_utc: datetime, today: date, tomorrow: date
+) -> None:
+    assert services.WalletDateAfterToday.public_message == "Ngày bắt đầu không được sau hôm nay."
+    with pytest.raises(services.WalletDateAfterToday):
+        make_wallet("Ví tương lai", now=clock_utc, opened_on=tomorrow)
+    assert not Wallet.objects.exists()
+
+    wallet = make_wallet("Ví hôm nay", now=clock_utc, opened_on=today)
+    assert wallet.opened_on == today
+    before = SyncChange.objects.count()
+    with pytest.raises(services.WalletDateAfterToday):
+        services.update_wallet(
+            wallet.pk, mode=PRIVATE, now=clock_utc, changes={"opened_on": tomorrow}
+        )
+    assert SyncChange.objects.count() == before
+
+
+def test_wallet_received_with_future_date_allows_other_edits_and_unchanged_date() -> None:
+    future = date(2026, 12, 20)
+    later_future = date(2026, 12, 21)
+    wallet = make_wallet("Ví nhận")
+    Wallet.objects.filter(pk=wallet.pk).update(opened_on=future)
+    wallet.refresh_from_db()
+
+    # A received wallet is not checked against today.
+    sync_checks.check_received_wallet(wallet)
+
+    # Editing another field works whether opened_on is omitted or sent unchanged.
+    edited = services.update_wallet(
+        wallet.pk, mode=PRIVATE, now=NOW, changes={"note": f"Sửa {MARK}"}
+    )
+    assert (edited.opened_on, edited.note) == (future, f"Sửa {MARK}")
+    same_date = services.update_wallet(
+        wallet.pk, mode=PRIVATE, now=NOW, changes={"opened_on": future, "note": f"Giữ ngày {MARK}"}
+    )
+    assert (same_date.opened_on, same_date.note) == (future, f"Giữ ngày {MARK}")
+
+    # Moving opened_on to another future date is refused; moving to today passes.
+    with pytest.raises(services.WalletDateAfterToday):
+        services.update_wallet(
+            wallet.pk, mode=PRIVATE, now=NOW, changes={"opened_on": later_future}
+        )
+    moved_today = services.update_wallet(
+        wallet.pk, mode=PRIVATE, now=NOW, changes={"opened_on": date(2026, 12, 13)}
+    )
+    assert moved_today.opened_on == date(2026, 12, 13)

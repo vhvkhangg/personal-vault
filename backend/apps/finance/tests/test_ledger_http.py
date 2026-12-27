@@ -514,3 +514,92 @@ def test_ledger_markdown_exports_the_live_rows_in_order_without_the_pin() -> Non
     wallets = client.get("/api/export/wallets").content.decode()
     assert "| Số dư đầu | Số dư |" in wallets
     assert "3995000 VND" in wallets
+
+
+def test_same_currency_transfer_becoming_cross_currency_requires_to_amount_in_admin_and_api() -> (
+    None
+):
+    client = _ready()
+    vnd_from = make_wallet("Ví VND gửi", opened_on=START)
+    vnd_to = make_wallet("Ví VND nhận", opened_on=START)
+    usd = make_wallet("Ví USD", currency_id=currency_id("USD"), opened_on=START)
+    entry = services.create_ledger_entry(
+        mode=PRIVATE,
+        now=NOW,
+        flow=LedgerFlow.TRANSFER,
+        wallet_id=vnd_from.pk,
+        to_wallet_id=vnd_to.pk,
+        amount="1000000",
+        occurred_on=START,
+        note=MARK,
+    )
+
+    # API refuses without to_amount, saves with it.
+    before = SyncChange.objects.count()
+    refused_api = client.patch(
+        f"{LEDGER}/{entry.pk}",
+        {"wallet": str(usd.pk), "amount": "100.00"},
+        content_type=FORMAT,
+    )
+    assert refused_api.status_code == 400
+    assert refused_api.json() == {"detail": services.TransferAmountNeeded.public_message}
+    assert SyncChange.objects.count() == before
+
+    # Admin form leaves to_amount blank as shown -> refused, saved once entered.
+    change = f"{ADMIN}{entry.pk}/change/"
+    page = client.get(change)
+    assert page.context["adminform"].form["to_amount"].value() == ""
+    # Admin form: changing destination wallet from VND to USD with blank to_amount asks for it.
+    posted_dest = {
+        **change_token(client, change),
+        "flow": "transfer",
+        "wallet": vnd_from.pk,
+        "to_wallet": usd.pk,
+        "amount": "1000000",
+        "to_amount": "",
+        "occurred_on": START.isoformat(),
+        "note": MARK,
+    }
+    refused_dest = client.post(change, posted_dest)
+    assert refused_dest.status_code == 200
+    assert services.TransferAmountNeeded.public_message in (
+        refused_dest.context["adminform"].form.non_field_errors()
+    )
+    assert SyncChange.objects.count() == before
+
+    saved_dest = client.post(
+        change, change_token(client, change) | posted_dest | {"to_amount": "40.00"}
+    )
+    assert saved_dest.status_code == 302
+    entry.refresh_from_db()
+    assert (entry.wallet_id, entry.to_wallet_id, entry.amount, entry.to_amount) == (
+        vnd_from.pk,
+        usd.pk,
+        1000000,
+        4000,
+    )
+
+    # Restore to VND -> VND and verify changing source wallet to USD also requires to_amount.
+    services.update_ledger_entry(entry.pk, mode=PRIVATE, now=NOW, changes={"to_wallet": vnd_to.pk})
+    before = SyncChange.objects.count()
+    posted = {
+        **change_token(client, change),
+        "flow": "transfer",
+        "wallet": usd.pk,
+        "to_wallet": vnd_to.pk,
+        "amount": "100.00",
+        "to_amount": "",
+        "occurred_on": START.isoformat(),
+        "note": MARK,
+    }
+    refused_admin = client.post(change, posted)
+    assert refused_admin.status_code == 200
+    assert services.TransferAmountNeeded.public_message in (
+        refused_admin.context["adminform"].form.non_field_errors()
+    )
+    assert SyncChange.objects.count() == before
+
+    saved = client.post(change, change_token(client, change) | posted | {"to_amount": "2540000"})
+    assert saved.status_code == 302
+    entry.refresh_from_db()
+    assert (entry.wallet_id, entry.amount, entry.to_amount) == (usd.pk, 10000, 2540000)

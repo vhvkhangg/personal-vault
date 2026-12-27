@@ -22,7 +22,8 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
 {% if user.is_authenticated and request.privacy_mode == "PRIVATE" and not hide_idle_guard %}
 <script>
   (function () {
-    var idleMs = 10 * 60 * 1000 + 5000;
+    var idleLimitSec = 10 * 60;
+    var idleMs = idleLimitSec * 1000 + 5000;
     var pingEveryMs = 60 * 1000;
     var serverCheckMs = 15 * 1000;
     var lastInput = Date.now();
@@ -30,8 +31,13 @@ Overrides Django's admin/base_site.html (apps.users is listed before django.cont
     var pinPage = "{% url 'privacy-unlock' %}"{% if request.method == "GET" or answers_get %} + "?next=" + encodeURIComponent(window.location.pathname){% endif %};
     function leave() { window.location.replace(pinPage); }
     function ping() {
-      lastPing = Date.now();
-      fetch("{% url 'api:me' %}", { credentials: "same-origin" });
+      var now = Date.now();
+      lastPing = now;
+      var idle = Math.min(idleLimitSec, Math.max(0, Math.floor((now - lastInput) / 1000)));
+      fetch("{% url 'api:me' %}", {
+        credentials: "same-origin",
+        headers: { "X-PV-Idle": String(idle) }
+      });
     }
     // Ask the server (passively) whether PRIVATE still holds, so closing it in another tab,
     // expiry or logout also clear this tab.

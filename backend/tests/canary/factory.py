@@ -599,6 +599,8 @@ PRIVATE_FACEBOOK_ID = "1000999888777"
 # The same PRIVATE account's handle and link: the quick check probes paste them.
 PRIVATE_HANDLE = f"{CANARY}-handle"
 PRIVATE_LINK = f"https://example.com/@{CANARY}-link"
+# A PRIVATE YouTube /watch?v= link with capitals: quick check matches exact case only.
+PRIVATE_YOUTUBE_VIDEO = f"https://www.youtube.com/watch?v={CANARY}-AbC"
 
 
 def _accounts(fixtures: Fixtures) -> list[UUID]:
@@ -641,7 +643,13 @@ def _accounts(fixtures: Fixtures) -> list[UUID]:
                     if trashed
                     else f"synthetic-id-{number}{marker}"
                 ),
-                url=PRIVATE_LINK if clash else f"https://example.com/{number}{marker}",
+                url=(
+                    PRIVATE_LINK
+                    if clash
+                    else PRIVATE_YOUTUBE_VIDEO
+                    if platform == added_platform
+                    else f"https://example.com/{number}{marker}"
+                ),
             )
         account = create_account(
             mode=mode,

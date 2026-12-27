@@ -1624,6 +1624,8 @@ này" when the ring holds one, "trong thư mục" when every one the ring holds 
   reading a real `PV-Chia-khoa*.txt` as it denies Credential Manager (Claude's part, not the implementer's).
 - Known limits (2026-12-28): two machines given one name, where the second one already synced before any file of the first arrived: until Drive shows both identity files, its backups may push out one of the first one's
   copies of the same day; no record is lost. Failed deliveries on both machines and lost files on both at once: each shows a gap that asking cannot close.
+  A sync folder emptied after this machine sent: the first sync only writes the identity file and still answers "không có gì mới"; the next one (at most 15 minutes later) sends again.
+  A sync folder copied before Drive had brought every picture: the copy lacks those pictures; the old folder and the machine that added them still have them.
 - Known limits: Windows installed again with the old folder still in Drive cannot take back its old name and
   backups from the page yet (S8; the restore command does); a sync folder deleted for good, with no copy anywhere, has no
   button yet.

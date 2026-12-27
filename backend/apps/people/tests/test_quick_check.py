@@ -431,3 +431,184 @@ def test_quick_add_shows_the_specific_validation_message(
     })  # fmt: skip
     assert page.status_code == 200
     assert list(page.context["add_form"].non_field_errors()) == [error.public_message]
+
+
+@pytest.mark.django_db
+def test_video_links_are_distinct_and_channel_links_ignore_queries() -> None:
+    youtube = Platform.objects.get(name="YouTube")
+    facebook = Platform.objects.get(name="Facebook")
+    yt_video = make_account(
+        "Video YT", platform=youtube, handle="", url="https://www.youtube.com/watch?v=AbC123"
+    )
+    fb_video = make_account(
+        "Video FB", platform=facebook, handle="", url="https://www.facebook.com/watch/?v=AbC999"
+    )
+    yt_channel = make_account(
+        "Kênh YT", platform=youtube, handle="", url="https://www.youtube.com/channel/UCabc123"
+    )
+
+    # Same video twice matches; another video or case misses and fills neither handle nor id.
+    hit_yt = check_account(
+        "https://m.youtube.com/watch?v=AbC123&t=12s", mode=PUBLIC, platform_id=None
+    )
+    assert [(m.account_id, m.matched_by) for m in hit_yt.matches] == [
+        (yt_video.pk, selectors.MatchedBy.LINK)
+    ]
+
+    for other_url, expected_platform in (
+        ("https://www.youtube.com/watch?v=abc123", youtube.pk),
+        ("https://www.youtube.com/watch?v=XyZ789", youtube.pk),
+        ("https://www.facebook.com/watch/?v=abc999", facebook.pk),
+        ("https://www.facebook.com/watch/?v=111222", facebook.pk),
+    ):
+        missed = check_account(other_url, mode=PUBLIC, platform_id=None)
+        assert missed.matches == []
+        assert missed.prefill is not None
+        assert (
+            missed.prefill.platform_id,
+            missed.prefill.handle,
+            missed.prefill.external_id,
+        ) == (expected_platform, None, None)
+
+    hit_fb = check_account(
+        "https://m.facebook.com/watch?v=AbC999&ref=share", mode=PUBLIC, platform_id=None
+    )
+    assert [(m.account_id, m.matched_by) for m in hit_fb.matches] == [
+        (fb_video.pk, selectors.MatchedBy.LINK)
+    ]
+
+    hit_channel = check_account(
+        "https://www.youtube.com/channel/UCabc123?sub_confirmation=1",
+        mode=PUBLIC,
+        platform_id=None,
+    )
+    assert [(m.account_id, m.matched_by) for m in hit_channel.matches] == [
+        (yt_channel.pk, selectors.MatchedBy.LINK)
+    ]
+
+
+@pytest.mark.django_db
+def test_handle_and_id_matching_uses_unicode_nfc_casefold_and_hides_nsfw() -> None:
+    # Handles: Vietnamese and sharp-s in both directions, plus NFD input.
+    lower_handle = make_account("Kênh một", handle="đào")
+    upper_handle = make_account("Kênh hai", handle="Đức")
+    sharp_handle = make_account("Kênh ba", handle="Straße")
+    upper_ss_handle = make_account("Kênh bốn", handle="MASSE")
+
+    for query, expected_id in (
+        ("@Đào", lower_handle.pk),
+        ("@Đa\u0300o", lower_handle.pk),
+        ("@đức", upper_handle.pk),
+        ("@STRASSE", sharp_handle.pk),
+        ("@Maße", upper_ss_handle.pk),
+    ):
+        result = check_account(query, mode=PUBLIC, platform_id=None)
+        assert [(m.account_id, m.matched_by) for m in result.matches] == [
+            (expected_id, selectors.MatchedBy.HANDLE)
+        ], query
+
+    # External IDs: Vietnamese and sharp-s in both directions.
+    lower_id = make_account("ID một", handle="", external_id="đào-1")
+    upper_id = make_account("ID hai", handle="", external_id="Đức-2")
+    sharp_id = make_account("ID ba", handle="", external_id="Straße-3")
+    upper_ss_id = make_account("ID bốn", handle="", external_id="MASSE-4")
+
+    for query, expected_id in (
+        ("Đào-1", lower_id.pk),
+        ("đức-2", upper_id.pk),
+        ("STRASSE-3", sharp_id.pk),
+        ("Maße-4", upper_ss_id.pk),
+    ):
+        result = check_account(query, mode=PUBLIC, platform_id=None)
+        assert [(m.account_id, m.matched_by) for m in result.matches] == [
+            (expected_id, selectors.MatchedBy.ID)
+        ], query
+
+    # Hidden (NSFW) account matched by non-ASCII casefold handle or id gives only the fixed text.
+    make_account("Ẩn CANARY-PRIVATE", handle="hồng", external_id="Đỏ-9", nsfw=True)
+    make_account("Ẩn Đức CANARY-PRIVATE", handle="große", external_id="STRASSE-9", nsfw=True)
+    for query in ("@Hồng", "đỏ-9", "@GROSSE", "Straße-9"):
+        hidden = check_account(query, mode=PUBLIC, platform_id=None)
+        assert (hidden.matches, hidden.nsfw_exact, hidden.message, hidden.prefill) == (
+            [],
+            True,
+            NSFW_EXACT_MESSAGE,
+            None,
+        ), query
+
+
+@pytest.mark.django_db
+def test_hidden_link_flag_respects_chosen_platform_while_visible_links_always_match() -> None:
+    youtube = Platform.objects.get(name="YouTube")
+    facebook = Platform.objects.get(name="Facebook")
+    video_url = "https://www.youtube.com/watch?v=HidDen123"
+    client = make_owner_client()
+
+    # Baseline before the hidden account exists (Facebook chosen).
+    baseline_selector = check_account(video_url, mode=PUBLIC, platform_id=facebook.pk)
+    baseline_api = send(client, {"text": video_url, "platform": str(facebook.pk)}).json()
+
+    hidden = make_account(
+        "Video ẩn CANARY-PRIVATE", platform=youtube, handle="", url=video_url, nsfw=True
+    )
+
+    # Selector (PUBLIC): no platform or YouTube -> flag; Facebook -> identical to missing.
+    for chosen in (None, youtube.pk):
+        flagged = check_account(video_url, mode=PUBLIC, platform_id=chosen)
+        assert (flagged.matches, flagged.nsfw_exact, flagged.message, flagged.prefill) == (
+            [],
+            True,
+            NSFW_EXACT_MESSAGE,
+            None,
+        )
+    other_platform = check_account(video_url, mode=PUBLIC, platform_id=facebook.pk)
+    assert other_platform == baseline_selector
+    assert (other_platform.nsfw_exact, other_platform.message) == (False, None)
+
+    # API without PIN, and normal API with PIN: same PUBLIC rules; NSFW section lists it.
+    def post_section(body: dict[str, Any]) -> Any:
+        return client.post(
+            "/api/nsfw/accounts/check", data=json.dumps(body), content_type="application/json"
+        )
+
+    for pin_open in (False, True):
+        if pin_open:
+            unlock(client)
+        for body in ({"text": video_url}, {"text": video_url, "platform": str(youtube.pk)}):
+            flagged_api = send(client, body).json()
+            assert (
+                flagged_api["matches"],
+                flagged_api["nsfw_exact"],
+                flagged_api["message"],
+                flagged_api["prefill"],
+            ) == ([], True, NSFW_EXACT_MESSAGE, None)
+        other_api = send(client, {"text": video_url, "platform": str(facebook.pk)}).json()
+        assert other_api == baseline_api
+        if pin_open:
+            shown = post_section({"text": video_url, "platform": str(facebook.pk)}).json()
+            assert [(m["id"], m["matched_by"]) for m in shown["matches"]] == [
+                (str(hidden.pk), "link")
+            ]
+            assert (shown["nsfw_exact"], shown["prefill"]) == (False, None)
+
+    # A visible account with the same link still matches even when Facebook is chosen.
+    visible = make_account("Video công khai", platform=youtube, handle="", url=video_url)
+    for mode in (PUBLIC, PRIVATE):
+        found = check_account(video_url, mode=mode, platform_id=facebook.pk)
+        expected_ids = [visible.pk] if mode is PUBLIC else [visible.pk, hidden.pk]
+        assert {m.account_id for m in found.matches} == set(expected_ids)
+        assert all(m.matched_by is selectors.MatchedBy.LINK for m in found.matches)
+        assert (found.nsfw_exact, found.prefill) == (False, None)
+
+    client.post("/privacy/lock/")
+    for pin_open in (False, True):
+        if pin_open:
+            unlock(client)
+        public_visible = send(client, {"text": video_url, "platform": str(facebook.pk)}).json()
+        assert [(m["id"], m["matched_by"]) for m in public_visible["matches"]] == [
+            (str(visible.pk), "link")
+        ]
+        assert (public_visible["nsfw_exact"], public_visible["prefill"]) == (False, None)
+    private_visible = post_section({"text": video_url, "platform": str(facebook.pk)}).json()
+    assert {m["id"] for m in private_visible["matches"]} == {str(visible.pk), str(hidden.pk)}
+    assert (private_visible["nsfw_exact"], private_visible["prefill"]) == (False, None)

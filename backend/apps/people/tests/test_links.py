@@ -131,3 +131,38 @@ def test_read_extracts_external_id_only_on_known_platforms() -> None:
 
     tiktok = read("https://tiktok.com/@a?id=5")
     assert (tiktok.platform_id, tiktok.handle, tiktok.external_id) == (TIKTOK, "a", None)
+
+
+def test_watch_video_links_keep_case_sensitive_v_without_filling_handle_or_id() -> None:
+    yt_a = clean_link("https://www.youtube.com/watch?v=AbC123&t=42s")
+    yt_a_again = clean_link("https://m.youtube.com/watch?list=PL1&V=AbC123#frag")
+    yt_lower = clean_link("https://www.youtube.com/watch?v=abc123")
+    yt_b = clean_link("https://www.youtube.com/watch?v=XyZ789")
+    assert yt_a == yt_a_again == "youtube.com/watch?v=AbC123"
+    assert yt_a != yt_lower
+    assert yt_a != yt_b
+    assert yt_lower == "youtube.com/watch?v=abc123"
+
+    fb_a = clean_link("https://www.facebook.com/watch/?v=AbC123&ref=share")
+    fb_a_again = clean_link("https://m.facebook.com/watch?v=AbC123")
+    fb_lower = clean_link("https://www.facebook.com/watch/?v=abc123")
+    fb_b = clean_link("https://www.facebook.com/watch/?v=999")
+    assert fb_a == fb_a_again == "facebook.com/watch?v=AbC123"
+    assert fb_a != fb_lower
+    assert fb_a != fb_b
+
+    for pasted, platform in (
+        ("https://www.youtube.com/watch?v=AbC123", YOUTUBE),
+        ("https://www.facebook.com/watch/?v=123456", FACEBOOK),
+    ):
+        reading = read(pasted)
+        assert (reading.platform_id, reading.handle, reading.external_id) == (platform, None, None)
+
+    # Other YouTube paths (like /channel/UC...) still drop queries and match as one account.
+    assert clean_link("https://www.youtube.com/channel/UCabc123?sub_confirmation=1") == clean_link(
+        "https://youtube.com/channel/UCabc123"
+    )
+    # profile.php?id= keeps working as an account query.
+    assert clean_link("https://www.facebook.com/profile.php?id=111&sk=about") == (
+        "facebook.com/profile.php?id=111"
+    )

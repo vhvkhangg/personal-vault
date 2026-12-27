@@ -867,3 +867,27 @@ def test_wallet_checks_pages_list_column_and_prefilled_form_hide_nsfw(
         answers[5][1],
     )
     _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+@pytest.mark.django_db
+def test_ledger_currency_filter_hides_nsfw_and_unknown_code_shows_nothing(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    asks: list[Ask] = [
+        ("/admin/finance/ledgerentry/?currency=VND", None),
+        ("/admin/finance/ledgerentry/?currency=USD", None),
+        ("/admin/finance/ledgerentry/?currency=XXX", None),
+    ]
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+    assert answers[0][0] == 200
+    assert "Synthetic expense repeat" in answers[0][1]
+    assert answers[2][0] == 200
+    assert "Synthetic expense repeat" not in answers[2][1]
+    assert "0 giao dịch" in answers[2][1]
+    _check_same_without_hidden(owner, asks, answers, fixtures)

@@ -3,6 +3,7 @@ link, @handle, id or name already here? Hidden accounts answer only the fixed fl
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -74,6 +75,10 @@ class CheckResult:
         return None
 
 
+def _folded(text: str) -> str:
+    return unicodedata.normalize("NFC", text).casefold()
+
+
 def _seen(account_ids: Sequence[UUID], *, mode: PrivacyMode) -> set[UUID]:
     """The accounts this mode may see, live or in the trash."""
     accounts = Account.objects.filter(pk__in=account_ids)
@@ -137,23 +142,39 @@ def check_account(text: str, *, mode: PrivacyMode, platform_id: UUID | None = No
                 hidden_exact = True
 
     if reading.link is not None:
-        stored = Account.objects.exclude(url="").values_list("pk", "url")
-        consider(
-            [pk for pk, url in stored if links.clean_link(url) == reading.link], MatchedBy.LINK
-        )
+        stored = Account.objects.exclude(url="").values_list("pk", "url", "platform_id")
+        matched = [
+            (pk, acc_platform_id)
+            for pk, url, acc_platform_id in stored
+            if links.clean_link(url) == reading.link
+        ]
+        seen = _seen([pk for pk, _ in matched], mode=mode)
+        for pk, acc_platform_id in matched:
+            if pk in seen:
+                hits.setdefault(pk, MatchedBy.LINK)
+            elif platform_id is None or acc_platform_id == platform_id:
+                hidden_exact = True
     scope = (
         Account.objects.all() if platform is None else Account.objects.filter(platform_id=platform)
     )
-    # iexact: SQLite ignores case for ASCII letters only; handles and ids are ASCII on the
-    # seeded platforms (inference), and a non-ASCII one still matches as typed.
     if reading.handle is not None:
+        target = _folded(reading.handle)
+        stored_handles = scope.exclude(handle="").values_list("pk", "handle")
         consider(
-            list(scope.filter(handle__iexact=reading.handle).values_list("pk", flat=True)),
+            [pk for pk, handle in stored_handles if handle and _folded(handle) == target],
             MatchedBy.HANDLE,
         )
     if reading.external_id is not None:
-        same_id = scope.filter(external_id__iexact=reading.external_id)
-        consider(list(same_id.values_list("pk", flat=True)), MatchedBy.ID)
+        target = _folded(reading.external_id)
+        stored_ids = (
+            scope.exclude(external_id__isnull=True)
+            .exclude(external_id="")
+            .values_list("pk", "external_id")
+        )
+        consider(
+            [pk for pk, ext_id in stored_ids if ext_id and _folded(ext_id) == target],
+            MatchedBy.ID,
+        )
     nsfw_similar = False
     if reading.name is not None:
         names = vault.find_duplicates(

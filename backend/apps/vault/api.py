@@ -139,7 +139,9 @@ def empty_trash(request: HttpRequest) -> Status[None]:
 
 
 @trash_router.post(
-    "/{entry_id}/restore", response={200: EntryOut, 404: ErrorOut}, summary="Restore"
+    "/{entry_id}/restore",
+    response={200: EntryOut, 400: ErrorOut, 404: ErrorOut},
+    summary="Restore",
 )
 def restore_entry(request: HttpRequest, entry_id: UUID) -> Entry:
     return services.restore_entry(entry_id, mode=request_mode(request), now=services.clock.now())

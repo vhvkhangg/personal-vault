@@ -498,15 +498,18 @@ def _request(client: Client, probe: Probe, request: Request) -> Any:
             )
             request = replace(request, path=request.path.replace(ANSWER_ID, job_id))
     method = probe.endpoint[0].lower()
+    headers = dict(probe.headers)
     if method == "get":
-        return client.get(request.path)
+        return client.get(request.path, headers=headers)
     data = request.body or "{}"
     if probe.multipart_files:
         parts = json.loads(data)
         for field, name, content in probe.multipart_files:
             parts.setdefault(field, []).append(SimpleUploadedFile(name, content))
-        return getattr(client, method)(request.path, data=parts)
-    return getattr(client, method)(request.path, data=data, content_type="application/json")
+        return getattr(client, method)(request.path, data=parts, headers=headers)
+    return getattr(client, method)(
+        request.path, data=data, content_type="application/json", headers=headers
+    )
 
 
 def _scanned(probe: Probe, request: Request, response: HttpResponseBase) -> bytes:

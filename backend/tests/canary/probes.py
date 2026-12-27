@@ -47,6 +47,7 @@ from tests.canary.factory import (
     PRIVATE_FACEBOOK_ID,
     PRIVATE_HANDLE,
     PRIVATE_LINK,
+    PRIVATE_YOUTUBE_VIDEO,
     TRASHED_EXTERNAL_ID,
 )
 
@@ -91,6 +92,7 @@ class Probe:
     # (positive control), otherwise the scan proves nothing for it.
     returns_data: bool
     body: str | None = None  # JSON for unsafe methods; may contain NAME
+    headers: tuple[tuple[str, str], ...] = ()  # extra HTTP request headers
     multipart_files: tuple[tuple[str, str, bytes], ...] = ()  # field, filename, raw bytes
     # JSON keys left out of the "same answer with and without PRIVATE rows" check, with
     # the reason in a comment next to the probe. Everything else must stay identical.
@@ -318,9 +320,11 @@ PROBES = [
         Probe(
             endpoint=("GET", f"/api/media/{{media_id}}/{kind}"),
             path=f"/api/media/{ID}/{kind}",
+            headers=headers,
             returns_data=True,
         )
         for kind in ("file", "small")
+        for headers in ((), (("Sec-Fetch-Dest", "document"),))
     ),
     Probe(endpoint=("GET", "/api/entries"), path="/api/entries", returns_data=True),
     Probe(
@@ -1042,12 +1046,23 @@ PROBES = [
         for body in (
             '{"text": "' + NAME + '"}',
             json.dumps({"text": f"@{PRIVATE_HANDLE}"}),
+            json.dumps({"text": f"@{PRIVATE_HANDLE.lower()}"}),
             json.dumps({"text": PRIVATE_LINK}),
+            json.dumps({"text": PRIVATE_YOUTUBE_VIDEO}),
             json.dumps({"text": f"https://www.facebook.com/profile.php?id={PRIVATE_FACEBOOK_ID}"}),
             json.dumps({"text": PRIVATE_EXTERNAL_ID}),
+            json.dumps({"text": PRIVATE_EXTERNAL_ID.lower()}),
             json.dumps({"text": TRASHED_EXTERNAL_ID}),  # a hidden account in the trash
             json.dumps({"text": f"@{PRIVATE_HANDLE}", "platform": TIKTOK_ID}),  # on a platform
         )
+    ),
+    Probe(
+        endpoint=("POST", "/api/accounts/check"),
+        path="/api/accounts/check",
+        body='{"text": "https://www.youtube.com/watch?v=AbC123"}',
+        returns_data=False,
+        differential=True,
+        echoes_input=True,
     ),
     Probe(
         endpoint=("POST", "/api/accounts/check"),

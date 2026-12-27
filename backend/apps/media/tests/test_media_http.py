@@ -196,3 +196,65 @@ def test_loading_thumbnail_does_not_extend_private_mode(
     assert owner.get(url).status_code == 200
     clock.current += timedelta(minutes=2)
     assert owner.get(url).status_code == 403
+
+
+@pytest.mark.parametrize("kind", ["file", "small"])
+def test_private_document_navigation_redirects_to_admin_before_reading_bytes(
+    drive: Path, kind: str
+) -> None:
+    owner = make_owner_client()
+    normal_entry = make_fiction("Synthetic normal picture entry")
+    hidden_entry = make_fiction("Synthetic hidden CANARY-PRIVATE entry", nsfw=True)
+    [normal] = services.add_media(
+        normal_entry.pk, mode=PrivacyMode.PRIVATE, files=[upload()], now=T0
+    )
+    [hidden] = services.add_media(
+        hidden_entry.pk, mode=PrivacyMode.PRIVATE, files=[upload(data=private_picture())], now=T0
+    )
+    missing_id = uuid4()
+
+    # Without the PIN: nothing changes on /api/media/ for any Sec-Fetch-Dest value.
+    for headers in (
+        {},
+        {"Sec-Fetch-Dest": "document"},
+        {"Sec-Fetch-Dest": "image"},
+        {"Sec-Fetch-Dest": "empty"},
+    ):
+        assert owner.get(f"{URL}/{normal.pk}/{kind}", headers=headers).status_code == 200
+        assert owner.get(f"{URL}/{hidden.pk}/{kind}", headers=headers).status_code == 404
+        assert owner.get(f"{URL}/{missing_id}/{kind}", headers=headers).status_code == 404
+        assert owner.get(f"{SECTION_URL}/{hidden.pk}/{kind}", headers=headers).status_code == 403
+
+    # With the PIN: /api/media/ (PUBLIC) still serves bytes; /api/nsfw/media/ (PRIVATE) redirects
+    # document requests to the admin page before any byte is read.
+    unlock(owner)
+    assert (
+        owner.get(f"{URL}/{normal.pk}/{kind}", headers={"Sec-Fetch-Dest": "document"}).status_code
+        == 200
+    )
+    assert (
+        owner.get(f"{URL}/{hidden.pk}/{kind}", headers={"Sec-Fetch-Dest": "document"}).status_code
+        == 404
+    )
+
+    for headers in ({}, {"Sec-Fetch-Dest": "image"}, {"Sec-Fetch-Dest": "empty"}):
+        assert owner.get(f"{SECTION_URL}/{normal.pk}/{kind}", headers=headers).status_code == 200
+        assert owner.get(f"{SECTION_URL}/{hidden.pk}/{kind}", headers=headers).status_code == 200
+
+    # Delete the sealed files and local copies so any attempt to read bytes would fail 404.
+    (drive / services.original_path(hidden)).unlink()
+    (drive / services.small_path(hidden)).unlink()
+    drop_copies()
+
+    for image in (normal, hidden):
+        redirected = owner.get(
+            f"{SECTION_URL}/{image.pk}/{kind}", headers={"Sec-Fetch-Dest": "document"}
+        )
+        assert redirected.status_code == 302
+        assert redirected["Location"] == f"/admin/media/media/{image.pk}/change/"
+    assert (
+        owner.get(
+            f"{SECTION_URL}/{missing_id}/{kind}", headers={"Sec-Fetch-Dest": "document"}
+        ).status_code
+        == 404
+    )

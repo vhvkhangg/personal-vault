@@ -44,7 +44,7 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
             )
         )
         body = ""
-    return CheckedRow(NoteValues(entry, body), errors, entry.names)
+    return CheckedRow(NoteValues(entry, body), errors, entry.names, tuple(entry.tags))
 
 
 def write(values: object, *, mode: PrivacyMode, now: datetime, context: ImportContext) -> UUID:

@@ -19,7 +19,14 @@ from apps.vault import services as vault
 from apps.vault.models import SyncChange
 from apps.vault.tests.factories import force_nsfw
 from shared.ids import new_id
-from tests.helpers import change_token, delete_token, form_token, make_owner_client, unlock
+from tests.helpers import (
+    FakeClock,
+    change_token,
+    delete_token,
+    form_token,
+    make_owner_client,
+    unlock,
+)
 
 pytestmark = pytest.mark.django_db
 FORMAT = "application/json"
@@ -480,3 +487,92 @@ def test_create_wallet_refuses_unknown_keys() -> None:
         refused = client.post("/api/wallets", {**_wallet_payload(), key: True}, content_type=FORMAT)
         assert refused.status_code == 422
     assert not Wallet.objects.exists()
+
+
+def test_wallet_future_opened_on_refused_and_received_future_wallet_edits_other_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(vault, "clock", FakeClock(NOW))  # 2026-12-13 in Vietnam
+    client = _admin()
+    tomorrow = "2026-12-14"
+    future = date(2026, 12, 20)
+
+    # API create and patch refuse tomorrow with 400.
+    bad_create = client.post(
+        "/api/wallets", {**_wallet_payload(), "opened_on": tomorrow}, content_type=FORMAT
+    )
+    assert bad_create.status_code == 400
+    assert bad_create.json() == {"detail": services.WalletDateAfterToday.public_message}
+    assert not Wallet.objects.exists()
+
+    # Admin add refuses tomorrow on opened_on.
+    add_url = "/admin/finance/wallet/add/"
+    add_bad = client.post(
+        add_url,
+        {
+            "name": f"Ví sau {MARK}",
+            "wallet_type": "cash",
+            "currency": currency_id("VND"),
+            "opening_balance_text": "0",
+            "opened_on": tomorrow,
+        },
+    )
+    assert add_bad.status_code == 200
+    assert add_bad.context["adminform"].form.errors["opened_on"] == [
+        services.WalletDateAfterToday.public_message
+    ]
+    assert not Wallet.objects.exists()
+
+    wallet = make_wallet("Ví kiểm tra", opened_on=date(2026, 12, 13))
+    bad_patch = client.patch(
+        f"/api/wallets/{wallet.pk}", {"opened_on": tomorrow}, content_type=FORMAT
+    )
+    assert bad_patch.status_code == 400
+    assert bad_patch.json() == {"detail": services.WalletDateAfterToday.public_message}
+
+    change_url = f"/admin/finance/wallet/{wallet.pk}/change/"
+    change_bad = client.post(
+        change_url,
+        {
+            **change_token(client, change_url),
+            "wallet_type": "cash",
+            "opening_balance_text": "1500000",
+            "opened_on": tomorrow,
+            "note": wallet.note,
+        },
+    )
+    assert change_bad.status_code == 200
+    assert change_bad.context["adminform"].form.errors["opened_on"] == [
+        services.WalletDateAfterToday.public_message
+    ]
+
+    # Simulate a wallet received from sync with a future opened_on.
+    Wallet.objects.filter(pk=wallet.pk).update(opened_on=future)
+    # Admin change form posts the future date unchanged while changing note -> allowed.
+    saved_admin = client.post(
+        change_url,
+        {
+            **change_token(client, change_url),
+            "wallet_type": "cash",
+            "opening_balance_text": "1500000",
+            "opened_on": future.isoformat(),
+            "note": f"Sửa admin {MARK}",
+        },
+    )
+    assert saved_admin.status_code == 302
+    wallet.refresh_from_db()
+    assert (wallet.opened_on, wallet.note) == (future, f"Sửa admin {MARK}")
+
+    # API patch with another field (date unchanged) passes; another future date is refused 400.
+    ok_api = client.patch(
+        f"/api/wallets/{wallet.pk}",
+        {"opened_on": future.isoformat(), "note": f"Sửa API {MARK}"},
+        content_type=FORMAT,
+    )
+    assert ok_api.status_code == 200
+    assert ok_api.json()["note"] == f"Sửa API {MARK}"
+    also_bad = client.patch(
+        f"/api/wallets/{wallet.pk}", {"opened_on": "2026-12-21"}, content_type=FORMAT
+    )
+    assert also_bad.status_code == 400
+    assert also_bad.json() == {"detail": services.WalletDateAfterToday.public_message}

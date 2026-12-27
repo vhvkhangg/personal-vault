@@ -33,6 +33,7 @@ from apps.film import selectors as film_reads
 from apps.film import services as film
 from apps.film.tests.factories import make_film
 from apps.finance import services as finance
+from apps.finance.tests.factories import NOW as FINANCE_NOW
 from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.people import services as people
 from apps.people.models import CreditRole
@@ -644,7 +645,7 @@ def test_error_report_messages_addresses_and_logs_hold_no_value(
     update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"review": f"Cũ {CANARY}"})
     desktop.back_up()
     finance.update_wallet(
-        wallet.pk, mode=PRIVATE, now=LATER, changes={"opened_on": date(2026, 12, 1)}
+        wallet.pk, mode=PRIVATE, now=FINANCE_NOW, changes={"opened_on": date(2026, 12, 1)}
     )
     book(wallet, make_category("Ăn"), "10000", occurred_on=date(2026, 12, 5))
     update_fiction(story.pk, mode=PRIVATE, now=LATER, changes={"review": "Mới"})

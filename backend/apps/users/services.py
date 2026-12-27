@@ -239,7 +239,11 @@ def unlock(session: Session, *, pin: str, now: datetime) -> None:
 
 
 def touch(session: Session, *, now: datetime) -> None:
-    """Record a user action, which keeps PRIVATE open for another 10 minutes."""
+    """Record a user action, which keeps PRIVATE open for another 10 minutes; never moves
+    the recorded time back."""
+    current = selectors.last_action(session)
+    if current is not None and now <= current:
+        return
     session[LAST_ACTION_KEY] = now.isoformat()
 
 

@@ -47,6 +47,8 @@ def check_edited_category(edit: Edit[Category]) -> None:
 
 def check_edited_wallet(edit: Edit[Wallet]) -> None:
     wallet, current = edit.row, selectors.stored_wallet(edit.row.pk)
+    if current is None or wallet.opened_on != current.opened_on:
+        services.check_opened_on(wallet.opened_on, now=edit.now)
     if current is not None:
         services.check_wallet_entry_guards(
             current, currency_id=wallet.currency_id, opened_on=wallet.opened_on

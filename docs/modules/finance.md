@@ -524,7 +524,8 @@ No write needs the PIN; ids resolve through the selectors (a trashed or missing 
   turns a transfer into Chi sends `category` and `to_wallet: null`, `to_amount: null`
   too); on a transfer between wallets of one currency a `to_amount` not given follows
   `amount` (it is not the owner's figure there); a `wallet` (or `to_wallet`) of another
-  currency needs its amount given again (`LedgerAmountNeeded`); an explicit null `occurred_on` is refused; an empty change
+  currency needs its amount given again (`LedgerAmountNeeded`; `TransferAmountNeeded` when a transfer
+  goes from one currency to two); an explicit null `occurred_on` is refused; an empty change
   writes nothing; through `save_record`.
 - `delete_ledger_entry(entry_id, *, mode)`: for good (records have no trash), through
   `delete_record`.
@@ -674,10 +675,7 @@ forward and back to zero.
   (brief §6.2). Import of bank statements: Phase 7 import.
 - Searching notes, tags on entries, a payee field, a running balance per row,
   receipts (media, Phase 7): when the owner asks.
-- Wording nits left by review: changing Đến ví to a wallet of another currency with
-  Số tiền nhận left empty answers `LedgerAmountNeeded` ("nhập lại số tiền"), where
-  `TransferAmountNeeded` would point at the right field; the canary's expense notes are
-  identical, so the scan cannot tell trashed-wallet rows apart (unit tests
+- A nit left by review: the canary's expense notes are identical, so the scan cannot tell trashed-wallet rows apart (unit tests
   cover it).
 
 Decisions (owner, 2026-12-13): "Giao dịch" on screen; across currencies the owner types

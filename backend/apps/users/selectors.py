@@ -42,6 +42,10 @@ def _read_time(session: Mapping[str, object], key: str) -> datetime | None:
     return parsed if parsed.tzinfo is not None else None
 
 
+def last_action(session: Mapping[str, object]) -> datetime | None:
+    return _read_time(session, LAST_ACTION_KEY)
+
+
 def with_own_action(
     stored: Mapping[str, object], own: Mapping[str, object]
 ) -> Mapping[str, object]:

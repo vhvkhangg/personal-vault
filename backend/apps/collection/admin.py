@@ -166,18 +166,14 @@ class ItemFormSet(ItemFormSetBase):
     @cached_property
     def entry_choices(self) -> list[tuple[UUID, str]]:
         field = cast("ItemEntryChoiceField", ItemForm.base_fields["entry"])
-        # The box on the page of a new collection can still change, so it offers both marks,
-        # and says which entries are NSFW: two can have the same name and kind.
+        # The box on the page of a new collection can still change, so it offers both marks.
         adding = self.instance._state.adding
-        choices = []
-        for entry in selectors.addable_entries(
-            mode=self.mode, nsfw=None if adding else self.instance.nsfw
-        ):
-            label = field.label_from_instance(entry)
-            if adding and entry.nsfw:
-                label = f"{label.removesuffix(')')}, NSFW)"
-            choices.append((entry.pk, label))
-        return choices
+        return [
+            (entry.pk, field.label_from_instance(entry))
+            for entry in selectors.addable_entries(
+                mode=self.mode, nsfw=None if adding else self.instance.nsfw
+            )
+        ]
 
     @cached_property
     def old_ranks(self) -> dict[UUID, int]:

@@ -1,13 +1,14 @@
 from uuid import UUID
 
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.urls import reverse
 from ninja import File, Form, Router, Status, UploadedFile
 
 from apps.media import selectors, services
 from apps.media.models import ContentType, Media
 from apps.media.schemas import MediaErrorOut, MediaOut, MediaPatch
 from apps.vault.schemas import ErrorOut
-from shared.privacy import request_mode
+from shared.privacy import PrivacyMode, request_mode
 
 router = Router(tags=["media"])
 EXTENSIONS = {
@@ -47,7 +48,14 @@ def delete_media(request: HttpRequest, media_id: UUID) -> Status[None]:
 
 
 def _picture_response(request: HttpRequest, media_id: UUID, *, small: bool) -> HttpResponse:
-    picture = services.read_picture(media_id, mode=request_mode(request), small=small)
+    mode = request_mode(request)
+    if (
+        mode is PrivacyMode.PRIVATE
+        and (request.headers.get("Sec-Fetch-Dest") or "").strip().lower() == "document"
+    ):
+        selectors.get_media(media_id, mode=mode)
+        return HttpResponseRedirect(reverse("admin:media_media_change", args=[media_id]))
+    picture = services.read_picture(media_id, mode=mode, small=small)
     response = HttpResponse(picture.data, content_type=picture.content_type)
     filename = f"{media_id}.{EXTENSIONS[ContentType(picture.content_type)]}"
     response["Content-Disposition"] = f'inline; filename="{filename}"'

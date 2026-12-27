@@ -123,7 +123,8 @@ NOT_WRITES = {
     "clean_body": "a check", "check_tag_choice": "a check",
     "check_link_change": "a check", "holder_changes": "a check", "source_changes": "a check",
     "refuse_clash": "a check", "refuse_second_me": "a check", "check_new_rank": "a check",
-    "clean_url": "a check", "check_source_url": "a check", "check_article_url": "a check",
+    "clean_url": "a check", "check_source_url": "a check", "check_source_restore": "a check",
+    "check_article_url": "a check",
     "clean_summary": "a check", "fetch_message": "formats a result",
     "fetch_sources": "writes local fetch results only",
     "clean_description": "a check", "check_item_entry": "a check",
@@ -361,7 +362,7 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ('create_ledger_entry', lambda: put('ledger_dup', finance.create_ledger_entry(
             mode=PRIVATE, now=T0, flow=LedgerFlow.EXPENSE, wallet_id=ctx['wallet'].pk,
             category_id=ctx['category'].pk, amount='2', note='Chi trùng CANARY-PRIVATE'))),
-        ('delete_duplicate_entry', lambda: finance.delete_duplicate_entry(
+        ('delete_ledger_entry', lambda: finance.delete_ledger_entry(
             ctx['ledger_dup'].pk, mode=PRIVATE)),
         ('mark_not_duplicates', lambda: finance.mark_not_duplicates(
             [ctx['ledger'].pk], mode=PRIVATE)),

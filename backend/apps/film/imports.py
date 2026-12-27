@@ -75,7 +75,7 @@ def check(cells: Mapping[str, Cell], *, mode: PrivacyMode, context: ImportContex
         source,
         credits,
     )
-    references = (source,) if source is not None else ()
+    references = (*((source,) if source is not None else ()), *common.entry.tags)
     return CheckedRow(values, errors, common.entry.names, references)
 
 

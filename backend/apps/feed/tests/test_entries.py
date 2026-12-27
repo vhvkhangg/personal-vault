@@ -103,6 +103,35 @@ def test_live_sources_use_exact_addresses_and_hide_private_match_details() -> No
 
 
 @pytest.mark.django_db
+def test_restoring_a_trashed_source_refuses_a_used_address_and_allows_a_free_one() -> None:
+    first = source(url=FEED_URL)
+    vault.trash_entry(first.pk, mode=PRIVATE, now=T0)
+    # Address is free -> restore succeeds.
+    vault.restore_entry(first.pk, mode=PUBLIC, now=T0 + timedelta(seconds=1))
+    first.refresh_from_db()
+    assert first.deleted_at is None
+
+    # Trash again and add a live source with the same address -> restore refused, nothing written.
+    vault.trash_entry(first.pk, mode=PRIVATE, now=T0 + timedelta(seconds=2))
+    replacement = source(url=FEED_URL, name="Nguồn thay thế")
+    before = SyncChange.objects.count()
+    with pytest.raises(services.SourceExists) as error:
+        vault.restore_entry(first.pk, mode=PUBLIC, now=T0 + timedelta(seconds=3))
+    assert error.value.public_message == "Đã có nguồn tin với địa chỉ này."
+    first.refresh_from_db()
+    assert first.deleted_at is not None
+    assert SyncChange.objects.count() == before
+
+    # Other kinds (e.g. Article) still restore without touching the feed source guard.
+    saved = article()
+    vault.trash_entry(saved.pk, mode=PRIVATE, now=T0 + timedelta(seconds=4))
+    vault.restore_entry(saved.pk, mode=PUBLIC, now=T0 + timedelta(seconds=5))
+    saved.refresh_from_db()
+    assert saved.deleted_at is None
+    assert replacement.url == FEED_URL
+
+
+@pytest.mark.django_db
 @pytest.mark.parametrize("kind", ["source", "article"])
 def test_feed_entries_cannot_be_nsfw(kind: str) -> None:
     row = source() if kind == "source" else article()

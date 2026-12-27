@@ -3,8 +3,10 @@
 import base64
 import json
 import logging
+from collections.abc import Collection
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -16,7 +18,7 @@ from apps.knowledge.models import Note
 from apps.people.models import Credit
 from apps.vault import selectors as reads
 from apps.vault import services as vault
-from apps.vault.models import EntryName
+from apps.vault.models import EntryName, NameLanguage
 from apps.vault.services import clock
 from shared.privacy import PrivacyMode
 from tests.helpers import PIN, make_owner_client, unlock
@@ -584,3 +586,44 @@ def test_import_page_and_template_include_runs_column_after_progress(
     assert f'<th scope="row">{heading}</th>' in page
     assert how in page
     assert "2019; 03/2024 → 05/2024" in page
+
+
+def test_entry_marked_nsfw_mid_preview_is_omitted_and_confirm_shows_new_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    story = make_fiction("Tên ẩn CANARY-PRIVATE")
+    vault.add_name(
+        story.pk,
+        mode=PrivacyMode.PRIVATE,
+        text="Tên khớp thử",
+        language=NameLanguage.VI,
+        primary=False,
+        now=clock.now(),
+    )
+    public_owner = make_owner_client()  # PUBLIC mode: PIN closed
+    real_names = reads.dedup_primary_names
+    flipped = False
+
+    def mark_before_names(entry_ids: Collection[UUID], *, mode: PrivacyMode) -> dict[UUID, str]:
+        nonlocal flipped
+        if not flipped:
+            flipped = True
+            vault.set_nsfw(story.pk, mode=PrivacyMode.PRIVATE, nsfw=True, now=clock.now())
+        return real_names(entry_ids, mode=mode)
+
+    monkeypatch.setattr(reads, "dedup_primary_names", mark_before_names)
+    data = json.dumps([{"Tên": "Tên khớp thử"}], ensure_ascii=False).encode()
+    shown = upload(public_owner, data, "match.json")
+    assert flipped
+    html = shown.content.decode()
+    assert "CANARY-PRIVATE" not in html
+    assert str(story.pk) not in html
+    assert shown.context["preview"].rows[0].matches == []
+
+    # Pressing "Nhập" refuses and shows a fresh preview with the NSFW dedup notice.
+    again = confirm(public_owner, shown, [1])
+    assert Fiction.objects.count() == 1
+    refreshed = again.content.decode()
+    assert "Dữ liệu đã đổi từ lúc xem trước" in refreshed
+    assert reads.NSFW_EXACT_MESSAGE in refreshed
+    assert "CANARY-PRIVATE" not in refreshed

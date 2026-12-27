@@ -6,9 +6,9 @@ session-start hook prints it every time.
 
 ## Now
 - **The owner's list of 2026-12-27** (`docs/plans/before-ui.md`): everything not tied to the UI, Phase 10's modules included, before
-  Phase 9. Every question is answered. Step 1 (`remove-1-films.md`, `remove-2-people.md`): approved (2026-12-27), planned; its `/implement` waits for the next line.
-- **Codex read the whole code** (sync, privacy, money, harness; 2026-12-27) before its account ends on 2026-12-29. Of its 26 findings outside the harness 17 hold: the five of sync,
-  backup and restore are done (2026-12-28); the rest is `fix-2-money-privacy.md`, **before** that first step's `/implement`. The others are known limits in the specs or did not hold.
+  Phase 9. Every question is answered. Step 1 (`remove-1-films.md`, `remove-2-people.md`): approved (2026-12-27), planned; its `/implement` is next.
+- **Codex read the whole code** (sync, privacy, money, harness; 2026-12-27) before its account ends on 2026-12-29. Of its 26 findings outside the harness 17 held and are fixed
+  (2026-12-28); the others are known limits in the specs or did not hold.
 - **Backup, sync and restore** (S1–S10) and the ideas to have before real data are done (2026-12-26; specs in `docs/modules/`). Left: sample files (A9) just before real use.
 - **No real use and no data before the whole project is done**, backend to frontend (owner, 2026-12-24; `PROJECT-BRIEF.md` §11). Rare bugs: `workflow.md` → Review protocol.
 - **Phase 9 (UI) waits until the owner says so**; there is no hurry. Phase 5 slice 10 (real run) waits for the owner actions below.

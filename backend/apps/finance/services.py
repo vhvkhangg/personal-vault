@@ -61,6 +61,10 @@ class InvalidWalletDate(vault_reads.VaultError):
     public_message = WALLET_DATE_RANGE_MESSAGE
 
 
+class WalletDateAfterToday(vault_reads.VaultError):
+    public_message = "Ngày bắt đầu không được sau hôm nay."
+
+
 class InvalidWalletAmount(vault_reads.VaultError):
     public_message = (
         "Số tiền chỉ gồm chữ số, dấu trừ nếu âm và dấu chấm trước phần lẻ, "
@@ -208,7 +212,7 @@ def check_opening_balance(value: object, *, currency: Currency) -> int:
         raise FinanceAmountOutOfRange from None
 
 
-def check_opened_on(value: object) -> date:
+def check_opened_on(value: object, *, now: datetime) -> date:
     """Validate a supplied opening date for both the write service and admin."""
     if (
         not isinstance(value, date)
@@ -216,11 +220,13 @@ def check_opened_on(value: object) -> date:
         or not FIRST_OPENED_ON <= value <= LAST_OPENED_ON
     ):
         raise InvalidWalletDate
+    if value > timezone.localdate(now):
+        raise WalletDateAfterToday
     return value
 
 
 def _opened_on_or_today(value: object, *, now: datetime) -> date:
-    return check_opened_on(timezone.localdate(now) if value is None else value)
+    return check_opened_on(timezone.localdate(now) if value is None else value, now=now)
 
 
 def _wallet_type(value: object) -> WalletType:
@@ -278,9 +284,15 @@ def update_wallet(
     currency = (
         _currency(changes["currency"], mode=mode) if "currency" in changes else wallet.currency
     )
-    opened_on = (
-        check_opened_on(changes["opened_on"]) if "opened_on" in changes else wallet.opened_on
-    )
+    if "opened_on" in changes:
+        raw_opened_on = changes["opened_on"]
+        opened_on = (
+            wallet.opened_on
+            if raw_opened_on == wallet.opened_on
+            else check_opened_on(raw_opened_on, now=now)
+        )
+    else:
+        opened_on = wallet.opened_on
     check_wallet_entry_guards(wallet, currency_id=currency.pk, opened_on=opened_on)
     fields = list(changes)
     if "opening_balance" in changes:
@@ -479,6 +491,8 @@ def _checked_entry(
             else:
                 # The ledger constraint pairs the stored destination amount and wallet.
                 old_wallet = cast(Wallet, previous.to_wallet)
+                if previous.wallet.currency_id == old_wallet.currency_id:
+                    raise TransferAmountNeeded
                 if old_wallet.currency_id != to_wallet.currency_id:
                     raise LedgerAmountNeeded
                 to_amount_text = format_amount(
@@ -616,20 +630,14 @@ def check_ledger_delete(entry: LedgerEntry) -> None:
 
 @transaction.atomic
 def delete_ledger_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
-    entry = selectors.get_ledger_entry(entry_id, mode=mode)
-    check_ledger_delete(entry)
-    vault.delete_record(entry)
-
-
-@transaction.atomic
-def delete_duplicate_entry(entry_id: UUID, *, mode: PrivacyMode) -> None:
-    """Delete a duplicate entry and bump each matching row so different deletes clash on sync.
+    """Delete a ledger entry and bump each matching row so different deletes clash on sync.
 
     A conflict too many is accepted here; a lost transaction is not.
     """
     entry = selectors.get_ledger_entry(entry_id, mode=mode)
+    check_ledger_delete(entry)
     partners = duplicates.direct_duplicates(entry, mode=mode)
-    delete_ledger_entry(entry_id, mode=mode)
+    vault.delete_record(entry)
     change = f"kept_duplicate:{entry_id}"
     for row in partners:
         vault.save_record(row, fields=(), rev=next_rev(row.rev, change))

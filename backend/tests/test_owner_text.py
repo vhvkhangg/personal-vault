@@ -570,6 +570,17 @@ def test_sync_fix_1_messages_match_the_spec() -> None:
     )
 
 
+def test_fix_2_owner_texts_match_the_spec() -> None:
+    from apps.finance import admin as finance_admin
+    from apps.finance import services as finance_services
+
+    assert (
+        finance_services.WalletDateAfterToday.public_message
+        == "Ngày bắt đầu không được sau hôm nay."
+    )
+    assert finance_admin.LedgerCurrencyFilter.title == "tiền tệ"
+
+
 def test_owner_text_never_mentions_passphrase_sync_setup_or_pv_sync_dir() -> None:
     assert FORBIDDEN_OWNER_TERMS.search("Nhập lại passphrase")
     assert FORBIDDEN_OWNER_TERMS.search("chạy sync_setup")

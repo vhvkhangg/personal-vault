@@ -111,6 +111,11 @@ def currency_options(*, mode: PrivacyMode) -> QuerySet[Currency]:
     return Currency.objects.filter(pk__in=[row.pk for row in visible]).order_by("-common", "code")
 
 
+def wallet_currencies(*, mode: PrivacyMode) -> QuerySet[Currency]:
+    currency_ids = wallet_rows(mode=mode).order_by().values("currency_id").distinct()
+    return currency_options(mode=mode).filter(pk__in=currency_ids)
+
+
 def category_rows() -> QuerySet[Category]:
     return Category.objects.all()
 
@@ -241,6 +246,10 @@ def with_ledger_wallet_names(
 
 def filter_ledger_wallet(rows: QuerySet[LedgerEntry], wallet_id: UUID) -> QuerySet[LedgerEntry]:
     return rows.filter(Q(wallet_id=wallet_id) | Q(to_wallet_id=wallet_id))
+
+
+def filter_ledger_currency(rows: QuerySet[LedgerEntry], code: str) -> QuerySet[LedgerEntry]:
+    return rows.filter(wallet__currency__code=code)
 
 
 def filter_ledger_category(rows: QuerySet[LedgerEntry], category_id: UUID) -> QuerySet[LedgerEntry]:

@@ -123,6 +123,9 @@ def probe_name(probe: Probe) -> str:
         return f"{probe.endpoint[0]} {probe.path} must_have"
     if probe is ASSISTANT_MUST_NOT_HAVE:
         return f"{probe.endpoint[0]} {probe.path} must_not_have"
+    if probe.headers:
+        suffix = " ".join(f"{name}={value}" for name, value in probe.headers)
+        return f"{probe.endpoint[0]} {probe.path} {suffix}"
     return f"{probe.endpoint[0]} {probe.path}"
 
 

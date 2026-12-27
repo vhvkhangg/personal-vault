@@ -13,7 +13,12 @@ from django.http import HttpRequest
 from apps.people import selectors, services
 from apps.people.models import Credit
 from apps.vault import services as vault
-from apps.vault.admin_kit import EntryChoiceField, StaleDeleteMixin, StaleFormMixin
+from apps.vault.admin_kit import (
+    EntryChoiceField,
+    EntryKindChoiceField,
+    StaleDeleteMixin,
+    StaleFormMixin,
+)
 from apps.vault.models import NAME_MAX_LENGTH
 from shared.privacy import PrivacyMode, request_mode
 
@@ -25,12 +30,6 @@ else:
     CreditFormBase = forms.ModelForm
 
 NO_AUTOFILL = {"autocomplete": "off"}  # person and character names: not kept by the browser
-
-
-class WorkChoiceField(EntryChoiceField):
-    def label_from_instance(self, obj: Any) -> str:
-        kind = selectors.WORK_KIND_LABELS.get(obj.kind, "")
-        return f"{super().label_from_instance(obj)} ({kind})"
 
 
 class CreditForm(CreditFormBase):
@@ -122,7 +121,7 @@ class CreditAdmin(StaleDeleteMixin, StaleFormMixin, CreditAdminBase):
     ) -> forms.ModelChoiceField[Any]:
         mode = request_mode(request)
         if db_field.name == "work":
-            return WorkChoiceField(queryset=selectors.list_works(mode=mode), **kwargs)
+            return EntryKindChoiceField(queryset=selectors.list_works(mode=mode), **kwargs)
         return EntryChoiceField(queryset=selectors.list_people(mode=mode), required=False, **kwargs)
 
     @admin.display(description="tác phẩm")

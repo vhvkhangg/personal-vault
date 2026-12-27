@@ -75,7 +75,10 @@ ALLOWED_NAMES = {
     },  # outbox and conflicts share this display filter
     # Enforce cross-record sync rules, and a module's own on a version the owner mixed.
     "apps.vault.record_checks": {"Edit", "register", "register_delete", "register_edit"},
-    "apps.vault.delete_guards": {"register"},  # a module guards its entries against deletion
+    "apps.vault.delete_guards": {
+        "register",
+        "register_restore",
+    },  # a module guards its entries against deletion or restore
     "apps.vault.mark_hooks": {"register"},  # a module follows a change of the NSFW mark
     "apps.vault.search_sources": {"register"},  # a module adds its text to search
     # A module acts around backup and sync, adds page lines, and says which fields hold money and
@@ -385,6 +388,7 @@ SELECTOR_MODE_EXEMPT = {
 }
 # These helpers do not read any rows.
 PURE_SELECTOR_HELPERS = {
+    ("feed/selectors.py", "current_fetch_state"),
     ("vault/selectors/entries.py", "kind_label"),
     ("vault/selectors/outbox.py", "record_label"),
     ("vault/selectors/works.py", "in_run_order"),
@@ -407,7 +411,8 @@ FINANCE_SELECTORS_OF_BOTH_MODES = {
     for name in (
         "category_rows", "list_categories", "ordered_category_rows", "get_category",
         "stored_wallet", "wallet_has_entries", "wallet_entry_dates",
-        "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_category",
+        "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_currency",
+        "filter_ledger_category",
         "ledger_category_options",
     )
 }  # fmt: skip

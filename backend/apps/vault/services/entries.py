@@ -106,6 +106,7 @@ def trash_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
 @transaction.atomic
 def restore_entry(entry_id: UUID, *, mode: PrivacyMode, now: datetime) -> Entry:
     entry = get_trashed_entry(entry_id, mode=mode)
+    delete_guards.check_restore(entry.kind, entry.pk, mode=mode)
     entry.deleted_at = None
     save_with_stamp(entry, now=now, fields=["deleted_at"])
     return entry

@@ -98,10 +98,12 @@ def test_the_report_and_its_bad_month_error_are_the_same_in_both_modes() -> None
         unlock(client)
 
 
-def _ledger_url(field: str, value: str) -> str:
-    return LEDGER + "?" + urlencode({
-        field: value, "occurred_on__year": DEC.year, "occurred_on__month": DEC.month
-    })  # fmt: skip
+def _ledger_url(field: str, value: str, *, currency: str | None = None) -> str:
+    params: dict[str, object] = {field: value}
+    if currency is not None:
+        params["currency"] = currency
+    params.update({"occurred_on__year": DEC.year, "occurred_on__month": DEC.month})
+    return LEDGER + "?" + urlencode(params)
 
 
 def test_admin_report_walkthrough_and_ledger_filters(owner: Client) -> None:
@@ -142,8 +144,10 @@ def test_admin_report_walkthrough_and_ledger_filters(owner: Client) -> None:
     html = response.content.decode()
     assert html.index("<h2>VND</h2>") < html.index("<h2>USD</h2>")
     cash_link = _ledger_url("wallet", str(cash.pk))
-    coffee_link = _ledger_url("category", str(coffee.pk))
+    food_link = _ledger_url("category", str(food.pk), currency="VND")
+    coffee_link = _ledger_url("category", str(coffee.pk), currency="VND")
     assertContains(response, f'<a href="{cash_link}">Tiền mặt {MARK}</a>', html=True)
+    assertContains(response, f'<a href="{food_link}">{food.name}</a>', html=True)
     assertContains(response, f'<a href="{coffee_link}">{coffee.name}</a>', html=True)
     (vnd, _) = response.context["report"].currencies
     cash_row = next(line for line in vnd.wallets if line.wallet_id == cash.pk)
@@ -166,6 +170,70 @@ def test_admin_report_walkthrough_and_ledger_filters(owner: Client) -> None:
     assertContains(last_month, "Báo cáo tháng 11/2026")
     assertContains(last_month, 'value="2026-11"')
     assertContains(last_month, "100 VND")
+
+
+def test_report_category_links_and_ledger_currency_filter_keep_currencies_apart(
+    owner: Client,
+) -> None:
+    vnd = make_wallet("Ví VND", opened_on=NOV)
+    usd = make_wallet("Ví USD", opened_on=NOV, currency_id=currency_id("USD"))
+    food = make_category("Ăn uống")
+    coffee = make_category("Cà phê", parent_id=food.pk)
+    vnd_food = book(vnd, food, "100000", occurred_on=DEC)
+    vnd_coffee = book(vnd, coffee, "45000", occurred_on=DEC)
+    usd_food = book(usd, food, "10.00", occurred_on=DEC)
+    usd_coffee = book(usd, coffee, "4.50", occurred_on=DEC)
+    usd_to_vnd = transfer(usd, vnd, "50.00", to_amount="1250000", occurred_on=DEC)
+
+    report = owner.get(ADMIN)
+    for code in ("VND", "USD"):
+        assertContains(
+            report,
+            f'<a href="{_ledger_url("category", str(food.pk), currency=code)}">{food.name}</a>',
+            html=True,
+        )
+        assertContains(
+            report,
+            f'<a href="{_ledger_url("category", str(coffee.pk), currency=code)}">{coffee.name}</a>',
+            html=True,
+        )
+
+    # Both parent and child links filter by the block's currency.
+    assert set(
+        owner.get(_ledger_url("category", str(food.pk), currency="VND")).context["cl"].result_list
+    ) == {
+        vnd_food,
+        vnd_coffee,
+    }
+    assert list(
+        owner.get(_ledger_url("category", str(coffee.pk), currency="VND")).context["cl"].result_list
+    ) == [vnd_coffee]
+    assert set(
+        owner.get(_ledger_url("category", str(food.pk), currency="USD")).context["cl"].result_list
+    ) == {
+        usd_food,
+        usd_coffee,
+    }
+    assert list(
+        owner.get(_ledger_url("category", str(coffee.pk), currency="USD")).context["cl"].result_list
+    ) == [usd_coffee]
+
+    # Filter choices list visible wallet currencies; transfers match the source wallet's currency.
+    ledger_page = owner.get(LEDGER)
+    html = ledger_page.content.decode()
+    assert "VND · Đồng Việt Nam" in html
+    assert "USD · Đô la Mỹ" in html
+    assert "EUR · Euro" not in html
+    assert set(owner.get(f"{LEDGER}?currency=VND").context["cl"].result_list) == {
+        vnd_food,
+        vnd_coffee,
+    }
+    assert set(owner.get(f"{LEDGER}?currency=USD").context["cl"].result_list) == {
+        usd_food,
+        usd_coffee,
+        usd_to_vnd,
+    }
+    assert list(owner.get(f"{LEDGER}?currency=XXX").context["cl"].result_list) == []
 
 
 def test_admin_empty_states_refused_month_login_and_get_only(owner: Client) -> None:

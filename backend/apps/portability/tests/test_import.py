@@ -1037,3 +1037,47 @@ def test_import_run_errors_use_exact_spec_messages(
     monkeypatch.setattr(vault, "clock", FakeClock(datetime(2026, 6, 1, 9, 0, tzinfo=UTC)))
     assert messages(json_file({"Tên": "Thử", column: value}), module=module) == [expected]
     assert not WorkRun.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("module", "model"),
+    [("notes", Note), ("fiction", Fiction), ("film", Film)],
+)
+def test_confirm_refuses_when_tag_name_moves_to_another_tag_or_two_tags_swap(
+    module: str, model: type[Entry]
+) -> None:
+    group = vault.create_group(mode=PRIVATE, name="Thể loại thử")
+    tag_a = vault.create_tag(group.pk, mode=PRIVATE, name="Nhãn Một")
+    tag_b = vault.create_tag(group.pk, mode=PRIVATE, name="Nhãn Hai")
+
+    # Single row: same tag name now resolves to another tag.
+    one_row = json_file({"Tên": "Mục một", "Tag": "Nhãn Một"})
+    initial = preview(one_row, module=module)
+    vault.rename_tag(tag_a.pk, mode=PRIVATE, name="Nhãn Cũ")
+    vault.rename_tag(tag_b.pk, mode=PRIVATE, name="Nhãn Một")
+
+    with pytest.raises(PreviewChanged) as caught:
+        write(one_row, chosen={1}, module=module, fingerprint=initial.fingerprint)
+    assert caught.value.public_message == PREVIEW_CHANGED_MESSAGE
+    assert not model.objects.exists()
+
+    # Two rows whose two tags swapped names (same file-wide set of tag IDs, swapped per row).
+    vault.rename_tag(tag_a.pk, mode=PRIVATE, name="Nhãn Hai")
+    two_rows = json_file(
+        {"Tên": "Dòng một", "Tag": "Nhãn Một"},
+        {"Tên": "Dòng hai", "Tag": "Nhãn Hai"},
+    )
+    pair_preview = preview(two_rows, module=module)
+    vault.rename_tag(tag_b.pk, mode=PRIVATE, name="Tạm")
+    vault.rename_tag(tag_a.pk, mode=PRIVATE, name="Nhãn Một")
+    vault.rename_tag(tag_b.pk, mode=PRIVATE, name="Nhãn Hai")
+
+    with pytest.raises(PreviewChanged) as swapped:
+        write(two_rows, chosen={1, 2}, module=module, fingerprint=pair_preview.fingerprint)
+    assert swapped.value.public_message == PREVIEW_CHANGED_MESSAGE
+    assert not model.objects.exists()
+
+    result = write(
+        two_rows, chosen={1, 2}, module=module, fingerprint=swapped.value.preview.fingerprint
+    )
+    assert result.written == 2
