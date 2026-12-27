@@ -420,16 +420,22 @@ def test_turning_on_beside_a_key_file_not_downloaded_makes_no_second_key(
 @losses
 @pytest.mark.django_db
 def test_a_failing_key_store_does_not_carry_the_path_into_the_log(
-    keys: FakeKeys, on: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch, lose: Loss
+    keys: FakeKeys,
+    on: Path,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    lose: Loss,
 ) -> None:
     def refuse() -> str | None:
         raise adapters.KeyStoreError
 
     lose(on, Path(settings.DATA_DIR))
     monkeypatch.setattr(keys, "get", refuse)
-    with pytest.raises(adapters.KeyStoreError) as failed:
-        selectors.machine_status(mode=PRIVATE)
-    assert failed.value.__context__ is None
+    status = selectors.machine_status(mode=PRIVATE)
+    assert status.folder_state is selectors.FolderState.GONE
+    assert status.key_text == services.KeyStoreUnreadable.public_message
+    assert "PersonalVault" not in caplog.text
 
 
 @pytest.mark.django_db

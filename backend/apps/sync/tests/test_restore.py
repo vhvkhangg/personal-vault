@@ -547,9 +547,10 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
     fresh_seq = Machine.objects.get().fresh_from + 1
     assert fresh_seq > 3
     assert services.sync_now(now=NOW).sent == fresh_seq
-    (drive / bundle.bundle_file_name("desktop", fresh_seq)).unlink()
     make_fiction("Story after the restore")
     assert services.sync_now(now=NOW).sent == fresh_seq + 1
+    # Remove the declaration behind `fresh_seq + 1` so it is a middle gap that the peer asks for.
+    (drive / bundle.bundle_file_name("desktop", fresh_seq)).unlink()
     _save_test_db(restore_files)
 
     _load_test_db(peer_db)
@@ -570,6 +571,53 @@ def test_losing_a_restore_declaration_still_recovers_the_applied_tail(
     _load_test_db(peer_db)
     assert services.sync_now(now=NOW).applied == 1
     assert services.sync_now(now=NOW).sent == 2
+    _load_test_db(restore_files)
+    assert services.sync_now(now=NOW).applied == 1
+    assert Entry.objects.get(pk=story.pk).rev == tail_rev
+    assert Entry.objects.get(pk=later.pk).rev == later.rev
+
+
+def test_losing_newest_restore_declaration_redeclares_and_recovers_applied_tail(
+    restore_files: Path, drive: Path
+) -> None:
+    """When the restore declaration itself is the newest file and vanishes before the peer
+    pulls it, the writer's next sync declares again from the same number without needing an ask."""
+    peer_db = restore_files.with_name("peer.sqlite3")
+    _save_test_db(peer_db)
+    story = make_fiction("Story before the backup")
+    name = services.backup_now(now=NOW - timedelta(days=1))
+    assert services.sync_now(now=NOW).sent == 1
+    vault.set_rating(story.pk, mode=PRIVATE, rating=4, now=NOW)
+    tail_rev = Entry.objects.get(pk=story.pk).rev
+    assert services.sync_now(now=NOW).sent == 2
+    later = make_fiction("Story created in the lost tail")
+    assert services.sync_now(now=NOW).sent == 3
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    Machine.objects.update(name="laptop")
+    assert services.sync_now(now=NOW).applied == 3
+    _save_test_db(peer_db)
+    (drive / "desktop-000002.age").unlink()
+    _load_test_db(restore_files)
+
+    call_command("restore_backup", name, "--give-up", "--yes", stdout=StringIO())
+    _load_test_db(restore_files)
+    fresh_seq = Machine.objects.get().fresh_from + 1
+    assert fresh_seq > 3
+    assert services.sync_now(now=NOW).sent == fresh_seq
+    (drive / bundle.bundle_file_name("desktop", fresh_seq)).unlink()
+    make_fiction("Story after the restore")
+    assert services.sync_now(now=NOW).sent == fresh_seq + 1
+    declaration = bundle.read_bundle(
+        (drive / bundle.bundle_file_name("desktop", fresh_seq + 1)).read_bytes(), secret=SECRET
+    )
+    assert declaration.gives_up == 2
+    _save_test_db(restore_files)
+
+    _load_test_db(peer_db)
+    assert services.sync_now(now=NOW).applied == 1
+    assert services.sync_now(now=NOW).sent == 1
     _load_test_db(restore_files)
     assert services.sync_now(now=NOW).applied == 1
     assert Entry.objects.get(pk=story.pk).rev == tail_rev
@@ -1747,6 +1795,11 @@ def test_held_own_upsert_merges_held_base_when_same_rev_arrives_with_base_none(
     type(group).objects.filter(pk=group.pk).delete()
     SyncChange.objects.filter(entity_id__in=[group.pk, tag.pk]).delete()
 
+    machine = Machine.objects.get()
+    drive.mkdir(parents=True, exist_ok=True)
+    (drive / bundle.machine_file_name(machine.name)).write_bytes(
+        bundle.make_machine_file(machine=machine.name, machine_id=machine.machine_id, secret=SECRET)
+    )
     _write_own(drive, 1, item(ENTRY_ENTITY, story.pk, base=rev_x, rev=rev_r, record=record_at_r))
     _write_own(drive, 2, item(ENTRY_ENTITY, story.pk, base=None, rev=rev_r, record=record_at_r))
     assert services.sync_now(now=NOW).applied == 2

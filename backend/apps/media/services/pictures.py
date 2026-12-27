@@ -205,6 +205,7 @@ def picture_problem(media: Media) -> str | None:
         sync.NotSetUp,
         sync.NoSyncFolder,
         sync.SyncFolderFailed,
+        sync.KeyStoreUnreadable,
     ) as error:
         return error.public_message
     return None

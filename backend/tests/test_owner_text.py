@@ -555,6 +555,21 @@ def _owner_texts() -> Iterator[tuple[str, str]]:
         yield template.relative_to(apps_dir).as_posix(), template.read_text(encoding="utf-8")
 
 
+def test_sync_fix_1_messages_match_the_spec() -> None:
+    from apps.sync import services
+
+    assert services.StaleFolderCopy.public_message == (
+        "Bản chép này cũ hơn thư mục đang dùng: thiếu lần đồng bộ mới nhất của máy này. "
+        "Chép lại cả thư mục sang chỗ mới rồi chọn lại."
+    )
+    assert services.NewerOwnBundle.public_message == (
+        "Có gói đồng bộ do phiên bản app mới hơn tạo; hãy cập nhật app trước."
+    )
+    assert services.KeyStoreUnreadable.public_message == (
+        "Windows chưa cho đọc chìa khóa đã lưu trên máy này. Khởi động lại máy rồi thử lại."
+    )
+
+
 def test_owner_text_never_mentions_passphrase_sync_setup_or_pv_sync_dir() -> None:
     assert FORBIDDEN_OWNER_TERMS.search("Nhập lại passphrase")
     assert FORBIDDEN_OWNER_TERMS.search("chạy sync_setup")

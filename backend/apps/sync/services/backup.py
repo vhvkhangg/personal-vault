@@ -34,6 +34,7 @@ from apps.sync.services.lock import changing_folder, using_folder
 from apps.sync.services.secrets import (
     Keys,
     KeysNotFound,
+    KeyStoreUnreadable,
     NotSetUp,
     read_key_sources,
     require_keys,
@@ -455,6 +456,8 @@ def _keep_folder_of(name: str, *, live: adapters.OfflineMachine | None, named: s
 def _backup_keys() -> Keys:
     try:
         return require_keys()
+    except KeyStoreUnreadable as error:
+        raise BackupError(error.public_message, problem=BackupProblem.KEYS) from None
     except KeysNotFound:
         raise _problem(BackupProblem.KEYS) from None
     except NotSetUp:
@@ -639,6 +642,8 @@ def _restore_keys(live: adapters.OfflineMachine | None, *, base: Path | None = N
         return loaded
     if not sources.is_complete:
         raise _problem(BackupProblem.FOLDER)
+    if sources.stored is None:
+        raise BackupError(KeyStoreUnreadable.public_message, problem=BackupProblem.KEYS)
     raise BackupError(_NO_KEYS_NEW_PC_MESSAGE if live is None else _NO_KEYS_MESSAGE)
 
 

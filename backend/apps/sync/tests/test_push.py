@@ -85,13 +85,21 @@ def test_numbers_follow_on(keys: FakeKeys, drive: Path) -> None:
     assert _bundles(drive) == ["desktop-000001.age", "desktop-000002.age"]
 
 
+def _write_own_identity(drive: Path) -> None:
+    machine = Machine.objects.get()
+    drive.mkdir(parents=True, exist_ok=True)
+    (drive / bundle.machine_file_name(machine.name)).write_bytes(
+        bundle.make_machine_file(machine=machine.name, machine_id=machine.machine_id, secret=SECRET)
+    )
+
+
 @pytest.mark.django_db
 def test_a_file_left_by_a_crash_is_never_overwritten(keys: FakeKeys, drive: Path) -> None:
     """A crash after writing bundle 1 but before marking its changes sent: the file is
     there, the changes still wait. The next push sends them again as bundle 2."""
     _set_up(keys)
     make_fiction("Một")
-    drive.mkdir(parents=True)
+    _write_own_identity(drive)
     (drive / "desktop-000001.age").write_bytes(b"left by a crash")
     assert services.push(now=NOW) == 2
     assert (drive / "desktop-000001.age").read_bytes() == b"left by a crash"
@@ -103,7 +111,7 @@ def test_receiving_an_own_bundle_stamps_its_outbox_number(keys: FakeKeys, drive:
     _set_up(keys)
     story = make_fiction()
     _, items = records.unsent_items()
-    drive.mkdir(parents=True)
+    _write_own_identity(drive)
     sealed = bundle.make_bundle(items, machine="desktop", sequence=1, now=NOW, secret=SECRET)
     (drive / "desktop-000001.age").write_bytes(sealed)
     assert services.sync_now(now=NOW).sent is None

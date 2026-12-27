@@ -23,7 +23,7 @@ from uuid import UUID
 from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 
-from apps.sync import adapters, bundle, records
+from apps.sync import adapters, backups, bundle, records
 from apps.sync.models import (
     Machine,
     OutgoingBundle,
@@ -129,6 +129,13 @@ class SupersededBackup(SyncError):
         super().__init__(self.public_message)
 
 
+class NewerOwnBundle(SyncError):
+    """A later bundle of this machine was made by a newer app: readable after an update, so
+    never offered as lost."""
+
+    public_message = "Có gói đồng bộ do phiên bản app mới hơn tạo; hãy cập nhật app trước."
+
+
 class OutgoingFileState(StrEnum):
     ABSENT = "absent"
     SAME = "same"
@@ -150,6 +157,7 @@ class Session:
     keys: Keys
     folder: adapters.SyncFolder
     names: list[str]
+    had_identity: bool = False
 
 
 def base_dir() -> Path:
@@ -179,18 +187,49 @@ def open_session(*, now: datetime) -> Session:
     folder = require_folder()  # before the keys: a gone folder also hides the key files
     loaded = require_keys()
     with folder_errors():
-        session = Session(machine=machine, keys=loaded, folder=folder, names=folder.names())
+        names = folder.names()
+        session = Session(
+            machine=machine,
+            keys=loaded,
+            folder=folder,
+            names=names,
+            had_identity=bundle.machine_file_name(machine.name) in names,
+        )
         _claim_name(session, now=now)
     return session
 
 
+def claimed_in_names(names: Iterable[str]) -> set[str]:
+    """Machine names with an identity file among `names`."""
+    return {
+        machine for name in names if (machine := bundle.parse_machine_file_name(name)) is not None
+    }
+
+
 def claimed_machine_names(folder: adapters.SyncFolder) -> set[str]:
     """Machine names that already have an identity file in `PV-Sync`."""
-    return {
-        machine
-        for name in folder.names()
-        if (machine := bundle.parse_machine_file_name(name)) is not None
-    }
+    return claimed_in_names(folder.names())
+
+
+def used_machine_names(base: Path, *, sync_names: Iterable[str] | None = None) -> set[str]:
+    """Machine names used by an identity file or bundle in `PV-Sync`, or a backup in `PV-Backup`.
+    A missing folder gives none; an unreadable one raises `OSError`."""
+    pv_sync = (
+        adapters.SyncFolder(base / adapters.FOLDER_NAME).names()
+        if sync_names is None
+        else sync_names
+    )
+    found: set[str] = set()
+    for name in pv_sync:
+        if (machine := bundle.parse_machine_file_name(name)) is not None:
+            found.add(machine)
+        elif (parsed := bundle.parse_bundle_file_name(name)) is not None:
+            found.add(parsed[0])
+    pv_backup = adapters.SyncFolder(base / adapters.BACKUP_FOLDER_NAME).names()
+    for name in pv_backup:
+        if (backup_parsed := backups.parse_backup_name(name)) is not None:
+            found.add(backup_parsed[0])
+    return found
 
 
 @sensitive_variables("secret", "data")
@@ -263,6 +302,15 @@ def check_sealing_passphrase(machine: Machine, *, secret: str) -> None:
         )
 
 
+def _has_never_used_folder(machine: Machine) -> bool:
+    return (
+        machine.sequence == 0
+        and machine.fresh_from == 0
+        and machine.last_backup_at is None
+        and last_received_sequence(machine.name) == 0
+    )
+
+
 @sensitive_variables()
 def _claim_name(session: Session, *, now: datetime) -> None:
     """Leave this machine's sealed id in the folder, or check the one there is ours: the
@@ -271,6 +319,10 @@ def _claim_name(session: Session, *, now: datetime) -> None:
     machine = session.machine
     name = bundle.machine_file_name(machine.name)
     if name not in session.names:
+        if _has_never_used_folder(machine) and machine.name in used_machine_names(
+            session.folder.path.parent, sync_names=session.names
+        ):
+            raise SameMachineName
         _check_peer_identities(
             session.keys.ring,
             folder=session.folder,
@@ -548,14 +600,21 @@ def _opening_problem(error: OSError | bundle.BundleError) -> ProblemKind:
     return _PROBLEM_OF.get(type(error), ProblemKind.UNKNOWN_FORMAT)
 
 
-def _own_files(session: Session) -> dict[int, str]:
-    machine = session.machine.name
+def _own_files_in(names: Iterable[str], machine: str) -> dict[int, str]:
     files = {}
-    for name in session.names:
+    for name in names:
         parsed = bundle.parse_bundle_file_name(name)
         if parsed is not None and parsed[0] == machine:
             files[parsed[1]] = name
     return files
+
+
+def _own_files(session: Session) -> dict[int, str]:
+    return _own_files_in(session.names, session.machine.name)
+
+
+def highest_own_in(folder: adapters.SyncFolder, machine: str) -> int:
+    return max(_own_files_in(folder.names(), machine), default=0)
 
 
 def receive_own_newer(session: Session, *, now: datetime) -> tuple[int, bool]:
@@ -596,6 +655,8 @@ def _scan_own(
             run_start = expected
         try:
             row = _read_checked(session, session.machine.name, sequence, files[sequence])
+        except bundle.NewerSchema:
+            raise NewerOwnBundle from None
         except OSError, bundle.BundleError:
             if run_start is None:
                 run_start = sequence
@@ -703,6 +764,8 @@ def inspect_outgoing_file(
 def _is_bundle_of(machine: str, sequence: int, data: bytes, *, secret: str) -> bool:
     try:
         _open_checked(data, machine=machine, sequence=sequence, secret=secret)
+    except bundle.NewerSchema:
+        raise NewerOwnBundle from None
     except bundle.BundleError:
         return False
     return True

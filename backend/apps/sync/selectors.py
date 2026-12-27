@@ -24,6 +24,7 @@ from apps.sync import keys as sync_keys
 from apps.sync.comparison import ComparisonRow, Links, links_of
 from apps.sync.models import (
     ASKABLE,
+    KEY_STORE_UNREADABLE_MESSAGE,
     BackupProblem,
     Conflict,
     ConflictKind,
@@ -143,7 +144,13 @@ def _folder_status() -> tuple[str, FolderState, str]:
 @sensitive_variables()
 def _key_text(in_files: set[str], *, readable: bool) -> str:
     """Where the keys are, compared without repairing anything; never a key."""
-    here = set(sync_keys.ring_lines(adapters.keys.get() or ""))
+    try:
+        stored = adapters.keys.get()
+    except adapters.KeyStoreError:
+        if in_files:
+            return "có trong thư mục đồng bộ; Windows chưa cho đọc chìa khóa đã lưu trên máy này"
+        return KEY_STORE_UNREADABLE_MESSAGE
+    here = set(sync_keys.ring_lines(stored or ""))
     if here and not readable:
         return "có ở máy này; chưa đọc được thư mục đồng bộ"
     if here and here <= in_files:

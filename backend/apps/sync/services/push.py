@@ -29,7 +29,7 @@ from apps.sync.services.lost import (
     mark_pushed,
     recovery_push,
 )
-from apps.sync.services.secrets import KeysNotFound
+from apps.sync.services.secrets import KeysNotFound, KeyStoreUnreadable
 from apps.vault import selectors as vault_selectors
 from apps.vault import services as vault
 from shared.privacy import PrivacyMode
@@ -53,6 +53,7 @@ _OWN_PROBLEMS = {
     transfer.SameMachineName: ProblemKind.SAME_NAME,
     transfer.PassphraseChanged: ProblemKind.OWN_PASSPHRASE,
     KeysNotFound: ProblemKind.OWN_PASSPHRASE,
+    KeyStoreUnreadable: ProblemKind.OWN_PASSPHRASE,
     transfer.SyncFolderFailed: ProblemKind.FOLDER,
 }
 
@@ -170,13 +171,23 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
             pk=machine.pk
         )
         last_received = last_received_sequence(machine.name)
+        highest_in_folder = transfer.highest_own(session)
+        own_latest = max(expected_sequence, last_received)
+        if highest_in_folder < own_latest and not session.had_identity:
+            return None
         known, fresh = _fresh_state(
             sequence=expected_sequence,
             fresh_from=fresh_from,
             last_received=last_received,
-            highest_in_folder=transfer.highest_own(session),
+            highest_in_folder=highest_in_folder,
         )
-        recovery = recovery_push(machine.name, declare_from=known + 1 if fresh else None)
+        if highest_in_folder < own_latest:
+            declare_from: int | None = highest_in_folder + 1
+        elif fresh:
+            declare_from = known + 1
+        else:
+            declare_from = None
+        recovery = recovery_push(machine.name, declare_from=declare_from)
         change_ids, items = records.unsent_items(resend=recovery.resend)
     if not items and not recovery.asks and recovery.gives_up is None and not recovery.send_backs:
         vault.mark_sent(change_ids, at=now, bundle=None)
@@ -205,8 +216,8 @@ def _push(session: transfer.Session, *, now: datetime) -> int | None:
             or last_received_sequence(machine.name) != last_received
         ):
             raise SyncBusy
-        if fresh:
-            declare_give_up(known + 1, asked_at=None)
+        if declare_from is not None:
+            declare_give_up(declare_from, asked_at=None)
         vault.mark_sent(change_ids, at=now, bundle=sequence if items else None)
         mark_pushed(machine.name, recovery, bundle=sequence)
         Machine.objects.filter(pk=machine.pk).update(sequence=sequence, last_push_at=now)

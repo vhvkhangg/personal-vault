@@ -95,6 +95,9 @@ KEYS_NOT_FOUND_MESSAGE = (
     "Chưa thấy chìa khóa đồng bộ của máy này. Mở Google Drive, đợi nó tải xong rồi thử lại; "
     "nếu vẫn thiếu, chép các file PV-Chia-khoa từ máy kia vào thư mục đồng bộ."
 )
+KEY_STORE_UNREADABLE_MESSAGE = (
+    "Windows chưa cho đọc chìa khóa đã lưu trên máy này. Khởi động lại máy rồi thử lại."
+)
 
 
 class BackupProblem(models.TextChoices):

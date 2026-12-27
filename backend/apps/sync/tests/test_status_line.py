@@ -473,6 +473,7 @@ def test_row_13_holds_after_restore_for_fresh_numbers_until_first_sync(
 ) -> None:
     keys.set(SECRET)
     _fine_machine()
+    services.sync_now(now=NOW)  # leaves desktop's identity file in PV-Sync, as before a restore
     # A restore raises fresh_from above the machine's last known sequence so the next push
     # declares the fresh numbers even with no unsent edits.
     Machine.objects.update(sequence=2, fresh_from=50)

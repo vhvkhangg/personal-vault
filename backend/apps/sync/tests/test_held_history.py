@@ -40,10 +40,12 @@ class Held:
     the laptop's P, is held because the bundle that brought P is gone."""
 
     machines: TwoMachines
+    drive: Path
     story: UUID
     x: UUID
     p: UUID
     h: UUID
+    laptop_one: bytes
 
 
 def _rate(story: UUID, rating: int) -> UUID:
@@ -67,14 +69,16 @@ def held(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> Hel
     assert Entry.objects.get(pk=story.pk).rev == p
     h = _rate(story.pk, 2)
     services.sync_now(now=NOW)
-    (drive / bundle.bundle_file_name("laptop", 1)).unlink()
+    laptop_one_path = drive / bundle.bundle_file_name("laptop", 1)
+    laptop_one = laptop_one_path.read_bytes()
+    laptop_one_path.unlink()
 
     machines.restore_desktop(backup)
 
     assert Entry.objects.get(pk=story.pk).rev == story.rev
     conflict = Conflict.objects.get(closed_at__isnull=True)
     assert (conflict.machine, conflict.incoming_item()["rev"]) == ("desktop", str(h))
-    return Held(machines, story.pk, story.rev, p, h)
+    return Held(machines, drive, story.pk, story.rev, p, h, laptop_one)
 
 
 def _rate_three(story: UUID) -> UUID:
@@ -90,11 +94,17 @@ def _laptop_continues_and_sends_again(
 ) -> UUID:
     """The laptop edits H into T; the desktop asks it to send what was lost again, so T comes
     with no base and the history X, P, H."""
+    # Bundle 1 vanishes behind bundle 2 so the laptop does not declare it gone before the ask.
+    laptop_one = held.drive / bundle.bundle_file_name("laptop", 1)
+    laptop_one.write_bytes(held.laptop_one)
     held.machines.on("laptop")
     services.sync_now(now=NOW)
     assert Entry.objects.get(pk=held.story).rev == held.h
     t = edit(held.story)
-    held.machines.sync_both()
+    services.sync_now(now=NOW)
+    laptop_one.unlink()
+    held.machines.on("desktop")
+    services.sync_now(now=NOW)
     services.ask_resend(machine="laptop", sequence=1, now=NOW)
     held.machines.sync_both()
     held.machines.sync_both()

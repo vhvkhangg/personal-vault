@@ -81,6 +81,7 @@ from apps.sync.services.restore_job import Job, JobState, RestoreJob, current_re
 from apps.sync.services.secrets import (
     Keys,
     KeysNotFound,
+    KeyStoreUnreadable,
     NotSetUp,
     SecretCannotOpen,
     SyncError,
@@ -100,6 +101,7 @@ from apps.sync.services.setup import (
     NameTaken,
     NotThisMachineFolder,
     PicturesInOldFolder,
+    StaleFolderCopy,
     can_rename,
     change_folder,
     check_machine_name,
@@ -130,6 +132,7 @@ from apps.sync.services.take_back import (
 )
 from apps.sync.services.transfer import (
     IdentityCheckStatus,
+    NewerOwnBundle,
     NoSyncFolder,
     OtherMachinePassphrase,
     PassphraseChanged,
@@ -180,6 +183,7 @@ __all__ = [
     "Job",
     "JobState",
     "KeyNotFoundYet",
+    "KeyStoreUnreadable",
     "Keys",
     "KeysNotFound",
     "LeftBehind",
@@ -188,6 +192,7 @@ __all__ = [
     "MissingOwnBundles",
     "NameTaken",
     "NeedsPin",
+    "NewerOwnBundle",
     "NoBackupsFound",
     "NoSyncFolder",
     "NotFullPath",
@@ -210,6 +215,7 @@ __all__ = [
     "SeenNow",
     "SetupError",
     "Side",
+    "StaleFolderCopy",
     "SyncBusy",
     "SyncError",
     "SyncFolderFailed",

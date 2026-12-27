@@ -4,6 +4,7 @@ key (S5a), Turning on from the page (S5b))."""
 from __future__ import annotations
 
 import re
+import stat
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -11,6 +12,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
@@ -30,7 +32,9 @@ from apps.sync.services.folder import (
     propose_name,
 )
 from apps.sync.services.lock import changing_folder
+from apps.sync.services.lost import last_received_sequence
 from apps.sync.services.secrets import (
+    KeyStoreUnreadable,
     NotSetUp,
     SyncError,
     SyncFolderFailed,
@@ -43,10 +47,11 @@ from apps.sync.services.transfer import (
     NoSyncFolder,
     OtherMachinePassphrase,
     SameMachineName,
+    base_dir,
     check_folder_passphrase,
-    claimed_machine_names,
+    highest_own_in,
     holds_machine,
-    require_folder,
+    used_machine_names,
 )
 from apps.vault import selectors as vault_selectors
 from apps.vault.services import SyncOperation
@@ -134,6 +139,15 @@ class PicturesInOldFolder(SetupError):
     )
 
 
+class StaleFolderCopy(SetupError):
+    """The copy does not hold this machine's newest bundle from the folder in use."""
+
+    public_message = (
+        "Bản chép này cũ hơn thư mục đang dùng: thiếu lần đồng bộ mới nhất của máy này. "
+        "Chép lại cả thư mục sang chỗ mới rồi chọn lại."
+    )
+
+
 # --- the name --------------------------------------------------------------------------------
 
 
@@ -161,13 +175,13 @@ def can_rename() -> bool:
 
 
 def _claimed_in_use() -> set[str]:
-    """The names already in the folder in use; none when no folder was chosen."""
+    """The names already used in the folder in use; none when no folder was chosen."""
     try:
-        folder = require_folder()
+        base = base_dir()
     except NoSyncFolder:
         return set()
     with folder_errors():
-        return claimed_machine_names(folder)
+        return used_machine_names(base)
 
 
 def _clear_backup_problems(machine: Machine, *problems: BackupProblem) -> None:
@@ -281,15 +295,19 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
     if not sources.folder_readable:
         raise FolderUnreadable
     folder = adapters.SyncFolder(base / adapters.FOLDER_NAME)
-    try:
-        claimed = claimed_machine_names(folder)
-    except OSError:
-        raise FolderUnreadable from None
-    if existing is None and name in claimed:
-        raise NameTaken(name)
+    used: set[str] = set()
+    if existing is None:
+        try:
+            used = used_machine_names(base)
+        except OSError:
+            raise FolderUnreadable from None
+        if name in used:
+            raise NameTaken(name)
 
     file_key_set = set(sources.file_keys)
     keys = sources.to_keys()
+    if keys is None and sources.stored is None:
+        raise KeyStoreUnreadable
     ring = "" if keys is None else keys.ring
     is_changing_folder = existing is not None and not _is_in_use(base)
     if existing is not None and is_changing_folder:
@@ -328,7 +346,7 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
         machine = Machine.objects.first()
         if machine is None:
             machine_id = uuid.uuid4()
-            chosen = name if name is not None else propose_name(machine_id, claimed=claimed)
+            chosen = name if name is not None else propose_name(machine_id, claimed=used)
             machine = Machine.objects.create(name=chosen, machine_id=machine_id)
         if is_changing_folder:
             SyncProblem.objects.all().delete()
@@ -338,14 +356,27 @@ def _use_folder(base: Path, *, name: str | None, now: datetime) -> Machine:
     return machine
 
 
+def _has_own_bundles(machine: Machine) -> bool:
+    return machine.sequence > 0 or last_received_sequence(machine.name) > 0
+
+
 @sensitive_variables()
 def _check_move(machine: Machine, folder: adapters.SyncFolder, *, secret: str) -> None:
     """Whether a machine already set up may go on in `folder`, which it does not use now."""
-    # Settled or not: a copy made after a backup has our file, but not a picture added since.
-    if machine.sequence == 0 and _has_unsent_picture() and _folder_in_use_is_readable():
+    has_own = _has_own_bundles(machine)
+    old_highest = _old_highest_own(machine.name, require_sync_dir=has_own)
+    # Settled or not: a copy made before a picture is delivered lacks that picture.
+    if old_highest is not None and _has_undelivered_picture(delivered_through=old_highest):
         raise PicturesInOldFolder
     if is_bound_to_folder(machine):
         _check_own_folder(folder, machine.name, machine.machine_id, secret=secret)
+    if old_highest and has_own:
+        try:
+            new_highest = highest_own_in(folder, machine.name)
+        except OSError:
+            raise FolderUnreadable from None
+        if old_highest > new_highest:
+            raise StaleFolderCopy
 
 
 @sensitive_variables()
@@ -362,19 +393,24 @@ def _check_own_folder(
         raise NotThisMachineFolder
 
 
-def _has_unsent_picture() -> bool:
+def _has_undelivered_picture(*, delivered_through: int) -> bool:
     changes = vault_selectors.list_changes(mode=PrivacyMode.PRIVATE).filter(
-        entity=_PICTURE, sent_at__isnull=True
+        Q(sent_at__isnull=True) | Q(bundle__gt=delivered_through),
+        entity=_PICTURE,
     )
     return changes.exclude(operation=SyncOperation.TOMBSTONE).exists()
 
 
-def _folder_in_use_is_readable() -> bool:
+def _old_highest_own(machine: str, *, require_sync_dir: bool) -> int | None:
+    """Highest bundle of `machine` in the folder in use, or None when that folder is not
+    chosen, gone or unreadable. For a machine with own bundles, a missing `PV-Sync` subfolder
+    counts as gone (the owner moved the sync subfolders out of the parent)."""
     try:
-        base = adapters.sync_base_dir()
-        if base is None:
-            return False
-        next(base.iterdir(), None)  # listing it is the test, its content does not matter
+        folder = adapters.sync_folder()
+        if folder is None:
+            return None
+        if require_sync_dir and not stat.S_ISDIR(folder.path.stat().st_mode):
+            return None
+        return highest_own_in(folder, machine)
     except OSError:
-        return False
-    return True
+        return None

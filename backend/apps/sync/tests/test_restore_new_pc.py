@@ -743,7 +743,11 @@ def test_a_waiting_bundle_that_is_not_known_to_be_ours_is_not_sent(
         data = _sealed({"format": bundle.FORMAT, "version": bundle.VERSION + 1})
     execute(waiting.pc.live, "UPDATE sync_outgoingbundle SET data = ?", data)
     before = _files(waiting.pc.google)
-    assert "000003" in _refused(waiting.pc.backup, "--yes")
+    refused = _refused(waiting.pc.backup, "--yes")
+    if machine == "laptop":
+        assert "000003" in refused
+    else:
+        assert refused == services.NewerOwnBundle.public_message
     assert _files(waiting.pc.google) == before
 
 

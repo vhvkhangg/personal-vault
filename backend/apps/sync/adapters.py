@@ -67,7 +67,7 @@ class KeyStore(Protocol):
 
 
 class KeyStoreError(Exception):
-    """Could not write to the OS key store."""
+    """Could not read or write the OS key store."""
 
 
 class CredentialManagerKeys:
@@ -75,7 +75,11 @@ class CredentialManagerKeys:
 
     @sensitive_variables()
     def get(self) -> str | None:
-        value: str | None = keyring.get_password(settings.SYNC_KEY_SERVICE, KEY_ENTRY)
+        try:
+            value: str | None = keyring.get_password(settings.SYNC_KEY_SERVICE, KEY_ENTRY)
+        except Exception:
+            # Each keyring backend raises its own error type (e.g. pywintypes.error on Windows).
+            raise KeyStoreError from None
         return value
 
     @sensitive_variables()

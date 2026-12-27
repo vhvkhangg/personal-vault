@@ -43,6 +43,15 @@ def target(keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings) -> P
     return drive.parent / "PV-Backup"
 
 
+def _claim_own_identity(target: Path) -> None:
+    machine = Machine.objects.get()
+    pv_sync = target.parent / adapters.FOLDER_NAME
+    pv_sync.mkdir(parents=True, exist_ok=True)
+    (pv_sync / bundle.machine_file_name(machine.name)).write_bytes(
+        bundle.make_machine_file(machine=machine.name, machine_id=machine.machine_id, secret=SECRET)
+    )
+
+
 def test_backup_seals_a_consistent_database_and_prunes_after_verification(
     target: Path,
     settings: Settings,
@@ -50,6 +59,7 @@ def test_backup_seals_a_consistent_database_and_prunes_after_verification(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     entry = make_fiction("Truyện CANARY-PRIVATE")
+    _claim_own_identity(target)
     target.mkdir(parents=True)
     early = target / "desktop-20261208-000000.bak.age"
     kept_same_day = [
@@ -118,6 +128,7 @@ def test_a_failed_readback_deletes_only_the_new_backup(
     monkeypatch: pytest.MonkeyPatch,
     damaged: bool,
 ) -> None:
+    _claim_own_identity(target)
     target.mkdir(parents=True)
     previous = target / "desktop-20261208-000001.bak.age"
     previous.write_bytes(b"the previous backup")
@@ -409,6 +420,7 @@ def test_pruning_failure_after_good_backup_logs_warning_and_leaves_no_problem(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    _claim_own_identity(target)
     target.mkdir(parents=True)
     # Four backups on the same day trigger pruning of the earliest one.
     for second in ("000000", "000001", "000002"):

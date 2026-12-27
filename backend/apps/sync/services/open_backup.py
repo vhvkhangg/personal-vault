@@ -33,7 +33,7 @@ from apps.sync.services.backup import (
     _opened,
 )
 from apps.sync.services.lock import using_folder
-from apps.sync.services.secrets import NotSetUp, read_key_sources
+from apps.sync.services.secrets import KeyStoreUnreadable, NotSetUp, read_key_sources
 from shared.privacy import PrivacyMode
 
 logger = logging.getLogger("sync.open_backup")
@@ -234,6 +234,8 @@ def _secret() -> str:
         return loaded.ring
     if not sources.is_complete:
         raise SyncFolderUnreadable
+    if sources.stored is None:
+        raise BackupError(KeyStoreUnreadable.public_message)
     raise BackupNotOpened  # sync is on, but this machine's keys are gone
 
 

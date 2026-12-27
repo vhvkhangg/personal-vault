@@ -160,7 +160,12 @@ def read_bundle(data: bytes, *, secret: str) -> Bundle:
     payload = _open(data, secret)
     if not isinstance(payload, dict):
         raise UnreadableBundle
-    if payload.get("format") != FORMAT or payload.get("version") != VERSION:
+    if payload.get("format") != FORMAT:
+        raise UnknownBundleFormat
+    version = payload.get("version")
+    if type(version) is int and version > VERSION:
+        raise NewerSchema
+    if version != VERSION:
         raise UnknownBundleFormat
     if not _shape_ok(payload) or not _recovery_header_ok(payload):
         raise UnknownBundleFormat

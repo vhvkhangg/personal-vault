@@ -17,6 +17,7 @@ from apps.sync import adapters
 from apps.sync.models import Machine
 from apps.sync.services.lost import last_received_sequence
 from apps.sync.services.secrets import (
+    KeyStoreUnreadable,
     SyncError,
     SyncFolderFailed,
     folder_errors,
@@ -25,9 +26,11 @@ from apps.sync.services.secrets import (
 from apps.sync.services.transfer import (
     NoSyncFolder,
     SameMachineName,
+    claimed_in_names,
     claimed_machine_names,
     holds_machine,
     require_folder,
+    used_machine_names,
 )
 from shared.sync_folder import parse_full_path, same_folder
 
@@ -148,6 +151,8 @@ def is_settled(machine: Machine) -> bool:
         if not sources.folder_readable:
             raise SyncFolderFailed
         keys = sources.to_keys()
+        if keys is None and sources.stored is None:
+            raise KeyStoreUnreadable
         ring = "" if keys is None else keys.ring
         try:
             return holds_machine(folder, machine.name, machine.machine_id, secret=ring)
@@ -194,12 +199,14 @@ def folder_choices(*, extra: Path | None = None) -> FolderChoices:
     folders = []
     for path in _offered(extra):
         try:
-            claimed = claimed_machine_names(adapters.SyncFolder(path / adapters.FOLDER_NAME))
+            sync_names = adapters.SyncFolder(path / adapters.FOLDER_NAME).names()
+            claimed = claimed_in_names(sync_names)
+            used = used_machine_names(path, sync_names=sync_names)
             text = _preview(path, claimed=claimed, machine=machine, is_bound=is_bound)
         except OSError:
             text = "Chưa đọc được thư mục này. Đợi Google Drive tải xong rồi bấm “Tìm lại”."
         else:
-            taken |= claimed
+            taken |= used
         folders.append(FolderChoice(path, text))
     return FolderChoices(folders, proposed_name=propose_name(uuid.uuid4(), claimed=taken))
 

@@ -13,7 +13,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from apps.sync import adapters
 from apps.sync import keys as sync_keys
-from apps.sync.models import KEYS_NOT_FOUND_MESSAGE, Machine
+from apps.sync.models import KEY_STORE_UNREADABLE_MESSAGE, KEYS_NOT_FOUND_MESSAGE, Machine
 from shared.sealing import CannotOpen
 
 logger = logging.getLogger("sync.secrets")
@@ -32,6 +32,12 @@ class KeysNotFound(NotSetUp):
     on."""
 
     public_message = KEYS_NOT_FOUND_MESSAGE
+
+
+class KeyStoreUnreadable(SyncError):
+    """Windows refused to let Credential Manager be read, and no key file is present."""
+
+    public_message = KEY_STORE_UNREADABLE_MESSAGE
 
 
 class SyncFolderFailed(SyncError):
@@ -60,7 +66,7 @@ class Keys:
 @dataclass(frozen=True)
 class KeySources:
     base: Path | None  # None: no folder chosen, or not known (then not readable either)
-    stored: str = field(repr=False)  # the whole text in Credential Manager; "" for none
+    stored: str | None = field(repr=False)  # None: key store unreadable; "" for no entry
     ring_keys: list[str] = field(repr=False)
     file_keys: set[str] = field(repr=False)
     folder_readable: bool  # False only when a folder failed to read, never for "none chosen"
@@ -84,8 +90,12 @@ def read_key_sources(base: Path | None = None) -> KeySources:
     """Read the keys in Credential Manager and the key files of `base` (by default the folder in
     use) once, without writing anything. A folder that is gone or unreadable gives no key to
     seal with; the ring still opens."""
-    stored = adapters.keys.get() or ""
-    ring_keys = sync_keys.ring_lines(stored)
+    try:
+        stored: str | None = adapters.keys.get() or ""
+    except adapters.KeyStoreError:
+        logger.warning("could not read sync key ring")
+        stored = None
+    ring_keys = [] if stored is None else sync_keys.ring_lines(stored)
     try:
         if base is None:
             base = adapters.sync_base_dir()
@@ -122,7 +132,9 @@ def _desired_ring(ring_keys: list[str], file_key_set: set[str]) -> list[str]:
 def store_ring(sources: KeySources, file_key_set: set[str]) -> None:
     """Rewrite Credential Manager when the text read from it differs, an ignored line included;
     log failures without any key. It is not read again: a key that another sync stored since then
-    would look like a difference, and be removed."""
+    would look like a difference, and be removed. When reading failed, nothing is written."""
+    if sources.stored is None:
+        return
     desired = sync_keys.ring_text(_desired_ring(sources.ring_keys, file_key_set))
     if not desired or desired == sources.stored:
         return
@@ -133,9 +145,7 @@ def store_ring(sources: KeySources, file_key_set: set[str]) -> None:
 
 
 @sensitive_variables()
-def load_keys() -> Keys | None:
-    """Read known keys and, once a Machine exists, repair missing key files and the ring."""
-    sources = read_key_sources()
+def _load_keys(sources: KeySources) -> Keys | None:
     if sources.base is None or not sources.folder_readable:
         return sources.to_keys()
     if not sources.ring_keys and not sources.file_keys:
@@ -156,14 +166,23 @@ def load_keys() -> Keys | None:
 
 
 @sensitive_variables()
+def load_keys() -> Keys | None:
+    """Read known keys and, once a Machine exists, repair missing key files and the ring."""
+    return _load_keys(read_key_sources())
+
+
+@sensitive_variables()
 def require_keys() -> Keys:
     """The keys of a machine that is set up, or why there are none: a folder or a key file
     that could not be read is the folder error, never "not set up"."""
-    loaded = load_keys()
+    sources = read_key_sources()
+    loaded = _load_keys(sources)
     if loaded is not None:
         return loaded
-    if not read_key_sources().is_complete:
+    if not sources.is_complete:
         raise SyncFolderFailed
+    if sources.stored is None:
+        raise KeyStoreUnreadable
     raise KeysNotFound if Machine.objects.exists() else NotSetUp
 
 
@@ -205,13 +224,21 @@ def open_secret(data: bytes) -> bytes:
     a stalled Google Drive never holds up what this machine can open. It writes nothing; every
     sync and backup repairs the ring and the key files (`load_keys`)."""
     require_turned_on()
-    opened = _opened_with(data, adapters.keys.get() or "")
+    try:
+        stored = adapters.keys.get()
+    except adapters.KeyStoreError:
+        opened = None
+    else:
+        opened = _opened_with(data, stored or "")
     if opened is not None:
         return opened
     sources = read_key_sources()
-    if not sources.ring_keys and not sources.file_keys:
-        raise KeysNotFound if sources.is_complete else SyncFolderFailed
-    opened = _opened_with(data, sync_keys.ring_text(sync_keys.ordered(sources.file_keys)))
+    loaded = sources.to_keys()
+    if loaded is None:
+        if not sources.is_complete:
+            raise SyncFolderFailed
+        raise KeyStoreUnreadable if sources.stored is None else KeysNotFound
+    opened = _opened_with(data, loaded.ring)
     if opened is None:
         raise SecretCannotOpen
     return opened

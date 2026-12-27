@@ -162,6 +162,7 @@ def test_a_picture_already_in_a_bundle_does_not_keep_the_folder(
     """Catching up after a restore marks it sent while `sequence` is still 0."""
     services.backup_now(now=NOW)
     media.add_media(make_fiction().pk, mode=PrivacyMode.PRIVATE, files=[upload()])
+    (on / adapters.FOLDER_NAME / bundle.bundle_file_name("desktop", 1)).write_bytes(b"bundle-1")
     SyncChange.objects.update(sent_at=NOW, bundle=1)
     copy = on.with_name("Copy")
     copytree(on, copy)
