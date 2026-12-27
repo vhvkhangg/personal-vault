@@ -6,10 +6,10 @@ from uuid import UUID
 
 import pytest
 from django.db import connection
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from apps.vault import selectors, services
+from apps.vault import services
 from apps.vault.models import Entry, NameLanguage
 from apps.vault.selectors import (
     NSFW_EXACT_MESSAGE,
@@ -18,6 +18,7 @@ from apps.vault.selectors import (
     find_duplicates,
     visible,
 )
+from apps.vault.selectors import names as name_selectors
 from apps.vault.tests.factories import MARKABLE_KIND, PLAIN_KIND, UNKNOWN_KIND, make_entry
 from shared.privacy import PrivacyMode
 
@@ -218,6 +219,11 @@ entry_specs = st.lists(
     max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
 )
 @given(specs=entry_specs, query=name_texts, scoped=st.booleans())
+@example(
+    specs=[(PLAIN_KIND, ["đại"], False)] * 5 + [(MARKABLE_KIND, ["đại"], True)],
+    query="đại đại",
+    scoped=True,
+)
 def test_public_answer_ignores_hidden_entries(
     specs: list[tuple[str, list[str], bool]], query: str, scoped: bool
 ) -> None:
@@ -263,7 +269,7 @@ def test_an_entry_appears_once_and_not_again_after_an_exact_match() -> None:
 def all_similar(query: str) -> list[NameMatch]:
     """Every entry with a similar name in PRIVATE mode, uncapped (test oracle)."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(selectors, "MAX_SIMILAR", 10_000)
+        patch.setattr(name_selectors, "MAX_SIMILAR", 10_000)
         return find_duplicates(query, mode=PRIVATE, kind=None).similar
 
 
