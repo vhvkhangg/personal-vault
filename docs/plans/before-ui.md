@@ -24,6 +24,9 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
   - `mbebanking@mbbank.com.vn`, "Thong bao giao dich thanh cong": Ngày, giờ giao dịch · Loại giao dịch · Số tham chiếu · Tài khoản trích nợ · Người thụ hưởng · Số tiền giao dịch
     (`(VND) 1,234,567.00`) · Nội dung chuyển tiền · Tình trạng. Every transaction mail of this sender names an account that was debited: **money out only**.
   - `mbcard@mbbank.com.vn`, "Thông báo thông tin giao dịch thẻ": Thông tin thẻ (masked) · Giao dịch gần nhất (`-123,456 VND`) · Ngày, giờ giao dịch (`YYYY-MM-DD`) · Nội dung (the shop).
+    A foreign shop's mail gives **only the foreign amount** (`-12.34 USD`), no VND and no rate, though the card's account pays in VND (owner and mail, 2026-12-27). Such a payment
+    waits in "Cần xem lại" with the foreign amount shown and a VND amount worked out from the last confirmed payment to that shop (empty the first time); the owner corrects or
+    confirms it. The foreign number is never entered as VND, and no rate is fetched from outside.
   - `no-reply@momo.vn`, "Giao dịch thành công": service, time, transaction code, amount, fee, discounts, total.
   - **No mail about money coming in was found.** It is typed by hand; comparing a wallet with its real balance (`finance.md`) shows what is missing. Not known: whether QR payments and bank fees send a mail.
 - Gmail API, read-only, through an OAuth client in Google's "Personal mode" (only its creator, no verification; Google's pages, read 2026-12-27; check the 7-day limit of "Testing"
