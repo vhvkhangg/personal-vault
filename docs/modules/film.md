@@ -26,7 +26,7 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
   "Live action" in the owner's sense is a film adapted from a story: that is the
   "Chuyển thể từ" link (`adapted_from`, [people.md](people.md) → Slice 5), not a style.
 - Episode and season counts come from the episode list (one fact in one place),
-  never typed: the API answers them computed. A movie has no episodes.
+  never typed: the API answers them computed. A movie normally has none; nothing refuses them.
 - Directors, screenwriters and cast are credits ([people.md](people.md) → Slice 5).
 - Status labels read "xem": Muốn xem, Đang xem, Đã xem, Tạm dừng, Bỏ dở.
 
