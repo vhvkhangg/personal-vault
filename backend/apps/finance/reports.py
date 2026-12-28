@@ -238,7 +238,7 @@ def _wallet_lines(
     ledger: QuerySet[LedgerEntry], *, mode: PrivacyMode, month: date, end: date
 ) -> dict[tuple[str, int], list[WalletLine]]:
     sums = {
-        f"report_{period}_{name}": selectors._ledger_sum(
+        f"report_{period}_{name}": selectors.ledger_sum(
             ledger,
             flow,
             wallet_field=side,
@@ -262,7 +262,7 @@ def _wallet_lines(
         )
     )  # fmt: skip
     ordered = sorted(
-        rows, key=lambda row: selectors._wallet_sort_key(row[2], closed=row[3], name=row[1] or "")
+        rows, key=lambda row: selectors.wallet_sort_key(row[2], closed=row[3], name=row[1] or "")
     )
     by_currency: dict[tuple[str, int], list[WalletLine]] = defaultdict(list)
     for (

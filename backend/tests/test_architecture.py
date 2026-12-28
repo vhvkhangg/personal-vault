@@ -417,6 +417,7 @@ SELECTOR_MODE_EXEMPT = {
 PURE_SELECTOR_HELPERS = {
     ("feed/selectors.py", "current_fetch_state"),
     ("fiction/selectors.py", "next_place"),
+    ("finance/selectors.py", "wallet_sort_key"),
     ("people/selectors/people.py", "relationship_kinds"),
     ("people/selectors/people.py", "relationship_text"),
     ("vault/selectors/arcs.py", "arc_line"),
@@ -447,7 +448,7 @@ FINANCE_SELECTORS_OF_BOTH_MODES = {
         "category_rows", "list_categories", "ordered_category_rows", "get_category",
         "stored_wallet", "wallet_has_entries", "wallet_entry_dates",
         "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_currency",
-        "filter_ledger_category",
+        "filter_ledger_category", "ledger_sum",
         "ledger_category_options",
     )
 }  # fmt: skip

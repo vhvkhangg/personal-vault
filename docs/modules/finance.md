@@ -782,9 +782,7 @@ empty states; the query count stays flat as entries grow; canary.
   a markdown export of the report, a yearly report: when the owner asks.
 - Nits left by review (for the next slice that touches finance): `monthly_report` opens
   `transaction.atomic` (with `IMMEDIATE`, a write lock for a read, which no other read takes);
-  `reports.py` calls `selectors._ledger_sum` and `_wallet_sort_key` (make them public,
-  input from `ledger_rows` only); a second `"VND"` literal (`admin.py`); the report's
-  label tests match substrings; the canary's last-month probe has no data to find and
+  a second `"VND"` literal (`admin/wallets.py`); the report's label tests match substrings; the canary's last-month probe has no data to find and
   its months are computed at import (a run across a month's end could fail); a currency
   whose only wallets are closed at zero and idle that month loses its block, its
   12-month history too.

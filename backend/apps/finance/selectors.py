@@ -44,12 +44,10 @@ def wallet_rows(*, mode: PrivacyMode, tag_ids: Sequence[UUID] = ()) -> QuerySet[
     return rows.annotate(
         **{
             "balance": F("opening_balance")
-            + _ledger_sum(entries, LedgerFlow.INCOME, wallet_field="wallet", amount_field="amount")
-            - _ledger_sum(entries, LedgerFlow.EXPENSE, wallet_field="wallet", amount_field="amount")
-            - _ledger_sum(
-                entries, LedgerFlow.TRANSFER, wallet_field="wallet", amount_field="amount"
-            )
-            + _ledger_sum(
+            + ledger_sum(entries, LedgerFlow.INCOME, wallet_field="wallet", amount_field="amount")
+            - ledger_sum(entries, LedgerFlow.EXPENSE, wallet_field="wallet", amount_field="amount")
+            - ledger_sum(entries, LedgerFlow.TRANSFER, wallet_field="wallet", amount_field="amount")
+            + ledger_sum(
                 entries, LedgerFlow.TRANSFER, wallet_field="to_wallet", amount_field="to_amount"
             )
         }
@@ -64,7 +62,7 @@ def ordered_wallet_admin_rows(*, mode: PrivacyMode) -> QuerySet[Wallet]:
     return wallet_rows(mode=mode).order_by("closed", rank, "pk")
 
 
-def _wallet_sort_key(
+def wallet_sort_key(
     wallet_type: str, *, closed: bool, name: str
 ) -> tuple[bool, int, tuple[object, ...]]:
     return (
@@ -87,7 +85,7 @@ def list_wallets(
         rows = rows.filter(closed=closed)
     return sorted(
         rows.order_by("pk"),
-        key=lambda wallet: _wallet_sort_key(
+        key=lambda wallet: wallet_sort_key(
             wallet.wallet_type, closed=wallet.closed, name=getattr(wallet, vault.PRIMARY_NAME) or ""
         ),
     )
@@ -213,7 +211,7 @@ def categories_with_ledger_entries(category_ids: Sequence[UUID]) -> set[UUID]:
     }
 
 
-def _ledger_sum(
+def ledger_sum(
     rows: QuerySet[LedgerEntry], flow: LedgerFlow, *, wallet_field: str, amount_field: str,
     period: Q | None = None,
 ) -> Coalesce:  # fmt: skip
