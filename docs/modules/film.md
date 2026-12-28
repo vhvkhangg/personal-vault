@@ -16,7 +16,7 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
 | `Film` | `Entry`, `Work` | `format` (`FilmFormat`), `style` (`FilmStyle`), `adapted_from` (FK `vault.Entry`, a story, SET_NULL) | One row per film or series |
-| `Episode` | — (child of `Film`) | `film` FK CASCADE, `season` (small int ≥ 1, default 1), `number` (small int ≥ 1), `title` (text ≤ 200) | Unique (film, season, number); ordered by season, number |
+| `Episode` | `WorkPart` ([work-parts.md](work-parts.md)) | `film` FK CASCADE, `season` (small int ≥ 1, default 1), `number` (small int ≥ 1) | Unique (film, season, number); ordered by season, number |
 
 - `FilmFormat`: Phim lẻ, Phim bộ, Khác. As for stories, where a film comes from is its
   `country` and `original_language`, not its format: an anime is an animated series
@@ -35,12 +35,11 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
   checks its own fields (format and style in their lists, the
   source a story this mode sees) then `vault.create_work`, whose rules apply unchanged.
 - `update_film(entry_id, *, mode, now, changes)`: the same through `vault.update_work`.
-- Episodes (each write stamps the film, so sync sees it; ids by mode):
-  - `add_episodes(film_id, *, mode, now, season, first, last)`: adds the numbers
+- Episodes ([work-parts.md](work-parts.md): each is a sync record of its own, the film is not stamped; ids by mode):
+  - `add_episodes(film_id, *, mode, season, first, last)`: adds the numbers
     `first..last` of that season that are missing (at most 500 at once); a running
     series gets more later.
-  - `update_episode(episode_id, *, mode, now, changes)`: `title`, nothing else.
-  - `remove_episode(episode_id, *, mode, now)`.
+  - `update_episode(episode_id, *, mode, changes)`, `remove_episode(episode_id, *, mode)`.
 - Names, tags, rating, favourite, the NSFW mark and the trash: the vault endpoints
   ([vault.md](vault.md) → Phase 3 — writes on any entry).
 
@@ -48,15 +47,15 @@ A film can be marked NSFW; its episodes go with it. Rules: [privacy.md](../priva
 As fiction, under `/api/film` (list with filters `status`, `format`, `style`,
 `country`, `person`, `adapted`, `source`, `tags`; create; detail; patch), with `episode_count` and
 `season_count` in every film answer; module search with `module="film"` (its search
-source adds the review; episode titles are not searched), and an
+source adds the review and the texts of its episodes), and an
 admin that writes through the services, moves to the trash on delete, lists live films
-only and shows the episodes read-only, one line per season: "Mùa 1: 12 tập"; "—" when none.
+only and shows one line per season; episodes have pages of their own ([work-parts.md](work-parts.md) → Admin).
 
 | Method | Path | Purpose |
 |:---|:---|:---|
 | GET | `/api/film/{id}/episodes` | The film's episodes in order |
 | POST | `/api/film/{id}/episodes` | Add episodes `{season, first, last}` |
-| PATCH | `/api/episodes/{episode_id}` | `title` |
+| PATCH | `/api/episodes/{episode_id}` | `title`, `season`, `number`, `marked`, `note`, `summary` |
 | DELETE | `/api/episodes/{episode_id}` | Remove one |
 
 **Export**: the column "Số tập" (the number, empty for none) after "Trạng thái", as a story's "Số chương"; no "Tiến độ", no
@@ -73,7 +72,7 @@ The same as fiction: every read through `entry_rows` / `get_entry`. Episodes are
 records of their film and follow it (`visible_children`): a hidden or trashed film's
 episodes answer 404 like missing ones, and its counts never show. The canary factory
 gains a normal film and NSFW ones (an animated series from Japan in
-progress, a trashed one) with the canary in names, review and episode titles; probes for every endpoint and filter, writes included.
+progress, a trashed one) with the canary in names, review and every text of an episode; probes for every endpoint and filter, writes included.
 
 ## Tests (written first)
 Create and update (formats, styles); the shared Work rules still hold for films
@@ -89,9 +88,9 @@ delete; canary over every endpoint; hypothesis property for the list filters.
 
 Decisions (owner, 2026-11-26): formats Phim lẻ, Phim bộ, Khác; style (Hình thức)
 Người đóng / Hoạt hình / Khác instead of an "animated" box; an episode list in this slice
-(counts come from it); episode titles not searched; cast as free text until
+(counts come from it); cast as free text until
 Phase 4; the "adapted from" link with Phase 4.
 
 Decisions (owner, 2026-12-27): watched marks and dates of episodes, a film's progress and "Các lần xem" are
-removed; the episode list, status, rating and "Nhận xét" stay. Marks with notes and summaries of episodes come
-in the next step ([before-ui.md](../plans/before-ui.md)).
+removed; the episode list, status, rating and "Nhận xét" stay. Marks with notes and summaries of episodes, and searching them
+(replaces "episode titles not searched" of 2026-11-26): [work-parts.md](work-parts.md).

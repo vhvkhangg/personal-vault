@@ -305,8 +305,8 @@ searched, an exact title first.
   make, gets its `kind_label`). The text is the entry's **own** data
   only, never a linked entry's (an author, a cast member, "Chuyển thể từ", a series):
   the derived-data rule, as vault search sources. Reference names (country, language,
-  ward, province) are shared reference data and may appear. Episode titles stay out
-  (owner, 2026-11-26). Typing an author's name does not find their stories (owner,
+  ward, province) are shared reference data and may appear. The notes of marked chapters and
+  episodes are in it, their summaries not ([work-parts.md](work-parts.md)). Typing an author's name does not find their stories (owner,
   2026-12-16): the person is found by vault search, as today.
 - Two sections, then `chunk_page` as for pages (so a long Nhận xét is cut the same way):
   1. path `()`: one `Nhãn: giá trị` line per non-empty value, in this order:

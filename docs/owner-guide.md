@@ -119,7 +119,9 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 
 - Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập, ví dụ "Mùa 1: 12 tập".
 - Đã xem hay chưa thì ghi ở **Trạng thái** của cả phim. Muốn nhớ ngày xem thì ghi vào **Nhận xét**.
-- Thêm tập phải chờ giao diện mới.
+- **Thêm tập** ở dòng đó: điền Mùa, Từ tập, Đến tập, ví dụ 1, 1 và 12. Tập đã có thì app bỏ qua.
+- Bấm **Xem** rồi mở một tập để ghi tên, ghi chú hay tóm tắt. Có ghi chú thì tập tự được đánh dấu **Có đoạn hay** và
+  hiện ngay dưới Nhận xét của phim.
 
 ### Truyện: tiến độ và các chương
 
@@ -454,7 +456,7 @@ có). Mở app lại.
 
 Lỡ sửa hay xóa nhầm một mục thì không cần khôi phục cả app. Cần PIN:
 - **Lỡ sửa**: mở mục đó, bấm **Bản cũ**, chọn một ngày. Trang đặt nội dung ngày đó cạnh nội dung bây giờ, chỗ khác nhau được tô màu và chọn sẵn bản cũ.
-  Chỗ nào muốn giữ như đang có thì chọn **Bây giờ**, rồi bấm **Lấy lại**. Ví dụ: lấy lại nhận xét cũ mà vẫn giữ các tập vừa thêm.
+  Chỗ nào muốn giữ như đang có thì chọn **Bây giờ**, rồi bấm **Lấy lại**. Ví dụ: lấy lại nhận xét cũ mà vẫn giữ các tag vừa thêm.
 - **Lỡ bỏ vào thùng rác**: làm y như vậy, **Lấy lại** đưa mục đó ra khỏi thùng rác. Mục đã xóa hẳn thì chỉ xem được, muốn dùng lại thì chép sang một mục mới.
 - Dấu NSFW luôn giữ như bây giờ. Mục khi đó là NSFW mà bây giờ không thì trang nhắc đánh dấu NSFW trước.
 - **Không thấy một mục đâu**: **Máy này → Xem bản cũ**, chọn một ngày. Danh sách cho biết mục nào đã mất, đang ở thùng rác hay đã đổi

@@ -67,7 +67,8 @@ the service; changing the count alone is refused. Emptying it keeps the count. A
 - "Nhận xét" is the general note. The marked ones show right below it, in order: "{Chương 12} · {tên}: {ghi chú}", without the parts that are empty.
 
 **Stages.** A name and, when known, from–to, each end written like a progress: `40`, `Quyển 3 chương 2`, `Quyển 3`; for a film `Mùa 1 tập 4`, `Mùa 1` (`4` alone means season 1). Both ends or none, both with a number or both
-without; no side stories. Stages may overlap and leave gaps. Order: by start, those without one last; ties by name.
+without; no side stories. Stages may overlap and leave gaps. Order: by start, those without one last; ties by name. The range is a place, not a link: no chapter or episode has to exist, and removing one changes nothing.
+Shown (and in the AI's text with " - " for " → "): `chương 40 → 62`, one place `chương 40`; inside one volume `quyển 3, chương 2 → 8`; across `quyển 3, chương 2 → quyển 4, chương 1`; whole ones `quyển 3`, `quyển 3 → 4`; a film the same with `mùa` and `tập`.
 
 **Every write** goes through a service with the outbox; one that changes nothing writes nothing. A chapter, episode or stage has no trash: deleting is for good, after the usual confirmation page, and an older version can be looked up in "Bản cũ".
 
@@ -132,7 +133,8 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 ## Summaries with an AI
 **One page per work**, "Tóm tắt bằng AI" (link on its page), three boxes:
 1. *Đưa cho AI*, one of two, and the text to copy, also "Tải file" (`tom-tat.md`, never a title in the name):
-   - "Từng chương" ("Từng tập"): "Từ", "Đến", chosen from the list, first filled with the first 20 without a summary (films: the first season with such episodes, whole). At most 200 at once.
+   - "Từng chương" ("Từng tập"): "Từ", "Đến", typed like a progress (`1`, `Quyển 3 chương 2`, `Mùa 1 tập 4`), first filled from the first one without a summary to the 20th from there (films: the first season with such episodes, whole). At most 200 at once.
+     Everything of the list between the two, side stories too; where the number of chapters is not known, every whole number between them (then first filled 1 to 20). A film: the episodes it has.
      Help: "Chương dài khoảng 10.000 từ thì nên 10 chương một lần; chương ngắn khoảng 1.000 từ thì 50 cũng được." (the owner's chapters have 1,000 to 10,000 words, 2026-12-28.)
    - "Cả truyện" ("Cả phim"): the text also holds the summaries of all chapters written so far, above the headings, for the AI to read. It is chosen first when no chapter lacks a summary, or when the work has no chapters.
 2. *Nhập*: "Dán câu trả lời của AI", or a `.md` file; "Xem trước".
@@ -181,6 +183,8 @@ The waiting text belongs to one work and to the mode it was read in: under anoth
 
 | When | Message |
 |:---|:---|
+| "Từ", "Đến" cannot be read, or the wrong way round | Từ và Đến ghi như 1 và 20, hoặc Quyển 3 chương 1 và Quyển 3 chương 15; chỗ đầu không sau chỗ cuối. (film: Mùa 1 tập 1 và Mùa 1 tập 12) |
+| More than 200, or none | Chọn từ 1 đến 200 chương một lần. ("tập") |
 | Nothing pasted, no file | Dán câu trả lời của AI hoặc chọn một file .md. |
 | Both | Chỉ dán chữ hoặc chọn file, không làm cả hai. |
 | Too large, not UTF-8, waiting text gone, nothing ticked, cancelled | as in [portability.md](portability.md) |

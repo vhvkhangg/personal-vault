@@ -375,7 +375,7 @@ trashed entries, `visible` ∪ `in_trash` in a mode equals the mode's NSFW filte
 and the two never overlap.
 
 ### Deferred
-- Trash for child records on their own (an episode, a name): they are edited or removed
+- Trash for child records on their own (a run, a name): they are edited or removed
   through their entry, not trashed (YAGNI until a module needs it).
 - Automatic emptying after a number of days: not planned; the owner empties the trash
   by hand. Purge is the only way data leaves the trash.
@@ -757,7 +757,7 @@ The dates come out as stored (`2019-05`).
 - **Export**: a column "Các lần đọc" after "Tiến độ" (Truyện): every run as its line on the page, whole notes, separated by "; "; empty when none.
 - **Import**: a column "Lần đọc" (Truyện) for finished runs, without notes, separated by `;`: each its end, or "bắt đầu → kết thúc"
   (`->` too) with one side empty when not known: `2019; 03/2024 → 05/2024`. Texts: [portability.md](portability.md) → Columns.
-- **Sync**: rows of the entry's record, like episodes: one list, one choice in a conflict; "Bản cũ" shows and takes them back with no code of their own. The format version stays; the other machine updates the app first (the existing check and message).
+- **Sync**: rows of the entry's record, like names: one list, one choice in a conflict; "Bản cũ" shows and takes them back with no code of their own. The format version stays; the other machine updates the app first (the existing check and message).
   Dates read there as on the page (`05/2019`).
 
 ### Privacy

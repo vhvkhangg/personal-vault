@@ -289,9 +289,9 @@ English.
 - Work (fiction and film): country quốc gia, original_language ngôn ngữ gốc, year năm
   ("Năm ra mắt, ví dụ: 2019."), release_status trạng thái phát hành, status trạng thái,
   review nhận xét. Fiction: format định dạng, chapter_count số chương ("Ví dụ: 120. Để trống
-  nếu chưa biết."), progress tiến độ ("Ghi tự do, ví dụ: 15.5 hoặc Extra 2; tối đa 50 ký tự."). Film: format định dạng, style hình thức, adapted_from chuyển thể
+  nếu chưa biết."), the progress and the chapters as in [work-parts.md](work-parts.md). Film: format định dạng, style hình thức, adapted_from chuyển thể
   từ. Episode ("tập"): film phim, season mùa, number số tập, title tên tập ("Ví dụ: Tập
-  đặc biệt; tối đa 200 ký tự.").
+  đặc biệt; tối đa 200 ký tự."), the rest as in [work-parts.md](work-parts.md).
 - `people` Person: role loại người, country quốc gia, gender giới tính, birth_year năm
   sinh ("Ví dụ: 1995."), birth_month tháng sinh, birth_day ngày sinh ("Sinh nhật cần cả
   ngày và tháng."), height_cm chiều cao (cm) ("Ví dụ: 170."), weight_kg cân nặng (kg)
@@ -336,11 +336,9 @@ English.
   `vault_tag_unique_per_group` "Nhóm này đã có tag tên này."; `vault_entrytag_unique`
   "Mục này đã mang tag này."
 - `fiction`, `film`: `*_year_range` "Năm phải từ 1000 đến 2100, hoặc để trống.";
-  InvalidFictionValue "Định dạng truyện không có trong danh sách, số chương nhỏ
-  hơn 0, hoặc tiến độ dài quá 50 ký tự."; InvalidFilmValue "Định dạng hoặc hình thức phim không có trong danh sách,
+  InvalidFictionValue "Định dạng truyện không có trong danh sách."; InvalidFilmValue "Định dạng hoặc hình thức phim không có trong danh sách,
   hoặc truyện gốc không đúng."; InvalidEpisodeRange "Mùa và số tập bắt đầu từ 1;
-  tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."; InvalidEpisodeValue
-  "Tên tập tối đa 200 ký tự.";
+  tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập.";
   `film_episode_unique_number` "Phim đã có tập này trong mùa này.";
   `film_episode_numbers_from_one` "Mùa và số tập bắt đầu từ 1."
 - `people`: InvalidPersonValue "Người cần có tên và loại người; năm sinh từ 1000 đến
