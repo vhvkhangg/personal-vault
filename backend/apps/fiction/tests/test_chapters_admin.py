@@ -20,7 +20,7 @@ from apps.fiction.models import (
 )
 from apps.fiction.tests.factories import T0, make_fiction
 from apps.vault.admin_kit import STALE_FORM_MESSAGE
-from apps.vault.models import NameLanguage
+from apps.vault.models import NameLanguage, SyncChange
 from apps.vault.services import NewName
 from shared.privacy import PrivacyMode
 from shared.work_place import Place, PlaceKind
@@ -637,3 +637,38 @@ def test_story_chapters_summary_counts_only_chapters_with_content(admin_client: 
         assert selectors.chapter_counts(story.pk, mode=PRIVATE) == (2, 1), field_name
         html = admin_client.get(f"/admin/fiction/fiction/{story.pk}/change/").content.decode()
         assert "<p>10 chương · 1 có ghi chép</p>" in html, field_name
+
+
+@pytest.mark.django_db
+def test_chapter_admin_saving_unchanged_multiline_crlf_writes_nothing(
+    admin_client: Client,
+) -> None:
+    story = make_fiction("Truyện xuống dòng")
+    created = admin_client.post(
+        f"/api/fiction/{story.pk}/chapters",
+        data='{"number": 1, "title": "Chương một", "note": "a\\nb", "summary": "x\\ny"}',
+        content_type="application/json",
+    )
+    assert created.status_code == 201
+    chapter = Chapter.objects.get(pk=created.json()["id"])
+    rev_before = chapter.rev
+    outbox_before = SyncChange.objects.filter(entity_id=chapter.pk).count()
+
+    url = f"/admin/fiction/chapter/{chapter.pk}/change/"
+    saved = admin_client.post(
+        url,
+        {
+            **change_token(admin_client, url),
+            "volume": "",
+            "kind": ChapterKind.CHAPTER,
+            "number": "1",
+            "title": "Chương một",
+            "marked": "on",
+            "note": "a\r\nb",
+            "summary": "x\r\ny",
+        },
+    )
+    assert saved.status_code == 302
+    chapter.refresh_from_db()
+    assert (chapter.note, chapter.summary, chapter.rev) == ("a\nb", "x\ny", rev_before)
+    assert SyncChange.objects.filter(entity_id=chapter.pk).count() == outbox_before

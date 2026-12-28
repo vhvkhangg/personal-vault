@@ -71,6 +71,7 @@ READER_INDEX = "built on each machine from its own copy of the vault"
 # A new model must be added here on purpose, so slice 3 knows how to send it.
 SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "vault.entry": ENTRY, "fiction.fiction": ENTRY, "fiction.chapter": RECORD, "film.film": ENTRY,
+    "film.episode": RECORD,
     "people.person": ENTRY, "people.account": ENTRY,
     "finance.wallet": ENTRY, "finance.category": RECORD, "finance.ledgerentry": RECORD,
     "finance.walletcheck": RECORD,
@@ -100,7 +101,7 @@ SYNC_TABLE: dict[str, str | tuple[str, str]] = {
     "people.credit": RECORD,
     "vault.entryname": ("child", "entry_id"), "vault.entrytag": ("child", "entry_id"),
     "vault.workrun": ("child", "entry_id"),
-    "film.episode": ("child", "film_id"), "people.followdecision": ("child", "account_id"),
+    "people.followdecision": ("child", "account_id"),
     "people.personrelationship": ("child", "person_id"),
     "users.user": (NOT_SYNCED, "each machine has its own login and PIN (owner, 2026-11-30)"),
     "vault.syncchange": (NOT_SYNCED, "the outbox itself"),
@@ -193,6 +194,8 @@ NOT_WRITES = {
     "make_place": "a value builder",
     "check_volumes_and_count": "a check",
     "check_chapter_unique": "a check",
+    "check_episode_range": "a check",
+    "check_episode_unique": "a check",
     "original_path": "a path builder", "small_path": "a path builder",
     "read_picture": "a read", "picture_problem": "a read",
     "keep_pictures": "this machine's own copies of the pictures",
@@ -443,13 +446,13 @@ def _steps() -> list[tuple[str, Callable[[], object]]]:
         ("update_place", lambda: location.update_place(
             ctx["place"].pk, mode=PRIVATE, now=T0, changes={"street": "Đường A"})),
         ("add_episodes", lambda: film.add_episodes(
-            ctx["film"].pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)),
+            ctx["film"].pk, mode=PRIVATE, season=1, first=1, last=2)),
         ("update_episode", lambda: film.update_episode(
             Episode.objects.filter(film_id=ctx["film"].pk).first().pk,  # type: ignore[union-attr]
-            mode=PRIVATE, now=T0, changes={"title": "Tập một"})),
+            mode=PRIVATE, changes={"title": "Tập một"})),
         ("remove_episode", lambda: film.remove_episode(
             Episode.objects.filter(film_id=ctx["film"].pk).last().pk,  # type: ignore[union-attr]
-            mode=PRIVATE, now=T0)),
+            mode=PRIVATE)),
         ("create_person", lambda: [put(k, people.create_person(
             mode=PRIVATE, now=T0, names=[NewName(k, NameLanguage.VI)], role=PersonRole.CREATOR,
             details=people.PersonDetails(relationships=["friend"] if k == "a" else ())))

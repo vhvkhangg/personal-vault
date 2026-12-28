@@ -1,10 +1,10 @@
 from uuid import UUID
 
 from ninja import Schema
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, StrictBool, StrictInt
 
 from apps.film import selectors
-from apps.film.models import EPISODE_NUMBER_MAX, Film, FilmFormat, FilmStyle
+from apps.film.models import Film, FilmFormat, FilmStyle
 from apps.vault.models import ProgressStatus, ReleaseStatus
 from apps.vault.schemas import EntryOut, NameIn
 
@@ -81,9 +81,9 @@ class FilmOut(EntryOut):
 class EpisodeRangeIn(Schema):
     model_config = ConfigDict(extra="forbid")
 
-    season: int = Field(1, ge=1, le=EPISODE_NUMBER_MAX)
-    first: int = Field(ge=1, le=EPISODE_NUMBER_MAX)
-    last: int = Field(ge=1, le=EPISODE_NUMBER_MAX)
+    season: StrictInt = 1
+    first: StrictInt
+    last: StrictInt
 
 
 class EpisodePatch(Schema):
@@ -91,7 +91,12 @@ class EpisodePatch(Schema):
 
     model_config = ConfigDict(extra="forbid")
 
+    season: StrictInt | None = None
+    number: StrictInt | None = None
     title: str | None = None
+    marked: StrictBool | None = None
+    note: str | None = None
+    summary: str | None = None
 
 
 class EpisodeOut(Schema):
@@ -99,3 +104,6 @@ class EpisodeOut(Schema):
     season: int
     number: int
     title: str
+    marked: bool
+    note: str
+    summary: str

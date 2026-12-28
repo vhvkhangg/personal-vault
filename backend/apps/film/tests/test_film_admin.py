@@ -83,7 +83,7 @@ def test_admin_shows_the_episodes_by_season_and_dash_when_empty(admin_client: Cl
     assert '<div class="readonly">—</div>' in empty_page
     assert "đã xem" not in empty_page
 
-    services.add_episodes(film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=12)
+    services.add_episodes(film.pk, mode=PrivacyMode.PRIVATE, season=1, first=1, last=12)
     page = admin_client.get(f"/admin/film/film/{film.pk}/change/").content.decode()
     assert "<p>Mùa 1: 12 tập</p>" in page
     assert "đã xem" not in page

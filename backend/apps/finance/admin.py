@@ -92,7 +92,7 @@ else:
 
 class WalletForm(NamedEntryForm):
     opening_balance_text = forms.CharField(
-        label="số dư đầu",
+        label="Số dư đầu",
         widget=forms.TextInput(attrs={"inputmode": "decimal"}),
         help_text=(
             "Ví dụ: 1500000 (VND), -12.34 (USD); số âm cho thẻ tín dụng hay khoản nợ; "
@@ -101,7 +101,7 @@ class WalletForm(NamedEntryForm):
         error_messages={"required": services.InvalidWalletAmount.public_message},
     )
     opened_on = forms.DateField(
-        label="ngày bắt đầu",
+        label="Ngày bắt đầu",
         required=False,
         help_text="Ngày tính số dư đầu. Để trống: hôm nay.",
         error_messages={"required": WALLET_DATE_REQUIRED},
@@ -316,7 +316,7 @@ class CategoryForm(CategoryFormBase):
     parent = CategoryChoiceField(
         queryset=None,
         required=False,
-        label="danh mục cha",
+        label="Danh mục cha",
         help_text=(
             "Chỉ danh mục cấp trên cùng loại Thu/Chi. Danh mục đang có danh mục con "
             "thì không chuyển được."
@@ -452,10 +452,10 @@ LEDGER_ADD_DATE_HELP = "Để trống: hôm nay. Không sau hôm nay."
 
 
 class LedgerForm(LedgerFormBase):
-    flow = forms.ChoiceField(label="loại", choices=LedgerFlow.choices)
-    wallet = LedgerWalletChoice(queryset=None, label="ví")
+    flow = forms.ChoiceField(label="Loại", choices=LedgerFlow.choices)
+    wallet = LedgerWalletChoice(queryset=None, label="Ví")
     amount = forms.CharField(
-        label="số tiền", widget=forms.TextInput(attrs={"inputmode": "decimal"}),
+        label="Số tiền", widget=forms.TextInput(attrs={"inputmode": "decimal"}),
         help_text=(
             "Ví dụ: 45000 (VND), 12.34 (USD). Luôn là số dương: Loại cho biết tiền vào hay ra. "
             "Không dùng dấu ngăn hàng nghìn."
@@ -465,12 +465,12 @@ class LedgerForm(LedgerFormBase):
     category = LedgerCategoryChoice(
         queryset=None,
         required=False,
-        label="danh mục",
+        label="Danh mục",
         help_text="Không biết chọn gì thì chọn Khác.",
     )
-    to_wallet = LedgerWalletChoice(queryset=None, required=False, label="đến ví")
+    to_wallet = LedgerWalletChoice(queryset=None, required=False, label="Đến ví")
     to_amount = forms.CharField(
-        label="số tiền nhận", required=False,
+        label="Số tiền nhận", required=False,
         widget=forms.TextInput(attrs={"inputmode": "decimal"}),
         help_text=(
             "Chỉ khi hai ví khác tiền tệ, ví dụ 2540000 khi đổi 100 USD sang ví VND. "
@@ -478,11 +478,11 @@ class LedgerForm(LedgerFormBase):
         ),
     )  # fmt: skip
     occurred_on = forms.DateField(
-        label="ngày", required=False, help_text=LEDGER_ADD_DATE_HELP,
+        label="Ngày", required=False, help_text=LEDGER_ADD_DATE_HELP,
         error_messages={"required": LEDGER_DATE_REQUIRED},
     )  # fmt: skip
     note = forms.CharField(
-        label="ghi chú", required=False, help_text="Ví dụ: Cà phê với bạn. Tối đa 200 ký tự.",
+        label="Ghi chú", required=False, help_text="Ví dụ: Cà phê với bạn. Tối đa 200 ký tự.",
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )  # fmt: skip
 

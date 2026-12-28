@@ -58,6 +58,7 @@ from apps.vault.models import (
     TAG_GROUP_ENTITY,
     Currency,
     Entry,
+    NameLanguage,
     RunStatus,
     SyncChange,
     SyncOperation,
@@ -197,13 +198,27 @@ def _every_kind_examples(
 
     def _film() -> tuple[str, UUID, Callable[[], None]]:
         movie = make_film("Phim cũ")
-        [ep1, *_] = film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=3)
+        vault.add_name(
+            movie.pk,
+            mode=PRIVATE,
+            text="Old film",
+            language=NameLanguage.EN,
+            primary=False,
+            now=T0,
+        )
         film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"review": "Hay"})
 
         def mutate() -> None:
             film.update_film(movie.pk, mode=PRIVATE, now=LATER, changes={"review": "Đổi"})
-            film.update_episode(ep1.pk, mode=PRIVATE, now=LATER, changes={"title": "Tập mở đầu"})
-            film.add_episodes(movie.pk, mode=PRIVATE, now=LATER, season=1, first=4, last=4)
+            vault.rename_entry(movie.pk, mode=PRIVATE, now=LATER, text="Phim mới")
+            vault.add_name(
+                movie.pk,
+                mode=PRIVATE,
+                text="New alias",
+                language=NameLanguage.EN,
+                primary=False,
+                now=LATER,
+            )
 
         return ENTRY_ENTITY, movie.pk, mutate
 
@@ -457,10 +472,35 @@ def _every_kind_examples(
 
         return "fiction.chapter", chapter.pk, mutate
 
+    def _episode() -> tuple[str, UUID, Callable[[], None]]:
+        movie = make_film("Phim có tập")
+        [ep] = film.add_episodes(movie.pk, mode=PRIVATE, season=1, first=1, last=1)
+        film.update_episode(
+            ep.pk,
+            mode=PRIVATE,
+            changes={"title": "Tên cũ", "note": "Ghi chú cũ", "summary": "Tóm tắt cũ"},
+        )
+
+        def mutate() -> None:
+            film.update_episode(
+                ep.pk,
+                mode=PRIVATE,
+                changes={
+                    "season": 2,
+                    "number": 3,
+                    "title": "Tên mới",
+                    "note": "Ghi chú mới",
+                    "summary": "Tóm tắt mới",
+                },
+            )
+
+        return "film.episode", ep.pk, mutate
+
     return {
         "fiction.fiction": _fiction,
         "fiction.chapter": _chapter,
         "film.film": _film,
+        "film.episode": _episode,
         "people.person": _person,
         "people.account": _account,
         "finance.wallet": _wallet,

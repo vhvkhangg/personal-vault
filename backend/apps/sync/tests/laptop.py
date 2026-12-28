@@ -157,8 +157,16 @@ def populate() -> UUID:
         review="Nhận xét CANARY-PRIVATE",
     )
     movie = make_film("Phim")
+    vault.add_name(
+        movie.pk, mode=PRIVATE, text="Film EN", language=NameLanguage.EN, primary=False, now=T0
+    )
     film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"adapted_from": story.pk})
-    film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=2)
+    [ep1, _] = film.add_episodes(movie.pk, mode=PRIVATE, season=1, first=1, last=2)
+    film.update_episode(
+        ep1.pk,
+        mode=PRIVATE,
+        changes={"title": "Mở đầu", "note": "Cảnh mở màn", "summary": "Tóm tắt tập 1"},
+    )
     collection = make_collection(description="Một cảnh quay và một ghi chú.")
     add_item(collection.pk, mode=PRIVATE, entry_id=movie.pk, note="Cảnh mở đầu")
     add_item(collection.pk, mode=PRIVATE, entry_id=note.pk, note="Ghi chú CANARY-PRIVATE")

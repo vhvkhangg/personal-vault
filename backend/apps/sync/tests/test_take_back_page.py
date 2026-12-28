@@ -48,7 +48,15 @@ from apps.sync.tests.test_open_backup import MODULE, FakeReader
 from apps.users import selectors as user_selectors
 from apps.users import services as user_services
 from apps.vault import services as vault
-from apps.vault.models import ENTRY_ENTITY, TAG_ENTITY, Entry, SyncChange, SyncOperation
+from apps.vault.models import (
+    ENTRY_ENTITY,
+    TAG_ENTITY,
+    Entry,
+    EntryName,
+    NameLanguage,
+    SyncChange,
+    SyncOperation,
+)
 from shared.plain_json import encode
 from shared.privacy import PrivacyMode
 from tests.helpers import PIN, lock_in_another_tab, make_owner_client, unlock
@@ -163,10 +171,10 @@ def _assert_pin_page(response: HttpResponseBase, back_to: str) -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
+def test_walkthrough_film_review_and_names_syncs_to_laptop(
     keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Review overwritten, then episodes renamed and added: keep "Tập" on Bây giờ, take back
+    """Review overwritten, then names changed and added: keep "Tên" on Bây giờ, take back
     review, and the laptop applies it without a conflict."""
     settings.DATA_DIR = tmp_path / "data"
     settings.DATA_DIR.mkdir()
@@ -176,7 +184,9 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
     machines = TwoMachines(settings.DATA_DIR)
 
     movie = make_film("Phim bộ")
-    [ep1, *_] = film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=20)
+    vault.add_name(
+        movie.pk, mode=PRIVATE, text="Tên phụ cũ", language=NameLanguage.VI, primary=False, now=T0
+    )
     film.update_film(movie.pk, mode=PRIVATE, now=T0, changes={"review": "Cảm nhận cũ"})
     machines.sync_both()  # laptop has it too
     machines.on("desktop")
@@ -189,10 +199,12 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
         {"machine": [machine.name, str(machine.machine_id)], "records": snap}, default=encode
     ).encode()
 
-    # Overwrite review, rename an episode and add 2 more, and sync to laptop.
+    # Overwrite review, rename film and add another alias, and sync to laptop.
     film.update_film(movie.pk, mode=PRIVATE, now=LATER, changes={"review": "Ghi đè nhầm"})
-    film.update_episode(ep1.pk, mode=PRIVATE, now=LATER, changes={"title": "Mở đầu"})
-    film.add_episodes(movie.pk, mode=PRIVATE, now=LATER, season=1, first=21, last=22)
+    vault.rename_entry(movie.pk, mode=PRIVATE, now=LATER, text="Phim bộ mới")
+    vault.add_name(
+        movie.pk, mode=PRIVATE, text="Tên thêm", language=NameLanguage.EN, primary=False, now=LATER
+    )
     machines.sync_both()
     machines.on("desktop")
     rev_here = Entry.objects.get(pk=movie.pk).rev
@@ -201,12 +213,12 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
     unlock(client)
     url = _record(movie.pk)
     page = _body(client, url)
-    assert _sides(page) == {"film.film.review": "there", "film.episode": "there"}
+    assert _sides(page) == {"film.film.review": "there", "vault.entryname": "there"}
     assert "Dòng nào chọn “Bây giờ” thì giữ như đang có." in _words(page)
     # Backup column stands on the left, Bây giờ on the right.
     assert page.index("Cảm nhận cũ") < page.index("Ghi đè nhầm")
 
-    answer = client.post(url, _sent(page, "film.episode"))
+    answer = client.post(url, _sent(page, "vault.entryname"))
     assert answer.status_code == 302
     assert answer["Location"] == f"/admin/film/film/{movie.pk}/change/"
     done = _body(client, answer["Location"])
@@ -220,13 +232,61 @@ def test_walkthrough_film_review_and_episodes_syncs_to_laptop(
         SyncOperation.UPSERT,
     )
     assert record_of(ENTRY_ENTITY, movie.pk)["module"]["row"]["review"] == "Cảm nhận cũ"
-    episodes = list(film_reads.list_episodes(movie.pk, mode=PRIVATE))
-    assert len(episodes) == 22
-    assert episodes[0].title == "Mở đầu"
+    names = list(EntryName.objects.filter(entry_id=movie.pk).values_list("text", flat=True))
+    assert set(names) == {"Phim bộ mới", "Tên phụ cũ", "Tên thêm"}
 
     result = record_now(ENTRY_ENTITY, movie.pk)
     machines.sync_both()
     assert record_now(ENTRY_ENTITY, movie.pk) == result
+    assert not Conflict.objects.filter(closed_at__isnull=True).exists()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_take_back_page_for_an_episode_restores_note_and_syncs(
+    keys: FakeKeys, drive: Path, tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """'Bản cũ' on a 'Tập' record shows film + season/episode, restores its note and syncs."""
+    settings.DATA_DIR = tmp_path / "data"
+    settings.DATA_DIR.mkdir()
+    keys.set(SECRET)
+    reader = FakeReader()
+    monkeypatch.setattr(adapters, "backup_reader", reader)
+    machines = TwoMachines(settings.DATA_DIR)
+
+    movie = make_film("Phim bộ")
+    [ep] = film.add_episodes(movie.pk, mode=PRIVATE, season=1, first=3, last=3)
+    film.update_episode(ep.pk, mode=PRIVATE, changes={"title": "Tập ba", "note": "Ghi chú cũ"})
+    machines.sync_both()
+    machines.on("desktop")
+
+    services.backup_now(now=AT)
+    machine = Machine.objects.get()
+    snap = [[*key, record] for *key, record in records.every_record()]
+    reader.answer = json.dumps(
+        {"machine": [machine.name, str(machine.machine_id)], "records": snap}, default=encode
+    ).encode()
+
+    film.update_episode(ep.pk, mode=PRIVATE, changes={"note": "Ghi chú sai"})
+    machines.sync_both()
+    machines.on("desktop")
+
+    client = make_owner_client()
+    unlock(client)
+    url = _record(ep.pk, entity="film.episode")
+    page = _body(client, url)
+    assert "Phim bộ \u2013 Mùa 1 tập 3" in page
+    assert _sides(page) == {"film.episode.marked": "there"}
+
+    answer = client.post(url, _sent(page))
+    assert answer.status_code == 302
+    assert answer["Location"] == f"/admin/film/episode/{ep.pk}/change/"
+    done = _body(client, answer["Location"])
+    assert "Đã lấy lại bản cũ." in _words(done)
+    assert film_reads.get_episode(ep.pk, mode=PRIVATE).note == "Ghi chú cũ"
+
+    machines.sync_both()
+    machines.on("laptop")
+    assert film_reads.get_episode(ep.pk, mode=PRIVATE).note == "Ghi chú cũ"
     assert not Conflict.objects.filter(closed_at__isnull=True).exists()
 
 

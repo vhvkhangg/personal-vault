@@ -21,7 +21,7 @@ from apps.assistant.tests.entries import (
     received,
 )
 from apps.fiction.services import add_chapter, remove_chapter, update_chapter, update_fiction
-from apps.film.services import add_episodes, update_episode, update_film
+from apps.film.services import add_episodes, remove_episode, update_episode, update_film
 from apps.knowledge.tests.factories import make_note
 from apps.location.models import Ward
 from apps.location.services import update_place
@@ -115,8 +115,8 @@ def test_film_lines_omit_adaptation_cast_episode_and_blanks() -> None:
     update_film(film.pk, mode=PRIVATE, now=NOW, changes={"adapted_from": story.pk})
     actor = make_person("CANARY-PRIVATE Actor", nsfw=True)
     add_credit(film.pk, mode=PRIVATE, person_id=actor.pk, role=CreditRole.ACTOR)
-    [episode] = add_episodes(film.pk, mode=PRIVATE, now=NOW, season=1, first=1, last=1)
-    update_episode(episode.pk, mode=PRIVATE, now=NOW, changes={"title": "Episode label"})
+    [episode] = add_episodes(film.pk, mode=PRIVATE, season=1, first=1, last=1)
+    update_episode(episode.pk, mode=PRIVATE, changes={"title": "Episode label"})
 
     [main] = chunks(film.pk)
     assert main.body.splitlines() == [
@@ -406,6 +406,51 @@ def test_nsfw_story_with_marked_chapters_has_no_chunks() -> None:
         number=Decimal("1"),
         title="CANARY-PRIVATE chapter",
         note="CANARY-PRIVATE note",
+    )
+    assert not chunks(hidden.pk)
+    assert not word_rows()
+
+
+def test_film_chunks_include_marked_episode_notes_only_and_update_on_writes() -> None:
+    film = entry(FILM, "Phim Mây")
+    [ep1, ep2, ep3, ep4] = add_episodes(film.pk, mode=PRIVATE, season=1, first=1, last=4)
+    update_episode(
+        ep1.pk,
+        mode=PRIVATE,
+        changes={
+            "title": "Đêm mưa",
+            "note": "Cảnh chạy qua cầu",
+            "summary": "Tóm tắt không vào trợ lý",
+        },
+    )
+    update_episode(ep2.pk, mode=PRIVATE, changes={"note": "Chỉ có ghi chú"})
+    update_episode(ep3.pk, mode=PRIVATE, changes={"marked": True, "title": "Đánh dấu trống"})
+    update_episode(ep4.pk, mode=PRIVATE, changes={"summary": "Chỉ tóm tắt"})
+
+    assert chunks(film.pk)[0].body.splitlines() == [
+        "Loại mục: Phim",
+        "Định dạng: Phim lẻ",
+        "Hình thức: Hoạt hình",
+        "Mùa 1 tập 1 · Đêm mưa: Cảnh chạy qua cầu",
+        "Mùa 1 tập 2: Chỉ có ghi chú",
+    ]
+    assert "Tóm tắt không vào trợ lý" not in chunks(film.pk)[0].body
+    assert "Chỉ tóm tắt" not in chunks(film.pk)[0].body
+
+    update_episode(ep1.pk, mode=PRIVATE, changes={"note": "Cảnh dưới trăng"})
+    assert "Mùa 1 tập 1 · Đêm mưa: Cảnh dưới trăng" in chunks(film.pk)[0].body
+
+    remove_episode(ep1.pk, mode=PRIVATE)
+    assert "Đêm mưa" not in chunks(film.pk)[0].body
+
+
+def test_nsfw_film_with_marked_episodes_has_no_chunks() -> None:
+    hidden = entry(FILM, "CANARY-PRIVATE Film", nsfw=True)
+    [ep] = add_episodes(hidden.pk, mode=PRIVATE, season=1, first=1, last=1)
+    update_episode(
+        ep.pk,
+        mode=PRIVATE,
+        changes={"title": "CANARY-PRIVATE ep", "note": "CANARY-PRIVATE note"},
     )
     assert not chunks(hidden.pk)
     assert not word_rows()

@@ -73,12 +73,12 @@ class AccountForm(NamedEntryForm):
     # A new follow decision, saved through the service when a status is chosen.
     new_status = forms.ChoiceField(
         choices=[("", "---------"), *FollowStatus.choices], required=False,
-        label="quyết định mới",
+        label="Quyết định mới",
     )  # fmt: skip
-    new_decided_on = forms.DateField(required=False, label="ngày", help_text="Trống: hôm nay.")
-    new_reason = forms.CharField(max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="lý do")
+    new_decided_on = forms.DateField(required=False, label="Ngày", help_text="Trống: hôm nay.")
+    new_reason = forms.CharField(max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="Lý do")
     new_seen_at = forms.CharField(
-        max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="nơi thấy"
+        max_length=FOLLOW_TEXT_MAX_LENGTH, required=False, label="Nơi thấy"
     )
 
     def new_decision(self) -> services.DecisionData | None:
@@ -166,10 +166,10 @@ def _set_choices(form: forms.Form, choices: list[tuple[str, str]]) -> None:
 
 class CheckForm(forms.Form):
     text = forms.CharField(
-        max_length=500, label="dán link, @handle, ID hoặc tên",
+        max_length=500, label="Dán link, @handle, ID hoặc tên",
         widget=forms.TextInput(attrs=NO_AUTOFILL),
     )  # fmt: skip
-    platform = forms.ChoiceField(required=False, label="nền tảng")
+    platform = forms.ChoiceField(required=False, label="Nền tảng")
 
     def __init__(self, *args: Any, platforms: list[Platform], **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
@@ -179,23 +179,23 @@ class CheckForm(forms.Form):
 class QuickAddForm(forms.Form):
     """The prefilled "Thêm" form: an account with its first decision, in one step."""
 
-    name = forms.CharField(max_length=500, label="tên", widget=forms.TextInput(attrs=NO_AUTOFILL))
-    platform = forms.ChoiceField(label="nền tảng")
+    name = forms.CharField(max_length=500, label="Tên", widget=forms.TextInput(attrs=NO_AUTOFILL))
+    platform = forms.ChoiceField(label="Nền tảng")
     handle = forms.CharField(
-        required=False, label="handle", widget=forms.TextInput(attrs=NO_AUTOFILL)
+        required=False, label="Handle", widget=forms.TextInput(attrs=NO_AUTOFILL)
     )
     external_id = forms.CharField(
         required=False, label="ID", widget=forms.TextInput(attrs=NO_AUTOFILL)
     )
-    url = forms.CharField(required=False, label="link", widget=forms.TextInput(attrs=NO_AUTOFILL))
+    url = forms.CharField(required=False, label="Link", widget=forms.TextInput(attrs=NO_AUTOFILL))
     status = forms.ChoiceField(
-        required=False, label="quyết định", choices=[("", "---------"), *FollowStatus.choices]
+        required=False, label="Quyết định", choices=[("", "---------"), *FollowStatus.choices]
     )
     reason = forms.CharField(
-        required=False, label="lý do", widget=forms.TextInput(attrs=NO_AUTOFILL)
+        required=False, label="Lý do", widget=forms.TextInput(attrs=NO_AUTOFILL)
     )
     seen_at = forms.CharField(
-        required=False, label="nơi thấy", widget=forms.TextInput(attrs=NO_AUTOFILL)
+        required=False, label="Nơi thấy", widget=forms.TextInput(attrs=NO_AUTOFILL)
     )
 
     def __init__(self, *args: Any, platforms: list[Platform], **kwargs: Any) -> None:

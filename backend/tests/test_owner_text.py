@@ -279,6 +279,10 @@ film.Episode|film|phim
 film.Episode|season|mùa
 film.Episode|number|số tập
 film.Episode|title|tên tập|Ví dụ: Tập đặc biệt; tối đa 200 ký tự.
+film.Episode|marked|có đoạn hay|Tick khi tập này có đoạn đáng nhớ. \
+Viết ghi chú thì app tự tick.
+film.Episode|note|ghi chú|Vì sao đáng nhớ. Hiện ngay dưới Nhận xét của phim.
+film.Episode|summary|tóm tắt
 people.Person|role|loại người
 people.Person|relationship_note|mô tả quan hệ|Ví dụ: anh họ, bạn đại học; tối đa 200 ký tự.
 people.Person|lost_contact|không còn liên lạc|Tick nếu hai người không còn liên lạc.
@@ -604,4 +608,89 @@ def test_owner_text_never_mentions_passphrase_sync_setup_or_pv_sync_dir() -> Non
     offenders = [
         f"{where}: {text}" for where, text in _owner_texts() if FORBIDDEN_OWNER_TERMS.search(text)
     ]
+    assert offenders == []
+
+
+@pytest.mark.django_db
+def test_every_admin_form_label_starts_with_a_capital() -> None:
+    """Labels declared on admin forms match Django's capfirst() model field labels."""
+    import importlib
+    import pkgutil
+
+    from django import forms
+    from django.contrib import admin
+    from django.test import RequestFactory
+
+    import apps as project_apps
+    from apps.users.models import User
+    from shared.privacy import REQUEST_MODE_ATTR, PrivacyMode
+
+    request = RequestFactory().get("/admin/")
+    request.user = User(is_staff=True, is_superuser=True)
+    setattr(request, REQUEST_MODE_ATTR, PrivacyMode.PRIVATE)
+
+    offenders: list[str] = []
+
+    def check_fields(where: str, fields: dict[str, forms.Field]) -> None:
+        for name, field in fields.items():
+            if field.widget.is_hidden:
+                continue
+            label = str(field.label) if field.label is not None else ""
+            if label and label[0].islower():
+                offenders.append(f"{where}.{name}: {label!r}")
+
+    for model, model_admin in sorted(
+        admin.site._registry.items(), key=lambda pair: pair[0]._meta.label_lower
+    ):
+        if not model.__module__.startswith("apps."):
+            continue
+        if not (
+            model_admin.has_add_permission(request) or model_admin.has_change_permission(request)
+        ):
+            continue
+        add_form = model_admin.get_form(request, obj=None, change=False)()
+        check_fields(f"{model._meta.label}[add]", add_form.fields)
+        for inline in model_admin.get_inline_instances(request):
+            inline_form = inline.get_formset(request).form()
+            check_fields(f"{model._meta.label}/{inline.model._meta.label}", inline_form.fields)
+
+    # Also check dynamic change forms built only for existing records (e.g. story progress select).
+    from datetime import UTC, datetime
+
+    from apps.fiction import services as fiction_services
+    from apps.fiction.models import Fiction, FictionFormat
+    from apps.vault.models import NameLanguage
+    from apps.vault.services import NewName
+
+    story = fiction_services.create_fiction(
+        mode=PrivacyMode.PRIVATE,
+        now=datetime(2026, 6, 1, 9, 0, tzinfo=UTC),
+        names=[NewName("Truyện kiểm tra nhãn", NameLanguage.VI)],
+        format=FictionFormat.TEXT,
+        chapter_count=10,
+    )
+    story_admin = admin.site._registry[Fiction]
+    story_change_form = story_admin.get_form(request, obj=story, change=True)(instance=story)
+    assert isinstance(story_change_form.fields["progress"], forms.ChoiceField)
+    check_fields("fiction.Fiction[change]", story_change_form.fields)
+
+    seen_forms: set[type[forms.BaseForm]] = set()
+    for mod in pkgutil.walk_packages(project_apps.__path__, project_apps.__name__ + "."):
+        if ".tests" in mod.name or ".migrations" in mod.name:
+            continue
+        module = importlib.import_module(mod.name)
+        for attr in vars(module).values():
+            if (
+                isinstance(attr, type)
+                and issubclass(attr, forms.BaseForm)
+                and attr is not forms.BaseForm
+                and attr.__module__.startswith("apps.")
+                and attr not in seen_forms
+            ):
+                seen_forms.add(attr)
+                check_fields(
+                    f"{attr.__module__}.{attr.__name__}",
+                    getattr(attr, "base_fields", {}),
+                )
+
     assert offenders == []

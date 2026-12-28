@@ -1,6 +1,9 @@
 """Stories and their chapters (docs/modules/fiction.md, docs/modules/work-parts.md)."""
 
-from typing import ClassVar
+from collections.abc import Mapping
+from contextlib import suppress
+from decimal import Decimal, InvalidOperation
+from typing import Any, ClassVar
 
 from django.db import models
 
@@ -17,6 +20,7 @@ from shared.work_place import (
     VOLUME_MAX,
     Place,
     PlaceKind,
+    show_place,
 )
 
 # How this module reads the shared `ProgressStatus` (docs/modules/vault.md → Phase 3):
@@ -226,3 +230,11 @@ class Chapter(WorkPart):
     @property
     def place(self) -> Place:
         return Place(self.volume, PlaceKind(self.kind), self.number)
+
+    @classmethod
+    def place_from_row(cls, row: Mapping[str, Any]) -> str:
+        with suppress(KeyError, ValueError, TypeError, InvalidOperation):
+            return show_place(
+                Place(int(row["volume"]), PlaceKind(str(row["kind"])), Decimal(str(row["number"])))
+            )
+        return ""

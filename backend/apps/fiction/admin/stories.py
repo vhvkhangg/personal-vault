@@ -29,6 +29,7 @@ from apps.fiction.models import (
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
+from apps.vault.admin_parts import marked_part_line
 from apps.vault.admin_runs import RunFormMixin, RunsAdminMixin
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
@@ -97,22 +98,22 @@ class StatusFilter(admin.SimpleListFilter):
 
 class FictionForm(RunFormMixin, NamedEntryForm):
     status = forms.ChoiceField(
-        choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
+        choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="Trạng thái"
     )
     chapter_count = forms.IntegerField(
-        label="số chương",
+        label="Số chương",
         required=False,
         help_text=CHAPTER_COUNT_HELP,
         error_messages={"invalid": CHAPTER_COUNT_MESSAGE},
     )
     volume_chapters = forms.CharField(
-        label="số chương từng quyển",
+        label="Số chương từng quyển",
         required=False,
         help_text=VOLUME_CHAPTERS_HELP,
         widget=forms.TextInput(attrs=_NO_AUTOFILL),
     )
     progress = forms.CharField(
-        label="tiến độ",
+        label="Tiến độ",
         required=False,
         help_text=PROGRESS_TYPED_HELP,
         widget=forms.TextInput(attrs=_NO_AUTOFILL),
@@ -131,7 +132,7 @@ class FictionForm(RunFormMixin, NamedEntryForm):
             if current is not None and current not in choices:
                 choices = sorted([*choices, current], key=place_order)
             self.fields["progress"] = forms.ChoiceField(
-                label="tiến độ",
+                label="Tiến độ",
                 required=False,
                 help_text=PROGRESS_SELECT_HELP,
                 choices=[("", "Chưa chọn"), *((show_place(p), show_place(p)) for p in choices)],
@@ -201,12 +202,6 @@ class FictionForm(RunFormMixin, NamedEntryForm):
         super()._post_clean()  # type: ignore[misc]  # django-stubs omits BaseModelForm._post_clean
 
 
-def _marked_line(chapter: Chapter) -> str:
-    place = show_place(chapter.place)
-    head = f"{place} · {chapter.title}" if chapter.title else place
-    return f"{head}: {chapter.note}" if chapter.note else head
-
-
 def _chapters_summary(story: Fiction, row_count: int, noted_count: int) -> str:
     volumes = story.volume_list
     chapter_count = story.chapter_count or 0
@@ -257,7 +252,10 @@ class FictionAdmin(RunsAdminMixin, EntryAdminMixin, AdminBase):
         if not items:
             return "—"
         lines = (
-            (reverse("admin:fiction_chapter_change", args=[chapter.pk]), _marked_line(chapter))
+            (
+                reverse("admin:fiction_chapter_change", args=[chapter.pk]),
+                marked_part_line(show_place(chapter.place), chapter),
+            )
             for chapter in items
         )
         return format_html_join("", '<p><a href="{}">{}</a></p>', lines)

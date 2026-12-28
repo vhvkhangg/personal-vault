@@ -532,3 +532,35 @@ def test_chapter_count_limit_is_20000() -> None:
             chapter_count=20_001,
         )
     assert err.value.public_message == "Số chương từ 0 đến 20.000."
+
+
+@pytest.mark.django_db
+def test_chapter_normalises_crlf_cr_in_note_and_summary_and_collapses_title_whitespace() -> None:
+    story = make_fiction("Truyện chuẩn hóa")
+    chapter = services.add_chapter(
+        story.pk,
+        mode=PRIVATE,
+        number=Decimal("1"),
+        title="  Dòng một\r\nDòng hai\t\tba   bốn  ",
+        note="  Dòng 1\r\nDòng 2\rDòng 3  ",
+        summary="  Tóm tắt 1\r\nTóm tắt 2\rTóm tắt 3  ",
+    )
+    assert chapter.title == "Dòng một Dòng hai ba bốn"
+    assert chapter.note == "Dòng 1\nDòng 2\nDòng 3"
+    assert chapter.summary == "Tóm tắt 1\nTóm tắt 2\nTóm tắt 3"
+
+    # Whitespace collapse happens before the 200-character limit.
+    collapsed_200 = ("a" * 198) + "   \n\t  b"
+    updated = services.update_chapter(
+        chapter.pk,
+        mode=PRIVATE,
+        changes={"title": collapsed_200, "note": "a\r\nb", "summary": "x\ry"},
+    )
+    assert updated.title == ("a" * 198) + " b"
+    assert len(updated.title) == 200
+    assert (updated.note, updated.summary) == ("a\nb", "x\ny")
+
+    with pytest.raises(vault.PartTitleTooLong):
+        services.update_chapter(
+            chapter.pk, mode=PRIVATE, changes={"title": ("a" * 199) + " \n\t b"}
+        )

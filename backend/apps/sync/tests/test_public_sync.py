@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,8 +17,9 @@ import pytest
 from django.test import Client
 
 from apps.collection.tests.factories import leftover_item, make_collection
+from apps.fiction.services import add_chapter
 from apps.fiction.tests.factories import T0, make_fiction
-from apps.film.services import update_film
+from apps.film.services import add_episodes, update_episode, update_film
 from apps.film.tests.factories import make_film
 from apps.finance.tests.factories import book, make_category, make_wallet
 from apps.media import adapters as media_adapters
@@ -128,6 +130,24 @@ def _picture_of_an_nsfw_entry() -> Conflict:
         height=1, size=1, created_at=NOW,
     )  # fmt: skip
     return _hold("media.media", picture.pk, _record("media.media", picture.pk))
+
+
+def _chapter_of_an_nsfw_story() -> Conflict:
+    chapter = add_chapter(
+        _hidden_story().pk, mode=PRIVATE, number=Decimal("1"), note="Ghi chú CANARY-PRIVATE"
+    )
+    record = _record("fiction.chapter", chapter.pk)
+    record["row"]["note"] = "Ghi chú mới CANARY-PRIVATE"
+    return _hold("fiction.chapter", chapter.pk, record)
+
+
+def _episode_of_an_nsfw_film() -> Conflict:
+    hidden_film = make_film("Phim CANARY-PRIVATE", nsfw=True)
+    [episode] = add_episodes(hidden_film.pk, mode=PRIVATE, season=1, first=1, last=1)
+    update_episode(episode.pk, mode=PRIVATE, changes={"note": "Ghi chú CANARY-PRIVATE"})
+    record = _record("film.episode", episode.pk)
+    record["row"]["note"] = "Ghi chú mới CANARY-PRIVATE"
+    return _hold("film.episode", episode.pk, record)
 
 
 def _link_to_an_nsfw_entry_here() -> Conflict:
@@ -347,7 +367,9 @@ def _kind_this_app_does_not_know() -> Conflict:
 
 HIDDEN: list[Callable[[], Conflict]] = [
     _nsfw_here, _nsfw_there, _mark_not_readable_there, _nsfw_there_never_here,
-    _nsfw_here_deleted_there, _picture_of_an_nsfw_entry, _link_to_an_nsfw_entry_here,
+    _nsfw_here_deleted_there, _picture_of_an_nsfw_entry,
+    _chapter_of_an_nsfw_story, _episode_of_an_nsfw_film,
+    _link_to_an_nsfw_entry_here,
     _link_to_an_nsfw_entry_there, _hidden_person_named_by_a_number,
     _source_story_is_nsfw_here, _source_story_is_nsfw_there,
     _nsfw_item_of_a_normal_collection, _nsfw_collection, _names_an_entry_unknown_here,

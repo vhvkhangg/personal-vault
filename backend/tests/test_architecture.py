@@ -73,6 +73,13 @@ ALLOWED_NAMES = {
         "pin_page",  # where a page that needs the PIN leads without it
         "record_token",  # stale-state token for a custom admin page
     },
+    "apps.vault.admin_parts": {
+        "WorkFilter",
+        "WorkPartAdminMixin",
+        "WorkPartFormMixin",
+        "marked_part_line",
+        "part_changes_from_form",
+    },
     "apps.vault.admin_runs": {"RunFormMixin", "RunsAdminMixin"},
     "apps.vault.admin_filters": {
         "RecordTypeFilter"
@@ -1083,7 +1090,11 @@ NO_EDIT_CHECK = {
         "clashes are checked by the database"
     ),
     "fiction.fiction": "its volumes and count are one choice, and so is its progress",
-    "film.film": "no rule over two fields; its episodes are one list",
+    "film.episode": (
+        "its mark and note are one choice, and so are its season and number; "
+        "clashes are checked by the database"
+    ),
+    "film.film": "no rule over two fields",
     "finance.walletcheck": "never edited; any version is one somebody typed",
     "knowledge.note": "no rule over two fields",
     "location.place": "its address is one choice, and so are its coordinates",

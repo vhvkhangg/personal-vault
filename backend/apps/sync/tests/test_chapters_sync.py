@@ -200,9 +200,15 @@ def test_story_purged_there_while_story_or_chapter_edited_here(
 
     machines.on("laptop")
     if edit_target == "story":
-        fiction.update_fiction(story.pk, mode=PRIVATE, now=T0, changes={"review": "Sửa ở laptop"})
+        edited_story = fiction.update_fiction(
+            story.pk, mode=PRIVATE, now=T0, changes={"review": "Sửa ở laptop"}
+        )
+        edited_entity, edited_id, edited_rev = ENTRY_ENTITY, story.pk, edited_story.rev
     else:
-        fiction.update_chapter(chapter.pk, mode=PRIVATE, changes={"title": "Chương sửa ở laptop"})
+        edited_ch = fiction.update_chapter(
+            chapter.pk, mode=PRIVATE, changes={"title": "Chương sửa ở laptop"}
+        )
+        edited_entity, edited_id, edited_rev = CHAPTER, chapter.pk, edited_ch.rev
 
     if arrival == "purge_first":
         machines.on("desktop")
@@ -216,6 +222,15 @@ def test_story_purged_there_while_story_or_chapter_edited_here(
         machines.on("desktop")
         services.pull(now=NOW)
         services.apply_received(now=NOW)
+        held = Conflict.objects.get(
+            entity=edited_entity, entity_id=edited_id, closed_at__isnull=True
+        )
+        incoming = held.incoming_item()
+        assert incoming["rev"] == str(edited_rev)
+        if edit_target == "story":
+            assert incoming["record"]["module"]["row"]["review"] == "Sửa ở laptop"
+        else:
+            assert incoming["record"]["row"]["title"] == "Chương sửa ở laptop"
         services.push(now=NOW)
         machines.on("laptop")
         services.pull(now=NOW)

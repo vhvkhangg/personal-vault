@@ -1,10 +1,10 @@
 """Film admin. Every write goes through the services: film's own for the film's fields,
-vault's for the NSFW mark and the trash (AGENTS.md hard rule 4).
-Episodes are shown read-only, as a count per season; they change through the API."""
+vault's for the NSFW mark and the trash (AGENTS.md hard rule 4)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from django import forms
@@ -16,12 +16,14 @@ from django.utils.html import format_html, format_html_join
 
 from apps.fiction import selectors as selectors_fiction
 from apps.film import selectors, services
-from apps.film.models import STATUS_LABELS, Film
+from apps.film.models import STATUS_LABELS, Episode, Film
 from apps.people import selectors as selectors_people
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, EntryChoiceField, NamedEntryForm
+from apps.vault.admin_parts import marked_part_line
 from apps.vault.models import WORK_FIELD_ORDER, NameLanguage
 from shared.privacy import request_mode
+from shared.work_place import show_episode
 
 if TYPE_CHECKING:
     from django.utils.safestring import SafeString
@@ -32,6 +34,7 @@ else:
 
 FILM_FIELDS = ("format", "style", "adapted_from")
 FORM_FIELDS = [*FILM_FIELDS, *WORK_FIELD_ORDER]
+MARKED_EPISODES_ATTR = "pv_marked_episodes"  # set by `get_object`, read by `marked_episodes`
 SEASONS_ATTR = "pv_seasons"  # set by `get_object`, read by `episodes`
 CREDITS_ATTR = "pv_credits"  # set by `get_object`, read by `credits`
 
@@ -96,13 +99,12 @@ class FilmForm(NamedEntryForm):
             self.initial["adapted_from"] = getattr(self.instance, selectors.SOURCE, None)
 
     status = forms.ChoiceField(
-        choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="trạng thái"
+        choices=[("", "---------"), *STATUS_LABELS.items()], required=False, label="Trạng thái"
     )
 
     class Meta:
         model = Film
         fields = FORM_FIELDS
-        labels = {"adapted_from": "chuyển thể từ"}
 
     def clean_adapted_from(self) -> Any:
         source = self.cleaned_data["adapted_from"]
@@ -121,7 +123,7 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
     form = FilmForm
     list_display = ["primary_name", "format", "style", "status_label", "year"]
     list_filter = ["format", "style", StatusFilter, AdaptedFilter, SourceFilter]
-    readonly_fields = ["episodes", "credits"]
+    readonly_fields = ["marked_episodes", "episodes", "credits"]
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Film]:
         # Live films with their primary name in one query; trashed ones are in the trash.
@@ -136,17 +138,46 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
     ) -> Film | None:
         film: Film | None = super().get_object(request, object_id, from_field)
         if film is not None:  # read here, where the request (and so the mode) is known
-            seasons = selectors.episodes_by_season(film.pk, mode=request_mode(request))
-            setattr(film, SEASONS_ATTR, seasons)
-            credits = selectors_people.list_credits(film.pk, mode=request_mode(request))
-            setattr(film, CREDITS_ATTR, credits)
+            mode = request_mode(request)
+            setattr(film, MARKED_EPISODES_ATTR, selectors.marked_episodes(film.pk, mode=mode))
+            setattr(film, SEASONS_ATTR, selectors.episodes_by_season(film.pk, mode=mode))
+            setattr(film, CREDITS_ATTR, selectors_people.list_credits(film.pk, mode=mode))
         return film
 
-    @admin.display(description="tập")
-    def episodes(self, obj: Film) -> SafeString | str:
-        seasons = getattr(obj, SEASONS_ATTR, ())
-        lines = ((s.season, s.episodes) for s in seasons)
-        return format_html_join("", "<p>Mùa {}: {} tập</p>", lines) or "—"
+    @admin.display(description="Tập hay")
+    def marked_episodes(self, obj: Film) -> SafeString | str:
+        items: list[Episode] = getattr(obj, MARKED_EPISODES_ATTR, [])
+        if not items:
+            return "—"
+        lines = (
+            (
+                reverse("admin:film_episode_change", args=[episode.pk]),
+                marked_part_line(show_episode(episode.season, episode.number), episode),
+            )
+            for episode in items
+        )
+        return format_html_join("", '<p><a href="{}">{}</a></p>', lines)
+
+    @admin.display(description="Tập")
+    def episodes(self, obj: Film) -> SafeString:
+        seasons: Sequence[selectors.SeasonSummary] = getattr(obj, SEASONS_ATTR, ())
+        lines = (
+            (
+                f"Mùa {s.season}: {s.episodes} tập · {s.noted} có ghi chép"
+                if s.noted
+                else f"Mùa {s.season}: {s.episodes} tập",
+            )
+            for s in seasons
+        )
+        listed = format_html_join("", "<p>{}</p>", lines) or format_html("<p>{}</p>", "—")
+        view_url = reverse("admin:film_episode_changelist") + f"?film={obj.pk}"
+        add_url = reverse("admin:film_episode_add") + f"?film={obj.pk}"
+        return format_html(
+            '{}<p><a href="{}">Xem</a> · <a href="{}">Thêm tập</a></p>',
+            listed,
+            view_url,
+            add_url,
+        )
 
     @admin.display(description="người tham gia")
     def credits(self, obj: Film) -> SafeString:
@@ -164,13 +195,16 @@ class FilmAdmin(EntryAdminMixin, AdminBase):
     ) -> forms.ModelChoiceField[Any]:
         if db_field.name == "adapted_from":  # a story this mode sees, picked by name
             stories = selectors_fiction.list_fiction(mode=request_mode(request))
-            return EntryChoiceField(queryset=stories, required=False, **kwargs)
-        return super().formfield_for_foreignkey(db_field, request, **kwargs)  # type: ignore[return-value]
+            return cast(
+                EntryChoiceField,
+                db_field.formfield(form_class=EntryChoiceField, queryset=stories, **kwargs),
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)  # type: ignore[return-value]  # django-stubs returns Optional
 
     def get_fields(self, request: HttpRequest, obj: Film | None = None) -> tuple[str, ...]:
         if obj is None:
             return ("name", *FORM_FIELDS)
-        return (*FORM_FIELDS, "episodes", "credits")
+        return (*FORM_FIELDS, "marked_episodes", "episodes", "credits")
 
     def save_model(self, request: HttpRequest, obj: Film, form: Any, change: bool) -> None:
         data, mode, now = form.cleaned_data, request_mode(request), vault.clock.now()

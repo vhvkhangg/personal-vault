@@ -4,7 +4,8 @@ Child models inherit `Entry` (multi-table inheritance) and their create service 
 `kind`. `deleted_at` marks an entry in the trash (slice 6).
 """
 
-from typing import ClassVar
+from collections.abc import Mapping
+from typing import Any, ClassVar
 
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -504,6 +505,11 @@ class WorkPart(EntryPiece):
                 violation_error_message=PART_NOTE_NEEDS_MARK_MESSAGE,
             ),
         ]
+
+    @classmethod
+    def place_from_row(cls, row: Mapping[str, Any]) -> str:
+        """How this piece names its place from a synced row dict (for 'Bản cũ')."""
+        return ""
 
 
 # --- the outbox (docs/modules/sync.md → Slice 1) ----------------------------------------

@@ -1063,6 +1063,7 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
 
         migrated_apps = MigrationExecutor(connection).loader.project_state(after_film).apps
         migrated_story_model = migrated_apps.get_model("fiction", "Fiction")
+        migrated_ep_model = migrated_apps.get_model("film", "Episode")
 
         migrated_film = Film.objects.get(pk=movie.pk)
         assert (migrated_film.format, migrated_film.style, migrated_film.review) == (
@@ -1070,7 +1071,7 @@ def test_removing_film_progress_watched_and_runs_keeps_story_and_episodes() -> N
             "animation",
             "Nhận xét phim",
         )
-        migrated_ep = Episode.objects.get(pk=ep.pk)
+        migrated_ep = migrated_ep_model.objects.get(pk=ep.pk)
         assert (migrated_ep.film_id, migrated_ep.season, migrated_ep.number, migrated_ep.title) == (
             movie.pk,
             1,
@@ -1209,3 +1210,47 @@ def test_person_relationships_migration_drops_old_table_and_keeps_people_as_stra
     finally:
         call_command("migrate", verbosity=0)
     assert Person.objects.filter(pk__in=[a.pk, b.pk]).count() == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_film_episode_part_migration_keeps_episodes_with_distinct_revs() -> None:
+    from apps.film.models import Episode, Film
+
+    before = ("film", "0005_drop_watched_progress")
+    call_command("migrate", *before, verbosity=0)
+    executor = MigrationExecutor(connection)
+    targets = [node for node in executor.loader.graph.leaf_nodes() if node[0] != "film"] + [before]
+    old_apps = executor.loader.project_state(targets).apps
+    old_film = old_apps.get_model("film", "Film")
+    old_episode = old_apps.get_model("film", "Episode")
+    movie = old_film.objects.create(
+        kind="film.film",
+        format="series",
+        style="live_action",
+        review="Nhận xét giữ nguyên",
+    )
+    ep1 = old_episode.objects.create(film=movie, season=1, number=1, title="Tập một")
+    ep2 = old_episode.objects.create(film=movie, season=1, number=2, title="Tập hai")
+
+    try:
+        call_command("migrate", verbosity=0)
+        assert {"rev", "marked", "note", "summary"} <= _columns("film_episode")
+        migrated = list(Episode.objects.filter(film_id=movie.pk).order_by("season", "number"))
+        assert [
+            (e.pk, e.season, e.number, e.title, e.marked, e.note, e.summary) for e in migrated
+        ] == [
+            (ep1.pk, 1, 1, "Tập một", False, "", ""),
+            (ep2.pk, 1, 2, "Tập hai", False, "", ""),
+        ]
+        assert migrated[0].rev != migrated[1].rev
+        assert all(e.rev.version == 7 for e in migrated)
+
+        # Reversing drops the new columns and keeps both episodes with their ids and titles.
+        call_command("migrate", *before, verbosity=0)
+        assert {"rev", "marked", "note", "summary"}.isdisjoint(_columns("film_episode"))
+        restored = list(old_episode.objects.filter(film_id=movie.pk).order_by("season", "number"))
+        assert [(e.pk, e.title) for e in restored] == [(ep1.pk, "Tập một"), (ep2.pk, "Tập hai")]
+    finally:
+        call_command("migrate", verbosity=0)
+    assert Film.objects.filter(pk=movie.pk).exists()
+    assert Episode.objects.filter(film_id=movie.pk).count() == 2

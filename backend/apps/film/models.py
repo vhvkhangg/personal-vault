@@ -1,12 +1,30 @@
-"""Films and series with their episode list (docs/modules/film.md)."""
+"""Films and series with their episode list (docs/modules/film.md, work-parts.md)."""
+
+from collections.abc import Mapping
+from contextlib import suppress
+from typing import Any
 
 from django.db import models
 
-from apps.vault.models import Entry, ProgressStatus, Work
-from shared.ids import new_id
+from apps.vault.models import PART_TITLE_MAX_LENGTH, Entry, ProgressStatus, Work, WorkPart
+from shared.work_place import show_episode
 
-EPISODE_TITLE_MAX_LENGTH = 200
 EPISODE_NUMBER_MAX = 32_767  # fits a small integer column, for seasons and numbers
+
+EPISODE_SEASON_HELP = "Ví dụ: 1."
+EPISODE_NUMBER_HELP = "Ví dụ: 3."
+EPISODE_TITLE_HELP = "Ví dụ: Tập đặc biệt; tối đa 200 ký tự."
+EPISODE_TO_HELP = "Ví dụ: 12. Để trống nếu chỉ thêm một tập."
+EPISODE_MARKED_HELP = "Tick khi tập này có đoạn đáng nhớ. Viết ghi chú thì app tự tick."
+EPISODE_NOTE_HELP = "Vì sao đáng nhớ. Hiện ngay dưới Nhận xét của phim."
+
+DUPLICATE_EPISODE_MESSAGE = "Phim đã có tập này trong mùa này."
+EPISODE_NUMBERS_FROM_ONE_MESSAGE = "Mùa và số tập bắt đầu từ 1."
+EPISODE_RANGE_MESSAGE = (
+    "Mùa và số tập bắt đầu từ 1; tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."
+)
+NO_NEW_EPISODES_MESSAGE = "Phim đã có các tập này rồi."
+EPISODE_NOTE_NEEDS_MARK_MESSAGE = "Tập này đang có ghi chú. Xóa ghi chú trước rồi bỏ tick."
 
 # How this module reads the shared `ProgressStatus` (docs/modules/vault.md → Phase 3):
 # same stored values, the module's own verb.
@@ -56,42 +74,67 @@ class Film(Entry, Work):
         verbose_name_plural = "phim"
 
 
-class Episode(models.Model):
-    """One episode of a film: a child record, hidden when its film is.
+class Episode(WorkPart):
+    """One episode of a film: a synced record of its own, hidden when its film is.
 
     Episode and season counts are computed from these rows, never typed.
     """
 
-    id = models.UUIDField(primary_key=True, default=new_id, editable=False)
     film = models.ForeignKey(
         Film, on_delete=models.CASCADE, related_name="episodes", verbose_name="phim"
     )
-    season = models.PositiveSmallIntegerField(verbose_name="mùa", help_text="Ví dụ: 1.", default=1)
-    number = models.PositiveSmallIntegerField(verbose_name="số tập", help_text="Ví dụ: 3.")
+    season = models.PositiveSmallIntegerField(
+        verbose_name="mùa", help_text=EPISODE_SEASON_HELP, default=1
+    )
+    number = models.PositiveSmallIntegerField(verbose_name="số tập", help_text=EPISODE_NUMBER_HELP)
     title = models.CharField(
         verbose_name="tên tập",
-        help_text="Ví dụ: Tập đặc biệt; tối đa 200 ký tự.",
-        max_length=EPISODE_TITLE_MAX_LENGTH,
+        help_text=EPISODE_TITLE_HELP,
+        max_length=PART_TITLE_MAX_LENGTH,
+        blank=True,
+        default="",
+    )
+    marked = models.BooleanField(
+        verbose_name="có đoạn hay",
+        help_text=EPISODE_MARKED_HELP,
+        default=False,
+    )
+    note = models.TextField(
+        verbose_name="ghi chú",
+        help_text=EPISODE_NOTE_HELP,
         blank=True,
         default="",
     )
 
-    class Meta:
+    class Meta(WorkPart.Meta):
         verbose_name = "tập"
         verbose_name_plural = "tập"
         ordering = ["season", "number"]
         constraints = [
+            models.CheckConstraint(
+                condition=models.Q(marked=True) | models.Q(note=""),
+                name="film_episode_note_needs_mark",
+                violation_error_message=EPISODE_NOTE_NEEDS_MARK_MESSAGE,
+            ),
             models.UniqueConstraint(
                 fields=["film", "season", "number"],
                 name="film_episode_unique_number",
-                violation_error_message="Phim đã có tập này trong mùa này.",
+                violation_error_message=DUPLICATE_EPISODE_MESSAGE,
             ),
             models.CheckConstraint(
                 condition=models.Q(season__gte=1, number__gte=1),
                 name="film_episode_numbers_from_one",
-                violation_error_message="Mùa và số tập bắt đầu từ 1.",
+                violation_error_message=EPISODE_NUMBERS_FROM_ONE_MESSAGE,
             ),
         ]
 
-    def __str__(self) -> str:
-        return str(self.id)  # the id only: a title of an NSFW film must not reach logs
+    @classmethod
+    def place_from_row(cls, row: Mapping[str, Any]) -> str:
+        with suppress(KeyError, ValueError, TypeError):
+            raw_season, raw_number = row["season"], row["number"]
+            if isinstance(raw_season, bool) or isinstance(raw_number, bool):
+                return ""
+            season, number = int(raw_season), int(raw_number)
+            if 1 <= season <= EPISODE_NUMBER_MAX and 1 <= number <= EPISODE_NUMBER_MAX:
+                return show_episode(season, number)
+        return ""

@@ -747,6 +747,9 @@ PROBES = [
             '{"text": "synthetic film review", "module": "film", "tags": ["'
             + SHARED_TAG_ID
             + '"]}',
+            '{"text": "synthetic episode", "module": "film"}',
+            '{"text": "synthetic episode note", "module": "film"}',
+            '{"text": "synthetic episode summary", "module": "film"}',
         )
     ),
     # Export: the module list, and every module's file. The normal file is PUBLIC only, with

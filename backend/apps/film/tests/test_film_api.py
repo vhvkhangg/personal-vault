@@ -8,8 +8,14 @@ import pytest
 from django.test import Client
 
 from apps.film import services
-from apps.film.models import Episode, Film
-from apps.film.tests.factories import T0, make_film
+from apps.film.models import (
+    DUPLICATE_EPISODE_MESSAGE,
+    EPISODE_NOTE_NEEDS_MARK_MESSAGE,
+    Episode,
+    Film,
+)
+from apps.film.tests.factories import make_film
+from apps.vault import services as vault
 from apps.vault.models import Country, SyncChange
 from apps.vault.selectors import NotFoundError
 from shared.ids import new_id
@@ -47,7 +53,7 @@ FILM_FIELDS = {
     "status",
     "review",
 }
-EPISODE_FIELDS = {"id", "season", "number", "title"}
+EPISODE_FIELDS = {"id", "season", "number", "title", "marked", "note", "summary"}
 
 
 @pytest.mark.django_db
@@ -128,6 +134,20 @@ def test_the_episode_list_over_http(client_public: Client) -> None:
     assert send(client_public, "post", base, {"season": 1, "first": 4, "last": 2}).status_code == (
         400
     )
+    for bad_range in (
+        {"season": 0, "first": 1, "last": 2},
+        {"season": 1, "first": 0, "last": 2},
+        {"season": 1, "first": 1, "last": 501},
+    ):
+        assert send(client_public, "post", base, bad_range).status_code == 400
+    for bad_add_type in (
+        {"season": "1", "first": 1, "last": 2},
+        {"season": True, "first": 1, "last": 2},
+        {"season": None, "first": 1, "last": 2},
+        {"first": "1", "last": 2},
+        {"first": 1, "last": True},
+    ):
+        assert send(client_public, "post", base, bad_add_type).status_code == 422
 
     # Removed endpoint and removed watched keys on add and patch.
     up_to = send(client_public, "post", f"{base}/watched-up-to", {"season": 1, "number": 2})
@@ -143,12 +163,22 @@ def test_the_episode_list_over_http(client_public: Client) -> None:
     assert listed["count"] == 3
     last = listed["items"][-1]
     assert set(last) == EPISODE_FIELDS
+    assert (last["marked"], last["note"], last["summary"]) == (False, "", "")
 
     rev_before = Film.objects.get(pk=film.pk).rev
     for bad_patch in (
         {"watched": True},
         {"title": "Không được ghi", "watched": True},
         {"watched_on": "2026-05-01"},
+        {"season": "2"},
+        {"season": True},
+        {"number": "2"},
+        {"number": 1.5},
+        {"marked": "yes"},
+        {"marked": 1},
+        {"title": 123},
+        {"note": 123},
+        {"summary": 123},
     ):
         assert send(
             client_public, "patch", f"/api/episodes/{last['id']}", bad_patch
@@ -158,16 +188,59 @@ def test_the_episode_list_over_http(client_public: Client) -> None:
         rev_before,
     )
 
+    # Nulls and refused values on PATCH -> 400.
+    for field in ("season", "number", "title", "marked", "note", "summary"):
+        res = send(client_public, "patch", f"/api/episodes/{last['id']}", {field: None})
+        assert res.status_code == 400, (field, res.status_code, res.content)
+    for refused in (
+        {"season": 0},
+        {"number": 0},
+        {"season": 32768},
+        {"number": 1},  # duplicate in season 1
+        {"marked": False, "note": "Có ghi chú"},
+    ):
+        res = send(client_public, "patch", f"/api/episodes/{last['id']}", refused)
+        assert res.status_code == 400, (refused, res.status_code, res.content)
+
+    dup_res = send(client_public, "patch", f"/api/episodes/{last['id']}", {"number": 1})
+    assert (dup_res.status_code, dup_res.json()) == (400, {"detail": DUPLICATE_EPISODE_MESSAGE})
+
     too_long = send(client_public, "patch", f"/api/episodes/{last['id']}", {"title": "a" * 201})
     assert (too_long.status_code, too_long.json()) == (
         400,
-        {"detail": services.InvalidEpisodeValue.public_message},
+        {"detail": vault.PartTitleTooLong.public_message},
     )
 
-    patched = send(client_public, "patch", f"/api/episodes/{last['id']}", {"title": "Kết"})
+    patched = send(
+        client_public,
+        "patch",
+        f"/api/episodes/{last['id']}",
+        {
+            "season": 2,
+            "number": 1,
+            "title": "Kết",
+            "note": "Đoạn cuối",
+            "summary": "Tóm tắt kết",
+        },
+    )
     assert patched.status_code == 200
     assert set(patched.json()) == EPISODE_FIELDS
-    assert patched.json()["title"] == "Kết"
+    assert patched.json() == {
+        "id": last["id"],
+        "season": 2,
+        "number": 1,
+        "title": "Kết",
+        "marked": True,
+        "note": "Đoạn cuối",
+        "summary": "Tóm tắt kết",
+    }
+
+    unmark_err = send(client_public, "patch", f"/api/episodes/{last['id']}", {"marked": False})
+    assert (unmark_err.status_code, unmark_err.json()) == (
+        400,
+        {"detail": EPISODE_NOTE_NEEDS_MARK_MESSAGE},
+    )
+
     assert client_public.delete(f"/api/episodes/{last['id']}").status_code == 204
     assert client_public.get(f"/api/film/{film.pk}").json()["episode_count"] == 2
 
@@ -175,7 +248,7 @@ def test_the_episode_list_over_http(client_public: Client) -> None:
 @pytest.mark.django_db
 def test_hidden_films_and_their_episodes_answer_like_missing_ones(client_public: Client) -> None:
     hidden = make_film("Riêng CANARY-PRIVATE", nsfw=True)
-    services.add_episodes(hidden.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=1)
+    services.add_episodes(hidden.pk, mode=PrivacyMode.PRIVATE, season=1, first=1, last=1)
     episode = Episode.objects.get()
     for path_id in (hidden.pk, new_id()):
         base = f"/api/film/{path_id}"
@@ -202,9 +275,7 @@ def test_hidden_films_and_their_episodes_answer_like_missing_ones(client_public:
 @pytest.mark.django_db
 def test_a_trashed_film_answers_like_a_missing_one(client_public: Client) -> None:
     film = make_film()
-    [episode] = services.add_episodes(
-        film.pk, mode=PrivacyMode.PRIVATE, now=T0, season=1, first=1, last=1
-    )
+    [episode] = services.add_episodes(film.pk, mode=PrivacyMode.PRIVATE, season=1, first=1, last=1)
     assert client_public.post(f"/api/entries/{film.pk}/trash").status_code == 200
     assert client_public.get(f"/api/film/{film.pk}").status_code == 404
     assert send(client_public, "patch", f"/api/film/{film.pk}", {"review": "Đổi"}).status_code == (
@@ -251,3 +322,44 @@ def test_the_section_creates_an_nsfw_film_and_refuses_unknown_keys(client_public
     assert SyncChange.objects.filter(entity_id=film.pk).count() == 2
     assert client_public.post("/api/privacy/lock").status_code == 204
     assert client_public.get(f"/api/film/{film_id}").status_code == 404
+
+
+@pytest.mark.django_db
+def test_episode_api_collapses_title_whitespace_and_normalises_line_endings(
+    client_public: Client,
+) -> None:
+    film = make_film("Phim API chuẩn hóa")
+    [ep] = services.add_episodes(film.pk, mode=PrivacyMode.PRIVATE, season=1, first=1, last=1)
+    patched = send(
+        client_public,
+        "patch",
+        f"/api/episodes/{ep.pk}",
+        {
+            "title": "  Một\nHai\t\tBa   Bốn  ",
+            "note": "a\r\nb\rc",
+            "summary": "x\r\ny\rz",
+        },
+    )
+    assert patched.status_code == 200
+    assert (patched.json()["title"], patched.json()["note"], patched.json()["summary"]) == (
+        "Một Hai Ba Bốn",
+        "a\nb\nc",
+        "x\ny\nz",
+    )
+
+    ok_200 = send(
+        client_public,
+        "patch",
+        f"/api/episodes/{ep.pk}",
+        {"title": ("a" * 198) + "   \n\t  b"},
+    )
+    assert ok_200.status_code == 200
+    assert ok_200.json()["title"] == ("a" * 198) + " b"
+
+    too_long = send(
+        client_public,
+        "patch",
+        f"/api/episodes/{ep.pk}",
+        {"title": ("a" * 199) + "   \n\t  b"},
+    )
+    assert too_long.status_code == 400

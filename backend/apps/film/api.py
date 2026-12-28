@@ -109,7 +109,6 @@ def add_episodes(
     added = services.add_episodes(
         entry_id,
         mode=request_mode(request),
-        now=vault.clock.now(),
         season=payload.season,
         first=payload.first,
         last=payload.last,
@@ -126,7 +125,6 @@ def update_episode(request: HttpRequest, episode_id: UUID, payload: EpisodePatch
     return services.update_episode(
         episode_id,
         mode=request_mode(request),
-        now=vault.clock.now(),
         changes=payload.dict(exclude_unset=True),
     )
 
@@ -135,5 +133,5 @@ def update_episode(request: HttpRequest, episode_id: UUID, payload: EpisodePatch
     "/{episode_id}", response={204: None, 404: ErrorOut}, summary="Remove an episode"
 )
 def remove_episode(request: HttpRequest, episode_id: UUID) -> Status[None]:
-    services.remove_episode(episode_id, mode=request_mode(request), now=vault.clock.now())
+    services.remove_episode(episode_id, mode=request_mode(request))
     return Status(204, None)

@@ -1,6 +1,7 @@
-"""Reads for films and episodes (docs/modules/film.md → Reads). Films go through
-`vault.selectors.entry_rows` and episodes through `visible_children`, which apply the
-visibility filter; the episode counts are computed from the visible rows."""
+"""Reads for films and episodes (docs/modules/film.md, work-parts.md).
+
+Films go through `vault.selectors.entry_rows` and episodes through `visible_children`, which
+apply the visibility filter; the episode counts are computed from the visible rows."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from django.db.models import (
     Count,
     IntegerField,
     OuterRef,
+    Q,
     QuerySet,
     Subquery,
     UUIDField,
@@ -24,6 +26,9 @@ from apps.people import selectors as people
 from apps.vault import selectors as vault
 from apps.vault.models import Entry
 from shared.privacy import PrivacyMode
+
+EPISODE_FILM_NAME = "pv_film_name"
+_HAS_NOTE_CONTENT = Q(marked=True) | ~Q(title="") | ~Q(note="") | ~Q(summary="")
 
 
 class EpisodeNotFound(vault.NotFoundError):
@@ -101,36 +106,60 @@ def get_film(entry_id: UUID, *, mode: PrivacyMode) -> Film:
     return film
 
 
+def _with_film_name(queryset: QuerySet[Episode], *, mode: PrivacyMode) -> QuerySet[Episode]:
+    film = vault.entry_rows(Entry.objects.filter(pk=OuterRef("film")), mode=mode)
+    return queryset.annotate(**{EPISODE_FILM_NAME: Subquery(film.values(vault.PRIMARY_NAME)[:1])})
+
+
+def _visible_episodes(film_id: UUID, *, mode: PrivacyMode) -> QuerySet[Episode]:
+    if not vault.visible(Film.objects.filter(pk=film_id), mode=mode).exists():
+        raise vault.EntryNotFound
+    return vault.visible_children(Episode.objects.filter(film_id=film_id), mode=mode, owner="film")
+
+
 def list_episodes(film_id: UUID, *, mode: PrivacyMode) -> QuerySet[Episode]:
     """The episodes of a visible live film in order; a hidden film answers like a missing
     one, so its list is never shown as empty."""
-    if not vault.visible(Film.objects.filter(pk=film_id), mode=mode).exists():
-        raise vault.EntryNotFound
-    episodes = Episode.objects.filter(film_id=film_id).order_by("season", "number")
-    return vault.visible_children(episodes, mode=mode, owner="film")
+    return _visible_episodes(film_id, mode=mode).order_by("season", "number", "id")
+
+
+def list_episode_rows(*, mode: PrivacyMode) -> QuerySet[Episode]:
+    """Every episode of every visible live film with its film's primary name (admin)."""
+    rows = vault.visible_children(Episode.objects.select_related("film"), mode=mode, owner="film")
+    return _with_film_name(rows, mode=mode).order_by(EPISODE_FILM_NAME, "season", "number", "id")
 
 
 def get_episode(episode_id: UUID, *, mode: PrivacyMode) -> Episode:
-    episode = vault.visible_children(
-        Episode.objects.filter(pk=episode_id), mode=mode, owner="film"
-    ).first()
+    rows = vault.visible_children(
+        Episode.objects.select_related("film").filter(pk=episode_id), mode=mode, owner="film"
+    )
+    episode = _with_film_name(rows, mode=mode).first()
     if episode is None:
         raise EpisodeNotFound
     return episode
+
+
+def marked_episodes(film_id: UUID, *, mode: PrivacyMode) -> list[Episode]:
+    """Marked episodes of a visible live film in season/number order."""
+    return list(list_episodes(film_id, mode=mode).filter(marked=True))
 
 
 @dataclass(frozen=True)
 class SeasonSummary:
     season: int
     episodes: int
+    noted: int
 
 
 def episodes_by_season(film_id: UUID, *, mode: PrivacyMode) -> list[SeasonSummary]:
-    """How many episodes each season of a visible film has."""
+    """How many episodes each season of a visible film has, and how many have content."""
     rows = (
         list_episodes(film_id, mode=mode)
         .order_by("season")
         .values("season")
-        .annotate(episodes=Count("pk"))
+        .annotate(episodes=Count("pk"), noted=Count("pk", filter=_HAS_NOTE_CONTENT))
     )
-    return [SeasonSummary(season=row["season"], episodes=row["episodes"]) for row in rows]
+    return [
+        SeasonSummary(season=row["season"], episodes=row["episodes"], noted=row["noted"])
+        for row in rows
+    ]

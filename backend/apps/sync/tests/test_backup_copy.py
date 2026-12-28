@@ -93,7 +93,15 @@ def _queries_of_every_record() -> int:
 def test_the_number_of_queries_does_not_grow_with_the_records() -> None:
     def add(number: int) -> None:
         movie = make_film(f"Phim {number}")
-        film.add_episodes(movie.pk, mode=PRIVATE, now=T0, season=1, first=1, last=3)
+        vault.add_name(
+            movie.pk,
+            mode=PRIVATE,
+            text=f"Film {number}",
+            language=NameLanguage.EN,
+            primary=False,
+            now=T0,
+        )
+        film.add_episodes(movie.pk, mode=PRIVATE, season=1, first=1, last=3)
         make_fiction(f"Truyện {number}")
         people.add_credit(
             movie.pk,

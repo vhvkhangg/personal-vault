@@ -15,6 +15,7 @@ class FilmConfig(AppConfig):
         from apps.film.search_sources import film_text
         from apps.portability.exporters import register as register_export
         from apps.portability.importers import register as register_import
+        from apps.sync.hooks import register_together
         from apps.vault.kinds import register as register_kind
         from apps.vault.search_sources import register as register_source
 
@@ -23,3 +24,7 @@ class FilmConfig(AppConfig):
         register_chunks(Film.entry_kind(), film_chunks)
         register_export(EXPORTER)
         register_import(IMPORTER)
+        register_together(
+            ("film.episode.marked", "film.episode.note"),
+            ("film.episode.season", "film.episode.number"),
+        )

@@ -1,25 +1,30 @@
-"""Writes for films and their episodes (docs/modules/film.md → Use cases).
+"""Writes for films and their episodes (docs/modules/film.md, docs/modules/work-parts.md).
 
 A film's create and update check the film's own fields, then let `vault.create_work` /
 `update_work` check the shared ones and write (Template Method, vault.md → Phase 3).
-Every episode write stamps its film (`save_with_stamp`), so sync sees the change.
+Episodes are synced records of their own (`insert_record`, `save_record`, `delete_record`):
+editing one never stamps its film, and every write rebuilds the film's search document and
+assistant chunks via `vault.index_piece`.
 """
 
 from __future__ import annotations
 
-import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.fiction import selectors as fiction
 from apps.film import selectors
 from apps.film.models import (
+    DUPLICATE_EPISODE_MESSAGE,
+    EPISODE_NOTE_NEEDS_MARK_MESSAGE,
     EPISODE_NUMBER_MAX,
-    EPISODE_TITLE_MAX_LENGTH,
+    EPISODE_NUMBERS_FROM_ONE_MESSAGE,
+    EPISODE_RANGE_MESSAGE,
     Episode,
     Film,
     FilmFormat,
@@ -31,7 +36,7 @@ from apps.vault.selectors import VaultError
 from shared.privacy import PrivacyMode
 
 FILM_FIELDS = frozenset({"format", "style", "adapted_from"})
-EPISODE_FIELDS = frozenset({"title"})
+EPISODE_FIELDS = frozenset({"season", "number", *vault.PART_FIELDS})
 EPISODES_PER_ADD = 500
 
 
@@ -46,15 +51,25 @@ class InvalidFilmValue(VaultError, ValueError):
 class InvalidEpisodeRange(VaultError, ValueError):
     """Seasons and numbers start at 1, the first is at most the last, 500 at once."""
 
-    public_message = (
-        "Mùa và số tập bắt đầu từ 1; tập đầu không lớn hơn tập cuối; mỗi lần thêm tối đa 500 tập."
-    )
+    public_message = EPISODE_RANGE_MESSAGE
 
 
 class InvalidEpisodeValue(VaultError, ValueError):
-    """An episode change: a title up to 200 characters."""
+    """An episode field is out of range or has an invalid key or value."""
 
-    public_message = "Tên tập tối đa 200 ký tự."
+    public_message = "Thông tin tập không hợp lệ."
+
+
+class InvalidEpisodeNumber(InvalidEpisodeValue):
+    public_message = EPISODE_NUMBERS_FROM_ONE_MESSAGE
+
+
+class DuplicateEpisode(VaultError):
+    public_message = DUPLICATE_EPISODE_MESSAGE
+
+
+class EpisodeNoteNeedsMark(vault.MarkOffWithNote):
+    public_message = EPISODE_NOTE_NEEDS_MARK_MESSAGE
 
 
 def _cleaned_own(values: Mapping[str, object], *, mode: PrivacyMode) -> dict[str, object]:
@@ -135,21 +150,56 @@ def source_changes(entry_id: UUID, source_id: object, *, mode: PrivacyMode) -> b
 # --- episodes -------------------------------------------------------------------------
 
 
-def _is_number(value: object) -> bool:
-    return type(value) is int and 1 <= value <= EPISODE_NUMBER_MAX
+def _clean_number(value: object) -> int:
+    if type(value) is not int or not 1 <= value <= EPISODE_NUMBER_MAX:
+        raise InvalidEpisodeNumber
+    return value
+
+
+def check_episode_range(season: object, first: object, last: object) -> tuple[int, int, int]:
+    """Validate `(season, first, last)` for adding a range of episodes (services and admin)."""
+    if type(season) is not int or type(first) is not int or type(last) is not int:
+        raise InvalidEpisodeRange
+    if not all(1 <= value <= EPISODE_NUMBER_MAX for value in (season, first, last)):
+        raise InvalidEpisodeRange
+    if not first <= last or last - first + 1 > EPISODES_PER_ADD:
+        raise InvalidEpisodeRange
+    return season, first, last
+
+
+def check_episode_unique(
+    film_id: UUID,
+    *,
+    mode: PrivacyMode,
+    season: int,
+    number: int,
+    exclude: UUID | None = None,
+) -> None:
+    """Refuse a duplicate `(film, season, number)` before saving (used by admin forms)."""
+    existing = selectors.list_episodes(film_id, mode=mode).filter(season=season, number=number)
+    if exclude is not None:
+        existing = existing.exclude(pk=exclude)
+    if existing.exists():
+        raise DuplicateEpisode
+
+
+@contextmanager
+def _unique_episode() -> Iterator[None]:
+    try:
+        with transaction.atomic():
+            yield
+    except IntegrityError:
+        raise DuplicateEpisode from None
 
 
 @transaction.atomic
 def add_episodes(
-    film_id: UUID, *, mode: PrivacyMode, now: datetime, season: int, first: int, last: int
+    film_id: UUID, *, mode: PrivacyMode, season: int, first: int, last: int
 ) -> list[Episode]:
-    """Add the numbers `first..last` of `season` that the film does not have yet; returns
-    the added episodes in order."""
+    """Add the numbers `first..last` of `season` that the film does not have yet; each
+    new episode gets its own `rev` and outbox row, and the index is rebuilt once."""
     film = selectors.get_film(film_id, mode=mode)
-    if not all(map(_is_number, (season, first, last))) or not first <= last:
-        raise InvalidEpisodeRange
-    if last - first + 1 > EPISODES_PER_ADD:
-        raise InvalidEpisodeRange
+    season, first, last = check_episode_range(season, first, last)
     existing = set(
         Episode.objects.filter(film=film, season=season, number__range=(first, last)).values_list(
             "number", flat=True
@@ -160,46 +210,45 @@ def add_episodes(
         for number in range(first, last + 1)
         if number not in existing
     ]
-    if added:  # nothing new: no write, no sync churn
-        Episode.objects.bulk_create(added)
-        vault.save_with_stamp(film, now=now, fields=[])
+    for episode in added:
+        vault.insert_record(episode)
+    if added:  # nothing new: no write, no reindex
+        vault.index_piece(added[0])
     return added
-
-
-def _episode_values(changes: Mapping[str, object]) -> dict[str, Any]:
-    """The checked new values of an episode (title only)."""
-    if set(changes) - EPISODE_FIELDS:
-        raise InvalidEpisodeValue
-    values: dict[str, Any] = {}
-    if "title" in changes:
-        title = changes["title"]
-        if not isinstance(title, str):
-            raise InvalidEpisodeValue
-        values["title"] = unicodedata.normalize("NFC", title).strip()
-        if len(values["title"]) > EPISODE_TITLE_MAX_LENGTH:
-            raise InvalidEpisodeValue
-    return values
 
 
 @transaction.atomic
 def update_episode(
-    episode_id: UUID, *, mode: PrivacyMode, now: datetime, changes: Mapping[str, object]
+    episode_id: UUID, *, mode: PrivacyMode, changes: Mapping[str, object]
 ) -> Episode:
+    """Edit any field of an episode without stamping its film."""
     episode = selectors.get_episode(episode_id, mode=mode)
-    values = _episode_values(changes)
+    if set(changes) - EPISODE_FIELDS:
+        raise InvalidEpisodeValue
+    values: dict[str, Any] = {}
+    if "season" in changes:
+        values["season"] = _clean_number(changes["season"])
+    if "number" in changes:
+        values["number"] = _clean_number(changes["number"])
+    part_changes = {k: v for k, v in changes.items() if k in vault.PART_FIELDS}
+    if part_changes:
+        values.update(
+            vault.clean_part(part_changes, current=episode, mark_off_error=EpisodeNoteNeedsMark)
+        )
     changed = [key for key, value in values.items() if getattr(episode, key) != value]
     if not changed:  # nothing to change: no write, no sync churn
         return episode
     for key in changed:
         setattr(episode, key, values[key])
-    episode.save(update_fields=changed)
-    vault.save_with_stamp(episode.film, now=now, fields=[])
+    with _unique_episode():
+        vault.save_record(episode, fields=changed)
+    vault.index_piece(episode)
     return episode
 
 
 @transaction.atomic
-def remove_episode(episode_id: UUID, *, mode: PrivacyMode, now: datetime) -> None:
+def remove_episode(episode_id: UUID, *, mode: PrivacyMode) -> None:
+    """Delete an episode for good without stamping its film."""
     episode = selectors.get_episode(episode_id, mode=mode)
-    film = episode.film
-    episode.delete()
-    vault.save_with_stamp(film, now=now, fields=[])
+    vault.delete_record(episode)
+    vault.index_piece(episode)

@@ -18,6 +18,7 @@ from shared.work_place import (
     format_decimal,
     place_order,
     read_place,
+    show_episode,
     show_place,
 )
 
@@ -118,6 +119,11 @@ def test_clean_place_number_text_refuses_overlong_digits(bad: str) -> None:
 )
 def test_show_place_formats_without_trailing_zeros(place: Place, expected: str) -> None:
     assert show_place(place) == expected
+
+
+def test_show_episode_formats_season_and_number() -> None:
+    assert show_episode(1, 3) == "Mùa 1 tập 3"
+    assert show_episode(2, 12) == "Mùa 2 tập 12"
 
 
 def test_place_validates_invariants() -> None:

@@ -35,12 +35,12 @@ NO_AUTOFILL = {"autocomplete": "off"}  # person and character names: not kept by
 class CreditForm(CreditFormBase):
     mode = PrivacyMode.PUBLIC  # set per request by the admin's get_form (fail-closed)
     new_person_name = forms.CharField(
-        max_length=NAME_MAX_LENGTH, required=False, label="hoặc tên người mới",
+        max_length=NAME_MAX_LENGTH, required=False, label="Hoặc tên người mới",
         widget=forms.TextInput(attrs=NO_AUTOFILL),
         help_text="Một Người sáng tác mới; là NSFW nếu tác phẩm là NSFW.",
     )  # fmt: skip
     position = forms.IntegerField(
-        required=False, min_value=1, max_value=services.POSITION_MAX, label="thứ tự",
+        required=False, min_value=1, max_value=services.POSITION_MAX, label="Thứ tự",
         help_text="1 là người đầu tiên. Trống: sau người cuối.",
     )  # fmt: skip
 

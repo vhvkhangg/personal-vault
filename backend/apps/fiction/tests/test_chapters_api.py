@@ -259,3 +259,45 @@ def test_chapters_of_nsfw_trashed_and_missing_stories_answer_404_alike(
     assert [row["id"] for row in listed.json()["items"]] == [str(nsfw_chapter.pk)]
     assert Chapter.objects.filter(pk=nsfw_chapter.pk).exists()
     assert Chapter.objects.filter(pk=trashed_chapter.pk).exists()
+
+
+@pytest.mark.django_db
+def test_chapter_api_collapses_title_whitespace_and_normalises_line_endings(
+    client_public: Client,
+) -> None:
+    story = make_fiction("Truyện API chuẩn hóa")
+    added = send(
+        client_public,
+        "post",
+        f"/api/fiction/{story.pk}/chapters",
+        {
+            "number": 1,
+            "title": "  Một\nHai\t\tBa   Bốn  ",
+            "note": "a\r\nb\rc",
+            "summary": "x\r\ny\rz",
+        },
+    )
+    assert added.status_code == 201
+    assert (added.json()["title"], added.json()["note"], added.json()["summary"]) == (
+        "Một Hai Ba Bốn",
+        "a\nb\nc",
+        "x\ny\nz",
+    )
+
+    chapter_id = added.json()["id"]
+    patched = send(
+        client_public,
+        "patch",
+        f"/api/chapters/{chapter_id}",
+        {"title": ("a" * 198) + "   \n\t  b"},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["title"] == ("a" * 198) + " b"
+
+    too_long = send(
+        client_public,
+        "patch",
+        f"/api/chapters/{chapter_id}",
+        {"title": ("a" * 199) + "   \n\t  b"},
+    )
+    assert too_long.status_code == 400

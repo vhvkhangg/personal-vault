@@ -33,7 +33,7 @@ from apps.assistant.models import Chunk
 from apps.collection.models import Collection, CollectionItem
 from apps.fiction.models import Chapter, Fiction
 from apps.fiction.services import update_fiction
-from apps.film.models import Film
+from apps.film.models import Episode, Film
 from apps.finance.models import WalletCheck
 from apps.media.models import Media
 from apps.people.models import (
@@ -270,11 +270,16 @@ def _old_records(fixtures: Fixtures) -> list[Ask]:
     )
     assert hidden_chapters
     chapters = [f"fiction.chapter/{pk}/" for pk in (*hidden_chapters, fixtures.missing_id)]
+    hidden_episodes = Episode.objects.filter(pk__in=fixtures.private_ids).values_list(
+        "pk", flat=True
+    )
+    assert hidden_episodes
+    episodes = [f"film.episode/{pk}/" for pk in (*hidden_episodes, fixtures.missing_id)]
     post = {"here_rev": str(fixtures.missing_id), "pick-fiction.fiction.review": "there"}
     return [
         (f"{OLD}{stamp}/{record}", form)
         for stamp in (BACKUP, NO_BACKUP)
-        for record in (*entries, *credits, *chapters)
+        for record in (*entries, *credits, *chapters, *episodes)
         for form in (None, post)
     ]
 
@@ -609,12 +614,22 @@ def _posts_naming(owner: Client, fixtures: Fixtures, entry_id: UUID) -> list[Ask
         "kind": "chapter",
         "number": "2",
     }
+    episode_add = f"{_list_url(Episode)}add/"
+    episode_form = {
+        **_form_of(owner, episode_add),
+        "film": str(entry_id),
+        "season": "1",
+        "first": "1",
+        "last": "2",
+    }
     return [
         (account, {**_form_of(owner, account), "holder": str(entry_id)}),
         (film, {**_form_of(owner, film), "adapted_from": str(entry_id)}),
         (shelf, {**shelf_form, new_row: str(entry_id)}),
         (f"{chapter_add}?story={entry_id}", None),
         (chapter_add, chapter_form),
+        (f"{episode_add}?film={entry_id}", None),
+        (episode_add, episode_form),
     ]
 
 
@@ -625,12 +640,14 @@ def test_a_post_that_names_a_hidden_entry_is_answered_like_an_unknown_one(
     secrets = _secrets(fixtures)
     person = Person.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
     story = Fiction.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
+    hidden_film = Film.objects.filter(nsfw=True, deleted_at__isnull=True).order_by("pk")[0]
     assert Chapter.objects.filter(
         story=story, volume=0, kind="chapter", number=Decimal("2")
     ).exists()
+    assert Episode.objects.filter(film=hidden_film, season=1, number=1).exists()
     asks: list[Ask] = []
     answers = []
-    for index, hidden in enumerate((person, story, story, story, story)):
+    for index, hidden in enumerate((person, story, story, story, story, hidden_film, hidden_film)):
         ask = _posts_naming(owner, fixtures, hidden.pk)[index]
         unknown = _posts_naming(owner, fixtures, fixtures.missing_id)[index]
         status, text = _send(owner, ask)
@@ -701,7 +718,7 @@ def test_with_the_pin_the_lists_show_the_canary(fixtures: Fixtures, owner: Clien
     secrets = _secrets(fixtures)
     with_hidden = {m for m in MODELS if m is not Chunk and _hidden_rows(m, fixtures)}
     assert with_hidden >= {
-        Fiction, Chapter, Film, Person, Account, Credit, FollowDecision, Media, Tag,
+        Fiction, Chapter, Film, Episode, Person, Account, Credit, FollowDecision, Media, Tag,
         TagGroup, WorkRun, Conflict, Collection,
     }  # fmt: skip
     for model in with_hidden:

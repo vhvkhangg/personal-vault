@@ -19,6 +19,7 @@ from apps.vault.models import (
     WorkPart,
 )
 from apps.vault.selectors import VaultError
+from shared.text import clean_multiline
 
 PART_FIELDS = frozenset({"title", "marked", "note", "summary"})
 
@@ -37,10 +38,16 @@ class MarkOffWithNote(InvalidPartValue):
     public_message = PART_NOTE_NEEDS_MARK_MESSAGE
 
 
-def _clean_text(value: object) -> str:
+def _clean_title(value: object) -> str:
     if not isinstance(value, str):
         raise InvalidPartValue
-    return unicodedata.normalize("NFC", value).strip()
+    return " ".join(unicodedata.normalize("NFC", value).split())
+
+
+def _clean_multiline(value: object) -> str:
+    if not isinstance(value, str):
+        raise InvalidPartValue
+    return clean_multiline(value)
 
 
 def clean_part(
@@ -58,14 +65,14 @@ def clean_part(
         raise InvalidPartValue
     cleaned: dict[str, object] = {}
     if "title" in changes:
-        title = _clean_text(changes["title"])
+        title = _clean_title(changes["title"])
         if len(title) > PART_TITLE_MAX_LENGTH:
             raise PartTitleTooLong
         cleaned["title"] = title
     if "note" in changes:
-        cleaned["note"] = _clean_text(changes["note"])
+        cleaned["note"] = _clean_multiline(changes["note"])
     if "summary" in changes:
-        cleaned["summary"] = _clean_text(changes["summary"])
+        cleaned["summary"] = _clean_multiline(changes["summary"])
     if "marked" in changes:
         marked = changes["marked"]
         if type(marked) is not bool:

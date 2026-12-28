@@ -515,13 +515,16 @@ def _films(fixtures: Fixtures) -> list[UUID]:
                 film.pk, mode=private_mode, text=alias, language=NameLanguage.EN, primary=False,
                 now=now,
             )  # fmt: skip
-        episodes = add_episodes(film.pk, mode=private_mode, now=now, season=1, first=1, last=2)
+        episodes = add_episodes(film.pk, mode=private_mode, season=1, first=1, last=2)
         for episode in episodes:
             update_episode(
                 episode.pk,
                 mode=private_mode,
-                now=now,
-                changes={"title": f"synthetic episode{marker}"},
+                changes={
+                    "title": f"synthetic episode{marker}",
+                    "note": f"synthetic episode note{marker}",
+                    "summary": f"synthetic episode summary{marker}",
+                },
             )
         if trashed:
             to_trash.append(film.pk)
@@ -867,6 +870,7 @@ def delete_private(fixtures: Fixtures) -> None:
     Chunk.objects.filter(page_id__in=fixtures.private_ids).delete()
     Credit.objects.filter(pk__in=fixtures.private_ids).delete()
     Chapter.objects.filter(pk__in=fixtures.private_ids).delete()
+    Episode.objects.filter(pk__in=fixtures.private_ids).delete()
     Entry.objects.filter(pk__in=fixtures.private_ids).delete()
     Tag.objects.filter(pk__in=fixtures.private_ids).delete()
     TagGroup.objects.filter(pk__in=fixtures.private_ids).delete()

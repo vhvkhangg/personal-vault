@@ -6,10 +6,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from functools import cache
 from typing import Any
@@ -42,7 +40,6 @@ from apps.vault.selectors import ENTRY_ENTITY
 from apps.vault.services import SyncOperation
 from shared.privacy import PrivacyMode
 from shared.text import normalize_name, vietnamese_sort_key
-from shared.work_place import Place, PlaceKind, show_place
 
 type Key = tuple[str, UUID]  # the kind of a record and its id
 type Records = Mapping[Key, Record]
@@ -294,12 +291,7 @@ def _name(record: Record, name_of: NameOfEntry) -> str:
 
 
 def _part_place(model: type[Any], row: Mapping[str, Any]) -> str:
-    if issubclass(model, WorkPart) and {"volume", "kind", "number"} <= row.keys():
-        with suppress(ValueError, TypeError, InvalidOperation):
-            return show_place(
-                Place(int(row["volume"]), PlaceKind(str(row["kind"])), Decimal(str(row["number"])))
-            )
-    return ""
+    return model.place_from_row(row) if issubclass(model, WorkPart) else ""
 
 
 @sensitive_variables()

@@ -58,7 +58,7 @@ def test_a_film_row_has_its_own_columns_and_episode_counts() -> None:
     services.update_film(
         film.pk, mode=PRIVATE, now=T0, changes={"adapted_from": make_fiction("Truyện E").pk}
     )
-    services.add_episodes(film.pk, mode=PRIVATE, now=T0, season=1, first=1, last=12)
+    services.add_episodes(film.pk, mode=PRIVATE, season=1, first=1, last=12)
     make_film("Phim lẻ", format=FilmFormat.MOVIE)
     rows = {
         row.cells[0]: dict(zip(COLUMNS, row.cells, strict=True)) for row in film_rows(mode=PUBLIC)

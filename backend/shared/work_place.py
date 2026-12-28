@@ -124,6 +124,11 @@ def show_place(place: Place) -> str:
     return f"Quyển {place.group}, chương {number}"
 
 
+def show_episode(season: int, number: int) -> str:
+    """Format an episode's place as the owner reads it ("Mùa 1 tập 3")."""
+    return f"Mùa {season} tập {number}"
+
+
 def place_order(place: Place) -> tuple[bool, int, bool, Decimal]:
     """Order: by volume, chapters by number then its side stories; volumeless side stories last."""
     volumeless_extra = place.group == 0 and place.kind is PlaceKind.EXTRA

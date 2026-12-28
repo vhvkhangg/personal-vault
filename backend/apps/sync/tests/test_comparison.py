@@ -181,6 +181,8 @@ TOGETHER = {
     ),
     ("fiction.chapter.marked", "fiction.chapter.note"),
     ("fiction.chapter.volume", "fiction.chapter.kind", "fiction.chapter.number"),
+    ("film.episode.marked", "film.episode.note"),
+    ("film.episode.season", "film.episode.number"),
     ("people.person.birth_year", "people.person.birth_month", "people.person.birth_day"),
     ("people.account.platform_id", "people.account.handle", "people.account.external_id",
      "people.account.url"),
