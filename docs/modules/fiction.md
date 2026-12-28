@@ -15,19 +15,19 @@ A story can be marked NSFW. Rules: [privacy.md](../privacy.md).
 ## Models
 | Model | Inherits | Fields | Notes |
 |:---|:---|:---|:---|
-| `Fiction` | `Entry`, `Work` | `format` (`FictionFormat`), `chapter_count` (int ≥ 0, null), `progress` (text ≤ 50) | One row per story |
+| `Fiction` | `Entry`, `Work` | `format` (`FictionFormat`), `chapter_count` (0–20 000, null), `volume_chapters`, the progress | One row per story |
+| `Chapter` | `WorkPart` | see [work-parts.md](work-parts.md) | What the owner keeps about one chapter |
 
 `FictionFormat`: Truyện chữ, Truyện tranh, Khác (owner, 2026-11-26). Where a comic or a
 novel comes from (manga, manhua, manhwa; light novel, web novel) is told by `country` and
 `original_language`, not by the format.
 
-`progress` (Tiến độ) is free text, where the owner is: "15.5", "Extra 2"; trimmed, NFC. Only a story has it (owner, 2026-12-27);
+Chapters, volumes and the progress ("Tiến độ", chosen from the chapters): [work-parts.md](work-parts.md). Only a story has a progress (owner, 2026-12-27);
 on the page it stays right after "Trạng thái".
 
 ## Use cases (services)
-- `create_fiction(*, mode, now, names, format, chapter_count, progress, work, nsfw)`:
-  `vault.create_work` plus `format`, `chapter_count ≥ 0` and `progress`; else "Định dạng truyện không có trong danh sách, số chương nhỏ
-  hơn 0, hoặc tiến độ dài quá 50 ký tự.". An NSFW story needs the PIN. Dedup is a warning the UI shows first
+- `create_fiction(*, mode, now, names, format, chapter_count, volume_chapters, progress, work, nsfw)`:
+  `vault.create_work` plus its own fields: a format outside the list answers "Định dạng truyện không có trong danh sách.", the others as in [work-parts.md](work-parts.md). An NSFW story needs the PIN. Dedup is a warning the UI shows first
   (`POST /api/dedup` with kind `fiction.fiction`); create never refuses a similar name.
 - `update_fiction(entry_id, *, mode, now, changes)`: only the keys given; the same
   rules; a hidden or trashed id is "not found"; an empty change writes nothing.

@@ -15,7 +15,11 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Phim | Film (`film.Film`) | Movie, series, anime… |
 | Tác phẩm | Work | Shared base contract of Fiction and Film |
 | Xuất dữ liệu | Export (`portability`) | A markdown file per module, for an AI chat or a readable copy |
-| Tiến độ | Progress | Free-text reading progress of a story ("15.5", "Extra 2") |
+| Tiến độ | Progress | The chapter of a story the owner is at ("Chương 15.5", "Quyển 3, chương 2") |
+| Chương / Ngoại truyện | Chapter / side story (`fiction.Chapter`) | What the owner keeps about one chapter: name, mark, note, summary; never its text |
+| Quyển | Volume | Only for stories whose chapters count from 1 again in each |
+| Đánh dấu “Có đoạn hay” | Mark | Something good happens in this chapter or episode |
+| Giai đoạn | Stage (`vault.WorkArc`) | A named event or stretch of a story or film |
 | Lần đọc | Run (`vault.WorkRun`) | One reading of a story, with its own dates, result and note |
 | Trạng thái phát hành | Release status | Ongoing, completed… |
 | Người | Person | A real person, creator or the owner ("me") |

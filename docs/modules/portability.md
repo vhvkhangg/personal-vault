@@ -178,9 +178,9 @@ The number of episodes is not imported, and finished runs come in through a simp
 | Năm | whole number 1000–2100 | 2015 |
 | Phát hành | Sắp ra, Đang ra, Hoàn thành, Tạm ngưng, Ngừng hẳn | Hoàn thành |
 | Trạng thái | Truyện: Muốn đọc, Đang đọc, Đã đọc, Tạm dừng, Bỏ dở · Phim: Muốn xem, Đang xem, Đã xem, Tạm dừng, Bỏ dở | Đã đọc |
-| Tiến độ (Truyện) | text, at most 50 characters | Extra 2 |
+| Tiến độ (Truyện) | a place in the story ([work-parts.md](work-parts.md) → Progress) | Quyển 3 chương 2 |
 | Lần đọc (Truyện) | finished runs separated by `;`: the end, or "bắt đầu → kết thúc" (`->` too), one side may be empty; dates as `2019`, `05/2019`, `12/05/2019` | 2019; 03/2024 → 05/2024 |
-| Số chương (Truyện) | whole number ≥ 0 | 1200 |
+| Số chương (Truyện) | whole number 0–20 000 | 1200 |
 | Tác giả (Truyện) | people separated by `;`; another role as "Tên (Họa sĩ)" or "Tên (Khác)" | Lâm Vân; Mộc Lan (Họa sĩ) |
 | Đạo diễn (Phim) | people separated by `;` | Trần Minh |
 | Diễn viên (Phim) | "Tên" or "Tên (vai Nhân vật)", separated by `;` | Lê Hà (vai Tiểu Vân) |
@@ -264,10 +264,10 @@ Phim rows.
 | Row: bad name | "{Cột}: tên cần có chữ hoặc số, tối đa 500 ký tự." |
 | Row: same name earlier | "Tên: trùng với dòng {n}." ("mục {n}" for JSON) |
 | Row: label | "{Cột}: “{v}” không có trong danh sách: {labels}." |
-| Row: number | "{Cột}: cần là số nguyên từ {min} đến {max} (đang là “{v}”)." (Số chương: "cần là số nguyên từ 0 trở lên (đang là “{v}”).") |
+| Row: number | "{Cột}: cần là số nguyên từ {min} đến {max} (đang là “{v}”)." |
 | Row: yes/no | "{Cột}: ghi ✓ nếu có, để trống nếu không (đang là “{v}”)." |
 | Row: reference | "{Cột}: không tìm thấy “{v}” trong danh sách." |
-| Row: Tiến độ | "Tiến độ: tối đa 50 ký tự." |
+| Row: Tiến độ | "Tiến độ: ghi như 15, 15.5, Ngoại truyện 2 hoặc Quyển 3 chương 2 (đang là “{v}”)." |
 | Row: run | "{Cột}: không đọc được “{v}”. Ghi như 2019 hoặc 03/2024 → 05/2024, từ năm 1900 đến hôm nay." |
 | Row: run reversed | "{Cột}: “{v}” có ngày bắt đầu sau ngày kết thúc." |
 | Row: role | "{Cột}: vai trò “{r}” không dùng ở đây; dùng: {labels}." |
@@ -275,7 +275,6 @@ Phim rows.
 | Row: character too long | "Diễn viên: tên vai tối đa 100 ký tự." |
 | Row: same person and role twice | "{Cột}: " + the credits' duplicate message (`DUPLICATE_CREDIT_MESSAGE`) |
 | Row: same name twice in the row | "{Cột}: " + the names' duplicate message (`DUPLICATE_NAME_MESSAGE`) |
-| Row: Số chương too big | "Số chương: cần là số nguyên từ 0 đến 2147483647 (đang là “{v}”)." |
 | Row: several people | "{Cột}: có {n} người tên “{v}”. Bỏ tên này khỏi file rồi gắn người sau khi nhập." |
 | Row: unknown tag | "Tag: “{v}” chưa có. Tạo tag trong admin (Tag, chọn nhóm) rồi tải file lên lại." |
 | Row: unknown group | "Tag: không có nhóm “{g}”." |
