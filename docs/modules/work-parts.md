@@ -27,7 +27,7 @@ Remember where the good parts are and what happens in a story or film, so that t
 
 | Field | Type | Label |
 |:---|:---|:---|
-| `title` | text ≤ 200, "" | Tên chương / Tên tập |
+| `title` | text ≤ 200 on one line (a line break becomes a space), "" | Tên chương / Tên tập |
 | `marked` | bool | Có đoạn hay |
 | `note` | text, "" | Ghi chú |
 | `summary` | text, "" | Tóm tắt |
@@ -66,8 +66,8 @@ the service; changing the count alone is refused. Emptying it keeps the count. A
 - A note always has the mark: writing one sets "Có đoạn hay" by itself; taking the mark off while a note stands is refused. A mark without a note is fine.
 - "Nhận xét" is the general note. The marked ones show right below it, in order: "{Chương 12} · {tên}: {ghi chú}", without the parts that are empty.
 
-**Stages.** A name and, when known, from–to, each end written like a progress: `40`, `Quyển 3 chương 2`, `Quyển 3`; for a film `Mùa 1 tập 4`, `Mùa 1` (`4` alone means season 1). Both ends or none, both with a number or both
-without; no side stories. Stages may overlap and leave gaps. Order: by start, those without one last; ties by name. The range is a place, not a link: no chapter or episode has to exist, and removing one changes nothing.
+**Stages.** A name and, when known, from–to, each end written like a progress: `40`, `Quyển 3 chương 2`, `Quyển 3`; for a film `Mùa 1 tập 4`, `Mùa 1` (`4` alone means season 1). An "Đến" that names no volume or season takes the one of "Từ", and a bare number its kind too:
+`Mùa 2 tập 4` to `9` is season 2, `Quyển 3` to `5` is volume 5. Both ends or none, both with a number or both without; no side stories. A name is one line, like a chapter's; a film's numbers are whole, 1–32,767. Stages may overlap and leave gaps. Order: by start, those without one last; ties by name. The range is a place, not a link: no chapter or episode has to exist, and removing one changes nothing.
 Shown (and in the AI's text with " - " for " → "): `chương 40 → 62`, one place `chương 40`; inside one volume `quyển 3, chương 2 → 8`; across `quyển 3, chương 2 → quyển 4, chương 1`; whole ones `quyển 3`, `quyển 3 → 4`; a film the same with `mùa` and `tập`.
 
 **Every write** goes through a service with the outbox; one that changes nothing writes nothing. A chapter, episode or stage has no trash: deleting is for good, after the usual confirmation page, and an older version can be looked up in "Bản cũ".
@@ -85,7 +85,7 @@ Shown (and in the AI's text with " - " for " → "): `chương 40 → 62`, one p
 | GET, POST | `/api/entries/{id}/arcs` | The stages; add one |
 | PATCH, DELETE | `/api/arcs/{arc_id}` | Change, remove |
 
-A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, kind, number}` or null, and `progress_text`; a story and a film answer `summary` and `ideas`. No volume is null. A stage answers `first` and `last` as `{group, number}` or null, and `range_text`.
+A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, kind, number}` or null, and `progress_text`; a story and a film answer `summary` and `ideas`. No volume is null. A stage answers `first` and `last` as `{group, number}`, null when it has no range, and `range_text`: a whole volume or season has `number` null, no volume `group` null; both null, or a film without `group`, is refused.
 
 ## Admin
 - Story and film page, in this order after "Nhận xét": "Chương hay" / "Tập hay" (read-only lines, each a link; "—" when none), "Tóm tắt", "Ý tưởng để học", "Giai đoạn" (lines "Đại hội tông môn (chương 40 → 62)", links, "Thêm giai đoạn").
@@ -133,12 +133,12 @@ A story answers `volume_chapters` as a list of numbers, `progress` as `{volume, 
 ## Summaries with an AI
 **One page per work**, "Tóm tắt bằng AI" (link on its page), three boxes:
 1. *Đưa cho AI*, one of two, and the text to copy, also "Tải file" (`tom-tat.md`, never a title in the name):
-   - "Từng chương" ("Từng tập"): "Từ", "Đến", typed like a progress (`1`, `Quyển 3 chương 2`, `Mùa 1 tập 4`), first filled from the first one without a summary to the 20th from there (films: the first season with such episodes, whole). At most 200 at once.
-     Everything of the list between the two, side stories too; where the number of chapters is not known, every whole number between them (then first filled 1 to 20). A film: the episodes it has.
+   - "Từng chương" ("Từng tập"): "Từ", "Đến", typed like a progress (`1`, `Quyển 3 chương 2`, `Mùa 1 tập 4`), first filled from the first one without a summary to the 20th from there (films: the first season with such episodes, up to 200 of them from the first without a summary). At most 200 at once.
+     Everything of the list between the two, side stories too; where the number of chapters is not known, every whole number between them (then first filled with 20 from the first number without a summary: 1 to 20, later 21 to 40). A film: the episodes it has.
      Help: "Chương dài khoảng 10.000 từ thì nên 10 chương một lần; chương ngắn khoảng 1.000 từ thì 50 cũng được." (the owner's chapters have 1,000 to 10,000 words, 2026-12-28.)
    - "Cả truyện" ("Cả phim"): the text also holds the summaries of all chapters written so far, above the headings, for the AI to read. It is chosen first when no chapter lacks a summary, or when the work has no chapters.
 2. *Nhập*: "Dán câu trả lời của AI", or a `.md` file; "Xem trước".
-3. *Xuất*: "Tải tóm tắt đang có": the same format with everything written so far, which can be read back in.
+3. *Xuất*: "Tải tóm tắt đang có": the same format with everything written so far, which can be read back in (up to the limits below; longer ones are cut into parts, each with the `# ` line).
 
 **Two texts, because a part cannot tell the whole**: an AI given chapters 21 to 40 would write a "whole" summary of those and replace the right one. So "Từng chương" has the sections "Giai đoạn" and "Từng chương" only, and
 "Cả truyện" has "Tóm tắt toàn bộ", "Ý tưởng để học" and "Giai đoạn". Reading takes any section from either.
@@ -171,15 +171,18 @@ Tên khác: 剑梦江湖 · Tác giả: Lâm Vân
 ```
 
 **Reading it**
-- Everything above the first line starting with `# ` is skipped (the summaries given for "Cả truyện" stand there, as "Chương 1: …" lines), and so are a code fence around the whole text and the "Tên khác" line. Section names in any case; sections in any order; a section may be missing.
+- Everything above the first line starting with `# ` is skipped (the summaries given for "Cả truyện" stand there, as "Chương 1: …" lines); without such a line, above the first `## `. So is the line right below it ("Tên khác", "Tác giả"), and a closing ``` at the very end when an opening one stood in the part above. Section names in any case; sections in any order; a section may be missing.
+- **Nothing written is lost without a word**: text outside an item, a second `# ` line, a heading that could mean two things: an error with its line. An item is the same twice by what it means ("Chương 1" and "chương 01"; stage names as names are compared).
+- **The app's own texts come back as they went out**: a line of a summary or of the ideas that would read as a heading (`# `, `## `, `### `; in the ideas the first two) is written with a `\` before it, one that already has `\` there gets one more, and reading takes one off. The same in the part above. A stage without a range whose name ends in brackets is written with `()` after it, and an empty `()` reads as no range.
 - **What is empty or missing changes nothing**: an import only adds and replaces, never clears. So a long story comes in several answers.
 - "Ý tưởng để học" is one text; its `###` headings stay in it, those without text left out. Deeper headings (`####`) are text everywhere.
-- With volumes the lines read "### Quyển 3, chương 2: Tên". "### Chương 12: Tên" gives chapter 12 a summary, and its name when one is written. A chapter without a row, or an episode the film does not have, is added. The untouched example "Tên giai đoạn (chương 1 - 20)" is skipped.
+- With volumes the lines read "### Quyển 3, chương 2: Tên". "### Chương 12: Tên" gives chapter 12 a summary, and its name when one is written. A chapter without a row, or an episode the film does not have, is added. The untouched example "Tên giai đoạn (chương 1 - 20)" has no text, so it changes nothing.
+  In a story in volumes a chapter without one is refused, unless it has a row (side stories need no volume).
 - A stage is matched by name (as names are compared): the same name replaces its text, and its range when one is written; another name adds a stage. Marks and notes are the owner's and never in the text.
 
-**Preview**: one line per item that has text, "Thay" first, then "Mới", then "Giống" (nothing to do, no box): Nhập (tick) · Mục · Đang có · Trong file. "Mới" and "Thay" start ticked. Above: "{n} mới · {n} thay · {n} giống."
+**Preview**: one line per item that has text, "Thay" first, then "Mới", then "Giống" (nothing to do, no box): Nhập (tick) · Mục · Đang có · Trong file. A line compares and shows everything the text says of the item, a chapter's name and a stage's range too: one of them different is "Thay"; what the text leaves out stays. "Mới" and "Thay" start ticked. Above: "{n} mới · {n} thay · {n} giống."
 A name in the `#` line that is none of the work's names: "Bài này ghi tên “{X}”. Kiểm tra lại có đúng truyện không." (does not block). "Nhập" checks everything again; what changed meanwhile shows a new preview and writes nothing. One transaction, and the work's index is rebuilt once.
-The waiting text belongs to one work and to the mode it was read in: under another work's address, or without the PIN for an NSFW work, there is no waiting text and nothing of it shows; what a line would replace is checked by its `rev`.
+The waiting text belongs to one work and to the mode it was read in: under another work's address, or once the PIN has run out (for any work), there is no waiting text and nothing of it shows; what a line would replace is checked by its `rev`.
 
 | When | Message |
 |:---|:---|
@@ -188,6 +191,10 @@ The waiting text belongs to one work and to the mode it was read in: under anoth
 | Nothing pasted, no file | Dán câu trả lời của AI hoặc chọn một file .md. |
 | Both | Chỉ dán chữ hoặc chọn file, không làm cả hai. |
 | Too large, not UTF-8, waiting text gone, nothing ticked, cancelled | as in [portability.md](portability.md) |
+| More than 1,000 items | Bài có quá 1.000 mục. Chia thành nhiều phần, mỗi phần giữ dòng “# …” ở đầu. |
+| Text outside an item | Dòng {n}: đoạn này chưa thuộc mục nào. Đặt nó dưới một dòng “## …” hoặc “### …”. |
+| A second `# ` line | Dòng {n}: bài có hai dòng tên “# …”. Mỗi lần nhập một truyện. ("phim") |
+| Chapter without its volume | Dòng {n}: truyện đang chia quyển, ghi cả quyển, ví dụ “### Quyển 3, chương 2”. |
 | No section found | Không thấy mục nào của mẫu. Bài cần giữ các dòng như “## Tóm tắt toàn bộ”. |
 | Unknown `##` line | Dòng {n}: không có mục “{X}”. Các mục: Tóm tắt toàn bộ, Ý tưởng để học, Giai đoạn, Từng chương (film: Từng tập). |
 | Bad chapter line | Dòng {n}: ghi như “### Chương 12: Tên” hoặc “### Ngoại truyện 1”. (film: “### Mùa 1 tập 3: Tên”) |
