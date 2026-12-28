@@ -29,7 +29,7 @@ A change names one **record**; slice 3 sends the record's full state after the c
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
 | A platform (`people.platform`) | The row | new `rev` |
-| A finance category, a ledger entry, a wallet check, a budget, a repeat, one of its due days (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`, `finance.budget`, `finance.recurring`, `finance.recurringturn`) | The row | its own `rev` (`finance.md`, `budgets-repeats-mail.md`) |
+| A finance category, a ledger entry, a wallet check, a budget, a repeat, one of its due days, a bank mail (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`, `finance.budget`, `finance.recurring`, `finance.recurringturn`, `finance.bankmail`) | The row | its own `rev` (`finance.md`, `budgets-repeats-mail.md`) |
 | A reference row (`vault.country`, `vault.language`, `vault.currency`) | The owner's edits: names, "thường dùng" | new `rev` |
 
 - **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a

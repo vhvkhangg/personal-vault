@@ -1,9 +1,10 @@
 # Plan: bank mails, part 3: the pages
 
-**Goal**: the owner settles the waiting mails in "Cần xem lại", sees where a transaction came from, and finds skipped mails and other mails in "Thư ngân hàng". Needs `finance-4`.
+**Goal**: the owner settles the waiting mails in "Cần xem lại", sees where a transaction came from, and finds skipped mails and other mails in "Thư ngân hàng". Reads and writes are there already: `finance/mails.py` (`waiting_rows`, `count_waiting_mails`, `waiting_by_wallet`, `unknown_waiting_tails`, `settled_mail_state`), `services/mails.py` (`enter_mail`, `skip_mail`, `reopen_mail`, `set_mail_tail`), `displays.waiting_reason_text`. The pages add no rule of their own; a page that needs a new read gets it in `finance/mails.py`.
 **Read first** in `docs/modules/budgets-repeats-mail.md`: walk-throughs 9–14; Slice 4 → Section "Từ thư ngân hàng" with its table, A transaction that came from a mail, the API line. Model: `admin/review.py`, `admin/ledger.py` ("Sửa rồi ghi" of a repeat), `templates/finance/ledger_review.html`.
 
 ## Code
+- **First, a wrong name of part 2**: `BankMailReopenOnly` says “Thư đã đọc”; the page is called “Thư ngân hàng” (spec → Two machines). Its tests with it.
 - **`admin/mails.py`**, a mixin of `LedgerEntryAdmin` (the page itself stays in `review.py`, which shows both sections; an empty section is not shown; "Không có khoản nào cần xem lại." only when both are empty). Own POST addresses, each back to the page:
   - `review/mails/`: fields `pick`, `state`, `amount`, `target` (`c:<id>` or `w:<id>`), `wallet` (only where the row has a list), `remember`, each with `_<mail id>`. Only picked rows are read. Each row in its own savepoint; the refused ones are shown again with what was typed, the tick and the reason; messages as in the spec; budget notices once per category. No row picked: "Chọn “Ghi” ở các dòng muốn ghi trước." A box that is not ticked is not sent: no `remember` means no. Another field missing or any doubled: that row is refused as changed meanwhile. A row with a list of wallets has no amount box.
   - `review/mails/<uuid>/skip/`; `review/mails/tail/` (the tail and a wallet; the answer is added to that wallet's numbers).
@@ -19,4 +20,4 @@
 Every walk-through 9–14 through the pages with `take_mails`; each reason with its text; one row ticked beside two filled in: only one entered; three rows of one new shop ticked together: all three; a bad amount in one of three rows; the same page sent twice; a row settled elsewhere meanwhile; 101 rows; two cards with one number; tail typed wrong, tail of a closed wallet; a post as a browser without scripts sends it (no tick, no field); the tick starts on for card and MoMo, off for a transfer and for a MoMo "Chuyển tiền", off with the last choice when there was no tick; "Sửa rồi ghi" of a mail that was not read; a subject and a payee with `<script>`; view-only account; GET writes nothing; no title in an address. API shape, codes, the same in both modes. Canary: both pages, the box, each endpoint, the add form with a missing id. Repeats keep working: their tests stay as they are.
 
 ## Done when
-As in `finance-4`, with the full canary tests of the pages added. No ask-first item, no migration.
+`scripts/check.py --fast` steps that work in the copy are green, and: all of `backend/apps/finance`, `sync/tests/test_*mail*`, `backend/tests` without the canary, and the **whole** `backend/tests/canary` folder (not a `-k` part). Canary data that gets new rows must not change a number another test looks for. No ask-first item, no migration.

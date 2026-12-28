@@ -1,6 +1,6 @@
 # Plan: bank mails, part 4: Gmail
 
-**Goal**: the owner connects Gmail once; the app reads the three senders after every automatic sync. Needs `finance-4` and `finance-5`. First look at the raw headers of one mail of each kind (owner shows them): `dmarc=pass` with the sender's domain stands in the topmost result, else the rule goes back to the spec. **Not started before** the owner has made the Google client and the two open points are tried (spec → How it talks to Google).
+**Goal**: the owner connects Gmail once; the app reads the three senders after every automatic sync. Needs `finance-5`; mails are handed to `services.take_mails`. First look at the raw headers of one mail of each kind (owner shows them): `dmarc=pass` with the sender's domain stands in the topmost result, else the rule goes back to the spec. **Not started before** the owner has made the Google client and the two open points are tried (spec → How it talks to Google).
 **Read first** in `docs/modules/budgets-repeats-mail.md`: Slice 4 → Connecting, Reading (first two points), When something is wrong, How it talks to Google. Model: `sync/adapters.py` (key store), `feed/adapters.py` (HTTP), `sync/hooks.py`, `sync/timer.py`.
 
 ## Code
@@ -17,5 +17,5 @@
 Fakes for the three protocols, and one local HTTP server for the real adapter. Wrong, used, old and another session's `state`; `error=access_denied`; logged out meanwhile; another mailbox, also on a machine that only got mails by sync; wrong file, "web" file, 65 KB. Pages of ids, 201 mails, a cut run (the 201st is older than a week and still comes), today chosen and a second run, a mail of 00:30 on the first day, gone meanwhile, trash and spam asked for; two runs at once; a first read of 12 months. `invalid_grant`, API off, 500, no network, broken JSON, a redirect to another host: the text, and the next run works. 3 days without a reading, and a machine that was off for a week. Key store refused. **Code, verifier, token and client values stand nowhere** but in the key store, memory and the calls to Google: canary values searched in logs, pages, our addresses, database, bundle and backup. The Gmail address is on the page of the connection only. "Xem thử" writes nothing. The timer goes on when reading fails, and reads when the sync failed.
 
 ## Done when
-As in `finance-4`, and tried with the owner's Gmail: connect, "Xem thử" reads the 20 newest right, a first read, "Ngắt kết nối".
+As in `finance-5`, and tried with the owner's Gmail: connect, "Xem thử" reads the 20 newest right, a first read, "Ngắt kết nối".
 **Approved ask-first items**: `gmail.readonly` through the owner's own client (owner, 2026-12-27), a migration that only adds. No dependency.

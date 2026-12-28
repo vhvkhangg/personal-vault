@@ -64,6 +64,7 @@ erDiagram
   CATEGORY |o--o{ RECURRING : "Thu / Chi"
   RECURRING ||--o{ RECURRING_TURN : "one per due day (own rev)"
   LEDGER_ENTRY |o--o{ RECURRING_TURN : "entered as"
+  BANK_MAIL |o--o| LEDGER_ENTRY : "entered as (own rev)"
 ```
 
 ## `vault.Entry`
