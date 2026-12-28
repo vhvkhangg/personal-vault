@@ -144,11 +144,15 @@ Done once, by the owner, on one machine; the other gets the transactions by sync
 ### Reading
 - After every automatic sync (at the start, then every 15 minutes) and with "Đọc thư ngay". Only the three senders, from the chosen day on, trash and spam included, since the owner may have deleted one before it was read. What was read is known by its record, not by a time: a run lists every page of ids since the chosen day (Vietnam time; after a complete run, since a week before it), drops those already here, and reads the rest oldest first, at most 200; the next run goes on. One run at a time, and "Xem thử" starts none. A failed sync does not stop the reading.
 - **Fixed rules, one reader per kind of mail** (Strategy in a registry). Taken: the day (Vietnam time), the amount, who gets it, the content, the reference, the last 4 digits of the account or card. The text of the mail itself is never kept.
-  | Mail | Amount | Nơi nhận |
-  |:---|:---|:---|
-  | MB transfer | Số tiền giao dịch | Người thụ hưởng; the content goes into the note |
-  | MB card | Giao dịch gần nhất, only below zero | Nội dung (the shop) |
-  | MoMo | the total: after discounts, with the fee | the service |
+  | Mail: sender, subject | Day | Amount | Nơi nhận | Paid from |
+  |:---|:---|:---|:---|:---|
+  | MB transfer: mbebanking@, "Thong bao giao dich thanh cong" | Ngày, giờ giao dịch `DD-MM-YYYY hh:mm:ss` | Số tiền giao dịch `(VND) 9,999,999.00` | Người thụ hưởng `NAME - account (bank)`; Nội dung chuyển tiền is the content, Số tham chiếu the reference | Tài khoản trích nợ `BANK - 9999999999 (VND)` |
+  | MB card: mbcard@, "Thông báo thông tin giao dịch thẻ" | the same label, `YYYY-MM-DD hh:mm:ss` | Giao dịch gần nhất `-999,999 VND`, `-12.34 USD`: only below zero | Nội dung (the shop); no reference, no status | Thông tin thẻ `999999....9999` |
+  | MoMo: no-reply@, "Giao dịch thành công" | Thời gian `YYYY-MM-DD hh:mm:ss` | Tổng cộng `999.999`, always VND: after discounts, with the fee | Dịch vụ; Mã giao dịch is the reference | Nguồn tiền: "Ví MoMo" gives `momo` |
+- The page of a mail is read as its pieces of text in order (one per cell, `div` or line): a label must stand there exactly once, as a whole piece, and the piece after it is its value. So two cells and two `div`s read the same.
+- **Nguồn tiền** other than "Ví MoMo" (Claude, 2026-12-29): the money left another account, and MB may announce the same payment. It always waits, with its source shown.
+- **A MoMo transfer to a person** (assumption, no sample yet: "Dịch vụ" then says "Chuyển tiền…" and not to whom): a Dịch vụ with the words "chuyển tiền" always waits, its tick starts empty and cannot teach the app.
+- For a transfer the whole of "Người thụ hưởng" is compared, account included, since two people can have one name; the row and the note show only the name.
 - Every field in exactly the expected form, or the mail counts as not read: nothing is guessed, its fields stay empty and the reason is kept with it, so the other machine can explain it too. So does a "Tình trạng" that is not success.
 - **Is it really from the bank?** Exactly one From address, one of the three; and in the topmost `Authentication-Results`, which must be by `mx.google.com`, exactly one DMARC result, "pass", for that address's domain. Anything else (none, two, another domain, a form that cannot be read) waits for the owner, and what is entered from such a mail never teaches the app anything.
 - **Two notices of one payment**: the same kind of mail with a reference that another mail here has already waits: "Ngân hàng đã báo khoản này ở thư ngày 25/12/2026. Trùng thì bấm “Bỏ qua”."
@@ -174,11 +178,14 @@ Names are compared whole, as everywhere in the app (upper and lower case and spa
 |:---|:---|
 | New Nơi nhận, or no tick | (none) |
 | Foreign amount, filled in · empty | Ước tính từ lần trước: sửa theo số ngân hàng đã trừ. · Nhập số tiền ngân hàng đã trừ. |
+| MoMo paid from elsewhere | Trả bằng “MB Bank”, không phải Ví MoMo: chọn ví. MB cũng báo khoản này thì chỉ ghi một thư. (with a list of the open wallets) |
 | Number unknown · on two wallets | Chọn ví cho số cuối 4321 ở trên trước. · Hai ví cùng số cuối này: chọn ví. (the row then has a list of those wallets) |
-| Closed wallet | `WalletClosed` |
+| Closed wallet (no open one has the number) | `WalletClosed` |
 | Before the wallet's start | Trước ngày bắt đầu của ví: số dư đầu có thể đã tính khoản này. Đúng vậy thì bấm “Bỏ qua”. |
 | Google's check failed | Không chắc thư này do ngân hàng gửi. Mở thư kiểm tra trước khi ghi. |
 | Not read | App không đọc được thư này. Bấm “Mở thư”, rồi “Sửa rồi ghi” để tự điền, hoặc “Bỏ qua”. |
+
+One reason is shown, the first that holds: check failed, not read, same reference, MoMo paid from elsewhere, number or wallet, before the start, foreign. A mail that was not read shows the day it was sent, and "Sửa rồi ghi" starts with that day.
 
 ### A transaction that came from a mail
 - Its page shows "Nguồn: thư MB ngày 25/12/2026" and the box "Lần sau tự ghi"; the ledger gets the filter "nguồn" (Thư ngân hàng, Khoản lặp lại, Tự nhập). It can be changed like any other.
@@ -186,9 +193,10 @@ Names are compared whole, as everywhere in the app (upper and lower case and spa
 - Typed by hand as well: "Có thể trùng" shows both, as for anything entered twice.
 
 ### Two machines, one mail
-`BankMail` ("thư ngân hàng"), a synced record: `kind`, `message_id` (Gmail's, unique), `mailbox` (a fingerprint of the address, so that a machine that only got mails by sync knows the right one), `sent_at`, what was read (above, each may be empty), `subject` (only of "Thư khác"), `problem` (none, not read, check failed), `state` (waiting, settled, other), `round`, `rev`. It does not say what was decided: **a mail with a transaction is entered, whatever its state; a settled one without is skipped.** So nothing can contradict the ledger, whatever is deleted or brought back, here or there.
+`BankMail` ("thư ngân hàng"), a synced record: `kind` (the three, or "không rõ" when the sender cannot be told), `message_id` (Gmail's, unique), `mailbox` (a fingerprint of the address, so that a machine that only got mails by sync knows the right one), `sent_at`, what was read (above, each may be empty), `subject` (only of "Thư khác"), `problem` (none, not read, check failed), `state` (waiting, settled, other), `round`, `rev`. It does not say what was decided: **a mail with a transaction is entered, whatever its state; a settled one without is skipped.** So nothing can contradict the ledger, whatever is deleted or brought back, here or there.
 `LedgerEntry` gains `mail` (SET_NULL, at most one transaction each: a second one that comes by sync is held as a conflict, as for a name used twice) and `remember` ("Lần sau tự ghi"); `source` gains "Thư ngân hàng". Amount, wallet, type, category and `remember` are one choice in a conflict.
-- The mail's id is worked out from the message id alone, its first `rev` from what was read; settling it has a `rev` worked out from the one before.
+- The mail's id is worked out from the message id alone, its first `rev` from what was read; settling it has a `rev` worked out from the one before and `round`, the same for entered and skipped. In a conflict a mail is one choice as a whole.
+- A machine once restored from a backup works these out too, unlike for budgets and repeats: else every mail read on both machines would be asked about from then on. It is safe here because a mail is never deleted and a transaction brought back gets another id: an old version sent again is an old one there, and the newer one comes back.
 - The transaction's id is worked out from the message id and `round`, with the time of the mail in it (the wallet checks read it as the moment of entry, and that is when the money left); its `rev` from all it holds. "Đưa lại" adds one to `round`, so what was deleted never comes back under its old id; it is refused while the transaction is there.
 So by the rules of [sync.md](sync.md) (Each record's history):
 - both machines read and enter it the same way: one transaction, no conflict;
