@@ -126,6 +126,19 @@ Bắt đầu với cơ sở dữ liệu trống (đừng chép tệp dữ liệu
 - Lưu một khoản Chi mà ngân sách sắp hết hay đã vượt thì app báo ngay dưới thông báo lưu. Danh mục đã vượt trong tháng hiện ở trang chủ.
 - App chỉ báo, không chặn ghi giao dịch. Tiền còn dư cuối tháng không cộng sang tháng sau.
 
+### Khoản lặp lại và Cần xem lại
+
+- Tiền nhà, tiền điện, trả góp: vào **Tài chính → Giao dịch → Khoản lặp lại → Thêm**. Ghi tên, ví, số tiền, danh mục, lặp lại mỗi tháng (hoặc tuần, năm) và ngày đầu tiên.
+  Số tiền mỗi lần một khác (tiền điện) thì để trống.
+- App chỉ nhắc, không tự ghi. Tới ngày, trang chủ báo "1 khoản cần xem lại." Bấm vào đó rồi chọn:
+  - **Ghi**: ghi thành giao dịch đúng ngày đến hạn. Ô số tiền trống thì gõ số vào trước.
+  - **Sửa rồi ghi**: mở giao dịch đã điền sẵn để đổi ngày, ví hay ghi chú.
+  - **Bỏ qua**: lần này không có.
+- Khoản đó đã ghi tay rồi: app chỉ ra giao dịch giống vậy, bấm **Là giao dịch này** để không ghi hai lần.
+- Lỡ bấm nhầm **Bỏ qua**, hoặc đã xóa giao dịch: mở khoản lặp lại, phần **Các lần đến hạn**, bấm **Nhắc lại**.
+- Hết hẳn thì điền **Ngày cuối**, hoặc xóa khoản lặp lại. Giao dịch đã ghi vẫn còn.
+- Ví đang dùng cho khoản lặp lại thì chưa xóa được: đổi ví ở khoản đó hoặc xóa khoản đó trước.
+
 ### Phim: danh sách tập
 
 - Mở một phim, dòng **Tập** ở cuối trang cho biết từng mùa có bao nhiêu tập, ví dụ "Mùa 1: 12 tập".

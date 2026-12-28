@@ -33,6 +33,8 @@ Code, comments and docs use the English term. Add a row when a new domain term a
 | Loại người | Person role (`PersonRole`) | Người sáng tác, Người của công chúng, Người quen, Chính tôi |
 | Chính tôi | Me (`PersonRole.ME`) | The owner as a Person |
 | Ví | Wallet | A finance account holding one currency |
+| Khoản lặp lại | Repeat (`Recurring`) | What comes back every week, month or year; the app reminds, the owner enters it |
+| Lần đến hạn | Turn (`RecurringTurn`) | One due day of a repeat: waiting, entered or skipped |
 | Ngân sách | Budget | An amount for one Chi category in one currency, from a month on or for one month only |
 | Kỳ (của báo cáo) | Report period | A calendar week, a month, several months or a year |
 | Lần đối chiếu | Wallet check | The balance a wallet really had on a date, compared with the app's |

@@ -60,6 +60,10 @@ erDiagram
   WALLET |o--o{ LEDGER_ENTRY : "to (transfers)"
   CATEGORY |o--o{ LEDGER_ENTRY : "Thu / Chi"
   CATEGORY ||--o{ BUDGET : "per currency and month (own rev)"
+  WALLET ||--o{ RECURRING : "from, to (own rev)"
+  CATEGORY |o--o{ RECURRING : "Thu / Chi"
+  RECURRING ||--o{ RECURRING_TURN : "one per due day (own rev)"
+  LEDGER_ENTRY |o--o{ RECURRING_TURN : "entered as"
 ```
 
 ## `vault.Entry`
@@ -99,7 +103,7 @@ The visibility filter: [privacy.md](privacy.md).
 ## Sync records (Phase 5)
 Entries carry `rev`; so do the synced records that are not entries: tag groups, tags,
 reference rows, platforms, credits, finance categories, ledger entries, wallet checks, budgets,
-collection items and images (a link has its own rev and
+repeats and their due days, collection items and images (a link has its own rev and
 leaves its ends alone). `vault.SyncChange` (Hộp thư đi) holds one row per write: record type,
 id, base rev, rev, upsert or tombstone, sent, and the number of the bundle that carried
 it (so a lost bundle can be sent again). Ids and revs only. Seeded rows share the

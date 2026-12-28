@@ -29,7 +29,7 @@ A change names one **record**; slice 3 sends the record's full state after the c
 | A credit (`people.credit`) | The link row | new `rev` |
 | A tag group, a tag (`vault.taggroup`, `vault.tag`) | The row | new `rev` |
 | A platform (`people.platform`) | The row | new `rev` |
-| A finance category, a ledger entry, a wallet check, a budget (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`, `finance.budget`) | The row | its own `rev` (`finance.md`, `budgets-repeats-mail.md`) |
+| A finance category, a ledger entry, a wallet check, a budget, a repeat, one of its due days (`finance.category`, `finance.ledgerentry`, `finance.walletcheck`, `finance.budget`, `finance.recurring`, `finance.recurringturn`) | The row | its own `rev` (`finance.md`, `budgets-repeats-mail.md`) |
 | A reference row (`vault.country`, `vault.language`, `vault.currency`) | The owner's edits: names, "thường dùng" | new `rev` |
 
 - **Links get their own `rev`** (a change from Phase 4, owner 2026-11-30): a
@@ -567,11 +567,13 @@ tombstone), whose rev is the **incoming rev**. Either choice is one transaction 
   cascades on the machine that made it with no change of its own (credits
   deleted, an account's holder or a film's source set to null, an entry's
   child rows such as its tag links). So when a record deleted on the other machine is
-  brought back (kept here, or taken there and applied here), this machine sends again,
+  brought back (kept here, or taken there and applied here or waiting here as a
+  conflict of its own because this machine edited it again), this machine sends again,
   in the same transaction, every record its delete changed that way: one deleted with it
   as new (`base_rev` none: the other machine has neither it nor a tombstone for it), one only
   changed with a new rev from the one both share. This is the one outbox write apply
-  makes.
+  makes. Known limit: a record that went along, was also deleted there by itself and is kept here in an answer not
+  sent yet, is asked about once more.
 - Stale page: the form carries the two revs it showed (here, incoming). If either has
   changed (an edit here, a newer item, a sync that closed it), nothing is written and the
   page says the stale text (Messages below).
