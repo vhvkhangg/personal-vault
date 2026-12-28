@@ -5,23 +5,6 @@ This is a work list, not a plan for the implementer: each step below gets its ow
 Every question is answered (2026-12-27), so work may start. An item leaves this file when its spec holds it; the file goes when it is empty.
 
 ## Decided by the owner (2026-12-27; "ok" to a proposal counts)
-**Finance**
-- Reports for a week, several months and a year too. A budget per category per month. Repeats remind, the owner confirms. Gold and crypto: left out for now.
-- **Transactions come from bank e-mails, not statements.** MBBank first; MoMo is used little and mails only payments to outside.
-- A transaction from an e-mail is entered at once; one without a category waits in "Cần xem lại". The e-mails arrive at the owner's Gmail, the same account as Google AI Pro.
-- **What the e-mails hold** (looked at in the owner's Gmail with their leave, 2026-12-27; labels only, values masked):
-  - `mbebanking@mbbank.com.vn`, "Thong bao giao dich thanh cong": Ngày, giờ giao dịch · Loại giao dịch · Số tham chiếu · Tài khoản trích nợ · Người thụ hưởng · Số tiền giao dịch
-    (`(VND) 1,234,567.00`) · Nội dung chuyển tiền · Tình trạng. Every transaction mail of this sender names an account that was debited: **money out only**.
-  - `mbcard@mbbank.com.vn`, "Thông báo thông tin giao dịch thẻ": Thông tin thẻ (masked) · Giao dịch gần nhất (`-123,456 VND`) · Ngày, giờ giao dịch (`YYYY-MM-DD`) · Nội dung (the shop).
-    A foreign shop's mail gives **only the foreign amount** (`-12.34 USD`), no VND and no rate, though the card's account pays in VND (owner and mail, 2026-12-27). Such a payment
-    waits in "Cần xem lại" with the foreign amount shown and a VND amount worked out from the last confirmed payment to that shop (empty the first time); the owner corrects or
-    confirms it. The foreign number is never entered as VND, and no rate is fetched from outside.
-  - `no-reply@momo.vn`, "Giao dịch thành công": service, time, transaction code, amount, fee, discounts, total.
-  - **No mail about money coming in was found.** It is typed by hand; comparing a wallet with its real balance (`finance.md`) shows what is missing. Not known: whether QR payments and bank fees send a mail.
-- Gmail API, read-only, through an OAuth client in Google's "Personal mode" (only its creator, no verification; Google's pages, read 2026-12-27; check the 7-day limit of "Testing"
-  does not apply to it). Not an app password: it opens the whole account and Google advises against it. The app asks Gmail only for these three senders, reads the text with fixed rules, never an
-  AI. Two machines that read one mail before Drive catches up must end with one transaction (a test with two machines; keeping the message id on each is not enough: Codex, 2026-12-27). A mail it cannot read is shown, never guessed. A top-up of MoMo from MB is a transfer, not an expense.
-
 **New modules**
 - Journal: date, content, mood, pictures; people and places optional.
 - Music: song, singer, album, tags, link.
@@ -43,7 +26,7 @@ Every question is answered (2026-12-27), so work may start. An item leaves this 
 ## Order (accepted)
 1. **Remove first**: done (2026-12-28; `film.md`, `people.md` → Slice 1).
 2. **Stories and films**: done (2026-12-28; [work-parts.md](../modules/work-parts.md)).
-3. **Finance**: report periods, budgets, repeats; then bank e-mails.
+3. **Finance**: report periods, budgets, repeats; then bank e-mails ([budgets-repeats-mail.md](../modules/budgets-repeats-mail.md), approved 2026-12-28).
 4. **Small gaps**: places (visits, opening hours, price, nearby, import), notes (links, pictures in the text), collections (which ones hold an
    entry, filled by a filter), pictures (captions, check for missing or damaged ones), feeds (read marks, article pictures), dates only as `YYYY-MM-DD` in the API.
 5. **Search**: field syntax everywhere, exact search in the vault.

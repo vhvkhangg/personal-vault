@@ -56,8 +56,8 @@ What is left at the end of a month is not added to the next one.
 - **Spent** = the Chi transactions of that month and currency in the category, its children included, as in the report. Money that comes back as Thu does not lower it; transfers never count.
 - A top category and its children may each have one; they are compared on their own, and no rule ties the sums. "Tổng" adds the top categories that have a budget and the children whose top category has none, and what was spent in just those.
 - **Which months**: this month and the 12 after it can be changed. Earlier ones are only shown, so an old month never changes.
-- **"Áp dụng"**: "Từ tháng này trở đi" (default) or "Chỉ tháng này". The second also writes the old amount, or no budget, into the next month unless that month has its own. It counts for the boxes that were changed.
-  A change "từ tháng này trở đi" stops at a later month that has its own amount: "Tháng 02/2027 đã có ngân sách riêng cho Quà tặng nên giữ nguyên." (each such category, its first such month).
+- **"Áp dụng"**: "Từ tháng này trở đi" (default) or "Chỉ tháng này". It counts for the boxes that were changed. A month set alone is skipped by the months after it, which go on with the amount before it; its box reads "chỉ tháng này".
+  A change "từ tháng này trở đi" does not touch a later month that was set itself: "Tháng 02/2027 đã có ngân sách riêng cho Quà tặng nên giữ nguyên." (each such category, its first such month).
 - **Words**: less than 80% "Còn 1 800 000"; from 80% "Sắp hết, còn 300 000"; exactly all "Vừa hết"; more "Vượt 150 000".
 
 **Page "Ngân sách"** (`ledgerentry/budgets/`), title "Ngân sách tháng 12/2026": a month box with "Xem", "Tháng trước", "Tháng sau"; "Tiền tệ" only when an open wallet has another one than VND; then every Chi category as a tree: Danh mục · Ngân sách (a box) · Đã chi · Còn lại · Tháng trước đã chi.
@@ -81,7 +81,7 @@ Slice 3 adds "3 khoản cần xem lại.", Slice 4 the line of a broken Gmail co
 
 An amount that is refused: nothing is saved at all, the text stands at that amount and everything typed stays.
 
-**Model** `Budget` ("ngân sách"), a synced record: `category` (FK, CASCADE), `currency` (FK, PROTECT), `month` (its first day), `amount` (minor units, > 0, or null = none), `rev`. Unique by category, currency and month. Its id is worked out from those three, so both machines
+**Model** `Budget` ("ngân sách"), a synced record: `category` (FK, CASCADE), `currency` (FK, PROTECT), `month` (its first day), `amount` (minor units, > 0, or null = none), `only_this_month`, `rev`. Unique by category, currency and month: when a month that starts an amount is then set alone, that amount moves to the next month without a row that is set alone, unless one starts there. Its id is worked out from those three, so both machines
 setting the same month is one record: one version when the amounts are equal, else a conflict to choose in. A row is never deleted, only emptied; deleting a category takes its budgets with it.
 `GET /api/budgets?month=&currency=` · `PUT /api/budgets` `{month, currency, only_this_month, budgets: [{category, amount}]}`: only the categories named change, all or none.
 
@@ -225,3 +225,5 @@ trash and spam, 201 mails, a lost permission, no key or token in logs, pages, da
 One budget for the whole month, what is left carried over, Windows notifications, forecasts, repeats across currencies, money coming in (no such mail was found; "Đối chiếu" shows what is missing), other banks, gold and crypto, charts (Phase 9).
 
 Decisions (owner, 2026-12-27): reports for a week, several months and a year; a budget per category per month; repeats remind and the owner confirms; transactions from bank e-mails, MBBank first, entered at once, those without a category in "Cần xem lại"; a foreign payment waits with an amount worked out from the last one; Gmail API, read-only, Personal mode, three senders, fixed rules, never an AI; a MoMo top-up is a transfer.
+Decisions (owner, 2026-12-28): the spec as written; a mail that waits counts in no balance; card and MoMo shops are remembered, a transfer to a person is asked each time unless ticked; what is left of a budget is not carried over; reminders only inside the app;
+when Slice 4 is reached, Claude may look at three real mails for their layout (no value copied), and the owner signs in and tries "Xem thử".

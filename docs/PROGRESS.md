@@ -8,7 +8,7 @@ session-start hook prints it every time.
 - **The owner's list of 2026-12-27** (`docs/plans/before-ui.md`): everything not tied to the UI, Phase 10's modules included, before
   Phase 9. Every question is answered. Step 1 (what goes from films and people) is done (2026-12-28).
   Step 2, stories and films (`docs/modules/work-parts.md`, approved 2026-12-28), in four plans: chapters and progress (done 2026-12-28),
-  episodes, summaries and stages, summaries with an AI: all done 2026-12-28. Step 3, finance: the spec (`docs/modules/budgets-repeats-mail.md`) waits for the owner's approval; no code yet. Then four plans: report periods, budgets, repeats, bank e-mails.
+  episodes, summaries and stages, summaries with an AI: all done 2026-12-28. Step 3, finance: spec `docs/modules/budgets-repeats-mail.md` approved 2026-12-28; plans `docs/plans/finance-*.md`, one after the other: split of the big files, report periods, budgets, repeats, bank e-mails (needs the owner's Gmail sign-in). Also asked (2026-12-28): `docs/tong-quan.html` in much more detail, plain language.
 - **Codex read the whole code** (sync, privacy, money, harness; 2026-12-27) before its account ends on 2026-12-29. Of its 26 findings outside the harness 17 held and are fixed
   (2026-12-28); the others are known limits in the specs or did not hold.
 - **Backup, sync and restore** (S1–S10) and the ideas to have before real data are done (2026-12-26; specs in `docs/modules/`). Left: sample files (A9) just before real use.
