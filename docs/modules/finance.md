@@ -8,7 +8,8 @@ entries (2), the monthly report (3).
 The owner's money: the wallets it sits in (cash, bank accounts, e-wallets, cards), in
 several currencies; what comes in and goes out, by category; and a monthly report. A
 ledger (brief §6.2): a wallet's balance is its opening balance plus its posted entries.
-Budgets and recurring entries come later (brief §6.2).
+Report periods, budgets, repeats and bank e-mails:
+[budgets-repeats-mail.md](budgets-repeats-mail.md).
 
 ## NSFW
 Never: the whole module shows and works without the PIN (owner, 2026-12-22). Rules: [privacy.md](../privacy.md).
