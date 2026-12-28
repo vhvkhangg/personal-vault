@@ -8,7 +8,7 @@ from django.utils import timezone
 from ninja import Query, Router, Status
 from ninja.pagination import LimitOffsetPagination, paginate
 
-from apps.finance import checks, duplicates, reports, selectors, services
+from apps.finance import checks, duplicates, periods, reports, selectors, services
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, Wallet, WalletType
 from apps.finance.schemas import (
     CategoryIn,
@@ -20,6 +20,7 @@ from apps.finance.schemas import (
     LedgerOut,
     LedgerPatch,
     NotDuplicatesIn,
+    ReportFilters,
     ReportOut,
     WalletCheckDetailOut,
     WalletCheckIn,
@@ -197,12 +198,13 @@ def create_ledger_entry(request: HttpRequest, payload: LedgerIn) -> Status[Ledge
     return Status(201, entry)
 
 
-@ledger_router.get(
-    "/report", response={200: ReportOut, 400: ErrorOut}, summary="Monthly ledger report"
-)
-def get_monthly_report(request: HttpRequest, month: str | None = None) -> ReportOut:
-    selected = reports.parse_report_month(month, today=timezone.localdate(vault.clock.now()))
-    return ReportOut.from_report(reports.monthly_report(mode=request_mode(request), month=selected))
+@ledger_router.get("/report", response={200: ReportOut, 400: ErrorOut}, summary="Ledger report")
+def get_ledger_report(request: HttpRequest, filters: Query[ReportFilters]) -> ReportOut:
+    today = timezone.localdate(vault.clock.now())
+    period = periods.parse_period(filters.kind, filters.to_params(), today=today)
+    return ReportOut.from_report(
+        reports.report(mode=request_mode(request), period=period, today=today)
+    )
 
 
 @ledger_router.get(

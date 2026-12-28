@@ -31,6 +31,7 @@ from django.db.models import Q
 from django.http import HttpResponseBase
 from django.test import Client
 from django.urls import URLResolver, get_resolver
+from django.utils import timezone
 
 from apps.assistant import answers
 from apps.assistant.selectors import SearchScope
@@ -55,6 +56,7 @@ from tests.canary.probes import (
     ASSISTANT_MUST_NOT_HAVE,
     ASSISTANT_QUESTION,
     ID,
+    LAST_MONTH,
     NAME,
     NEVER_HIDDEN,
     PRIVATE_COLLECTION,
@@ -63,6 +65,9 @@ from tests.canary.probes import (
     PUBLIC_PERSON,
     PUBLIC_WALLET,
     PUBLIC_WORK,
+    THIS_MONTH,
+    THIS_YEAR,
+    TODAY,
     Probe,
 )
 from tests.helpers import unlock
@@ -225,6 +230,16 @@ def requests(
     takes one (a probe takes ids or names, never both). `{public_entry}` is one fixed
     PUBLIC entry, for paths that take a second id (an entry's tag)."""
     probe = replace(probe, path=probe.path.replace(PUBLIC_ENTRY, str(public_entry)))
+    today = timezone.localdate(user_services.clock.now())
+    prev_month = today.replace(day=1) - timedelta(days=1)
+    for token, value in (
+        (TODAY, today.isoformat()),
+        (THIS_MONTH, f"{today:%Y-%m}"),
+        (LAST_MONTH, f"{prev_month:%Y-%m}"),
+        (THIS_YEAR, f"{today:%Y}"),
+    ):
+        if token in probe.path:
+            probe = replace(probe, path=probe.path.replace(token, value))
     if probe.body is not None and PUBLIC_ENTRY in probe.body:
         probe = replace(probe, body=probe.body.replace(PUBLIC_ENTRY, str(public_entry)))
     if PUBLIC_PERSON in f"{probe.path} {probe.body}":

@@ -12,12 +12,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from django.db.models import Model
-from django.utils import timezone
 
 from apps.collection.models import Collection, CollectionItem
 from apps.feed.models import Article, Item, Source
@@ -62,6 +60,11 @@ PUBLIC_WORK = "{public_work}"  # one fixed PUBLIC story (path or body)
 PUBLIC_COLLECTION = "{public_collection}"  # one fixed PUBLIC collection (path)
 PRIVATE_COLLECTION = "{private_collection}"  # one fixed live NSFW collection (path)
 PUBLIC_WALLET = "{public_wallet}"  # one fixed source wallet in a ledger POST
+# Expanded when each test runs, never at import time.
+TODAY = "{today}"
+THIS_MONTH = "{this_month}"
+LAST_MONTH = "{last_month}"
+THIS_YEAR = "{this_year}"
 # Records nothing hides: they cannot be marked NSFW, and PUBLIC mode shows them all. A
 # route that reads them by id has no PRIVATE id of its own to send.
 NEVER_HIDDEN: frozenset[type[Model]] = frozenset(
@@ -1194,10 +1197,19 @@ PROBES = [
         shown(endpoint=("GET", "/api/ledger/report"), path=f"/api/ledger/report{query}")
         for query in (
             "",
-            f"?month={timezone.localdate():%Y-%m}",
-            # The canary ledger's entries are all in the current month.
-            f"?month={timezone.localdate().replace(day=1) - timedelta(days=1):%Y-%m}",
-            "?month=2026-13",
+            "?kind=week",
+            f"?kind=week&date={TODAY}",
+            "?kind=week&date=bad",
+            f"?kind=month&month={THIS_MONTH}",
+            f"?kind=month&month={LAST_MONTH}",
+            "?kind=month&month=2026-13",
+            "?kind=months",
+            f"?kind=months&from={LAST_MONTH}&to={THIS_MONTH}",
+            "?kind=months&from=2026-01",
+            "?kind=year",
+            f"?kind=year&year={THIS_YEAR}",
+            "?kind=year&year=1899",
+            "?kind=invalid",
         )
     ),
     shown(endpoint=("GET", "/api/ledger/duplicates"), path="/api/ledger/duplicates"),

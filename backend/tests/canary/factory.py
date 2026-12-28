@@ -8,6 +8,7 @@ contains it has leaked. Synthetic data only.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import timedelta
 from decimal import Decimal
 from uuid import UUID
 
@@ -774,6 +775,7 @@ def _credits(fixtures: Fixtures) -> None:
 
 def _wallets(fixtures: Fixtures) -> list[UUID]:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    prev_month_day = timezone.localdate(now).replace(day=1) - timedelta(days=1)
     vnd, usd = Currency.objects.get(code="VND"), Currency.objects.get(code="USD")
     trashed = []
     for wallet_type in WalletType:
@@ -782,6 +784,7 @@ def _wallets(fixtures: Fixtures) -> list[UUID]:
             mode=mode, now=now, names=[NewName(f"Synthetic {wallet_type}", NameLanguage.EN)],
             wallet_type=wallet_type, currency_id=currency.pk,
             opening_balance='73000',
+            opened_on=prev_month_day,
             note='synthetic wallet reserve',
         )  # fmt: skip
         fixtures.public_ids.extend([wallet.pk, *wallet.names.values_list("pk", flat=True)])
@@ -800,9 +803,11 @@ def _categories(fixtures: Fixtures) -> None:
 
 def _ledger(fixtures: Fixtures) -> None:
     mode, now = PrivacyMode.PRIVATE, SystemClock().now()
+    prev_month_day = timezone.localdate(now).replace(day=1) - timedelta(days=1)
     wallets = {wallet.wallet_type: wallet for wallet in Wallet.objects.all()}
-    cash, bank, usd = (
-        wallets[kind] for kind in (WalletType.CASH, WalletType.BANK, WalletType.SAVINGS)
+    cash, bank, e_wallet, usd = (
+        wallets[kind]
+        for kind in (WalletType.CASH, WalletType.BANK, WalletType.E_WALLET, WalletType.SAVINGS)
     )
     expense = Category.objects.get(flow=CategoryFlow.EXPENSE, name="Synthetic child")
     income = Category.objects.get(flow=CategoryFlow.INCOME, name="Synthetic child")
@@ -820,6 +825,16 @@ def _ledger(fixtures: Fixtures) -> None:
     ]
     rows.extend(
         [
+            finance.create_ledger_entry(
+                mode=mode,
+                now=now,
+                flow=LedgerFlow.EXPENSE,
+                wallet_id=e_wallet.pk,
+                category_id=expense.pk,
+                amount="50000",
+                occurred_on=prev_month_day,
+                note="Synthetic previous month expense",
+            ),
             finance.create_ledger_entry(
                 mode=mode,
                 now=now,

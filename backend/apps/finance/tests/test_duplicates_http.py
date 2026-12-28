@@ -202,7 +202,7 @@ def test_walkthrough_1_entered_twice_and_delete_returns_to_duplicates(owner: Cli
     # Empty state & button without a count
     list_empty = owner.get(ADMIN_LEDGER).content.decode()
     assert f'<a href="{ADMIN_DUPLICATES}">Có thể trùng</a>' in list_empty
-    assert list_empty.index("Có thể trùng") < list_empty.index("Báo cáo tháng")
+    assert list_empty.index("Có thể trùng") < list_empty.index(">Báo cáo</a>")
     page_empty = owner.get(ADMIN_DUPLICATES)
     assertContains(page_empty, "Giao dịch có thể trùng")
     assertContains(page_empty, INTRO_TEXT)
@@ -230,7 +230,7 @@ def test_walkthrough_1_entered_twice_and_delete_returns_to_duplicates(owner: Cli
 
     list_one = owner.get(ADMIN_LEDGER).content.decode()
     assert f'<a href="{ADMIN_DUPLICATES}">Có thể trùng (1)</a>' in list_one
-    assert list_one.index("Có thể trùng (1)") < list_one.index("Báo cáo tháng")
+    assert list_one.index("Có thể trùng (1)") < list_one.index(">Báo cáo</a>")
 
     page = owner.get(ADMIN_DUPLICATES)
     assert page.status_code == 200

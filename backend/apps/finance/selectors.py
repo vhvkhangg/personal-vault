@@ -254,6 +254,12 @@ def filter_ledger_category(rows: QuerySet[LedgerEntry], category_id: UUID) -> Qu
     return rows.filter(Q(category_id=category_id) | Q(category__parent_id=category_id))
 
 
+def filter_ledger_period(
+    rows: QuerySet[LedgerEntry], first: date, last: date
+) -> QuerySet[LedgerEntry]:
+    return rows.filter(occurred_on__range=(first, last))
+
+
 def ledger_category_options() -> QuerySet[Category]:
     return ordered_category_rows().select_related("parent").order_by("flow", F("tree_order"), "pk")
 

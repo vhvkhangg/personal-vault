@@ -9,9 +9,28 @@ from pydantic import ConfigDict, Field, StrictBool
 
 from apps.finance.checks import CheckDetail, CheckResult, CheckState, HintReason
 from apps.finance.models import Category, CategoryFlow, LedgerEntry, LedgerFlow, Wallet, WalletType
-from apps.finance.reports import CategoryLine, CurrencyBlock, MonthlyReport, MonthTotals, WalletLine
+from apps.finance.periods import PeriodKind
+from apps.finance.reports import CategoryLine, CurrencyBlock, PeriodTotals, Report, WalletLine
 from apps.vault.schemas import EntryOut, EntryTagOut, NameIn, NameOut
 from shared.money import format_amount
+
+
+class ReportFilters(Schema):
+    kind: PeriodKind = PeriodKind.MONTH
+    date: str | None = None
+    month: str | None = None
+    from_month: str | None = Field(None, alias="from")
+    to_month: str | None = Field(None, alias="to")
+    year: str | None = None
+
+    def to_params(self) -> dict[str, str | None]:
+        return {
+            "date": self.date,
+            "month": self.month,
+            "from": self.from_month,
+            "to": self.to_month,
+            "year": self.year,
+        }
 
 
 class ReportTotalsOut(Schema):
@@ -20,8 +39,9 @@ class ReportTotalsOut(Schema):
     net: str
 
 
-class ReportMonthOut(ReportTotalsOut):
-    month: date
+class ReportRowOut(ReportTotalsOut):
+    first: date
+    last: date
 
 
 class ReportCategoryOut(Schema):
@@ -63,7 +83,7 @@ class ReportWalletOut(Schema):
         )  # fmt: skip
 
 
-def _formatted_totals(totals: MonthTotals, *, minor_units: int) -> dict[str, str]:
+def _formatted_totals(totals: PeriodTotals, *, minor_units: int) -> dict[str, str]:
     return {
         "income": format_amount(totals.income, minor_units=minor_units),
         "expense": format_amount(totals.expense, minor_units=minor_units),
@@ -78,7 +98,7 @@ class ReportCurrencyOut(Schema):
     income: list[ReportCategoryOut]
     wallets: list[ReportWalletOut]
     wallet_total: ReportWalletOut
-    months: list[ReportMonthOut]
+    rows: list[ReportRowOut]
 
     @classmethod
     def from_block(cls, block: CurrencyBlock) -> ReportCurrencyOut:
@@ -92,21 +112,27 @@ class ReportCurrencyOut(Schema):
             income=[ReportCategoryOut.from_line(line, minor_units=units) for line in block.income],
             wallets=[ReportWalletOut.from_line(line, minor_units=units) for line in block.wallets],
             wallet_total=ReportWalletOut.from_line(block.wallet_total, minor_units=units),
-            months=[
-                ReportMonthOut(month=row.month, **_formatted_totals(row, minor_units=units))
-                for row in block.months
+            rows=[
+                ReportRowOut(
+                    first=row.first, last=row.last, **_formatted_totals(row, minor_units=units)
+                )
+                for row in block.rows
             ],
         )
 
 
 class ReportOut(Schema):
-    month: date
+    kind: PeriodKind
+    first: date
+    last: date
     currencies: list[ReportCurrencyOut]
 
     @classmethod
-    def from_report(cls, report: MonthlyReport) -> ReportOut:
+    def from_report(cls, report: Report) -> ReportOut:
         return cls(
-            month=report.month,
+            kind=report.period.kind,
+            first=report.period.first,
+            last=report.period.last,
             currencies=[ReportCurrencyOut.from_block(block) for block in report.currencies],
         )
 

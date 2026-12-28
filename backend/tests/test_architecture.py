@@ -448,7 +448,7 @@ FINANCE_SELECTORS_OF_BOTH_MODES = {
         "category_rows", "list_categories", "ordered_category_rows", "get_category",
         "stored_wallet", "wallet_has_entries", "wallet_entry_dates",
         "categories_with_ledger_entries", "filter_ledger_wallet", "filter_ledger_currency",
-        "filter_ledger_category", "ledger_sum",
+        "filter_ledger_category", "filter_ledger_period", "ledger_sum",
         "ledger_category_options",
     )
 }  # fmt: skip
@@ -546,13 +546,14 @@ def test_reader_and_assistant_never_name_the_private_mode() -> None:
 
 def test_finance_report_uses_mode_aware_selectors() -> None:
     for name, allowed in (
-        ("reports.py", {"parse_report_month", "share_text"}),
+        ("reports.py", {"share_text"}),
         ("duplicates.py", {"find_duplicate_groups"}),
         ("checks.py", {"compare_wallet_checks"}),
     ):
         source = (APPS_DIR / "finance" / name).read_text(encoding="utf-8")
         assert orm_bypasses(source) == []
         assert set(selector_functions_missing_mode(source)) <= allowed
+    assert orm_bypasses((APPS_DIR / "finance" / "periods.py").read_text(encoding="utf-8")) == []
 
 
 @pytest.mark.django_db

@@ -15,7 +15,7 @@ from django.utils.html import format_html
 
 from apps.finance import selectors, services
 from apps.finance.admin.wallet_checks import WalletChecksAdminMixin
-from apps.finance.models import Wallet
+from apps.finance.models import DEFAULT_CURRENCY_CODE, Wallet
 from apps.vault import selectors as vault_reads
 from apps.vault import services as vault
 from apps.vault.admin_kit import EntryAdminMixin, NamedEntryForm
@@ -171,7 +171,7 @@ class WalletAdmin(WalletChecksAdminMixin, EntryAdminMixin, WalletAdminBase):
     def get_changeform_initial_data(self, request: HttpRequest) -> dict[str, str | list[str]]:
         initial = super().get_changeform_initial_data(request)
         currencies = selectors.currency_options(mode=request_mode(request))
-        vnd = currencies.filter(code="VND").values_list("pk", flat=True).first()
+        vnd = currencies.filter(code=DEFAULT_CURRENCY_CODE).values_list("pk", flat=True).first()
         if vnd is not None:
             initial.setdefault("currency", str(vnd))
         return initial

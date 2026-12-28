@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator
+from datetime import timedelta
 from decimal import Decimal
 from difflib import unified_diff
 from importlib import import_module
@@ -28,6 +29,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.db.models import Model
 from django.test import Client
 from django.urls import URLPattern, URLResolver
+from django.utils import timezone
 
 from apps.assistant.models import Chunk
 from apps.collection.models import Collection, CollectionItem
@@ -362,10 +364,7 @@ CUSTOM_PAGES: dict[str, Callable[[Fixtures], list[Ask]]] = {
     "autocomplete": lambda _: [(f"{WARD_PICKER}{term}", None) for term in ("Bến", CANARY)],
     "view_on_site": _on_site,
     "(?P<url>.*)$": lambda _: [("/admin/nowhere/", None)],
-    "finance_ledger_report": lambda _: [
-        ("/admin/finance/ledgerentry/report/", None),
-        ("/admin/finance/ledgerentry/report/?month=2026-01", None),
-    ],
+    "finance_ledger_report": lambda f: _ledger_report_asks(f),
     "finance_ledger_duplicates": lambda f: [
         ("/admin/finance/ledgerentry/duplicates/", None),
         (f"/admin/finance/ledgerentry/duplicates/?entry={f.private_ids[0]}", None),
@@ -986,6 +985,88 @@ def test_wallet_checks_pages_list_column_and_prefilled_form_hide_nsfw(
         answers[5][0],
         answers[5][1],
     )
+    _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+def _ledger_report_asks(_: Fixtures) -> list[Ask]:
+    today = timezone.localdate(SystemClock().now())
+    prev_month = today.replace(day=1) - timedelta(days=1)
+    return [
+        ("/admin/finance/ledgerentry/report/", None),
+        (f"/admin/finance/ledgerentry/report/?kind=week&date={today.isoformat()}", None),
+        (f"/admin/finance/ledgerentry/report/?kind=month&month={prev_month:%Y-%m}", None),
+        (
+            f"/admin/finance/ledgerentry/report/?kind=months&from={prev_month:%Y-%m}"
+            f"&to={today:%Y-%m}",
+            None,
+        ),
+        (f"/admin/finance/ledgerentry/report/?kind=year&year={today:%Y}", None),
+        ("/admin/finance/ledgerentry/report/?kind=week&date=bad", None),
+    ]
+
+
+@pytest.mark.django_db
+def test_ledger_report_periods_hide_nsfw_and_show_each_kind(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    asks = _ledger_report_asks(fixtures)
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+    # Default month, week, previous month (with data), several months, year, and refusal.
+    assert all(status == 200 for status, _ in answers)
+    assert "20 000 000 VND" in answers[0][1]
+    assert "12 tuần gần đây" in answers[1][1]
+    assert "20 000 000 VND" in answers[1][1]
+    assert "50 000 VND" in answers[2][1]
+    assert "Từng tháng" in answers[3][1]
+    assert "50 000 VND" in answers[3][1]
+    assert "Từng tháng" in answers[4][1]
+    assert "20 000 000 VND" in answers[4][1]
+    assert "Chọn một ngày từ 01/01/1900 đến hôm nay." in answers[5][1]
+    prev_month = timezone.localdate(SystemClock().now()).replace(day=1) - timedelta(days=1)
+    api_prev = owner.get(f"/api/ledger/report?kind=month&month={prev_month:%Y-%m}")
+    assert api_prev.status_code == 200
+    assert api_prev.json()["currencies"][0]["totals"]["expense"] == "50000"
+    _check_same_without_hidden(owner, asks, answers, fixtures)
+
+
+@pytest.mark.django_db
+def test_ledger_period_filter_hides_nsfw_and_rejects_bad_ranges(
+    fixtures: Fixtures, owner: Client
+) -> None:
+    today = timezone.localdate(SystemClock().now())
+    prev_month = today.replace(day=1) - timedelta(days=1)
+    asks: list[Ask] = [
+        (f"/admin/finance/ledgerentry/?period={prev_month.isoformat()}..{today.isoformat()}", None),
+        (
+            f"/admin/finance/ledgerentry/?period={prev_month.isoformat()}..{prev_month.isoformat()}",
+            None,
+        ),
+        ("/admin/finance/ledgerentry/?period=bad", None),
+        (f"/admin/finance/ledgerentry/?period={today.isoformat()}..{prev_month.isoformat()}", None),
+    ]
+    secrets = _secrets(fixtures)
+    answers = [_send(owner, ask) for ask in asks]
+    assert [
+        leak
+        for ask, (_, text) in zip(asks, answers, strict=True)
+        for leak in _leaks(text, ask, secrets)
+    ] == []
+    assert answers[0][0] == 200
+    assert "Synthetic expense repeat" in answers[0][1]
+    assert "Synthetic previous month expense" in answers[0][1]
+    assert answers[1][0] == 200
+    assert "Synthetic previous month expense" in answers[1][1]
+    assert "Synthetic expense repeat" not in answers[1][1]
+    for status, html in answers[2:]:
+        assert status == 200
+        assert "0 giao dịch" in html
+        assert "không đọc được" in html
     _check_same_without_hidden(owner, asks, answers, fixtures)
 
 

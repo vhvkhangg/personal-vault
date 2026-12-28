@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from apps.vault.models import EntryName, Tag
 
 CATEGORY_NAME_MAX_LENGTH = 50
+DEFAULT_CURRENCY_CODE = "VND"
 FIRST_OPENED_ON = date(1900, 1, 1)
 LAST_OPENED_ON = date(2100, 12, 31)
 

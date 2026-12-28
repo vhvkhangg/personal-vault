@@ -15,7 +15,7 @@ from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 
-from apps.finance import checks, displays, selectors, services
+from apps.finance import checks, displays, periods, selectors, services
 from apps.finance.admin.categories import CategoryChoiceField
 from apps.finance.admin.duplicates import LedgerDuplicatesAdminMixin, parse_query_uuid
 from apps.finance.admin.report import LedgerReportAdminMixin
@@ -255,6 +255,33 @@ class LedgerCategoryFilter(admin.SimpleListFilter):
             return queryset.none()
 
 
+class LedgerPeriodFilter(admin.SimpleListFilter):
+    title = "khoảng ngày"
+    parameter_name = "period"
+
+    def lookups(
+        self, request: HttpRequest, model_admin: admin.ModelAdmin[Any]
+    ) -> list[tuple[str, str]]:
+        raw = self.value()
+        if raw is None:
+            return []
+        parsed = periods.parse_date_range(raw)
+        label = periods.display_range(*parsed) if parsed is not None else "không đọc được"
+        return [(raw, label)]
+
+    def queryset(
+        self, request: HttpRequest, queryset: QuerySet[LedgerEntry]
+    ) -> QuerySet[LedgerEntry]:
+        raw = self.value()
+        if raw is None:
+            return queryset
+        parsed = periods.parse_date_range(raw)
+        if parsed is None:
+            return queryset.none()
+        first, last = parsed
+        return selectors.filter_ledger_period(queryset, first, last)
+
+
 @admin.register(LedgerEntry)
 class LedgerEntryAdmin(
     LedgerReportAdminMixin,
@@ -266,7 +293,13 @@ class LedgerEntryAdmin(
     change_list_template = "finance/ledger_change_list.html"
     form = LedgerForm
     list_display = ["occurred_on", "flow", "wallet_text", "category_text", "amount_text", "note"]
-    list_filter = ["flow", LedgerWalletFilter, LedgerCurrencyFilter, LedgerCategoryFilter]
+    list_filter = [
+        "flow",
+        LedgerWalletFilter,
+        LedgerCurrencyFilter,
+        LedgerCategoryFilter,
+        LedgerPeriodFilter,
+    ]
     date_hierarchy = "occurred_on"
     show_facets = admin.ShowFacets.NEVER
 
