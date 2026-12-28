@@ -1,6 +1,6 @@
 # Plan: bank mails, part 2: keep and enter (no page, no Google yet)
 
-**Goal**: from a mail that `read_mail` understood (`finance-3b`, done) to a `BankMail` and, when everything is known, to a transaction; the same on two machines. The pages come in `finance-5`, Gmail in `finance-6`.
+**Goal**: from a mail that `read_mail` understood (`finance/bank_mails.py`, done) to a `BankMail` and, when everything is known, to a transaction; the same on two machines. The pages come in `finance-5`, Gmail in `finance-6`.
 **Read first** in `docs/modules/budgets-repeats-mail.md`: Slice 4 → Reading, What is entered at once, the table "Why it waits", Two machines, one mail; "Where it all goes". Follow `finance/recurring.py`, `services/recurring.py` and their tests as the model.
 
 ## Code
